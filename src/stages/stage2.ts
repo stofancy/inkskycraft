@@ -7,6 +7,7 @@ import { retreat } from './retreat';
 import { Mirage, Pagoda } from './stage2_boss';
 import { intercept, lanternRun, rescue, spawnBoat, type Escort, type Mission } from './stage2_rescue';
 import { chase, chaseWave, type ChaseWave } from './stage2_chase';
+import { haul, type HaulWave } from './stage2_haul';
 
 const chapters=['渡灯','拆税舟','宝塔记忆','蜃还名'];
 type Kind=keyof typeof STAGE2_ENEMIES;
@@ -18,7 +19,7 @@ interface Attack {
   leader?:Kind;
   lock?:boolean;
 }
-type Encounter=Attack | ChaseWave | {mission:Mission;bodies:number};
+type Encounter=Attack | ChaseWave | HaulWave | {mission:Mission;bodies:number};
 
 function wave(bodies:number,formation:Formation,main:Kind,leader?:Kind):Attack {
   return {bodies,formation,main,leader};
@@ -35,8 +36,8 @@ const river:Encounter[][]=[
   [
     wave(6,'wake','belleel','junk'), {...wave(9,'bank','paperray','netspider'),lock:true}, wave(7,'cross','rotor','taxcrab'),
     {mission:'ferry',bodies:0},
-    wave(8,'wake','belleel','junk'), wave(12,'cross','paperray','taxcrab'),
-    {...wave(9,'bank','rotor','netspider'),lock:true}, wave(8,'shoal','belleel','lampboat'),
+    {haul:'cast',bodies:8,main:'belleel',leader:'junk'}, {haul:'turn',bodies:12,main:'paperray',leader:'taxcrab'},
+    {haul:'return',bodies:9,main:'rotor',leader:'netspider'}, {haul:'out',bodies:8,main:'belleel',leader:'lampboat'},
   ],
   [
     wave(7,'bank','moth','mirrorfish'), wave(8,'shoal','rotor','umbrellaguest'), wave(6,'wake','moth','netspider'),
@@ -146,9 +147,10 @@ export const STAGE2:StageDef={
         if(c===3 && i===7){
           g.bg(0,.05,2);g.bg(3,.9,2);g.scrollSpeed(38,2);
         }
-        if('chase' in w) yield* chase(g,w,escort);
+        if('haul' in w) yield* haul(g,w,escort);
+        else if('chase' in w) yield* chase(g,w,escort);
         else yield* attack(g,w,i%2 ? -bank : bank,i===4 ? escort : undefined,i===5 ? escort?.side : undefined);
-        if(i===5) escort=undefined;
+        if(i===5 && !('haul' in w)) escort=undefined;
         if(i===4 && c<3) yield* g.growthChoice(c+1);
         if(i===1 || i===4 || i===6) g.drop('p',450+(i%3-1)*180,240);
         if(i===5) g.drop('weapon',450,260);

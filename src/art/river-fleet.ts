@@ -4,6 +4,7 @@ import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
 import { BOARD_RADIUS, ESCORT_TIME, FERRY, MOORING, type LanternRun } from '../stages/stage2_rescue';
 import { GATE, type ShoalRun } from '../stages/stage2_chase';
+import { FLOAT_RADIUS, type Haul } from '../stages/stage2_haul';
 import { brushStroke, cueClock, pathFrom } from './style';
 
 type Ctx = CanvasRenderingContext2D;
@@ -364,6 +365,67 @@ export function drawPaperKite(c: Ctx, x: number, y: number, angle: number, u: nu
   c.restore();
 }
 
+// 上游的浮子跟飞机横向移动，收网时网口、鱼群和判定共用一条水线。
+function drawHaul(c: Ctx, boat: Enemy, w: World, label: Marker, arrow: Arrow) {
+  const {side,endX,prize,lineY:y,sweep,timeLeft,caught}: Haul = boat.data.net;
+  const post = w.r.post, zoom = post.zoom + post.inkMode * .028;
+  c.translate(450,600); c.scale(zoom,zoom); c.translate(-450-post.shake[0],-600-post.shake[1]);
+  const reward = (caught ? '收网 ×'+caught+' · ' : '捞到')+(prize==='missile'?'追踪弹':'泼墨');
+  if(timeLeft===0){
+    label(450,558,sweep ? reward : '索头滑脱',sweep ? gold : '#ffaf8b');
+    return;
+  }
+  const bow = boat.x - side*MOORING.bow;
+  const u = Math.min(1,sweep*5);
+  const left = lerp(bow,450+side*415,u), right = lerp(w.player.x,450-side*415,u);
+  const span = Math.abs(right-left);
+  // 索下的菱形网眼逐格展开，不盖住战机。
+  c.save();
+  const low = Math.min(left,right), bend = Math.min(19,span*.08) * (sweep ? 0 : 1);
+  // 水下网眼朝上游收窄，随河流起伏。下缘始终缝在船头的缆绳上。
+  c.beginPath(); c.moveTo(low,y);
+  c.quadraticCurveTo(low+span*.5,y+bend,low+span,y);
+  c.lineTo(low+span*.92,y-68);
+  c.quadraticCurveTo(low+span*.5,y-105+9*Math.sin(5*w.real),low+span*.08,y-68);
+  c.closePath(); c.clip();
+  const wash = c.createLinearGradient(0,y-86,0,y);
+  wash.addColorStop(0,'#81ffdc00'); wash.addColorStop(1,'#267f89a8');
+  c.fillStyle=wash; c.fillRect(0,y-96,900,110);
+  const net = new Path2D();
+  for(let x=-90;x<1000;x+=51) {
+    const drape=10*Math.sin(x*.018+w.real*3);
+    net.moveTo(x-87+drape,y-97); net.lineTo(x,y+10); net.lineTo(x+87+drape,y-97);
+  }
+  stroke(c,net,'#12516499',4); stroke(c,net,'#e9ffe699',1.8);
+  c.restore();
+  rope(c,left,y,right,y,sweep ? jade : gold,bend);
+  if(sweep) {
+    for(let i=0;i<12;i++) {
+      const x=42+i*74, dy=16*Math.sin(i*2+w.t*16);
+      brushStroke(c,[[x-30,y+dy],[x,y-9+dy],[x+19,y+dy]],4,.85,silk);
+    }
+    label(450,558,reward,gold);
+    return;
+  }
+  const bob = 4*Math.sin(w.real*5);
+  rope(c,bow,boat.y,bow,y,gold,0);
+  const end = Math.max(60,Math.min(840,right));
+  if (Math.abs(w.player.y-y)>66) {
+    const stop = w.player.y-Math.sign(w.player.y-y)*49;
+    rope(c,right,y,w.player.x,stop,jade,0);
+  }
+  c.save(); c.translate(right,y); lotus(c,w.real,gold); c.restore();
+  const beacon = hoop(endX,y,FLOAT_RADIUS);
+  c.fillStyle='#153332c9'; c.fill(beacon); stroke(c,beacon,ink,10);
+  stroke(c,hoop(endX,y,FLOAT_RADIUS,timeLeft),timeLeft<.28?'#ff926d':gold,6);
+  c.save(); c.translate(endX,y+bob); c.scale(1.4,1.4); lotus(c,w.real,jade); c.restore();
+  for(let i=0;i<3;i++) {
+    const x=lerp(end,endX,((w.real*.86+i/3)%1));
+    if(Math.abs(x-endX)>55 && Math.abs(x-end)>28) arrow(x,y,side===1?Math.PI:0,gold);
+  }
+  label(endX,y-102,(side<0?'向右':'向左')+'拉网 · '+(prize==='missile'?'追踪弹':'泼墨'),gold);
+}
+
 export function drawRiverFleet(c: Ctx, e: Enemy, w: World, marker: Marker, arrow: Arrow) {
   const {cue,remaining} = e.data;
   const label: Marker = (x,y,message,color) => {
@@ -380,5 +442,6 @@ export function drawRiverFleet(c: Ctx, e: Enemy, w: World, marker: Marker, arrow
   if (cue === 'castOff') castOff(c,e,w);
   if (cue === 'lanternRun') lanternRun(c,e.data.run,w,label,arrow);
   if (cue === 'shoalRun') shoal(c,e.data.race,w,label,arrow);
+  if (cue === 'haul') drawHaul(c,e,w,label,arrow);
   c.restore();
 }

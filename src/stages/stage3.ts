@@ -12,12 +12,13 @@ import { Kun,Peng } from './stage3_boss';
 import { Leigong } from './stage3_leigong';
 import { stormEncounter, type Storm } from './stage3_storm';
 import { cloudWeb, type WebPass } from './stage3_web';
+import { returnBolt } from './stage3_volley';
 
 const CHAPTERS=['上天阶','雷公审判','鲲吞天','鹏断律'];
 type Flight='pair'|'stairs'|'vanguard'|'pincer'|'scales';
 interface Group {
   bodies:number;
-  formation:Flight|WebPass;
+  formation:Flight|WebPass|'pitch'|'bank';
   leader:EnemyDef;
   wings:[EnemyDef,EnemyDef];
 }
@@ -27,7 +28,7 @@ interface Trial {
   guards:EnemyDef[];
 }
 
-function wing(bodies:number,formation:Flight|WebPass,leader:EnemyDef,left:EnemyDef,right=left):Group{
+function wing(bodies:number,formation:Group['formation'],leader:EnemyDef,left:EnemyDef,right=left):Group{
   return {bodies,formation,leader,wings:[left,right]};
 }
 function trial(storm:Storm,...guards:EnemyDef[]):Trial{
@@ -43,8 +44,8 @@ const clouds:(Group|Trial)[][]=[
   ],
   [
     wing(6,'pair',ThunderRay,Hornet,Lancer), wing(7,'pincer',MagnetRing,SwordCrane,Hornet),
-    trial('fork',Drum,MagnetRing), wing(5,'vanguard',CloudSpider,Lancer,Hornet),
-    wing(7,'stairs',ThunderRay,Hornet,JadeShuttle), trial('link',Wingfort,Wingfort),
+    trial('fork',Drum,MagnetRing), wing(5,'pitch',CloudSpider,Lancer,Hornet),
+    wing(7,'bank',ThunderRay,Hornet,JadeShuttle), trial('link',Wingfort,Wingfort),
   ],
   [
     wing(6,'wake',WhaleCalf,JadeShuttle,Hornet), wing(8,'web',CloudSpider,Hornet,SwordCrane),
@@ -77,6 +78,10 @@ function position(formation:Flight,i:number,count:number,side:number){
 
 function* flight(g:G,w:Group,index:number):Co {
   const count=Math.round(w.bodies*g.difficulty.quantity);
+  if(w.formation==='pitch'||w.formation==='bank'){
+    yield* returnBolt(g,w.formation==='bank',count,w.leader,w.wings,index);
+    return;
+  }
   if(w.formation==='wake'||w.formation==='web'||w.formation==='sail'){
     yield* cloudWeb(g,w.formation,count,w.leader,w.wings,index);
     return;

@@ -5,6 +5,7 @@ import type { InkTrial } from '../game/ink-trial';
 import type { World } from '../game/world';
 import { STORM } from '../stages/stage3_storm';
 import type { CloudWeb } from '../stages/stage3_web';
+import { drawBolt } from './storm-volley';
 import { drawSignOffer } from './kunpeng';
 import { cueClock } from './style';
 
@@ -248,6 +249,8 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
   c.translate(450, 600); c.scale(zoom, zoom); c.translate(-450 - post.shake[0], -600 - post.shake[1]);
   if (e.data.bodyPhase === 'revoke') {
     drawSignOffer(c, e, w);
+  } else if (e.data.cue === 'bolt') {
+    drawBolt(c, e, w, label);
   } else if (e.data.cue === 'cloudWeb') {
     drawCloudWeb(c, e, w, label, arrow);
   } else if (e.data.cue === 'arrayEye') {
