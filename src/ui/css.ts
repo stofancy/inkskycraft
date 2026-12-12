@@ -1,4 +1,5 @@
 // UI 样式。写法约定：`24u` = 24 * 游戏区缩放(--u)，`24h` = 24 * HUD 缩放(--hu)。
+import { CONTINUE_CSS } from './continue-css';
 import { REST_CSS } from './rest-css';
 import { PRACTICE_CSS } from './practice-css';
 import { FONT_CSS } from './fonts';
@@ -285,18 +286,6 @@ const RAW = /* css */ `
 .brush-lessons b{flex:none;font:700 42u/1.25 var(--font-title);width:56u;text-align:center;background:var(--red2);color:var(--paper);filter:url(#ik-seal)}
 .panel.wide{width:760u}
 
-/* 续关 */
-.cnt{position:relative;width:260u;height:260u;margin:6u 0 8u}
-.cnt svg{width:100%;height:100%;transform:rotate(-90deg)}
-.cnt .rg{stroke:var(--gold);stroke-width:5;fill:none;stroke-linecap:round;transition:stroke-dashoffset .25s linear,stroke .3s}
-.cnt .rb{stroke:#ffffff18;stroke-width:5;fill:none}
-.cnt.low .rg{stroke:var(--red)}
-.cnt .cn{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:150u;font-weight:900;color:var(--paper);line-height:1;padding-bottom:8u;filter:url(#ik-rough-s)}
-.cnt.low .cn{color:#ff6a4a}
-.big{font-size:104u;font-weight:900;letter-spacing:.3em;padding-left:.3em;color:var(--paper);filter:url(#ik-rough);line-height:1.15}
-.big.red{color:var(--red)}
-.sub1{font-size:24u;letter-spacing:.4em;padding-left:.4em;color:var(--paper2);margin-bottom:10u}
-
 /* 结算 */
 .res.panel{width:784u;padding:25u 48u;background:linear-gradient(150deg,#221e17f0,#0d0c09f5)}
 .res .pline{margin:6u 0 10u}
@@ -324,13 +313,6 @@ const RAW = /* css */ `
 .rr .none{color:var(--paper2);opacity:.6}
 .rnext{margin-top:14u;text-align:center;font-size:26u;line-height:1.5;letter-spacing:.4em;color:var(--gold);opacity:0;transition:opacity .4s;cursor:pointer;}
 .rnext.on{opacity:1}
-
-/* 结束 */
-.gov{position:relative}.gov .rec{position:absolute;right:-90u;top:236u;width:64u;height:150u;font-size:34u;}
-.scoreb{display:flex;flex-direction:column;gap:6u;align-items:center;margin:18u 0 12u}
-.scoreb .digits{font-size:70u}.scoreb .lbl{font-size:18u;justify-content:center}
-.scoreb .hi{font-size:22u;letter-spacing:.2em;color:var(--paper2);margin-top:8u}
-.scoreb .hi b{color:var(--gold);font-weight:700}
 
 /* 尾声用画幅和视口排版，右侧远山留给题字，窄屏在画下接续。 */
 .scr.end-screen{position:absolute;z-index:20;background:#101e29;overflow:auto;display:block}
@@ -547,4 +529,4 @@ const RAW = /* css */ `
 
 `;
 
-export const CSS = FONT_CSS + (RAW + REST_CSS + PRACTICE_CSS).replace(/(?<![\w#.-])(-?\d*\.?\d+)([uh])(?![\w-])/g, (_m, n, k) => `calc(${n} * var(--${k === 'u' ? 'u' : 'hu'}) * 1px)`);
+export const CSS = FONT_CSS + (RAW + REST_CSS + PRACTICE_CSS + CONTINUE_CSS).replace(/(?<![\w#.-])(-?\d*\.?\d+)([uh])(?![\w-])/g, (_m, n, k) => `calc(${n} * var(--${k === 'u' ? 'u' : 'hu'}) * 1px)`);

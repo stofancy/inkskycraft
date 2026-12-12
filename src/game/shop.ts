@@ -93,6 +93,17 @@ export class ShopSystem {
     this.chapter = 0;
   }
 
+  captureBag() {
+    const { credits, saved, previous } = this;
+    const state = { ...this.state };
+    return () => {
+      this.credits = credits;
+      this.saved = saved;
+      this.previous = [...previous];
+      Object.assign(this.state, state);
+    };
+  }
+
   private available(id: ShopItemId): boolean {
     const p = this.world.player;
     switch (id) {

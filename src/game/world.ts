@@ -195,10 +195,7 @@ export class World implements G {
   get difficulty(): DiffCfg { return this.diff; }
 
   newGame(): void {
-    this.score = 0;
-    this.chain = 0;
-    this.medalIdx = 0;
-    this.extendIdx = 0;
+    this.resetScore();
     this.player.startLives = this.diff.lives;
     this.player.startBombs = this.diff.bombs;
     this.player.reset(true);
@@ -207,6 +204,36 @@ export class World implements G {
     this.combos.resetRun();
     this.moves.resetRun();
     this.shop.resetRun();
+  }
+
+  resetScore(): void {
+    this.score = this.chain = this.chainT = this.medalIdx = this.extendIdx = 0;
+  }
+
+  /** 只留本幕开局时能从上一幕带来的东西。敌弹、行动和计时由 resetStage 清空。 */
+  captureStageStart(): () => void {
+    const { score, chain, chainT, extendIdx, medalIdx } = this;
+    const { lives, bombs, power, weapon, missile, ink } = this.player;
+    const { total, lastId } = this.moves;
+    const combos = this.combos.total;
+    const team = this.companions.team.map(({level, xp, effective}) => ({level, xp, effective}));
+    const stats = { ...this.companions.stats };
+    const restoreGrowth = this.progression.captureGrowth();
+    const restoreBag = this.shop.captureBag();
+    return () => {
+      this.score = score;
+      this.chain = chain;
+      this.chainT = chainT;
+      this.extendIdx = extendIdx;
+      this.medalIdx = medalIdx;
+      Object.assign(this.player, { lives, bombs, power, weapon, missile, ink });
+      Object.assign(this.moves, { total, lastId });
+      this.combos.total = combos;
+      this.companions.team.forEach((member, i) => Object.assign(member, team[i]));
+      Object.assign(this.companions.stats, stats);
+      restoreGrowth();
+      restoreBag();
+    };
   }
 
   // ================================================================ 每帧

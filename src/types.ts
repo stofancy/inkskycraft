@@ -143,6 +143,9 @@ export interface Loadout {
 
 export interface ScreenData {
   retryPractice?: () => void;
+  retryStage?: () => void;
+  loss?: { stage: number; stageName: string; x: number; y: number; boss?: string; rescued: number; frame?: HTMLCanvasElement };
+  newRecord?: boolean;
   results?: StageResult;
   /** continue 画面倒计时秒数。 */
   countdown?: number;

@@ -713,6 +713,12 @@ export function createUI(): GameUI & PresentationUI {
         (k === 'shop' ? (g ? '　<b>B</b> 保留券' : '　<b>X / Esc</b> 保留券') : '');
       return;
     }
+    if (k === 'loss') {
+      const back = cur === 'continue' ? '结算' : '返回标题';
+      hint.textContent = device === 'touch' ? '' : (rows.length > 1 ? '← → 选择　' : '') +
+        (g ? 'A 确认　B ' : 'Z / Enter 确认　Esc ') + back;
+      return;
+    }
     if (k === 'ending') {
       hint.textContent = g ? '← → 选择　A 确认　B 返回标题' : '← → 选择　Z / Enter 确认　Esc 返回标题';
       return;
@@ -1339,41 +1345,93 @@ export function createUI(): GameUI & PresentationUI {
     cnt.classList.toggle('low', c <= 3);
     rg.style.strokeDashoffset = String(RING * (1 - Math.min(1, Math.max(0, c / (cdMax || 1)))));
   }
-  function buildContinue(d?: ScreenData) {
-    scr.classList.add('dim');
-    cdMax = 0;
-    const w = h('div', '', '', scr);
-    w.style.cssText = 'display:flex;flex-direction:column;align-items:center';
-    w.innerHTML = `<div class="big">续 战？</div><div class="sub1">墨未尽，笔仍在</div>
-<div class="cnt"><svg viewBox="0 0 260 260"><circle class="rb" cx="130" cy="130" r="118"/><circle class="rg" cx="130" cy="130" r="118" stroke-dasharray="${RING}" stroke-dashoffset="0"/></svg><div class="cn">9</div></div>`;
-    const menu = h('div', 'menu h', '', w);
-    const rs = [item('续 关', () => ev.onContinue(true)), item('放 弃', () => ev.onContinue(false))];
-    rs.forEach((r) => menu.appendChild(r.el));
-    setMenu(rs, true);
-    onBack = () => ev.onContinue(false);
-    setCount(d?.countdown ?? 9);
-    setHint('menuH');
-  }
+  // 失手图与后续选择共用同一次战斗的底片，按战场原比例标出中弹位置。
+  function lossReport(d: ScreenData, over: boolean) {
+    const loss = d.loss;
+    ik.append(scr);
+    scr.classList.add('loss-screen');
+    const scene = RESULT_SCENES[loss?.stage ?? 1]?.image ?? 'bridge';
+    scr.style.setProperty('--loss-art', `url("${publicURL('art/results/' + scene + '-waiting.webp')}")`);
+    const sheet = h('section', 'loss-sheet' + (over ? ' gov' : ''), '', scr);
+    sheet.setAttribute('aria-label', '战场档案');
+    const map = h('figure', 'loss-map', '', sheet);
+    const field = h('div', 'loss-frame', '', map);
+    if (loss?.frame) field.append(loss.frame);
+    if (loss) {
+      const x = Math.max(0, Math.min(1, loss.x / 900));
+      const y = Math.max(0, Math.min(1, loss.y / 1200));
+      const place = [['左上', '正上', '右上'], ['左侧', '中央', '右侧'], ['左下', '正下', '右下']]
+        [Math.min(2, Math.floor(y * 3))][Math.min(2, Math.floor(x * 3))];
+      field.style.setProperty('--hit-x', x * 100 + '%');
+      field.style.setProperty('--hit-y', y * 100 + '%');
+      h('i', 'loss-point', '', field).setAttribute('aria-hidden', 'true');
+      h('figcaption', '', `失手位置 <b>${place}</b>`, map);
+    } else h('figcaption', '', '战场回望', map);
 
-  // --- 游戏结束
-  function buildGameover(d?: ScreenData) {
-    scr.classList.add('dim');
-    const fs = d?.finalScore ?? 0, hi = d?.hiScore ?? 0;
-    const w = h('div', 'gov', '', scr);
-    w.style.cssText = 'display:flex;flex-direction:column;align-items:center';
-    w.innerHTML = `<div class="big red">墨 尽</div><div class="sub1">GAME OVER</div>
-<div class="scoreb"><div class="lbl">最终得分</div><div class="digits" id="ik-fs"></div><div class="hi">最高纪录　<b>${fmt(hi)}</b></div></div>`;
-    new Digits(w.querySelector('#ik-fs') as HTMLElement, 8).set(fs);
-    if (fs > 0 && fs >= hi) {
-      const s = h('div', 'inkseal rec', '<span>新</span><span>纪</span><span>录</span>', w);
+    const mission = loss && MISSIONS[loss.stage];
+    const stage = loss ? `第${CN[loss.stage] ?? loss.stage}幕 · ${esc(loss.stageName)}` : '墨空 · 一笔封天';
+    const progress = mission && loss ? `${mission.goal} ${loss.rescued} / ${mission.max}` : '';
+    const portrait = publicURL('art/portraits/xiaoman/' + (over ? 'calm' : 'alarmed') + '.png');
+    const head = h('header', 'loss-head', `<img src="${portrait}" alt="" draggable="false">
+      <p class="loss-stage">${stage}</p><div class="loss-title"><h1>${over ? '墨尽' : '再起一笔'}</h1></div>
+      <p class="loss-progress">${progress}${loss?.boss ? `<span>${esc(loss.boss)}</span>` : ''}</p>`, sheet);
+    if (over && d.newRecord && !d.retryPractice) {
+      const s = h('span', 'inkseal rec', '新纪录', head.querySelector('.loss-title')!);
       motion.stamp(s);
     }
-    const menu = h('div', 'menu', '', w);
-    const r = item('返回标题', () => ev.onQuitToTitle());
-    menu.appendChild(r.el);
-    setMenu([r]);
-    onBack = () => ev.onQuitToTitle();
-    setHint('confirm');
+    const body = h('div', 'loss-body', '', sheet);
+    const marks = h('div', 'loss-marks', `<div class="scoreb">${over ? '本局得分' : '当前得分'}
+      <b id="ik-fs">${fmt(d.finalScore ?? 0)}</b></div>`, body);
+    return { sheet, body, marks };
+  }
+
+  function lossActions(sheet: HTMLElement, actions: [string, string, () => void][]) {
+    const menu = h('div', 'menu h loss-menu', '', sheet);
+    const rs = actions.map(([action, label, run]) => {
+      const r = item(label, run);
+      r.el.dataset.action = action;
+      r.el.setAttribute('role', 'button');
+      menu.append(r.el);
+      return r;
+    });
+    setMenu(rs, true);
+    onBack = actions[actions.length - 1][2];
+    hint = h('div', 'hint loss-hint', '', sheet);
+    hint.dataset.kind = 'loss';
+    renderHint();
+  }
+
+  function buildContinue(d: ScreenData = {}) {
+    const { sheet, body, marks } = lossReport(d, false);
+    cdMax = 10;
+    h('div', 'loss-time', `<div class="cnt" role="timer">
+      <svg viewBox="0 0 260 260" aria-hidden="true"><circle class="rb" cx="130" cy="130" r="118"/>
+      <circle class="rg" cx="130" cy="130" r="118" stroke-dasharray="${RING}"/></svg><div class="cn">10</div>
+      </div>秒后结算`, marks);
+    h('div', 'loss-terms', `<p>保留当前进度和招式，<strong>得分清零</strong>。</p>
+      <p>备用 2 命 <span aria-hidden="true">${ICON_LIFE}${ICON_LIFE}</span></p>`, body);
+    lossActions(sheet, [
+      ['continue', '原地续战', () => ev.onContinue(true)],
+      ['finish', '结束本局', () => ev.onContinue(false)],
+    ]);
+    setCount(d.countdown ?? 10);
+  }
+
+  function buildGameover(d: ScreenData = {}) {
+    const { sheet, body, marks } = lossReport(d, true);
+    const actions: [string, string, () => void][] = [];
+    if (d.retryPractice) {
+      h('div', 'loss-terms', '演武不计入最高纪录。', body);
+      actions.push(['retry-practice', '重试本段', d.retryPractice]);
+    } else {
+      h('div', 'loss-hi', `最高纪录<b>${fmt(d.hiScore ?? 0)}</b>`, marks);
+      if (d.retryStage) {
+        h('div', 'loss-terms', '用本幕开场时的装备和得分重试。', body);
+        actions.push(['retry-stage', '重试本幕', d.retryStage]);
+      }
+    }
+    actions.push(['title', '返回标题', () => ev.onQuitToTitle()]);
+    lossActions(sheet, actions);
   }
 
   // --- 结算
@@ -1535,7 +1593,9 @@ export function createUI(): GameUI & PresentationUI {
     }
     const n = rows.length;
     if (n) {
-      const prevK = horizontal ? lf : cur === 'growth' ? up || lf : up, nextK = horizontal ? rt : cur === 'growth' ? dn || rt : dn;
+      const both = cur === 'continue' || cur === 'gameover';
+      const prevK = horizontal ? lf || (both && up) : cur === 'growth' ? up || lf : up;
+      const nextK = horizontal ? rt || (both && dn) : cur === 'growth' ? dn || rt : dn;
       if (prevK) focus((idx + n - 1) % n, true);
       else if (nextK) focus((idx + 1) % n, true);
       else if (!horizontal && (lf || rt) && rows[idx].adjust) rows[idx].adjust!(lf ? -1 : 1);

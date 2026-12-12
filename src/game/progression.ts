@@ -87,6 +87,20 @@ export class Progression {
     this.echoes.length = 0;
   }
 
+  captureGrowth() {
+    const { brushLevel, bombLevel, brushXP, bombXP } = this;
+    const talents = [...this.talents];
+    const claimed = new Set(this.choicesClaimed);
+    const signals = structuredClone(this.signals);
+    return () => {
+      this.resetRun();
+      Object.assign(this, { brushLevel, bombLevel, brushXP, bombXP });
+      for (const [id, rank] of talents) this.talents.set(id, rank);
+      this.choicesClaimed = new Set(claimed);
+      this.signals = structuredClone(signals);
+    };
+  }
+
   grant(kind: 'combat' | 'brush' | 'bomb' | 'companion', amount = 1): void {
     if (!Number.isFinite(amount) || amount <= 0) return;
     if (kind === 'brush') {

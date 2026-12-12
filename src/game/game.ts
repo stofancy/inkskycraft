@@ -6,7 +6,7 @@ import { Clock, wait } from '../core/tasks';
 import type { Renderer } from '../gl/renderer';
 import { STAGES, TEST_STAGE } from '../stages/index';
 import type { StageDef } from '../stages/types';
-import type { GameAudio, GameUI, Loadout, Settings, StageResult, UIEvents } from '../types';
+import type { GameAudio, GameUI, Loadout, ScreenData, Settings, StageResult, UIEvents } from '../types';
 import { InkGuide } from '../ui/ink-guide';
 import { World } from './world';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
@@ -36,6 +36,10 @@ export class Game implements UIEvents {
   private stageIdx = 0;
   private savedByStage = [0, 0, 0];
   private continueT = 0;
+  private restoreStage?: () => void;
+  private loss?: ScreenData['loss'];
+  private captureLoss = false;
+  private previousRecord = 0;
   private restMode: 'talent' | 'shop' = 'talent';
   private hudVisible = false;
   private inkGuide = new InkGuide();
@@ -122,7 +126,10 @@ export class Game implements UIEvents {
     if (this.state !== 'continue') return;
     if (yes) {
       const w = this.world;
-      w.score = 0;
+      this.saveRecord();
+      this.previousRecord = w.hiScore;
+      w.resetScore();
+      this.loss = undefined;
       w.player.lives = 2;
       w.player.respawn();
       this.resumeBattle();
@@ -245,6 +252,7 @@ export class Game implements UIEvents {
 
   toTitle(): void {
     this.state = 'title';
+    this.restoreStage = this.loss = undefined;
     this.world.resetStage();
     if (this.testRun) {
       this.testRun = null;
@@ -259,11 +267,14 @@ export class Game implements UIEvents {
     const w = this.world;
     const def = test?.chapter === 4 ? FINAL_TEST_STAGE : this.debug.stage === 0 && !test ? TEST_STAGE : this.stages[i];
     this.stageIdx = i;
+    this.loss = undefined;
+    if (i === 0 || test) this.previousRecord = w.hiScore;
     if (i === 0 || test) this.savedByStage.fill(0);
     w.resetStage();
     w.stageIndex = def.index;
     w.stageName = def.name;
     w.player.reset(false);
+    this.restoreStage = test ? undefined : w.captureStageStart();
     if (test) {
       w.testOptions = test;
       w.checkpointTarget = test.checkpoint === 'start' ? null : test.checkpoint;
@@ -304,9 +315,20 @@ export class Game implements UIEvents {
   }
 
   private toContinue(): void {
+    const w = this.world;
     this.state = 'continue';
     this.continueT = 10;
-    this.ui.screen('continue', { countdown: 10 });
+    this.input.consume('back');
+    this.input.consume('confirm');
+    const frame = document.createElement('canvas');
+    frame.width = 360;
+    frame.height = 480;
+    this.captureLoss = true;
+    this.loss = {
+      stage: w.stageIndex, stageName: w.stageName, x: w.player.x, y: w.player.y, rescued: w.rescued,
+      boss: w.hud(this.fps).boss?.name, frame,
+    };
+    this.ui.screen('continue', { countdown: 10, loss: this.loss, finalScore: w.score });
   }
 
   private toGameOver(): void {
@@ -314,7 +336,23 @@ export class Game implements UIEvents {
     this.saveRecord();
     this.state = 'gameover';
     this.audio.music('gameover', 1);
-    this.ui.screen('gameover', { finalScore: w.score, hiScore: w.hiScore });
+    const practice = this.testRun;
+    const restore = this.restoreStage;
+    this.ui.screen('gameover', {
+      finalScore: w.score, hiScore: w.hiScore, loss: this.loss,
+      newRecord: !practice && w.score > this.previousRecord && w.score >= w.hiScore,
+      retryPractice: practice ? () => {
+        if (this.state === 'gameover' && this.testRun === practice) this.beginPractice(practice);
+      } : undefined,
+      retryStage: restore ? () => {
+        if (this.state !== 'gameover' || this.restoreStage !== restore) return;
+        this.previousRecord = w.hiScore;
+        this.input.consume('bomb');
+        this.input.consume('brush');
+        restore();
+        this.startStage(this.stageIdx);
+      } : undefined,
+    });
   }
 
   private toEnding(): void {
@@ -395,6 +433,12 @@ export class Game implements UIEvents {
     if (playing) w.draw();
     const beat = this.audio.beat();
     this.r.render(w.time, w.real, w.scroll, beat.phase, w.bgFlashValue, this.state === 'playing' ? w.dt : this.state === 'paused' || this.state === 'growth' ? 0 : 1 / 60);
+    if (this.captureLoss && this.loss?.frame) {
+      // 合成后立即截取一次战场，不需要为正常帧开启 preserveDrawingBuffer。
+      const f = this.loss.frame, rect = this.r.playPx;
+      f.getContext('2d')?.drawImage(this.r.canvas, rect.x, rect.y, rect.w, rect.h, 0, 0, f.width, f.height);
+      this.captureLoss = false;
+    }
     this.inkGuide.render(w, this.state === 'playing');
     const showHud = this.state === 'playing' || this.state === 'continue';
     if (showHud || this.hudVisible) {
