@@ -14,13 +14,17 @@ interface Shot {
   dmg: number; kind: 0 | 1; // 0 火羽 1 墨矢
   age: number; dead: boolean;
   target: Enemy | null;
+  volley?: Map<Enemy, number>;
 }
 
 /** 放电几何与其端点共存；重选目标不会改变缓存链条的拓扑。 */
 interface ThunderBolt extends Bolt { from: Enemy | null; to: Enemy | null }
 
-const RED_COUNT = [3, 4, 5, 6, 7, 8, 9, 11];
-const RED_SPREAD = [10, 15, 21, 28, 35, 42, 50, 62];
+// 新羽从外侧加入，原有射线保持原位。偶数级加厚中羽，避免升级令准星落空。
+const RED_COUNT = [3, 3, 5, 5, 7, 7, 9, 11];
+const RED_ANGLES = [0, 5, 11, 19, 26, 32].map(deg);
+const WING_ANGLES = [.35, 4.2, 10.5, 13.5, 16.5, 20, 24, 28, 32, 36, 40].map(deg);
+const BEAM_LOCK = .55;
 const THUNDER_N = [1, 1, 2, 2, 3, 3, 4, 5];
 const WEAPON_CYCLE: readonly WeaponColor[] = ['red', 'blue', 'purple'];
 const WEAPON_COL: Record<WeaponColor, [number, number, number]> = {
@@ -67,6 +71,9 @@ export class Player {
   private boltT = 0;
   private laserOn = 0;
   private beamTilt = 0;
+  private steerHold = 0;
+  private beamTarget?: Enemy;
+  private beamGrace = 0;
   private focusCharge = 0;
   /** Focus 判定点与感应圈平滑显隐 0..1。 */
   private focusVis = 0;
@@ -98,7 +105,7 @@ export class Player {
   setWeapon(next: WeaponColor, playSfx = true): void {
     if (this.weapon === next) return;
     this.weapon = next;
-    this.focusCharge = 0;
+    this.resetAim();
     this.thunderTargets.length = 0;
     this.armorFlare = 1;
     const c = WEAPON_COL[next];
@@ -116,13 +123,12 @@ export class Player {
     this.bombT = 0;
     this.shots.length = 0;
     this.thunderTargets.length = 0;
-    this.focusCharge = 0;
+    this.resetAim();
     this.focusVis = 0;
     this.armorFlare = 0;
     this.deathbombT = 0;
     this.deathSnap = null;
     this.laserOn = 0;
-    this.beamTilt = 0;
     this.fireCd = 0;
     this.bolts.length = 0;
     this.trailInit = false;
@@ -244,41 +250,51 @@ export class Player {
 
   // ------------------------------------------------------------ 射击
 
+  private resetAim(): void {
+    this.beamTarget = undefined;
+    this.beamGrace = this.focusCharge = this.beamTilt = this.steerHold = 0;
+    this.thunderRetarget = 0;
+  }
+
   private fire(dt: number): void {
     const w = this.w;
     this.fireCd -= dt;
     this.missileCd -= dt;
-    this.focusCharge = approach(this.focusCharge, this.weapon === 'blue' && this.focus && this.firing ? 1 : 0, this.focus && this.firing ? 1.3 : 8, dt);
     this.laserOn = this.firing && this.weapon === 'blue' ? Math.min(1, this.laserOn + dt * 8) : Math.max(0, this.laserOn - dt * 10);
     if (!this.firing) {
+      this.resetAim();
       this.thunderTargets.length = 0;
       return;
     }
     const lv = this.power;
-    if (w.progression.has('B1') && this.weapon === 'blue' && this.focus && this.firing) {
-      if (w.input.axisX) this.beamTilt = Math.sign(w.input.axisX) * 0.16;
-      w.progression.trigger('B1');
-    } else this.beamTilt = 0;
+    if (w.progression.has('B1') && this.weapon === 'blue' && this.focus) {
+      // 留两三帧让轻点也能扫过邻道，然后自动回正，躲弹时不用松集中。
+      if (Math.abs(w.input.axisX) > .1 && !w.brush.steering) {
+        this.beamTilt = w.input.axisX * .16;
+        this.steerHold = .08;
+        w.progression.trigger('B1');
+      } else if ((this.steerHold -= dt) <= 0) {
+        this.beamTilt = approach(this.beamTilt, 0, 22, dt);
+        if (Math.abs(this.beamTilt) < .006) this.beamTilt = 0;
+      }
+    } else this.beamTilt = this.steerHold = 0;
 
     if (this.weapon === 'red' && this.fireCd <= 0) {
       this.fireCd = 0.105;
-      const hasR1 = w.progression.has('R1');
-      if (hasR1) w.progression.trigger('R1');
+      const volley = w.progression.has('R1') ? new Map<Enemy, number>() : undefined;
       const n = RED_COUNT[lv - 1];
-      // 集中模式略微收束朱色火羽，让红武在打单点 Boss 时同样拥有战术手感差异
-      const spread = deg(RED_SPREAD[lv - 1]) * (this.focus ? 0.62 : 1);
+      const spread = this.focus ? .62 : 1;
       const g = this.gun('gun');
-      for (let i = 0; i < n; i++) {
-        const k = n === 1 ? 0 : i / (n - 1) - 0.5;
-        if (hasR1) {
-          for (let s = -1; s <= 1; s += 2) {
-            const ang = -Math.PI * 0.5 + s * (0.11 + (k + 0.5) * spread * 0.5);
-            this.shots.push({ x: g.x + s * 13 + k * 13, y: g.y + Math.abs(k) * 14, vx: Math.cos(ang) * 1500, vy: Math.sin(ang) * 1500, dmg: 0.625, kind: 0, age: 0, dead: false, target: null });
-          }
-          continue;
+      const angles = volley ? WING_ANGLES : RED_ANGLES;
+      const center = 1.25 + Math.min(3, lv >> 1) * .5;
+      for (let i = 0; i < (volley ? n : (n + 1) / 2); i++) {
+        const a = angles[i] * spread;
+        const dmg = (i ? 1.25 : center) * (volley ? .5 : 1);
+        const offset = volley ? 6 + i * 1.4 : i * 3;
+        for (let side = -1; side <= 1; side += 2) {
+          this.shots.push({ x: g.x + side * offset, y: g.y + i * 1.6, vx: side * Math.sin(a) * 1500, vy: -Math.cos(a) * 1500, dmg, kind: 0, age: 0, dead: false, target: null, volley });
+          if (!offset) break;
         }
-        const a = -Math.PI * 0.5 + k * spread;
-        this.shots.push({ x: g.x + k * 26, y: g.y + Math.abs(k) * 14, vx: Math.cos(a) * 1500, vy: Math.sin(a) * 1500, dmg: 1.25, kind: 0, age: 0, dead: false, target: null });
       }
       if (this.sfxCd <= 0) { w.audio.sfx('shot_red', { vol: 0.48 }); this.sfxCd = 0.09; }
     }
@@ -294,7 +310,7 @@ export class Player {
         const cands: Enemy[] = [];
         for (let i = 0; i < w.enemies.length; i++) {
           const e = w.enemies[i];
-          if (!w.targetable(e, true) || e.y >= this.y + 60) continue;
+          if (!w.targetable(e) || e.y >= this.y + 60) continue;
           const dx = e.x - this.x, dy = e.y - this.y;
           if (dx * dx + dy * dy < 577600) cands.push(e);
         }
@@ -302,11 +318,15 @@ export class Player {
           (hasT1 ? Number(w.companions.isMarked(b)) - Number(w.companions.isMarked(a)) : 0)
           || ((a.x - this.x) ** 2 + (a.y - this.y) ** 2) - ((b.x - this.x) ** 2 + (b.y - this.y) ** 2),
         );
+        if (cands.length && cands[0] !== this.thunderTargets[0]) {
+          const e = cands[0];
+          w.fx.hit(e.x, e.y + e.radius * .65, [1.5, .8, 2.2], 5);
+        }
         this.thunderTargets = cands.slice(0, n);
-        if (hasT1 && this.thunderTargets.some((e) => w.companions.isMarked(e))) w.progression.trigger('T1');
       }
       let tw = 0;
-      for (let i = 0; i < this.thunderTargets.length; i++) if (!this.thunderTargets[i].dead) this.thunderTargets[tw++] = this.thunderTargets[i];
+      for (let i = 0; i < this.thunderTargets.length; i++) if (w.targetable(this.thunderTargets[i])) this.thunderTargets[tw++] = this.thunderTargets[i];
+      if (tw < this.thunderTargets.length) this.thunderRetarget = 0;
       this.thunderTargets.length = tw;
       if (this.sfxCd <= 0) { w.audio.sfx('shot_purple', { vol: 0.44 }); this.sfxCd = 0.12; }
     }
@@ -358,6 +378,18 @@ export class Player {
         const hit = w.shotHit(s.x, s.y, s.kind === 0 ? 7 : 8, px0, py0);
         if (hit) {
           s.x = w.hitX; s.y = w.hitY;
+          // 一轮扫中几个目标就能开几朵金花，同一目标只结算一次。
+          if (s.volley && !hit.invulnerable) {
+            const count = (s.volley.get(hit) ?? 0) + 1;
+            s.volley.set(hit, count);
+            if (count === 3) {
+              s.dmg += 1.5;
+              w.fx.hit(s.x, s.y, [2.3, 1.3, .26], 6);
+              w.r.partHigh.emitRaw(s.x, s.y, 0, 0, .14, 6, 25, 0, 0, 0, 0, 2, .9, .12, .85, 1, .18, .03, PK.Ring);
+              w.progression.trigger('R1', .36);
+            }
+          }
+          if (s.kind === 0 && !hit.invulnerable) w.progression.onFeatherHit(hit);
           w.damage(hit, s.dmg, s.x, s.y, false, s.kind === 0 ? 'red' : 'neutral');
           s.dead = true;
         }
@@ -371,7 +403,7 @@ export class Player {
     if (this.laserOn > 0 && this.weapon === 'blue' && this.firing) {
       const g = this.gun('gun');
       const hw = (7 + lv * 2.2) * this.laserOn;
-      const dps = (24 + (lv - 1) * 40 / 7) * (0.82 + 0.18 * this.focusCharge);
+      const dps = (24 + (lv - 1) * 40 / 7) * (this.focus ? 1 : .82);
       const endX = g.x + Math.tan(this.beamTilt) * (g.y + 60);
       const hits: { e: Enemy; x: number; y: number }[] = [];
       for (let i = 0; i < w.enemies.length; i++) {
@@ -379,19 +411,48 @@ export class Player {
         if (w.targetable(e, true) && w.hitSegment(e, g.x, g.y, endX, -60, hw)) hits.push({ e, x: w.hitX, y: w.hitY });
       }
       hits.sort((a, b) => b.y - a.y);
+      // 照住同一处才点亮光芯。短暂横移可续住蓄力，换目标重新聚焦。
+      const first = hits[0];
+      if (this.focus && first && !first.e.invulnerable) {
+        if (first.e !== this.beamTarget) this.focusCharge = 0;
+        this.beamTarget = first.e;
+        this.beamGrace = .18;
+        if (this.focusCharge < 1) {
+          this.focusCharge = Math.min(1, this.focusCharge + dt / BEAM_LOCK);
+          if (this.focusCharge === 1) {
+            w.fx.hit(first.x, first.y, [.6, 1.8, 1.5], 8);
+            w.fx.shockwave(first.x, first.y, 48, 2, .18);
+            w.audio.sfx('ricochet', { vol: .35 });
+          }
+        }
+      } else if (!this.focus || (this.beamGrace -= dt) <= 0) {
+        this.beamTarget = undefined;
+        this.focusCharge = 0;
+      }
       for (let i = 0; i < hits.length; i++) {
         const h = hits[i];
-        w.damage(h.e, dps * dt * this.laserOn * Math.pow(0.66, i), h.x, h.y, false, 'blue');
+        const scale = i === 0 && this.focusCharge === 1 ? 1.2 : Math.pow(.66, i);
+        w.damage(h.e, dps * dt * this.laserOn * scale, h.x, h.y, false, 'blue');
         if (h.e.invulnerable) break;
       }
     }
     // 雷弧
     if (this.weapon === 'purple' && this.firing) {
       const n = Math.max(1, this.thunderTargets.length);
-      const per = (20 + (lv - 1) * 34 / 7) * (n === 1 ? 1 : 1.25 / n);
+      // 松开集中时均分清杂，集中时把单体输出留给首雷，其余电弧瓜分余电。
+      const dps = 20 + (lv - 1) * 34 / 7;
       for (let i = 0; i < this.thunderTargets.length; i++) {
         const e = this.thunderTargets[i];
-        w.damage(e, per * dt, e.x, e.y + e.radius * 0.65, false, 'purple');
+        if (i === 0) w.progression.onThunderHit(e);
+        const share = n === 1 ? 1 : !this.focus ? 1.3 / n : i === 0 ? 1 : .3 / (n - 1);
+        // 标记会把首雷从残血杂兵引走，接手那一刻补一记落雷，免得只换了目标。
+        const strike = i === 0 && w.companions.isMarked(e) && w.progression.trigger('T1', 3);
+        if (strike) {
+          w.fx.hit(e.x, e.y, [1.4, .87, 2.2], 9);
+          w.fx.shockwave(e.x, e.y, 64, 2, .2);
+          w.audio.sfx('thunder', { vol: .35 });
+        }
+        w.damage(e, dps * share * dt + (strike ? 40 : 0), e.x, e.y + e.radius * 0.65, false, 'purple');
       }
       if (!this.thunderTargets.length) {
         const g = this.gun('gun');
@@ -402,7 +463,8 @@ export class Player {
             const e = w.enemies[i];
             if (!struck.has(e) && w.targetable(e, true) && w.hitSegment(e, g.x, g.y, ex, ey, 18)) {
               struck.add(e);
-              w.damage(e, per * 0.6 * dt, w.hitX, w.hitY, false, 'purple');
+              if (!e.invulnerable) w.progression.onThunderHit(e);
+              w.damage(e, dps * 0.6 * dt, w.hitX, w.hitY, false, 'purple');
             }
           }
         }
@@ -479,6 +541,7 @@ export class Player {
     this.deathSnap = this.bombs > 0 && this.lives > 0 ? { lives: this.lives, power: this.power, missile: this.missile, noMiss: w.noMiss } : null;
     this.deathbombT = this.deathSnap ? 0.085 : 0;
     this.alive = false;
+    this.resetAim();
     this.lives--;
     this.respawnT = 1.4;
     w.noMiss = false;
@@ -523,9 +586,10 @@ export class Player {
       const s = shots[i];
       const rot = Math.atan2(s.vy, s.vx) + Math.PI * 0.5;
       if (s.kind === 0) {
-        r.impact.feather(s.x, s.y, rot, 13 + this.power * 0.6, 'red');
-        const invSp = 1 / (Math.hypot(s.vx, s.vy) || 1);
-        r.ribbonMid.line(s.x - s.vx * invSp * 40, s.y - s.vy * invSp * 40, s.x, s.y, 2.4, RS.Trail, 1.5, 0.22, 0.035, 0.65);
+        const heavy = s.dmg > (s.volley ? .625 : 1.25);
+        r.impact.feather(s.x, s.y, rot, 13 + this.power * .6 + (heavy ? 4 : 0), 'red');
+        const trail = (heavy ? 56 : 38) / 1500;
+        r.ribbonMid.line(s.x - s.vx * trail, s.y - s.vy * trail, s.x, s.y, heavy ? 3.6 : 2.4, RS.Trail, 1.5, heavy ? .72 : .22, .035, .65);
         if ((i & 1) === 0) r.addShotLight(s.x, s.y);
       } else {
         r.air.push(missileInfo!, s.x, s.y, rot, 1, 1, 0, 0, 1.5, 1, 1, 1, 1);
@@ -594,11 +658,12 @@ export class Player {
         const yy = g.y - ((time * 460 + i * 97) % Math.max(1, g.y + 50));
         r.impact.feather(g.x + tanTilt * (g.y - yy) + Math.sin(i * 2.7 + time * 4) * hw * 0.18, yy, Math.sin(i + time) * 0.12, 9 + this.power * 0.5, 'blue', this.laserOn * 0.7);
       }
-      const flick = 0.9 + 0.1 * Math.sin(time * 90);
       const ex = g.x + tanTilt * (g.y + 40);
-      r.ribbonMid.line(g.x, g.y, ex, -40, hw * 1.35 * flick, RS.Glow, 0.02, 0.22, 0.16, 0.45);
-      r.ribbonMid.line(g.x, g.y, ex, -40, hw * (0.4 + 0.25 * this.focusCharge), RS.Bolt, 0.08, 0.9, 0.65, 0.85);
-      r.partHigh.emitRaw(g.x, g.y, 0, 0, 0.06, hw * 2.2, hw, 0, 0, 0, 0, 0.1, 1.2, 0.85, 0.5, 0.1, 1.2, 0.85, PK.Dot);
+      // 墨色托底，近机处留出青弹轮廓。聚焦到位才亮起细白光芯。
+      r.ribbonMid.line(ex, -40, g.x, g.y, hw, RS.InkTrail, .005, .1, .085, .88);
+      r.ribbonMid.line(g.x, g.y, ex, -40, hw * (.52 - .19 * this.focusCharge), RS.Bolt, .03, .62, .36, .8);
+      if (this.focusCharge === 1) r.ribbonMid.line(g.x, g.y, ex, -40, 3.8, RS.Beam, .5, 1, .8, .86);
+      r.partHigh.emitRaw(g.x, g.y, 0, 0, .06, hw, hw * .55, 0, 0, 0, 0, .1, 1.2, .85, .4, .1, 1.2, .85, PK.Dot);
     }
     // 雷弧
     if (this.weapon === 'purple' && this.firing) this.drawThunder(r, time);
@@ -619,7 +684,8 @@ export class Player {
           const from = i > 0 && (e.x - px) ** 2 + (e.y - py) ** 2 < 102400 ? this.thunderTargets[i - 1] : null;
           const fx = from ? px : g.x, fy = from ? py : g.y;
           const ty = e.y + e.radius * 0.65;
-          set.push({ ...makeBolt(fx, fy, e.x, ty, hw * (i > 0 ? 0.75 : 1), 1 + (lv >> 2)), from, to: e });
+          const weight = this.focus ? (i === 0 ? 1.24 : .4) : (i === 0 ? 1 : .75);
+          set.push({ ...makeBolt(fx, fy, e.x, ty, hw * weight, 1 + (lv >> 2)), from, to: e });
           px = e.x; py = ty;
         }
         r.lights.pulse(g.x, g.y - 30, 150, 0.6, 0.35, 1.1, 0.1);

@@ -9,18 +9,18 @@ export type CombatWorld = Omit<World, 'damage'> & { damage(e: Enemy, amount: num
 export interface Talent { id: string; name: string; route: string; description: string; requires?: string; requiresAny?: string[]; exclusive?: string; preview: string; icon: string; max: number }
 
 export const TALENTS: Talent[] = [
-  { id: 'R1', name: '双路火羽', route: '朱 · 扫射', description: '火羽分两路扫射。横移，让一侧火力对准强敌。', preview: 'split', icon: '羽', max: 1 },
-  { id: 'B1', name: '偏转光束', route: '青 · 贯穿', description: '集中射击时横移，光束随之斜扫。松开集中回正。', preview: 'beam', icon: '光', max: 1 },
-  { id: 'T1', name: '定点落雷', route: '雷 · 追猎', description: '雷击唤来墨鸢缚敌，优先追打被标记的目标。', preview: 'mark', icon: '雷', max: 1 },
+  { id: 'R1', name: '双路火羽', route: '朱 · 扫射', description: '双翼齐射。按住集中收拢火羽，一轮三羽同中一敌，炸出金花追加伤害。', preview: 'split', icon: '羽', max: 1 },
+  { id: 'B1', name: '偏转光束', route: '青 · 贯穿', description: '集中时横移斜扫，停下自动回正。照住同一目标，光芯亮起时增伤两成。', preview: 'beam', icon: '光', max: 1 },
+  { id: 'T1', name: '定点落雷', route: '雷 · 追猎', description: '墨鸢缚敌，首雷追击标记并重击一次。按住集中猛攻，松开分雷清场。', preview: 'mark', icon: '雷', max: 1 },
   { id: 'W1', name: '回笔再斩', route: '执笔 · 斩', description: '划线穿过敌群。收笔后，金锋沿原路倒斩一遍。与留圈封敌二选一。', preview: 'echo', icon: '笔', exclusive: 'W2', max: 1 },
   { id: 'W2', name: '留圈封敌', route: '执笔 · 封', description: '画圈设伏 4 秒。困住入圈的杂兵，每半秒灼伤圈内所有敌人。与回笔再斩二选一。', preview: 'seal', icon: '圈', exclusive: 'W1', max: 1 },
   { id: 'I1', name: '随行墨池', route: '泼墨 · 突进', description: '泼墨后，墨池跟随你 6 秒，灼伤靠近的敌人。', preview: 'poolMoving', icon: '池', exclusive: 'I2', max: 1 },
   { id: 'I2', name: '定点墨池', route: '泼墨 · 埋伏', description: '泼墨时在前方放下大墨池，灼伤经过的敌人，持续 8 秒。', preview: 'poolFixed', icon: '池', exclusive: 'I1', max: 1 },
   { id: 'Q1', name: '前锋阵', route: '伙伴 · 进攻', description: '射击召来墨鸢减速标记，赤燕优先追击标记敌人。', preview: 'front', icon: '阵', exclusive: 'Q2', max: 1 },
   { id: 'Q2', name: '两翼阵', route: '伙伴 · 护航', description: '险弹逼近时老盾挡住六发普通弹。墨量低于四成时，算盘送墨。', preview: 'wings', icon: '阵', exclusive: 'Q1', max: 1 },
-  { id: 'R4', name: '穿心火羽', route: '朱 · 进阶', description: '朱弹命中后，从双翼之间向正前方劈出一道火光。每 2 秒一次。', preview: 'ember', icon: '羽', requires: 'R1', max: 1 },
+  { id: 'R4', name: '穿心火羽', route: '朱 · 进阶', description: '每 2 秒，火羽引出一道朱火，穿过命中的敌人，直劈后排。', preview: 'ember', icon: '羽', requires: 'R1', max: 1 },
   { id: 'B4', name: '凝光为盾', route: '青 · 进阶', description: '集中光束命中后，在脚下留下 1 秒消弹阵。每 3 秒一次。', preview: 'beamWard', icon: '光', requires: 'B1', max: 1 },
-  { id: 'T4', name: '雷击增伤', route: '雷 · 进阶', description: '雷击命中后串联三个目标，贯穿沿途敌人。每 2 秒一次。', preview: 'chain', icon: '雷', requires: 'T1', max: 1 },
+  { id: 'T4', name: '雷击增伤', route: '雷 · 进阶', description: '每 2 秒连锁三敌，贯穿沿途敌人。首击引雷，后续命中伤害更高。', preview: 'chain', icon: '雷', requires: 'T1', max: 1 },
   { id: 'W4', name: '重墨', route: '执笔 · 进阶', description: '回笔再追加一斩，或使留圈的灼伤频率翻倍。', preview: 'echoDouble', icon: '笔', requiresAny: ['W1', 'W2'], max: 1 },
   { id: 'W3', name: '一笔揽星', route: '执笔 · 收集', description: '收笔命中、封敌或清弹，立刻牵引全场掉落物。', preview: 'ink', icon: '星', requiresAny: ['W1', 'W2'], max: 1 },
   { id: 'I4', name: '墨海留白', route: '泼墨 · 进阶', description: '墨池吞掉闯入的普通弹。泼墨护体结束后，池内仍可避弹。', preview: 'poolClear', icon: '池', requiresAny: ['I1', 'I2'], max: 1 },
@@ -182,26 +182,35 @@ export class Progression {
 
   primaryScale(source: DamageSource): number {
     const p = this.w.player;
-    // 追加伤害由墨迹在后续帧结算，无法递归触发主武器效果。
-    if (source === 'red' && this.has('R4')) {
-      if (this.trigger('R4', 2)) this.sweep([p.x, p.y - 24, p.x, -40], 0, 0.24, 52, [2, 0.38, 0.08]);
-    } else if (source === 'blue' && this.has('B4')) {
+    if (source === 'blue' && this.has('B4')) {
       if (p.focus && this.trigger('B4', 3)) this.addField(p.x, p.y, 104, 1);
-    } else if (source === 'purple' && this.has('T4')) {
-      if (this.trigger('T4', 2)) {
-        const targets = this.w.enemies.filter((e) => this.w.targetable(e));
-        const path = [p.x, p.y - 24];
-        for (let i = 0; i < 3 && targets.length; i++) {
-          const x = path[path.length - 2], y = path[path.length - 1];
-          const distance = (e: Enemy) => (e.x - x) ** 2 + (e.y - y) ** 2;
-          targets.sort((a, b) => distance(a) - distance(b));
-          const next = targets.shift()!;
-          path.push(next.x, next.y);
-        }
-        if (path.length > 2) this.sweep(path, 0, 0.18, 32, [1.15, 0.55, 2], RS.Bolt);
-      }
-    } else return 1;
-    return 1.15;
+      return 1.15;
+    }
+    return source === 'purple' && this.has('T4') ? 1.15 : 1;
+  }
+
+  // 从命中的那一翼瞄准后排。若一直沿中线劈，横移到两列之间时会整轮落空。
+  onFeatherHit(target: Enemy): void {
+    const p = this.w.player;
+    if (!p.alive || !this.trigger('R4', 2)) return;
+    const y = p.y - 24;
+    const slope = clamp((target.x - p.x) / Math.max(1, y - target.y), -1, 1);
+    this.sweep([p.x, y, p.x + slope * (y + 40), -40], 0, .2, 10 + p.power * 3, [2, .38, .08], RS.Brush);
+  }
+
+  onThunderHit(head: Enemy): void {
+    if (!this.trigger('T4', 2)) return;
+    const p = this.w.player;
+    const targets = this.w.enemies.filter(e => e !== head && this.w.targetable(e));
+    const path = [p.x, p.y - 24, head.x, head.y];
+    for (let i = 0; i < 2 && targets.length; i++) {
+      const x = path[path.length - 2], y = path[path.length - 1];
+      const distance = (e: Enemy) => (e.x - x) ** 2 + (e.y - y) ** 2;
+      targets.sort((a, b) => distance(a) - distance(b));
+      const next = targets.shift()!;
+      path.push(next.x, next.y);
+    }
+    this.sweep(path, 0, .18, 32, [1.15, .55, 2], RS.Bolt);
   }
 
   private sweep(pts: number[], delay: number, duration: number, damage: number, color: Echo['color'], style = RS.Calligraphy): void {
@@ -283,7 +292,8 @@ export class Progression {
       r.ribbonMid.strip(e.pts, 9, e.style, ...e.color, 0.72 * alpha, e.next / 2);
       const j = e.next - 2;
       if (e.next < e.pts.length) r.ribbonMid.line(e.pts[j], e.pts[j + 1], e.x, e.y, 9, e.style, ...e.color, 0.72 * alpha);
-      r.bullets.add(e.x, e.y, e.t * 8, 22, 4, ...e.color, alpha, 1, 0.1);
+      if (e.style === RS.Calligraphy) r.bullets.add(e.x, e.y, e.t * 8, 22, 4, ...e.color, alpha, 1, 0.1);
+      else r.impact.feather(e.x, e.y, Math.atan2(e.x - e.pts[j], e.pts[j + 1] - e.y), 28, e.style === RS.Brush ? 'red' : 'purple', alpha);
     }
   }
 
@@ -354,7 +364,7 @@ export class Progression {
     for (const e of this.echoes) {
       e.t += dt;
       if (e.t > 0 && e.next < e.pts.length) {
-        if (e.t <= dt && e.style === RS.Calligraphy) this.w.audio.sfx('slash', { vol: 0.45 });
+        if (e.t <= dt && e.style !== RS.Bolt) this.w.audio.sfx('slash', { vol: 0.45 });
         const end = e.length * clamp(e.t / e.duration, 0, 1);
         while (e.next < e.pts.length && e.distance < end) {
           const dx = e.pts[e.next] - e.x, dy = e.pts[e.next + 1] - e.y;
@@ -363,9 +373,12 @@ export class Progression {
           for (const target of this.w.enemies) {
             if (e.seen.has(target) || !this.w.targetable(target)) continue;
             if (segDist2(target.x, target.y, e.x, e.y, x, y) > (target.radius + width) ** 2) continue;
+            const chain = e.style === RS.Bolt;
+            const first = chain && !e.seen.size;
             e.seen.add(target);
-            this.w.damage(target, e.damage, target.x, target.y, true, 'ink');
-            this.w.fx.hit(target.x, target.y, e.color, 6);
+            this.w.damage(target, first ? 12 : e.damage, target.x, target.y, true, 'ink');
+            this.w.fx.hit(target.x, target.y, e.color, chain && !first ? 10 : 6);
+            if (chain && e.seen.size === 2) this.w.audio.sfx('thunder', { vol: .28 });
           }
           e.x = x;
           e.y = y;

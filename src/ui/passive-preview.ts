@@ -1,73 +1,315 @@
-/** 选卡示意采用与战场相同的朝向。减少动态效果时保留轨迹、箭头和目标。 */
-export function passivePreview(kind: string, icon: string, reduced = false): string {
-  const player = '<path d="M120 101l-17 23 13-4 4 7 4-7 13 4z" stroke="#eee6d2" fill="#51817a"/>';
-  const enemy = (x: number, y: number) => `<path transform="translate(${x} ${y})" d="M-12-5L-4-3 0-8 4-3 12-5 0 9Z" fill="#c94c3b" stroke="#ff9380" stroke-width="1.5"/>`;
-  const mark = '<path d="M100 26v-8h10m20 0h10v8m0 14v8h-10m-20 0h-10v-8" stroke="#c0a4ff"/>';
-  const pulse = (duration: number) => reduced ? '' : `<animate attributeName="opacity" values="1;.65;1" dur="${duration}s" repeatCount="indefinite"/>`;
-  const star = (x: number, y: number) => `<path transform="translate(${x} ${y})" d="M0-9L3-3 9 0 3 3 0 9-3 3-9 0-3-3Z" fill="#ffde88" stroke="none">
-    ${reduced ? '' : `<animateMotion path="M0 0Q${120 - x} ${90 - y} ${120 - x} ${111 - y}" dur="1.65s" repeatCount="indefinite"/>`}
-  </path>`;
-  const shield = '<path d="M75 77Q120 67 165 77" stroke="#72e0cc" stroke-width="6"/>';
-  let effect = '';
-  switch (kind) {
-    case 'split':
-    case 'ember':
-      effect = `${enemy(77, 30)}${enemy(163, 30)}
-        <path d="M110 100L77 36M130 100L163 36" stroke-width="5" stroke-dasharray="10 8">${reduced ? '' : '<animate attributeName="stroke-dashoffset" from="18" to="0" dur=".33s" repeatCount="indefinite"/>'}</path>`;
-      if (kind === 'ember') effect += `${enemy(120, 22)}<path d="M120 96V21" stroke="#ff7540" stroke-width="8">${pulse(1.3)}</path>`;
-      break;
-    case 'beam':
-    case 'beamWard':
-      effect = `<g${reduced ? ' transform="rotate(-14 120 105)"' : ' class="preview-sway"'}>
-          <path d="M120 100V18" stroke="#57d8bf" stroke-width="9"/><path d="M120 100V18" stroke="#edfff8" stroke-width="2"/>
-        </g>${enemy(100, 28)}${enemy(140, 28)}`;
-      if (kind === 'beamWard') effect += `<ellipse cx="120" cy="111" rx="45" ry="25" stroke="#72e0cc">${pulse(1.4)}</ellipse>`;
-      break;
-    case 'mark':
-    case 'chain':
-      effect = `${enemy(120, 33)}${mark}<path d="M120 98l-9-21 20-17-11-25" stroke="#c0a4ff">${pulse(0.55)}</path>`;
-      if (kind === 'chain') effect += `${enemy(61, 63)}${enemy(179, 63)}<path d="M61 63l22-22 7 8 30-16 30 16 7-8 22 22" stroke="#c0a4ff">${pulse(0.55)}</path>`;
-      break;
-    case 'echo':
-    case 'echoDouble':
-      effect = `<path d="M48 80L192 27" stroke="#418f81" stroke-width="7"/>
-        <path d="M192 37L51 90l8-14m-8 14l16 3"/>
-        ${kind === 'echoDouble' ? '<path d="M46 69L187 16l-8 14m8-14l-16-3" stroke="#ff8c55"/>' : ''}
-        ${enemy(83, 68)}${enemy(158, 40)}
-        ${reduced ? '' : `<circle r="6" fill="#fff0b0"><animateMotion dur="1.8s" repeatCount="indefinite" path="M48 80L192 27L51 90${kind === 'echoDouble' ? 'L187 16' : ''}"/></circle>`}`;
-      break;
-    case 'seal':
-    case 'sealDouble':
-      effect = `<ellipse cx="120" cy="54" rx="63" ry="35" fill="#ad4d36" fill-opacity=".22" stroke="#ff775a" stroke-width="5">${pulse(0.5)}</ellipse>
-        ${kind === 'sealDouble' ? '<ellipse cx="120" cy="54" rx="71" ry="43" stroke="#ffb168" stroke-width="2"/>' : ''}
-        ${enemy(97, 64)}${enemy(143, 45)}<path d="M77 38Q120 15 163 38M77 71Q120 93 163 71" stroke-width="1.5"/>`;
-      break;
-    case 'poolMoving':
-    case 'poolFixed':
-    case 'poolClear':
-      effect = `<g${kind === 'poolMoving' && !reduced ? ' class="preview-sway"' : ''}>
-        <ellipse cx="120" cy="${kind === 'poolMoving' ? 93 : 58}" rx="56" ry="33" stroke="#76c5b1" fill="#51817a" fill-opacity=".45"/>
-        ${kind === 'poolMoving' ? player + enemy(93, 81) : enemy(120, 55)}
-        ${kind === 'poolClear' ? '<path d="M81 32l12 12m-12 0l12-12m55 29l12 12m0-12l-12 12" stroke="#fff"/>' : ''}
-      </g>`;
-      break;
-    case 'front':
-    case 'frontSplash':
-      effect = `${enemy(120, 33)}${mark}
-        <path d="M78 81L120 33" stroke="#ff775a" stroke-dasharray="6 5"/>
-        <path d="M68 90l12-18 4 14z" fill="#ff775a"/><path d="M145 74l6-14 12 18z" fill="#c0a4ff"/>
-        ${kind === 'frontSplash' ? `<ellipse cx="120" cy="33" rx="56" ry="26" stroke="#ff775a">${pulse(1)}</ellipse>${enemy(77, 36)}` : ''}`;
-      break;
-    case 'wings':
-    case 'wingsInk':
-      effect = `${shield}<path d="M88 37v20M120 25v20M152 35v20" stroke="#e57572" stroke-dasharray="3 6"/>
-        <circle cx="77" cy="87" r="6" fill="#51817a"/><circle cx="163" cy="87" r="6" fill="#d8ba69"/>
-        ${kind === 'wingsInk' ? star(120, 76) : ''}`;
-      break;
-    case 'ink':
-      effect = `<path d="M55 44Q120 90 120 111M120 24V111M185 44Q120 90 120 111" stroke-dasharray="3 6" opacity=".6"/>
-        <path d="M48 50L192 25" stroke="#70c6ad"/>${star(55, 44)}${star(120, 24)}${star(185, 44)}`;
-      break;
+// 小卷轴与战场同向。每张卡片的动作共用一条 SVG 时间轴，移除卡片即停止。
+// 坐标用 240 × 150，时间用百分比。静帧单独选取能看清攻击来向和命中结果的位置。
+const paper = '#fff1ca', gold = '#ffd578', fire = '#ff8051', jade = '#77ead1', sky = '#91ddf3', violet = '#dcbbff';
+const path = (d: string, color: string, w = 2) => `<path d="${d}" stroke="${color}" stroke-width="${w}"/>`;
+const shape = (d: string, color: string) => `<path d="${d}" fill="${color}"/>`;
+const at = (x: number, y: number, body: string, scale = 1) => `<g transform="translate(${x} ${y}) scale(${scale})">${body}</g>`;
+const mirrors = (wing: string) => `${wing}<g transform="scale(-1 1)">${wing}</g>`;
+
+// 两面纸色、翅骨与尾穗在手机的小尺寸上仍有明确轮廓。
+const kite = mirrors(
+  shape('M0-2L7-8 24-11 19-2 13 1 12 6 6 5 2 12Z', '#ee5940') +
+  shape('M2 1L24-11 13 1 6 5 2 12Z', '#ad3029') +
+  path('M0-2L7-8 24-11 18-3M2 1L20-9', '#ffb28a', 1.65) +
+  path('M4-4Q7-11 12-16', fire, 1.8)
+) + shape('M0-8L5-1 0 13-5-1Z', '#682829') + shape('M0-6L3 0 0 7-3 0Z', gold);
+const ship = mirrors(
+  shape('M0-11L9-1 33 10 22 13 14 10 16 16 5 11 0 4Z', '#268c88') +
+  shape('M0-11L10-3 30 7 15 4 7 2 4 7Z', paper) +
+  path('M6 3L29 10M10 8L14 13', jade, 1.7) +
+  shape('M5 7L10 9 6 20Z', jade)
+) + shape('M0-19L6-4 0 14-6-4Z', gold) + shape('M0-10L3-3 0 4-3-3Z', '#1a4540');
+const bird = (color: string) => mirrors(shape('M0-8Q5 0 16-5L11 3 5 4 7 11 0 5Z', color)) +
+  shape('M0-9L3-1 0 5-3-1Z', paper);
+const star = shape('M0-10L3-3 10 0 3 3 0 10-3 3-10 0-3-3Z', gold) + shape('M0-5L3 0 0 5-3 0Z', paper);
+const drop = shape('M0-8Q11 5 0 7Q-11 5 0-8', jade) + path('M-2 0L-2 2', paper);
+const target = path('M-17-10v-7h9M8-17h9v7M17 10v7h-9M-8 17h-9v-7', violet, 3);
+const orb = '<circle r="5" fill="#ee6947" stroke="#ffc993" stroke-width="2"/>';
+const pen = '<g transform="rotate(33)">' + shape('M-3-10L-2-29H3L4-10 0-2Z', '#c68843') +
+  shape('M-4-11H4Q5-5 0 2Q-6-4-4-11', paper) + path('M-3-14H3', gold, 3) + '</g>';
+
+type Key = [number, number | string];
+type Pose = [number, number, number];
+class Scene {
+  constructor(readonly still: boolean, readonly duration: number) {}
+
+  // 首帧之前和末帧之后各自保持原值。所有轨道独立于页面，不需要全局 id 和帧回调。
+  track(name: string, frames: Key[]): string {
+    if (this.still) return '';
+    const first = frames[0], last = frames[frames.length - 1];
+    if (first[0] > 0) frames.unshift([0, first[1]]);
+    if (last[0] < 100) frames.push([100, last[1]]);
+    const type = name === 'translate' || name === 'scale' || name === 'rotate'
+      ? `animateTransform attributeName="transform" type="${name}"` : `animate attributeName="${name}"`;
+    return `<${type} keyTimes="${frames.map(f => f[0] / 100).join(';')}" values="${frames.map(f => f[1]).join(';')}" dur="${this.duration}s" repeatCount="indefinite"/>`;
   }
-  return `<div class="passive-preview" aria-label="效果示意"><span>效果示意 · ${icon}</span><svg viewBox="0 0 240 150" role="img"><g fill="none" stroke="#d8ba69" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${effect}${kind === 'poolMoving' ? '' : player}</g></svg></div>`;
+
+  move(body: string, frames: Pose[], still = 1): string {
+    const [, x, y] = frames[still];
+    if (this.still) return at(x, y, body);
+    return `<g>${this.track('translate', frames.map(([t, x, y]) => [t, x + ' ' + y]))}${body}</g>`;
+  }
+
+  show(body: string, start: number, end: number): string {
+    if (this.still) return body;
+    return `<g>${this.track('opacity', [[start, 0], [start + 2, 1], [end - 3, 1], [end, 0]])}${body}</g>`;
+  }
+
+  // 路径沿运笔方向铺开，粗色和细亮芯共用轨迹。
+  trace(d: string, color: string, width: number, start: number, end: number): string {
+    const draw = this.track('stroke-dashoffset', [[start, 1], [end, 0]]);
+    return `<path d="${d}" stroke="${color}" stroke-width="${width}" pathLength="1" stroke-dasharray="1">${draw}</path>`;
+  }
+
+  flare(x: number, y: number, t: number, color = gold, size = 1): string {
+    if (this.still) return at(x + 13, y + 6, star, size * .8);
+    const rays = path('M0-8V-17M8-5L14-9M9 4L17 7M-7 8L-13 15M-8-5L-18-9', color, 3);
+    return at(x, y, this.show(`<g>${this.track('scale', [[t, .3], [t + 4, 1], [t + 10, 1.45]])}${rays + star}</g>`, t - 1, t + 10), size);
+  }
+
+  // 纸鸢先受击、再裂为两翼。静帧保留目标，避免只剩满天火星。
+  break(x: number, y: number, t: number, color = gold, refill = 71): string {
+    if (this.still) return at(x, y, kite) + this.flare(x, y, t, color);
+    const wings = [-1, 1].map(s => {
+      const wing = shape(`M0 0L${20 * s}-9 ${14 * s} 0 ${6 * s} 4Z`, fire);
+      return this.move(wing, [[t, x, y], [t + 6, x + s * 9, y - 6], [t + 15, x + s * 19, y + 13]]);
+    }).join('');
+    const next = Math.max(refill, t + 10);
+    const wave = this.move(kite, [[t + 2, x, y], [next, x, y - 30], [next + 10, x, y - 2], [100, x, y]]);
+    return `<g>${this.track('opacity', [[t, 1], [t + 2, 0], [next, 0], [next + 9, 1]])}${wave}</g>` +
+      this.show(wings, t, t + 15) + this.flare(x, y, t, color, 1.24);
+  }
+}
+
+function echo(s: Scene, extra: boolean): string {
+  const outward = 'M21 82L219 22', back = 'M219 22L21 82';
+  const last = extra ? 64 : 45;
+  let art = s.show(s.trace(outward, '#479e8d', 10, 8, 33) + s.trace(outward, jade, 3, 8, 33), 5, 94);
+  art += s.show(s.move(at(0, 0, pen, .82), [[5, 21, 82], [8, 21, 82], [33, 219, 22], [38, 221, 22]]), 3, 39);
+  for (const i of [0, 1, 2]) {
+    const x = 54 + i * 66, y = 72 - i * 20;
+    art += s.break(x, y, last + (extra ? i : 2 - i) * 6, extra ? fire : gold);
+    if (!s.still) {
+      art += s.flare(x, y, 34, jade, .8);
+      if (extra) art += s.flare(x, y, 45 + (2 - i) * 6, gold, .86);
+    }
+  }
+  const stroke = (reverse: boolean, start: number, color: string) => {
+    const d = reverse ? back : outward;
+    const blade = shape('M22 0L-6-8-3-2-32 0-3 2-6 8Z', color) + shape('M17 0L-6-2-3 2Z', paper);
+    if (s.still) return `<g transform="translate(0 ${reverse ? 16 : -17})">${path(d, color, 3) +
+      (reverse ? path('M29 71L21 82 35 87', color, 4) : path('M205 18L219 22 211 34', color, 4))}</g>`;
+    const travel: Pose[] = reverse
+      ? [[start, 219, 22], [start + 18, 21, 82]]
+      : [[start, 21, 82], [start + 18, 219, 22]];
+    return s.show(s.trace(d, color, 5, start, start + 18), start, start + 29) +
+      s.show(s.move(`<g transform="rotate(${reverse ? 163 : -17})">${blade}</g>`, travel), start - 2, start + 21);
+  };
+  art += stroke(true, 42, gold);
+  if (extra) art += stroke(false, 61, fire);
+  return art + at(120, 122, ship);
+}
+
+function seal(s: Scene, extra: boolean): string {
+  const ring = 'M38 68a82 32 0 1 1 164 0a82 32 0 1 1-164 0';
+  const drawing: Pose[] = [[2, 38, 68], [5, 62, 45], [8, 120, 36], [11, 178, 45], [14, 202, 68],
+    [17, 178, 91], [20, 120, 100], [23, 62, 91], [26, 38, 68]];
+  let art = s.show(s.trace(ring, jade, 5, 2, 26) + s.move(pen, drawing, 0), 0, 31);
+  art += s.show(shape(ring, '#973c2f66') + path(ring, fire, 5) +
+    path('M49 75Q70 96 125 94M191 59Q164 38 111 41', gold, 2.5), 24, 98);
+  for (const side of [-1, 1]) {
+    const x = 120 + side * 38, y = 64 + side * 4;
+    const from = 120 + side * 83;
+    const lock = path('M-21 0Q-21 15-7 17M21 0Q21 15 7 17', gold, 3);
+    const incoming = s.move(kite, [[0, from, 14], [26, from, 20], [43, x, y], [46, x, y - 3], [50, x, y],
+      [87, x, y], [93, from, 4], [100, from, 14]], 2);
+    art += `<g>${s.track('opacity', [[83, 1], [87, 0], [93, 0], [100, 1]])}${incoming}</g>`;
+    art += s.show(at(x, y, lock), 42, 87);
+    if (s.still) {
+      art += path(`M${from} 9L${x + 15 * side} ${y - 19}l${10 * side} -2m${-10 * side} 2v-10`, gold);
+      art += at(x + side * 19, y + 9, star, .8);
+    } else {
+      // 入圈后普通留圈每半秒一跳，重墨每四分之一秒一跳。
+      for (let t = 44; t < 85; t += extra ? 6.25 : 12.5) {
+        const flame = shape('M-6 4Q-11-5-3-10L-2-5 3-16Q12-1 5 4Z', fire) + shape('M-2 4L2-7 3 4Z', gold);
+        art += s.show(s.move(flame, [[t, x + side * 17, y + 13], [t + 7, x + side * 20, y - 4]]), t, t + 7);
+      }
+      art += s.flare(x, y, 83, fire, 1.17);
+    }
+  }
+  if (extra) art += s.show(path('M30 70a90 38 0 1 1 180 0a90 38 0 1 1-180 0', gold, 2.5), 26, 96);
+  return art + at(120, 125, ship);
+}
+
+function feathers(s: Scene, pierce: boolean): string {
+  // 横移后由散射转集中。每翼三羽收在一只纸鸢上，命中处绽开一朵金花。
+  const hitY = pierce ? 56 : 39;
+  const refill = pierce ? 76 : 63;
+  let art = s.break(93, hitY, 53, gold, refill) + s.break(147, hitY, 48, gold, refill);
+  if (pierce) {
+    art += s.break(164, 23, 63, fire);
+    const d = 'M120 109L173 5';
+    art += s.show(s.trace(d, fire, 10, 50, 66) + s.trace(d, paper, 3, 50, 66), 50, 80);
+  }
+  const streams = [-1, 1].map(side => {
+    let wing = '';
+    for (let k = 0; k < 3; k++) {
+      const dx = side * (9 + k * 3);
+      const spread = side * (8 + k * 32);
+      const focus = side * (15 + k * 11);
+      const d = (x: number) => `M${dx} 109L${x} ${hitY}`;
+      const lean = s.track('d', [[14, d(spread)], [37, d(focus)], [67, d(focus)], [94, d(spread)]]);
+      wing += `<path d="${d(focus)}" stroke="${k === 1 ? gold : fire}" stroke-width="${k === 1 ? 5 : 3.5}" stroke-dasharray="10 16">
+        ${lean}${s.track('stroke-dashoffset', [[0, k * 4], [100, k * 4 - 416]])}</path>`;
+    }
+    return wing;
+  }).join('');
+  const salvo = s.show(streams, 1, 60) + at(0, 122, ship);
+  art += s.move(salvo, [[0, 81, 0], [14, 81, 0], [32, 113, 0], [39, 120, 0], [73, 120, 0], [96, 81, 0]], 3);
+  if (s.still) art += path('M35 122h41l-9-6m9 6-9 6', gold, 3);
+  else {
+    const petals = Array.from({ length: 6 }, (_, i) => `<g transform="rotate(${60 * i})">${shape('M0-5Q-8-14 0-23Q8-14 0-5', gold)}</g>`).join('');
+    for (const [x, t] of [[93, 53], [147, 48]]) {
+      art += s.show(at(x, hitY, `<g>${s.track('scale', [[t, .2], [t + 5, .92], [t + 13, 1.18]])}${petals}</g>`), t, t + 13);
+    }
+  }
+  return art;
+}
+
+function beam(s: Scene, ward: boolean): string {
+  let art = s.break(91, 37, 19, sky) + s.break(165, 38, 49, sky);
+  const lance = path('M0 109V9', '#288483', 12) + path('M0 109V9', jade, 7) + s.show(path('M0 109V9', paper, 3.5), 19, 80);
+  const tilt = s.still ? 'transform="rotate(10 0 109)"' : '';
+  const laser = `<g ${tilt}>${s.track('rotate', [[22, '0 0 109'], [26, '10 0 109'], [55, '10 0 109'], [60, '0 0 109']])}${lance}</g>`;
+  art += s.move(s.show(laser, 0, 80) + at(0, 122, ship),
+    [[0, 91, 0], [22, 91, 0], [44, 143, 0], [49, 153, 0], [75, 153, 0], [100, 91, 0]], 3);
+  if (s.still) art += path('M48 122h63l-9-6m9 6-9 6', sky, 3) + path('M91 108V51', '#91ddf369', 4);
+  if (ward) {
+    art += s.show('<ellipse cx="91" cy="119" rx="46" ry="25" fill="#286a7759" stroke="#91ddf3" stroke-width="3"/>', 19, 46);
+    art += pellets(s, [64, 90, 112], 95, 33, 3);
+  }
+  return art;
+}
+
+function lightning(s: Scene, chain: boolean): string {
+  const bolt = (d: string, start: number, end: number, w: number) => s.show(
+    s.trace(d, '#a86cf2', w + 4, start, start + 4) + s.trace(d, '#f6e8ff', w, start, start + 4), start, end);
+  let art = at(120, 122, ship);
+  if (chain) {
+    art += s.break(98, 70, 23, violet, 61) + s.break(55, 29, 36, violet, 65) + s.break(181, 42, 49, violet);
+    art += bolt('M120 111L103 96 112 92 98 70', 16, 63, 2);
+    art += bolt('M98 70L70 58 78 51 55 29', 29, 69, 3);
+    art += bolt('M55 29L86 21 103 35 139 26 135 37 181 42', 42, 77, 4);
+    if (!s.still) art += s.flare(181, 42, 50, violet, 1.6);
+  } else {
+    art += at(82, 90, bird(violet), .85);
+    art += s.break(174, 70, 76, violet);
+    art += s.break(82, 35, 68, violet);
+    art += s.show(s.trace('M82 87Q50 55 82 35', violet, 2.5, 10, 24), 10, 39);
+    art += s.show(at(82, 35, target), 22, 74);
+    const head = 'M120 109L93 83 104 75 71 57 82 35';
+    art += bolt(head, 31, 73, 3);
+    if (!s.still) {
+      // 集中时首道雷更粗。松开后，两道雷均分火力。
+      const fork = 'M120 109L153 86 148 80 174 70';
+      art += s.show(path(head, paper, 5), 36, 55);
+      art += s.show(s.trace(fork, violet, 2, 37, 41), 37, 59);
+      art += bolt(fork, 52, 79, 3);
+    }
+    if (!s.still) art += s.flare(82, 35, 37, violet);
+  }
+  return art;
+}
+
+// 弹束到达护盾或墨池边缘时熄灭，静帧只画到拦截点。
+function pellets(s: Scene, xs: number[], y: number, start: number, gap: number): string {
+  return xs.map((x, i) => {
+    const t = start + i * gap;
+    const ball = shape('M-3 0L0-17 3 0Z', fire) + orb;
+    return s.show(s.move(ball, [[t - 23, x, 17], [t - 6, x, y - 18], [t, x, y]]), Math.max(0, t - 23), t + 2)
+      + (s.still ? at(x, y, star, .6) : s.flare(x, y, t, jade, .62));
+  }).join('');
+}
+
+function pool(s: Scene, kind: string): string {
+  const follow = kind === 'poolMoving', clear = kind === 'poolClear';
+  const water = '<ellipse rx="59" ry="32" fill="#32766a" stroke="#9adac0" stroke-width="2.5"/>' +
+    path('M-49-7Q-34-27 1-25M44-13Q62 5 31 15M16 24Q-30 32-47 7', jade, 3) +
+    path('M-21 4Q-36-15 4-15Q39-12 23 5Q7 15-3 7', '#0b4444', 6);
+  const ink = s.still ? water : `<g>${s.track('scale', [[11, 0], [19, 1], [84, 1], [95, 0]])}${water}</g>`;
+  const origin = follow ? 77 : 120;
+  const drift: Pose[] = [[0, origin, 0], [26, origin, 0], [60, 155, 0], [79, 155, 0], [100, origin, 0]];
+  let art = '';
+  if (clear) {
+    art += at(120, 93, ink) + pellets(s, [86, 121, 153, 105, 139], 66, 35, 9) + at(120, 116, ship);
+  } else {
+    const x = follow ? 161 : 120, y = follow ? 77 : 55;
+    art += follow ? s.move(at(0, 98, ink), drift, 2) : at(120, 55, ink);
+    art += s.move(kite, [[0, x, 1], [31, x, y - 26], [55, x, y], [74, x, y + 10], [100, x, 1]], 2);
+    art += s.flare(x, y, 55, fire, .9);
+    if (!s.still) art += s.flare(x, y + 8, 68, fire, .8);
+    art += s.move(at(0, 123, ship), drift, 2);
+    if (s.still) art += path('M53 124h51l-9-6m9 6-9 6', jade, 3);
+  }
+  return art;
+}
+
+function front(s: Scene, splash: boolean): string {
+  let art = at(120, 122, ship) + at(178, 91, bird(violet));
+  if (splash) {
+    art += s.break(63, 46, 68) + s.break(177, 46, 68);
+    const ring = '<ellipse rx="66" ry="37" fill="#ff754015" stroke="#ff9967" stroke-width="4"/>';
+    art += s.show(at(120, 42, `<g>${s.track('scale', [[54, 0], [70, 1]])}${ring}</g>`), 54, 80);
+  }
+  art += s.break(120, 42, 54, fire) + s.show(at(120, 42, target), 22, 60);
+  art += s.show(s.trace('M120 107V51', gold, 3.5, 5, 15), 5, 26);
+  art += s.show(s.trace('M177 88Q176 37 124 42', violet, 3, 14, 24), 14, 41);
+  art += s.show(s.trace('M60 91Q62 50 120 42', fire, 5, 33, 54), 33, 68);
+  art += s.move(bird(fire), [[0, 60, 91], [33, 60, 91], [43, 76, 61], [54, 120, 42], [71, 91, 85], [87, 60, 91]], 1);
+  return art;
+}
+
+function wings(s: Scene, recover: boolean): string {
+  const shield = path('M45 77Q120 59 195 77', '#387c79', 9) + path('M45 77Q120 59 195 77', jade, 3);
+  let art = at(120, 122, ship) + at(120, 88, bird(jade), .78) + at(181, 109, bird(gold)) + s.show(shield, 7, 92);
+  const xs = [59, 135, 88, 179, 107, 155];
+  art += pellets(s, xs, 70, 28, 8);
+  if (recover) {
+    for (const [i, x] of xs.entries()) {
+      if (s.still && i % 2 === 0) continue;
+      const t = 28 + 8 * i;
+      art += s.show(s.move(drop, [[t, x, 70], [t + 5, (x + 120) / 2, 91], [t + 11, 120, 122]]), t, t + 13);
+    }
+  } else {
+    art += s.show(s.move(drop, [[60, 181, 109], [71, 150, 101], [82, 120, 121]]), 60, 85);
+  }
+  return art;
+}
+
+function collect(s: Scene): string {
+  let art = s.show(s.trace('M40 62L200 28', jade, 5, 5, 25), 2, 47) + s.break(120, 45, 25);
+  for (const [x, y] of [[34, 43], [205, 54], [74, 78], [165, 81]]) {
+    const d = `M${x} ${y}Q${x} 108 120 122`;
+    if (s.still) art += `<path d="${d}" stroke="${gold}" stroke-dasharray="4 5"/>`;
+    const collect = s.move(star, [[31, x, y], [46, x, y + 17], [62, 120, 122], [79, x, y - 8], [100, x, y]], 0);
+    art += `<g>${s.track('opacity', [[61, 1], [65, 0], [79, 0], [91, 1]])}${collect}</g>`;
+  }
+  return art + at(120, 122, ship) + (s.still ? '' : s.flare(120, 119, 63, gold, 1.25));
+}
+
+const scenes: Record<string, (s: Scene) => string> = {
+  echo: s => echo(s, false), echoDouble: s => echo(s, true),
+  seal: s => seal(s, false), sealDouble: s => seal(s, true),
+  split: s => feathers(s, false), ember: s => feathers(s, true),
+  beam: s => beam(s, false), beamWard: s => beam(s, true),
+  mark: s => lightning(s, false), chain: s => lightning(s, true),
+  poolMoving: s => pool(s, 'poolMoving'), poolFixed: s => pool(s, 'poolFixed'), poolClear: s => pool(s, 'poolClear'),
+  front: s => front(s, false), frontSplash: s => front(s, true),
+  wings: s => wings(s, false), wingsInk: s => wings(s, true), ink: collect,
+};
+
+export function passivePreview(kind: string, icon: string, reduced = false): string {
+  const duration = kind === 'echo' || kind === 'chain' ? 3.2 : kind === 'split' ? 3.6 : 4;
+  const body = scenes[kind]?.(new Scene(reduced, duration)) ?? at(120, 86, ship);
+  return `<div class="passive-preview"><span>效果示意 · ${icon}</span><svg viewBox="0 0 240 150" aria-hidden="true" focusable="false"><g fill="none" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg></div>`;
 }
