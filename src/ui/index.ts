@@ -11,7 +11,7 @@ import { relic } from './relics';
 import { passivePreview } from './passive-preview';
 import { TALENTS } from '../game/progression';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
-import { defaultTestOptions, TEST_CAPABILITIES } from '../game/test-options';
+import { defaultTestOptions, PRACTICE_MISSIONS } from '../game/test-options';
 import { COMBO_MOVES } from '../game/combos';
 import { ACTIVE_MOVES } from '../game/moves';
 
@@ -802,7 +802,7 @@ export function createUI(): GameUI & PresentationUI {
       { el: dEl, activate: () => { if (!dStep(1)) { curDiff = DIFF_ORDER[0]; dPaint(); ev.onDifficultyChange(curDiff); } }, adjust: (d) => { if (dStep(d)) ev.onMenuSound('move'); } },
       item('设 置', () => { base = 'title'; baseData = screenData; show('settings'); cur = 'settings'; lockUntil = performance.now() + 150; }),
       item('操作说明', () => { base = 'title'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
-      item('测 试', () => show('test')),
+      item('演 武', () => show('test')),
     ];
     rs.forEach(r => {
       r.el.setAttribute('role', 'button');
@@ -812,68 +812,164 @@ export function createUI(): GameUI & PresentationUI {
     setHint('menu', 'T');
   }
 
-  // 测试入口复用现有panel/mi/键盘与手柄导航；选项保留在本次页面内。
-  const testOptions=defaultTestOptions();
-  function buildTest(passives=false) {
-    scr.classList.add('dim');
-    const p=h('div','panel test-panel','<div class="ph1">测 试</div><div class="pline"></div>',scr);
-    const menu=h('div','menu','',p);
-    const rs:Row[]=[];
-    const add=(row:Row)=>{rs.push(row);menu.appendChild(row.el);return row;};
-    const repaint=(row:Row,text:string)=>{row.el.querySelector('.ms')!.textContent=text;};
-    const toggle=(label:string,get:()=>boolean,set:(v:boolean)=>void):Row=>{
-      const row=item(label,undefined,get()?'开':'关');
-      const flip=()=>{set(!get());repaint(row,get()?'开':'关');};
-      row.activate=flip;row.adjust=d=>{set(d>0);repaint(row,get()?'开':'关');};
+  // 三幕中的实际遭遇可直接开练，行装只在本页的演武中保留。
+  const testOptions = defaultTestOptions();
+  function buildTest(page: 'route' | 'gear' | 'talents' = 'route') {
+    ik.append(scr);
+    motion.clear(scr);
+    scr.replaceChildren();
+    scr.classList.add('practice-screen');
+    const chapter = testOptions.chapter;
+    const panel = h('section', 'practice-panel ' + page, '', scr);
+    const title = page === 'route' ? '演武' : page === 'gear' ? '演武准备' : '招式';
+    const intro = page === 'route' ? '暂停可重试，演武不计入最高分。'
+      : page === 'gear' ? '只在演武中生效。' : '演武可同时练二选一的招式。进阶需搭配基础招式。';
+    h('header', '', '<h1>' + title + '</h1><p>' + intro + '</p>', panel);
+    const main = h('div', 'practice-content', '', panel);
+    const rs: Row[] = [];
+    const add = (parent: HTMLElement, key: string, row: Row) => {
+      row.el.dataset.practice = key;
+      row.el.setAttribute('role', 'button');
+      parent.append(row.el);
+      rs.push(row);
       return row;
     };
-    const returnTest=()=>{show('test');lockUntil=performance.now()+150;};
-    if(passives){
-      h('div','test-note','测试可直接选择任意技能，包含互斥组合。',p);
-      for(const t of TALENTS)add(toggle(t.name,()=>testOptions.passives.includes(t.id),v=>{
-        testOptions.passives=testOptions.passives.filter(id=>id!==t.id);if(v)testOptions.passives.push(t.id);
-      }));
-      add(item('返回测试设置',returnTest));onBack=returnTest;
-    }else{
-      const checkpoints=()=>TEST_CHECKPOINTS[testOptions.chapter].filter(c=>!c.alias);
-      const entry=()=>checkpoints().find(c=>c.id===testOptions.checkpoint)!;
-      const chapterNames=['第一章 · 晓山','第二章 · 灯河','第三章 · 云海','第四章 · 现有鲲鹏终战'];
-      const chapter=item('章节',undefined,chapterNames[testOptions.chapter-1]);
-      const point=item('起点',undefined,entry().label);
-      const phase=item('Boss阶段',undefined,'选择Boss后可调');
-      const updatePhase=()=>{phase.disabled=!entry().phases;phase.el.classList.toggle('test-disabled',phase.disabled);repaint(phase,entry().phases?`${testOptions.bossPhase} / ${entry().phases}`:'选择Boss后可调');};
-      const changeChapter=(d:number)=>{
-        testOptions.chapter=(testOptions.chapter-1+d+4)%4+1;
-        testOptions.checkpoint=checkpoints()[0].id;testOptions.bossPhase=1;
-        repaint(chapter,chapterNames[testOptions.chapter-1]);repaint(point,entry().label);updatePhase();
+    const toggle = (parent: HTMLElement, key: string, label: string, get: () => boolean, set: (v: boolean) => void) => {
+      const row = add(parent, key, item(label, undefined, '关'));
+      const paint = () => {
+        row.el.setAttribute('aria-pressed', String(get()));
+        row.el.querySelector('.ms')!.textContent = get() ? '开' : '关';
       };
-      chapter.activate=()=>changeChapter(1);chapter.adjust=changeChapter;add(chapter);
-      const changePoint=(d:number)=>{
-        const list=checkpoints(),i=list.findIndex(c=>c.id===testOptions.checkpoint);
-        testOptions.checkpoint=list[(i+d+list.length)%list.length].id;testOptions.bossPhase=1;
-        repaint(point,entry().label);updatePhase();
+      row.adjust = d => { set(d > 0); paint(); };
+      row.activate = () => row.adjust!(get() ? -1 : 1);
+      paint();
+      return row;
+    };
+    // 整行确认进入选中的波次或阶段，两侧箭头只切换，不触发开局。
+    const stepper = (row: Row, n: number, initial: number, paint: (i: number, changed: boolean) => string) => {
+      let index = initial;
+      const value = row.el.querySelector<HTMLElement>('.ms')!;
+      const change = (d: number) => {
+        index = (index + d + n) % n;
+        value.textContent = paint(index, d !== 0);
+        if (d) ev.onMenuSound('move');
       };
-      point.activate=()=>changePoint(1);point.adjust=changePoint;add(point);
-      const changePhase=(d:number)=>{if(!entry().phases)return;testOptions.bossPhase=(testOptions.bossPhase-1+d+entry().phases!)%entry().phases!+1;updatePhase();};
-      phase.activate=()=>changePhase(1);phase.adjust=changePhase;updatePhase();add(phase);
-      add(toggle('无敌',()=>testOptions.god,v=>testOptions.god=v));
-      add(toggle('满墨',()=>testOptions.fullInk,v=>testOptions.fullInk=v));
-      add(toggle('满泼墨',()=>testOptions.fullBombs,v=>testOptions.fullBombs=v));
-      for(const [label,available] of [['执笔笔力',TEST_CAPABILITIES.brushPower],['已解锁笔法',TEST_CAPABILITIES.brushMethods],['泼墨成长',TEST_CAPABILITIES.bombGrowth]] as const){
-        const row=item(label,undefined,available?'待接入':'尚未实装');row.disabled=true;row.el.classList.add('test-disabled');add(row);
+      for (const d of [-1, 1]) {
+        const arrow = h('button', 'practice-step', d < 0 ? '‹' : '›');
+        arrow.setAttribute('aria-label', d < 0 ? '上一项' : '下一项');
+        arrow.onclick = e => { e.stopPropagation(); focus(rs.indexOf(row), false); change(d); };
+        if (d < 0) value.before(arrow); else value.after(arrow);
       }
-      const kinds=['chiyan','laodun','moyuan','suanpan'] as const;
-      const names=['赤燕','老盾','墨鸢','算盘'];
-      const note=h('div','test-note','伙伴最多选两名。第一章可直接练习画桥。',p);
-      kinds.forEach((kind,i)=>add(toggle(`伙伴 · ${names[i]}`,()=>testOptions.companions.includes(kind),v=>{
-        if(v&&!testOptions.companions.includes(kind)&&testOptions.companions.length>=2){note.textContent='伙伴最多2名，请先取消一名。';return;}
-        testOptions.companions=testOptions.companions.filter(k=>k!==kind);if(v)testOptions.companions.push(kind);
-      })));
-      add(item('被动技能',()=>{clearScreen();scr.classList.add('on');buildTest(true);lockUntil=performance.now()+150;},`${testOptions.passives.length} 项已选`));
-      const start=item('进入测试',()=>ev.onTestStart?.(structuredClone(testOptions)));start.el.dataset.testAction='start';add(start);
-      const back=()=>show('title',screenData,true);add(item('返回标题',back));onBack=back;
+      row.adjust = change;
+      change(0);
+    };
+    const back = () => buildTest();
+    let initialFocus = 0;
+    if (page === 'route') {
+      const scenes = h('div', 'practice-scenes', '', main);
+      const select = (n: number) => {
+        testOptions.chapter = n;
+        testOptions.checkpoint = 'start';
+        testOptions.bossPhase = 1;
+        buildTest();
+      };
+      for (const [i, name] of ['晓山返笔', '灯河还名', '云垣断律'].entries()) {
+        const row = add(scenes, 'stage-' + (i + 1), item(name, () => select(i + 1), '第' + CN[i + 1] + '幕'));
+        row.el.setAttribute('aria-pressed', String(i + 1 === Math.min(3, chapter)));
+        row.adjust = d => select((i + d + 3) % 3 + 1);
+      }
+      const list = h('div', 'practice-list', '', main);
+      initialFocus = rs.length;
+      const selectPoint = (checkpoint: string, phase = 1) => {
+        testOptions.checkpoint = checkpoint;
+        testOptions.bossPhase = phase;
+      };
+      const start = (checkpoint: string, phase = 1) => {
+        selectPoint(checkpoint, phase);
+        ev.onTestStart?.({ ...testOptions });
+      };
+      const points = TEST_CHECKPOINTS[chapter];
+      if (chapter !== 4) {
+        h('h2', '', ['护桥', '救舟', '引雷'][chapter - 1], list);
+        for (const m of PRACTICE_MISSIONS[chapter - 1]) {
+          const row = add(list, m.id, item(m.title, () => start(m.id), m.hint));
+          if (testOptions.checkpoint === m.id) initialFocus = rs.indexOf(row);
+          row.adjust = d => select((chapter - 1 + d + 3) % 3 + 1);
+        }
+      }
+      h('h2', '', chapter === 4 ? '鲲鹏终战' : '首领', list);
+      for (const p of points.filter(p => p.phases)) {
+        let phase = testOptions.checkpoint === p.id ? testOptions.bossPhase : 1;
+        const row = add(list, p.id, item(p.label.split(' · ')[0], () => start(p.id, phase), '阶段'));
+        if (testOptions.checkpoint === p.id) initialFocus = rs.indexOf(row);
+        stepper(row, p.phases!, phase - 1, (i, changed) => {
+          phase = i + 1;
+          if (changed) selectPoint(p.id, phase);
+          return phase + ' / ' + p.phases + ' 阶段';
+        });
+      }
+      if (chapter === 3) add(list, 'final', item('鲲鹏终战', () => select(4), '跳过幕间对白'));
+      if (chapter !== 4) {
+        h('h2', '', '全幕', list);
+        const waves = points.filter(p => !p.alias && /^[WE]\d+$/.test(p.id));
+        let wave = waves[0];
+        const row = add(list, 'wave', item('自选波次', () => start(wave.id), '波次'));
+        const index = waves.findIndex(p => p.id === testOptions.checkpoint);
+        if (index >= 0 && !PRACTICE_MISSIONS[chapter - 1].some(m => m.id === testOptions.checkpoint)) initialFocus = rs.indexOf(row);
+        stepper(row, waves.length, Math.max(0, index), (i, changed) => {
+          wave = waves[i];
+          if (changed) selectPoint(wave.id);
+          row.el.dataset.checkpoint = wave.id;
+          return (i + 1) + ' / ' + waves.length + ' 波';
+        });
+        add(list, 'start', item('从头练起', () => start('start'), '本幕开场'));
+      }
+      const footer = h('div', 'practice-actions', '', panel);
+      add(footer, 'gear', item('演武准备', () => buildTest('gear'),
+        '笔力 ' + testOptions.brushPower + ' · 泼墨 ' + testOptions.bombLevel + ' · 招式 ' + testOptions.passives.length + ' · 伙伴 ' + testOptions.companions.length));
+      onBack = chapter === 4 ? () => select(3) : () => show('title', screenData, true);
+      add(footer, 'back', item(chapter === 4 ? '返回第三幕' : '返回标题', onBack));
+    } else if (page === 'gear') {
+      const left = h('div', 'practice-list', '<h2>等级</h2>', main);
+      for (const key of ['brushPower', 'bombLevel'] as const) {
+        const row = add(left, key, item(key === 'brushPower' ? '笔力' : '泼墨', undefined, '等级'));
+        stepper(row, 5, testOptions[key] - 1, i => { testOptions[key] = i + 1; return CN[i + 1] + '级'; });
+        row.activate = () => row.adjust!(1);
+      }
+      h('h2', '', '辅助', left);
+      for (const [key, label] of [['god', '无敌'], ['fullInk', '墨量常满'], ['fullBombs', '泼墨常满']] as const) {
+        toggle(left, key, label, () => testOptions[key], v => testOptions[key] = v);
+      }
+      const right = h('div', 'practice-list', '<h2>伙伴</h2>', main);
+      const note = h('p', 'practice-note', '最多携带两名伙伴', right);
+      for (const [kind, label] of [['chiyan', '赤燕 · 追击'], ['laodun', '老盾 · 挡弹'], ['moyuan', '墨鸢 · 缚敌'], ['suanpan', '算盘 · 回墨']] as const) {
+        toggle(right, kind, label, () => testOptions.companions.includes(kind), enabled => {
+          const kept = testOptions.companions.filter(k => k !== kind);
+          if (enabled && kept.length === 2) { note.textContent = '已满两名，请先撤下一名'; return; }
+          testOptions.companions = enabled ? [...kept, kind] : kept;
+          note.textContent = '最多携带两名伙伴';
+        });
+      }
+      const footer = h('div', 'practice-actions', '', panel);
+      add(footer, 'talents', item('选取招式', () => buildTest('talents'), '已学 ' + testOptions.passives.length + ' 式'));
+      add(footer, 'back', item('返回演武', back));
+      onBack = back;
+    } else {
+      for (const t of TALENTS) {
+        const row = toggle(main, t.id, t.name, () => testOptions.passives.includes(t.id), enabled => {
+          testOptions.passives = testOptions.passives.filter(id => id !== t.id);
+          if (enabled) testOptions.passives.push(t.id);
+        });
+        row.el.querySelector('.mk')!.innerHTML = passiveIcon(t.id, t.icon);
+        h('p', '', esc(t.description), row.el);
+      }
+      onBack = () => buildTest('gear');
+      add(panel, 'back', item('返回准备', onBack));
     }
-    setMenu(rs);setHint('menu','X');
+    setMenu(rs);
+    focus(initialFocus, false);
+    hint = h('div', 'hint', '', panel);
+    setHint('menu', 'X');
   }
 
   function backToBase() {
@@ -934,6 +1030,11 @@ export function createUI(): GameUI & PresentationUI {
       })),
     ];
     quit.el.dataset.action = 'quit';
+    if (screenData.retryPractice) {
+      const retry = item('重试本段', screenData.retryPractice);
+      retry.el.dataset.action = 'retry-practice';
+      rs.splice(1, 0, retry);
+    }
     rs.forEach((r) => menu.appendChild(r.el));
     setMenu(rs);
     h('div', 'pkeys', '', p);

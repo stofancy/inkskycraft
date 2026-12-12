@@ -81,11 +81,24 @@ export class Game implements UIEvents {
     if (!entry) return;
     const selected = structuredClone(options);
     selected.bossPhase = Math.max(1, Math.min(entry.phases ?? 1, Math.trunc(selected.bossPhase) || 1));
+    const level = (n: number) => Math.min(5, Math.max(1, Math.trunc(n) || 1));
+    selected.brushPower = level(selected.brushPower);
+    selected.bombLevel = level(selected.bombLevel);
     selected.companions = [...new Set(selected.companions)].filter((k) => ['chiyan', 'laodun', 'moyuan', 'suanpan'].includes(k)).slice(0, 2);
     selected.passives = [...new Set(selected.passives)].filter((id) => TALENTS.some((t) => t.id === id));
-    this.world.newGame();
     this.testRun = selected;
-    this.startStage(selected.chapter - 1, selected);
+    this.beginPractice(selected);
+  }
+
+  private beginPractice(options: TestRunOptions): void {
+    this.world.newGame();
+    this.input.consume('bomb');
+    this.input.consume('brush');
+    this.startStage(options.chapter - 1, options);
+  }
+
+  private saveRecord(): void {
+    if (!this.testRun) saveHiScore(this.world.hiScore);
   }
 
   onResume(): void {
@@ -101,7 +114,7 @@ export class Game implements UIEvents {
   }
 
   onQuitToTitle(): void {
-    saveHiScore(this.world.hiScore);
+    this.saveRecord();
     this.toTitle();
   }
 
@@ -231,9 +244,12 @@ export class Game implements UIEvents {
   // ------------------------------------------------------------ 流程
 
   toTitle(): void {
-    this.testRun = null;
     this.state = 'title';
     this.world.resetStage();
+    if (this.testRun) {
+      this.testRun = null;
+      this.world.newGame();
+    }
     this.r.setBackground('title');
     this.audio.music('title', 1.5);
     this.ui.screen('title', { moves: this.moveCards(), settings: this.settings, hiScore: this.world.hiScore, difficulty: this.world.diffId });
@@ -253,6 +269,8 @@ export class Game implements UIEvents {
       w.checkpointTarget = test.checkpoint === 'start' ? null : test.checkpoint;
       w.scroll = TEST_CHECKPOINTS[test.chapter].find((p) => p.id === test.checkpoint)!.scroll;
       w.companions.setTestSelection(test.companions);
+      w.progression.brushLevel = test.brushPower;
+      w.progression.bombLevel = test.bombLevel;
       for (const id of test.passives) w.progression.talents.set(id, 1);
       this.applyDebug();
     }
@@ -271,14 +289,14 @@ export class Game implements UIEvents {
   private toResults(def: StageDef): void {
     const w = this.world;
     const bonus = (w.noMiss ? 200000 : 0) + w.player.bombs * 20000 + w.maxChain * 500 + w.brush.sealed * 100;
-    if (def.index >= 1 && def.index <= 3) this.savedByStage[def.index - 1] = w.rescued;
+    if (!this.testRun && def.index >= 1 && def.index <= 3) this.savedByStage[def.index - 1] = w.rescued;
     const res: StageResult = {
       stage: def.index, stageName: def.name, score: w.score, kills: w.kills, graze: w.graze,
       rescued: w.rescued, ripostes: w.riposte.count,
       sealed: w.brush.sealed, maxChain: w.maxChain, noMiss: w.noMiss, bonus,
     };
     w.addScore(bonus);
-    saveHiScore(w.hiScore);
+    this.saveRecord();
     this.state = 'results';
     this.audio.music('clear', 0.5);
     this.audio.sfx('stage_clear');
@@ -293,7 +311,7 @@ export class Game implements UIEvents {
 
   private toGameOver(): void {
     const w = this.world;
-    saveHiScore(w.hiScore);
+    this.saveRecord();
     this.state = 'gameover';
     this.audio.music('gameover', 1);
     this.ui.screen('gameover', { finalScore: w.score, hiScore: w.hiScore });
@@ -301,7 +319,7 @@ export class Game implements UIEvents {
 
   private toEnding(): void {
     const w = this.world;
-    saveHiScore(w.hiScore);
+    this.saveRecord();
     this.state = 'ending';
     this.r.setBackground('title');
     this.audio.music('ending', 2);
@@ -319,7 +337,12 @@ export class Game implements UIEvents {
           w.moves.resetInput();
           w.brush.interrupt();
           this.audio.setBrushLoop?.(false);
-          this.ui.screen('pause', { settings: this.settings, moves: this.moveCards(), loadout: this.loadout() });
+          this.ui.screen('pause', {
+            settings: this.settings, moves: this.moveCards(), loadout: this.loadout(),
+            retryPractice: this.testRun ? () => {
+              if (this.state === 'paused' && this.testRun) this.beginPractice(this.testRun);
+            } : undefined,
+          });
           this.audio.sfx('menu_ok');
           break;
         }

@@ -1,78 +1,267 @@
-// 测试入口验收：正式构建里的DOM菜单启动、命名检查点、Boss阶段、开关与普通开局隔离。
-// node tools/validate-test-menu.mjs <url> <证据目录>；使用独立无头Chrome，未使用?stage/skip。
+// 正式构建验收演武入口、练习内容、重试和最高分隔离。仅使用独立临时浏览器。
+// node tools/validate-test-menu.mjs <预览 URL> <证据目录>
 import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-const url=process.argv[2]??'http://127.0.0.1:5181/';
-const out=resolve(process.argv[3]??'.shots/p3-01');mkdirSync(out,{recursive:true});
-const errors=[];const report={url,build:'production preview',cases:[],checks:[],errors};
-const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH ?? '/usr/bin/google-chrome',pipe:true,headless:true,protocolTimeout:120000,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required','--no-first-run']});
-try{
- const page=await browser.newPage();await page.setViewport({width:1600,height:900});
- page.on('pageerror',e=>errors.push(e.message));
- page.on('console',m=>{if(m.type()==='error'||/INVALID_OPERATION|INVALID_FRAMEBUFFER/.test(m.text()))errors.push(m.text());});
- page.on('response',r=>{if(r.status()>=400)errors.push(`${r.status()} ${r.url()}`);});
- await page.goto('about:blank');await new Promise(r=>setTimeout(r,1800));
- await page.goto(url,{waitUntil:'load'});await page.waitForFunction(()=>window.__game?.state==='title',{timeout:60000});
- await new Promise(r=>setTimeout(r,700));
- await page.evaluate(()=>{window.requestAnimationFrame=()=>0;});await new Promise(r=>setTimeout(r,100));
- report.bundle=await page.evaluate(()=>[...document.scripts].map(s=>s.src).filter(Boolean));
- assert(report.bundle.some(s=>/\/assets\//.test(s)),'需验收正式构建');
- const click=async label=>page.evaluate(label=>{
-  const row=[...document.querySelectorAll('.scr:not([aria-hidden]) .mi')].find(e=>e.querySelector('.ml')?.textContent===label);
-  if(!row)throw Error(`缺少菜单项 ${label}`);row.click();
- },label);
- const text=async label=>page.evaluate(label=>[...document.querySelectorAll('.scr:not([aria-hidden]) .mi')].find(e=>e.querySelector('.ml')?.textContent===label)?.querySelector('.ms')?.textContent,label);
- const cycle=async(label,wanted)=>{for(let i=0;i<100;i++){if((await text(label))?.startsWith(wanted))return;await click(label);}throw Error(`未找到 ${label}/${wanted}`);};
- const ticks=async seconds=>page.evaluate(seconds=>{const g=window.__game;for(let i=0;i<seconds*60;i++){g.input.poll();g.update(1/60);}g.render();},seconds);
- const state=async()=>page.evaluate(()=>{const g=window.__game,w=g.world,b=w.enemies.find(e=>e.def.boss&&!e.dead);return {state:g.state,chapter:w.stageIndex,checkpoint:w.currentCheckpoint,time:w.t,bodyCount:w.contentStats.bodies,score:w.score,boss:b?{name:b.def.boss.name,phase:b.data.phase,start:b.data.startPhase,parts:w.enemies.filter(e=>!e.dead&&e!==b).map(e=>e.data.weakLabel)}:null,options:g.testRun,ink:w.player.ink,bombs:w.player.bombs,invuln:w.player.invuln,companions:w.hud(60).companions.map(c=>c.kind),passives:[...w.progression.talents.keys()]};});
- await click('测 试');
- assert.equal(await text('执笔笔力'),'尚未实装');assert.equal(await text('已解锁笔法'),'尚未实装');assert.equal(await text('泼墨成长'),'尚未实装');
- await click('伙伴 · 赤燕');await click('伙伴 · 老盾');await click('伙伴 · 墨鸢');
- assert.equal(await text('伙伴 · 墨鸢'),'关','最多两名');
- await click('被动技能');await click('双路火羽');await click('雷击增伤');await click('返回测试设置');
- await click('无敌');await click('满墨');await click('满泼墨');
- await cycle('起点','E08');
- await new Promise(r=>setTimeout(r,600));await page.screenshot({path:`${out}/test-menu.png`});
- await click('进入测试');await ticks(2);
- let s=await state();assert.equal(s.chapter,1);assert.equal(s.checkpoint,'E08');assert.equal(s.bodyCount,6,'E08 开场两秒只生成本轮前六机');assert.equal(s.score,0,'跳过前段不产生击杀分');
- assert.deepEqual(s.companions,['chiyan','laodun']);assert.deepEqual(s.passives,['R1','T4']);
- await page.evaluate(()=>{const p=window.__game.world.player;p.ink=.1;p.bombs=0;p.invuln=0;});await ticks(1/60);
- s=await state();assert(s.ink>.99&&s.bombs===7&&s.invuln>.9);report.checks.push('资源/无敌开关生效；伙伴最多2名，任选被动技能生效');
- await new Promise(r=>setTimeout(r,800));
- await page.screenshot({path:`${out}/ch1-e08.png`});report.cases.push({name:'第一章E08（旧段映射）',...s});
- await page.evaluate(()=>window.__game.toTitle());await click('测 试');
- await cycle('起点','练习 · 直接画桥');await click('进入测试');await ticks(1);
- assert.equal(await page.evaluate(()=>window.__game.world.trial?.kind),'bridge');
- assert.equal((await state()).bodyCount,0);
- report.checks.push('断桥入口直达运笔教学');
- for(const c of [{chapter:1,entry:'纸龙',phase:1,seconds:6,file:'ch1-serpent'},{chapter:1,entry:'铜雀',phase:3,seconds:11,file:'ch1-sparrow-p3'},{chapter:2,entry:'蜃',phase:1,seconds:6,file:'ch2-mirage'}]){
-  await page.evaluate(()=>window.__game.toTitle());await click('测 试');
-  await cycle('章节',c.chapter===1?'第一章':'第二章');await cycle('起点',c.entry);
-  for(let i=1;i<c.phase;i++)await click('Boss阶段');
-  await click('进入测试');await ticks(c.seconds);s=await state();
-  assert.equal(s.chapter,c.chapter);assert(s.boss,c.entry);assert.equal(s.boss.phase,c.phase);assert.equal(s.boss.start,c.phase);assert.equal(s.bodyCount,0,'直接Boss入口不得生成杂兵');assert.equal(s.score,0,'阶段跳过不得结算前段击杀分');
-  await new Promise(r=>setTimeout(r,800));
-  await page.screenshot({path:`${out}/${c.file}.png`});report.cases.push({name:c.file,...s});
- }
- // 各Boss末段不经过此前攻击/无限等待；第四章使用现有终战独立测试脚本。
- for(const c of [{chapter:1,entry:'纸龙',phase:2},{chapter:1,entry:'铜雀',phase:6},{chapter:2,entry:'宝塔',phase:3},{chapter:2,entry:'蜃',phase:6},{chapter:3,entry:'雷公',phase:2},{chapter:4,entry:'鲲',phase:4},{chapter:4,entry:'鹏',phase:3}]){
-  await page.evaluate(()=>window.__game.toTitle());await click('测 试');
-  await cycle('章节',['第一章','第二章','第三章','第四章'][c.chapter-1]);await cycle('起点',c.entry);
-  c.phase=Number((await text('Boss阶段')).split('/')[1].trim());
-  for(let i=1;i<c.phase;i++)await click('Boss阶段');await click('进入测试');await ticks(c.entry==='蜃'?11:8);
-  s=await state();assert(s.boss,c.entry);assert.equal(s.boss.start,c.phase);assert.equal(s.boss.phase,c.phase);report.checks.push({entry:c.entry,chapter:c.chapter,phase:c.phase,passed:true});
- }
- // 普通开始必须清掉测试开关、伙伴限制和强制技能。
- await page.evaluate(()=>window.__game.toTitle());await click('开 始');await ticks(.5);s=await state();
- assert.equal(s.options,null);assert.equal(s.chapter,1);assert.equal(s.companions.length,4);assert.equal(s.passives.length,0);assert(s.ink<1&&s.bombs<7);report.checks.push('普通开始清除测试状态与技能，恢复现有默认伙伴');
- // 检查菜单在窄屏可滚动，且菜单操作可由键盘导航。
- await page.evaluate(()=>{window.__game.toTitle();window.__game.render();});await page.setViewport({width:900,height:1200});await click('测 试');await new Promise(r=>setTimeout(r,500));
- await page.screenshot({path:`${out}/test-menu-portrait.png`});
- await page.keyboard.down('ArrowDown');await page.evaluate(()=>{const g=window.__game;g.input.poll();g.update(1/60);});await page.keyboard.up('ArrowDown');
- const focus=await page.evaluate(()=>document.querySelector('.scr:not([aria-hidden]) .mi.on .ml')?.textContent);assert.equal(focus,'起点');report.checks.push('竖屏菜单与真实键盘导航通过');
- assert.deepEqual(errors,[]);report.status='passed';
-}catch(e){report.status='failed';report.failure=String(e);throw e;}
-finally{writeFileSync(`${out}/validation.json`,JSON.stringify(report,null,2)+'\n');await browser.close();}
-console.log(JSON.stringify({status:report.status,cases:report.cases.length,checks:report.checks.length,errors:errors.length}));
+import { setTimeout as delay } from 'node:timers/promises';
+
+const url = process.argv[2] ?? 'http://127.0.0.1:4173/';
+const out = resolve(process.argv[3] ?? '.shots/practice');
+mkdirSync(out, { recursive: true });
+const errors = [];
+const report = { url, cases: [], checks: [], errors };
+const browser = await puppeteer.launch({
+  executablePath: process.env.CHROME_PATH ?? process.env.PUPPETEER_EXECUTABLE_PATH ?? '/usr/bin/google-chrome',
+  pipe: true, headless: true, protocolTimeout: 120000,
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
+    '--autoplay-policy=no-user-gesture-required', '--no-first-run'],
+});
+try {
+  const page = await browser.newPage();
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error' || /INVALID_OPERATION|INVALID_FRAMEBUFFER/.test(m.text())) errors.push(m.text()); });
+  page.on('response', r => { if (r.status() >= 400) errors.push(r.status() + ' ' + r.url()); });
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  async function boot() {
+    await page.goto(url, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__game?.state === 'title', { timeout: 60000 });
+    await page.evaluate(async () => {
+      const raf = window.requestAnimationFrame;
+      const next = new Promise(resolve => raf(resolve));
+      window.requestAnimationFrame = () => 0;
+      await next;
+      window.requestAnimationFrame = raf;
+      await document.fonts.ready;
+    });
+    await delay(300);
+  }
+  const screen = '.scr.on:not([aria-hidden]) ';
+  const selector = key => screen + '[data-practice="' + key + '"]';
+  const choose = key => page.$eval(selector(key), e => e.click());
+  const change = (key, prev = false) => page.$eval(selector(key) + ' .practice-step:' + (prev ? 'first' : 'last') + '-of-type', e => e.click());
+  const title = label => page.$eval(screen + '.title-menu', (menu, label) => {
+    const row = [...menu.querySelectorAll('.mi')].find(e => e.querySelector('.ml').textContent === label);
+    if (!row) throw Error('找不到标题选项 ' + label);
+    row.click();
+  }, label);
+  async function open(chapter) {
+    await page.evaluate(() => window.__game.toTitle());
+    await title('演 武');
+    await choose('stage-' + Math.min(3, chapter));
+    if (chapter === 4) await choose('final');
+  }
+  const ticks = frames => page.evaluate(frames => {
+    const g = window.__game;
+    for (let i = 0; i < frames; i++) { g.input.poll(); g.update(1 / 60); }
+  }, frames);
+  async function key(code) {
+    await page.keyboard.down(code); await ticks(1);
+    await page.keyboard.up(code); await ticks(1);
+  }
+  const state = () => page.evaluate(() => {
+    const g = window.__game, w = g.world, b = w.enemies.find(e => e.def.boss && !e.dead);
+    return {
+      state: g.state, chapter: w.stageIndex, checkpoint: w.currentCheckpoint, time: w.t,
+      bodyCount: w.contentStats.bodies, score: w.score, hiScore: w.hiScore, saved: localStorage.getItem('inksky.hiscore.v1'),
+      boss: b ? { name: b.def.boss.name, phase: b.data.phase, start: b.data.startPhase } : null,
+      options: g.testRun, ink: w.player.ink, bombs: w.player.bombs, invuln: w.player.invuln,
+      companions: w.hud(60).companions.map(c => c.kind), passives: [...w.progression.talents.keys()],
+      brushLevel: w.progression.brushLevel, bombLevel: w.progression.bombLevel, credits: w.shop.credits,
+    };
+  });
+  async function shot(name) {
+    await page.evaluate(() => window.__game.render());
+    await delay(320);
+    await page.screenshot({ path: out + '/' + name + '.png' });
+  }
+  async function routeShot(size) {
+    await shot('practice-' + size);
+    const layout = await page.$eval('.practice-screen:not([aria-hidden])', el => ({
+      fits: el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1,
+      width: el.scrollWidth, height: el.scrollHeight, text: el.innerText,
+    }));
+    assert.ok(layout.fits, size + ' ' + JSON.stringify(layout));
+    assert.doesNotMatch(layout.text, /测试|尚未实装|待接入/);
+  }
+
+  await page.setViewport({ width: 1440, height: 900 });
+  await boot();
+  report.bundle = await page.evaluate(() => [...document.scripts].map(s => s.src).filter(Boolean));
+  assert.ok(report.bundle.some(s => /\/assets\//.test(s)), '需验收正式构建');
+  await title('演 武');
+  await routeShot('1440');
+  await key('ArrowRight');
+  assert.ok(await page.$(selector('W07') + '.on'), '左右切幕直达救舟');
+  await key('ArrowRight');
+  assert.ok(await page.$(selector('W11') + '.on'), '左右切幕直达引雷');
+  await page.setViewport({ width: 1024, height: 768 });
+  await routeShot('1024');
+  await key('ArrowDown');
+  assert.ok(await page.$(selector('W17') + '.on'), '上下选择练习');
+  await choose('stage-1');
+  await choose('gear');
+  await change('brushPower', true);
+  await change('bombLevel');
+  for (const name of ['god', 'fullInk', 'fullBombs', 'chiyan', 'laodun', 'moyuan']) await choose(name);
+  assert.equal(await page.$eval(selector('moyuan'), el => el.getAttribute('aria-pressed')), 'false', '至多两名伙伴');
+  await shot('gear');
+  await choose('talents');
+  const skills = ['R1', 'T4', 'W1', 'W2', 'W3', 'W4'];
+  for (const id of skills) await choose(id);
+  await shot('talents');
+  await key('Escape');
+  await key('Escape');
+  for (let i = 0; i < 24 && await page.$eval(selector('wave'), e => e.dataset.checkpoint) !== 'E08'; i++) await change('wave');
+  await choose('wave');
+  await ticks(120);
+  let s = await state();
+  assert.equal(s.chapter, 1);
+  assert.equal(s.checkpoint, 'E08');
+  assert.equal(s.bodyCount, 6, 'E08 前两秒只生成本轮六机');
+  assert.equal(s.score, 0, '跳过前段无击杀分');
+  assert.deepEqual(s.companions, ['chiyan', 'laodun']);
+  assert.deepEqual(s.passives, skills);
+  assert.equal(s.brushLevel, 5);
+  assert.equal(s.bombLevel, 2);
+  await page.evaluate(() => { const p = window.__game.world.player; p.ink = .1; p.bombs = p.invuln = 0; });
+  await ticks(1);
+  s = await state();
+  assert.ok(s.ink > .99 && s.bombs === 7 && s.invuln > .9);
+  report.cases.push(s);
+  await shot('ch1-e08');
+  await page.evaluate(() => {
+    const w = window.__game.world;
+    w.addScore(765432);
+    w.shop.credits = 5;
+    w.progression.brushLevel = 1;
+    w.progression.bombLevel = 4;
+  });
+  assert.equal((await state()).hiScore, 0, '练习分数不能成为本地最高分');
+  await key('Escape');
+  await shot('retry');
+  await page.click(screen + '[data-action="retry-practice"]');
+  await ticks(2);
+  const retry = await state();
+  assert.equal(retry.state, 'playing');
+  assert.ok(retry.time < .1 && retry.credits === 0 && retry.score === 0);
+  for (const prop of ['chapter', 'checkpoint', 'options', 'passives', 'companions', 'brushLevel', 'bombLevel']) {
+    assert.deepEqual(retry[prop], s[prop], '重试未恢复 ' + prop);
+  }
+  await page.evaluate(() => { const g = window.__game; g.world.recordRescue(3); g.toResults(g.stages[0]); });
+  assert.equal((await state()).saved, null, '练习结算不写入纪录');
+  await page.evaluate(() => window.__game.onResultsDone());
+  assert.equal((await state()).state, 'title', '练习结算不进入下一幕');
+  assert.deepEqual(await page.evaluate(() => window.__game.savedByStage), [0, 0, 0]);
+  report.checks.push('波次、伙伴、招式、等级、资源与暂停重试；结算无正式进度');
+
+  const missions = [
+    [1, 'RAID', 'raid'], [1, 'BRIDGE', 'bridge'], [1, 'BRUSH', 'cut'],
+    [2, 'W07', 'rope'], [2, 'W23', 'ferry'], [2, 'W39', 'riverSeal'], [2, 'W55', 'pursuit'],
+    [3, 'W11', 'single'], [3, 'W17', 'fork'], [3, 'W23', 'link'], [3, 'W31', 'relay'], [3, 'W45', 'seal'],
+  ];
+  for (const [chapter, id, cue] of missions) {
+    await open(chapter);
+    await choose(id);
+    await ticks(12);
+    const s = await state();
+    assert.equal(s.chapter, chapter);
+    assert.equal(s.checkpoint, id);
+    assert.ok(await page.evaluate(cue => {
+      const w = window.__game.world;
+      return !!(cue === 'raid' ? w.bridge : w.trial?.kind === cue ||
+        w.enemies.some(e => !e.dead && (e.data.storm === cue || e.data.cue === cue)));
+    }, cue), '未直达练习 ' + cue);
+    if (chapter === 1) assert.equal(s.bodyCount, 0);
+    report.checks.push({ chapter, id, cue });
+  }
+
+  const bosses = [
+    [1, 'SERPENT', 1, 6], [1, 'SPARROW', 3, 11], [2, 'MIRAGE', 1, 6],
+    [1, 'SERPENT'], [1, 'SPARROW'], [2, 'PAGODA'], [2, 'MIRAGE'],
+    [3, 'LEIGONG'], [3, 'KUN'], [3, 'PENG'], [4, 'KUN'], [4, 'PENG'],
+  ];
+  for (const [chapter, id, phase, seconds] of bosses) {
+    await open(chapter);
+    const last = await page.$eval(selector(id) + ' .ms', el => Number(el.textContent.match(/\/\s*(\d+)/)[1]));
+    if (!phase) await change(id, true);
+    else for (let i = 1; i < phase; i++) await change(id);
+    if (id === 'SPARROW' && phase === 3) {
+      await choose('gear');
+      await choose('back');
+      assert.ok(await page.$(selector(id) + '.on'), '演武准备后仍选中原阶段');
+    }
+    await choose(id);
+    await ticks(60 * (seconds ?? (id === 'MIRAGE' ? 11 : 8)));
+    const s = await state();
+    assert.equal(s.chapter, chapter);
+    assert.equal(s.checkpoint, id);
+    assert.equal(s.boss?.start, phase ?? last, id);
+    assert.equal(s.boss?.phase, phase ?? last, id);
+    assert.equal(s.bodyCount, 0, '首领入口不应生成先前波次');
+    assert.equal(s.score, 0, '阶段跳过不应结算先前战绩');
+    if (phase) await shot('ch' + chapter + '-' + id.toLowerCase() + '-p' + phase);
+    report.cases.push(s);
+    if (id === 'SPARROW' && phase === 3) {
+      await key('Escape');
+      await delay(260);
+      await key('ArrowDown');
+      assert.ok(await page.$(screen + '[data-action="retry-practice"].on'));
+      await key('Enter');
+      await ticks(60 * 6);
+      const retry = await state();
+      assert.equal(retry.boss?.start, phase, '重试直达原首领阶段');
+      assert.equal(retry.boss?.phase, phase);
+      assert.ok(retry.time < s.time);
+      report.checks.push('演武准备、键盘重试保留铜雀第三阶段');
+    }
+  }
+  await page.evaluate(() => { const g = window.__game; g.world.addScore(500000); g.toGameOver(); });
+  assert.equal((await state()).saved, null, '演武失败不写入纪录');
+  await page.evaluate(() => window.__game.onQuitToTitle());
+  await title('开 始');
+  await ticks(30);
+  s = await state();
+  assert.equal(s.options, null);
+  assert.equal(s.chapter, 1);
+  assert.equal(s.companions.length, 4);
+  assert.deepEqual(s.passives, []);
+  assert.ok(s.ink < 1 && s.bombs < 7 && s.brushLevel === 1 && s.bombLevel === 1);
+  await key('Escape');
+  assert.equal(await page.$(screen + '[data-action="retry-practice"]'), null);
+  await page.evaluate(() => { const g = window.__game; g.world.addScore(12345); g.onQuitToTitle(); });
+  assert.equal((await state()).saved, '12345', '正式局仍可保存纪录');
+  await title('演 武');
+  await choose('stage-1');
+  await choose('BRIDGE');
+  await ticks(5);
+  await page.evaluate(() => window.__game.world.addScore(98765));
+  await key('Escape');
+  await delay(300);
+  await page.click(screen + '[data-action="quit"]');
+  await page.click(screen + '[data-action="quit"]');
+  s = await state();
+  assert.equal(s.state, 'title');
+  assert.equal(s.hiScore, 12345);
+  assert.equal(s.saved, '12345');
+  report.checks.push('正式开局清除练习配置；演武失败、暂停退出保留正式纪录');
+
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await boot();
+  await title('演 武');
+  await page.tap(selector('stage-3'));
+  await routeShot('390');
+  await page.tap(selector('W11'));
+  await ticks(3);
+  assert.equal((await state()).checkpoint, 'W11', '手机轻触直达引雷');
+  assert.deepEqual(errors, []);
+  report.status = 'passed';
+} catch (e) {
+  report.status = 'failed';
+  report.failure = String(e);
+  throw e;
+} finally {
+  writeFileSync(out + '/validation.json', JSON.stringify(report, null, 2) + '\n');
+  await browser.close();
+}
+console.log(JSON.stringify({ status: report.status, cases: report.cases.length, checks: report.checks.length, errors, out }));

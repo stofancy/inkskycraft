@@ -653,7 +653,7 @@ export class World implements G {
 
   addScore(n: number): void {
     this.score += Math.floor(n);
-    if (this.score > this.hiScore) this.hiScore = this.score;
+    if (!this.testOptions && this.score > this.hiScore) this.hiScore = this.score;
     while (this.extendIdx < EXTENDS.length && this.score >= EXTENDS[this.extendIdx]) {
       this.extendIdx++;
       this.player.lives++;

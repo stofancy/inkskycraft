@@ -154,7 +154,7 @@ try {
     await page.evaluate(() => window.__game.toTitle());
     await delay(800);
     const title = await page.$$eval('.scr:not([aria-hidden]) .title-menu .ml', labels => labels.map(e => e.textContent));
-    assert.ok(title.includes('测 试') && title[0] === '开 始');
+    assert.ok(title.includes('演 武') && title[0] === '开 始');
     await page.screenshot({ path: `${out}/${width}x${height}-title.png` });
     if (width === 1024) {
       await page.evaluate(() => [...document.querySelectorAll('.scr:not([aria-hidden]) .mi')].find(e => e.textContent.includes('操作说明')).click());

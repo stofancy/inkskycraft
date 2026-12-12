@@ -1,5 +1,6 @@
 // UI 样式。写法约定：`24u` = 24 * 游戏区缩放(--u)，`24h` = 24 * HUD 缩放(--hu)。
 import { REST_CSS } from './rest-css';
+import { PRACTICE_CSS } from './practice-css';
 import { FONT_CSS } from './fonts';
 
 const RAW = /* css */ `
@@ -229,7 +230,6 @@ const RAW = /* css */ `
 .title-menu .mi .mk{width:.42em;height:.42em;background:#ffe1a3;box-shadow:none;transition:transform .2s ease-out}
 .title-menu .mi:first-child{height:3.5em}
 .title-menu .mi:first-child .ml{font:500 1.75em/1.4 var(--font-title);letter-spacing:.27em}
-.title-menu .mi:last-child .ml{font-size:max(12px,.8em)}
 .title-menu .mi.on{color:#fff3dc;background:none}
 .title-menu .mi.on::after{display:none}
 .title-menu .mi::before{content:"";position:absolute;inset:-10% 0 -10% -6%;z-index:-1;mask:url('art/ui/ink-brush-v2.png') 50%/100% 100% no-repeat;background:linear-gradient(90deg,#c6321b,#9c241ad9 65%,#97180c24);transform:scaleX(0);transform-origin:left;opacity:0;transition:transform .28s ease-out,opacity .18s}
@@ -283,14 +283,6 @@ const RAW = /* css */ `
 .brush-lessons{display:grid;gap:18u;margin:26u 0;padding:22u 0;border-block:1px solid #8d733390}
 .brush-lessons>div{display:flex;align-items:center;gap:20u;color:var(--paper);font-size:22u;line-height:1.6}
 .brush-lessons b{flex:none;font:700 42u/1.25 var(--font-title);width:56u;text-align:center;background:var(--red2);color:var(--paper);filter:url(#ik-seal)}
-.test-panel{width:760u;padding:28u 40u;max-height:1080u}
-.test-panel .mi{font-size:24u;letter-spacing:.06em;padding:7u 14u;gap:14u;min-height:38u}
-.test-panel .mi .ml{flex:0 0 240u}
-.test-panel .mi .ms{font-size:20u;letter-spacing:0;opacity:1;margin-left:auto;text-align:right}
-.test-panel .mi .mk{width:9u;height:9u}
-.test-panel .menu{gap:2u}
-.test-panel .test-disabled{opacity:.38;cursor:default}
-.test-note{font-size:18u;line-height:1.4;color:var(--paper2);margin:10u 0}
 .panel.wide{width:760u}
 
 /* 续关 */
@@ -549,4 +541,4 @@ const RAW = /* css */ `
 
 `;
 
-export const CSS = FONT_CSS + (RAW + REST_CSS).replace(/(?<![\w#.-])(-?\d*\.?\d+)([uh])(?![\w-])/g, (_m, n, k) => `calc(${n} * var(--${k === 'u' ? 'u' : 'hu'}) * 1px)`);
+export const CSS = FONT_CSS + (RAW + REST_CSS + PRACTICE_CSS).replace(/(?<![\w#.-])(-?\d*\.?\d+)([uh])(?![\w-])/g, (_m, n, k) => `calc(${n} * var(--${k === 'u' ? 'u' : 'hu'}) * 1px)`);

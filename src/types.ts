@@ -140,6 +140,7 @@ export interface Loadout {
 }
 
 export interface ScreenData {
+  retryPractice?: () => void;
   results?: StageResult;
   /** continue 画面倒计时秒数。 */
   countdown?: number;
