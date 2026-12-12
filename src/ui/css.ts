@@ -377,7 +377,8 @@ const RAW = /* css */ `
 .end :is(button,a):focus-visible{outline:2px solid var(--gold);outline-offset:4px}
 @media(max-aspect-ratio:11/10){
   .end{font-size:clamp(14px,min(3.85vw,1.9vh),28px);display:flex;flex-direction:column;justify-content:flex-end}
-  .end-art{height:60%;object-position:38% 24%}
+  .end-art{height:60%;object-position:36% 24%}
+  .end-art[data-scene="city"]{height:51%;object-position:24% 16%;mask-image:linear-gradient(#000 79%,transparent)}
   .end::before{background:linear-gradient(transparent 30%,#0b1d2a77 40%,#0e1e2bf5 56%,#101e29 62%)}
   .end-copy,.end-credits{width:min(86vw,25em);margin:0 auto}
   .end-copy{padding-top:min(39vh,66vw)}

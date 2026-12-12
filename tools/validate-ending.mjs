@@ -49,6 +49,7 @@ try {
       const rects = [...e.querySelectorAll('h1,.end-story,.end-credits,.end-record,.go,.end-hint,.end-score')].map(node => node.getBoundingClientRect());
       return {
         title: e.querySelector('h1').textContent,
+        art: e.querySelector('.end-art').currentSrc,
         counts: [...e.querySelectorAll('.end-record li')].map(row => row.querySelectorAll('.lantern.lit').length),
         score: e.querySelector('.end-score b').textContent, href: link.href, target: link.target,
         credits: e.querySelector('.end-credits p').textContent,
@@ -58,6 +59,8 @@ try {
     });
     await page.screenshot({ path: out + '/' + width + 'x' + height + '-' + saved.join('') + '.png' });
     assert.equal(actual.title, title);
+    const art = { 万家灯火: 'homecoming', 提灯再渡: 'bridge', 循声寻舟: 'boat', 灯照下城: 'city' }[title];
+    assert.equal(actual.art, new URL('art/epilogue/' + art + '.webp', base).href);
     assert.deepEqual(actual.counts, saved);
     assert.equal(actual.score, score.toLocaleString('en-US'));
     assert.equal(actual.href, new URL('audio/credits.html', base).href);

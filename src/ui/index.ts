@@ -1635,20 +1635,22 @@ export function createUI(): GameUI & PresentationUI {
     scr.classList.add('end-screen');
     const box = h('section', 'end', '', scr);
     const art = h('img', 'end-art', '', box) as HTMLImageElement;
-    art.alt = '月照晓山，小满回望，乡亲们提着灯从桥上走来。';
-    art.onerror = () => { art.hidden = true; };
-    art.src = publicURL('art/epilogue/homecoming.webp');
+    const home = '月照晓山，小满回望，乡亲们提着灯从桥上走来。';
     const copy = h('div', 'end-copy', '', box);
     const [crew = 0, boats = 0, thunder = 0] = savedByStage ?? [];
-    const [title, quote, action] = !savedByStage
-      ? ['月下归桥', '“小满，回来啦！”', '隔着一条江，她认出了师父的声音。']
+    const [title, quote, action, scene, alt] = !savedByStage
+      ? ['月下归桥', '“小满，回来啦！”', '隔着一条江，她认出了师父的声音。', 'homecoming', home]
       : crew < MISSIONS[1].max
-      ? ['提灯再渡', '“师父，左岸还有人。”', '小满接过灯，转身又上了桥。']
+      ? ['提灯再渡', '“师父，左岸还有人。”', '小满接过灯，转身又上了桥。', 'bridge', '小满一手挽着绳索，一手提灯，望向雾中的吊桥。']
       : boats < MISSIONS[2].max
-      ? ['循声寻舟', '“听，还有人在摇橹。”', '小满解开缆绳，迎着水声划去。']
+      ? ['循声寻舟', '“听，还有人在摇橹。”', '小满解开缆绳，迎着水声划去。', 'boat', '小满划着小船离开渡口，望向月光下的江面。']
       : thunder < MISSIONS[3].max
-      ? ['灯照下城', '“还有几条街，灯没亮。”', '小满把笔往耳后一别，提灯下山。']
-      : ['万家灯火', '“小满，人齐了，开饭！”', '师父把灯举过头顶，朝她晃了两下。'];
+      ? ['灯照下城', '“还有几条街，灯没亮。”', '小满把笔往耳后一别，提灯下山。', 'city', '小满手提灯笼，把笔别到耳后。石阶尽头的街巷仍是一片漆黑。']
+      : ['万家灯火', '“小满，人齐了，开饭！”', '师父把灯举过头顶，朝她晃了两下。', 'homecoming', home];
+    art.alt = alt;
+    art.dataset.scene = scene;
+    art.onerror = () => { art.hidden = true; };
+    art.src = publicURL(`art/epilogue/${scene}.webp`);
     const head = h('header', 'end-heading', `<h1>${title}</h1><span class="inkseal">尾<br>声</span>`, copy);
     const story = h('p', 'end-story', `<b>${quote}</b>${action}`, copy);
     if (savedByStage) {
