@@ -71,6 +71,7 @@ export class Brush {
     for (const e of enemies) {
       if (e.dead) continue;
       const d = e.data;
+      if (d.cue === 'convoy' && d.axle) return [left ? d.axle.right : d.axle.left, d.axle.y];
       if (d.cue === 'gate') {
         const other = enemies.find(n => !n.dead && n !== e && n.data.cue === 'gate');
         const x = other && (left ? other.x > e.x : other.x < e.x) ? other.x : e.x;

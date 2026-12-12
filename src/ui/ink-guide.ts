@@ -1,5 +1,6 @@
 // 演出层直接用战场坐标，示范、玩家笔迹和实际判定点始终对齐。
 import { drawRescueBridge } from '../art/rescue-bridge';
+import { drawConvoy } from '../art/convoy';
 import { drawRiverEncounter } from '../art/river-boss';
 import { drawInkLock } from '../art/ink-lock';
 import { drawStormCue, drawWingSeal } from '../art/storm';
@@ -217,6 +218,7 @@ function drawGate(c: Ctx, w: World, gate: Enemy) {
 
 // 实战提示贴在缆绳和雷柱上，只占用目标附近的空间，战机和敌弹保持可见。
 function fieldCue(c: Ctx, e: Enemy, w: World) {
+  if (e.data.cue === 'convoy') return drawConvoy(c, w, e);
   if (e.data.cue === 'gate') return drawGate(c, w, e);
   const label = (x: number, y: number, message: string, color: string) => {
     c.save();

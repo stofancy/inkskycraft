@@ -5,6 +5,7 @@ import type { StageDef } from './types';
 import { Chariot, Convoy, Crane, Gunship, Hornet, Kite, Turret, Turtle } from './stage1_enemies';
 import { ArrayDisc, BellBoat, BridgeBreaker, DartSkater, InkOtter, InkSnail, LanternFox, MountainApe, SealBee, ShieldKite, Swallow, SwordShuttle } from './stage1_extra';
 import { Serpent, Sparrow } from './stage1_boss';
+import { armoredConvoy } from './stage1_convoy';
 import { stage1Checkpoint } from './checkpoints';
 import { resetDialogue, sayEncounter, sayLine } from './dialogue1';
 
@@ -51,10 +52,10 @@ export const STAGE1_ENCOUNTERS = waves.flatMap((chapterWaves, chapter) =>
 const enemyTypes = [...new Set(STAGE1_ENCOUNTERS.flatMap(w =>
   [w.leader, w.main, w.escort].map(def => def.name ?? def.sprite.replace(/^e_/, ''))))];
 
-// 两排同路刹停。第三章再遇时，升级后的金锋能贯穿更厚的车甲。
+// 第一章试用新笔法，第三章重甲车队露出车轴。
 function* convoy(g: G, index: number, count: number): Co {
   const columns = Math.ceil(count / 2);
-  const heavy = STAGE1_ENCOUNTERS[index].chapter > 0;
+  if (STAGE1_ENCOUNTERS[index].chapter > 0) return yield* armoredConvoy(g, index, count);
   for (const rear of [false, true]) {
     const size = rear ? count - columns : columns;
     for (let lane = 0; lane < size; lane++) {
@@ -65,9 +66,9 @@ function* convoy(g: G, index: number, count: number): Co {
         e.data.weakWeapon = 'red';
         e.data.rear = rear;
         if (rear) {
-          e.hp = e.maxHp = heavy ? 104 : 36;
+          e.hp = e.maxHp = 36;
           e.scaleX = e.scaleY = .8;
-        } else if (heavy) e.hp = e.maxHp = 198;
+        }
       });
     }
     if (!rear) yield* g.wait(2.05);
