@@ -10,10 +10,16 @@ export function artURL(path: string): string {
 }
 
 export async function loadSpriteImages(defs: SpriteDef[]): Promise<SpriteImages> {
-  defs.forEach(spriteFrames);
-  const paths = new Set(defs.flatMap(d => d.sheet ? [d.sheet.image] : d.image ? typeof d.image === 'string' ? [d.image] : d.image : []));
+  const paths = new Set<string>();
+  for (const def of defs) {
+    const count = spriteFrames(def);
+    if (def.sheet) paths.add(def.sheet.image);
+    else if (typeof def.image === 'string') paths.add(def.image);
+    else if (def.image) for (const path of def.image.slice(0, count)) paths.add(path);
+  }
   const images: SpriteImages = new Map();
   await Promise.all([...paths].map(async path => {
+    // 小于原帧一半时 ImageBitmap 的采样与 img 不同，会改变透明边缘的碰撞遮罩。
     const image = new Image();
     try {
       image.src = artURL(path);

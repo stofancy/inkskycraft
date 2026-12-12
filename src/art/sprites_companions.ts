@@ -1,4 +1,5 @@
 import type { SpriteDef } from './types';
+import { bindActorSheet } from './sheets';
 
 function sprite(kind: 'chiyan' | 'laodun' | 'moyuan' | 'suanpan', color: string): SpriteDef {
   return {
@@ -25,15 +26,6 @@ export const companionSprites: SpriteDef[] = [
   sprite('suanpan', '#d8ba69'),
 ];
 
-const sheets = import.meta.glob('/public/art/companions/*/sheet.json', { eager: true, import: 'default' });
 for (const def of companionSprites) {
-  const kind = def.id.replace('companion_', '');
-  const meta = sheets[`/public/art/companions/${kind}/sheet.json`] as { columns: number; rows: number; count: number; fps: number; mode: 'loop' | 'once' | 'pingpong'; frameSize: number[]; anchorPixel: number[] } | undefined;
-  if (!meta) continue;
-  def.sheet = { image: `art/companions/${kind}/sheet.png`, columns: meta.columns, rows: meta.rows, count: meta.count, fps: meta.fps, mode: meta.mode };
-  def.frames = meta.count;
-  delete def.image;
-  delete def.imageScale;
-  delete def.glow; // 正式 PNG 分镜清除旧程序化 3 帧 glow
-  def.pivot = [(meta.anchorPixel[0] / meta.frameSize[0] - 0.5) * def.w, (meta.anchorPixel[1] / meta.frameSize[1] - 0.5) * def.h];
+  bindActorSheet(def, `companions/${def.id.slice('companion_'.length)}`, 12);
 }
