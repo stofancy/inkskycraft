@@ -4,6 +4,7 @@ import type { Enemy } from '../game/enemy';
 import type { InkTrial } from '../game/ink-trial';
 import type { World } from '../game/world';
 import { STORM } from '../stages/stage3_storm';
+import type { CloudWeb } from '../stages/stage3_web';
 
 type Ctx = CanvasRenderingContext2D;
 type Label = (x: number, y: number, text: string, color: string) => void;
@@ -172,6 +173,48 @@ function drawArrayEye(c: Ctx, eye: Enemy, w: World, label: Label, arrow: Arrow) 
   label(x, y - 98, hint || '射破' + eye.data.weakLabel, jade);
 }
 
+function drawCloudWeb(c: Ctx, knot: Enemy, w: World, label: Label, arrow: Arrow) {
+  const { left, right, leader, warning, opened }: CloudWeb = knot.data.web;
+  const y = knot.y, x = (left + right) / 2;
+  // 菱形网眼贴着实际光束编织，缺口两端不外延。预警时留空，来袭时拉紧。
+  function weave(a: number, b: number) {
+    if (a === b) return;
+    const n = Math.ceil((b - a) / 48), gap = (b - a) / n;
+    const h = warning ? 9 + 3 * Math.sin(w.real * 9) : 7;
+    c.beginPath();
+    for (let i = 0; i < n; i++) {
+      const u = a + gap * i;
+      c.moveTo(u, y);
+      c.lineTo(u + gap / 2, y - h); c.lineTo(u + gap, y);
+      c.lineTo(u + gap / 2, y + h); c.closePath();
+    }
+    outline(c, warning ? '#ff8cec' : '#ffd0f2', 2);
+    if (warning && b - a > 240) {
+      const drop = 28 + (w.real * 75) % 42;
+      for (const t of [.28, .72]) arrow(lerp(a, b, t), y + drop, Math.PI / 2, '#ff9fed');
+    }
+  }
+  weave(0, left);
+  weave(right, 900);
+  if (warning && !leader.dead && leader.y > 60) {
+    c.setLineDash([6, 10]); c.lineDashOffset = -w.real * 75;
+    c.beginPath(); c.moveTo(leader.x, leader.y + 48); c.lineTo(knot.x, y - 14);
+    outline(c, gold, 2);
+    c.setLineDash([]);
+    arc(c, leader.x, leader.y, 49, gold);
+    label(leader.x, leader.y + 77, '击破可拓宽', gold);
+  }
+  if (y > w.player.y + 36 || (y > w.player.y - 130 && Math.abs(w.player.x - x) < 70)) return;
+  const pulse = (w.real * 60) % 35;
+  arrow(x, y + 6 - pulse, -Math.PI / 2, jade);
+  arrow(x, y + 38 - pulse, -Math.PI / 2, jade);
+  if (y < w.player.y - 154) {
+    const hint = w.player.x < left + 26 ? '右移穿网' : w.player.x > right - 26 ? '左移穿网'
+      : opened === 1 ? '缺口已扩大' : '从这里穿过';
+    label(x, y + 86, hint, jade);
+  }
+}
+
 export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow: Arrow) {
   c.save();
   const label: Label = (x, y, message, color) => {
@@ -187,6 +230,8 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
       const i = n.data.sign;
       label(n.x, n.y + 95, n.data.weakLabel + [' · 增伤', ' · 续笔', ' · 清弹'][i], [red, ice, '#f4adff'][i]);
     }
+  } else if (e.data.cue === 'cloudWeb') {
+    drawCloudWeb(c, e, w, label, arrow);
   } else if (e.data.cue === 'arrayEye') {
     drawArrayEye(c, e, w, label, arrow);
   } else if (e.data.cue === 'stormAid') {

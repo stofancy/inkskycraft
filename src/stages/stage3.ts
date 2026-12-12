@@ -10,12 +10,13 @@ import { waveCheckpoint } from './checkpoints';
 import { Kun,Peng } from './stage3_boss';
 import { Leigong } from './stage3_leigong';
 import { stormEncounter, type Storm } from './stage3_storm';
+import { cloudWeb, type WebPass } from './stage3_web';
 
 const CHAPTERS=['上天阶','雷公审判','鲲吞天','鹏断律'];
 type Flight='pair'|'stairs'|'vanguard'|'pincer'|'scales';
 interface Group {
   bodies:number;
-  formation:Flight;
+  formation:Flight|WebPass;
   leader:EnemyDef;
   wings:[EnemyDef,EnemyDef];
 }
@@ -25,7 +26,7 @@ interface Trial {
   guards:EnemyDef[];
 }
 
-function wing(bodies:number,formation:Flight,leader:EnemyDef,left:EnemyDef,right=left):Group{
+function wing(bodies:number,formation:Flight|WebPass,leader:EnemyDef,left:EnemyDef,right=left):Group{
   return {bodies,formation,leader,wings:[left,right]};
 }
 function trial(storm:Storm,...guards:EnemyDef[]):Trial{
@@ -45,8 +46,8 @@ const clouds:(Group|Trial)[][]=[
     wing(7,'stairs',ThunderRay,Hornet,JadeShuttle), trial('link',Wingfort,Wingfort),
   ],
   [
-    wing(6,'vanguard',WhaleCalf,JadeShuttle,Hornet), wing(8,'pincer',CloudSpider,Hornet,SwordCrane),
-    wing(5,'stairs',CloudSail,Lancer,JadeShuttle), trial('relay',WhaleCalf,WhaleCalf),
+    wing(6,'wake',WhaleCalf,JadeShuttle,Hornet), wing(8,'web',CloudSpider,Hornet,SwordCrane),
+    wing(5,'sail',CloudSail,Lancer,JadeShuttle), trial('relay',WhaleCalf,WhaleCalf),
     wing(7,'pair',MagnetRing,Hornet,Lawblade), wing(5,'vanguard',Wingfort,JadeShuttle,Hornet),
   ],
   [
@@ -75,6 +76,10 @@ function position(formation:Flight,i:number,count:number,side:number){
 
 function* flight(g:G,w:Group,index:number):Co {
   const count=Math.round(w.bodies*g.difficulty.quantity);
+  if(w.formation==='wake'||w.formation==='web'||w.formation==='sail'){
+    yield* cloudWeb(g,w.formation,count,w.leader,w.wings,index);
+    return;
+  }
   const side=index%2 ? -1 : 1;
   if(g.bulletCount()>14) yield* g.until(()=>g.bulletCount()<12,1.3);
   const start=g.t;
@@ -124,7 +129,7 @@ export const STAGE3:StageDef={
       g.scrollSpeed(80+30*c,3);
       if(!g.seekingCheckpoint){
         g.caption('',CHAPTERS[c],2);
-        g.caption('朱雀',['先打掉中间的鼓，两翼就没法齐射了。','把雷引回下城，街上的灯就能亮。','云下面还有人，听见他们在敲城墙吗？','最后一条街，灯都灭了。'][c],3);
+        g.caption('朱雀',['先打掉中间的鼓，两翼就没法齐射了。','把雷引回下城，街上的灯就能亮。','跟着绿箭头穿网！打掉领队，缺口就会变宽。','最后一条街，灯都灭了。'][c],3);
       }
       for(let i=0;i<clouds[c].length;i++,index++){
         if(!g.checkpoint(waveCheckpoint(index*2)) && !g.checkpoint(waveCheckpoint(index*2+1)))continue;
