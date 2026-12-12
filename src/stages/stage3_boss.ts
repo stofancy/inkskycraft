@@ -11,7 +11,7 @@ const Fin:EnemyDef={
   deform:{sway:.04,breath:.016,speed:2.1,weight:[.15,1]},
 };
 function mark(n:Enemy,root:Enemy,weapon:string,label:string,phase:string){n.data.contentRole='part';n.data.weakWeapon=weapon;n.data.weakLabel=label;n.data.bodyPhase=phase;n.data.linkTo=root.id;}
-export const Kun:EnemyDef={sprite:'b_kun_body',hp:1,score:60000,noCollide:true,boss:{name:'衡天 · 鲲',phases:4,music:'finalboss'},hits:[[0,250,65]],*ai(e,g){
+export const Kun:EnemyDef={sprite:'b_kun_body',hp:1,armor:.85,score:60000,noCollide:true,boss:{name:'衡天 · 鲲',phases:4,music:'finalboss'},hits:[[0,250,65]],*ai(e,g){
  const start=e.data.startPhase??1;
  e.invulnerable=true;yield* e.moveTo(450,80,2);e.data.weakWeapon='blue';e.data.bodyPhase='负城';
     if(start <= 1){

@@ -105,7 +105,7 @@ export class Renderer {
     gl.getExtension('EXT_float_blend');
     gl.getExtension('OES_texture_float_linear');
     this.gl = gl;
-    this.atlas = new Atlas(gl);
+    this.atlas = new Atlas(gl, id => /^(e|b|m|s2|s3|pipeline)_/.test(id));
   }
 
   gpuName(): string {

@@ -111,7 +111,7 @@ export interface Graph {
   /** 英雄总线：绕过子弹时间低通，保持执笔/斩封/语音/提示的清冽通透。 */
   heroBus: GainNode; heroWet: GainNode;
   mixUntil: number; mixDepth: number;
-  combatOut: Out; sfxIn: GainNode; master: GainNode; lp: BiquadFilterNode;
+  combatOut: Out; sfxIn: GainNode; sfxWet: GainNode; master: GainNode; lp: BiquadFilterNode;
   revIn: GainNode; revOut: GainNode; dlyIn: GainNode;
   det: ConstantSourceNode; sfxOut: Out;
   ensureDelay(): void;
@@ -153,7 +153,10 @@ export function buildGraph(ctx: Ctx): Graph {
   const revIn = g(1), revOut = g(0.42);
   const conv = ctx.createConvolver();
   conv.buffer = makeIR(ctx.sampleRate);
-  combatWet.connect(revIn);
+  // 两路合成音的独立混响发送共用音效音量。heroWet 已经过 heroBus 调过音量。
+  const sfxWet = g(1);
+  combatWet.connect(sfxWet);
+  sfxWet.connect(revIn);
   musicWetFocus.connect(revIn);
   heroBus.connect(heroWet);
   heroWet.connect(revIn);
@@ -182,13 +185,13 @@ export function buildGraph(ctx: Ctx): Graph {
   det.offset.value = 0;
   det.start();
   const sw = g(0.22);
-  sw.connect(revIn);
+  sw.connect(sfxWet);
 
   return {
     ctx, a, musicIn, musicFocus, musicWetFocus, musicDelayFocus, combatFocus, combatWet,
     heroBus, heroWet, mixUntil: 0, mixDepth: 1,
     combatOut: { dry: combatFocus, wet: combatWet },
-    sfxIn, master, lp, revIn, revOut, dlyIn, det,
+    sfxIn, sfxWet, master, lp, revIn, revOut, dlyIn, det,
     sfxOut: { dry: heroBus, wet: sw },
     ensureDelay,
   };

@@ -41,7 +41,9 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
     G.master.gain.setTargetAtTime(0.9 * vols.master, t, 0.03);
     G.musicIn.gain.setTargetAtTime(0.2 * vols.music, t, 0.03);
     G.sfxIn.gain.setTargetAtTime(0.85 * vols.sfx, t, 0.03);
-    samples?.volumes(vols.music, vols.sfx);
+    G.heroBus.gain.setTargetAtTime(vols.sfx, t, 0.03);
+    G.sfxWet.gain.setTargetAtTime(vols.sfx, t, 0.03);
+    samples?.setMusicVolume(vols.music);
   };
 
   const startMusic = (id: MusicId | null, fade: number) => {

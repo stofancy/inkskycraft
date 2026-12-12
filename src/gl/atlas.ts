@@ -26,10 +26,6 @@ export interface SpriteInfo {
 export const MASK_CELL = 4;
 const MASK_ALPHA = 90;
 
-function needsMask(id: string): boolean {
-  return id.startsWith('e_') || id.startsWith('b_') || id.startsWith('m_') || id.startsWith('s2_') || id.startsWith('s3_') || id.startsWith('pipeline_');
-}
-
 function bakeMask(info: SpriteInfo, data: Uint8ClampedArray, pw: number, ph: number, sx: number, sy: number): void {
   const { maskW, maskH, w, h, mask } = info;
   for (let cj = 0; cj < maskH; cj++) {
@@ -113,7 +109,8 @@ export class Atlas {
   glow!: WebGLTexture;
   private warned = new Set<string>();
 
-  constructor(readonly gl: GL) {}
+  // 独立图集默认保留所有遮罩。主游戏可按碰撞需求筛选，避免无用的像素回读。
+  constructor(readonly gl: GL, private readonly needsMask: (id: string) => boolean = () => true) {}
 
   async build(defs: SpriteDef[], scale: number, onProgress?: (p: number) => void): Promise<void> {
     const gl = this.gl;
@@ -183,8 +180,9 @@ export class Atlas {
 
     // 预建全部 SpriteInfo（含独立条目）
     for (const def of uniqueDefs) {
-      const mw = needsMask(def.id) ? Math.ceil(def.w / MASK_CELL) : 0;
-      const mh = needsMask(def.id) ? Math.ceil(def.h / MASK_CELL) : 0;
+      const masked = this.needsMask(def.id);
+      const mw = masked ? Math.ceil(def.w / MASK_CELL) : 0;
+      const mh = masked ? Math.ceil(def.h / MASK_CELL) : 0;
       this.map.set(def.id, {
         id: def.id, w: def.w, h: def.h, pivot: def.pivot ?? [0, 0], frames: [], anchors: def.anchors ?? {},
         radius: def.radius ?? Math.min(def.w, def.h) * 0.4, glow: !!def.glow, sheet: def.sheet,
@@ -230,7 +228,7 @@ export class Atlas {
         }
         ctx.restore();
 
-        // 仅敌机按需回读做碰撞遮罩（16 帧分镜每 4 帧抽样 1 次并集），其余直传 canvas 零回读
+        // 按需回读做碰撞遮罩（16 帧分镜每 4 帧抽样 1 次并集），其余直传 canvas 零回读
         const doMask = j.kind === 'albedo' && info.maskW > 0 && (j.def.frames && j.def.frames >= 8 ? j.frame % 4 === 0 : true);
         if (doMask) {
           const img = ctx.getImageData(0, 0, j.pw, j.ph);
@@ -251,6 +249,8 @@ export class Atlas {
         if (performance.now() - last > 28) {
           onProgress?.(done / totalJobs);
           await new Promise((r) => setTimeout(r, 0));
+          // 让出期间旧图集可能被渲染器绑定，先恢复当前上传目标。
+          gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
           last = performance.now();
         }
       }
@@ -262,8 +262,9 @@ export class Atlas {
     // 绑定同族别名（共享已烘焙 UV，按各自逻辑尺寸快速映射碰撞遮罩）
     for (const { def, canonical } of aliases) {
       const src = this.map.get(canonical.id)!;
-      const mw = needsMask(def.id) ? Math.ceil(def.w / MASK_CELL) : 0;
-      const mh = needsMask(def.id) ? Math.ceil(def.h / MASK_CELL) : 0;
+      const masked = this.needsMask(def.id);
+      const mw = masked ? Math.ceil(def.w / MASK_CELL) : 0;
+      const mh = masked ? Math.ceil(def.h / MASK_CELL) : 0;
       const info: SpriteInfo = {
         id: def.id, w: def.w, h: def.h, pivot: def.pivot ?? [0, 0], frames: src.frames, anchors: def.anchors ?? {},
         radius: def.radius ?? Math.min(def.w, def.h) * 0.4, glow: false, sheet: def.sheet,

@@ -18,6 +18,13 @@ try {
   await page.goto(new URL('tools/anim.html?gallery=1', base).href);
   await page.waitForFunction('document.querySelector("#scene").contentWindow?.__sheets && document.querySelector("#status").hidden', { timeout: 60000 });
   const scene = page.frames().find(f => f.url().includes('pipeline=1')); assert.ok(scene);
+  await scene.evaluate(() => {
+    const g = window.__game, part = window.__sheets.entries.find(e => e.id === 'boss').entity;
+    if (part.parent?.info.id !== 'pipeline_body') throw new Error('画廊缺少挂接父精灵');
+    if (g.world.player.sprite !== g.r.atlas.get('player')) throw new Error('玩家仍在使用旧图集');
+    const error = g.r.gl.getError();
+    if (error) throw new Error('画廊图集上传失败 ' + error);
+  });
   report.playback = await scene.evaluate(() => {
     const Playback = window.__sheets.entries[0].playback.constructor;
     const events = []; const p = new Playback({ count: 4, fps: 10, mode: 'loop', events: [{ frame: 1, name: 'hit' },{ frame: 0, name: 'start' }] }, e => events.push(e));

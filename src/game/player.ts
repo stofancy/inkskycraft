@@ -78,7 +78,7 @@ export class Player {
   private trailL = new Float32Array(TRAIL_N * 2);
   private trailR = new Float32Array(TRAIL_N * 2);
   private trailInit = false;
-  private info!: SpriteInfo;
+  private info?: SpriteInfo;
 
   constructor(readonly w: World) {}
 
@@ -107,6 +107,7 @@ export class Player {
   }
 
   reset(full: boolean): void {
+    this.info = undefined; // 画廊可能已在重置前更换图集
     this.x = PLAY_W / 2;
     this.y = PLAY_H - 150;
     this.alive = true;
@@ -145,10 +146,9 @@ export class Player {
 
     if (!this.alive) {
       // 决死炸弹回魂窗：中弹 85ms 内按下泼墨且有库存，撤销本次阵亡并发动决死泼墨
-      if (this.deathbombT > 0) {
-        this.deathbombT -= realDt;
+      if (this.deathSnap) {
         const pressedBomb = inp.pressed('bomb') || !!inp.buffered?.('bomb', 100);
-        if (pressedBomb && this.bombs > 0 && this.deathSnap) {
+        if (pressedBomb && this.bombs > 0) {
           inp.consume?.('bomb');
           this.alive = true;
           this.lives = this.deathSnap.lives;
@@ -160,6 +160,11 @@ export class Player {
           this.bomb(true);
           w.ui.popup(this.x, this.y - 68, '决死泼墨！', 'seal');
           return;
+        }
+        this.deathbombT -= realDt;
+        if (this.deathbombT <= 0) {
+          this.dropPower(this.deathSnap.power);
+          this.deathSnap = null;
         }
       }
       this.respawnT -= realDt;
@@ -481,12 +486,17 @@ export class Player {
     w.fx.aberration(1);
     w.audio.sfx('player_die');
     w.brush.cancel();
-    if (this.power > 1) w.drop('p', this.x, this.y);
-    if (this.power > 3) w.drop('weapon', this.x, this.y);
+    // 可回魂时延迟结算掉落，避免恢复火力后立即拾取本次阵亡的道具。
+    if (!this.deathSnap) this.dropPower(this.power);
     this.power = Math.max(1, this.power - 2);
     this.missile = Math.max(0, this.missile - 1);
     w.clearBullets(false);
     if (this.lives < 0) w.onGameOver();
+  }
+
+  private dropPower(power: number): void {
+    if (power > 1) this.w.drop('p', this.x, this.y);
+    if (power > 3) this.w.drop('weapon', this.x, this.y);
   }
 
   respawn(): void {

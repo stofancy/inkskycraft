@@ -26,6 +26,14 @@ function isTransitionDiag(d: Direction, a: Direction, b: Direction): boolean {
   return (pair[0] === a && pair[1] === b) || (pair[1] === a && pair[0] === b);
 }
 
+/** 只归一到唯一相邻的目标直向，保留指令明确要求的斜向和两直向间的滚键。 */
+function commandDirection(d: Direction, seq: readonly Direction[]): Direction {
+  const pair = DIAG_BETWEEN[d];
+  if (!pair || seq.includes(d)) return d;
+  const a = seq.includes(pair[0]), b = seq.includes(pair[1]);
+  return a === b ? d : a ? pair[0] : pair[1];
+}
+
 export class DirectionBuffer {
   private readonly ring: (Sample | undefined)[] = new Array(32);
   private head = 0;
@@ -75,9 +83,10 @@ export class DirectionBuffer {
         continue;
       }
       const hadNeutral = neutralAt >= 0 && s.time - neutralAt >= 0.025;
+      const dir = commandDirection(s.direction, seq);
       const prev = tokens[tokens.length - 1];
-      if (!prev || prev.dir !== s.direction || hadNeutral) {
-        tokens.push({ dir: s.direction, time: s.time, hadNeutral });
+      if (!prev || prev.dir !== dir || hadNeutral) {
+        tokens.push({ dir, time: s.time, hadNeutral });
       }
       neutralAt = -1;
     }
@@ -97,7 +106,7 @@ export class DirectionBuffer {
     }
 
     // 末方向时效检查：若当前仍按住末方向则不因静止超时；否则放宽到 0.38s
-    const holdingLast = this.last === lastWanted;
+    const holdingLast = commandDirection(this.last, seq) === lastWanted;
     if (!holdingLast && now - tokens[endIdx].time > 0.38) return false;
 
     let ti = endIdx;

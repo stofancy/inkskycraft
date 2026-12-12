@@ -86,6 +86,8 @@ export class Game implements UIEvents {
 
   onResume(): void {
     if (this.state === 'paused') {
+      // X / 手柄 B 同时映射返回与泼墨，菜单输入不能带回战斗。
+      this.input.consume('bomb');
       this.state = 'playing';
       this.ui.screen('none');
     }

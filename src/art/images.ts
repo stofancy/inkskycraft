@@ -1,3 +1,4 @@
+import { publicURL } from '../core/assets';
 import type { SpriteDef } from './types';
 
 export type SpriteImages = Map<string, HTMLImageElement>;
@@ -5,8 +6,7 @@ export type SpriteImages = Map<string, HTMLImageElement>;
 /** 从模块所在的应用根目录加载，预览页和相对子路径部署共用。 */
 export function artURL(path: string): string {
   if (!/^\/?art\//.test(path) || path.split('/').includes('..')) throw new Error(`资产路径须位于 public/art：${path}`);
-  const root = new URL(import.meta.env.DEV ? '../../' : '../', import.meta.url);
-  return new URL(path.replace(/^\//, ''), root).href;
+  return publicURL(path);
 }
 
 export async function loadSpriteImages(defs: SpriteDef[]): Promise<SpriteImages> {

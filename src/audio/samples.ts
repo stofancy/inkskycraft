@@ -1,6 +1,7 @@
 import { MUSIC_MAP, MUSIC_MATERIALS, SFX_MATERIALS, VOICE_EVENTS } from './materials';
 import { focusCue, type Graph } from './engine';
 import type { MusicId } from '../types';
+import { publicURL } from '../core/assets';
 
 /** 英雄/清冽通道音效：子弹时间绕过低通滤波，保持破空明晰质感。 */
 const HERO_SFX = new Set([
@@ -30,7 +31,7 @@ interface StreamDeck {
  * - 执笔循环音随运笔速率实时调制滤波与音高。
  */
 export class SampleAudio {
-  readonly status: Record<string, 'loading' | 'ready' | 'failed'> = {};
+  readonly status: Record<string, 'idle' | 'loading' | 'ready' | 'failed'> = {};
   readonly log: { event: string; material: string; time: number }[] = [];
   private buffers = new Map<string, AudioBuffer>();
   private decks = new Map<string, StreamDeck>();
@@ -42,8 +43,6 @@ export class SampleAudio {
   private sequence: Record<string, number> = {};
   private lastVoice = -10;
   private lastCompanionVoice = -10;
-  private musicVolume = 0.7;
-  private sfxVolume = 0.85;
   private slowmo = 0;
 
   constructor(private G: Graph) {
@@ -52,10 +51,10 @@ export class SampleAudio {
     this.musicBus.connect(G.musicFocus);
     // 角色语音走英雄总线，子弹时间与密集战斗中依旧清亮
     this.voiceBus = G.ctx.createGain();
+    this.voiceBus.gain.value = 0.9;
     this.voiceBus.connect(G.heroBus);
-    this.volumes(0.7, 0.85);
-    // 预先登记流式 BGM 状态（免去启动时下载并解码 196 MB PCM）
-    for (let i = 0; i < MUSIC_MATERIALS.length; i++) this.status[MUSIC_MATERIALS[i].id] = 'ready';
+    this.setMusicVolume(0.7);
+    for (const m of MUSIC_MATERIALS) this.status[m.id] = 'idle';
   }
 
   private getDeck(file: string): StreamDeck | null {
@@ -63,7 +62,9 @@ export class SampleAudio {
     if (existing) return existing;
     const ctx = this.G.ctx;
     if (!(ctx instanceof AudioContext)) return null;
-    const el = new Audio(`audio/music/${file}.ogg`);
+    const material = MUSIC_MATERIALS.find(m => m.id === `music:${file}`);
+    if (!material) return null;
+    const el = new Audio();
     el.preload = 'auto';
     el.crossOrigin = 'anonymous';
     // 关闭保调：子弹时间降低 playbackRate 时自然压低音高，获得真实磁带/水墨沉降感
@@ -71,7 +72,10 @@ export class SampleAudio {
     anyEl.preservesPitch = false;
     anyEl.webkitPreservesPitch = false;
     anyEl.mozPreservesPitch = false;
-    el.addEventListener('error', () => { this.status[`music:${file}`] = 'failed'; });
+    this.status[material.id] = 'loading';
+    el.addEventListener('canplay', () => { this.status[material.id] = 'ready'; }, { once: true });
+    el.addEventListener('error', () => { this.status[material.id] = 'failed'; });
+    el.src = publicURL(material.url);
     const src = ctx.createMediaElementSource(el);
     const gain = ctx.createGain();
     gain.gain.value = 0;
@@ -87,7 +91,7 @@ export class SampleAudio {
     await Promise.all(SFX_MATERIALS.map(async (m) => {
       this.status[m.id] = 'loading';
       try {
-        const r = await fetch(m.url);
+        const r = await fetch(publicURL(m.url));
         if (!r.ok) throw new Error(`${r.status}`);
         const buffer = await this.G.ctx.decodeAudioData(await r.arrayBuffer());
         this.buffers.set(m.id, buffer);
@@ -98,12 +102,8 @@ export class SampleAudio {
     }));
   }
 
-  volumes(music: number, sfx: number): void {
-    this.musicVolume = music;
-    this.sfxVolume = sfx;
-    const t = this.G.ctx.currentTime;
-    this.musicBus.gain.setTargetAtTime(0.68 * music, t, 0.03);
-    this.voiceBus.gain.setTargetAtTime(0.9 * sfx, t, 0.03);
+  setMusicVolume(music: number): void {
+    this.musicBus.gain.setTargetAtTime(0.68 * music, this.G.ctx.currentTime, 0.03);
   }
 
   /** 子弹时间平滑压低 BGM 速度与音高（1.0 -> 0.82）。 */
@@ -146,7 +146,7 @@ export class SampleAudio {
       bp.Q.value = 0.85;
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.setTargetAtTime(0.18 * this.sfxVolume, t, 0.05);
+      gain.gain.setTargetAtTime(0.18, t, 0.05);
       src.connect(bp);
       bp.connect(gain);
       gain.connect(this.G.heroBus);
@@ -157,7 +157,7 @@ export class SampleAudio {
     const norm = Math.min(1, speed / 750);
     bl.src.playbackRate.setTargetAtTime(0.85 + norm * 0.55, t, 0.04);
     bl.bp.frequency.setTargetAtTime(950 + norm * 2300, t, 0.04);
-    bl.gain.gain.setTargetAtTime((0.12 + norm * 0.34) * this.sfxVolume, t, 0.04);
+    bl.gain.gain.setTargetAtTime(0.12 + norm * 0.34, t, 0.04);
   }
 
   silence(event: string): void { this.record(event, 'silence'); }
@@ -252,7 +252,7 @@ export class SampleAudio {
     const jitterPitch = HUMANIZE_SFX.has(id) ? 1 + (Math.random() - 0.5) * 0.08 : 1;
     const jitterVol = HUMANIZE_SFX.has(id) ? 1 + (Math.random() - 0.5) * 0.1 : 1;
     const hero = HERO_SFX.has(id) || id.startsWith('menu_');
-    const vol = finite(opts?.vol, 1, 0, 2) * jitterVol * (hero ? this.sfxVolume : 1);
+    const vol = finite(opts?.vol, 1, 0, 2) * jitterVol;
     const panVal = finite(opts?.pan, 0, -1, 1);
 
     s.buffer = b;
