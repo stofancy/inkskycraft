@@ -175,6 +175,7 @@ export class Player {
     this.respawnT = 0;
     this.laserOn = 0;
     this.fireCd = 0;
+    this.missileCd = 0;
     this.bolts.length = 0;
     this.trailInit = false;
     if (full) {
@@ -384,6 +385,21 @@ export class Player {
     }
   }
 
+  /** 先分追两翼。刚探头的小队每人至多分到两矢，直击照常生效。 */
+  private missileTarget(s: Shot, live: number): Enemy | null {
+    let best: Enemy | null = null, cost = Infinity;
+    for (const e of this.w.enemies) {
+      if (e.y > s.y + 100 || e.y < 0 || e.x < 0 || e.x > PLAY_W || !this.w.targetable(e)) continue;
+      let n = 0;
+      // 前 live 个是这帧已经更新、仍在飞行的弹，按发射顺序分配。
+      for (let i = 0; i < live; i++) if (this.shots[i].target === e) n++;
+      if (!e.def.boss && !e.parent && e.age < .8 && n >= 2) continue;
+      const d = (s.x - e.x) ** 2 + (s.y - e.y) ** 2 + n * 300 ** 2;
+      if (d < cost) { cost = d; best = e; }
+    }
+    return best;
+  }
+
   private updateShots(dt: number): void {
     const w = this.w;
     const lv = this.power;
@@ -393,12 +409,12 @@ export class Player {
       const s = shots[i];
       s.age += dt;
       if (s.kind === 1) {
-        if (!s.target || s.target.dead || !w.targetable(s.target, true)) {
-          s.target = w.nearestEnemy(s.x, s.y, s.y + 100);
+        if (s.age > .12 && (!s.target || !w.targetable(s.target))) {
+          s.target = this.missileTarget(s, sw);
         }
         const sp = Math.min(1150, Math.hypot(s.vx, s.vy) + 1800 * dt);
         let a = Math.atan2(s.vy, s.vx);
-        if (s.target && s.age > 0.12) {
+        if (s.target) {
           const ta = Math.atan2(s.target.y - s.y, s.target.x - s.x);
           a += clamp(angleDiff(a, ta), -7 * dt, 7 * dt);
         } else if (s.age > 0.12) {
