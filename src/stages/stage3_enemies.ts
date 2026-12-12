@@ -17,7 +17,7 @@ export function* leave(e:Enemy,g:G):Co{
 }
 
 export function ordinary(name:string,sprite:string,hp:number,ai:(e:Enemy,g:G)=>Co):EnemyDef{
-  return {name,sprite,hp,score:hp*25,drops:hp>=60?'ink':undefined,ai};
+  return {name,sprite,hp,anim:10,score:hp*25,drops:hp>=60?'ink':undefined,ai};
 }
 
 // 编队先沿各自的航路射击，再分离。夹击队从两翼交叉，护航队在中路两边分开。
