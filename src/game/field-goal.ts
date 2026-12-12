@@ -14,6 +14,8 @@ export function fieldGoal(enemies: readonly Enemy[], now: number): string {
       case 'ferry': return '停在光圈内';
       case 'riverSeal': return d.ready ? '松手解锁' : '圈住锁芯';
       case 'pursuit': return d.boarding ? '靠近灯舟' : '击退追兵';
+      case 'fork': return !d.passage.picked ? '横移选水道' : d.passage.path === 'shelter' ? '沿青岸走' : '击破领队';
+      case 'bounty': return '破阵夺金印';
       case 'haul':
         if (d.net.timeLeft > 0 && !d.net.sweep) return d.net.side < 0 ? '拉网去右岸' : '拉网去左岸';
         break;

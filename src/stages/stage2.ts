@@ -8,6 +8,7 @@ import { Mirage, Pagoda } from './stage2_boss';
 import { intercept, lanternRun, rescue, spawnBoat, type Escort, type Mission } from './stage2_rescue';
 import { chase, chaseWave, type ChaseWave } from './stage2_chase';
 import { haul, type HaulWave } from './stage2_haul';
+import { passage, type ForkWave, type Passage } from './stage2_fork';
 
 const chapters=['渡灯','拆税舟','宝塔记忆','蜃还名'];
 type Kind=keyof typeof STAGE2_ENEMIES;
@@ -19,7 +20,7 @@ interface Attack {
   leader?:Kind;
   lock?:boolean;
 }
-type Encounter=Attack | ChaseWave | HaulWave | {mission:Mission;bodies:number};
+type Encounter=Attack | ForkWave | ChaseWave | HaulWave | {mission:Mission;bodies:number};
 
 function wave(bodies:number,formation:Formation,main:Kind,leader?:Kind):Attack {
   return {bodies,formation,main,leader};
@@ -42,8 +43,8 @@ const river:Encounter[][]=[
   [
     wave(7,'bank','moth','mirrorfish'), wave(8,'shoal','rotor','umbrellaguest'), wave(6,'wake','moth','netspider'),
     {mission:'riverSeal',bodies:0},
-    wave(8,'cross','moth','mirrorfish'), wave(10,'bank','paperray','umbrellaguest'),
-    wave(8,'wake','belleel','netspider'), wave(5,'shoal','moth','mirrorfish'),
+    wave(8,'cross','moth','mirrorfish'), {fork:'mouth',bodies:10,main:'paperray',leader:'umbrellaguest'},
+    {fork:'bend',bodies:8,main:'belleel',leader:'netspider'}, {fork:'exit',bodies:5,main:'moth',leader:'mirrorfish'},
   ],
   [
     chaseWave(8,'paperray','tideshuttle',-1,'p'), chaseWave(10,'rotor','lampboat',1),
@@ -117,6 +118,7 @@ export const STAGE2:StageDef={
   *script(g:G):Co {
     if(!g.seekingCheckpoint){g.card(this.title,this.subtitle);yield* g.wait(2.3);}
     let index=0;
+    const route:Passage={side:-1,path:'open',start:0,time:0,hover:0,held:0,picked:0};
     for(let c=0;c<river.length;c++){
       const pace=[80,112,90,122][c];
       g.bg(0,[.15,.52,.85,.25][c],3);
@@ -148,6 +150,7 @@ export const STAGE2:StageDef={
           g.bg(0,.05,2);g.bg(3,.9,2);g.scrollSpeed(38,2);
         }
         if('haul' in w) yield* haul(g,w,escort);
+        else if('fork' in w) yield* passage(g,w,route,escort?.side);
         else if('chase' in w) yield* chase(g,w,escort);
         else yield* attack(g,w,i%2 ? -bank : bank,i===4 ? escort : undefined,i===5 ? escort?.side : undefined);
         if(i===5 && !('haul' in w)) escort=undefined;

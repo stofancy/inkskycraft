@@ -5,6 +5,7 @@ import type { World } from '../game/world';
 import { BOARD_RADIUS, ESCORT_TIME, FERRY, MOORING, type LanternRun } from '../stages/stage2_rescue';
 import { GATE, type ShoalRun } from '../stages/stage2_chase';
 import { FLOAT_RADIUS, type Haul } from '../stages/stage2_haul';
+import { drawBounty, drawPassage } from './river-fork';
 import { brushStroke, cueClock, pathFrom } from './style';
 
 type Ctx = CanvasRenderingContext2D;
@@ -442,6 +443,8 @@ export function drawRiverFleet(c: Ctx, e: Enemy, w: World, marker: Marker, arrow
   if (cue === 'castOff') castOff(c,e,w);
   if (cue === 'lanternRun') lanternRun(c,e.data.run,w,label,arrow);
   if (cue === 'shoalRun') shoal(c,e.data.race,w,label,arrow);
+  if (cue === 'fork') drawPassage(c,e.data.passage,w,label);
+  if (cue === 'bounty') drawBounty(c,e,w);
   if (cue === 'haul') drawHaul(c,e,w,label,arrow);
   c.restore();
 }
