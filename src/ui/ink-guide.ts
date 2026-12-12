@@ -2,6 +2,7 @@
 import { drawRescueBridge } from '../art/rescue-bridge';
 import { drawConvoy } from '../art/convoy';
 import { drawRiverEncounter } from '../art/river-boss';
+import { drawCommand } from '../art/command';
 import { drawInkLock } from '../art/ink-lock';
 import { drawStormCue, drawWingSeal } from '../art/storm';
 import { clamp, TAU } from '../core/math';
@@ -235,6 +236,7 @@ function fieldCue(c: Ctx, e: Enemy, w: World) {
     c.restore();
   };
   if (w.stageIndex === 2) {
+  if (e.data.cue === 'fox' || e.data.cue === 'lockOn') return drawCommand(c, w, e, label, arrow);
     drawRiverEncounter(c, e, w, label, arrow);
   } else {
     drawStormCue(c, e, w, label, arrow);

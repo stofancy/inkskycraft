@@ -40,7 +40,12 @@ export const ArrayDisc=def('arraydisc',85,function*(e,g){
   for(let k=0;k<3;k++){for(const n of nodes.filter(n=>!n.dead))g.laser(n.x,n.y,PI/2,{warn:1,duration:.45,width:5,color:'magenta',follow:n});yield* g.wait(2.5/g.difficulty.aggression);}yield* exit(e,g);
 });
 export const DartSkater=def('dartskater',22,function*(e,g){
-  yield* e.moveTo(e.x,280,1);for(let k=0;k<3;k++){const a=aim(e,g,2);g.shoot(e.x,e.y,a,180,{color:'amber',shape:'petal',angVel:.65,life:5});yield* e.moveBy(e.x<450?140:-140,65,1.1/g.difficulty.aggression);}e.vel(PI/2,190);
+  yield* e.moveTo(e.x,280,1);
+  for(let k=0;k<3;k++){
+    if(e.data.fire!==false)g.shoot(e.x,e.y,aim(e,g,2),180,{color:'amber',shape:'petal',angVel:.65,life:5});
+    yield* e.moveBy(e.x<450?140:-140,65,1.1/g.difficulty.aggression);
+  }
+  e.vel(PI/2,190);
 });
 export const BellBoat=def('bellboat',80,function*(e,g){
   yield* e.moveTo(e.x,230,1.6);for(let k=0;k<3;k++){g.fx.charge(e.x,e.y,60,1,[1,.7,.2]);yield* g.wait(1);g.fx.shockwave(e.x,e.y,180,3,.4);for(const n of g.liveEnemies())if(n!==e&&!n.parent&&!n.def.boss&&Math.hypot(n.x-e.x,n.y-e.y)<180){n.vx=(n.x<e.x?-1:1)*70;n.data.fireAt=.15;}g.ring(e.x,e.y,5,95,{color:'amber',shape:'orb'});yield* g.wait(1.7/g.difficulty.aggression);}yield* exit(e,g);
@@ -55,8 +60,32 @@ export const InkOtter=def('inkotter',18,function*(e,g){
   const tx=clamp(g.player.x);g.fx.charge(tx,620,25,.9,[.3,1,1]);yield* g.wait(.9);yield* e.moveTo(tx,620,.65);g.shoot(e.x,e.y,aim(e,g,1),160,{color:'cyan',shape:'rice'});e.vel(PI/2,210);
 });
 export const LanternFox=def('lanternfox',65,function*(e,g){
-  e.data.weakWeapon='purple';e.data.weakLabel='印 · 指挥机';yield* e.moveTo(e.x,200,1.4);
-  for(let k=0;k<3;k++){g.fx.charge(e.x,e.y,55,1,[1,.5,.5]);yield* g.wait(1);const friends=g.liveEnemies().filter(n=>n!==e&&!n.parent&&!n.def.boss&&n.y<550).slice(0,Math.round(2+2*g.difficulty.intelligence));for(const n of friends)g.shoot(n.x,n.y,aim(n,g,2),160,{color:'cyan',shape:'rice'});yield* g.wait(2/g.difficulty.aggression);}yield* exit(e,g);
+  e.data.weakWeapon='purple';
+  e.data.cue='fox';
+  yield* e.moveTo(e.x,200,1.22);
+  // 灯线先接上僚机，再朝锁定的旧位置发两轮齐射。所有在途弹随灯灭而消散。
+  const lit=()=>!e.dead && !e.sealed && !e.data.decorative;
+  for(let volley=0;volley<2;volley++){
+    const wings=g.liveEnemies().filter(n=>n.data.encounter===e.data.encounter && n.data.fire===false && n.y>40 && n.y<520)
+      .slice(0,2+g.difficulty.intelligence*2);
+    const {x,y}=g.player;
+    e.data.wings=wings;
+    yield* g.wait(.56*g.difficulty.warn);
+    for(const n of wings){
+      if(n.dead || n.sealed || n.y>620 || n.x<0 || n.x>900)continue;
+      g.shoot(n.x,n.y,Math.atan2(y-n.y,x-n.x),310,{
+        color:'amber',shape:'rice',size:10,
+        update:b=>{
+          if(lit())return;
+          g.fx.burst(b.x,b.y,5,86,[1.5,1,.4]);
+          return false;
+        },
+      });
+    }
+    e.data.wings=undefined;
+    yield* g.wait(1.05);
+  }
+  yield* exit(e,g);
 });
 export const BridgeBreaker=def('bridgebreaker',220,function*(e,g){
   e.data.weakWeapon='red';e.data.weakLabel='刃 · 桥吊';yield* e.moveTo(e.x,200,2);

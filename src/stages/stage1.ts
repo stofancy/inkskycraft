@@ -136,6 +136,8 @@ function* breakGate(g: G, guns: Enemy[]): Co {
 function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co {
   const { formation, leader, main, escort } = STAGE1_ENCOUNTERS[index];
   const gate = formation === 'gate';
+  // 收掉阵盘的慢弹。灯狐接管这一队的射击，玩家能从灯线上看清要先打谁。
+  if (leader === LanternFox) g.clearBullets(false);
   const guns: Enemy[] = [];
   const front = formation === 'tow' ? 3 : leader === Turret || formation === 'cross' ? 2 : 1;
   for (let i = 0; i < count; i++) {
@@ -163,6 +165,7 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
       e.data.angle = Math.PI / 2 - side * (formation === 'pincer' ? .5 : .14);
       e.data.turn = side;
       e.data.fireAt = .85;
+      if (leader === LanternFox && j >= 0) e.data.fire = false;
       e.data.volleys = 1;
       e.data.hold = 5;
       e.data.weakWeapon = def === Crane || def === Kite ? 'purple' : def === Turtle || def === Chariot || def === Turret ? 'red' : 'blue';

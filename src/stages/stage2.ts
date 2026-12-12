@@ -1,7 +1,7 @@
 import type { Co, G } from '../game/api';
 import type { Enemy } from '../game/enemy';
 import type { StageDef } from './types';
-import { STAGE2_ENEMIES } from './stage2_enemies';
+import { lockOn, STAGE2_ENEMIES } from './stage2_enemies';
 import { waveCheckpoint } from './checkpoints';
 import { Mirage, Pagoda } from './stage2_boss';
 import { intercept, lanternRun, rescue, spawnBoat, type Escort, type Mission } from './stage2_rescue';
@@ -15,6 +15,7 @@ interface Attack {
   formation:Formation;
   main:Kind;
   leader?:Kind;
+  lock?:boolean;
 }
 type Encounter=Attack | ChaseWave | {mission:Mission;bodies:number};
 
@@ -25,16 +26,16 @@ function wave(bodies:number,formation:Formation,main:Kind,leader?:Kind):Attack {
 // 每章八个入口。领队算入本体预算，第四艘船身边的两只收网者不随难度增加。
 const river:Encounter[][]=[
   [
-    wave(5,'shoal','paperray'), wave(8,'cross','rotor'), wave(5,'bank','paperray','lantern'),
+    wave(5,'shoal','paperray'), {...wave(8,'cross','rotor'),lock:true}, wave(5,'bank','paperray','lantern'),
     {mission:'rope',bodies:0},
     wave(7,'wake','rotor','taxcrab'), wave(10,'shoal','paperray','rotor'),
-    wave(8,'cross','rotor','lantern'), wave(9,'bank','paperray','lampboat'),
+    {...wave(8,'cross','rotor','lantern'),lock:true}, wave(9,'bank','paperray','lampboat'),
   ],
   [
-    wave(6,'wake','belleel','junk'), wave(9,'bank','paperray','netspider'), wave(7,'cross','rotor','taxcrab'),
+    wave(6,'wake','belleel','junk'), {...wave(9,'bank','paperray','netspider'),lock:true}, wave(7,'cross','rotor','taxcrab'),
     {mission:'ferry',bodies:0},
     wave(8,'wake','belleel','junk'), wave(12,'cross','paperray','taxcrab'),
-    wave(9,'bank','rotor','netspider'), wave(8,'shoal','belleel','lampboat'),
+    {...wave(9,'bank','rotor','netspider'),lock:true}, wave(8,'shoal','belleel','lampboat'),
   ],
   [
     wave(7,'bank','moth','mirrorfish'), wave(8,'shoal','rotor','umbrellaguest'), wave(6,'wake','moth','netspider'),
@@ -78,15 +79,19 @@ function* attack(g:G,w:Attack,side:number,escort?:Escort,openBank=0):Co {
     const leader=i===0 && w.leader;
     const type=leader || w.main;
     const pos=entry(w.formation,i,count,side);
+    // 从前排抽出一架带队点名。另一岸的灯船或网蛛继续守自己的航道。
+    const spotter=w.lock && i===(w.leader ? 1 : 0);
+    const def=STAGE2_ENEMIES[type];
     // 船工拆掉拦截者后，对岸的后续编队只能从半边河道进场。
-    const x=leader ? 450+side*140 : openBank ? 450-openBank*(50+(pos.x-120)*.43) : pos.x;
-    const enemy=g.spawn(STAGE2_ENEMIES[type],x,leader&&escort?40:pos.y,e=>{
+    const x=spotter ? 450-side*175 : leader ? 450+side*140 : openBank ? 450-openBank*(50+(pos.x-120)*.43) : pos.x;
+    const enemy=g.spawn(spotter ? {...def,ai:undefined} : def,x,leader&&escort?40:pos.y,e=>{
       e.data.contentRole='normal';e.data.enemyType=type;
       e.data.entryX=x;e.data.flank=openBank ? -openBank : x<450?1:-1;
       e.data.amp=w.formation==='cross' ? 115 : 58;
       e.data.oldX=g.player.x;
     });
     fleet.push(enemy);
+    if(spotter)g.fork(lockOn(g,enemy));
     // 灯阵斜穿远路，在两件补给之间收口。可以提前射开缺口，也可以绕过去。
     if(w.formation==='lantern'){
       const guardX=450+side*(i/(count-1)*114-57);

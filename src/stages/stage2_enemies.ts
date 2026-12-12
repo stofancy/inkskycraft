@@ -13,6 +13,36 @@ function target(e: Enemy, g: G): number {
 function shot(e: Enemy, g: G, shape: 'rice'|'orb'|'needle'|'crystal' = 'rice'): void {
   if (e.y > 60 && e.y < 780) g.shoot(e.x, e.y, target(e, g), 210, { shape, color: 'cyan' });
 }
+
+// 在关卡作用域内观察点名。封住领队会暂停它的协程，光束仍需当帧撤掉。
+export function* lockOn(g: G, e: Enemy): Co {
+  e.data.cue = 'lockOn';
+  e.data.weakWeapon = 'red';
+  e.run(e.moveTo(e.x, 368, .72));
+  yield* g.until(() => e.dead || e.sealed > 0, .75);
+  if (!e.dead && !e.sealed && g.player.alive) {
+    // 先停稳再取一次机心。标记与光束共享同一个落点和预警时钟。
+    const { x, y } = g.player;
+    const warn = 1.86, duration = .24;
+    const mark = { x, y, warn: warn * g.difficulty.warn, elapsed: 0 };
+    e.data.mark = mark;
+    const beam = g.laser(e.x, e.y, Math.atan2(y - e.y, x - e.x), {
+      follow: e, warn, duration, width: 14, color: 'red',
+    });
+    while (!e.dead && !e.sealed && mark.elapsed < mark.warn + duration) {
+      mark.elapsed += g.dt;
+      yield;
+    }
+    beam.kill();
+    if (mark.elapsed < mark.warn) {
+      g.fx.burst(x, y, 12, 160, [.45, 1.4, 1]);
+      g.sfx('counter_success', { vol: .55 });
+    }
+  }
+  e.data.cue = e.data.weakWeapon = undefined;
+  if (!e.dead) e.run(e.moveTo(e.x < 450 ? -360 : 1260, -180, 1, 'inQuad'));
+}
+
 export const Lantern: EnemyDef = { sprite:'e_lantern', hp:16, score:180,
   *ai(e,g): Co { e.vy=100; for (;;) { e.vx=Math.sin(e.age)*20; yield* g.wait(cadence(g,3)); if(e.y<800) g.ring(e.x,e.y,5,90,{shape:'orb',color:'amber'}); } } };
 export const Junk: EnemyDef = { sprite:'e_junk', hp:84, ground:true, score:1000, drops:'ink',
