@@ -905,7 +905,7 @@ export class World implements G {
       challenge: this.challengeState,
       companions: this.companions.team
         .filter((s) => this.companions.testSelection === null || this.companions.testSelection.has(s.kind))
-        .map((s) => ({ name: s.name, kind: s.kind, role: s.role, active: s.active, count: s.count, level: 1, xp: 0 })),
+        .map((s) => ({ name: s.name, kind: s.kind, role: s.role, active: s.active, count: s.count, level: s.level, xp: s.xp })),
       passives: this.progression.passiveHud(),
       growth: { brush: this.progression.brushLevel, bomb: this.progression.bombLevel, talents: this.progression.talents.size },
       guardInRange: this.moves.guardInRange, activeMoves: this.moves.hud,

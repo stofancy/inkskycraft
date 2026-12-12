@@ -14,6 +14,7 @@ import { FINAL_TEST_STAGE } from '../stages/stage3';
 import { TALENTS } from './progression';
 import type { TestRunOptions } from './test-options';
 import { ACTIVE_MOVES } from './moves';
+import { COMPANION_UPGRADES } from './companion';
 
 type State = 'loading' | 'title' | 'playing' | 'paused' | 'continue' | 'results' | 'gameover' | 'ending' | 'growth';
 
@@ -162,11 +163,14 @@ export class Game implements UIEvents {
   }
 
   private loadout(): Loadout {
-    const { player, shop, progression } = this.world;
+    const { player, shop, progression, companions } = this.world;
     return {
       weapon: player.weapon, power: player.power, missile: player.missile,
       brush: progression.brushLevel, bomb: progression.bombLevel, credits: shop.credits,
       talents: TALENTS.filter(t => progression.has(t.id)).map(t => progression.describe(t)),
+      companions: companions.team
+        .filter(s => !companions.testSelection || companions.testSelection.has(s.kind))
+        .map(({ kind, name, role, level, xp }) => ({ kind, name, role, level, xp, upgrades: COMPANION_UPGRADES[kind] })),
       carried: shop.carried,
     };
   }

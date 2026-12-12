@@ -20,7 +20,7 @@ try{
  await page.evaluate(()=>{window.requestAnimationFrame=()=>0;});await sleep(100);
  await page.evaluate(()=>{
   const g=window.__game,w=g.world;
-  window.__reset=()=>{w.resetStage();w.progression.resetRun();w.player.reset(true);w.companions.resetRun();w.scrollV=0;w.player.entering=0;w.player.x=450;w.player.y=850;w.player.ink=.8;w.player.invuln=999;w.debugAuto=false;g.state='playing';g.ui.screen('none');g.input.down=()=>false;g.input.pressed=()=>false;g.input.axisX=g.input.axisY=0;for(const s of w.companions.team)s.cooldown=99;};
+  window.__reset=()=>{w.resetStage();w.progression.resetRun();w.player.reset(true);w.player.autoFire=false;w.companions.resetRun();w.scrollV=0;w.player.entering=0;w.player.x=450;w.player.y=850;w.player.ink=.8;w.player.invuln=999;w.debugAuto=false;g.state='playing';g.ui.screen('none');g.input.down=()=>false;g.input.pressed=()=>false;g.input.axisX=g.input.axisY=0;for(const s of w.companions.team)s.cooldown=99;};
   window.__step=n=>{for(let i=0;i<n;i++)w.tick(1/60);};
   window.__enemy=(x=450,y=620)=>w.spawn({sprite:'e_hornet',hp:1000,noCollide:true},x,y);
  });

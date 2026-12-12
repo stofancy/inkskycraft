@@ -2,7 +2,7 @@ import { companionSprites } from '../art/sprites_companions';
 import { SpritePlayback } from '../art/playback';
 import type { Renderer } from '../gl/renderer';
 import { RS } from '../gl/ribbons';
-import { clamp } from '../core/math';
+import { clamp, segDist2 } from '../core/math';
 import { CURVES } from '../ui/motion';
 import type { Enemy } from './enemy';
 import { type CombatWorld, Progression } from './progression';
@@ -12,12 +12,19 @@ export interface CompanionState {
   kind: CompanionKind; name: string; role: string; level: number; xp: number;
   x: number; y: number; cooldown: number; active: number; effective: number; count: number;
 }
-/** 第一阶段的实际玩法参数，全部使用 900×1200 逻辑像素与游戏秒。 */
+export const COMPANION_UPGRADES = {
+  chiyan: ['目标消失时改追一次', '折返时再斩一敌'],
+  laodun: ['展开侧盾拦截侧弹', '首挡反击附近一敌'],
+  moyuan: ['击破后转移余下标记', '再缚近旁一敌'],
+  suanpan: ['追加算珠再补 4% 墨', '送墨后 3 秒内收笔再返 4% 墨'],
+} as const;
+
+/** 距离使用 900×1200 逻辑像素，时间使用游戏秒。 */
 export const COMPANION_RULES = {
-  chiyan: { range: 520, preview: 0.45, strike: 0.55, return: 0.4, cooldown: 3.5, damage: 18 },
-  laodun: { range: 190, halfWidth: 84, thickness: 12, duration: 2.8, cooldown: 6, capacity: 6 },
-  moyuan: { range: 520, duration: 3, cooldown: 6, speedScale: 0.55, damageScale: 1.18 },
-  suanpan: { startInk: 0.4, stopInk: 0.5, travel: 0.6, duration: 3, cooldown: 8, ink: 0.08 },
+  chiyan: { range: 520, preview: 0.45, strike: 0.55, return: 0.4, cooldown: 3.5, damage: 18, returnDamage: 12 },
+  laodun: { range: 190, halfWidth: 84, thickness: 12, duration: 2.8, cooldown: 6, capacity: 6, side: 76, counter: 12 },
+  moyuan: { range: 520, duration: 3, cooldown: 6, speedScale: 0.55, damageScale: 1.18, link: 220 },
+  suanpan: { startInk: 0.4, stopInk: 0.5, travel: 0.6, duration: 3, cooldown: 8, ink: 0.08, extra: 0.04 },
 } as const;
 
 const OFFSETS: readonly (readonly [number, number])[] = [[0, -88], [-82, -15], [82, -45], [0, 82]];
@@ -31,8 +38,12 @@ const SPRING: readonly (readonly [number, number])[] = [
   [145, 16],
 ];
 
-interface Dash { target: Enemy; t: number; startX: number; startY: number; endX: number; endY: number; hit: boolean; power: number }
-interface Absorb { x: number; y: number; t: number }
+interface Dash {
+  target: Enemy; t: number; startX: number; startY: number; endX: number; endY: number;
+  hit: boolean; power: number; redirected?: boolean; returned?: boolean;
+}
+interface Absorb { x: number; y: number; t: number; counter?: { x: number; y: number } }
+interface Beads { t: number; delivered: boolean; extra?: boolean; stroke?: readonly number[] }
 
 export class CompanionSystem {
   testSelection: Set<CompanionKind> | null = null;
@@ -53,8 +64,12 @@ export class CompanionSystem {
   private voiceCd = 0;
   private dash: Dash | null = null;
   private marked = new Map<Enemy, number>();
+  private relay: Enemy | null = null;
   private absorptions: Absorb[] = [];
-  private beads: { t: number; delivered: boolean } | null = null;
+  private beads: Beads | null = null;
+  private piloting = 0;
+  private notices: string[] = [];
+  private noticeCd = 0;
   private formation = '';
   private animations = new Map<CompanionKind, SpritePlayback>();
   readonly stats = { damage: 0, blocked: 0, bound: 0, ink: 0 };
@@ -75,6 +90,8 @@ export class CompanionSystem {
 
   resetStage(): void {
     this.clearEffects();
+    this.notices.length = 0;
+    this.noticeCd = 0;
     this.formation = '';
     this.voiceCd = 0;
     this.animations.clear();
@@ -95,6 +112,8 @@ export class CompanionSystem {
   private clearEffects(): void {
     for (const e of this.marked.keys()) e.companionSpeed = 1;
     this.marked.clear();
+    this.relay = null;
+    this.piloting = 0;
     this.dash = null;
     this.beads = null;
     this.absorptions.length = 0;
@@ -103,8 +122,14 @@ export class CompanionSystem {
 
   reset(full = false): void { if (full) this.resetRun(); else this.resetStage(); }
 
-  gain(kind: CompanionKind, amount: number): void {
-    for (let i = 0; i < this.team.length; i++) if (this.team[i].kind === kind) { this.team[i].effective += amount; return; }
+  // 统计实际贡献。每次出手最多得一次经验，挂机时伙伴仍能救场。
+  private gain(s: CompanionState): void {
+    s.effective++;
+    if (!this.piloting || s.level >= 3 || (s.kind === 'laodun' && s.count !== 1)) return;
+    if (++s.xp < s.level + 1) return;
+    s.xp = 0;
+    s.level++;
+    this.notices.push(`${s.name}升到${s.level}级 · ${COMPANION_UPGRADES[s.kind][s.level - 2]}`);
   }
 
   supply(power = 1): boolean {
@@ -119,21 +144,45 @@ export class CompanionSystem {
   isMarked(e: Enemy): boolean { return this.marked.has(e); }
   weaknessBonus(e: Enemy): number { return this.isMarked(e) ? COMPANION_RULES.moyuan.damageScale : 1; }
 
-  private target(s: CompanionState): Enemy | undefined {
+  private target(s: { x: number; y: number }, link = false): Enemy | undefined {
     let best: Enemy | undefined;
-    let bestMarked = false, bestD2 = 520 * 520;
+    const range = link ? COMPANION_RULES.moyuan.link : COMPANION_RULES.chiyan.range;
+    let bestMarked = false, bestD2 = range ** 2;
     const enemies = this.w.enemies;
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
-      if (!this.w.targetable(e) || e.x < 0 || e.x > 900 || e.y < 0 || e.y > 1200) continue;
+      if (!this.w.targetable(e) || e.hp <= 0 || e.x < 0 || e.x > 900 || e.y < 0 || e.y > 1200) continue;
       const d2 = (e.x - s.x) ** 2 + (e.y - s.y) ** 2;
-      if (d2 > 520 * 520) continue;
+      if (d2 > range ** 2) continue;
       const mk = this.marked.has(e);
+      if (link && mk) continue;
       if (!best || (mk && !bestMarked) || (mk === bestMarked && d2 < bestD2)) {
         best = e; bestMarked = mk; bestD2 = d2;
       }
     }
     return best;
+  }
+
+  private bind(e: Enemy, duration: number): void {
+    this.marked.set(e, duration);
+    if (!e.phaseLock && !e.def.boss && !e.parent?.phaseLock) e.companionSpeed = COMPANION_RULES.moyuan.speedScale;
+    this.stats.bound++;
+  }
+
+  private strike(e: Enemy, amount: number): boolean {
+    const before = Math.max(0,e.hp);
+    this.w.damage(e, amount, e.x, e.y, true, 'companion');
+    const actual = Math.max(0,before - Math.max(0,e.hp));
+    this.stats.damage += actual;
+    return actual > 0;
+  }
+
+  private refill(amount: number, cap: number): boolean {
+    const p = this.w.player;
+    const actual = Math.max(0,Math.min(amount, cap-p.ink));
+    p.ink += actual;
+    this.stats.ink += actual;
+    return actual > 0;
   }
 
   burst(kind: CompanionKind, power = 0): boolean {
@@ -159,18 +208,22 @@ export class CompanionSystem {
     } else if (kind === 'moyuan') {
       const target = this.target(s);
       if (!target) return false;
-      this.marked.set(target, COMPANION_RULES.moyuan.duration);
-      if (!target.phaseLock && !target.def.boss && !target.parent?.phaseLock) target.companionSpeed = COMPANION_RULES.moyuan.speedScale;
       s.active = COMPANION_RULES.moyuan.duration;
       s.cooldown = COMPANION_RULES.moyuan.cooldown;
-      s.count = 1;
-      this.stats.bound++;
+      this.bind(target, s.active);
+      this.relay = s.level >= 2 ? target : null;
+      const other = s.level >= 3 && this.target(target, true);
+      if (other) this.bind(other, s.active / 2);
+      s.count = this.marked.size;
     } else {
       if (p.ink >= COMPANION_RULES.suanpan.stopInk) return false;
       this.beads = { t: 0, delivered: false };
       s.active = COMPANION_RULES.suanpan.duration;
       s.cooldown = COMPANION_RULES.suanpan.cooldown;
     }
+    // 手动合击、收笔连招也可能发生在两次 update 之间。
+    if (power > 0) this.piloting = 3;
+    if (kind === 'moyuan') this.gain(s);
     if (!this.voiceCd) {
       this.voiceCd = 6;
       this.w.audio.sfx(`companion:${s.kind}`, { vol: 0.42, pan: clamp((s.x / 900) * 2 - 1, -0.6, 0.6) });
@@ -183,6 +236,9 @@ export class CompanionSystem {
     this.voiceCd = Math.max(0, this.voiceCd - dt);
     for (const animation of this.animations.values()) animation.update(dt);
     if (!p.alive) { this.clearEffects(); return; }
+    const input = this.w.input;
+    this.piloting = input.axisX || input.axisY || input.down('shoot') || input.down('focus') || this.w.brush.active
+      ? 3 : Math.max(0, this.piloting - dt);
 
     const front = this.progression.has('Q1'), wings = this.progression.has('Q2');
     const formation = front ? 'Q1' : wings ? 'Q2' : '';
@@ -223,7 +279,9 @@ export class CompanionSystem {
       if (test || wings) {
         if (!shield.cooldown && !p.invuln && !p.bombT) {
           for (const b of this.w.bullets.list) {
-            if (b.dead || b.hard || b.delay > 0 || b.vy <= 0 || b.y >= p.y) continue;
+            if (b.dead || b.hard || b.delay > 0) continue;
+            const side = shield.level >= 2 && b.vx * (p.x - b.x) > 0 && Math.abs(b.y - p.y) <= 68;
+            if (!side && (b.vy <= 0 || b.y >= p.y)) continue;
             if ((b.x - p.x) ** 2 + (b.y - p.y) ** 2 < COMPANION_RULES.laodun.range ** 2) {
               this.burst('laodun');
               break;
@@ -237,8 +295,17 @@ export class CompanionSystem {
     if (this.dash) {
       const d = this.dash, s = this.team[0];
       d.t += dt;
-      if (d.target.dead || !this.w.targetable(d.target)) { this.dash = null; s.active = 0; }
-      else {
+      if (!d.hit && (d.target.hp <= 0 || !this.w.targetable(d.target))) {
+        const next = s.level >= 2 && !d.redirected && this.target(s);
+        if (next) {
+          d.target = next;
+          d.redirected = true;
+          d.startX = s.x; d.startY = s.y;
+          d.t = Math.min(d.t, COMPANION_RULES.chiyan.preview);
+          s.active = 1.4 - d.t;
+        } else { this.dash = null; s.active = 0; }
+      }
+      if (this.dash) {
         const strike = clamp((d.t - 0.45) / 0.55, 0, 1), back = clamp((d.t - 1) / 0.4, 0, 1);
         const k = CURVES.cubic(strike), bk = CURVES.cubic(back);
         const prevX = s.x, prevY = s.y;
@@ -249,55 +316,85 @@ export class CompanionSystem {
         if (strike >= 1 && !d.hit) {
           d.hit = true;
           const damage = COMPANION_RULES.chiyan.damage + d.power * 4;
-          const hp = d.target.hp;
-          this.w.damage(d.target, damage, d.target.x, d.target.y, true, 'companion');
-          this.stats.damage += Math.max(0, hp - d.target.hp);
-          this.gain('chiyan', 1);
-          if (front && this.progression.has('Q4')) {
+          const hit = this.strike(d.target, damage);
+          if (hit) this.gain(s);
+          if (hit && front && this.progression.has('Q4')) {
             this.progression.trigger('Q4');
             this.w.fx.shockwave(d.endX, d.endY, 140, 5, 0.32);
             for (const other of this.w.enemies) {
               if (other === d.target || !this.w.targetable(other)) continue;
               if ((other.x - d.endX) ** 2 + (other.y - d.endY) ** 2 > (140 + other.radius) ** 2) continue;
-              const before = other.hp;
-              this.w.damage(other, damage, other.x, other.y, true, 'companion');
-              this.stats.damage += Math.max(0, before - other.hp);
+              this.strike(other, damage);
             }
           }
           this.w.fx.hit(d.target.x, d.target.y, [1.8, 0.6, 0.2], 5);
+        }
+        // 燕返只扫过本帧实际飞行的线段，不会把同心的范围伤害再触发一遍。
+        if (s.level >= 3 && back > 0 && !d.returned) {
+          for (const other of this.w.enemies) {
+            if (other === d.target || !this.w.targetable(other)) continue;
+            if (segDist2(other.x, other.y, prevX, prevY, s.x, s.y) > (other.radius + 14) ** 2) continue;
+            if (!this.strike(other, COMPANION_RULES.chiyan.returnDamage)) continue;
+            this.w.fx.hit(other.x, other.y, [1.8, .75, .2], 5);
+            d.returned = true;
+            break;
+          }
         }
         if (d.t >= 1.4) { this.dash = null; s.active = 0; }
       }
     }
 
     for (const [e, t] of this.marked) {
-      if (t <= dt || e.dead || !this.w.targetable(e)) { e.companionSpeed = 1; this.marked.delete(e); }
-      else this.marked.set(e, t - dt);
+      if (t > dt && e.hp > 0 && this.w.targetable(e)) {
+        this.marked.set(e, t - dt);
+        continue;
+      }
+      e.companionSpeed = 1;
+      this.marked.delete(e);
+      if (this.relay === e) {
+        this.relay = null;
+        // Map 新增项也会在本次迭代中扣掉 dt。只转交余下时间，不延长或连锁。
+        const next = t > dt && e.hp <= 0 && this.target(e, true);
+        if (next) this.bind(next, t);
+      }
     }
-    if (!this.marked.size && this.team[2]) this.team[2].active = 0;
+    if (this.team[2]) {
+      this.team[2].count = this.marked.size;
+      if (!this.marked.size) this.team[2].active = 0;
+    }
 
     const shield = this.team[1];
-    if (shield && shield.active > 0 && shield.count < 6) {
+    const wall = COMPANION_RULES.laodun;
+    if (shield && shield.active > 0 && shield.count < wall.capacity) {
       const bl = this.w.bullets.list;
       for (let i = 0; i < bl.length; i++) {
         const b = bl[i];
         if (b.dead || b.hard || b.delay > 0) continue;
         const nextY = b.y + b.vy * dt;
-        const near = Math.abs(b.y - shield.y) <= 12 + b.radius || (b.y - shield.y) * (nextY - shield.y) <= 0;
+        const near = Math.abs(b.y - shield.y) <= wall.thickness + b.radius || (b.y - shield.y) * (nextY - shield.y) <= 0;
         const hitX = b.x + b.vx * dt;
-        if (!near || Math.abs(hitX - shield.x) > 84 + b.radius) continue;
+        const dx = hitX - shield.x;
+        const side = shield.level >= 2 && nextY >= shield.y && nextY <= shield.y + wall.side &&
+          Math.abs(Math.abs(dx) - wall.halfWidth) <= wall.thickness / 2 + b.radius;
+        if (!side && (!near || Math.abs(dx) > wall.halfWidth + b.radius)) continue;
         b.dead = true;
         shield.count++;
         this.stats.blocked++;
         if (wings && this.progression.has('Q4')) {
           this.progression.trigger('Q4');
-          const before = p.ink;
-          p.ink = Math.min(1, p.ink + 0.03);
-          this.stats.ink += p.ink - before;
+          this.refill(.03, 1);
         }
-        this.absorptions.push({ x: b.x, y: b.y, t: 0 });
-        this.gain('laodun', 1);
-        if (shield.count >= 6) { shield.active = 0; break; }
+        const spark: Absorb = { x: b.x, y: b.y, t: 0 };
+        this.absorptions.push(spark);
+        this.gain(shield);
+        if (shield.level >= 3 && shield.count === 1) {
+          const enemy = this.target(shield);
+          if (enemy && this.strike(enemy,wall.counter)) {
+            spark.counter = { x: enemy.x, y: enemy.y };
+            this.w.fx.hit(enemy.x,enemy.y,[.3,1.4,1],4);
+          }
+        }
+        if (shield.count >= wall.capacity) { shield.active = 0; break; }
       }
     }
 
@@ -310,16 +407,37 @@ export class CompanionSystem {
     this.absorptions.length = aw;
 
     if (this.beads) {
-      const b = this.beads;
+      const b = this.beads, s = this.team[3], ink = COMPANION_RULES.suanpan;
       b.t += dt;
-      if (b.t >= 0.6 && !b.delivered) {
+      if (b.t >= ink.travel && !b.delivered) {
         b.delivered = true;
-        const before = p.ink;
-        p.ink += Math.max(0, Math.min(0.08, 0.5 - p.ink));
-        this.stats.ink += Math.max(0, p.ink - before);
-        this.gain('suanpan', 1);
+        if (this.refill(ink.ink, ink.stopInk)) {
+          this.gain(s);
+          b.extra = s.level >= 2;
+          if (s.level >= 3) {
+            b.stroke = this.w.brush.released;
+            s.active = ink.duration;
+          }
+        }
       }
-      if (b.t >= 3) this.beads = null;
+      if (b.extra && b.t >= ink.travel * 2) {
+        this.refill(ink.extra, ink.stopInk);
+        b.extra = false;
+      }
+      if (b.stroke && b.stroke !== this.w.brush.released && b.t <= ink.travel + ink.duration) {
+        this.refill(ink.extra, 1);
+        b.stroke = undefined;
+        this.w.fx.hit(p.x,p.y,[1.4,1,.3],4);
+      }
+      if (s.active <= 0) this.beads = null;
+    }
+
+    // 合击可能同时升级多人。顺次提示，不抢关卡中的操作指令。
+    this.noticeCd = Math.max(0,this.noticeCd-dt);
+    if (this.notices.length && !this.noticeCd && !this.w.challengeState && !this.w.bridge?.waiting) {
+      this.w.caption('', this.notices.shift()!, 2.5);
+      this.w.audio.sfx('skill_unlock', { vol: .5 });
+      this.noticeCd = 2.6;
     }
   }
 
@@ -330,7 +448,7 @@ export class CompanionSystem {
       const s = this.team[i];
       if (this.testSelection !== null) {
         if (!this.testSelection.has(s.kind)) continue;
-      } else if (!s.active || (s.kind === 'suanpan' && this.beads?.delivered)) continue;
+      } else if (!s.active || (s.kind === 'suanpan' && this.beads?.delivered && !this.beads.extra)) continue;
       visible++;
       const info = r.atlas.get(`companion_${s.kind}`);
       const frame = this.animations.get(s.kind)?.frame ?? 0;
@@ -345,15 +463,22 @@ export class CompanionSystem {
     if (this.dash) {
       const d = this.dash, s = this.team[0];
       if (!d.hit) r.ribbonMid.line(s.x, s.y, d.target.x, d.target.y, 2, RS.Trail, 1.5, 0.9, 0.3, 0.6);
-      if (d.t > 0.45) r.ribbonMid.line(d.startX, d.startY, s.x, s.y, 4, RS.Calligraphy, 1.8, 0.55, 0.2, 0.6);
+      if (d.hit && s.level >= 3) r.ribbonMid.line(d.endX,d.endY,s.x,s.y,5,RS.Calligraphy,1.8,.9,.2,.7);
+      else if (d.t > 0.45) r.ribbonMid.line(d.startX, d.startY, s.x, s.y, 4, RS.Calligraphy, 1.8, 0.55, 0.2, 0.6);
     }
     const shield = this.team[1];
     if (shield && shield.active > 0) {
-      r.ribbonMid.line(shield.x - 84, shield.y, shield.x + 84, shield.y, 12, RS.InkHalo, 0.25, 1.2, 0.8, 0.8);
-      for (let i = shield.count; i < 6; i++) r.bullets.add(shield.x - 70 + i * 28, shield.y, 0, 5, 3, 0.35, 1.4, 1, 0.85, 1, 0.1);
+      const wall = COMPANION_RULES.laodun;
+      r.ribbonMid.line(shield.x - wall.halfWidth, shield.y, shield.x + wall.halfWidth, shield.y, wall.thickness, RS.InkHalo, 0.25, 1.2, 0.8, 0.8);
+      if (shield.level >= 2) for (const sign of [-1,1]) {
+        const x = shield.x + sign * wall.halfWidth;
+        r.ribbonMid.line(x,shield.y,x,shield.y+wall.side,7,RS.InkHalo,.25,1.2,.8,.7);
+      }
+      for (let i = shield.count; i < wall.capacity; i++) r.bullets.add(shield.x - 70 + i * 28, shield.y, 0, 5, 3, 0.35, 1.4, 1, 0.85, 1, 0.1);
     }
     for (let i = 0; i < this.absorptions.length; i++) {
       const a = this.absorptions[i], k = CURVES.cubic(a.t / 0.45);
+      if (a.counter && a.t < .2) r.ribbonMid.line(a.x,a.y,a.counter.x,a.counter.y,4,RS.Trail,.3,1.6,1,.8-4*a.t);
       r.bullets.add(a.x + (shield.x - a.x) * k, a.y + (shield.y - a.y) * k, 0, 6 * (1 - k) + 2, 3, 0.4, 1.4, 0.9, 1 - k, 1, 0.1);
     }
     const control = this.team[2];
@@ -368,13 +493,14 @@ export class CompanionSystem {
     }
     if (this.beads) {
       const b = this.beads, p = this.w.player, s = this.team[3];
-      if (!b.delivered) {
-        for (let i = 0; i < 3; i++) {
-          const k = clamp(b.t / 0.6 - i * 0.12, 0, 1);
+      if (!b.delivered || b.extra) {
+        for (let i = 0; i < (b.extra ? 1 : 3); i++) {
+          const k = clamp(b.t / COMPANION_RULES.suanpan.travel - (b.extra ? 1 : i * .12), 0, 1);
           const ck = CURVES.cubic(k);
           r.bullets.add(s.x + (p.x - s.x) * ck + (i - 1) * 8, s.y + (p.y - s.y) * ck, 0, 7, 3, 1.3, 1, 0.35, 0.95, 1, 0.1);
         }
       }
+      if (b.stroke) r.bullets.add(p.x+26*Math.cos(4*time),p.y+32+5*Math.sin(4*time),0,5,3,1.3,1,.35,.9,1,.1);
     }
   }
 }

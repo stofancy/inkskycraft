@@ -138,6 +138,7 @@ export interface Loadout {
   weapon: WeaponColor; power: number; missile: number;
   brush: number; bomb: number; credits: number;
   talents: { id: string; name: string; description: string; icon: string }[];
+  companions?: { kind: string; name: string; role: string; level: number; xp: number; upgrades: readonly string[] }[];
   carried: string[];
 }
 
