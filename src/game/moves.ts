@@ -8,10 +8,11 @@ import type { World } from './world';
 export interface ActiveMove extends Command { id: MoveId; name: string; input: string; effect: string; cost: number; cooldown: number }
 
 const GUARD: ActiveMove = { id: 'guard', name: '回墨护身', sequence: [2, 2, 8, 8], input: '↓ ↓ ↑ ↑', window: 1.4, cost: 0.18, cooldown: 6, effect: '反弹身边普通弹，最多提前 0.3 秒按。接到才耗墨，硬弹与激光仍需躲避' };
+const CUT: ActiveMove = { id: 'cut', name: '一笔破阵', sequence: [2, 3, 6], input: '↓ ↘ →', window: 1.2, cost: 0.12, cooldown: 4, effect: '前方笔锋造成 55 点墨伤害，清开一条弹路' };
 
 export const ACTIVE_MOVES: readonly ActiveMove[] = [
   GUARD,
-  { id: 'cut', name: '一笔破阵', sequence: [2, 3, 6], input: '↓ ↘ →', window: 1.2, cost: 0.12, cooldown: 4, effect: '前方笔锋造成 55 点墨伤害，清开一条弹路' },
+  CUT,
   { id: 'dash', name: '飞身追击', sequence: [8, 6], input: '↑ →', window: 1.2, cost: 0.15, cooldown: 5, effect: '向前突进 160，短暂接触保护，保持移动与切色' },
   { id: 'assist', name: '伙伴合击', sequence: [4, 2, 6], input: '← ↓ →', window: 1.2, cost: 0.25, cooldown: 10, effect: '伙伴追击主武器命中的敌人，停火时追击近敌。无人接敌不耗墨' },
   { id: 'counter', name: '回身反击', sequence: [2, 4], input: '↓ ←', window: 1.2, cost: 0.10, cooldown: 5, effect: '0.4 秒内拦一发普通敌弹，返出 45 点墨锋；硬弹与激光穿过' },
@@ -54,6 +55,7 @@ export class MoveSystem {
   private resetSerial = -1;
   feedback = '';
   private feedbackLeft = 0;
+  private awaitingAssist = false;
   total = 0;
   lastId = '';
   lastCleared = 0;
@@ -90,11 +92,26 @@ export class MoveSystem {
   hitstop(seconds: number): void { this.stopLeft = Math.max(this.stopLeft, seconds); }
   get counterRemaining(): number { return this.counter?.left ?? 0; }
 
+  private commandMove(): ActiveMove {
+    const move = SORTED_MOVES.find(m => this.buffer.matches(m, this.time));
+    // 连推半圈是合击。向左躲弹、回中停顿后另起的 ↓↘→ 是破阵，不能多扣 13% 墨。
+    if (move?.id === 'assist' && this.buffer.matches(CUT, this.time)) {
+      const h = this.buffer.history;
+      for (let i = h.length - 1; i > 0; i--) {
+        if (h[i].direction !== 2) continue;
+        if (h[i - 1].direction === 5 && h[i].time - h[i - 1].time > .12) return CUT;
+        break;
+      }
+    }
+    return move ?? GUARD;
+  }
+
   update(realDt: number, dt = realDt): void {
     const { input, player: p } = this.w;
     this.time += realDt;
     if (this.feedbackLeft > 0) {
-      this.feedbackLeft = Math.max(0, this.feedbackLeft - realDt);
+      this.feedbackLeft = this.awaitingAssist && this.w.companions.assistReady
+        ? 0 : Math.max(0, this.feedbackLeft - realDt);
       if (!this.feedbackLeft) this.feedback = '';
     }
     if (!p.alive || p.entering > 0) {
@@ -164,11 +181,11 @@ export class MoveSystem {
     if (!input.pressed('guard')) {
       if (!input.pressed('move')) return;
       // 选定单键出招后，躲弹时的方向变化不参与匹配。消耗、冷却与护身优先级共用。
-      move = quickMoveFor(this.quickChoice, input.device) ?? SORTED_MOVES.find(m => this.buffer.matches(m, this.time)) ?? GUARD;
+      move = quickMoveFor(this.quickChoice, input.device) ?? this.commandMove();
     }
     const cd = this.remaining(move);
     if (cd > 0) { this.say(`${move.name} · 冷却 ${cd.toFixed(1)} 秒`); return; }
-    if (move.id === 'assist' && !this.w.companions.canPursue()) { this.say('需赤燕或墨鸢出战'); return; }
+    if (move.id === 'assist' && !this.w.companions.canPursue()) { this.say('需赤燕或墨鸢'); return; }
     if (p.ink < move.cost) { this.say(`墨不足 · 需要 ${Math.round(move.cost * 100)}%`); return; }
     if (move.id === 'guard' && !this.guardInRange) {
       this.resetInput();
@@ -177,7 +194,8 @@ export class MoveSystem {
     }
     // 由实际出手的伙伴演示追击、缚敌和护送，避免题字先报成功。
     if (move.id === 'assist' && !this.w.companions.supply(1)) {
-      this.say('未出手 · 先射中敌人或等伙伴归队');
+      this.say(this.w.companions.canPursue(true) ? '先射中敌人' : '等伙伴归队');
+      this.awaitingAssist = true;
       return;
     }
 
@@ -195,6 +213,7 @@ export class MoveSystem {
   }
 
   private say(text: string, success = false): void {
+    this.awaitingAssist = false;
     this.feedback = text;
     this.feedbackLeft = 1.8;
     if (!success) this.w.audio.sfx('menu_back');

@@ -40,7 +40,7 @@ const SPRING: readonly (readonly [number, number])[] = [
 
 interface Dash {
   target: Enemy; t: number; startX: number; startY: number; endX: number; endY: number;
-  hit: boolean; power: number; rush?: boolean; redirected?: boolean; returned?: boolean;
+  hit: boolean; power: number; bow?: number; rush?: boolean; redirected?: boolean; returned?: boolean;
 }
 interface Absorb { x: number; y: number; t: number; counter?: { x: number; y: number } }
 interface Beads { t: number; delivered: boolean; extra?: boolean; stroke?: readonly number[] }
@@ -155,10 +155,12 @@ export class CompanionSystem {
     const attack = this.burst('chiyan', power, target);
     // 老盾能随时展开，算盘单独送回的墨也少于招式消耗。至少一位伙伴接敌才算合击。
     if (!marked && !attack) return false;
-    if (delivery && attack && this.dash) {
+    if (attack && this.dash) {
+      // 正上方的直线追击会被自机光束完全盖住。起飞时选好向场内绕的弧线。
+      const d = this.dash;
+      d.bow = (d.startX < 450 ? 1 : -1) * Math.min(108, Math.abs(d.endY - d.startY) * .22);
       // 匣中赤燕已待发，贴敌救场时直接加速俯冲。伤害、折返与冷却沿用合击。
-      this.dash.rush = true;
-      this.dash.t = COMPANION_RULES.chiyan.preview;
+      if (delivery) { d.rush = true; d.t = COMPANION_RULES.chiyan.preview; }
     }
     this.burst('laodun', power);
     this.burst('suanpan', power);
@@ -334,11 +336,13 @@ export class CompanionSystem {
       }
       if (this.dash) {
         const strike = clamp((d.t - 0.45) / 0.55, 0, 1), back = clamp((d.t - 1) / 0.4, 0, 1);
-        const k = CURVES.cubic(strike), bk = CURVES.cubic(back);
+        const k = d.bow === undefined ? CURVES.cubic(strike) : strike * (.65 + .35 * strike);
+        const bk = CURVES.cubic(back);
         const prevX = s.x, prevY = s.y;
         if (!d.hit) { d.endX = d.target.x; d.endY = d.target.y; }
         s.x = (d.startX + (d.endX - d.startX) * k) * (1 - bk) + (p.x + offsets[0][0]) * bk;
         s.y = (d.startY + (d.endY - d.startY) * k) * (1 - bk) + (p.y + offsets[0][1]) * bk;
+        if (d.bow) s.x += 4 * k * (1 - k) * d.bow;
         if (dt > 1e-4) { this.vx[0] = (s.x - prevX) / dt; this.vy[0] = (s.y - prevY) / dt; }
         if (strike >= 1 && !d.hit) {
           d.hit = true;
@@ -482,9 +486,8 @@ export class CompanionSystem {
       const info = r.atlas.get(`companion_${s.kind}`);
       const frame = this.animations.get(s.kind)?.frame ?? 0;
       let rot = clamp(this.vx[i] * 0.00055, -0.28, 0.28) + Math.sin(time * 2.4 + i) * 0.05;
-      if (s.kind === 'chiyan' && this.dash && this.dash.t >= 0.45 && this.dash.t < 1.0) {
-        rot = Math.atan2(this.dash.endY - this.dash.startY, this.dash.endX - this.dash.startX) + Math.PI * 0.5;
-      }
+      const diving = s.kind === 'chiyan' && this.dash && this.dash.t >= .45 && !this.dash.hit;
+      if (diving) rot = Math.atan2(this.vx[i], -this.vy[i]);
       let x = s.x, y = s.y;
       let alpha = this.testSelection === null ? Math.min(.93, s.active * 6) : .93;
       // 急转时跟飞惯性会把伙伴压进机翼。只偏移伴飞外观，冲刺与挡弹贴合实际位置。
@@ -509,7 +512,8 @@ export class CompanionSystem {
         y += Math.sin(time * 3.4 + i * 1.7) * 2.4;
       }
       if (s.kind === 'suanpan') { beadX = x; beadY = y; }
-      r.air.push(info, x, y, rot, .62, .62, frame, 0, .62, 1, 1, 1, alpha);
+      const size = diving && this.dash?.bow !== undefined ? .88 : .62;
+      r.air.push(info, x, y, rot, size, size, frame, 0, .62, 1, 1, 1, alpha);
     }
     if (this.dash) {
       const d = this.dash, s = this.team[0];
@@ -519,11 +523,18 @@ export class CompanionSystem {
           // 起飞前沿真实目标送出一枚令羽。中途改追时令羽和赤燕共用落点。
           const t = d.t / COMPANION_RULES.chiyan.preview;
           const dx = d.target.x - s.x, dy = d.target.y - s.y;
-          r.impact.feather(s.x + dx * t, s.y + dy * t, Math.atan2(dx, -dy), 21, 'red');
+          const bend = d.bow ?? 0;
+          r.impact.feather(s.x + dx * t + 4 * t * (1 - t) * bend, s.y + dy * t,
+            Math.atan2(dx + 4 * (1 - 2 * t) * bend, -dy), 21, 'red');
         }
       }
       if (d.hit && s.level >= 3) r.ribbonMid.line(d.endX,d.endY,s.x,s.y,5,RS.Calligraphy,1.8,.9,.2,.7);
-      else if (d.t > 0.45) r.ribbonMid.line(d.startX, d.startY, s.x, s.y, 4, RS.Calligraphy, 1.8, 0.55, 0.2, 0.6);
+      else if (d.bow !== undefined) {
+        if (!d.hit && d.t > .45) {
+          const tail = Math.min(.08, 100 / Math.max(1, Math.hypot(this.vx[0], this.vy[0])));
+          r.ribbonMid.line(s.x - this.vx[0] * tail, s.y - this.vy[0] * tail, s.x, s.y, 10, RS.Brush, 1.9, .38, .12, .88);
+        }
+      } else if (d.t > 0.45) r.ribbonMid.line(d.startX, d.startY, s.x, s.y, 4, RS.Calligraphy, 1.8, 0.55, 0.2, 0.6);
     }
     const shield = this.team[1];
     if (shield && shield.active > 0) {

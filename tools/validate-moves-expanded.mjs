@@ -110,9 +110,11 @@ export async function validateExpandedMoves(page,out,checks,tap){
  assert.ok(refused.companions.every(s=>!s.active));
  const assistReady=()=>page.evaluate(()=>__game.world.moves.hud.moves.find(m=>m.id==='assist').available);
  assert.equal(await assistReady(),false);
+ assert.equal(await page.evaluate(()=>__game.world.moves.feedback),'先射中敌人');
  await page.evaluate(()=>{const w=window.__game.world;w.player.setWeapon('blue',false);w.input.held.add('shoot');});
  await advance(5);
  assert.equal(await assistReady(),true);
+ assert.equal(await page.evaluate(()=>__game.world.moves.feedback),'');
  await page.evaluate(()=>{const w=window.__game.world;w.spawn({sprite:'e_hornet',hp:500,noCollide:true},570,620);});
  await trigger('assist');
  const aimed=await result();
@@ -142,6 +144,21 @@ export async function validateExpandedMoves(page,out,checks,tap){
  assert.equal(flying.targets[0].hp-strike.targets[0].hp,22);
  assert.equal(await charges(),0);
  checks.push('赤燕执行连招时保留补给匣，归队后立即追击一次');
+ for(const swept of [false,true]){
+  await prep();
+  const move=await page.evaluate(swept=>{
+   const w=window.__game.world;
+   w.spawn({sprite:'e_hornet',hp:500,noCollide:true},450,650);
+   const input=(x,y,t=.08)=>{w.input.axisX=x;w.input.axisY=y;w.moves.update(t,0);};
+   input(-1,0);
+   if(swept)input(-.7,.7);else input(0,0);
+   input(0,1,swept ? .08 : .2);input(.7,.7);input(1,0);
+   w.input.edges.add('move');input(0,0);w.input.edges.clear();
+   return w.moves.lastId;
+  },swept);
+  assert.equal(move,swept?'assist':'cut');
+ }
+ checks.push('左移躲弹回中后可独立使出破阵，连续半圈仍为合击');
  for(const [id,cost]of [['guard',.18],['cut',.12],['dash',.15],['assist',.25],['counter',.1]]){
   await fixture(id);
   const once=await result();
