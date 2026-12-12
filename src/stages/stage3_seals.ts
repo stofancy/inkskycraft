@@ -1,13 +1,14 @@
-// 鲲鹏共用三垣。首破的一枚跟着玩家飞过化身演出，其余两枚留给衡天施招。
+// 鲲鹏共用三垣。亲取的一枚跟着玩家飞过化身演出，其余两枚留给衡天施招。
+import { extractLoops, pointInPoly, segDist2 } from '../core/math';
 import type { Co, G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { PI } from './stage3_enemies';
 
 export const Node: EnemyDef = { sprite: 's3_node', hp: 105, score: 1400, noCollide: true };
 const signs = [
-  { name: '卸甲', color: 'red', tint: [2, .48, .3], line: '鲲鹏的甲裂了，直击本体和双翼！' },
-  { name: '回墨', color: 'blue', tint: [.35, 1.7, 2], line: '它每次出招，青印都会替你回墨。' },
-  { name: '压阵', color: 'purple', tint: [1.65, .47, 1.85], line: '紫印会压住风，每轮替你扫一次弹。' },
+  { name: '卸甲', benefit: '破甲增伤', color: 'red', tint: [2, .48, .3], line: '鲲鹏的甲裂了，直击本体和双翼！' },
+  { name: '回墨', benefit: '每轮补墨', color: 'blue', tint: [.35, 1.7, 2], line: '它每次出招，青印都会替你回墨。' },
+  { name: '压阵', benefit: '挡风清弹', color: 'purple', tint: [1.65, .47, 1.85], line: '紫印会压住风，每轮替你扫一次弹。' },
 ] as const;
 
 export function mark(n: Enemy, weapon: string, label: string, phase: string) {
@@ -39,66 +40,115 @@ function* followPlayer(n: Enemy, g: G): Co {
   }
 }
 
-// 玩家贴身的小印是两个首领之间唯一需要延续的实体，直接进入鹏的检查点时没有它。
-export function* chooseSign(g: G, body: Enemy): Co {
-  const nodes: Enemy[] = [];
-  function closeOffer() {
-    for (const n of nodes) {
-      n.invulnerable = n.data.decorative = true;
-      n.data.weakLabel = n.data.weakWeapon = undefined;
-      n.data.bodyPhase = 'hostile';
+export const SIGN_RADIUS = 89;
+
+export interface SignOffer {
+  focus?: Enemy;
+  progress: number;
+  prompt: string;
+}
+
+// 一次只取一印。预览时首尾靠拢便显示圈内目标，松手时按实战规则检查所有闭环。
+function inkTargets(nodes: Enemy[], pts: readonly number[], released: boolean) {
+  const closed = pts.length >= 8 && Math.hypot(pts[0] - pts.at(-2)!, pts[1] - pts.at(-1)!) <= 120;
+  const loops = released ? extractLoops(pts) : closed ? [pts] : [];
+  return nodes.filter(n => {
+    if (loops.some(loop => pointInPoly(n.x, n.y, loop))) return true;
+    for (let i = 2; i < pts.length; i += 2) {
+      if (segDist2(n.x, n.y, pts[i - 2], pts[i - 1], pts[i], pts[i + 1]) <= SIGN_RADIUS ** 2) return true;
     }
-  }
-  const def: EnemyDef = {
-    ...Node,
-    onDeath(n) {
-      // 同一笔圈中多枚、全屏泼墨或同帧溅射时，只有最先受到致命伤的一枚能转手。
-      body.data.firstNode = n.data.sign;
-      closeOffer();
-      const ally = g.spawn({ ...Node, invulnerable: true, ai: followPlayer }, n.x, n.y, a => {
+    return false;
+  });
+}
+
+function* takeSign(g: G, body: Enemy, nodes: Enemy[], cue: SignOffer): Co {
+  const p = g.player, brush = g.brush;
+  const startX = p.x, startY = p.y;
+  let x = p.x, y = p.y, moved = false, retry = 0;
+  // 上一招提起的笔即使在展印后才松手，也不能替玩家选印。
+  const carried = brush.active ? brush.pts : undefined;
+  let seen = brush.released;
+  for (;;) {
+    const stroke = brush.released;
+    const fresh = stroke !== seen && stroke !== carried;
+    seen = stroke;
+    const drawing = brush.active && brush.pts !== carried;
+    const targets = fresh ? inkTargets(nodes, stroke, true) : drawing ? inkTargets(nodes, brush.pts, false) : [];
+    const still = Math.hypot(p.x - x, p.y - y) <= 30 * g.dt;
+    x = p.x;
+    y = p.y;
+    // 展印前已经停在光圈里时，需要再移一下。飞越光圈不会触发。
+    if (Math.hypot(x - startX, y - startY) >= 32) moved = true;
+    const pilot = p.alive && !brush.active && !fresh
+      ? nodes.find(n => Math.hypot(x - n.x, y - n.y) <= SIGN_RADIUS) : undefined;
+    const focus = pilot ?? (targets.length === 1 ? targets[0] : undefined);
+    if (focus !== cue.focus) {
+      if (focus) g.sfx('menu_move');
+      cue.focus = focus;
+      cue.progress = 0;
+    }
+    cue.progress = pilot && moved && still ? Math.min(1, cue.progress + g.dt / .65) : 0;
+    if (focus && (fresh || cue.progress === 1)) {
+      const i = focus.data.sign;
+      body.data.firstNode = i;
+      body.data.weakLabel = signs[i].name + '归你';
+      cue.prompt = signs[i].name + '印随行';
+      g.spawn({ ...Node, invulnerable: true, ai: followPlayer }, focus.x, focus.y, a => {
         a.data.contentRole = 'prop';
         a.data.decorative = true;
-        a.data.skySeal = n.data.sign;
-        a.tint = n.tint;
+        a.data.skySeal = i;
+        a.tint = focus.tint;
       });
-      g.fx.burst(n.x, n.y, 30, 180, ally.tint);
+      g.fx.burst(focus.x, focus.y, 30, 180, focus.tint);
+      g.fx.shockwave(focus.x, focus.y, 175, 6, .46);
       g.sfx('counter_success');
-      g.clearBullets();
+      g.remove(focus);
+      for (const n of nodes) n.alpha = .48;
       body.hp = 0;
-    },
-  };
-  body.data.weakLabel = '先破一印，余印归敌';
-  for (let i = 0; i < 3; i++) {
-    const n = sign(g.attach(body, def, [(i - 1) * 245, 400]), i);
-    // 展签时让自动射击穿过。玩家能提前飞到选定的一侧。
-    n.data.decorative = true;
-    n.alpha = .62;
-    nodes.push(n);
-  }
-  body.data.offer = true;
-  yield* g.phase(body, { hp: 1, time: 14, name: '三垣择一' }, function* () {
-    // 主动提笔可以提前选印。
-    yield* g.until(() => g.brush.active, 1.9);
+      return;
+    }
+    if (fresh) {
+      retry = g.t + 1.5;
+      g.player.ink = Math.max(.55, g.player.ink);
+    }
+    if (drawing) {
+      if (targets.length > 1) cue.prompt = '划到多印了，再选一枚';
+      else cue.prompt = focus ? '松手取' + focus.data.weakLabel + '印' : '只划一印，或圈住它';
+    } else if (pilot) {
+      cue.prompt = moved ? '停稳取' + pilot.data.weakLabel + '印，移开取消' : '在圈内挪一步，再停稳';
+    } else {
+      cue.prompt = g.t < retry ? '一笔只取一印，再试一次' : '飞入光圈停稳，或划过一印';
+    }
     for (const n of nodes) {
-      n.data.decorative = false;
-      n.alpha = 1;
-      n.glow = 2;
-      g.fx.charge(n.x, n.y, 65, .42, n.tint);
+      n.alpha = focus && n !== focus ? .48 : 1;
+      n.glow = n === focus ? 3 : 1;
     }
-    for (let k = 0; ; k++) {
-      yield* g.wait(1.4 / g.difficulty.aggression);
-      const n = nodes[k % 3];
-      g.fan(n.x, n.y, g.aim(n.x, n.y), 5, .9, 135, { color: n.tint, shape: 'crystal' });
-    }
+    yield;
+  }
+}
+
+// 三枚印只响应战机停驻和玩家亲笔，不接流弹、伙伴、招式或泼墨的伤害。
+export function* chooseSign(g: G, body: Enemy): Co {
+  const cue: SignOffer = { progress: 0, prompt: '' };
+  const nodes = signs.map((kind, i) => {
+    const n = sign(g.attach(body, { ...Node, invulnerable: true }, [(i - 1) * 268, 475]), i);
+    n.data.decorative = true;
+    n.data.benefit = kind.benefit;
+    n.data.weakWeapon = undefined;
+    return n;
   });
+  body.data.offer = cue;
+  body.data.weakLabel = '夺一印随行，余印归敌';
+  g.player.ink = Math.max(.65, g.player.ink);
+  g.clearBullets();
+  yield* g.phase(body, { hp: 1, time: 14, name: '三垣择一' }, () => takeSign(g, body, nodes, cue));
   body.data.offer = false;
   const first = body.data.firstNode;
   if (first != null) g.caption(['曜雀', '青璃', '墨鸢'][first], signs[first].line, 2.8);
-  else {
-    closeOffer();
-    g.caption('衡天', '三枚印都还在我手里。', 2.4);
-  }
+  else g.caption('衡天', '三枚印都还在我手里。', 2.4);
   for (const n of nodes) if (!n.dead) {
+    n.data.bodyPhase = 'hostile';
+    n.data.weakLabel = undefined;
     g.fork(n.tween('offX', n.offX * .28, .62, 'inQuad'));
     g.fork(n.tween('offY', 210, .62, 'inQuad'));
     g.fork(n.tween('alpha', 0, .62, 'inQuad'));

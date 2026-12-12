@@ -5,6 +5,7 @@ import type { InkTrial } from '../game/ink-trial';
 import type { World } from '../game/world';
 import { STORM } from '../stages/stage3_storm';
 import type { CloudWeb } from '../stages/stage3_web';
+import { drawSignOffer } from './kunpeng';
 
 type Ctx = CanvasRenderingContext2D;
 type Label = (x: number, y: number, text: string, color: string) => void;
@@ -225,11 +226,7 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
   const post = w.r.post, zoom = post.zoom + post.inkMode * .028;
   c.translate(450, 600); c.scale(zoom, zoom); c.translate(-450 - post.shake[0], -600 - post.shake[1]);
   if (e.data.bodyPhase === 'revoke') {
-    for (const n of w.enemies) {
-      if (n.dead || n.data.bodyPhase !== 'revoke' || !n.data.weakLabel) continue;
-      const i = n.data.sign;
-      label(n.x, n.y + 95, n.data.weakLabel + [' · 增伤', ' · 续笔', ' · 清弹'][i], [red, ice, '#f4adff'][i]);
-    }
+    drawSignOffer(c, e, w);
   } else if (e.data.cue === 'cloudWeb') {
     drawCloudWeb(c, e, w, label, arrow);
   } else if (e.data.cue === 'arrayEye') {

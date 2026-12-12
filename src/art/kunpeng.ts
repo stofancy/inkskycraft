@@ -2,6 +2,9 @@
 import { dryBrush, glowDot, goldTrim, inkOutline, rng, type Pt } from './style';
 import { ell, type Ctx } from './b2_helpers';
 import type { SpriteDef } from './types';
+import type { World } from '../game/world';
+import type { Enemy } from '../game/enemy';
+import { SIGN_RADIUS, type SignOffer } from '../stages/stage3_seals';
 
 const ink = '#100f20', edge = '#523334', gold = '#e5b468', light = '#ffedb5';
 const enamel = ['#8793b1', '#484c71', '#282243', '#11132a'];
@@ -539,3 +542,68 @@ export const KUNPENG_SPRITES: SpriteDef[] = [
   { id: 'preview_kun', w: 800, h: 740, draw: c => previewKun(c, false), glow: c => previewKun(c, true) },
   { id: 'preview_peng', w: 960, h: 480, draw: c => previewPeng(c, false), glow: c => previewPeng(c, true) },
 ];
+
+// 三垣择一。外环等于实际停驻半径，战机入圈后金色进度沿环走满才生效。
+export function drawSignOffer(c: Ctx, e: Enemy, w: World) {
+  const body = e.parent, cue: SignOffer = body?.data.offer;
+  if (!body || !cue) return;
+  const done = body.data.firstNode != null;
+  c.save();
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  for (const n of body.children) {
+    if (n.data.bodyPhase !== 'revoke') continue;
+    const selected = n === cue.focus;
+    const color = ['#ff996f', '#74fbff', '#f4acff'][n.data.sign];
+    c.save();
+    c.translate(n.x, n.y);
+    if (cue.focus && !selected) c.globalAlpha = done ? .27 : .64;
+    c.beginPath();
+    c.arc(0, 0, SIGN_RADIUS, 0, Math.PI * 2);
+    c.fillStyle = color + (selected ? '37' : '0b');
+    c.fill();
+    c.lineWidth = 8; c.strokeStyle = '#0c0a20a0'; c.stroke();
+    c.lineWidth = selected ? 5 : 3; c.strokeStyle = color; c.stroke();
+    if (selected) {
+      c.save();
+      c.rotate(w.t * 1.6);
+      for (let j = 0; j < 4; j++) {
+        c.beginPath(); c.moveTo(-11, -111); c.lineTo(0, -99); c.lineTo(11, -111);
+        c.strokeStyle = light; c.stroke();
+        c.rotate(Math.PI / 2);
+      }
+      c.restore();
+      if (cue.progress || done) {
+        c.beginPath();
+        c.arc(0, 0, SIGN_RADIUS - 8, -Math.PI / 2, Math.PI * 2 * ((done ? 1 : cue.progress) - .25));
+        c.lineWidth = 10; c.strokeStyle = ink; c.stroke();
+        c.lineWidth = 6; c.strokeStyle = light; c.stroke();
+      }
+    }
+    if (done && selected) {
+      c.beginPath(); c.moveTo(-29, 0); c.lineTo(-8, 21); c.lineTo(34, -20);
+      c.strokeStyle = ink; c.lineWidth = 16; c.stroke();
+      c.strokeStyle = light; c.lineWidth = 9; c.stroke();
+    }
+    c.translate(0, -169);
+    if (Math.abs(n.x - w.player.x) < 146 && Math.abs(n.y - 169 - w.player.y) < 80) c.globalAlpha *= .42;
+    c.beginPath();
+    c.moveTo(-95, -46); c.lineTo(95, -46); c.lineTo(110, -31); c.lineTo(110, 29);
+    c.lineTo(94, 45); c.lineTo(-94, 45); c.lineTo(-110, 29); c.lineTo(-110, -31); c.closePath();
+    c.fillStyle = '#131022ef'; c.fill();
+    c.strokeStyle = selected ? light : color; c.lineWidth = selected ? 5 : 2; c.stroke();
+    c.font = 'bold 35px serif'; c.fillStyle = color; c.fillText(n.data.weakLabel, 0, -17);
+    c.font = 'bold 27px serif'; c.fillStyle = light; c.fillText(n.data.benefit, 0, 20);
+    c.restore();
+  }
+  const y = e.y + 189;
+  c.translate(450, y);
+  c.font = 'bold 33px serif';
+  const width = c.measureText(cue.prompt).width / 2 + 74;
+  if (Math.abs(w.player.x - 450) < width) c.globalAlpha = Math.min(1, .36 + Math.abs(w.player.y - y) / 125);
+  c.fillStyle = grad(c, [-width, 0], [width, 0], ['#110f2200', '#110f22f0', '#110f22f0', '#110f22f0', '#110f2200']);
+  c.fillRect(-width, -32, width * 2, 64);
+  c.fillStyle = cue.focus ? '#baffd3' : light;
+  c.fillText(cue.prompt, 0, 0);
+  c.restore();
+}

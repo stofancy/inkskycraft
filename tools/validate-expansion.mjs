@@ -172,6 +172,16 @@ try {
          }else if(storm==='seal'){
            ring(cue.x,cue.y,100);
          }else steer(cue.x,900);
+       }else if(boss?.data.offer){
+         // 三垣不会被自动射击选中。圈取右侧压阵印，核验随行实体。
+         if(boss.data.firstNode==null){
+           const sign=boss.children.find(n=>!n.dead && n.data.sign===2 && n.data.bodyPhase==='revoke');
+           if(sign && w.t-lastCircle>.65 && ring(sign.x,sign.y,105))lastCircle=w.t;
+         }else{
+           const ally=w.enemies.find(e=>!e.dead && e.data.skySeal!=null);
+           if(boss.data.firstNode!==2 || ally?.data.skySeal!==2)throw new Error('所取压阵印未随行');
+           mark(boss,'sign');
+         }
        }else if(boss){
          // 逐个接近亮起的阵眼，靠射击或闭环实际击破。全程不写入玩家位置或敌人血量。
          const node=w.enemies.find(e=>!e.dead && e.data.bodyPhase==='ally' && e.data.weakLabel);
@@ -226,6 +236,7 @@ try {
   if(stage===3){
     const route=r.events.filter(e=>e.action==='lightning' && e.checkpoint.startsWith('W')).map(e=>e.checkpoint+':'+e.storm+e.step);
     if(route.join()!=='W11:single1,W17:fork1,W23:link1,W31:relay1,W31:relay2,W45:seal1')throw new Error('五处引雷或双雷接力未完成 '+route);
+    if(!r.events.some(e=>e.action==='sign'))throw new Error('未主动取印');
     if(r.nodesBroken!==3)throw new Error('鹏的三处阵眼未实际击破');
   }
   for(const [name,count] of Object.entries(expectedPhases[stage-1])){
