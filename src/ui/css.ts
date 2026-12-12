@@ -1,4 +1,5 @@
 // UI 样式。写法约定：`24u` = 24 * 游戏区缩放(--u)，`24h` = 24 * HUD 缩放(--hu)。
+import { REST_CSS } from './rest-css';
 import { FONT_CSS } from './fonts';
 
 const RAW = /* css */ `
@@ -375,37 +376,10 @@ const RAW = /* css */ `
 .lpct{margin-top:14u;font-size:20u;letter-spacing:.3em;color:var(--paper2)}
 .load{background:radial-gradient(ellipse at center,#17120f 0,#080605 100%)}
 
-.rest-panel.book-open .choice-card{min-height:138u;padding:12u 14u}.rest-panel.book-open .choice-head{margin-bottom:8u}.rest-panel.book-open .choice-card p{display:none}.rest-panel.book-open .choice-card strong{font-size:24u}.rest-panel.book-open .choice-state{padding-top:8u}.rest-panel.book-open .skip-card{min-height:52u}.rest-panel.book-open .skip-card .choice-state{padding:0}.rest-panel.book-open .ph1{font-size:32u}.rest-panel.book-open .rest-topline{display:none}.rest-panel.book-open .rest-sub{font-size:17u;margin-top:6u}
 .panel.wide.book-open .how,.panel.wide.book-open .brush-lessons,.panel.wide.gallery-open .how,.panel.wide.gallery-open .brush-lessons{display:none}
 /* 三垣成长与反制：墨骨铜金框架 */
 
-.rest-screen{background:linear-gradient(#080a0ece,#09090edb),url('art/direction/rest-background.png') center/cover!important}
 .panel{max-height:calc(1120 * var(--u) * 1px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--gold2) #0b0908}
-.rest-panel{width:830u;padding:30u 36u;background:linear-gradient(145deg,#161c1ef5,#100f13f5 60%,#1d1711f5);border-color:#c3a26480}
-.rest-panel .ph1{font-size:40u;letter-spacing:.14em;padding:0;margin-top:16u;filter:none}
-.rest-topline{display:flex;justify-content:space-between;font-size:14u;color:var(--gold);letter-spacing:.18em;border-bottom:1px solid #b3904440;padding-bottom:12u}
-.rest-topline span{font-size:12u;color:var(--paper2)}
-.rest-sub{margin-top:12u;text-align:center;font-size:20u;color:var(--paper2);line-height:1.5}
-.choice-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14u}
-.choice-card{position:relative;min-height:244u;padding:20u 18u;cursor:pointer;border:1px solid #8d733370;background:linear-gradient(150deg,#23313460,#100f16d0);transition:background .15s,border-color .15s,transform .15s;display:flex;flex-direction:column}
-.choice-card::after{content:"";position:absolute;inset:5u;pointer-events:none;border-top:1px solid #dcb75e25;border-bottom:1px solid #dcb75e25}
-.choice-card.on{border-color:var(--gold);background:linear-gradient(145deg,#38505280,#312118d9);box-shadow:0 0 22u #c6a56918;transform:translateY(-3u)}
-.choice-head{display:flex;align-items:center;gap:8u;font-size:13u;color:var(--paper2);margin-bottom:20u}
-.choice-no{width:30u;height:30u;border:1px solid var(--gold2);display:grid;place-items:center;font-size:20u;color:var(--gold);flex:none}
-.choice-route{letter-spacing:.06em;color:var(--route,var(--gold));font-size:20u}
-.choice-card[data-route="朱"]{--route:#ff9378}.choice-card[data-route="青"]{--route:#82c7de}
-.choice-card[data-route="雷"]{--route:#ceb7fa}.choice-card[data-route="伙伴"]{--route:#9cdbb6}
-.choice-card[data-route]:not(.unavailable){border-top:3u solid var(--route,var(--gold))}
-.choice-card[data-route] .choice-no{color:var(--route,var(--gold));border:0}
-.choice-card[data-route] p{font-size:19u;line-height:1.55}.choice-state:empty{display:none}
-.choice-card[data-route].on{background:linear-gradient(#3a2818,#1f1810);border-color:var(--route,var(--gold))}
-.choice-cost{margin-left:auto;color:#f0ce81;white-space:nowrap}
-.choice-card strong{font-size:28u;letter-spacing:.06em;color:var(--paper);line-height:1.4}
-.choice-card p{font-size:18u;line-height:1.7;color:#cbc3ae;margin-top:12u}
-.choice-state{margin-top:auto;padding-top:16u;font-size:14u;color:var(--gold);letter-spacing:.06em}
-.choice-card.unavailable{background:#171518;border-style:dashed}.choice-card.unavailable strong,.choice-card.unavailable p{color:#938b7d}.choice-card.unavailable .choice-state{color:#efb2a0}
-.skip-card{grid-column:1/-1;min-height:84u;padding:12u 20u;display:grid;grid-template-columns:1fr 2fr;column-gap:20u;align-items:center}.skip-card .choice-head{display:none}.skip-card p{margin:0;font-size:17u}.skip-card strong{font-size:23u}.skip-card .choice-state{grid-column:2;padding:0;font-size:13u}
-.rest-menu{margin-top:16u!important}.rest-menu .mi{font-size:23u}.rest-panel .pfoot{opacity:1;font-size:16u}
 .move-book{margin-top:14u;padding:14u;border:1px solid #9b805942;background:#090e12ce}
 .move-book[hidden],.art-gallery[hidden]{display:none}
 .move-legend{font-size:14u;color:var(--gold);line-height:1.6;margin-bottom:12u}
@@ -427,10 +401,8 @@ const RAW = /* css */ `
 .qte{top:156u;left:130u;right:130u;display:flex;gap:18u;align-items:center;padding:15u 18u;border:1px solid #d9ba7590;border-left:4px solid var(--gold);background:linear-gradient(120deg,#121d20f5,#171116f5);opacity:0;pointer-events:none;box-shadow:0 8u 24u #0008}.qte.on{opacity:1}.qte-copy{flex:1;min-width:0}.qte-title{font-size:18u;color:var(--gold);letter-spacing:.14em}.qte-action{font-size:25u;line-height:1.4;font-weight:700;margin:5u 0}.qte-hint{font-size:16u;color:#eee2c7;line-height:1.45}.qte-note{font-size:13u;color:#aaa999;margin-top:5u}.qte-clock{width:75u;height:75u;position:relative;flex:none}.qte-clock svg{width:100%;height:100%;transform:rotate(-90deg);fill:none;stroke-width:3}.qte-track{stroke:#ffffff25}.qte-ring{stroke:#f3d18a;stroke-dasharray:100;stroke-linecap:round}.qte-clock b{position:absolute;inset:0;display:grid;place-items:center;font-size:26u;font-variant-numeric:tabular-nums;color:#ffe1a0}.qte.urgent{border-color:#e6a08a}.qte.urgent .qte-ring{stroke:#eea88a}
 .boss-target{font-size:17u;color:#efd6a2;line-height:1.4;padding:7u 10u;background:#0a0d12df;border-left:2px solid var(--gold);margin-top:7u;width:fit-content;max-width:100%;letter-spacing:.06em}.boss-target:empty{display:none}
 
-.rest-panel.book-open .choice-card.skip-card{min-height:52u}
-.rest-panel.book-open .move-entry{padding:5u 0;gap:3u}.rest-panel.book-open .move-grid{row-gap:6u}.rest-panel.book-open .move-legend{margin-bottom:8u}.rest-panel.book-open .pfoot{margin-top:12u}
 .qte{z-index:10}
-.move-entry .move-conditions{color:#d1bf99;font-variant-numeric:tabular-nums}.rest-panel.book-open .choice-card{min-height:110u}.rest-panel.book-open .choice-head{display:none}.rest-panel.book-open .move-entry{gap:2u;padding:4u 0}.rest-panel.book-open .move-grid{row-gap:4u}
+.move-entry .move-conditions{color:#d1bf99;font-variant-numeric:tabular-nums}
 /* 演出边签：宽屏独立侧栏，窄屏顶部三行。尺寸采用 CSS 像素保证可读性。 */
 .presentation-dock{position:absolute;pointer-events:none;z-index:12;display:grid;grid-template-rows:60px 194px 32px;gap:4px;color:var(--paper)}
 .presentation-hidden .presentation-dock{display:none}
@@ -487,4 +459,4 @@ const RAW = /* css */ `
 
 `;
 
-export const CSS = FONT_CSS + RAW.replace(/(?<![\w#.-])(-?\d*\.?\d+)([uh])(?![\w-])/g, (_m, n, k) => `calc(${n} * var(--${k === 'u' ? 'u' : 'hu'}) * 1px)`);
+export const CSS = FONT_CSS + (RAW + REST_CSS).replace(/(?<![\w#.-])(-?\d*\.?\d+)([uh])(?![\w-])/g, (_m, n, k) => `calc(${n} * var(--${k === 'u' ? 'u' : 'hu'}) * 1px)`);

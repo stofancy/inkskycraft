@@ -135,16 +135,19 @@ export class Progression {
       return i < 0 ? priority.length : i;
     };
     eligible.sort((a, b) => order(a) - order(b));
-    this.offers = eligible.slice(0, 3).map((t) => {
-      if (t.id === 'W4') return this.has('W1')
-        ? { ...t, description: '金锋倒斩后再向前冲一次。一笔可斩同一敌人三次。' }
-        : { ...t, preview: 'sealDouble', description: '困在圈内的敌人每秒受四次灼伤，首领也会受伤。' };
-      if (t.id === 'Q4') return this.has('Q1')
-        ? { ...t, description: '赤燕追击命中后，冲击波同时打击周围敌人。' }
-        : { ...t, preview: 'wingsInk', description: '老盾每挡一发普通弹，立刻补墨 3%。' };
-      return t;
-    });
+    this.offers = eligible.slice(0, 3).map(t => this.describe(t));
     return this.offers;
+  }
+
+  /** 选择与回看共用已学分支的实际效果。 */
+  describe(t: Talent): Talent {
+    if (t.id === 'W4') return this.has('W1')
+      ? { ...t, description: '金锋倒斩后再向前冲一次。一笔可斩同一敌人三次。' }
+      : { ...t, preview: 'sealDouble', description: '困在圈内的敌人每秒受四次灼伤，首领也会受伤。' };
+    if (t.id === 'Q4') return this.has('Q1')
+      ? { ...t, description: '赤燕追击命中后，冲击波同时打击周围敌人。' }
+      : { ...t, preview: 'wingsInk', description: '老盾每挡一发普通弹，立刻补墨 3%。' };
+    return t;
   }
 
   choose(id: string): boolean {

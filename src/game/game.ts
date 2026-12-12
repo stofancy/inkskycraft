@@ -6,7 +6,7 @@ import { Clock, wait } from '../core/tasks';
 import type { Renderer } from '../gl/renderer';
 import { STAGES, TEST_STAGE } from '../stages/index';
 import type { StageDef } from '../stages/types';
-import type { GameAudio, GameUI, Settings, StageResult, UIEvents } from '../types';
+import type { GameAudio, GameUI, Loadout, Settings, StageResult, UIEvents } from '../types';
 import { InkGuide } from '../ui/ink-guide';
 import { World } from './world';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
@@ -140,6 +140,16 @@ export class Game implements UIEvents {
     this.audio.sfx(kind === 'move' ? 'menu_move' : kind === 'ok' ? 'menu_ok' : 'menu_back');
   }
 
+  private loadout(): Loadout {
+    const { player, shop, progression } = this.world;
+    return {
+      weapon: player.weapon, power: player.power, missile: player.missile,
+      brush: progression.brushLevel, bomb: progression.bombLevel, credits: shop.credits,
+      talents: TALENTS.filter(t => progression.has(t.id)).map(t => progression.describe(t)),
+      carried: shop.carried,
+    };
+  }
+
   private openMilestone(label: string): void {
     const w = this.world;
     if (!label.startsWith('成长 ')) {
@@ -164,9 +174,12 @@ export class Game implements UIEvents {
       this.state = 'growth';
       this.ui.screen('growth', {
         choiceTitle: '行囊补给',
-        choiceHint: `补给 ${w.shop.credits} · 采购一项或保留`,
-        choices: [...goods.map((g) => ({ id: g.id, name: g.name, description: g.description, cost: g.cost, disabled: g.cost > w.shop.credits })), { id: 'skip', name: '继续前行', description: '保留补给额度' }],
-        moves: this.moveCards(),
+        choiceHint: '可买一件，余券与未用物品带到下一幕',
+        choices: goods.map(g => ({
+          id: g.id, name: g.name, description: g.description, cost: g.cost,
+          detail: g.category, reason: g.reason, disabled: g.cost > w.shop.credits,
+        })),
+        loadout: this.loadout(),
       });
       return;
     }
@@ -176,9 +189,15 @@ export class Game implements UIEvents {
     this.state = 'growth';
     this.ui.screen('growth', {
       choiceTitle: label,
-      choiceHint: '选一招，带到通关',
-      choices: talents.map((t) => ({ id: t.id, name: t.name, description: t.description, detail: t.route, preview: t.preview, icon: t.icon })),
-      moves: this.moveCards(),
+      choiceHint: '选取一式，本局一直生效',
+      choices: talents.map(t => {
+        const prior = TALENTS.find(a => w.progression.has(a.id) && (a.id === t.requires || t.requiresAny?.includes(a.id)));
+        return {
+          id: t.id, name: t.name, description: t.description, detail: t.route,
+          preview: t.preview, icon: t.icon, reason: prior && '强化「' + prior.name + '」',
+        };
+      }),
+      loadout: this.loadout(),
     });
   }
 
@@ -299,7 +318,7 @@ export class Game implements UIEvents {
           w.moves.resetInput();
           w.brush.interrupt();
           this.audio.setBrushLoop?.(false);
-          this.ui.screen('pause', { settings: this.settings, moves: this.moveCards() });
+          this.ui.screen('pause', { settings: this.settings, moves: this.moveCards(), loadout: this.loadout() });
           this.audio.sfx('menu_ok');
           break;
         }

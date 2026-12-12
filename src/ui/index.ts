@@ -7,6 +7,7 @@ import type {
 } from '../types';
 import { Motion, CURVES, MOTION } from './motion';
 import { CSS } from './css';
+import { relic } from './relics';
 import { passivePreview } from './passive-preview';
 import { TALENTS } from '../game/progression';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
@@ -666,6 +667,15 @@ export function createUI(): GameUI & PresentationUI {
     if (!hint) return;
     const g = device === 'gamepad';
     const k = hint.dataset.kind!;
+    if (scr.querySelector('.inventory-active')) {
+      hint.textContent = g ? '↑↓ 翻阅　B 收起' : '↑↓ 翻阅　X / Esc 收起';
+      return;
+    }
+    if (k === 'talent' || k === 'shop') {
+      hint.innerHTML = '<b>← →</b> 选择　' + (g ? '<b>A</b> 确认' : '<b>Z / Enter</b> 确认') +
+        (k === 'shop' ? (g ? '　<b>B</b> 保留券' : '　<b>X / Esc</b> 保留券') : '');
+      return;
+    }
     if (k === 'ending') {
       hint.textContent = g ? '← → 选择　A 确认　B 返回标题' : '← → 选择　Z / Enter 确认　Esc 返回标题';
       return;
@@ -858,6 +868,7 @@ export function createUI(): GameUI & PresentationUI {
       item('继 续', () => ev.onResume()),
       item('设 置', () => { base = 'pause'; baseData = screenData; show('settings'); cur = 'settings'; lockUntil = performance.now() + 150; }),
       moveToggle(p),
+      inventoryToggle(p),
       item('操作说明', () => { base = 'pause'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
       (quit = item('回到标题', () => {
         const now = performance.now();
@@ -982,27 +993,92 @@ export function createUI(): GameUI & PresentationUI {
     return r;
   }
 
+  function inventoryToggle(parent: HTMLElement): Row {
+    const bag = screenData.loadout;
+    const learned = bag?.talents ?? [];
+    const supply = bag?.carried ?? [];
+    const book = h('section', 'inventory-book', '', parent);
+    book.hidden = true;
+    const equipped = bag ? { red: '朱 · 火羽', blue: '青 · 玉束', purple: '雷 · 雷刃' }[bag.weapon] : '';
+    h('div', 'inventory-title', '本局所学', book);
+    if (bag) {
+      h('div', 'inventory-stats', '<b>' + equipped + '　' + bag.power + ' 级</b><span>追踪矢 ' + bag.missile +
+        ' 级</span><span>笔力 ' + bag.brush + ' 级</span><span>泼墨 ' + bag.bomb + ' 级</span>', book);
+      const grid = h('div', 'inventory-grid', '', book);
+      for (const t of learned) {
+        h('article', '', '<i>' + passiveIcon(t.id, t.icon) + '</i><div><b>' + esc(t.name) + '</b><p>' +
+          esc(t.description) + '</p></div>', grid);
+      }
+      if (!learned.length) h('p', 'inventory-empty', '选取的招式会留在这里。', grid);
+      h('div', 'inventory-supply', '<b>行囊　' + bag.credits + ' 券</b><span>' +
+        (supply.length ? supply.map(esc).join('　') : '暂无待用补给') + '</span>', book);
+    }
+    const label = learned.length + ' 式　' + supply.length + ' 件';
+    const toggle = item('本局所学', () => {
+      const expanded = !!book.hidden;
+      if (expanded) rows.find(r => r.el.getAttribute('aria-expanded') === 'true')?.activate?.();
+      book.hidden = !expanded;
+      parent.classList.toggle('inventory-active', expanded);
+      toggle.el.setAttribute('aria-expanded', String(expanded));
+      toggle.el.querySelector('.ms')!.textContent = expanded ? '收起' : label;
+      if (expanded) book.scrollTop = 0;
+      renderHint();
+    }, label);
+    toggle.el.dataset.action = 'inventory';
+    toggle.el.setAttribute('aria-expanded', 'false');
+    return toggle;
+  }
+
   function buildGrowth() {
-    scr.classList.add('dim', 'rest-screen');
+    ik.append(scr);
+    scr.classList.add('rest-screen');
     const d = screenData;
-    const shop = (d.choices ?? []).some(c => c.cost !== undefined || c.id === 'skip');
-    const p = h('div', 'panel rest-panel', `<div class="rest-topline">${shop ? '行囊补给' : '选择流派'}<span>${shop ? '可保留补给券' : '选取一项'}</span></div><div class="ph1">${esc(d.choiceTitle ?? '章间休整')}</div><div class="rest-sub">${esc(d.choiceHint ?? '选择一项，继续前行')}</div><div class="pline"></div>`, scr);
+    const choices = d.choices ?? [];
+    const shop = choices.some(c => c.cost !== undefined) || d.choiceTitle === '行囊补给';
+    const credit = d.loadout?.credits ?? 0;
+    const p = h('div', 'panel rest-panel', '', scr);
+    const title = h('header', 'rest-title', '', p);
+    h('div', 'rest-kicker', shop ? '渡口 · 补给' : esc(d.choiceTitle ?? '章间休整'), title);
+    h('h1', '', shop ? '置办行装' : '研习新招', title);
+    h('p', '', esc(d.choiceHint ?? '选择一项，继续前行'), title);
+    if (shop) h('div', 'credit', relic('credit') + '<b>' + credit + '</b> 券', title);
     const cards = h('div', 'choice-grid', '', p);
     const rs: Row[] = [];
-    for (const [i, c] of (d.choices ?? []).entries()) {
+    for (const [i, c] of choices.entries()) {
+      const el = h('div', 'choice-card' + (c.disabled ? ' unavailable' : ''), '', cards);
       const route = c.detail?.split(' · ')[0];
-      const el = h('div', `choice-card${c.disabled ? ' unavailable' : ''}${c.id === 'skip' ? ' skip-card' : ''}`, `<div class="choice-head"><span class="choice-no">${c.id === 'skip' ? '行' : CN[i + 1] ?? i + 1}</span><span class="choice-route">${esc(c.detail ?? (shop ? '章间补给' : '天赋成长'))}</span>${c.cost === undefined ? '' : `<span class="choice-cost">${c.cost} 券</span>`}</div><strong>${esc(c.name)}</strong>${c.preview ? passivePreview(c.preview, c.icon ?? '技', motion.reduced) : ''}<p>${esc(c.description)}</p><div class="choice-state">${c.disabled ? `补给不足 · 需 ${c.cost ?? 0} 券` : c.id === 'skip' ? '保留补给券，进入下一段' : shop ? `采购此项 · ${c.cost ?? 0} 券` : ''}</div>`, cards);
       if (route) el.dataset.route = route;
       el.setAttribute('role', 'button');
       el.setAttribute('aria-disabled', String(!!c.disabled));
+      const head = h('div', 'choice-head', '', el);
+      h('span', 'choice-route', esc(c.detail ?? (shop ? '补给' : '修习')), head);
+      if (c.cost !== undefined) h('span', 'choice-cost', c.cost + ' 券', head);
+      else h('i', 'choice-sigil', passiveIcon(c.id, c.icon ?? '技'), head);
+      h('strong', '', esc(c.name), el);
+      if (c.preview) el.insertAdjacentHTML('beforeend', passivePreview(c.preview, c.icon ?? '技', motion.reduced));
+      if (shop) h('div', 'supply-art', relic(c.id), el);
+      h('p', '', esc(c.description), el);
+      const missing = (c.cost ?? 0) - credit;
+      if (c.disabled || c.reason) h('div', 'choice-state', c.disabled ? '还差 ' + missing + ' 券' : esc(c.reason!), el);
       motion.enter(el, 'float', i * 55);
       rs.push({ el, disabled: c.disabled, activate: () => ev.onChoice?.(c.id) });
     }
     const menu = h('div', 'menu rest-menu', '', p);
-    const moves = moveToggle(p); menu.appendChild(moves.el); rs.push(moves);
+    const inventory = inventoryToggle(p);
+    menu.appendChild(inventory.el);
+    rs.push(inventory);
+    if (shop) {
+      const skip = item('保留券继续', () => ev.onChoice?.('skip'));
+      skip.el.dataset.action = 'skip';
+      menu.appendChild(skip.el);
+      rs.push(skip);
+    }
+    const f = h('div', 'pfoot', '', p);
+    f.dataset.kind = shop ? 'shop' : 'talent';
+    hint = f;
+    renderHint();
     setMenu(rs);
     onBack = shop ? () => ev.onChoice?.('skip') : null;
-    const f = h('div', 'pfoot', '', p); f.dataset.kind = shop ? 'menuB' : 'menu'; hint = f; renderHint();
   }
 
   // --- 续关
@@ -1195,6 +1271,14 @@ export function createUI(): GameUI & PresentationUI {
     const conf = inp.pressed('confirm'), back = inp.pressed('back');
     const up = rep(inp, 'up', now), dn = rep(inp, 'down', now), lf = rep(inp, 'left', now), rt = rep(inp, 'right', now);
     if (now < lockUntil) return;
+    const book = scr.querySelector<HTMLElement>('.inventory-active .inventory-book');
+    if (book) {
+      if (conf || back) {
+        ev.onMenuSound('back');
+        rows.find(r => r.el.dataset.action === 'inventory')?.activate?.();
+      } else if (up || dn || lf || rt) book.scrollTop += (up || lf ? -1 : 1) * book.clientHeight * .65;
+      return;
+    }
     const n = rows.length;
     if (n) {
       const prevK = horizontal ? lf : cur === 'growth' ? up || lf : up, nextK = horizontal ? rt : cur === 'growth' ? dn || rt : dn;

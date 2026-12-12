@@ -113,6 +113,8 @@ try {
  await prepare();await page.evaluate(()=>window.__game.world.player.ink=0);await quarter();await tap('KeyF');assert.match((await state()).feedback,/墨不足/);assert.equal((await state()).total,cut.total);checks.push('insufficient ink');
  await prepare();await quarter();await checkPause();
  await delay(250);await tap('Escape');
+ await page.waitForFunction(() => window.__game.state === 'paused' && document.querySelector('.scr .move-book')?.hidden);
+ await tap('Escape');
  await page.waitForFunction(() => window.__game.state === 'playing' && !document.querySelector('.scr .move-book'));
  checks.push('wide pause move book and keyboard resume');
  await tap('KeyF');

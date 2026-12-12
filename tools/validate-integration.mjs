@@ -122,7 +122,7 @@ try {
     assert.equal(await page.evaluate(() => window.__game.state), 'paused');
     assert.equal(await page.$eval('.moves-dock', e => getComputedStyle(e).visibility), 'hidden');
     assert.equal(await page.$$eval('.presentation-dock .motion-glyph', glyphs => glyphs.some(e => e.checkVisibility({ visibilityProperty: true }))), false, '暂停后对白文字仍然可见');
-    assert.match(await page.$eval('.scr .pkeys', e => e.textContent), /护身F \/ U/);
+    assert.match(await page.$eval('.scr .pkeys', e => e.textContent), /护身E/);
     await delay(450);
     await page.screenshot({ path: `${out}/${width}x${height}-pause.png` });
     await page.click('.scr .mi[aria-expanded="false"]');
@@ -130,6 +130,8 @@ try {
     assert.equal(await page.$$eval('.scr .move-entry strong', entries => entries.filter(e => e.textContent.startsWith('主动')).length), 5);
     await delay(350);
     await page.screenshot({ path: `${out}/${width}x${height}-book.png` });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => window.__game.state === 'paused' && document.querySelector('.scr .move-book')?.hidden);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => window.__game.state === 'playing' && document.querySelector('.move-feedback-card.on'));
     assert.equal(await page.$eval('.moves-dock', e => getComputedStyle(e).visibility), 'visible');

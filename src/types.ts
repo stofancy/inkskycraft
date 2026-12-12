@@ -35,7 +35,7 @@ export interface Settings {
   /** 特效档位。 */
   quality: 'high' | 'ultra';
   screenShake: boolean;
-  /** 自动连射（按住射击可暂停或直接免按射击键）。 */
+  /** 出现敌人时自动连射。 */
   autoFire?: boolean;
   masterVol: number; // 0..1
   musicVol: number;  // 0..1
@@ -125,7 +125,17 @@ export type ScreenName =
   | 'none' | 'title' | 'pause' | 'settings' | 'continue'
   | 'test' | 'gameover' | 'results' | 'ending' | 'loading' | 'growth';
 
-export interface ChoiceCard { id: string; name: string; description: string; detail?: string; cost?: number; disabled?: boolean; preview?:string; icon?:string }
+export interface ChoiceCard {
+  id: string; name: string; description: string; detail?: string; reason?: string;
+  cost?: number; disabled?: boolean; preview?: string; icon?: string;
+}
+
+export interface Loadout {
+  weapon: WeaponColor; power: number; missile: number;
+  brush: number; bomb: number; credits: number;
+  talents: { id: string; name: string; description: string; icon: string }[];
+  carried: string[];
+}
 
 export interface ScreenData {
   results?: StageResult;
@@ -142,6 +152,7 @@ export interface ScreenData {
   choices?: ChoiceCard[];
   choiceTitle?: string;
   choiceHint?: string;
+  loadout?: Loadout;
   moves?: { name: string; input: string; effect: string; window?: number; cost?: number }[];
 }
 
