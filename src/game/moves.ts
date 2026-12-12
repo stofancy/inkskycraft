@@ -79,6 +79,7 @@ export class MoveSystem {
   }
 
   get hitstopRemaining(): number { return this.stopLeft; }
+  hitstop(seconds: number): void { this.stopLeft = Math.max(this.stopLeft, seconds); }
   get counterRemaining(): number { return this.counter?.left ?? 0; }
 
   private hasActiveCompanion(): boolean {

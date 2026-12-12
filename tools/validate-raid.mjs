@@ -1,4 +1,4 @@
-// 真实鼠标和键盘触发救援，固定 60 Hz 步进。普通开场不用无敌、自动射击、满墨等测试开关。
+// 真实鼠标和键盘触发救援，固定 60 Hz 步进。开场沿用默认连射，隔离反击伤害时单独关掉。
 import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -43,6 +43,7 @@ try {
     return {phase:g.state, t:b?.time.toFixed(2), training:!!w.trial, hp:b?.beast.hp.toFixed(1),
       lost:b?.retreat.filter(Boolean).length, saved:w.rescued, ink:w.player.ink.toFixed(2), lives:w.player.lives,
       returned:w.riposte.count, rush:w.riposte.rush, built:b?.plan.resolved>=0, reverse:b?.plan.reverse,
+      returning:b?.returning, exposed:b?.exposed,
       target:b?.attack?.worker, x:w.player.x, y:w.player.y};
   });
   const shot = async name => {
@@ -75,13 +76,20 @@ try {
   assert.equal((await state()).reverse,true);
   await go(3.45); await shot('02-warning');
   await go(4.9); await shot('03-fireball');
+  await page.evaluate(()=>{ window.firingPaw=__game.world.bridge.attack.source; });
   await draw([[72,550],[830,550]]);
+  await go(5.25); await shot('03b-rebound');
+  assert.equal((await state()).returning,true,'原火球必须沿弧线飞回去');
+  assert.equal(await page.evaluate(()=>firingPaw.dead),false,'回敬尚未命中');
   await go(5.8); await shot('04-wall');
+  assert.equal(await page.evaluate(()=>firingPaw.dead),true,'必须击破发射火球的那只爪');
   assert.equal((await state()).saved,0,'到岸以前不计分');
   await go(7.5);
   await draw([[190,520],[788,520]]);
   await go(8.75); await shot('05-return');
+  assert.equal((await state()).returning,true,'第二发火球应飞回兽口');
   await go(9.4);
+  assert.equal((await state()).exposed,true,'火球击中兽口后应破甲');
   await draw([[330,635],[865,635]]);
   await go(12.6); await shot('06-safe');
   await go(15);
@@ -120,12 +128,36 @@ try {
   await draw([[x-140,y],[x+140,y]]);
   await go(7.15); assert.equal((await state()).lost,0,'按箭头位置提前留墙也能救人');
 
+  // 单独圈住扇弹，确认金色追击直接打入口心。泼墨清火球只解围，不能凭空触发回敬。
+  await page.evaluate(()=>{
+    const w=__game.world;
+    w.setDifficulty('normal'); w.player.autoFire=false; start();
+  });
+  await go(3.15);
+  const [fx,fy,base]=await page.evaluate(()=>{
+    const w=__game.world, beast=w.bridge.beast;
+    const fan=w.bullets.list.filter(b=>!b.dead && b.data.bridgeFan===beast.id);
+    const center=fan[Math.floor(fan.length/2)];
+    return [center.x,center.y,beast.hp];
+  });
+  await draw(Array.from({length:33},(_,i)=>[fx+107*Math.cos(i*Math.PI/16),fy+107*Math.sin(i*Math.PI/16)]));
+  await go(3.8); await shot('08b-core');
+  assert.equal((await state()).exposed,true);
+  assert.ok(base-Number((await state()).hp)>=26,'圈住扇弹应击中兽口');
+  await go(4.9);
+  assert.equal(await page.evaluate(()=>!!__game.world.bridge.attack?.track),true);
+  const count=(await state()).returned;
+  await page.keyboard.down('x'); await tick(2); await page.keyboard.up('x');
+  assert.equal((await state()).target,undefined,'泼墨应清除火球');
+  assert.equal((await state()).returning,false);
+  assert.equal((await state()).returned,count,'泼墨不能计为墨墙反击');
+
   // 静止目标隔离斩、封、护身和返墨，防止重复结算、穿透硬弹和跨关残留。
   await page.evaluate(()=>{
     const w=window.__game.world;
     w.setDifficulty('normal');
     window.setup=()=>{
-      w.resetStage(); w.player.reset(true); w.player.ink=1;
+      w.resetStage(); w.player.reset(true); w.player.autoFire=false; w.player.ink=1;
       w.companions.setTestSelection([]);
       window.dummy=w.spawn({sprite:'b_devourer',hp:2000,noCollide:true},450,260);
       window.baseHp=dummy.hp;

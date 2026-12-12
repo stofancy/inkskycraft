@@ -1,6 +1,7 @@
 import { deckHeight, porterX, type PorterRetreat } from '../art/rescue-bridge';
 import { clamp, lerp } from '../core/math';
 import type { Bullet } from './bullets';
+import { BridgeReturn, drawBreach } from './bridge-return';
 import type { Enemy } from './enemy';
 import { DECK, rescueTrial } from './ink-trial';
 import type { World } from './world';
@@ -32,6 +33,9 @@ export class BridgeRaid {
   private nextAttack = 3;
   private sequence = 0;
   private leaving = 0;
+  private rebound?: BridgeReturn;
+  private exposedUntil = 0;
+  private recoil = 0;
   attack?: Attack;
   done = false;
 
@@ -62,6 +66,8 @@ export class BridgeRaid {
   get crossing() { return clamp((this.plan.resolved - BUILD_TIME) / CROSS_TIME, 0, 1); }
   get alpha() { return clamp(Math.min(this.time * 2, (1.8 - this.leaving) * 2), 0, 1); }
   get ending() { return this.leaving > 0; }
+  get returning() { return !!this.rebound; }
+  get exposed() { return !this.beast.dead && !this.ending && this.time < this.exposedUntil; }
 
   tryBuild(pts: number[]) {
     const s = this.plan;
@@ -87,15 +93,80 @@ export class BridgeRaid {
     const lift = clamp((bite + .55) / .4, 0, 1) * clamp(-bite / .15, 0, 1);
     const slam = clamp((bite + .15) / .15, 0, 1) * clamp(1 - bite / .4, 0, 1);
     e.x = 450 + 59 * Math.sin(t * .87);
-    e.y = 218 - 433 * Math.pow(Math.max(0, 1 - t / 1.55), 3) + 12 * Math.sin(t * 2.4)
+    this.recoil = Math.max(0, this.recoil - dt);
+    const recoil = Math.sin(Math.min(1, (.61 - this.recoil) / .18) * Math.PI / 2) * this.recoil / .61;
+    e.y = 218 - 433 * Math.pow(Math.max(0, 1 - t / 1.55), 3) + 12 * Math.sin(t * 2.4) - 72 * recoil
       - Math.pow(this.leaving, 2) * 240;
-    this.eyes.glow = .75 + 1.4 * lift;
-    this.jaw.offY = 126 + 39 * lift - 31 * slam + 34 * Math.max(0, 1 - Math.abs(t - 1) * 3);
+    e.data.armorBroken = this.exposed;
+    const open = clamp((this.exposedUntil - t) * 4, 0, 1);
+    this.eyes.glow = .75 + 1.4 * lift + 1.7 * open;
+    this.jaw.offY = 126 + 39 * lift - 31 * slam + 34 * Math.max(0, 1 - Math.abs(t - 1) * 3)
+      + 60 * open + 14 * recoil;
     this.paws.forEach((paw, i) => {
       const active = a?.source === paw;
       paw.offY = 69 + Math.sin(t * 4 + i * Math.PI) * 11 + (active ? slam * 116 - lift * 42 : 0);
       paw.offRot = (i ? 1 : -1) * (active ? .2 * slam : .06 * Math.sin(t * 3));
     });
+  }
+
+  // 只有主动拦截才进入回敬。清屏、泼墨、撞机都只会令攻击消失。
+  returnFireball(b: Bullet): boolean {
+    const a = this.attack, w = this.w;
+    if (!a?.track || b.update !== a.track) return false;
+    if (!this.canHit(a.source)) {
+      b.dead = true;
+      return false;
+    }
+    this.attack = undefined;
+    this.rebound = new BridgeReturn(b, a.source, a.source === this.beast);
+    w.moves.hitstop(.05);
+    w.sfx('counter_success', { pan: (b.x - 450) / 550 });
+    w.fx.shockwave(b.x, b.y, 185, 8, .38);
+    w.fx.burst(b.x, b.y, 26, 174, [.25, 2, 1.58], .38);
+    w.fx.impulse(0, -5);
+    return true;
+  }
+
+  private canHit(target: Enemy) {
+    return !this.ending && !this.beast.dead && this.beast.hp > 0 && !this.beast.invulnerable &&
+      !target.dead && target.hp > 0 && !target.invulnerable;
+  }
+
+  // 闭环收进的扇弹直奔口心。先到的一发撑开下颌，后续流星和主炮都吃破甲。
+  openCore(seconds = 1.65) {
+    const e = this.beast, w = this.w;
+    if (!this.canHit(e)) return;
+    if (!this.exposed) {
+      const p = e.anchor('core');
+      w.fx.burst(p.x, p.y, 19, 172, [2, 1.4, .34]);
+      w.ui.popup(p.x, p.y - 80, '兽口破甲', 'chain');
+    }
+    this.exposedUntil = Math.max(this.exposedUntil, this.time + seconds);
+    this.nextFan = Math.max(this.nextFan, this.exposedUntil);
+    e.data.armorBroken = true;
+  }
+
+  private flyBack(dt: number, shot: BridgeReturn) {
+    const source = shot.source, w = this.w;
+    shot.age += dt;
+    // 爪已被其它攻击拆掉时，回敬就此结束。绝不改追另一只爪或下一波敌人。
+    if (this.canHit(source)) {
+      if (shot.age < shot.duration) return;
+      const x = shot.tx, y = shot.ty;
+      this.recoil = .61;
+      w.moves.hitstop(.083);
+      w.fx.shockwave(x, y, 350, 14, .58);
+      w.fx.burst(x, y, 40, 290, [2, 1.4, .36], .55);
+      w.fx.impulse((x - 450) / 44, -12);
+      w.sfx('thunder', { pan: (x - 450) / 520, vol: .88 });
+      if (shot.mouth) this.openCore(2.35);
+      else w.ui.popup(x, y - 82, '回敬 · 断爪', 'chain');
+      w.damage(source, shot.mouth ? 245 : source.hp, x, y, true, 'ink');
+      w.player.ink = Math.min(1, w.player.ink + .22);
+      this.nextFan = Math.max(this.nextFan, this.time + 1.24);
+    }
+    this.rebound = undefined;
+    this.nextAttack = this.time + .56;
   }
 
   private aim(a: Attack) {
@@ -113,20 +184,22 @@ export class BridgeRaid {
     const i = [0, 1, 2].find(i => !this.retreat[i] &&
       this.plan.resolved + windup + flight < BUILD_TIME + arrival(i) * CROSS_TIME);
     if (i === undefined) return;
-    const paw = this.paws[this.sequence++ % 2];
-    const source = paw.dead ? this.beast : paw;
+    const turn = [this.paws[0], this.beast, this.paws[1]][this.sequence++ % 3];
+    const source = turn.dead ? this.beast : turn;
     const a = this.attack = { worker: i, source, windup, flight, elapsed: 0, x: 0, y: 0 };
     this.aim(a);
     w.fx.charge(source.x, source.y + 86, 90, windup, [2.1, .2, .04]);
-    w.sfx('laser_charge', { vol: .65 });
+    w.sfx('laser_charge', { vol: 1.06, pan: (source.x - 450) / 575 });
   }
 
   private attackStep(dt: number, a: Attack) {
     const w = this.w;
     a.elapsed += dt;
     this.aim(a);
-    if (a.source.dead) {
-      w.ui.popup(clamp(a.source.x, 110, 790), a.source.y + 45, '断爪 · 解围', 'chain');
+    if (!this.canHit(a.source)) {
+      if (a.source !== this.beast && a.source.hp <= 0) {
+        w.ui.popup(clamp(a.source.x, 110, 790), a.source.y + 45, '断爪 · 解围', 'chain');
+      }
     } else if (!a.track) {
       if (a.elapsed < a.windup) return;
       const x = a.source.x, y = a.source.y + 86;
@@ -138,7 +211,7 @@ export class BridgeRaid {
       };
       w.shoot(x, y, Math.atan2(a.y - y, a.x - x), 0,
         { shape: 'big', color: 'red', size: 28, update: a.track });
-      w.sfx('laser_fire', { pan: (x - 450) / 600, vol: .7 });
+      w.sfx('laser_fire', { pan: (x - 450) / 600, vol: .86 });
       w.fx.impulse(0, 5);
       return;
     } else {
@@ -150,8 +223,6 @@ export class BridgeRaid {
         w.fx.explosion(a.x, a.y, 'm', 'fire');
         w.sfx('counter_fail');
         w.ui.popup(clamp(a.x, 135, 765), a.y - 100, '桥工退回左岸', 'info');
-      } else {
-        w.ui.popup(clamp(a.x, 100, 800), a.y - 100, '拦下了！', 'chain');
       }
     }
     if (a.track) for (const b of w.bullets.list) if (b.update === a.track) b.dead = true;
@@ -176,20 +247,21 @@ export class BridgeRaid {
         w.ui.popup(450, 646, '伙伴接桥', 'info');
       }
     }
+    if (this.rebound) this.flyBack(dt, this.rebound);
     if (!e.dead && e.hp <= 0) {
       for (const c of e.children) w.remove(c);
       w.kill(e);
       w.clearBullets(true);
       this.attack = undefined;
     }
-    if (!e.dead) {
-      if (this.time >= this.nextFan) {
-        w.fan(e.x, e.y + 96, Math.PI / 2 + Math.sin(this.time) * .15, 15, 1.55, 205, { color: 'violet', shape: 'petal', size: 11 });
-        this.nextFan += 2.45 / w.diff.aggression;
-      }
-      if (this.attack) this.attackStep(dt, this.attack);
-      else if (this.time >= this.nextAttack) this.warn();
+    if (!e.dead && !this.returning && this.time >= this.nextFan) {
+      const fan = w.fan(e.x, e.y + 96, Math.PI / 2 + Math.sin(this.time) * .15, 15, 1.55, 205,
+        { color: 'violet', shape: 'petal', size: 11 });
+      for (const b of fan) b.data.bridgeFan = e.id;
+      this.nextFan += 2.45 / w.diff.aggression;
     }
+    if (this.attack) this.attackStep(dt, this.attack);
+    else if (!e.dead && !this.returning && this.time >= this.nextAttack) this.warn();
     for (let i = 0; i < 3; i++) {
       if (this.retreat[i] || (this.landed & (1 << i)) || this.crossing < arrival(i)) continue;
       this.landed |= 1 << i;
@@ -202,6 +274,7 @@ export class BridgeRaid {
     if (this.crossing >= 1 || this.retreat.filter(Boolean).length === 3) {
       this.leaving = dt;
       this.attack = undefined;
+      this.rebound = undefined;
       e.invulnerable = true;
       for (const c of e.children) c.invulnerable = true;
       w.clearBullets(false);
@@ -212,5 +285,10 @@ export class BridgeRaid {
     const s = this.plan;
     this.w.r.drawRiver(this.time, this.construction, this.crossing,
       s.stroke, s.reverse, this.retreat, this.alpha);
+    this.rebound?.draw(this.w.r);
+    if (this.exposed) {
+      const p = this.beast.anchor('core');
+      drawBreach(this.w.r, p.x, p.y, 54 + 5 * Math.sin(this.time * 12), this.time);
+    }
   }
 }

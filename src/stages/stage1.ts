@@ -2,48 +2,48 @@
 import type { Co, G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import type { StageDef } from './types';
-import { Chariot, Crane, Hornet, Kite, Turret, Turtle } from './stage1_enemies';
+import { Chariot, Convoy, Crane, Gunship, Hornet, Kite, Turret, Turtle } from './stage1_enemies';
 import { ArrayDisc, BellBoat, BridgeBreaker, DartSkater, InkOtter, InkSnail, LanternFox, MountainApe, SealBee, ShieldKite, Swallow, SwordShuttle } from './stage1_extra';
 import { Serpent, Sparrow } from './stage1_boss';
 import { stage1Checkpoint } from './checkpoints';
 import { resetDialogue, sayEncounter, sayLine } from './dialogue1';
 
 const CHAPTERS = ['断桥救人', '铜道断供', '纸龙证词', '铜雀返光'];
-type Wave = [number, 'gate' | 'relay' | 'fan' | 'pincer' | 'sweep', EnemyDef, EnemyDef, EnemyDef];
+type Wave = [number, 'gate' | 'relay' | 'rank' | 'cross' | 'tow' | 'fan' | 'pincer' | 'sweep', EnemyDef, EnemyDef, EnemyDef];
 
-// 一场只保留一个主目标。重甲、指挥机和阵盘只占领队位，增援分两批进场。
+// 普通遭遇留出侧翼，重甲只在成排刹停时并肩。增援与领队共用路线，方便提前落笔。
 const waves: Wave[][] = [
   [
     [6, 'gate', Turret, Hornet, Hornet],
-    [10, 'fan', SealBee, Hornet, Crane],
-    [10, 'pincer', ShieldKite, Swallow, Hornet],
-    [10, 'sweep', Kite, Hornet, DartSkater],
-    [10, 'fan', InkSnail, InkOtter, Swallow],
-    [10, 'relay', Turret, Hornet, Crane],
+    [6, 'rank', Convoy, Convoy, Convoy],
+    [6, 'pincer', ShieldKite, Swallow, Hornet],
+    [7, 'sweep', Kite, Hornet, DartSkater],
+    [6, 'fan', InkSnail, InkOtter, Swallow],
+    [6, 'relay', Turret, Hornet, Crane],
   ],
   [
-    [11, 'pincer', Turtle, Hornet, DartSkater],
-    [11, 'sweep', InkSnail, InkOtter, Hornet],
-    [11, 'relay', Turret, DartSkater, Hornet],
-    [11, 'fan', MountainApe, Hornet, Swallow],
-    [11, 'pincer', ShieldKite, Swallow, SwordShuttle],
-    [12, 'sweep', Chariot, Hornet, DartSkater],
+    [7, 'pincer', Turtle, Hornet, DartSkater],
+    [6, 'sweep', InkSnail, InkOtter, Hornet],
+    [7, 'sweep', Gunship, DartSkater, Hornet],
+    [6, 'fan', MountainApe, Hornet, Swallow],
+    [8, 'pincer', ShieldKite, Swallow, SwordShuttle],
+    [7, 'sweep', Chariot, Hornet, DartSkater],
   ],
   [
-    [11, 'fan', ArrayDisc, Hornet, Swallow],
-    [11, 'sweep', LanternFox, DartSkater, Hornet],
-    [11, 'pincer', Kite, SwordShuttle, Hornet],
-    [11, 'fan', SealBee, Swallow, Crane],
-    [12, 'relay', Turret, Hornet, SwordShuttle],
-    [12, 'pincer', ArrayDisc, DartSkater, Hornet],
+    [6, 'fan', ArrayDisc, Hornet, Swallow],
+    [8, 'sweep', LanternFox, DartSkater, Hornet],
+    [7, 'pincer', SealBee, Hornet, SwordShuttle],
+    [8, 'rank', Convoy, Convoy, Convoy],
+    [7, 'cross', Kite, Hornet, Swallow],
+    [8, 'pincer', ArrayDisc, DartSkater, Hornet],
   ],
   [
     [11, 'sweep', BellBoat, Hornet, Swallow],
-    [12, 'pincer', ShieldKite, SwordShuttle, Hornet],
-    [12, 'fan', BridgeBreaker, DartSkater, Hornet],
-    [12, 'relay', Turret, Swallow, SwordShuttle],
-    [12, 'sweep', Chariot, Hornet, Crane],
-    [12, 'pincer', BridgeBreaker, Swallow, Hornet],
+    [7, 'pincer', ShieldKite, SwordShuttle, Hornet],
+    [8, 'fan', BridgeBreaker, DartSkater, Hornet],
+    [7, 'tow', Turret, Swallow, SwordShuttle],
+    [8, 'sweep', Chariot, Hornet, Crane],
+    [7, 'pincer', BridgeBreaker, Swallow, Hornet],
   ],
 ];
 export const STAGE1_ENCOUNTERS = waves.flatMap((chapterWaves, chapter) =>
@@ -51,71 +51,158 @@ export const STAGE1_ENCOUNTERS = waves.flatMap((chapterWaves, chapter) =>
 const enemyTypes = [...new Set(STAGE1_ENCOUNTERS.flatMap(w =>
   [w.leader, w.main, w.escort].map(def => def.name ?? def.sprite.replace(/^e_/, ''))))];
 
-// 击破供墨盘，连到它的两门炮当场熄火。计时结束移走供墨盘没有击破奖励。
-function supplyNode(g: G, guns: Enemy[]): Enemy {
-  return g.spawn({
-    sprite: 'e_arraydisc', hp: 55, score: 500, noCollide: true, drops: 'ink',
-    onDeath(node) {
-      g.fx.shockwave(node.x, node.y, 340, 7, .5);
-      for (const gun of guns) if (!gun.dead) {
-        gun.data.disabled = true;
-        gun.data.weakWeapon = gun.data.weakLabel = undefined;
-        gun.alpha = .45;
-        g.fx.burst(gun.x, gun.y, 14, 100, [.25, 1, 1.4]);
-      }
-    },
-  }, 450, 285, n => {
-    n.data.contentRole = 'prop';
-    n.data.weakWeapon = 'purple';
-    n.data.weakLabel = '供墨盘 · 断供停火';
-    n.glow = 2;
-  });
+// 两排同路刹停。第三章再遇时，升级后的金锋能贯穿更厚的车甲。
+function* convoy(g: G, index: number, count: number): Co {
+  const columns = Math.ceil(count / 2);
+  const heavy = STAGE1_ENCOUNTERS[index].chapter > 0;
+  for (const rear of [false, true]) {
+    const size = rear ? count - columns : columns;
+    for (let lane = 0; lane < size; lane++) {
+      const x = 450 + (lane - (columns - 1) / 2) * 152;
+      g.spawn(Convoy, x, -76, e => {
+        e.data.contentRole = 'normal';
+        e.data.encounter = index;
+        e.data.weakWeapon = 'red';
+        e.data.rear = rear;
+        if (rear) {
+          e.hp = e.maxHp = heavy ? 104 : 36;
+          e.scaleX = e.scaleY = .8;
+        } else if (heavy) e.hp = e.maxHp = 198;
+      });
+    }
+    if (!rear) yield* g.wait(2.05);
+  }
 }
 
-function* encounter(g: G, index: number): Co {
-  const { bodies, formation, leader, main, escort } = STAGE1_ENCOUNTERS[index];
-  const count = Math.round(bodies * g.difficulty.enemyCount);
-  const start = g.t;
+// 供墨盘贴着山道横移。击破后紫线断开，两门炮立刻哑火。
+const Supply: EnemyDef = {
+  sprite: 'e_arraydisc', hp: 80, score: 500, noCollide: true, drops: 'ink',
+  *ai(e) {
+    yield* e.moveTo(700, 295, .85);
+    yield* e.moveTo(130, 455, 3.7, 'inOutQuad');
+    e.vx = -240;
+    e.vy = 65;
+  },
+  onDeath(node, g) {
+    g.clearBullets(true);
+    g.fx.shockwave(node.x, node.y, 340, 7, .5);
+    for (const gun of g.liveEnemies()) if (gun.data.linkTo === node.id) {
+      gun.data.disabled = true;
+      gun.data.weakWeapon = undefined;
+      gun.alpha = .45;
+      g.fx.burst(gun.x, gun.y, 14, 100, [.25, 1, 1.4]);
+    }
+  },
+};
+
+// 铜雀关前，桥工赶船来拖炮。每名上岸的桥工负责一条绳，已被玩家击破的炮不再结算。
+function* towGuns(g: G, guns: Enemy[]): Co {
+  const boat = g.spawn({ sprite: 's2_rescueboat', anim: 7, hp: 1, invulnerable: true, noCollide: true }, -100, 595, e => {
+    e.data.contentRole = 'prop';
+    e.data.decorative = true;
+    e.glow = 2;
+  });
+  g.say('工头', '得意', '小满，看绳子！我们来拖炮！', 2.6);
+  const targets = guns.slice(0, g.rescued);
+  for (const gun of targets) {
+    gun.data.linkTo = boat.id;
+    gun.data.weakWeapon = 'blue';
+  }
+  yield* boat.moveTo(150, 565, .75);
+  for (const gun of targets) gun.data.disabled = true;
+  for (const gun of targets) {
+    if (gun.dead) continue;
+    g.sfx('plank', { pan: (gun.x - 450) / 500 });
+    boat.run(boat.moveBy(-16, 10, .25));
+    yield* gun.moveTo(boat.x + 85, boat.y - 35, .4, 'inQuad');
+    if (!gun.dead) g.damage(gun, gun.maxHp, gun.x, gun.y, false, 'ink');
+  }
+  g.drop('ink', boat.x, boat.y);
+  yield* boat.moveTo(-130, 715, .7, 'inQuad');
+  g.remove(boat);
+}
+
+function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co {
+  const { formation, leader, main, escort } = STAGE1_ENCOUNTERS[index];
   const gate = formation === 'gate';
   const guns: Enemy[] = [];
-  const supply = formation === 'relay' ? supplyNode(g, guns) : undefined;
-  const front = leader === Turret ? 2 : 1;
+  const front = formation === 'tow' ? 3 : leader === Turret || formation === 'cross' ? 2 : 1;
   for (let i = 0; i < count; i++) {
     const j = i - front;
     const def = j < 0 ? leader : j % 3 === 1 ? escort : main;
     const side = (j < 0 ? i : j) % 2 ? -1 : 1;
     const row = Math.floor(j / 2) % 4;
     let x = 450;
-    if (def === Turret) x -= side * (gate ? 175 : 265);
+    if (def === Turret) x -= i < 2 ? side * (gate ? 175 : 265) : 0;
     else if (j >= 0) {
       if (formation === 'sweep') x = 120 + ((index % 2 ? j : 6 - j % 7) % 7) * 110;
       else if (formation === 'pincer') x -= side * (315 - row * 65);
       else x -= side * (90 + row * 72);
     }
-    const entryX = def === Kite ? (index % 2 ? -60 : 960) : x;
-    const y = def === Kite ? 245 : def === Turret ? 100 : -55;
+    const dir = formation === 'cross' ? side : index % 2 ? 1 : -1;
+    const entryX = def === Kite ? (dir === 1 ? -60 : 960) : def === Gunship ? -90 : x;
+    const y = def === Kite ? 245 + i * 145 : def === Turret ? (formation === 'tow' && i < 2 ? 235 : 100) : -55;
     const enemy = g.spawn(def, entryX, y, e => {
       e.data.contentRole = 'normal';
       e.data.encounter = index;
       e.data.slot = [x, 190 + Math.abs(x - 450) * .4];
-      e.data.dir = index % 2 ? 1 : -1;
+      e.data.dir = dir;
+      e.data.cross = formation === 'cross';
       e.data.angle = Math.PI / 2 - side * (formation === 'pincer' ? .5 : .14);
       e.data.turn = side;
       e.data.fireAt = .85;
       e.data.volleys = 1;
       e.data.hold = 5;
       e.data.weakWeapon = def === Crane || def === Kite ? 'purple' : def === Turtle || def === Chariot || def === Turret ? 'red' : 'blue';
-      if (def === Turret && supply) e.data.linkTo = supply.id;
+      if (def === Turret && supply) {
+        e.data.linkTo = supply.id;
+        e.data.delay = .65;
+        e.data.weakWeapon = 'purple';
+      }
+      if (def === Turret && formation === 'tow') e.hp = e.maxHp = 145;
     });
     if (def === Turret) guns.push(enemy);
     if (i + 1 < front) continue;
+    if (formation === 'tow' && i + 1 === front && g.rescued) g.fork(towGuns(g, guns));
     const regroup = j === Math.floor((count - front) / 2) - 1;
-    yield* g.wait(regroup ? 1.15 : gate ? .72 : formation === 'sweep' ? .33 : .4);
+    if (i + 1 < count) yield* g.wait(regroup ? 1.05 : gate ? .72 : formation === 'sweep' ? .33 : .4);
   }
-  yield* g.until(() => !g.liveEnemies().some(e => e.data.encounter === index),
-    Math.max(0, (gate ? 5 : 8.5) - (g.t - start)));
-  if (supply && !supply.dead) g.remove(supply);
-  for (const gun of guns) if (!gun.dead) gun.data.disabled = true;
+}
+
+function* encounter(g: G, index: number): Co {
+  const { bodies, formation } = STAGE1_ENCOUNTERS[index];
+  const count = Math.round(bodies * g.difficulty.enemyCount);
+  const start = g.t;
+  const gate = formation === 'gate';
+  const supply = formation === 'relay' ? g.spawn(Supply, 810, -45, e => {
+    e.data.contentRole = 'prop';
+    e.data.weakWeapon = 'purple';
+    e.data.weakLabel = '供墨盘';
+    e.scaleX = e.scaleY = 1.4;
+    e.glow = 2;
+  }) : undefined;
+  if (formation === 'rank') yield* convoy(g, index, count);
+  else yield* formationWave(g, index, count, supply);
+  // 给慢弹留出躲避空间。残兵及时撤走，避免旧炮跨场偷袭，清得快则直接推进。
+  yield* g.until(() => !g.liveEnemies().some(e => e.data.encounter === index && (!supply || !e.data.disabled)),
+    Math.max(0, (gate ? 5 : 6.25) - (g.t - start)));
+  if (supply) g.remove(supply);
+  if (gate) return; // 吞桥兽登场时自行清场。
+  const tail = g.liveEnemies().filter(e => e.data.encounter === index || e.parent?.data.encounter === index);
+  if (tail.length) {
+    for (const e of tail) {
+      e.scope.cancel();
+      e.data.decorative = true;
+      g.fork(e.tween('alpha', 0, .34));
+    }
+    yield* g.wait(.34);
+    for (const e of tail) g.remove(e);
+  }
+}
+
+function* growth(g: G, slot: number): Co {
+  g.player.ink = 1;
+  yield* g.growthChoice(slot);
 }
 
 function* saveWorkers(g: G): Co {
@@ -131,7 +218,7 @@ function* saveWorkers(g: G): Co {
     yield* g.bridgeRaid();
     g.music('stage1', 1.5);
   }
-  yield* g.growthChoice(1);
+  yield* growth(g, 1);
 }
 
 export const STAGE1: StageDef = {
@@ -157,14 +244,11 @@ export const STAGE1: StageDef = {
         }
         if (index === 0) yield* saveWorkers(g);
         if (g.seekingCheckpoint) continue;
-        if (round === 2 && (chapter === 1 || chapter === 2)) yield* g.growthChoice(chapter + 1);
-        if (round === 1 || round === 3) g.drop('missile', round === 1 ? 300 : 600, 500);
+        if (round === 2 && (chapter === 1 || chapter === 2)) yield* growth(g, chapter + 1);
+        if (round === 3 && chapter % 2 === 0) g.drop('missile', chapter === 0 ? 300 : 600, 500);
         if (round === 2) g.drop('weapon', 450, 520);
       }
       if (!g.seekingCheckpoint) {
-        yield* g.waitClear(4);
-        // 仍在盘旋的残兵随本段退场，避免休整后或纸龙开场时从背后开火。
-        for (const e of g.liveEnemies()) if (!e.parent && e.data.contentRole === 'normal') g.remove(e);
         g.clearBullets();
         g.drop('p', 450, 480);
         g.player.ink = Math.max(g.player.ink, .75);

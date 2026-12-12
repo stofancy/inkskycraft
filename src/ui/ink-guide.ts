@@ -236,11 +236,13 @@ function drawRaid(c: Ctx, w: World) {
   let hint = '';
   if (raid.ending) hint = w.rescued ? w.rescued + ' 人上岸 · 将回援铜雀战' : '桥工退守左岸';
   else if (!built && ((active && s.bank >= 0) || s.errorUntil > raid.time)) hint = s.hint;
-  else if (a) hint = '横划红线留墨墙，挡住火球';
+  else if (raid.returning) hint = '拦住了！火球正飞回去';
+  else if (a) hint = active ? '划过红线，松开留下墨墙' : '横划红线，把火球打回去';
   else if (!built) hint = guide + '，一笔连两灯';
   else if (raid.construction < 1) hint = '木板正在沿笔迹铺开';
   else if (s.resolved < 2.5) hint = '桥通了！护送桥工到右岸';
-  else if (!e.dead) hint = '画圈收弹，反打吞桥兽';
+  else if (raid.exposed) hint = '兽口已破甲，瞄准金环！';
+  else if (!e.dead) hint = '圈住紫弹，打破兽口护甲';
   if (hint) {
     const h = Math.abs(w.player.y - 866) < 90 ? 1050 : 866;
     wash(c, h, 53, Math.min(880, hint.length * 34 + 168));

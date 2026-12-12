@@ -19,24 +19,20 @@ for (const id of Object.keys(NAMES)) {
 type Line = [string, Expr, string, number];
 const LINES: Record<string, Line> = {
   'M1-0-00': ['xiaoman', 'alarmed', '桥塌了！炮台后面还困着三个人！', 4],
-  'M1-0-01': ['xiaoman', 'calm', '师父，断桥上有三个桥工！为什么没人来接？', 3.5],
-  'M1-0-02': ['zhangmen', 'calm', '小满，纸龙刚报过平安。桥上早就没人了。', 3.5],
-  'M1-0-03': ['moyuan', 'alarmed', '我拍到了断桥。广播里那座桥，连栏杆都没坏。', 3.5],
-  'M1-0-05': ['chiyan', 'calm', '看两门炮之间的紫线。打掉供墨盘，两边就哑火。', 4],
-  'M1-1-00': ['suanpan', 'alarmed', '镇上又停电了。连桥头的警示灯都灭了。', 3.5],
-  'M1-1-01': ['xiaoman', 'calm', '仓库还有备用电池。算盘，查查还剩几箱。', 3],
-  'M1-1-02': ['chiyan', 'calm', '两门炮共用一个盘。朝紫线交会处开火！', 3],
-  'M1-1-03': ['suanpan', 'alarmed', '一箱都没剩。运货单上写着……灯河码头。', 3.5],
-  'M1-1-05': ['moyuan', 'calm', '运电池的车走了铜道。跟紧它，前面有检查站。', 3.5],
-  'M1-2-00': ['moyuan', 'calm', '上空那条纸龙负责巡桥。它每天飞三趟。', 3.5],
-  'M1-2-01': ['xiaoman', 'alarmed', '三趟都没看见那三个人？把巡桥记录调出来。', 3.5],
-  'M1-2-03': ['suanpan', 'alarmed', '三份记录，连拍照的时辰都一样。', 3],
-  'M1-2-04': ['chiyan', 'calm', '先打掉中间的供墨盘，给墨鸢留条路。', 3],
-  'M1-2-05': ['xiaoman', 'calm', '墨鸢，等我让纸龙停下来，你拿它今天拍的原片。', 3.5],
-  'M1-3-00': ['moyuan', 'alarmed', '拿到了！原片里，工人正举着灯求救。', 3],
-  'M1-3-01': ['xiaoman', 'calm', '把原片发给师父。我去追那批电池。', 3],
-  'M1-3-02': ['laodun', 'calm', '铜雀封住了通往灯河的路。它还在等掌门的令。', 3.5],
-  'M1-3-04': ['chiyan', 'calm', '铜雀那对翅膀是我装的。先拆翼根，能少挨几炮。', 3.5],
+  'M1-CLEAR': ['xiaoman', 'smug', '三个人都上岸了！我来拦车。', 2.5],
+  'M1-BACK': ['xiaoman', 'alarmed', '左岸还有人！我把车队引开。', 2.5],
+  'M1-0-02': ['zhangmen', 'calm', '纸龙刚报过平安。桥上今天没人。', 3],
+  'M1-0-03': ['moyuan', 'alarmed', '可我拍到了他们举灯求救！', 2.8],
+  'M1-0-05': ['chiyan', 'calm', '紫线连着供墨盘。盘一碎，两门炮都哑火。', 3.5],
+  'M1-1-00': ['xiaoman', 'alarmed', '镇上又停电了。备用电池呢？', 3],
+  'M1-1-02': ['suanpan', 'alarmed', '他们把镇上的电池装进了炮车！', 2.8],
+  'M1-1-05': ['moyuan', 'calm', '货单上写着，下一车送往灯河码头。', 3],
+  'M1-2-01': ['xiaoman', 'alarmed', '纸龙每天巡桥三趟。调出它拍的照片。', 3],
+  'M1-2-03': ['suanpan', 'alarmed', '三张照片，连云都没动过。', 2.5],
+  'M1-2-05': ['xiaoman', 'calm', '我拦住纸龙，墨鸢去取原片。', 2.8],
+  'M1-3-00': ['moyuan', 'alarmed', '原片里有求救的桥工！我发给掌门。', 3],
+  'M1-3-02': ['laodun', 'calm', '铜雀封了路。它在等掌门的令。', 3],
+  'M1-3-04': ['chiyan', 'calm', '铜雀的翅膀是我装的。拆翼根，能少挨几炮。', 3.5],
   'M1-3-05': ['xiaoman', 'calm', '师父教过我，守桥是为了让人过去。', 3],
   'M1-PD-IN': ['zhilong', 'calm', '桥没修好，修桥的人禁止通行。', 3],
   'M1-PD-ROLL': ['xiaoman', 'alarmed', '把桥工都拦住了，谁来修桥？', 3],
@@ -66,6 +62,10 @@ export function sayLine(g: G, id: string, opts: { spaced?: boolean; after?: stri
 
 /** 普通遭遇对白：encounter 开始时按 chapter/round 查表。 */
 export function sayEncounter(g: G, chapter: number, round: number): void {
+  if (chapter === 0 && round === 1) {
+    sayLine(g, g.rescued === 3 ? 'M1-CLEAR' : 'M1-BACK');
+    return;
+  }
   const id = `M1-${chapter}-${String(round).padStart(2, '0')}`;
   if (LINES[id]) sayLine(g, id);
 }

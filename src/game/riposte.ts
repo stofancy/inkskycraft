@@ -9,6 +9,7 @@ import type { World } from './world';
 interface Wall { pts: number[]; box: ReturnType<typeof polyBounds>; left: number }
 interface Dart {
   x: number; y: number; target: Enemy; age: number; angle: number; power: number; curve: number;
+  core: boolean;
 }
 
 /** 留笔挡弹。反射物只取敌弹坐标，原弹回池后仍可追敌。 */
@@ -38,22 +39,29 @@ export class Riposte {
     this.walls.push({ pts, box, left: this.w.bridge ? 2.8 : 1.6 });
   }
 
-  private launch(x: number, y: number, power: number) {
-    const target = this.w.nearestEnemy(x, y, PLAY_H);
+  private launch(x: number, y: number, power: number, core?: Enemy) {
+    const target = core ?? this.w.nearestEnemy(x, y, PLAY_H);
     if (!target) return;
     const curve = this.darts.length % 2 ? .85 : -.85;
-    this.darts.push({ x, y, age: 0, angle: -Math.PI / 2, target, power, curve });
+    this.darts.push({ x, y, age: 0, angle: -Math.PI / 2, target, power, curve, core: !!core });
   }
 
   catch(b: Bullet, sealed = false) {
     if (b.dead || b.hard) return;
     const w = this.w, p = w.player;
+    if (w.trial) { w.bulletToGold(b); return; }
+    const returned = w.bridge?.returnFireball(b);
+    if (b.dead) return;
     w.bulletToGold(b);
-    if (w.trial) return;
     this.count++;
     const close = dist2(b.x, b.y, p.x, p.y) < 120 ** 2;
-    this.launch(b.x, b.y, sealed ? 26 : 13);
-    w.sfx('ricochet', { pan: (b.x - 450) / 600 });
+    if (!returned) {
+      const beast = w.bridge?.beast;
+      const fan = beast && b.data.bridgeFan === beast.id;
+      // 横墙主防御，闭环把扇弹变成集中攻向口心的金色流星。
+      this.launch(b.x, b.y, sealed ? 26 : fan ? 6 : 13, sealed && fan ? beast : undefined);
+      w.sfx('ricochet', { pan: (b.x - 450) / 600 });
+    }
     if (this.rush > 0) return;
     this.charge += close ? 2 : 1;
     if (this.charge < 12) return;
@@ -97,14 +105,17 @@ export class Riposte {
     for (const d of this.darts) {
       d.age += dt;
       if (d.age > 1.6) continue;
+      if (d.core && (d.target !== w.bridge?.beast || w.bridge.ending)) continue;
       if (!w.targetable(d.target) || d.target.hp <= 0) {
+        if (d.core) continue;
         const next = w.nearestEnemy(d.x, d.y, PLAY_H);
         if (!next || next.hp <= 0) continue;
         d.target = next;
       }
-      const dx = d.target.x - d.x, dy = d.target.y - d.y;
+      const dx = d.target.x - d.x, dy = d.target.y + (d.core ? d.target.info.anchors.core[1] : 0) - d.y;
       const distance = Math.hypot(dx, dy), step = dt * Math.min(1550, 700 + 1700 * d.age);
-      if (distance <= step + d.target.radius * .55) {
+      if (distance <= step + (d.core ? 19 : d.target.radius * .55)) {
+        if (d.core) w.bridge?.openCore();
         w.damage(d.target, d.power, d.x, d.y, true, 'ink');
         w.fx.burst(d.x, d.y, 4, 110, [.4, 2, 1.4], .18);
         continue;
@@ -123,11 +134,12 @@ export class Riposte {
       r.ribbonTop.strip(pts, 10, RS.InkHalo, .015, .07, .09, .8 * a);
       r.ribbonTop.strip(pts, 4, RS.Glow, .3, 2, 1.45, a);
     }
-    for (const { x, y, angle, age, power } of this.darts) {
+    for (const { x, y, angle, age, power, core } of this.darts) {
       const width = power > 20 ? 9 : 6;
       const tx = Math.cos(angle), ty = Math.sin(angle);
       r.ribbonTop.line(x - 66 * tx, y - 66 * ty, x, y, width, RS.Trail, .23, 1.8, 1.42, .85);
-      r.bullets.add(x, y, angle, width, 2, .72, 2, 1.38, age, 1, .5);
+      if (core) r.bullets.add(x, y, angle, 13, 7, 2.1, 1.45, .23, age, 1, .5);
+      else r.bullets.add(x, y, angle, width, 2, .72, 2, 1.38, age, 1, .5);
     }
   }
 }

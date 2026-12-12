@@ -19,10 +19,35 @@ export const Hornet: EnemyDef = {
       yield* g.wait(0.14);
     }
     const side: number = d.turn ?? (e.x < 450 ? 1 : -1);
-    for (;;) {
+    // 只转过一个弯。持续旋转会在屏幕里兜圈，下一批到场后仍不退。
+    for (let t = 0; t < 1.02; t += g.dt) {
       e.vel(Math.atan2(e.vy, e.vx) - side * 1.5 * g.dt, sp);
       yield;
     }
+  },
+};
+
+/** 运甲车在同一路口分两排刹停。前车能扛一笔，后车来得及撞进先前留下的圈。 */
+export const Convoy: EnemyDef = {
+  sprite: 'e_chariot', hp: 122, armor: .9, score: 1300, explosion: 'm',
+  *ai(e, g) {
+    const rear = e.data.rear;
+    yield* e.moveTo(e.x, 355, 1.05, 'outQuad');
+    const bay = e.anchor('bay');
+    const hold = rear ? 1.8 : 1.4;
+    g.fx.charge(bay.x, bay.y, 33, hold, [1.8, .82, .18]);
+    yield* g.wait(hold);
+    // 前排压两翼，后排才瞄准玩家原来的位置。
+    if (!rear && Math.abs(e.x - 450) < 40) {
+      g.fan(bay.x, bay.y, PI / 2, 3, .4, 190, { shape: 'crystal', color: 'amber' });
+    } else {
+      g.shoot(bay.x, bay.y, rear ? g.aim(bay.x, bay.y) : PI / 2, rear ? 180 : 215, { shape: 'crystal', color: 'amber' });
+    }
+    // 从两侧散开，露出下一排。放过车队也能继续前进。
+    const dir = e.x < 450 ? -1 : 1;
+    yield* e.moveBy(dir * 128, 130, .72);
+    e.vx = dir * 355;
+    e.vy = 55;
   },
 };
 
@@ -58,14 +83,14 @@ export const Kite: EnemyDef = {
     e.vx = dir * (d.speed ?? 120);
     yield* g.wait(0.8);
     let t = 0;
-    for (let i = 0; ; i++) {
+    for (let i = 0; i < 4; i++) {
       // 边飞边缓慢起伏
-      const until = t + 0.65;
+      const until = t + .95;
       while (t < until) { e.y = y0 + 26 * Math.sin(t * 1.5); t += g.dt; yield; }
       const m = e.anchor('muzzle');
       const n = 9 + Math.round(g.rank * 3);
       g.ring(m.x, m.y, n, 100 + g.rank * 20, { shape: 'petal', color: 'magenta', angVel: dir * 0.35, life: 7 }, i * 0.31);
-      if (i % 3 === 2) g.fan(m.x, m.y, g.aim(m.x, m.y), 3, 0.32, 210, { shape: 'rice', color: 'cyan' });
+      if (!d.cross && i === 2) g.fan(m.x, m.y, g.aim(m.x, m.y), 3, 0.32, 210, { shape: 'rice', color: 'cyan' });
     }
   },
 };
@@ -104,6 +129,26 @@ export const Turret: EnemyDef = {
       }
       yield* g.wait((1.9 - g.rank * 0.3) / g.difficulty.aggression);
     }
+  },
+};
+
+/** 移动炮车。先拆两边的炮或者直接击破车身，余下的挂炮随车一起爆开。 */
+export const Gunship: EnemyDef = {
+  sprite: 'e_chariot', hp: 205, score: 3000, armor: .9, explosion: 'l', drops: 'ink',
+  *ai(e, g) {
+    e.data.weakWeapon = 'purple';
+    e.data.weakLabel = '供墨车';
+    for (const side of [-1, 1]) {
+      const gun = g.attach(e, Turret, [side * 112, 36], { followRot: false });
+      gun.data.delay = side < 0 ? .8 : .4;
+      gun.data.linkTo = e.id;
+      gun.data.weakWeapon = 'red';
+      gun.run(gun.tween('offX', side * 180, 1.2));
+    }
+    yield* e.moveTo(235, 255, 1.2, 'outQuad');
+    yield* e.moveTo(665, 390, 3.25, 'inOutQuad');
+    e.vx = 260;
+    e.vy = -55;
   },
 };
 

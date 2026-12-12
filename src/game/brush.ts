@@ -58,8 +58,10 @@ export class Brush {
     if (trial) return this.start(trial.x, trial.y + (trial.kind === 'cut' ? 175 : -135));
     const a = bridge?.attack;
     if (a) {
-      const x = (a.source.x + a.x) / 2 + (left ? 155 : -155);
-      return this.start(clamp(x, 20, PLAY_W - 20), (a.source.y + 86 + a.y) / 2);
+      // 火球离爪后从剩余弹道找拦截点，避免把迟半拍的笔放在球后。
+      const b = a.track && this.w.bullets.list.find(b => !b.dead && b.update === a.track);
+      const x = ((b?.x ?? a.source.x) + a.x) / 2 + (left ? 155 : -155);
+      return this.start(clamp(x, 20, PLAY_W - 20), ((b?.y ?? a.source.y + 86) + a.y) / 2);
     }
     for (const e of enemies) {
       if (e.dead) continue;
