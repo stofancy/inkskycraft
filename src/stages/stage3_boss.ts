@@ -270,27 +270,40 @@ function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
       n.alpha = 1;
       n.data.weakLabel = label;
       n.data.weakWeapon = ['red', 'blue', 'purple'][index];
-      n.glow = 1.6;
-      g.fx.charge(n.x, n.y, 90, .9, n.tint);
+      n.data.cue = 'arrayEye';
+      // 封闭的阵眼也接子弹，命中时走现有的挡弹火花。其余两枚仍让子弹穿过。
+      n.data.decorative = false;
       if (!recovery && !friendly) {
         body.data.weakLabel = '靠近' + label;
+        n.glow = 1.6;
+        g.fx.charge(n.x, n.y, 90, .9, n.tint);
         g.fork(arrayPressure(g, n, wing));
-        const range = wing?.dead ? 440 : 335;
-        yield* g.until(() => g.player.alive && Math.hypot(g.player.x - n.x, g.player.y - n.y) < range);
+        n.data.openRadius = wing?.dead ? 440 : 335;
+        yield* g.until(() => g.player.alive && Math.hypot(g.player.x - n.x, g.player.y - n.y) < n.data.openRadius);
       }
-      g.sfx('counter_success', { vol: .65 });
-      g.fx.shockwave(n.x, n.y, 240, 5, .45);
-      activate(g, body, ally);
-      n.invulnerable = n.data.decorative = false;
-      n.glow = 2.6;
+      // 停火补救会从尚未击破的这一枚继续，已打开的阵眼无需再解锁、再发动友印。
+      n.data.openHint = recovery ? '' : friendly ? '友印开锁，射击' : '已开，可退后射击';
+      if (n.invulnerable && !n.dead) {
+        n.invulnerable = false;
+        n.data.openedAt = g.t;
+        n.glow = 2.6;
+        g.sfx('counter_success', { vol: .65 });
+        g.fx.shockwave(n.x, n.y, 240, 5, .45);
+        activate(g, body, ally);
+      }
       body.data.weakLabel = '射破' + label;
-      yield* g.until(() => n.dead);
+      // 每枚仍占总血量三分之一，但第一发命中就应看到总血条下降。
+      while (!n.dead) {
+        body.hp = body.maxHp * (2 - index + n.hpFrac) / 3;
+        yield;
+      }
       body.hp = body.maxHp * (2 - index) / 3;
       g.player.ink = Math.min(1, g.player.ink + .32);
       g.clearBullets();
       g.fx.shockwave(n.x, n.y, 380, 9, .55);
     }
   }
+  body.data.objective = true;
   const broken = yield* g.phase(body, { hp: 900, time: 28, name: '三垣逆转' }, () => expose(false));
   if (!broken) {
     // 超时保留击破进度并停止出招，空过整段也要亲手射穿城锁。
@@ -298,6 +311,7 @@ function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
     g.caption('墨鸢', '风停了，远处也能打穿发亮的城锁。', 2.5);
     yield* expose(true);
   }
+  body.data.objective = false;
 }
 
 function* bindCity(g: G, body: Enemy, wings: Enemy[]): Co {

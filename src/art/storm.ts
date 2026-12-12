@@ -120,6 +120,58 @@ function drawLanes(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
   arc(c, w.player.x, w.player.y, 6, armed ? (safe ? jade : red) : '#fffbe4');
 }
 
+function drawArrayEye(c: Ctx, eye: Enemy, w: World, label: Label, arrow: Arrow) {
+  const { x, y } = eye;
+  const radius = eye.data.openRadius ?? 0;
+  if (eye.invulnerable) {
+    // 金圈的位置与机心判定一致。只强调朝向战机的一段，箭头始终指向圈内。
+    const dx = w.player.x - x, dy = w.player.y - y;
+    const a = Math.atan2(dy, dx);
+    c.save();
+    c.globalAlpha = .58;
+    c.setLineDash([17, 12]);
+    arc(c, x, y, radius, gold);
+    c.restore();
+    c.beginPath();
+    c.arc(x, y, radius, a - .22, a + .22);
+    outline(c, gold, 5);
+    // 机头快到金线时，箭头让开战机的位置。
+    const r = Math.min(radius - 34, Math.hypot(dx, dy) - 82) - 12 * Math.sin(w.real * 5);
+    for (const d of [r, r - 32]) arrow(x + d * Math.cos(a), y + d * Math.sin(a), a + Math.PI, gold);
+    arc(c, w.player.x, w.player.y, 6, '#fffbe4');
+    // 锁扣放在弹道上方，留出挡弹火花的位置。大圈金线是唯一需要飞过的边界。
+    arc(c, x, y, 55, '#fffbe4');
+    c.beginPath(); c.arc(x, y - 66, 11, Math.PI, TAU);
+    outline(c, gold, 5);
+    c.beginPath(); c.roundRect(x - 17, y - 64, 34, 24, 5);
+    c.fillStyle = '#473222'; c.fill(); outline(c, gold, 4);
+    c.beginPath(); c.moveTo(x, y - 55); c.lineTo(x, y - 49);
+    c.strokeStyle = gold; c.lineWidth = 5; c.stroke();
+    label(x, y - 115, '飞过金线解锁', gold);
+    return;
+  }
+
+  // 友印直接开启。普通印的锁环裂开，留下随实际受伤量缩短的青色血环。
+  const age = w.t - eye.data.openedAt;
+  if (radius && eye.data.openHint && age < .45) {
+    const t = age / .45;
+    c.save();
+    c.globalAlpha = 1 - t;
+    for (let i = 0; i < 4; i++) {
+      const a = i * TAU / 4 + .2 * t;
+      c.beginPath(); c.arc(x, y, 55 + t * 86, a, a + 1.25);
+      outline(c, gold, 4);
+    }
+    c.restore();
+  }
+  arc(c, x, y, 55, jade, eye.hpFrac);
+  const dx = 68 + 5 * Math.cos(w.real * 5);
+  arrow(x - dx, y, 0, jade);
+  arrow(x + dx, y, Math.PI, jade);
+  const hint = age < 1.5 && eye.data.openHint;
+  label(x, y - 98, hint || '射破' + eye.data.weakLabel, jade);
+}
+
 export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow: Arrow) {
   c.save();
   const label: Label = (x, y, message, color) => {
@@ -135,6 +187,8 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
       const i = n.data.sign;
       label(n.x, n.y + 95, n.data.weakLabel + [' · 增伤', ' · 续笔', ' · 清弹'][i], [red, ice, '#f4adff'][i]);
     }
+  } else if (e.data.cue === 'arrayEye') {
+    drawArrayEye(c, e, w, label, arrow);
   } else if (e.data.cue === 'stormAid') {
     drawAid(c, e, w, label, arrow);
   } else if ((e.data.storm === 'link' || e.data.storm === 'seal') && e.data.weakWeapon !== 'red') {
