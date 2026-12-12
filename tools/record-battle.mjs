@@ -6,7 +6,7 @@ import { record } from './record-game.mjs';
 const result = await record(() => {
   const g = window.__game, w = g.world, rec = window.recorder;
   const {key, marks, time: t} = rec;
-  let arriving = -1, exit = -1, seq = 0, start = -1;
+  let arriving = -1, exit = -1, seq = 0, start = -1, convoy = -1;
   w.audio.music('title', 1.5);
   const strokes = [
     [1.52, .94, u => [231 + 441*u, 756 - 54*Math.sin(u*Math.PI)]],
@@ -54,13 +54,30 @@ const result = await record(() => {
       marks.push(['结束', t()]);
       exit = frame;
     }
+    if (exit >= 0) {
+      const f = frame - exit;
+      if (f === 150) key('Enter', true);
+      if (f === 152) key('Enter', false);
+      // 学完第一式，等第一排车露出车轴，以键盘落笔。
+      if (convoy < 0 && w.enemies.some(e => !e.dead && e.data.cue === 'firstArt' && e.y >= 312 && e.y <= 360)) {
+        convoy = frame;
+        marks.push(['车阵', t(), w.progression.passiveHud()[0]?.id]);
+      }
+      if (convoy >= 0) {
+        const k = frame - convoy;
+        if (k === 18) key('KeyC', true);
+        if (k === 22) key('ArrowRight', true);
+        if (k === 54) { key('ArrowRight', false); key('KeyC', false); }
+        if (k === 64) marks.push(['破阵', t(), w.progression.passiveHud()[0]?.triggers]);
+      }
+    }
     rec.tick();
   };
   rec.advance = stride => {
     for (let i = 0; i < stride; i += 2) {
       step(rec.frame);
       step(rec.frame);
-      if (exit >= 0 && rec.frame - exit >= 120) return true;
+      if (convoy >= 0 && rec.frame - convoy >= 224) return true;
     }
     return false;
   };
@@ -70,4 +87,5 @@ const result = await record(() => {
 assert.equal(result.marks[0][2], 2, '开局应斩断双炮并接到火力');
 assert.equal(result.saved, 3);
 assert.equal(result.lives, 3);
-assert.equal(result.state, 'growth');
+assert.equal(result.state, 'playing');
+assert.ok(result.marks.at(-1)[2] >= 1, '刚学会的第一招应能斩断车阵');
