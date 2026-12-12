@@ -158,6 +158,11 @@ export class MoveSystem {
     if (cd > 0) { this.say(`${move.name} · 冷却 ${cd.toFixed(1)} 秒`); return; }
     if (move.id === 'assist' && !this.hasActiveCompanion()) { this.say('没有出战伙伴'); return; }
     if (p.ink < move.cost) { this.say(`墨不足 · 需要 ${Math.round(move.cost * 100)}%`); return; }
+    // 招式扣墨前先确认至少一位能出手。满墨时算盘也不能单靠本次扣墨触发回墨。
+    if (move.id === 'assist' && !this.w.companions.supply(1)) {
+      this.say('伙伴未出手 · 靠近敌人再试');
+      return;
+    }
 
     this.resetInput();
     p.ink -= move.cost;
@@ -265,11 +270,7 @@ export class MoveSystem {
       p.invuln = Math.max(p.invuln, 0.22);
       w.fx.impulse(0, -7);
     }
-    if (move.id === 'assist') {
-      const target = this.target();
-      w.companions.supply(1);
-      this.addVisual('assist', 1.05, target);
-    }
+    if (move.id === 'assist') this.addVisual('assist', 1.05, this.target());
     if (move.id === 'counter') {
       this.counter = { left: 0.4, angle: -Math.PI * 0.5 };
     }

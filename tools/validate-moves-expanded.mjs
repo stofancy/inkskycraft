@@ -89,6 +89,18 @@ export async function validateExpandedMoves(page,out,checks,tap){
  await fixture('dash');await advance(4);await page.evaluate(()=>{const w=window.__game.world;w.shoot(w.player.x,w.player.y,0,0,{hard:true,size:100});});await advance(1);assert.equal((await result()).alive,true);assert.ok((await result()).hard>0);await page.evaluate(()=>{const w=window.__game.world;w.moves.resetStage();w.player.invuln=0;});await advance(1);assert.equal((await result()).alive,false);checks.push('dash brief contact protection / same overlapping hard bullet kills after protection');
  // 空伙伴不扣墨、不触发事件；随后恢复队伍，覆盖实际队伍子集路径。
  await prep();await page.evaluate(()=>{const w=window.__game.world;window.p206.team=w.companions.team.splice(0);window.p206.events=[];});const emptyBefore=await result();await trigger('assist');const empty=await result();assert.equal(empty.ink,emptyBefore.ink);assert.equal(empty.total,emptyBefore.total);assert.deepEqual(empty.events,[]);await page.evaluate(()=>window.__game.world.companions.team.push(...window.p206.team));checks.push('empty team rejects joint without ink or event');
+ await prep();
+ await page.evaluate(()=>{
+  const w=window.__game.world;
+  w.companions.setTestSelection(['chiyan','moyuan']);
+  w.spawn({sprite:'e_hornet',hp:500,score:0,noCollide:true},450,100);
+  window.p206.events=[];
+ });
+ const farBefore=await result();await trigger('assist');const far=await result();
+ assert.equal(far.ink,farBefore.ink);assert.equal(far.total,farBefore.total);assert.deepEqual(far.events,[]);
+ assert.equal(await page.evaluate(()=>__game.world.moves.hud.moves.find(m=>m.id==='assist').cooldown),0);
+ await page.evaluate(()=>__game.world.companions.setTestSelection(null));
+ checks.push('合击无人能出手时不耗墨、不进冷却');
  for(const [id,cost]of [['guard',.18],['cut',.12],['dash',.15],['assist',.25],['counter',.1]]){
   await fixture(id);
   const once=await result();
