@@ -88,12 +88,15 @@ export class Game implements UIEvents {
   }
 
   onResume(): void {
-    if (this.state === 'paused') {
-      // X / 手柄 B 同时映射返回与泼墨，菜单输入不能带回战斗。
-      this.input.consume('bomb');
-      this.state = 'playing';
-      this.ui.screen('none');
-    }
+    if (this.state === 'paused') this.resumeBattle();
+  }
+
+  private resumeBattle(): void {
+    // 返回键 X / B 兼作泼墨。休整或暂停期间的输入不能带回下一帧。
+    this.input.consume('bomb');
+    this.input.consume('brush');
+    this.state = 'playing';
+    this.ui.screen('none');
   }
 
   onQuitToTitle(): void {
@@ -108,8 +111,7 @@ export class Game implements UIEvents {
       w.score = 0;
       w.player.lives = 2;
       w.player.respawn();
-      this.state = 'playing';
-      this.ui.screen('none');
+      this.resumeBattle();
       this.audio.sfx('menu_ok');
     } else {
       this.toGameOver();
@@ -185,16 +187,12 @@ export class Game implements UIEvents {
     const w = this.world;
     if (this.restMode === 'talent') {
       if (!w.progression.choose(id)) return;
-      w.restLabel = '';
-      this.state = 'playing';
-      this.ui.screen('none');
     } else {
       if (id === 'skip') w.shop.skip();
       else if (!w.shop.purchase(id)) return;
-      w.restLabel = '';
-      this.state = 'playing';
-      this.ui.screen('none');
     }
+    w.restLabel = '';
+    this.resumeBattle();
   }
 
   private moveCards() {

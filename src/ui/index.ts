@@ -611,7 +611,6 @@ export function createUI(): GameUI & PresentationUI {
   let lockUntil = 0;
   let timers: number[] = [];
   let raf = 0;
-  let pauseArm = 0;
   let cdMax = 0;
   const holdT: Record<string, number> = {};
 
@@ -850,6 +849,7 @@ export function createUI(): GameUI & PresentationUI {
 
   // --- 暂停
   function buildPause() {
+    let pauseArm = 0;
     scr.classList.add('dim');
     const p = h('div', 'panel pause-panel', `<div class="ph1">暂 停</div><div class="pause-scene">${esc(R.stageNo.textContent ?? '')}　${esc(R.stageName.textContent ?? '')}</div><div class="pline"></div>`, scr);
     const menu = h('div', 'menu', '', p);
@@ -867,6 +867,7 @@ export function createUI(): GameUI & PresentationUI {
         later(() => { const m = quit.el.querySelector('.ml'); if (m) m.textContent = '回到标题'; }, 2500);
       })),
     ];
+    quit.el.dataset.action = 'quit';
     rs.forEach((r) => menu.appendChild(r.el));
     setMenu(rs);
     h('div', 'pkeys', '', p);
@@ -1202,7 +1203,11 @@ export function createUI(): GameUI & PresentationUI {
       else if (!horizontal && (lf || rt) && rows[idx].adjust) rows[idx].adjust!(lf ? -1 : 1);
     }
     if (conf) { if (onConfirm) { ev.onMenuSound('ok'); onConfirm(); } else activate(); }
-    else if (back && onBack) { ev.onMenuSound('back'); onBack(); }
+    else if (back) {
+      const expanded = rows.find(r => r.el.getAttribute('aria-expanded') === 'true');
+      const close = expanded?.activate ?? onBack;
+      if (close) { ev.onMenuSound('back'); close(); }
+    }
   }
 
   // ------------------------------------------------ mount
