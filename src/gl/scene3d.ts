@@ -618,19 +618,15 @@ const CLR_DEPTH1 = new Float32Array([1]);
 // 每棵松有 1392 个顶点，近万格中通常只有几百棵。只在重烘时异步取回实例表 B，
 // 沿用 GPU 已算好的坐标、朝向和阴影。结果未就绪或失效时用全表。
 class SparseCells {
-  private readonly pack: WebGLBuffer;
   private readonly ids: WebGLBuffer;
   private readonly baked: Float32Array;
-  private fence: WebGLSync | null = null;
+  private pending: { pack: WebGLBuffer; fence: WebGLSync } | null = null;
+  private skipped = 0; // 读回期间已经卷出窗口的格子数
   count: number;
 
   constructor(gl: GL, private readonly size: number) {
     this.count = size;
     this.baked = new Float32Array(size * 4);
-    this.pack = gl.createBuffer()!;
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pack);
-    gl.bufferData(gl.PIXEL_PACK_BUFFER, this.baked.byteLength, gl.STREAM_READ);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     this.ids = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.ids);
     gl.bufferData(gl.ARRAY_BUFFER, size * Float32Array.BYTES_PER_ELEMENT, gl.DYNAMIC_DRAW);
@@ -639,53 +635,74 @@ class SparseCells {
     gl.vertexAttribDivisor(3, 1);
   }
 
-  private upload(gl: GL, n: number): void {
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.ids);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.baked, 0, n);
-    this.count = n;
+  // GPU 尚忙时只合并滚动距离。旧读回要扣除累计位移，已上传的格号只需移动本帧的行数。
+  update(gl: GL, md: ModelGpu, shift: number): void {
+    this.skipped = Math.min(this.size, this.skipped + shift);
+    const received = this.poll(gl);
+    if (received || shift) this.upload(gl, received ? this.skipped : shift);
+    if (!this.pending && this.skipped) this.capture(gl, md);
   }
 
-  // 平移一行时保留重叠区域的格号，新行先交给着色器逐格检查，避免每隔 14 像素重画近万格。
-  // 跳转、地形或密度变化时旧结果立即作废。
-  capture(gl: GL, m: Model3D, advance: boolean): void {
-    if (this.fence) gl.deleteSync(this.fence);
-    if (advance && this.count < this.size) {
+  private upload(gl: GL, offset: number): void {
+    if (offset >= this.size) this.count = this.size;
+    if (this.count === this.size) return;
+    if (offset) {
       let n = 0;
       for (let i = 0; i < this.count; i++) {
-        const id = this.baked[i] - m.cols;
+        const id = this.baked[i] - offset;
         if (id >= 0) this.baked[n++] = id;
       }
-      for (let i = this.size - m.cols; i < this.size; i++) this.baked[n++] = i;
-      this.upload(gl, n);
-    } else this.count = this.size;
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pack);
-    gl.readBuffer(gl.COLOR_ATTACHMENT1);
-    gl.readPixels(0, 0, m.cols, m.rows, gl.RGBA, gl.FLOAT, 0);
-    gl.readBuffer(gl.COLOR_ATTACHMENT0);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      // 新卷入的行还没有有效位，暂交给着色器逐格检查。
+      for (let i = this.size - offset; i < this.size; i++) this.baked[n++] = i;
+      this.count = n;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.ids);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.baked, 0, this.count);
   }
 
-  poll(gl: GL): void {
-    if (!this.fence) return;
-    const status = gl.clientWaitSync(this.fence, 0, 0);
-    if (status === gl.TIMEOUT_EXPIRED) return;
-    gl.deleteSync(this.fence);
-    this.fence = null;
-    if (status === gl.WAIT_FAILED) return;
+  // 每次读回独占一个 PBO，取完或作废就释放。避免 Chrome 复用上一轮 fence 的影子副本。
+  private capture(gl: GL, md: ModelGpu): void {
+    this.skipped = 0;
+    const pack = gl.createBuffer();
+    if (!pack) return;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, md.instFbo);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, this.baked.byteLength, gl.STREAM_READ);
+    gl.readBuffer(gl.COLOR_ATTACHMENT1);
+    gl.readPixels(0, 0, md.m.cols, md.m.rows, gl.RGBA, gl.FLOAT, 0);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (fence) this.pending = { pack, fence };
+    else gl.deleteBuffer(pack);
+  }
+
+  private poll(gl: GL): boolean {
+    if (!this.pending) return false;
+    const { pack, fence } = this.pending;
+    const status = this.skipped === this.size ? null : gl.clientWaitSync(fence, 0, 0);
+    if (status === gl.TIMEOUT_EXPIRED) return false;
+    gl.deleteSync(fence);
+    this.pending = null;
+    if (status === null || status === gl.WAIT_FAILED) {
+      gl.deleteBuffer(pack);
+      return false;
+    }
     this.count = this.size;
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pack);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.baked);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.deleteBuffer(pack);
     // 每四项取一次有效位。按原序把格号写回数组头部，只覆盖已经读过的项。
     let n = 0;
     for (let i = 0; i < this.size; i++) {
       const valid = this.baked[i * 4 + 3];
       if (valid === 1) this.baked[n++] = i;
-      else if (valid !== 0) return;
+      else if (valid !== 0) return false;
     }
     // 读回被屏蔽或结果异常时，保留原有着色器逐格检查。
-    if (n) this.upload(gl, n);
+    if (n) this.count = n;
+    return true;
   }
 }
 
@@ -952,16 +969,22 @@ export class Scene3D {
       const c = md.m.cell;
       const gx = Math.floor(GRID_X0 / c) * c;
       const gy = Math.floor((v.scroll + GRID_Y0) / c) * c;
+      let shift = 0;
       if (md.m.dynamic || fullHmap || p1yChanged || gx !== md.lastGx || gy !== md.lastGy) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, md.instFbo);
         gl.viewport(0, 0, md.m.cols, md.m.rows);
         this.common(md.instProg, v, 0, false);
         md.instProg.set('uGrid', gx, gy, c, md.m.cols);
         fullscreen(gl);
-        md.sparse?.capture(gl, md.m, !fullHmap && !p1yChanged && gx === md.lastGx && gy === md.lastGy + c);
+        if (md.sparse) {
+          const rows = !md.m.dynamic && !fullHmap && !p1yChanged && gx === md.lastGx && gy > md.lastGy
+            ? Math.round((gy - md.lastGy) / c) : md.m.rows;
+          shift = rows * md.m.cols;
+        }
         md.lastGx = gx;
         md.lastGy = gy;
-      } else md.sparse?.poll(gl);
+      }
+      md.sparse?.update(gl, md, shift);
     }
 
     // 2. 光栅化（地形开启背面剔除）
