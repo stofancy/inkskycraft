@@ -163,10 +163,10 @@ export const STAGE2:StageDef={
         yield* quiet(g);
       }
       if(c===2 && g.checkpoint('PAGODA')){
-        g.caption('老盾','拆掉锁链，原契才可读。',2.5);
+        if(!g.rescued) g.caption('老盾','拆开塔链，看看原契！',2.5);
         yield* g.boss(Pagoda,450,-180,{warning:false,music:false,startPhase:g.testBossPhase('PAGODA')});
         g.drop('1up',450,380);
-        yield* g.milestone('宝塔断链 · 航图归还');
+        yield* g.milestone('宝塔断链 · 取回原契');
       } else if(!g.seekingCheckpoint) yield* g.milestone(`灯河 · ${chapters[c]}回墨`);
     }
     if(g.checkpoint('MIRAGE')) yield* g.boss(Mirage,450,-240,{subtitle:'藏灯 · 闭壳藏人',startPhase:g.testBossPhase('MIRAGE')});
@@ -180,8 +180,8 @@ export const STAGE2:StageDef={
       g.fork(boat.moveBy(0,-510,3.5));
       return boat;
     });
-    g.caption('藏灯',g.rescued===4 ? '四艘灯舟都回来了。今夜，整条河都亮了。'
-      : g.rescued ? `${g.rescued} 艘灯舟带着名字回乡了。岸上还有人在等。` : '姓名珠到岸了。回去接那些没能脱缆的人吧。',3.5);
+    g.caption('掌门',g.rescued===4 ? '小满，我又能署名了。四艘灯舟都回来了。'
+      : g.rescued ? `小满，我又能署名了。已有 ${g.rescued} 艘灯舟回家了。` : '小满，我又能署名了。灯舟还在岸边等。',3.5);
     yield* g.wait(2.9);
     for(const boat of home) g.fork(boat.tween('alpha',0,.6));
     yield* g.wait(.6);

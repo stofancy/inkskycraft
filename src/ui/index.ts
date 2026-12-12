@@ -1573,7 +1573,7 @@ export function createUI(): GameUI & PresentationUI {
       const count = (n: number) => n === 2 ? '两' : CN[n];
       const scenes = [
         ['晓山', crew ? `${count(crew)}名桥工平安过桥` : '桥工退守左岸'],
-        ['灯河', boats ? `${count(boats)}艘灯舟驶回渡口` : '灯舟仍困在河上'],
+        ['灯河', boats ? `${count(boats)}艘灯舟驶回渡口` : '灯舟还在岸边等'],
         ['云垣', thunder ? `${count(thunder)}道雷光送到下城` : '下城仍在等灯亮'],
       ];
       const record = h('ol', 'end-record', '', copy);

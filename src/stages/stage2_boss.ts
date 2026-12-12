@@ -87,7 +87,7 @@ function* hinges(g:G,body:Enemy,shells:Enemy[]):Co {
     if(first){
       body.data.shellExit=side;
       body.data.bodyPhase='掀开另一侧外壳';
-      g.caption('青璃',`${side<0?'左':'右'}渡口开了。待会儿我们从这里接潮！`,2.8);
+      g.caption('青璃',`接潮时，走${side<0?'左':'右'}岸！`,2.8);
     }
   });
 }
@@ -113,7 +113,6 @@ function* releaseNames(g:G,body:Enemy):Co {
       chosen=true;
       body.data.dock=i-1 || body.data.shellExit;
       g.drop('ink',n.x,n.y+190);
-      g.caption('藏灯',`这些名字，要送回${body.data.dock<0?'西':'东'}岸。`,2.6);
     }
     g.fx.burst(n.x,n.y,18,144,[.45,1.3,1.46]);
   });
@@ -196,6 +195,7 @@ function* returnHome(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
   boat.data.cue=body.data.cue=undefined;
   body.data.phase=6;
   body.data.bodyPhase='圈住姓名珠';
+  g.caption('藏灯',`${body.data.dock<0?'西':'东'}岸的船在等。把名字送过去。`,2.4);
   jewel.invulnerable=jewel.data.decorative=true;
   jewel.data.weakWeapon='purple';jewel.data.weakLabel='姓名珠';
   jewel.alpha=1;jewel.glow=2;
@@ -219,7 +219,7 @@ function* returnHome(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
   g.bg(7,1,1.15);
   g.fx.shockwave(boat.x,boat.y,260,7,.74);
   g.fx.burst(boat.x,boat.y,30,130,[1.7,1.25,.45]);
-  g.caption('藏灯','让他们自己选归处。',2.4);
+  g.caption('藏灯','名归其主。去哪里，让他们自己选。',2.4);
   boat.mirror=boat.x<450;
   yield* boat.moveBy(body.data.dock*220,-215,1.52,'inQuad');
   g.remove(boat);

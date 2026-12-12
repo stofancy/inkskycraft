@@ -99,6 +99,6 @@ export const Leigong: EnemyDef = {
       }
     });
     if (!drum.dead) g.remove(drum);
-    g.caption('雷公', broken ? '这张封城的原签，交给你。' : '时辰到了。去追衡天！', 2.4);
+    g.caption('雷公', broken ? '看原签。下城出墨，只为救急。' : '下城出墨，原只为救急啊。', 2.4);
   },
 };

@@ -376,6 +376,7 @@ function* bindCity(g: G, body: Enemy, wings: Enemy[]): Co {
     yield* g.wait(.9);
   }
   if (!bound) bind();
+  g.say('小满', '坚定', '这道天律，我撤了。往后三垣一起供墨。', 2.8);
   core.data.weakWeapon = core.data.weakLabel = undefined;
   g.fork(core.tween('offRot', 2 * PI, .54, 'inQuad'));
   yield* core.tween('offY', chest, .54, 'inQuad');
@@ -418,7 +419,6 @@ export const Peng: EnemyDef = {
     g.bg(7, 0);
     g.bg(6, 1, 1.5);
     g.bg(5, g.rescued, 1.5);
-    g.caption('朱雀', g.rescued ? `看，下面有 ${g.rescued} 条街在托着天城！` : '天城在往下掉！', 2.1);
     g.fx.shockwave(450, 362, 505, 14, .8);
     e.scaleY = .78;
     yield* e.tween('scaleY', 1, .86, 'outBack');
@@ -439,6 +439,7 @@ export const Peng: EnemyDef = {
     raise(g, wings, 0, .46);
     g.fork(e.tween('angle', 0, .46));
     yield* e.moveTo(450, 303, .5);
+    g.say('小满', g.rescued ? '坚定' : '着急', g.rescued ? `看，下面有 ${g.rescued} 条街在托着天城！` : '天城在往下掉！', 2.1);
     if (start <= 2) yield* openArray(g, e, wings, ally);
     if (ally) g.remove(ally);
     yield* bindCity(g, e, wings);
