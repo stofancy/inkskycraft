@@ -165,7 +165,6 @@ export class Brush {
     }
     p.ink = Math.max(0, p.ink - d * cost);
     if (this.pts.length % 6 === 0) {
-      w.r.fluid.splat({ x, y, r: 9, glow: [0.9, 0.12, 0.04] });
       w.r.partHigh.emitRaw(x, y, (Math.random() - 0.5) * 60, (Math.random() - 0.5) * 60, 0.5, 2.5, 0.5, 0, 0, 0, 0, 2.4, 0.4, 0.12, 1, 2.4, 0.4, 0.12, PK.Ember);
     }
     if (p.ink <= 0 || this.pts.length > 1200) this.release();
@@ -250,7 +249,7 @@ export class Brush {
       const rr = pad * pad;
       for (let i = 0; i < n - 1; i++) {
         if (segDist2(b.x, b.y, pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2], pts[i * 2 + 3]) < rr) {
-          w.riposte.catch(b);
+          w.riposte.catch(b, false, true);
           erased++;
           break;
         }
@@ -324,14 +323,6 @@ export class Brush {
     }
     if (slashed) w.audio.sfx('slash');
 
-    // 笔锋墨迹注入流体
-    for (let k = 0; k < n - 1; k += 3) {
-      const x = pts[k * 2], y = pts[k * 2 + 1];
-      const dx = pts[k * 2 + 2] - x, dy = pts[k * 2 + 3] - y;
-      const inv = 1 / (Math.hypot(dx, dy) || 1);
-      w.r.fluid.splat({ x, y, r: 11, vx: dx * inv * 700, vy: dy * inv * 700, ink: [0.012, 0.01, 0.01, 0.55], glow: [0.8, 0.1, 0.03] });
-    }
-
     const bonus = slashed * 2 + sealedEnemies * 6 + Math.floor(sealedBullets * 0.3) + Math.floor(erased * 0.1);
     w.addChain(bonus);
     if (loops.length && (sealedEnemies || sealedBullets)) {
@@ -343,7 +334,8 @@ export class Brush {
       w.addScore(sealedEnemies * 3000 + sealedBullets * 200);
     }
     if (slashed) w.ui.popup(pts[(n - 1) * 2], pts[(n - 1) * 2 + 1] - 30, `斩 ×${slashed}`, 'chain');
-    if (!loops.length && !w.trial) w.riposte.wall(pts, bb);
+    // 成墙后由墙体接管这一笔，朱砂余迹和流体光点都不应盖住拦弹状态。
+    if (!loops.length && !w.trial && w.riposte.wall(pts, bb)) this.strokes.pop();
     w.progression.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies, loops);
     w.shop.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies, loops);
     w.combos.record('brushRelease');
@@ -351,44 +343,30 @@ export class Brush {
   }
 
   draw(r: Renderer, time: number): void {
-    const cinR = 1.9, cinG = 0.28, cinB = 0.08;
-    if (this.active && this.pts.length >= 4) {
-      const n = this.pts.length >> 1;
+    // 飞白随笔程固定。封印与短斩在松手时先洇开，再收锋。
+    const count = this.strokes.length + (this.active ? 1 : 0);
+    for (let i = 0; i < count; i++) {
+      const s = this.strokes[i];
+      const pts = s?.pts ?? this.pts, speeds = s?.spds ?? this.spds;
+      const n = pts.length >> 1;
+      if (n < 2) continue;
+      const u = s ? s.t / s.dur : 0;
+      const wet = s ? Math.max(0, 1 - u * 4) : 0;
       if (this.wdScratch.length < n) this.wdScratch = new Float32Array(n * 2);
-      const wd = this.wdScratch.subarray(0, n);
-      for (let i = 0; i < n; i++) {
-        const head = Math.min(1, i / 5), tail = Math.min(1, (n - 1 - i) / 3 + 0.35);
-        // 速度压感：运笔越慢越粗重浓墨，疾走越细锐带飞白感
-        const sp = this.spds[i] ?? 260;
-        const pressure = clamp(1.24 - sp / 950, 0.58, 1.24);
-        wd[i] = HALF_W * pressure * (0.35 + 0.65 * head) * tail * (0.92 + 0.08 * Math.sin(i * 0.7 + time * 10));
+      for (let j = 0; j < n; j++) {
+        const pressure = clamp(1.28 - speeds[j] / 1350, .81, 1.28);
+        this.wdScratch[j] = HALF_W * pressure * (1 + .42 * wet - .38 * u);
       }
-      r.ribbonTop.strip(this.pts, wd, RS.Brush, cinR, cinG, cinB, 1);
-
-      // 起点脉冲 + 闭合磁吸引导线（当笔尖靠近起点 120px 内，拉起金色预闭合引导）
+      r.ribbonTop.strip(pts, this.wdScratch, RS.Brush, 1.24 + wet, .065 + wet * .36, .018, 1 - u, n);
+    }
+    if (this.active && this.pts.length >= 12) {
+      // 仅在接近闭环时点亮金色起点。
       const sx = this.pts[0], sy = this.pts[1];
       const ex = this.pts[this.pts.length - 2], ey = this.pts[this.pts.length - 1];
-      const nearClose = n >= 6 && dist2(sx, sy, ex, ey) <= 14400;
-      const pulse = 0.65 + 0.35 * Math.sin(time * (nearClose ? 20 : 12));
-      r.bullets.add(sx, sy, 0, (nearClose ? 15 : 10) * pulse + 6, 4, nearClose ? 2.4 : 1.8, nearClose ? 1.5 : 0.3, nearClose ? 0.35 : 0.1, 1, 0.85, 0.3);
-      if (nearClose) {
+      if (dist2(sx, sy, ex, ey) <= 14400) {
+        r.bullets.add(sx, sy, 0, 15 + 5 * Math.sin(time * 20), 4, 2.4, 1.5, .35, 1, .85, .3);
         r.ribbonTop.line(ex, ey, sx, sy, 4.5, RS.Warn, 2.3, 1.4, 0.35, 0.75);
       }
-    }
-    for (let si = 0; si < this.strokes.length; si++) {
-      const s = this.strokes[si];
-      const u = s.t / s.dur;
-      const n = s.pts.length >> 1;
-      if (this.wdScratch.length < n) this.wdScratch = new Float32Array(n * 2);
-      const wd = this.wdScratch.subarray(0, n);
-      for (let i = 0; i < n; i++) {
-        const head = Math.min(1, i / 5), tail = Math.min(1, (n - 1 - i) / 5);
-        const sp = s.spds[i] ?? 260;
-        const pressure = clamp(1.22 - sp / 950, 0.6, 1.22);
-        wd[i] = HALF_W * pressure * (1 + 0.6 * (1 - u)) * (0.3 + 0.7 * Math.min(head, tail));
-      }
-      const hot = Math.max(0, 1 - u * 6);
-      r.ribbonTop.strip(s.pts, wd, RS.Brush, cinR + hot * 2, cinG + hot * 1.6, cinB + hot, 1 - u * u);
     }
     for (let i = 0; i < this.stamps.length; i++) {
       const s = this.stamps[i];

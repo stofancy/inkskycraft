@@ -4,7 +4,8 @@ import { Program, type GL } from './util';
 
 export enum RS {
   Beam = 0,        // 激光（加色）
-  Brush = 2,       // 墨迹（混合 + 朱砂边光）
+  Wall = 1,        // 留墙：青墨金线
+  Brush = 2,       // 执笔：朱砂飞白
   Trail = 3,       // 拖尾（加色，沿 u 渐隐）
   Warn = 4,        // 预警虚线（加色）
   InkTrail = 5,    // 墨色拖尾（混合）
@@ -54,16 +55,26 @@ void main() {
     float body = exp(-v * v * 3.0) * (0.6 + 0.6 * n);
     vec3 col = c * body * 1.6 + vec3(1.0, 1.0, 0.95) * core * 2.2;
     o = vec4(col * A, 0.0);
-  } else if (s == 2) {
-    float av = abs(v);
-    float edge = 0.78 + 0.22 * noise(vec2(u * 0.12, v * 0.5 + 3.0)) - 0.15 * noise(vec2(u * 0.5, 7.0));
-    float ink = smoothstep(edge, edge - 0.1, av);
-    float streak = noise(vec2(u * 0.02, v * 9.0));
-    ink *= mix(1.0, smoothstep(0.25, 0.5, streak), smoothstep(0.35, 0.9, av));
-    float rim = smoothstep(edge - 0.35, edge, av) * ink;
-    vec3 inkCol = vec3(0.012, 0.010, 0.010);
-    vec3 glow = c * (rim * 2.2 + exp(-av * av * 1.5) * 0.25);
-    o = vec4(inkCol * ink * A + glow * A, ink * A * 0.95);
+  } else if (s == 1 || s == 2) {
+    // 毛锋沿弧长分束，起笔重、末尾轻。固定纸面纹理，只让墙内的金线流动。
+    float grain = noise(vec2(u * .021, 4.7));
+    float taper = (.70 + .43 * grain) * (.26 + .74 * smoothstep(0., 29., u));
+    taper *= .12 + .88 * smoothstep(0., min(66., vLen * .4), vLen - u);
+    float across = v / taper + .29 * (grain - .5);
+    float av = abs(across);
+    float bristle = noise(vec2(u * .016, across * 13.));
+    float edge = .69 + .18 * grain + .11 * noise(vec2(u * .14, 2.));
+    float fill = 1. - smoothstep(edge - .11, edge, av);
+    float dry = smoothstep(.1, .58, av) * smoothstep(0., 100., u);
+    float alpha = fill * A * mix(1., smoothstep(.32, .56, bristle), dry);
+    float wash = smoothstep(-.26, .42, across + .38 * (bristle - .5));
+    vec3 base = s == 1 ? vec3(.005,.017,.022) : vec3(.27,.015,.006);
+    vec3 pigment = mix(base, c, wash * (.55 + .45 * bristle));
+    if (s == 1) {
+      float vein = 1. - smoothstep(.025, .14, abs(across + .28 - .32 * grain));
+      pigment += vec3(1.8,1.22,.26) * vein * (.65 + .35 * sin(u * .034 - uTime * 6.));
+    }
+    o = vec4(pigment * alpha, alpha);
   } else if (s == 8 || s == 9) {
     float along = u / max(vLen, 1.0);
     float av = abs(v);

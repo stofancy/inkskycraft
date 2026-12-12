@@ -1,5 +1,6 @@
 import { dist2, segDist2, type polyBounds } from '../core/math';
 import type { Renderer } from '../gl/renderer';
+import { PK } from '../gl/particles';
 import { RS } from '../gl/ribbons';
 import { PLAY_H } from '../types';
 import type { Bullet } from './bullets';
@@ -33,10 +34,11 @@ export class Riposte {
   }
 
   wall(pts: number[], box: Wall['box']) {
-    if (Math.hypot(box.maxX - box.minX, box.maxY - box.minY) < 60) return;
+    if (Math.hypot(box.maxX - box.minX, box.maxY - box.minY) < 60) return false;
     if (this.walls.length === 2) this.walls.shift();
     // 预警出现时立刻横划，墨墙要能等到最慢难度的火球飞到红线中点。
     this.walls.push({ pts, box, left: this.w.bridge ? 2.8 : 1.6 });
+    return true;
   }
 
   private launch(x: number, y: number, power: number, core?: Enemy) {
@@ -46,12 +48,15 @@ export class Riposte {
     this.darts.push({ x, y, age: 0, angle: -Math.PI / 2, target, power, curve, core: !!core });
   }
 
-  catch(b: Bullet, sealed = false) {
+  catch(b: Bullet, sealed = false, ripple = false) {
     if (b.dead || b.hard) return;
     const w = this.w, p = w.player;
     if (w.trial) { w.bulletToGold(b); return; }
     const returned = w.bridge?.returnFireball(b);
     if (b.dead) return;
+    // 只在笔画和墨墙的接触处激起水纹，护身和圈封沿用各自动画。
+    if (ripple) w.r.partHigh.emitRaw(b.x, b.y, 0, 0, returned ? .42 : .24, 0, 0,
+      18, returned ? 100 : 54, 0, 0, 2.1, 1.5, .36, 1, .15, 1.76, 1.34, PK.Ring);
     w.bulletToGold(b);
     this.count++;
     const close = dist2(b.x, b.y, p.x, p.y) < 120 ** 2;
@@ -86,7 +91,7 @@ export class Riposte {
         if (b.x < box.minX - pad || b.x > box.maxX + pad || b.y < box.minY - pad || b.y > box.maxY + pad) continue;
         for (let j = 2; j < pts.length; j += 2) {
           if (segDist2(b.x, b.y, pts[j - 2], pts[j - 1], pts[j], pts[j + 1]) <= pad * pad) {
-            this.catch(b);
+            this.catch(b, false, true);
             w.progression.grant('brush', .3);
             break;
           }
@@ -131,8 +136,7 @@ export class Riposte {
   draw(r: Renderer) {
     for (const { pts, left } of this.walls) {
       const a = Math.min(1, left * 3);
-      r.ribbonTop.strip(pts, 10, RS.InkHalo, .015, .07, .09, .8 * a);
-      r.ribbonTop.strip(pts, 4, RS.Glow, .3, 2, 1.45, a);
+      r.ribbonTop.strip(pts, 12 + 6 * a, RS.Wall, .018, .49, .36, a);
     }
     for (const { x, y, angle, age, power, core } of this.darts) {
       const width = power > 20 ? 9 : 6;
