@@ -74,30 +74,18 @@ function lanterns(lit: number, max: number): string {
   </svg>`).join('')}</div>`;
 }
 
-// 月下栈桥。桥面、绳索和引路灯共用一条下垂的曲线。
-function titleBridge(): string {
-  const deck = (k: number) => 646 - 204 * k + 326 * k * (1 - k);
-  const posts = Array.from({ length: 15 }, (_, i) => {
-    const k = i / 14, x = 52 + k * 800, y = deck(k);
-    const pole = i % 5 === 2;
-    return `<g transform="translate(${x} ${y})">
-      <path d="M-2 9L-4 ${pole ? -95 : -46}H${pole ? 5 : 1}L3 11Z"/>
-      ${pole ? `<path d="M-8 -85l40 -10v5l-40 10Z"/><path stroke="#c2a875" d="M22 -90v21m0 16v14"/>
-      <path fill="#d44123" stroke="#fdc374" d="M15 -79h14q9 13 0 24H15q-9 -11 0 -24Z"/><path fill="#ffdb87" d="M21 -78q-6 14 0 22h3q5 -13 -1 -22Z"/>` : ''}
-    </g>`;
-  }).join('');
-  return `<svg class="title-bridge" viewBox="0 0 900 1200" fill="#0b1113" aria-hidden="true">
-    <g filter="url(#ik-rough-s)">
-      <path d="M-5 615L32 618 39 628 67 628 99 653 129 662 139 682 162 691 157 699 180 715 182 734 200 750 168 735 157 759 176 782 163 783Q132 764 119 765L131 789 125 794 155 830 142 842 153 876 127 857 154 918 127 898 65 1026 -5 1087Z"/>
-      <path d="M780 509L796 490 803 469 821 454 832 453 850 427 874 416 881 403 905 390V765L892 717 871 618 854 650 859 609 850 596 862 531 842 518 830 548 812 576 817 526 808 508 823 484Z"/>
-      <path d="M43 630q32 -5 62 22l-6 1 -19 -13 4 8Z M821 446l39 -33 15 -4 -30 27Z M96 664l67 42 -16 -2Z M122 778l39 45 -7 -17Z" fill="#625448"/>
-    </g>
-    <path d="M49 646Q452 707 854 442L854 462Q452 722 49 663Z"/>
-    <path d="M48 644Q452 705 854 440" stroke="#deb985" stroke-width="3" fill="none"/>
-    <g stroke="#131619" stroke-width="4" fill="none"><path d="M50 608Q452 669 854 404M50 626Q452 687 854 422"/></g>
-    ${posts}
-    <g fill="#161c1e"><path d="M550 306l24 4 11 -7 -9 11Z"/><path d="M606 289l14 -4 17 3 -16 1Z"/><path d="M620 324l21 7 22 -10 -20 15Z"/></g>
-  </svg>`;
+// 灯火随原画裁切，前景枫叶沿江风飘向断桥。
+function titleArt(): string {
+  const leaves = Array.from({ length: 8 }, (_, i) =>
+    `<svg class="autumn-leaf" style="left:${63 + i * 5}%;top:${43 + i % 3 * 11}%;animation-delay:-${i * 2.7}s;animation-duration:${11 + i % 4 * 2}s" viewBox="0 0 30 24">
+      <path d="M2 22Q6 16 10 15L4 13L7 11L4 6L13 10L17 1L18 6L24 2L21 9L28 10L23 13L26 16L16 16L20 21L10 16Q6 17 2 22Z"/>
+      <path fill="none" stroke="#562615" stroke-width=".7" d="M10 16L22 5M13 13L22 12M13 13L8 9"/>
+    </svg>`).join('');
+  return `<div class="opening-art" aria-hidden="true">
+    <img src="${publicURL('art/opening/dawn.webp')}" alt="" fetchpriority="high" draggable="false">
+    <i class="bridge-flame"></i><i class="bridge-flame"></i><i class="bridge-flame"></i>
+    ${leaves}
+  </div>`;
 }
 
 // 按键表：[动作, 键盘, 手柄]，暂停与操作说明共用
@@ -729,7 +717,7 @@ export function createUI(): GameUI & PresentationUI {
     if (name === 'none') return;
     scr.classList.add('on');
     switch (name) {
-      case 'title': buildTitle(noAnim); break;
+      case 'title': buildTitle(); break;
       case 'test': buildTest(); break;
       case 'pause': buildPause(); break;
       case 'growth': buildGrowth(); break;
@@ -743,7 +731,7 @@ export function createUI(): GameUI & PresentationUI {
     }
     if (!noAnim) {
       scr.querySelectorAll<HTMLElement>('.panel,.big,.ld,.sub1,.hint').forEach(el => motion.enter(el));
-      scr.querySelectorAll<HTMLElement>('.ttl .ch').forEach((el, i) => motion.enter(el, 'float', i * 100));
+      const lettering = scr.querySelector('.ttl .ch'); if (lettering) motion.brush(lettering);
       const titleSeal = scr.querySelector('.tseal'); if (titleSeal) motion.stamp(titleSeal);
       scr.querySelectorAll<HTMLElement>('.tsub,.title-menu').forEach((el, i) => motion.enter(el, 'panel', 220 + i * 80));
     }
@@ -754,12 +742,15 @@ export function createUI(): GameUI & PresentationUI {
   }
 
   // --- 标题
-  function buildTitle(noAnim: boolean) {
+  function buildTitle() {
+    ik.append(scr);
     scr.classList.add('ttl-bg');
-    const w = h('div', 'ttlwrap' + (noAnim ? ' tw na' : ' tw'), '', scr);
-    w.innerHTML = `${titleBridge()}<div class="ttl${noAnim ? ' na' : ''}"><span class="ch c1">墨</span><span class="ch c2">空</span></div>
-<div class="tseal"><div class="inkseal"><span>朱</span><span>雀</span></div></div>
-<div class="tsub"><span>一笔渡江</span><i></i>三人待渡</div>`;
+    const w = h('div', 'ttlwrap', '', scr);
+    w.innerHTML = `${titleArt()}<div class="title-brand">
+      <h1 class="ttl"><img class="ch" src="${publicURL('art/opening/inksky.webp')}" alt="墨空" fetchpriority="high" draggable="false"></h1>
+      <div class="tseal" aria-hidden="true"><div class="inkseal"><span>朱</span><span>雀</span></div></div>
+      <div class="tsub">一笔封天</div>
+    </div>`;
     const menu = h('div', 'menu title-menu', '', w);
 
     const dEl = h('div', 'mi st', '<i class="mk"></i><span class="ml">难 度</span><span class="tg"></span>');
@@ -779,7 +770,10 @@ export function createUI(): GameUI & PresentationUI {
       item('操作说明', () => { base = 'title'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
       item('测 试', () => show('test')),
     ];
-    rs.forEach((r) => menu.appendChild(r.el));
+    rs.forEach(r => {
+      r.el.setAttribute('role', 'button');
+      menu.appendChild(r.el);
+    });
     setMenu(rs);
     setHint('menu', 'T');
   }

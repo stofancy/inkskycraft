@@ -4,6 +4,7 @@ import type { SpriteDef } from '../art/types';
 import { bridgeLandscape, type Retreats } from '../art/rescue-bridge';
 import { BG_HEADER, FRAME_HEADER, type BgDef, type Vec4 } from '../bg/header';
 import { BACKGROUNDS, FRAME_FRAG } from '../bg/index';
+import { publicURL } from '../core/assets';
 import { PLAY_H, PLAY_W, type Rect, type Settings } from '../types';
 import { Atlas } from './atlas';
 import { BulletRenderer } from './bullets';
@@ -23,6 +24,10 @@ import { InkBursts } from './ink-bursts';
 import { MoveTitles } from './move-titles';
 import { TONEMAP_GLSL } from './tonemap';
 import { DepthTarget, FS_TRI_VS, Program, Target, fullscreen, type GL } from './util';
+
+const PANORAMAS: Record<string, string> = {
+  stage1: 'stage1-dawn', stage2: 'stage2-river', stage3: 'stage3-storm',
+};
 
 const SUN: Record<string, { dir: [number, number, number]; col: [number, number, number]; amb: [number, number, number]; shadow: [number, number, number, number] }> = {
   stage1: { dir: norm3(-0.78, 0.12, 0.48), col: [1.0, 0.98, 0.92], amb: [0.62, 0.64, 0.68], shadow: [26, 40, 0.42, 3.5] },
@@ -88,6 +93,9 @@ export class Renderer {
   private riverFrame?: RiverFrame;
   private copy!: Program;
   private frameProg!: Program;
+  private panorama!: WebGLTexture;
+  private landscape?: HTMLImageElement;
+  private panoramaReady = false;
   private bgs = new Map<string, BgProgs>();
   bgId = 'title';
   bgParams: Vec4[] = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
@@ -166,6 +174,12 @@ export class Renderer {
     this.copy = new Program(gl, FS_TRI_VS, COPY);
     // 主游戏边框直接绘制到默认 sRGB 缓冲，补齐 Neutral 色调映射 + sRGB 编码
     this.frameProg = new Program(gl, FS_TRI_VS, FRAME_HEADER + '#define FRAME_SRGB\n' + TONEMAP_GLSL + FRAME_FRAG);
+    this.panorama = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.panorama);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     this.scene = new Target(gl, 4, 4, 'rgba16f');
     this.bgTarget = new Target(gl, 4, 4, 'rgba16f');
     onProgress(0.92);
@@ -204,6 +218,24 @@ export class Renderer {
   }
 
   setBackground(id: string): void {
+    if (id !== this.bgId) {
+      // 三幕共用一张纹理，切关时丢弃旧请求。加载中和离线时保留纸墨底。
+      this.panoramaReady = false;
+      this.landscape = undefined;
+      if (PANORAMAS[id]) {
+        const image = this.landscape = new Image();
+        image.decoding = 'async';
+        image.src = publicURL('art/panoramas/' + PANORAMAS[id] + '.webp');
+        image.decode().then(() => {
+          if (this.landscape !== image) return;
+          const gl = this.gl;
+          gl.bindTexture(gl.TEXTURE_2D, this.panorama);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+          this.landscape = undefined;
+          this.panoramaReady = true;
+        }).catch(() => { /* 沿用纸墨底 */ });
+      }
+    }
     this.riverFrame = undefined;
     this.river?.reset();
     this.bgId = id;
@@ -371,6 +403,7 @@ export class Renderer {
     const flipY = this.canvas.height - pp.y - pp.h;
     if (pp.x > 0 || flipY > 0) {
       this.frameProg.use().set('uRes', this.canvas.width, this.canvas.height)
+        .tex('uLandscape', this.panorama).set('uPainted', this.panoramaReady ? 1 : 0)
         .set('uPlay', pp.x, flipY, pp.w, pp.h).set('uTime', real).set('uBeat', beat).set('uTint', this.tint).set('uFlash', bgFlash * 0.3);
       fullscreen(gl);
     }

@@ -5,6 +5,10 @@ import { BG_LIB } from './lib';
  * 跳过游戏区内部 65%+ 像素的昂贵 fbm；直绘屏幕时通过 FRAME_SRGB 补齐 Neutral 色调映射 + sRGB 编码。
  */
 export const FRAME_FRAG = BG_LIB + `
+#ifdef FRAME_SRGB
+uniform sampler2D uLandscape;
+uniform float uPainted;
+#endif
 void main() {
   vec2 px = vUv * uRes;
   float xl = uPlay.x, xr = uPlay.x + uPlay.z;
@@ -13,9 +17,11 @@ void main() {
 #endif
   float u = uPlay.w / 1200.0;
   vec2 lp = px / max(u, 1e-3);
-  float dEdge = px.x < xl ? xl - px.x : px.x - xr;
+  bool vertical = xl < 1.0;
+  float dEdge = vertical ? max(uPlay.y - px.y, px.y - uPlay.y - uPlay.w)
+                         : max(xl - px.x, px.x - xr);
   float du = dEdge / max(u, 1e-3);
-  float panelW = max(xl, 1.0);
+  float panelW = max(vertical ? uPlay.y : xl, 1.0);
   float s = clamp(dEdge / panelW, 0.0, 1.0);
 
   vec3 col = mix(hexc(0x100e10), hexc(0x070607), smoothstep(0.0, 1.0, s));
@@ -23,14 +29,33 @@ void main() {
   col *= 0.75 + 0.5 * fib;
   col += vec3(0.012) * vnoise(lp * 1.9);
 
-  float m1 = fbm(vec2(lp.x * 0.0045, lp.y * 0.0030 - uTime * 0.025) + 4.0, 4);
-  float m2 = fbm(vec2(lp.x * 0.0090 + 9.0, lp.y * 0.0055 - uTime * 0.045), 3);
-  float mist = smoothstep(0.42, 0.85, m1) * (0.5 + 0.5 * m2);
-  col += (uTint * 0.9 + vec3(0.012, 0.011, 0.010)) * mist * 0.30 * (1.0 - 0.5 * s);
-  col += hexc(0xd8c8a8) * smoothstep(0.55, 0.9, m1 * m2 * 1.6) * 0.035;
+  vec2 cloud = lp * vec2(.0045,.003) + vec2(4.0,4.0 - uTime * .025);
+  float mist = smoothstep(.28,.82, .67 * vnoise(cloud) + .33 * vnoise(2.0 * cloud + 5.0));
+  col += (uTint * .9 + vec3(.012,.011,.010)) * mist * .18 * (1.0 - .5 * s);
+
+#ifdef FRAME_SRGB
+  if (uPainted > .5) {
+    // 分别取画卷两端，较窄的侧栏也能看到渔舟和灯塔。极宽屏限制裁切量。
+    vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
+    if (vertical) {
+      float k = (1.0 - s) * .24;
+      uv.y = px.y < uPlay.y ? 1.0 - k : k;
+    } else {
+      float span = clamp(panelW / uRes.y / 1.6, .218, .41);
+      uv.x = (1.0 - s) * span;
+      if (px.x > xr) uv.x = 1.0 - uv.x;
+    }
+    vec3 art = texture(uLandscape, uv).rgb;
+    // 画中灯火在下缘。计分、提示、对白下方留深色墨洗。
+    float light = vertical ? .77 : .62 + .26 * smoothstep(.62,.94,uv.y);
+    light *= .42 + .58 * smoothstep(.04,.21,s);
+    light += .05 * mist + .12 * min(uFlash, 1.0);
+    col = srgb(art * light) + vec3(.006,.007,.009) + mist * .006;
+  }
+#endif
 
   float band = smoothstep(14.0, 18.0, du) * smoothstep(46.0, 42.0, du);
-  vec2 c = vec2((fract(lp.y / 26.0) - 0.5) * 2.0, (du - 30.0) / 13.0);
+  vec2 c = vec2((fract((vertical ? lp.x : lp.y) / 26.0) - 0.5) * 2.0, (du - 30.0) / 13.0);
   float cheb = max(abs(c.x), abs(c.y));
   float lines = smoothstep(0.10, 0.02, abs(cheb - 0.86)) + smoothstep(0.10, 0.02, abs(cheb - 0.52)) + smoothstep(0.12, 0.02, abs(cheb - 0.16));
   vec3 gold = hexc(0xc9a24a);
@@ -42,7 +67,7 @@ void main() {
   float g1 = smoothstep(w1, w1 * 0.4, abs(dEdge - 4.0 * u));
   float g2 = smoothstep(w2, w2 * 0.4, abs(dEdge - 10.0 * u));
   float gl = exp(-max(dEdge - 4.0 * u, 0.0) / (16.0 * u)) * 0.5;
-  float inside = step(xl, px.x) * step(px.x, xr);
+  float inside = step(dEdge, 0.0);
   vec3 goldL = hexc(0xe0b95a) * (0.55 + 0.45 * vnoise(vec2(lp.y * 0.08, 3.0)));
   col += (goldL * g1 * 0.55 + gold * g2 * 0.22 + gold * gl * 0.05) * pulse * (1.0 - inside);
   col = mix(col, vec3(0.004), inside);

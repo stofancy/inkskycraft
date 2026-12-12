@@ -76,7 +76,7 @@ try {
       Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [{ connected: true, mapping: 'standard', axes: [0, 0], buttons }] });
     });
     else await page.keyboard.press(key);
-    await page.waitForFunction(() => window.__game.state === 'title' && document.querySelector('.play > .scr .title-menu'), { timeout: 5000 });
+    await page.waitForFunction(() => window.__game.state === 'title' && document.querySelector('.ik > .scr:not([aria-hidden]) .title-menu'), { timeout: 5000 });
     if (key === 'pad') await page.evaluate(() => { delete navigator.getGamepads; });
     report.checks.push({ width, height, saved, title, key });
   }
