@@ -1,0 +1,223 @@
+// 灯舟救援。判定和演出沿用同一组坐标，断缆从玩家落笔处向两端回弹。
+import { clamp, lerp, TAU } from '../core/math';
+import type { Enemy } from '../game/enemy';
+import type { World } from '../game/world';
+import { BOARD_RADIUS, ESCORT_TIME, FERRY, MOORING } from '../stages/stage2_rescue';
+import { brushStroke, pathFrom } from './style';
+
+type Ctx = CanvasRenderingContext2D;
+type Marker = (x: number, y: number, value: string, color: string) => void;
+type Arrow = (x: number, y: number, angle: number, color: string) => void;
+const gold = '#ffdc85', jade = '#83ffde', silk = '#fff4d7', ink = '#12222c', violet = '#dc91ff';
+
+function stroke(c: Ctx, path: Path2D, color: string, width: number) {
+  c.strokeStyle = color;
+  c.lineWidth = width;
+  c.stroke(path);
+}
+
+function hoop(x: number, y: number, r: number, fraction = 1) {
+  const p = new Path2D();
+  p.arc(x, y, r, -Math.PI/2, TAU*fraction-Math.PI/2);
+  return p;
+}
+
+function rope(c: Ctx, x: number, y: number, endX: number, endY: number, color: string, bend: number) {
+  const cord = new Path2D();
+  cord.moveTo(x, y);
+  cord.quadraticCurveTo((x+endX)/2, (y+endY)/2+bend, endX, endY);
+  stroke(c, cord, ink, 15);
+  stroke(c, cord, color === jade ? '#276554' : color === gold ? '#925120' : '#783897', 11);
+  // 麻股沿二次曲线的切线捻转。断开后仍跟随各自的端点。
+  const braid = new Path2D(), rim = new Path2D();
+  const n = Math.ceil((Math.hypot(endX-x,endY-y)+Math.abs(bend))/12);
+  for (let i=0;i<n;i++) {
+    const u=(i+.5)/n, px=lerp(x,endX,u), py=lerp(y,endY,u)+2*bend*u*(1-u);
+    const a=Math.atan2(endY-y+2*bend*(1-2*u),endX-x);
+    const dx=4*Math.cos(a),dy=4*Math.sin(a);
+    braid.moveTo(px-dx-dy,py-dy+dx);
+    braid.quadraticCurveTo(px-dx,py-dy,px+dx+dy,py+dy-dx);
+    rim.moveTo(px-dx-dy,py-dy+dx);
+    rim.lineTo(px-dx,py-dy);
+  }
+  stroke(c,braid,color,4.8);
+  stroke(c,rim,silk,2.1);
+}
+
+function moored(c: Ctx, e: Enemy, w: World, label: Marker, arrow: Arrow) {
+  const ready = e.data.weakWeapon === 'blue';
+  const dir = Math.sign(e.x-e.data.boatX);
+  const bow = e.data.boatX+dir*MOORING.bow, post = e.x-dir*MOORING.post;
+  const x = (post+bow)/2, y = e.y;
+  rope(c, bow, y, post, y, ready ? jade : violet, ready ? 0 : 4*Math.cos(w.t*6));
+  if (!w.brush.active) {
+    const u = Math.min(1, w.real % 1.65);
+    const tip = y-67+137*u;
+    const guide = pathFrom([[x,y-70],[x,y+68]],false);
+    c.setLineDash([5,10]); stroke(c,guide,silk,2.5); c.setLineDash([]);
+    brushStroke(c,[[x,tip-52],[x,tip-23],[x,tip-7]],.8,8,gold);
+    arrow(x,tip,Math.PI/2,gold);
+  }
+  label(x,y-135,ready ? '松手放船' : '划断紫缆',ready ? jade : silk);
+}
+
+function ferry(c: Ctx, e: Enemy, w: World, label: Marker, arrow: Arrow) {
+  const {x,dx,y,radius} = FERRY;
+  for (const side of [-1,1]) {
+    const cx = x+side*dx, active = e.data.side === side;
+    const inside = Math.hypot(w.player.x-cx,w.player.y-y) <= radius;
+    const color = side < 0 ? gold : jade;
+    const ring = hoop(cx,y,radius);
+    c.save();
+    if (e.data.side && !active) c.globalAlpha = .45;
+    c.fillStyle = color+'16'; c.fill(ring);
+    stroke(c,ring,ink,8);
+    c.setLineDash([19,9]); c.lineDashOffset=-w.real*28;
+    stroke(c,ring,color,4);
+    c.setLineDash([]);
+    if (active) {
+      stroke(c,hoop(cx,y,radius-9,e.data.progress),silk,9);
+    } else {
+      // 方向从战机指向选道区，中心保持空白以便看清自己的位置。
+      arrow(cx-side*(36+Math.cos(w.real*4)*12),y,side>0 ? 0 : Math.PI,color);
+    }
+    c.restore();
+    label(cx,y-radius-42,side < 0 ? '左岸 · 火力' : '右岸 · 补墨',color);
+    if (active) label(x,445,inside ? '保持位置' : '回到光圈',color);
+  }
+  if (!e.data.side) label(x,445,'飞进光圈停稳',silk);
+}
+
+function seal(c: Ctx, e: Enemy, w: World, label: Marker, arrow: Arrow) {
+  const {x,y} = e, ready = e.data.ready;
+  // 铜锁贯穿锁芯，完成闭环时锁舌弹起。
+  c.save(); c.translate(x,y);
+  const latch = new Path2D(ready ? 'M-15 0 V-21 Q-15 -48 15 -44 V-32' : 'M-15 0 V-18 A15 15 0 0 1 15 -18 V0');
+  stroke(c,latch,ink,12); stroke(c,latch,ready ? jade : gold,6);
+  const lock = new Path2D(); lock.roundRect(-22,-11,44,34,6);
+  c.fillStyle=ready?'#15735f':'#603865'; c.fill(lock);
+  stroke(c,lock,ink,7); stroke(c,lock,ready ? jade : gold,3);
+  c.fillStyle=silk; c.fill(hoop(0,2,6)); c.fillRect(-3,5,6,10); c.restore();
+  const ring = hoop(x,y,100);
+  c.setLineDash([8,10]); stroke(c,ring,ready ? jade : violet,4); c.setLineDash([]);
+  if (!w.brush.active) {
+    const u = Math.min(w.real % 2.4/1.8,1);
+    const guide = hoop(x,y,100,u), a = TAU*u;
+    stroke(c,guide,ink,9); stroke(c,guide,gold,4);
+    arrow(x+100*Math.sin(a),y-100*Math.cos(a),a,gold);
+  } else if (!ready) {
+    const [sx,sy] = w.brush.pts;
+    stroke(c,hoop(sx,sy,17),ink,8);
+    stroke(c,hoop(sx,sy,17),gold,4);
+  }
+  label(x,y-150,ready ? '松手解锁' : w.brush.active ? '回到起笔处' : '圈住锁芯',ready ? jade : silk);
+}
+
+function pursuit(c: Ctx, e: Enemy, w: World, label: Marker, arrow: Arrow) {
+  if (e.data.boarding) {
+    const ring = hoop(e.x,e.y,BOARD_RADIUS);
+    c.fillStyle='#ffdc851a'; c.fill(ring);
+    stroke(c,ring,ink,8); stroke(c,ring,gold,4);
+    const a=Math.atan2(w.player.y-e.y,w.player.x-e.x);
+    const r=BOARD_RADIUS+26+13*Math.cos(w.real*5);
+    arrow(e.x+Math.cos(a)*r,e.y+Math.sin(a)*r,a+Math.PI,gold);
+    label(e.x,e.y-BOARD_RADIUS-46,'飞到船边',gold);
+    return;
+  }
+  for (const target of e.data.chasers as Enemy[]) {
+    if (target.dead) continue;
+    const side = Math.sign(target.x-e.x);
+    const snare = new Path2D();
+    for (let i=0;i<3;i++) {
+      snare.moveTo(target.x+side*(i-1)*23,target.y+25);
+      snare.quadraticCurveTo(target.x+side*i*18,(target.y+e.y)/2,e.x+side*(28+i*26),e.y-12);
+    }
+    c.save(); c.globalAlpha=.56;
+    stroke(c,snare,ink,3);
+    c.setLineDash([13,5]); c.lineDashOffset=-w.t*65;
+    stroke(c,snare,violet,1.8); c.restore();
+    for (const d of [-1,1]) {
+      const shift = 68 + 8*Math.cos(target.age*5);
+      arrow(target.x+d*shift,target.y,d>0 ? Math.PI : 0,gold);
+    }
+  }
+  label(450,e.y-114,e.data.remaining<3.5 ? '横划斩追兵' : '击落追兵',gold);
+}
+
+function castOff(c: Ctx, e: Enemy, w: World) {
+  const t = w.t-e.data.savedAt;
+  const {cutX,ropeX,ropeY,postX,savedX,savedY} = e.data;
+  if (cutX !== undefined && t < .52) {
+    const u=t/.52, pull=1-(1-u)**2, d=Math.sign(postX-ropeX);
+    c.save(); c.globalAlpha=1-u*u;
+    const bow = e.x+d*MOORING.bow, post = postX-d*MOORING.post;
+    rope(c,bow,e.y,lerp(cutX,bow,pull),lerp(ropeY,e.y,pull)+38*Math.sin(Math.PI*u),gold,51*u);
+    rope(c,post,ropeY,lerp(cutX,post,pull),ropeY-42*Math.sin(Math.PI*u),violet,-26*u);
+    // 锁环断成六瓣，由撞击点向外飞散。
+    for (let i=0;i<6;i++) {
+      const a=i*TAU/6, r=19+pull*33;
+      const piece = new Path2D();
+      piece.arc(postX+Math.cos(a)*r,ropeY+Math.sin(a)*r+u*u*35,9,a+u*5,a+u*5+1.5);
+      stroke(c,piece,ink,9); stroke(c,piece,gold,5);
+    }
+    c.restore();
+  }
+  // 莲灯从脱缆处顺流而下，船工掉头迎击时仍留在水面上。
+  for (let i=0;i<3;i++) {
+    const u=clamp((t-i*.11)/1.08,0,1);
+    if (!u || u===1) continue;
+    const x=lerp(savedX,450,.34*u)+(i-1)*(42+66*u), y=savedY+78+u*(235-i*10);
+    c.save(); c.translate(x,y); c.globalAlpha=Math.sin(u*Math.PI)*e.alpha;
+    const glow=c.createRadialGradient(0,0,2,0,0,41);
+    glow.addColorStop(0,'#ffbc4cbb'); glow.addColorStop(1,'#ff8a2500');
+    c.fillStyle=glow; c.fillRect(-41,-41,82,82);
+    for (let j=0;j<4;j++) {
+      const dx=Math.cos(j*4+u*13)*6;
+      brushStroke(c,[[dx-13,11+j*4],[dx+12-j*3,11+j*4]],2,.5,gold);
+    }
+    for (const d of [-1,1]) {
+      c.fillStyle='#e87246';
+      const petal=pathFrom([[0,6],[d*12,3],[d*19,-7],[d*6,-3],[0,1]]);
+      c.fill(petal); stroke(c,petal,gold,1.8);
+    }
+    c.fillStyle=silk;
+    c.fill(pathFrom([[-6,-3],[0,-18],[5,-3],[0,4]]));
+    c.restore();
+  }
+  const leader = e.data.escortTarget as Enemy | undefined;
+  if (!leader || leader.dead) return;
+  // 接应航程末段，金色纸鸢从船头追上领队。
+  const u = clamp(((w.t-e.data.escortStart)/ESCORT_TIME-.3)/.7,0,1);
+  if (u > 0) {
+    const bow = e.x+(e.mirror?-70:70);
+    const head = (s:number): [number,number] => [lerp(bow,leader.x,s),lerp(e.y,leader.y,s)];
+    const trail = [head(Math.max(0,u-.3)),head(Math.max(0,u-.12)),head(u)];
+    brushStroke(c,trail,.3,12,gold);
+    brushStroke(c,trail,.3,5,silk);
+    c.save(); c.translate(...trail[2]); c.rotate(Math.atan2(leader.y-e.y,leader.x-bow)+Math.PI/2);
+    for(const d of [-1,1]) {
+      const span=d*(21+5*Math.sin(u*TAU*2));
+      const wing=pathFrom([[0,-19],[span,10],[d*7,5],[d*5,14],[0,8]]);
+      c.fillStyle=gold; c.fill(wing); stroke(c,wing,ink,2.4);
+      stroke(c,pathFrom([[0,-14],[d*7,5]],false),silk,3);
+    }
+    c.restore();
+  }
+}
+
+export function drawRiverFleet(c: Ctx, e: Enemy, w: World, marker: Marker, arrow: Arrow) {
+  const {cue,remaining} = e.data;
+  const label: Marker = (x,y,message,color) => {
+    const urgent = remaining>0 && remaining<=3 && (cue!=='ferry' || x===FERRY.x);
+    // 让开贴近提示的玩家，保留脚下的光圈或可切断的绳索。
+    const near = Math.abs(w.player.x-x)<156 && Math.abs(w.player.y-y)<80;
+    marker(x,near ? y-112 : y,urgent ? message+' · '+Math.ceil(remaining) : message,urgent ? gold : color);
+  };
+  c.save();
+  if (cue === 'rope') moored(c,e,w,label,arrow);
+  if (cue === 'ferry') ferry(c,e,w,label,arrow);
+  if (cue === 'riverSeal') seal(c,e,w,label,arrow);
+  if (cue === 'pursuit') pursuit(c,e,w,label,arrow);
+  if (cue === 'castOff') castOff(c,e,w);
+  c.restore();
+}

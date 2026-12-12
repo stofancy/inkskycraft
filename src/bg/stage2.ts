@@ -4,17 +4,16 @@ import type { Bg3D } from '../gl/scene3d';
 /**
  * 第二幕 · 灯河夜（真 3D 场景：夜色长河、两岸实例化瓦顶/楼阁/宝塔、檐下灯笼、水面倒影、河灯、薄雾；
  * 透视俯视摄像机，见 src/gl/scene3d.ts；fg 为斜雨丝）
- * uP0.x 雨量 0..1：雨丝与水面雨圈密度（默认 0.25；脚本建议 6000 之后逐步升到 0.8）
- * uP0.y 蚀 0..1：楼阁瓦顶脊线/檐口的霓虹发光覆盖率（建议 scroll 8000→15000 从 0 升到 1）
- * uP0.z 水灯密度 0..1：漂流河灯数量，同时决定岸灯/檐下灯笼点亮的比例（默认 0.6；灯会段 4500-7000 可升到 1）
+ * uP0.x 雨量 0..1：雨丝与水面雨圈密度
+ * uP0.y 蚀 0..1：楼阁瓦顶脊线/檐口的霓虹发光覆盖率
+ * uP0.z 水灯密度 0..1：解缆后，江上的莲灯和两岸的灯火随获救船数增加。
  * uP0.w 月色/河雾 0..1：月光碎银与河面薄雾（默认 0.5）
  * uP1.x 水流速度倍率（默认 1）
  * 构图：河面在 z=0（贴合第二关地面敌人「破船」），河道中心 riverC(y)、半宽 riverW(y)；两岸是高 ≈16 的条石驳岸平台，
  *   平台上按 120 单位地块随机放置瓦顶屋/楼阁/宝塔（沿河向），檐下挂灯笼；沿岸每 64 单位一盏岸灯。
- * 地貌地标（uScroll，约）：拱桥于 2400、7400、12400（桥面在 z≈20..38，桥下不可见水面）；4500-7000 灯会（uP0.z 升到 1）；
- *   8000 之后楼阁被蚀。
- * 与关卡脚本的约定：stages/stage2.ts 的 riverX(worldY) 必须与这里的 riverC(y) 相同。
- * 灯光可读性：灯火只做大而柔、低饱和的暖光晕（雾里自发光 + 表面溢光），灯笼本体亮度 ≤0.5，避免与敌弹（品红/白色小圆点）混淆。
+ * 拱桥于 2400、7400、12400（桥面在 z≈20..38，桥下不可见水面）。
+ * 救舟停在 x=195、705 两处，岸线向外让出一段浅滩。
+ * 暖光聚在檐下、桥头和近岸浅水，河心留给战机和弹幕。
  */
 const LAMPC = 72;   // 河灯格距
 const LOT = 120;    // 地块格距
@@ -27,15 +26,14 @@ const float LAMPC = ${LAMPC}.0;
 const float POSTD = ${POST}.0;
 vec3 gWarm = vec3(0.0);
 
-float riverC(float y) { return 450.0 + 55.0 * sin(y * 0.0022 + 0.5) + 18.0 * sin(y * 0.0060); }
-// 最窄半宽 248：脚本里的破船最外侧中心偏移 190，半船宽 50，整船仍在 z=0 水面。
-float riverW(float y) { return 263.0 + 15.0 * sin(y * 0.0043 + 1.0); }
+float riverC(float y) { return 450.0 + 34.0 * sin(y * 0.0022 + 0.5) + 14.0 * sin(y * 0.0060); }
+float riverW(float y) { return 303.0 + 18.0 * sin(y * 0.0043 + 1.0); }
 float aBank(vec2 w) { return abs(w.x - riverC(w.y)) - riverW(w.y); }   // <0 水面，>0 岸上
 vec3 bridgeInfo(float y) {   // x: 距桥中心 dy, y: 是否有桥
   float k = floor((y - 2400.0) / 5000.0 + 0.5);
   return vec3(y - (2400.0 + 5000.0 * k), step(-0.5, k), k);
 }
-float litProb() { return 0.35 + 0.65 * uP0.z; }
+float litProb() { return 0.56 + 0.44 * uP0.z; }
 
 float bridgeMask(vec2 w) {
   vec3 b = bridgeInfo(w.y);
@@ -71,8 +69,8 @@ vec2 reflWarp(vec2 w, vec3 wp) {
   return vec2(nx - w.x + 2.2 * sin(w.y * 0.13 + uTime * 1.7) + 1.5 * sin(w.y * 0.31 - uTime * 2.3 + w.x * 0.05), 0.0);
 }
 
-vec3 paperTone() { return hexc(0x0f1218); }
-vec3 inkTone() { return vec3(0.14, 0.15, 0.20); }
+vec3 paperTone() { return hexc(0x354954); }
+vec3 inkTone() { return vec3(0.31, 0.27, 0.24); }
 vec3 sunDir() { return normalize(vec3(-0.5, -0.35, 0.72)); }
 vec3 sunCol() { return vec3(0.52, 0.58, 0.72) * (0.6 + 0.8 * uP0.w); }
 vec3 skyAmb() { return vec3(1.1, 1.2, 1.5); }
@@ -82,7 +80,7 @@ bool lotAt(vec2 ci, out vec2 c, out vec4 inf) {
   vec2 h1 = hash22(ci * 1.31 + 11.0), h2 = hash22(ci * 0.77 + 5.0);
   c = (ci + 0.5 + (h1 - 0.5) * 0.2) * LOT;
   inf = vec4(0.0, h2.x, 0.0, 0.0);
-  if (h2.y > 0.80 || c.x < -40.0 || c.x > 940.0) return false;
+  if (h2.y > 0.90 || c.x < -40.0 || c.x > 940.0) return false;
   if (aBank(c) < 48.0) return false;
   vec3 br = bridgeInfo(c.y);
   if (br.y > 0.5 && abs(br.x) < 100.0) return false;
@@ -131,7 +129,7 @@ vec3 lotStreaks(vec3 p) {
     acc += exp(-dot(d, d) / (2.0 * sg * sg));
   }
   float rip = 0.35 + 0.65 * smoothstep(0.2, 0.9, sin(p.y * 0.55 + uTime * 1.6 + vnoise(vec2(p.x * 0.05, p.y * 0.05)) * 6.0) * 0.5 + 0.5);
-  return vec3(1.0, 0.64, 0.36) * acc * rip * exp(aB / 90.0) * 0.22;
+  return vec3(1.0, 0.50, 0.18) * acc * rip * exp(aB / 110.0) * 0.39;
 }
 
 // ---- 岸灯 ----
@@ -161,7 +159,7 @@ vec3 postGlow(vec3 p, float streak) {
       acc += vec3(streak * exp(-e.x * e.x / (2.0 * 7.0 * 7.0) - e.y * e.y / (2.0 * 34.0 * 34.0)) * rip * fl);
     }
   }
-  return acc * vec3(1.0, 0.62, 0.32) * 0.5;
+  return acc * vec3(1.0, 0.50, 0.22) * 0.69;
 }
 
 // ---- 河灯 ----
@@ -173,7 +171,8 @@ bool lampAt(vec2 cell, out vec2 pos, out float rnd, out float k) {
   rnd = h3.y;
   pos = vec2(cell.x, cell.y - fr) * LAMPC + (h - 0.5) * 44.0;
   pos.x += sin(uTime * 0.5 + h3.y * 30.0) * 5.0;
-  float thr = 0.03 + 0.14 * uP0.z;
+  // 河灯沿两岸聚拢，正中的弹道留空。
+  float thr = (0.08 + 0.15 * uP0.z) * smoothstep(54.0, 168.0, abs(pos.x - riverC(pos.y)));
   k = clamp((thr - h3.x) / 0.02, 0.0, 1.0);
   if (k <= 0.0) return false;
   if (aBank(pos) > -36.0) return false;
@@ -192,18 +191,10 @@ vec3 lampGlow(vec3 p) {
     if (!lampAt(cb + vec2(float(i), float(j)), pos, r, k)) continue;
     vec2 d = p.xy - pos;
     float fl = 0.88 + 0.12 * sin(uTime * 4.0 + r * 40.0);
-    acc += vec3(k * fl * exp(-dot(d, d) / (2.0 * 22.0 * 22.0) - zz * zz));
+    float radius = dot(d,d) / (2.0 * 22.0 * 22.0);
+    acc += vec3(k * fl * exp(-radius - zz * zz) * (1.0 + 1.4 * max(0.0, 1.0 - radius)));
   }
-  return acc * vec3(1.0, 0.66, 0.38) * 0.32;
-}
-
-vec3 warmLight(vec3 p) {
-  vec3 g; float ao;
-  float a = aBank(p.xy);
-  vec3 w = vec3(0.0);
-  if (a > -80.0) { lotEval(p, g, ao); w += g + postGlow(p, 0.0); }
-  if (a < 14.0) w += lampGlow(p);
-  return w;
+  return acc * vec3(1.0, 0.49, 0.16) * 0.52;
 }
 
 vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
@@ -220,15 +211,24 @@ vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
     vec2 wp = vec2(p.x, p.y + t * vel);
     float u = (p.x - riverC(p.y)) / riverW(p.y);
     float wn = fbm(wp * vec2(0.012, 0.03) + vec2(0.0, 2.0), 2);
-    vec3 col = mix(hexc(0x111a24), hexc(0x07090d), smoothstep(0.0, 1.0, abs(u)) * 0.8 + 0.1 * wn);
-    float rip = sin(wp.y * 0.55 + wn * 14.0 + sin(wp.x * 0.05) * 2.0);
+    vec3 col = mix(hexc(0x365765), hexc(0x14283a), smoothstep(0.0, 1.0, abs(u)) * 0.8 + 0.1 * wn);
+    float rip = sin(wp.y * 0.47 + wn * 12.0 + sin(wp.x * 0.05) * 1.7);
     float ripl = smoothstep(0.85, 1.0, rip) * (0.4 + 0.6 * vnoise(wp * vec2(0.03, 0.08)));
-    col += hexc(0x56657a) * ripl * 0.07;
+    col += hexc(0x71989c) * ripl * 0.11;
     float sp = vnoise(vec2(wp.x * 0.09, wp.y * 0.35 + t * 0.6)) * vnoise(vec2(wp.x * 0.23 + 4.0, wp.y * 0.12 - t * 0.4));
-    float sheen = smoothstep(0.30, 0.55, sp) * (1.0 - smoothstep(0.1, 1.0, abs(u + 0.25))) * moon;
-    col += hexc(0xa9b4c4) * sheen * 0.09;
+    // 月影沿着水流时聚时散。复用涟漪和波纹噪声，碎银始终比弹幕暗一个层次。
+    float bank = u + 0.24 * sin(p.y * 0.0027) + (wn - 0.5) * 0.34;
+    float path = (1.0 - smoothstep(0.03, 0.48, abs(bank))) * moon;
+    float sheen = smoothstep(0.22, 0.60, sp) * path;
+    float moonY = mod(p.y + 300.0, 1660.0) - 830.0;
+    float moonX = 450.0 + 84.0 * sin((p.y-moonY)*0.0028);
+    vec2 moonPt = vec2(p.x - moonX + rip * 5.0 + wn * 12.0, moonY);
+    float gleam = 1.0 - smoothstep(0.0, 490.0, abs(moonPt.y));
+    float disc = 1.0 - smoothstep(61.0, 78.0, length(moonPt));
+    col += vec3(0.48, 0.74, 0.79) * (0.055 * path + gleam * (0.39 * sheen + 0.14 * path * ripl));
+    col += vec3(0.95, 0.93, 0.79) * moon * disc * (0.19 + 0.27 * sp + 0.15 * ripl);
     col *= 1.0 - 0.5 * smoothstep(-36.0, 0.0, aB);
-    col += hexc(0x6f92b6) * (1.0 - smoothstep(0.0, 3.0, abs(aB + 2.0))) * 0.05;
+    col += hexc(0x83b6bb) * (1.0 - smoothstep(0.0, 5.0, abs(aB + 5.0 + wn * 5.0))) * (0.13 + 0.22 * ripl);
     col *= 1.0 - 0.5 * br.y * (1.0 - smoothstep(30.0, 48.0, abs(br.x)));
     // 灯火在水面上的碎光
     vec3 g; float ao;
@@ -236,7 +236,7 @@ vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
     if (aB > -80.0) { lotEval(vec3(p.xy, 0.0), g, ao); warm += g + postGlow(vec3(p.xy, 0.0), 1.0); }
     warm += lampGlow(vec3(p.xy, 0.0));
     col += lotStreaks(vec3(p.xy, 0.0));
-    col += warm * (0.10 + 0.55 * ripl * vnoise(wp * vec2(0.1, 0.3)) + 0.3 * sheen);
+    col += warm * (0.23 + 0.62 * ripl * vnoise(wp * vec2(0.1, 0.3)) + 0.3 * sheen);
     // 雨圈
     if (rain > 0.02) {
       vec2 rc = vec2(34.0);
@@ -251,7 +251,7 @@ vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
         col += hexc(0x8fb4d8) * (1.0 - smoothstep(0.0, 1.4, dd)) * (1.0 - ph) * 0.05;
       }
     }
-    col += dyn * hexc(0x304860) * 3.0;
+    col += dyn * hexc(0x304860) * 1.65;
     mat = 1.0;
     return col;
   }
@@ -265,8 +265,11 @@ vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
     // ---------- 拱桥 ----------
     float dxn = (p.x - riverC(p.y)) / (riverW(p.y) + 30.0);
     if (n.z > 0.6) {
-      alb = mix(hexc(0x3a2f2a), hexc(0x52443a), vnoise(p.xy * 0.3)) * (0.75 + 0.25 * step(0.15, fract(p.x / 9.0)));
-      if (abs(br.x) > 24.0) alb = hexc(0x3c4254) * (0.8 + 0.2 * step(0.5, fract(p.x / 12.0)));
+      alb = mix(hexc(0x694735), hexc(0x967553), vnoise(p.xy * 0.3)) * (0.68 + 0.32 * step(0.15, fract(p.x / 9.0)));
+      if (abs(br.x) > 21.0) {
+        float pin = step(0.8, fract(p.x / 25.0));
+        alb = mix(hexc(0x88331e), hexc(0xdaa969), max(pin, 1.0 - smoothstep(21.0, 24.0, abs(br.x))));
+      }
     } else {
       alb = hexc(0x2c3444) * (0.8 + 0.2 * step(0.5, fract(p.z / 5.0)));
       float q = fract(dxn * 1.5 + 0.5) - 0.5;
@@ -277,10 +280,10 @@ vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
   } else {
     // ---------- 岸上 ----------
     float n1 = fbm(p.xy * 0.02, 3);
-    alb = mix(hexc(0x0e1115), hexc(0x1b1f28), n1);
+    alb = mix(hexc(0x17242d), hexc(0x425960), n1);
     float slab = step(0.07, fract(p.x / 13.0)) * step(0.07, fract(p.y / 13.0));
     alb *= 0.8 + 0.2 * slab;
-    alb = mix(alb, hexc(0x3a3d46), (1.0 - smoothstep(10.0, 14.0, aB)) * 0.7);
+    alb = mix(alb, hexc(0x7f745b), (1.0 - smoothstep(10.0, 14.0, aB)) * 0.7);
     if (n.z < 0.7 && p.z < 19.0) {
       alb = hexc(0x30333c) * (0.7 + 0.3 * step(0.5, fract(p.z / 4.0)));
       alb *= mix(0.4, 1.0, smoothstep(0.0, 10.0, p.z));
@@ -298,11 +301,14 @@ float fogDensity(vec3 p) {
   float top = (1.0 - smoothstep(6.0, 120.0, p.z));
   // 薄雾保留两级噪声倍频，减少每条视线 24 次采样中的细碎纹理计算。
   float n = fbm(vec2(p.x * 0.006 + uTime * 0.012, p.y * 0.005 + p.z * 0.004), 2);
-  float d = top * (0.3 + 1.4 * smoothstep(0.25, 0.75, n)) * (0.0016 + 0.0050 * over) * (0.3 + 1.4 * uP0.w);
-  gWarm = (d > 1e-5 && p.z < 70.0) ? warmLight(p) : vec3(0.0);
+  float d = top * (0.2 + 1.25 * smoothstep(0.25, 0.75, n)) * (0.0016 + 0.0032 * over) * (0.3 + 1.4 * uP0.w);
+  // 沿岸的灯光透过雾层，漂流的莲灯只照亮贴水处。
+  gWarm = vec3(0.0);
+  if (p.z < 55.0 && abs(a) < 64.0) gWarm += postGlow(p, 0.0);
+  if (p.z < 23.0 && a < -8.0 && a > -270.0) gWarm += lampGlow(p);
   return d;
 }
-vec3 fogGlow(vec3 p) { return gWarm * 0.45; }
+vec3 fogGlow(vec3 p) { return gWarm * 0.75; }
 
 // ---- 模型着色（屋、灯笼、岸灯、河灯共用；aux 分段：<1 墙，1..2 瓦，2..3 灯笼，3 木，4+ 莲花灯瓣）----
 vec3 shadeModel(vec3 wp, vec3 n, float aux, float rnd, float sunLit, vec3 dyn) {
@@ -310,14 +316,14 @@ vec3 shadeModel(vec3 wp, vec3 n, float aux, float rnd, float sunLit, vec3 dyn) {
   if (aux >= 2.0 && aux < 3.0) {
     float on = step(rnd, litProb());
     float fl = 0.9 + 0.1 * sin(uTime * 3.0 + wp.x * 0.7 + wp.y * 0.3);
-    vec3 e = vec3(1.0, 0.64, 0.32) * (0.30 + 0.18 * (aux - 2.0)) * fl;
+    vec3 e = vec3(1.0, 0.49, 0.16) * (0.74 + 0.42 * (aux - 2.0)) * fl;
     return mix(vec3(0.04, 0.02, 0.02) * (mc + dyn), e, on) + dyn * 0.05;
   }
   if (aux >= 4.0) {
     float f = aux - 4.0;
     vec3 alb = mix(vec3(0.20, 0.08, 0.06), vec3(0.75, 0.40, 0.28), f);
     float fl = 0.9 + 0.1 * sin(uTime * 4.0 + wp.x * 0.5);
-    return alb * (mc * 0.8 + dyn * 2.0) + vec3(1.0, 0.55, 0.28) * 0.12 * fl * (1.0 - f * 0.6);
+    return alb * (mc * 0.8 + dyn * 1.3) + vec3(1.0, 0.42, 0.16) * 0.57 * fl * (1.0 - f * 0.6);
   }
   // 模型由自身檐灯提供柔和填充；rnd 与该实例灯笼的点亮判定一致。
   // 岸面、水面与体积雾仍计算周边灯火的空间溢光，倒影复用这一份模型着色。
@@ -332,9 +338,10 @@ vec3 shadeModel(vec3 wp, vec3 n, float aux, float rnd, float sunLit, vec3 dyn) {
     float t = aux - 1.0;
     float rows = fract(t * 10.0);
     float tile = smoothstep(0.0, 0.3, rows) * (1.0 - smoothstep(0.7, 1.0, rows));
-    alb = mix(hexc(0x101319), hexc(0x252b37), t) * (0.5 + 0.6 * tile) * (0.8 + 0.4 * fract(rnd * 53.7));
+    alb = mix(hexc(0x273b46), hexc(0x688280), t) * (0.63 + 0.5 * tile) * (0.8 + 0.4 * fract(rnd * 53.7));
     float rd = smoothstep(0.90, 0.99, t);
-    extra += vec3(0.04, 0.045, 0.055) * rd;
+    extra += vec3(0.12, 0.125, 0.11) * rd;
+    extra += vec3(0.24, 0.11, 0.04) * (1.0 - smoothstep(0.03, 0.09, t)) * step(rnd, litProb());
     // 蚀：霓虹沿脊线与檐口
     float corr = uP0.y;
     if (corr > 0.01) {
@@ -345,7 +352,7 @@ vec3 shadeModel(vec3 wp, vec3 n, float aux, float rnd, float sunLit, vec3 dyn) {
       extra += neon * (rd + 0.6 * (1.0 - smoothstep(0.0, 0.06, t))) * dash * pick * pulse * 0.45;
     }
   } else {
-    alb = mix(hexc(0x1d1719), hexc(0x26242b), aux);
+    alb = mix(hexc(0x4d2b26), hexc(0x74624f), aux);
     // 亮着的窗格：沿墙分格，暖色低饱和
     vec2 tg = vec2(-n.y, n.x);
     float u = dot(wp.xy, tg) / 10.0;
@@ -353,7 +360,7 @@ vec3 shadeModel(vec3 wp, vec3 n, float aux, float rnd, float sunLit, vec3 dyn) {
     float win = step(0.2, fu) * step(fu, 0.8) * step(0.26, aux) * step(aux, 0.80) * step(abs(n.z), 0.5)
               * step(hash21(vec2(cid, floor(rnd * 100.0))), litProb());
     float bars = 1.0 - 0.45 * (step(fract(u * 3.0), 0.12) + step(fract(aux * 6.0), 0.12));
-    extra += vec3(1.0, 0.66, 0.36) * 0.36 * win * bars * (0.9 + 0.1 * sin(uTime * 2.0 + cid));
+    extra += vec3(1.0, 0.56, 0.21) * 0.63 * win * bars * (0.9 + 0.1 * sin(uTime * 2.0 + cid));
   }
   return alb * (mc * 1.5 + warm * 2.4 + dyn * 2.0) + extra;
 }
@@ -528,7 +535,7 @@ function lotusMesh(): Float32Array {
   };
   for (let i = 0; i < 8; i++) petal((i / 8) * Math.PI * 2, 0.1, 0.32, 0.5, 0.03, 0.08, 0.11, 0.28);
   for (let i = 0; i < 8; i++) petal(((i + 0.5) / 8) * Math.PI * 2, 0.08, 0.22, 0.30, 0.08, 0.15, 0.27, 0.24);
-  m.sphere(0, 0, 0.2, 0.12, 0.15, 2.2, 2.9, 5, 3);
+  m.sphere(0, 0, 0.23, 0.19, 0.21, 2.2, 2.9, 5, 3);
   return m.f32();
 }
 
@@ -537,8 +544,8 @@ function postMesh(): Float32Array {
   const m = new Mesh();
   m.walls(0.03, 0.03, 0, 0.74, 3, 3);
   m.walls(0.06, 0.06, 0, 0.05, 3, 3);
-  m.sphere(0, 0, 0.86, 0.11, 0.15, 2.0, 2.9, 5, 3);
-  m.cone(0, 0, 1.0, 1.14, 0.12, 3);
+  m.sphere(0, 0, 0.86, 0.18, 0.21, 2.0, 2.9, 5, 3);
+  m.cone(0, 0, 1.05, 1.17, 0.19, 3);
   return m.f32();
 }
 
@@ -563,17 +570,28 @@ bool place(vec2 c, out vec3 pos, out float sc, out float yaw, out float rnd) {
   pos = vec3(c, 0.0); sc = 0.0; yaw = 0.0; rnd = 0.0;
   if (!lampAt(c / LAMPC, p2, r, k)) return false;
   pos = vec3(p2, 0.6);
-  sc = (14.0 + 5.0 * r) * k;
+  sc = (23.0 + 8.0 * r) * k;
+  rnd = r * 0.5;
   yaw = uTime * 0.2 + r * 6.28;
   return true;
 }`;
 
 const POST_PLACE = `
 bool place(vec2 c, out vec3 pos, out float sc, out float yaw, out float rnd) {
-  float side = c.x < -100.0 ? -1.0 : 1.0;   // 两列格点：左岸 / 右岸
+  float side = c.x < -100.0 ? -1.0 : 1.0;   // 前两列格点：左岸 / 右岸
   float k = floor(c.y / POSTD);
   pos = vec3(c, 0.0); sc = 0.0; yaw = 0.0;
   rnd = hash21(vec2(k, side));
+  // 共用岸灯网格，其余八列沿拱桥前侧栏杆排开。
+  if (c.x >= 0.0) {
+    vec3 bridge = bridgeInfo(c.y + POSTD * 0.5);
+    if (bridge.y < 0.5 || bridge.x < -POSTD * 0.5 || bridge.x >= POSTD * 0.5) return false;
+    float y = c.y + POSTD * 0.5 - bridge.x - 21.0;
+    float x = riverC(y) + (c.x / POSTD - 3.5) * riverW(y) * 0.25;
+    pos = vec3(x, y, groundH(vec2(x,y)));
+    sc = 31.0; rnd *= 0.5;
+    return true;
+  }
   vec2 pp = postPos(k, side);
   vec3 br = bridgeInfo(pp.y);
   if (br.y > 0.5 && abs(br.x) < 50.0) return false;
@@ -590,7 +608,7 @@ const SCENE: Bg3D = {
     { mesh: HOUSE, cell: LOT, cols: 11, rows: 16, place: lotPlace(0), shade: '', reflect: true },
     { mesh: TOWER, cell: LOT, cols: 11, rows: 16, place: lotPlace(1), shade: '', reflect: true },
     { mesh: PAGODA, cell: LOT, cols: 11, rows: 16, place: lotPlace(2), shade: '', reflect: true },
-    { mesh: postMesh(), cell: POST, cols: 2, rows: 28, place: POST_PLACE, shade: '', reflect: true },
+    { mesh: postMesh(), cell: POST, cols: 10, rows: 28, place: POST_PLACE, shade: '', reflect: true },
     { mesh: lotusMesh(), cell: LAMPC, cols: 17, rows: 25, place: LAMP_PLACE, shade: '', dynamic: true },
   ],
 };

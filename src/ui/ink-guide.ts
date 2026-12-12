@@ -1,5 +1,6 @@
 // 演出层直接用战场坐标，示范、玩家笔迹和实际判定点始终对齐。
 import { drawRescueBridge } from '../art/rescue-bridge';
+import { drawRiverFleet } from '../art/river-fleet';
 import { drawInkLock } from '../art/ink-lock';
 import { clamp, TAU } from '../core/math';
 import { BANKS, DECK, type InkTrial } from '../game/ink-trial';
@@ -175,20 +176,8 @@ function fieldCue(c: Ctx, e: Enemy, w: World) {
     c.strokeStyle = color; c.lineWidth = 5; c.stroke();
     c.restore();
   };
-  if (e.data.cue === 'rope') {
-    const ready = e.data.weakWeapon === 'blue';
-    const other = e.data.boatX, dir = Math.sign(other - e.x), x = (e.x + other) / 2;
-    const y = e.y, color = ready ? jade : '#e19fff';
-    c.beginPath(); c.moveTo(e.x + dir * 25, y); c.lineTo(other - dir * 70, y);
-    c.lineWidth = 11; c.strokeStyle = '#371c49'; c.stroke();
-    c.lineWidth = 6; c.strokeStyle = color; c.stroke();
-    c.save(); c.setLineDash([6, 11]); c.lineDashOffset = -w.real * 20;
-    c.lineWidth = 3; c.strokeStyle = white; c.stroke(); c.restore();
-    if (!ready) {
-      const y0 = y - 66 + (w.real % 1.5) * 88;
-      arrow(x, y0, Math.PI / 2, gold);
-    }
-    label(x, y - 120, ready ? '松手放船' : '划断紫缆', ready ? jade : white);
+  if (w.stageIndex === 2) {
+    drawRiverFleet(c,e,w,label,arrow);
   } else {
     const armed = e.data.weakWeapon === 'red', color = armed ? '#ff7957' : '#6bf9ff';
     c.fillStyle = armed ? '#d7231844' : '#1ca4bb22';
@@ -279,7 +268,8 @@ export class InkGuide {
 
   render(w: World, playing: boolean) {
     const s = w.trial;
-    const cue = playing && !s && w.stageIndex > 1 ? w.enemies.find(e => !e.dead && e.data.cue) : undefined;
+    const cue = playing && !s && w.stageIndex > 1 ? w.enemies.find(e => !e.dead && e.data.cue &&
+      (e.data.cue !== 'castOff' || e.data.escortTarget || w.t-e.data.savedAt < 1.3)) : undefined;
     if (!playing || (!s && !cue && !w.bridge)) {
       if (this.ctx) this.ctx.canvas.hidden = true;
       return;
