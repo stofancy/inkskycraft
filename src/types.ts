@@ -64,7 +64,9 @@ export interface BossHud {
   hp: number;
   /** 剩余阶段数（含当前阶段）。 */
   phasesLeft: number;
-  /** 阶段计时（秒），无则 undefined。 */
+  /** 到时分别为变阵、停火后继续拆解、收走未夺取的印。 */
+  timerKind: 'survive' | 'objective' | 'offer';
+  /** 当前战斗倒计时。停火后尚未完成的目标没有时限。 */
   timer?: number;
   hint?: string;
 }

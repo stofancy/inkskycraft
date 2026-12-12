@@ -1,7 +1,7 @@
 import type { Co, G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { cutMooring, spawnBoat } from './stage2_rescue';
-import { dismantle, expose, finished, mark, part, pearl, shield } from './stage2_locks';
+import { dismantle, expose, finished, lockHint, mark, part, pearl, shield } from './stage2_locks';
 import { sendBoats } from './stage2_tide';
 
 export { Pagoda } from './stage2_pagoda';
@@ -149,8 +149,12 @@ function* unmoor(g:G,body:Enemy,boat:Enemy):Generator<unknown,boolean,unknown> {
   }
   if(!cut && braces.some(n=>!finished(n))){
     mark(body,'brace',braces);
-    g.caption('青璃','瞄准两侧镜架，射掉铜锁也能放船。',3);
-    yield* g.until(()=>braces.every(finished));
+    g.caption('青璃','船还拴着。圈住镜架，或开火打碎它！',3);
+    const pending=()=>braces.reduce((count,n)=>count+Number(!finished(n)),0);
+    for(let left=pending();left;left=pending()){
+      body.data.hudHint=lockHint('brace',left);
+      yield* g.until(()=>pending()<left);
+    }
     body.data.cue=undefined;
   }
   for(const n of braces)g.remove(n);

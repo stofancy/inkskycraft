@@ -75,6 +75,7 @@ export function* chooseSign(g: G, body: Enemy): Co {
     n.alpha = .62;
     nodes.push(n);
   }
+  body.data.offer = true;
   yield* g.phase(body, { hp: 1, time: 14, name: '三垣择一' }, function* () {
     // 主动提笔可以提前选印。
     yield* g.until(() => g.brush.active, 1.9);
@@ -90,6 +91,7 @@ export function* chooseSign(g: G, body: Enemy): Co {
       g.fan(n.x, n.y, g.aim(n.x, n.y), 5, .9, 135, { color: n.tint, shape: 'crystal' });
     }
   });
+  body.data.offer = false;
   const first = body.data.firstNode;
   if (first != null) g.caption(['曜雀', '青璃', '墨鸢'][first], signs[first].line, 2.8);
   else {

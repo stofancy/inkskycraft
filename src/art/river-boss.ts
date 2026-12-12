@@ -155,7 +155,7 @@ function home(c: Ctx, boat: Enemy, w: World) {
 
 export function drawRiverEncounter(c: Ctx, e: Enemy, w: World, marker: Label, arrow: Arrow) {
   const { cue, braces } = e.data;
-  if (cue !== 'riverBoss' && cue !== 'tide' && cue !== 'home' && !braces)
+  if (cue !== 'riverBoss' && cue !== 'tide' && cue !== 'home' && cue !== 'lanternRun' && !braces)
     return drawRiverFleet(c, e, w, marker, arrow);
 
   c.save();
@@ -168,6 +168,7 @@ export function drawRiverEncounter(c: Ctx, e: Enemy, w: World, marker: Label, ar
   if (cue === 'riverBoss') objectives(c, e, w, label, arrow);
   else if (cue === 'tide') tide(c, e, w, label, arrow);
   else if (cue === 'home') home(c, e, w);
+  else if (cue === 'lanternRun') drawRiverFleet(c, e, w, label, arrow);
   else {
     drawRiverFleet(c, e, w, (x, y, hint, color) => {
       const choice = !w.brush.active && e.data.remaining > 3;
@@ -180,6 +181,14 @@ export function drawRiverEncounter(c: Ctx, e: Enemy, w: World, marker: Label, ar
   c.fillStyle = ink; c.beginPath();
   for (const b of w.bullets.list) if (!b.dead) {
     c.moveTo(b.x + b.size + 7, b.y); c.arc(b.x, b.y, b.size + 7, 0, TAU);
+  }
+  if (cue === 'lanternRun') {
+    // 追灯时机身会穿过灯瓣。敌灯从上游切进来，不能被莲灯或题签盖住。
+    const p = w.player;
+    c.moveTo(p.x + 42, p.y); c.ellipse(p.x, p.y, 42, 48, 0, 0, TAU);
+    for (const n of w.enemies) if (!n.dead && n.data.contentRole === 'normal') {
+      c.moveTo(n.x + n.radius + 9, n.y); c.arc(n.x, n.y, n.radius + 9, 0, TAU);
+    }
   }
   c.fill();
   c.restore();

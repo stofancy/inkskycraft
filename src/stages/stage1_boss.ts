@@ -627,12 +627,12 @@ export const Sparrow: EnemyDef = {
       g.fx.charge(core.x, core.y, 90, 1, [.35, 1.2, 1.4]);
       yield* g.wait(1);
     }
+    e.hp = 0;
     core.data.weakWeapon = core.data.weakLabel = undefined;
     heart(core, 1);
     g.fork(core.tween('offRot', core.offRot + PI, .5, 'inQuad'));
     yield* core.tween('offY', chest, .5, 'inQuad');
     heart(core, 0);
-    e.data.bodyPhase = 'dawn';
     g.fx.shockwave(core.x, core.y, 430, 12, .7);
     g.fx.burst(core.x, core.y, 42, 215, [1.7, 1.1, .35]);
     g.bg(0, 0, 3);

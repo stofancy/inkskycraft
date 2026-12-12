@@ -350,7 +350,6 @@ export class World implements G {
     if (this.hitSfxT > 0) this.hitSfxT -= realDt;
     if (this.goldSfxT > 0) this.goldSfxT -= realDt;
     if (this.grazeComboT > 0) { this.grazeComboT -= realDt; if (this.grazeComboT <= 0) this.grazeCombo = 0; }
-    if (this.bossE) this.bossPhaseT += dt;
 
     this.fx.update(dt, realDt, this.real);
   }
@@ -840,9 +839,24 @@ export class World implements G {
     }
   }
 
+  private bossHud(): HudState['boss'] {
+    const b = this.bossE;
+    if (!b || b.dead || b.hp <= 0 || this.trial) return null;
+    const active = this.bossPhaseLimit > 0;
+    // 登场、换招、封印与退场没有可打的阶段。停火后未拆完的机关仍属原阶段。
+    if (!active && !b.data.objective) return null;
+    return {
+      name: b.def.boss?.name ?? b.def.name ?? '',
+      hp: b.hpFrac,
+      phasesLeft: this.bossPhases + (active ? 0 : 1),
+      timerKind: b.data.objective ? 'objective' : b.data.offer ? 'offer' : 'survive',
+      timer: active ? this.bossPhaseLimit - this.bossPhaseT : undefined,
+      hint: b.data.hudHint ?? b.data.weakLabel,
+    };
+  }
+
   hud(fps: number): HudState {
     const p = this.player;
-    const b = this.trial ? null : this.bossE;
     const finished = this.trial && this.trial.resolved >= 0 ? this.trial : null;
     return {
       rescued: this.rescued, ripostes: this.riposte.count,
@@ -852,7 +866,7 @@ export class World implements G {
       ink: p.ink, inkReady: !finished && p.ink >= this.progression.brushMods.minInk, power: p.power, weapon: p.weapon, missile: p.missile,
       multiplier: this.multiplier, graze: this.graze, medalValue: MEDALS[this.medalIdx],
       stage: this.stageIndex, stageName: this.stageName,
-      boss: b && !b.dead ? { name: b.def.boss?.name ?? b.def.name ?? '', hp: b.hpFrac, phasesLeft: this.bossPhases, timer: Math.max(0, this.bossPhaseLimit - this.bossPhaseT), hint: b.data.weakLabel ?? b.data.bodyPhase } : null,
+      boss: this.bossHud(),
       brushActive: this.brush.active, fps, difficulty: this.diff.name,
       challenge: this.challengeState,
       companions: this.companions.team
@@ -1233,24 +1247,29 @@ export class World implements G {
     if (opts.name) this.ui.caption('', opts.name, 2.5);
     const scope = new Scope(e.scope);
     scope.run(body());
-    let t = 0;
-    const limit = opts.time ?? 60;
-    while (!e.dead && e.hp > 0 && t < limit) {
+    // HUD 与阶段只用这一只战斗时钟，换招等待和停火补救不再继续走秒。
+    while (!e.dead && e.hp > 0 && this.bossPhaseT < this.bossPhaseLimit) {
       yield;
-      t += Clock.dt;
+      this.bossPhaseT += Clock.dt;
     }
+    this.bossPhaseLimit = 0;
     scope.cancel();
     this.forces.length = 0;
     const broken = e.hp <= 0;
     this.bossPhases = Math.max(0, this.bossPhases - 1);
-    for (const l of this.lasers) if (l.o.follow === e || l.o.follow?.parent === e) l.kill();
+    // 蜃的激光跟随壳下铜锁。连同挂在二级部件上的预警一起收走。
+    for (const l of this.lasers) {
+      for (let owner = l.o.follow ?? null; owner; owner = owner.parent) {
+        if (owner === e) { l.kill(); break; }
+      }
+    }
     this.clearBullets(broken);
     if (broken) {
       this.player.ink = Math.min(1, this.player.ink + .3);
       this.addScore(15000);
       this.ui.popup(e.x, e.y + 88, '击破 +15,000', 'chain');
-    } else {
-      this.ui.popup(e.x, e.y + 88, '敌方变阵', 'info');
+    } else if (!e.data.offer) {
+      this.ui.popup(e.x, e.y + 88, e.data.objective ? '敌方停火' : '撑过攻势', 'info');
     }
     if (this.bossPhases > 0 && broken) {
       this.audio.sfx('boss_phase');

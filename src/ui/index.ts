@@ -360,7 +360,10 @@ export function createUI(): GameUI & PresentationUI {
       setText('bname', b.name);
       if (prev.btarget !== (b.hint ?? '')) { setText('btarget', b.hint ?? ''); if (b.hint) motion.enter(R.btarget, 'float'); }
       if (prev.bph !== b.phasesLeft) { prev.bph = b.phasesLeft; R.bph.innerHTML = '<i></i>'.repeat(Math.max(1, Math.min(9, b.phasesLeft))); }
-      setText('btm', b.timer === undefined ? '' : String(Math.max(0, Math.ceil(b.timer))));
+      const seconds = Math.ceil(b.timer ?? 0);
+      const clock = seconds <= 0 ? '' : b.timerKind === 'objective' ? `${seconds}秒后停火`
+        : b.timerKind === 'offer' ? `夺印 ${seconds}秒` : `撑过 ${seconds}秒`;
+      if (prev.btm !== clock) { setText('btm', clock); R.btm.hidden = !clock; }
       const hpVal = Math.min(1, Math.max(0, b.hp));
       if (hpVal > bossTrail + 0.01) {
         bossTrail = hpVal;
@@ -376,6 +379,8 @@ export function createUI(): GameUI & PresentationUI {
       const trStr = `scaleX(${bossTrail.toFixed(3)})`;
       if (prev.btr !== trStr) { prev.btr = trStr; R.btr.style.transform = trStr; }
     } else if (prev.boss) {
+      setText('btm', ''); setText('btarget', '');
+      R.bhp.style.transform = R.btr.style.transform = prev.bhp = prev.btr = 'scaleX(0)';
       prev.boss = false; motion.clear(bossEl); motion.exit(bossEl, () => bossEl.classList.remove('on')); ik.classList.remove('bs');
     }
   }

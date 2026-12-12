@@ -23,6 +23,12 @@ export function mark(body:Enemy,kind:string,parts:Enemy[]){
 
 export const finished=(n:Enemy)=>n.dead || n.sealed>0;
 
+export function lockHint(kind:'chain'|'hinge'|'lock'|'brace',left:number) {
+  if(kind==='chain')return `圈链或射击 · 剩 ${left} 道`;
+  if(kind==='brace')return `圈镜架或射击 · 剩 ${left} 座`;
+  return `圈锁或射击 · 剩 ${left} 把`;
+}
+
 // 阶段血量由尚未拆开的机关直接驱动。超时撤掉弹幕，保留最后的拆解机会。
 export function* dismantle(g:G,body:Enemy,parts:Enemy[],kind:'chain'|'hinge'|'lock',phase:PhaseOpts,
   attack:()=>Co,onBreak:(n:Enemy,index:number,first:boolean)=>void):Co {
@@ -41,20 +47,24 @@ export function* dismantle(g:G,body:Enemy,parts:Enemy[],kind:'chain'|'hinge'|'lo
       const remaining=parts.reduce((sum,n)=>sum+(n.dead?0:n.hp),0);
       body.hp=Math.ceil(body.maxHp*remaining/total);
       if(!remaining)return;
+      if(fresh.length)body.data.hudHint=lockHint(kind,parts.length-opened.size);
       yield;
     }
   }
   mark(body,kind,parts);
+  body.data.objective=true;
+  body.data.hudHint=lockHint(kind,parts.length);
   const broken=yield* g.phase(body,phase,function*(){
     g.fork(attack());
     yield* monitor();
   });
   if(!broken){
-    g.caption('青璃','水面静下来了，瞄准剩下的铜锁。',2.5);
+    g.caption('青璃','水面静了。圈住发亮的地方，或对准它开火！',2.5);
     g.player.ink=Math.max(.7,g.player.ink);
     yield* monitor();
   }
-  body.data.cue=undefined;
+  body.data.objective=false;
+  body.data.cue=body.data.hudHint=undefined;
 }
 
 export function shield(target:Enemy){
@@ -68,11 +78,15 @@ export function* expose(g:G,body:Enemy,target:Enemy,phase:PhaseOpts,attack:()=>C
   opts:{boat?:Enemy;phantoms?:Enemy[];opening?:Generator<unknown,number,unknown>}={}):Co {
   const tower=target.def.sprite===core.sprite;
   const opening=opts.opening;
+  const aim=tower ? '射击塔心' : opening ? '从灯舟一侧射击实珠' : '射击双波纹里的实珠';
+  body.data.objective=true;
+  body.data.hudHint=opts.boat ? '停进船后金环' : opening ? '划断紫缆或射镜架' : aim;
   let breach:number|undefined=opening ? undefined : 0;
   if(opening)body.run((function*():Co {breach=yield* opening;})());
 
   function* life(armed:boolean):Co {
     if(breach===undefined)yield* g.until(()=>breach!==undefined);
+    body.data.hudHint=aim;
     if(target.invulnerable){
       target.data.decorative=target.invulnerable=false;
       target.data.weakLabel=tower ? '塔心' : '实珠 · 双波纹';
@@ -105,4 +119,6 @@ export function* expose(g:G,body:Enemy,target:Enemy,phase:PhaseOpts,attack:()=>C
     yield* life(true);
   });
   if(!broken)yield* life(false);
+  body.data.objective=false;
+  body.data.hudHint=undefined;
 }
