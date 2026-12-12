@@ -194,15 +194,19 @@ function castOff(c: Ctx, e: Enemy, w: World) {
     const trail = [head(Math.max(0,u-.3)),head(Math.max(0,u-.12)),head(u)];
     brushStroke(c,trail,.3,12,gold);
     brushStroke(c,trail,.3,5,silk);
-    c.save(); c.translate(...trail[2]); c.rotate(Math.atan2(leader.y-e.y,leader.x-bow)+Math.PI/2);
-    for(const d of [-1,1]) {
-      const span=d*(21+5*Math.sin(u*TAU*2));
-      const wing=pathFrom([[0,-19],[span,10],[d*7,5],[d*5,14],[0,8]]);
-      c.fillStyle=gold; c.fill(wing); stroke(c,wing,ink,2.4);
-      stroke(c,pathFrom([[0,-14],[d*7,5]],false),silk,3);
-    }
-    c.restore();
+    drawPaperKite(c, ...trail[2], Math.atan2(leader.y-e.y, leader.x-bow), u);
   }
+}
+
+export function drawPaperKite(c: Ctx, x: number, y: number, angle: number, u: number) {
+  c.save(); c.translate(x, y); c.rotate(angle + Math.PI/2);
+  for(const d of [-1,1]) {
+    const span=d*(21+5*Math.sin(u*TAU*2));
+    const wing=pathFrom([[0,-19],[span,10],[d*7,5],[d*5,14],[0,8]]);
+    c.fillStyle=gold; c.fill(wing); stroke(c,wing,ink,2.4);
+    stroke(c,pathFrom([[0,-14],[d*7,5]],false),silk,3);
+  }
+  c.restore();
 }
 
 export function drawRiverFleet(c: Ctx, e: Enemy, w: World, marker: Marker, arrow: Arrow) {

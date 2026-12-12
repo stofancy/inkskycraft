@@ -1,0 +1,108 @@
+import type { Co, G, PhaseOpts } from '../game/api';
+import type { Enemy, EnemyDef } from '../game/enemy';
+import { turnTide } from './stage2_tide';
+
+export const lock: EnemyDef={sprite:'s2_lock',hp:90,radius:28,score:600,noCollide:true,explosion:'s'};
+export const core: EnemyDef={...lock,sprite:'s2_node'};
+export const pearl: EnemyDef={...lock,sprite:'b_mirage_pearl',radius:40};
+
+export function part(g:G,parent:Enemy,at:[number,number]|string,weapon:'red'|'blue'|'purple',label:string,hp:number,def=lock){
+  const n=g.attach(parent,{...def,hp},at);
+  n.scaleX=n.scaleY=def===lock ? 1.35 : def===core ? 1.22 : 1;
+  n.data.contentRole='part';
+  n.data.weakWeapon=weapon;
+  n.data.weakLabel=label;
+  return n;
+}
+
+export function mark(body:Enemy,kind:string,parts:Enemy[]){
+  body.data.parts=parts;
+  body.data.partType=kind;
+  body.data.cue='riverBoss';
+}
+
+export const finished=(n:Enemy)=>n.dead || n.sealed>0;
+
+// 阶段血量由尚未拆开的机关直接驱动。超时撤掉弹幕，保留最后的拆解机会。
+export function* dismantle(g:G,body:Enemy,parts:Enemy[],kind:'chain'|'hinge'|'lock',phase:PhaseOpts,
+  attack:()=>Co,onBreak:(n:Enemy,index:number,first:boolean)=>void):Co {
+  const total=parts.reduce((sum,n)=>sum+n.maxHp,0);
+  const opened=new Set<Enemy>();
+  function* monitor():Co {
+    for(;;){
+      // 同一笔打破两侧时，从战机更靠近的一岸下水。
+      const fresh=parts.filter(n=>!opened.has(n)&&finished(n));
+      if(fresh.length>1)fresh.sort((a,b)=>Math.abs(a.x-g.player.x)-Math.abs(b.x-g.player.x));
+      for(const n of fresh){
+        onBreak(n,parts.indexOf(n),!opened.size);
+        opened.add(n);
+        if(!n.dead)g.remove(n);
+      }
+      const remaining=parts.reduce((sum,n)=>sum+(n.dead?0:n.hp),0);
+      body.hp=Math.ceil(body.maxHp*remaining/total);
+      if(!remaining)return;
+      yield;
+    }
+  }
+  mark(body,kind,parts);
+  const broken=yield* g.phase(body,phase,function*(){
+    g.fork(attack());
+    yield* monitor();
+  });
+  if(!broken){
+    g.caption('青璃','水面静下来了，瞄准剩下的铜锁。',2.5);
+    g.player.ink=Math.max(.7,g.player.ink);
+    yield* monitor();
+  }
+  body.data.cue=undefined;
+}
+
+export function shield(target:Enemy){
+  target.data.decorative=target.invulnerable=true;
+  target.data.weakLabel=target.data.weakWeapon=undefined;
+  target.glow=1;target.alpha=.55;
+}
+
+// 直接命中同一颗塔心或实珠。断缆和射击镜架共用战斗阶段，超时后仍能完成未拆的机关。
+export function* expose(g:G,body:Enemy,target:Enemy,phase:PhaseOpts,attack:()=>Co,
+  opts:{boat?:Enemy;phantoms?:Enemy[];opening?:Generator<unknown,number,unknown>}={}):Co {
+  const tower=target.def.sprite===core.sprite;
+  const opening=opts.opening;
+  let breach:number|undefined=opening ? undefined : 0;
+  if(opening)body.run((function*():Co {breach=yield* opening;})());
+
+  function* life(armed:boolean):Co {
+    if(breach===undefined)yield* g.until(()=>breach!==undefined);
+    if(target.invulnerable){
+      target.data.decorative=target.invulnerable=false;
+      target.data.weakLabel=tower ? '塔心' : '实珠 · 双波纹';
+      target.data.weakWeapon='blue';
+      target.glow=1.65;target.alpha=1;
+      if(breach)g.damage(target,target.maxHp*breach,target.x,target.y,true,'ink');
+      if(target.hp>0){
+        mark(body,tower ? 'heart' : 'phantom',tower ? [target] : opts.phantoms??[]);
+        if(armed)g.fork(attack());
+      }
+    }
+    if(!armed)g.caption('青璃',tower ? '塔心露出来了，继续射击！' : '开火，瞄准双波纹里的实珠！',2.4);
+    while(target.hp>0){
+      body.hp=target.hp;
+      yield;
+    }
+    body.hp=0;
+    shield(target);
+    body.data.cue=undefined;
+  }
+  const broken=yield* g.phase(body,phase,function*(){
+    target.phaseLock=true;
+    target.hp=target.maxHp=body.maxHp;
+    if(opts.boat){
+      const turned=yield* turnTide(g,opts.boat,target,!tower);
+      body.data.tideTurned=turned;
+      body.data.bodyPhase=turned ? '反潮破阵' : tower ? '射击塔心' : '射击实珠';
+      if(turned)breach=tower ? 1 : .36+.16*g.rescued;
+    }
+    yield* life(true);
+  });
+  if(!broken)yield* life(false);
+}

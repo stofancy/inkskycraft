@@ -1,0 +1,186 @@
+// 宝塔与蜃战。铁索接真实挂点，浪头在背景通道合成，灯舟的反击线沿途掠过浪面。
+import { lerp, TAU } from '../core/math';
+import type { Enemy } from '../game/enemy';
+import type { World } from '../game/world';
+import { TIDE } from '../stages/stage2_tide';
+import { drawPaperKite, drawRiverFleet } from './river-fleet';
+import { PAL as P } from './style';
+
+type Ctx = CanvasRenderingContext2D;
+type Label = Parameters<typeof drawRiverFleet>[3];
+type Arrow = Parameters<typeof drawRiverFleet>[4];
+const gold = '#ffdc85', jade = '#83ffde', ink = '#12222c';
+
+function rim(c: Ctx, color: string, width = 4) {
+  c.strokeStyle = ink; c.lineWidth = width + 4; c.stroke();
+  c.strokeStyle = color; c.lineWidth = width; c.stroke();
+}
+
+function ring(c: Ctx, x: number, y: number, radius: number, color: string, fraction = 1) {
+  c.beginPath(); c.arc(x, y, radius, -TAU / 4, TAU * (fraction - .25));
+  rim(c, color);
+}
+
+// 隔环侧立。塔檐下沉或壳铰外翻时铜链跟随两端，断锁时一起撤走。
+function chain(c: Ctx, n: Enemy, body: Enemy) {
+  const anchor: Enemy = n.data.tier || body;
+  const { x, y } = anchor.anchor(n.data.socket || 'core');
+  const dx = n.x - x, dy = n.y - y;
+  const span = Math.hypot(dx, dy) - 41;
+  if (span < 8) return;
+  c.save();
+  c.translate(x, y); c.rotate(Math.atan2(dy, dx));
+  const steps = Math.ceil(span / 14), step = span / steps;
+  c.beginPath(); c.moveTo(0, 0); c.lineTo(span, 0);
+  rim(c, P.bronze, 5);
+  c.beginPath();
+  for (let i = 0; i < steps; i++) {
+    const px = (i + .5) * step;
+    c.moveTo(px + 10, 0);
+    c.ellipse(px, 0, 10, i % 2 ? 2 : 6, 0, 0, TAU);
+  }
+  rim(c, P.gold, 3);
+  c.restore();
+}
+
+function objectives(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
+  const { partType, pearl } = e.data;
+  const parts: Enemy[] = e.data.parts;
+  const pulse = .5 + .5 * Math.cos(w.real * 4);
+  if (pearl && !pearl.dead && !pearl.invulnerable) {
+    // 真珠有两道向外的涟漪，侧面的幻珠继续留给玩家判断是否需要先清。
+    for (let i = 0; i < 2; i++) {
+      const t = (w.real * .72 + .5 * i) % 1;
+      c.globalAlpha = 1 - .77 * t;
+      c.beginPath(); c.ellipse(pearl.x, pearl.y, 55 + 34 * t, 46 + 26 * t, 0, 0, TAU);
+      rim(c, jade, 3);
+    }
+    c.globalAlpha = 1;
+    label(pearl.x, pearl.y + 112, '射击实珠', jade);
+  }
+  for (const n of parts) {
+    if (n.dead || n.sealed > 0) continue;
+    if (n.data.tier || partType === 'heart') chain(c, n, e);
+    if (partType === 'phantom') continue;
+    const color = partType === 'heart' ? jade : gold;
+    if (n.hpFrac < .99) ring(c, n.x, n.y, 54, color, n.hpFrac);
+    else {
+      c.beginPath();
+      for (const d of [-1, 1]) {
+        const x = n.x + (54 + pulse * 7) * d;
+        c.moveTo(x + d * 9, n.y - 11); c.lineTo(x, n.y); c.lineTo(x + d * 9, n.y + 11);
+      }
+      rim(c, color, 3);
+    }
+    if (partType === 'hinge') {
+      const chosen = parts.some(other => other.dead || other.sealed > 0);
+      const side = n.x < 450 ? '左' : '右';
+      label(n.x, n.y + 93, chosen ? '再开' + side + '锁' : side + '渡口', color);
+    } else if (partType === 'heart') {
+      label(n.x, n.y + 93, '射击塔心', color);
+    }
+  }
+  // 船工的纸鸢沿用救舟后的动作。同一帧可有多船分别击中不同机关。
+  for (const boat of w.enemies) {
+    if (!boat.dead && boat.data.cue === 'castOff' && (boat.data.escortTarget || w.t - boat.data.savedAt < 1.3))
+      drawRiverFleet(c, boat, w, label, arrow);
+  }
+}
+
+// 每艘船发出一缕收束向目标的金色水线。尾端留白，能看到船工推波的起点。
+function wake(c: Ctx, boat: Enemy, target: Enemy, t: number) {
+  const side = (boat.x - target.x) / 450;
+  const at = (u: number) => ({
+    x: lerp(boat.x, target.x, u) + side * Math.sin(u * Math.PI) * 178,
+    y: lerp(boat.y - 34, target.y, u),
+  });
+  c.beginPath();
+  for (let j = 0; j <= 12; j++) {
+    const p = at(lerp(Math.max(0, t - .58), t, j / 12));
+    c.lineTo(p.x, p.y);
+  }
+  c.strokeStyle = '#ffac3b83'; c.lineWidth = 18; c.stroke();
+  c.strokeStyle = P.glowFire; c.lineWidth = 8; c.stroke();
+  c.strokeStyle = P.glowWhite; c.lineWidth = 3; c.stroke();
+  // 船工再次放出道中用过的纸鸢。前后两次回援由同一造型串起来。
+  const tip = at(t), tail = at(t - .03);
+  drawPaperKite(c, tip.x, tip.y, Math.atan2(tip.y - tail.y, tip.x - tail.x), t);
+}
+
+function tide(c: Ctx, boat: Enemy, w: World, label: Label, arrow: Arrow) {
+  const { mode, progress, remaining, crew, counter, target } = boat.data;
+  const x = boat.x, y = boat.y + TIDE.offset;
+  if (mode === 'incoming') {
+    const color = progress > 0 ? jade : gold;
+    c.beginPath(); c.arc(x, y, TIDE.radius, 0, TAU);
+    c.fillStyle = '#ffdc851c'; c.fill();
+    rim(c, color);
+    if (progress > 0) {
+      ring(c, x, y, TIDE.radius - 10, jade, progress);
+    } else {
+      const dir = Math.atan2(w.player.y - y, w.player.x - x);
+      const r = TIDE.radius + 22 + 12 * Math.cos(w.real * 7);
+      arrow(x + r * Math.cos(dir), y + r * Math.sin(dir), dir + Math.PI, color);
+    }
+    const hint = progress > 0 ? '保持位置' : remaining < 1.15 ? '快进金环' : '进圈稍停';
+    label(x + (x < 450 ? 278 : -278), y - 42, hint, color);
+  } else if (mode === 'return') {
+    for (const ally of crew as Enemy[]) wake(c, ally, target, counter);
+    wake(c, boat, target, counter);
+    c.save();
+    c.globalCompositeOperation = 'destination-out';
+    c.beginPath(); c.ellipse(w.player.x, w.player.y, 39, 56, 0, 0, TAU); c.fill();
+    c.restore();
+    ring(c, target.x, target.y, 95 - 32 * counter, gold);
+    label(450, y, crew.length ? crew.length + ' 艘灯舟回援' : '反潮破阵', gold);
+  }
+}
+
+function home(c: Ctx, boat: Enemy, w: World) {
+  const pearl: Enemy = boat.data.pearl;
+  const t = w.real;
+  if (!pearl.dead) {
+    c.beginPath(); c.moveTo(pearl.x, pearl.y);
+    c.quadraticCurveTo(boat.x, pearl.y - 54, boat.x, boat.y - 38);
+    c.setLineDash([8, 15]); c.lineDashOffset = -t * 86;
+    rim(c, gold, 3); c.setLineDash([]);
+  }
+  for (let i = 0; i < 3; i++) {
+    const age = (t * .75 + i / 3) % 1;
+    c.globalAlpha = (1 - age) * .82;
+    c.beginPath(); c.ellipse(boat.x, boat.y + 24, 74 + 75 * age, 14 + 38 * age, 0, 0, TAU);
+    c.strokeStyle = gold; c.lineWidth = 2.5; c.stroke();
+  }
+}
+
+export function drawRiverEncounter(c: Ctx, e: Enemy, w: World, marker: Label, arrow: Arrow) {
+  const { cue, braces } = e.data;
+  if (cue !== 'riverBoss' && cue !== 'tide' && cue !== 'home' && !braces)
+    return drawRiverFleet(c, e, w, marker, arrow);
+
+  c.save();
+  const post = w.r.post, zoom = post.zoom + post.inkMode * .028;
+  c.translate(450, 600); c.scale(zoom, zoom); c.translate(-450 - post.shake[0], -600 - post.shake[1]);
+  const label: Label = (x, y, message, color) => {
+    const near = Math.abs(w.player.x - x) < 185 && Math.abs(w.player.y - y) < 79;
+    marker(x, near ? y + 160 : y, message, color);
+  };
+  if (cue === 'riverBoss') objectives(c, e, w, label, arrow);
+  else if (cue === 'tide') tide(c, e, w, label, arrow);
+  else if (cue === 'home') home(c, e, w);
+  else {
+    drawRiverFleet(c, e, w, (x, y, hint, color) => {
+      const choice = !w.brush.active && e.data.remaining > 3;
+      marker(x, y, choice ? '划缆或射掉镜架' : hint, color);
+    }, arrow);
+  }
+  c.globalAlpha = 1;
+  // 弹道经过题签、铜链、灯舟时保留可见的弹体。
+  c.globalCompositeOperation = 'destination-out';
+  c.fillStyle = ink; c.beginPath();
+  for (const b of w.bullets.list) if (!b.dead) {
+    c.moveTo(b.x + b.size + 7, b.y); c.arc(b.x, b.y, b.size + 7, 0, TAU);
+  }
+  c.fill();
+  c.restore();
+}

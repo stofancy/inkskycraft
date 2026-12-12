@@ -9,6 +9,8 @@ import type { Bg3D } from '../gl/scene3d';
  * uP0.z 水灯密度 0..1：解缆后，江上的莲灯和两岸的灯火随获救船数增加。
  * uP0.w 月色/河雾 0..1：月光碎银与河面薄雾（默认 0.5）
  * uP1.x 水流速度倍率（默认 1）
+ * uP1.y 蜃入水的涡流强度，uP1.z 潮头战场纵坐标 / 1200（负值为反潮）
+ * uP1.w 还名后灯火回到江上的进度
  * 构图：河面在 z=0（贴合第二关地面敌人「破船」），河道中心 riverC(y)、半宽 riverW(y)；两岸是高 ≈16 的条石驳岸平台，
  *   平台上按 120 单位地块随机放置瓦顶屋/楼阁/宝塔（沿河向），檐下挂灯笼；沿岸每 64 单位一盏岸灯。
  * 拱桥于 2400、7400、12400（桥面在 z≈20..38，桥下不可见水面）。
@@ -600,8 +602,73 @@ bool place(vec2 c, out vec3 pos, out float sc, out float yaw, out float rnd) {
   return true;
 }`;
 
+// 灯潮复用原有的雾合成通道，在战机和弹幕下方卷起。潮头与反击脚本共用战场坐标。
+const TIDE_FX = `
+vec3 compHook(vec3 col, vec4 fog, vec2 uv) {
+  vec3 c = col * fog.a + fog.rgb;
+  float pull = uP1.y, crest = uP1.z, home = uP1.w;
+  if (pull == 0.0 && crest == 0.0 && home == 0.0) return c;
+  vec2 p = vec2(uv.x * PLAY_W, (1.0 - uv.y) * PLAY_H);
+  float reach = 1.0 - smoothstep(226.0, 406.0, abs(p.x - 450.0));
+  float t = uTime;
+  vec3 foam = hexc(0x91e2ce), gold = hexc(0xffb84b);
+  if (pull > 0.0) {
+    // 蜃下方的水涡围住贝壳，暗部压住原来的月光，中心留给实珠和弹道。
+    vec2 d = (p - vec2(450.0, 264.0)) * vec2(0.78, 1.12);
+    float radius = length(d);
+    float mask = pull * (1.0 - smoothstep(322.0, 704.0, radius));
+    c *= 1.0 - 0.52 * mask;
+    if (radius > 116.0 && radius < 510.0) {
+      float angle = atan(d.y, d.x) + t * 0.19;
+      float water = vnoise(p * vec2(0.014, 0.036) + vec2(t * 0.42, 0.0));
+      float wave = radius + 12.0 * water + 8.0 * sin(7.0 * angle);
+      float eddy = sin(wave * 0.105 + 5.0 * angle + t * 1.7);
+      float white = smoothstep(0.89, 1.0, eddy) * smoothstep(0.27, 0.84, water);
+      float rim = smoothstep(116.0, 244.0, radius) * (1.0 - smoothstep(266.0, 510.0, radius));
+      c += foam * (white * 0.36 + 0.09 + 0.045 * eddy) * mask * rim;
+    }
+  }
+  if (crest != 0.0) {
+    float dir = sign(crest);
+    float dy = (abs(crest) * PLAY_H - p.y) * dir;
+    if (dy > -58.0 && dy < 212.0) {
+      float drift = t * 2.2;
+      float curl = sin(p.x * 0.026 + drift) * 11.0 + sin(p.x * 0.054 - drift) * 7.0;
+      vec2 cloth = vec2(p.x + 0.23 * dy, dy + curl);
+      float fleck = vnoise(cloth * vec2(0.033, 0.135) + drift);
+      float wave = cloth.y + (fleck - 0.5) * 17.0;
+      float fade = (1.0 - smoothstep(42.0, 198.0, wave)) * (0.33 + reach * 0.67);
+      float surge = smoothstep(-12.0, 5.0, wave) * fade;
+      vec3 deep = dir > 0.0 ? hexc(0x106477) : hexc(0xaa4b19);
+      c = mix(c, deep, surge * 0.81);
+      float spray = 1.0 - smoothstep(2.0, 17.0, abs(wave));
+      float ripple = smoothstep(0.72, 1.0, cos(wave * 0.158 + fleck * 2.1));
+      vec3 surf = dir > 0.0 ? foam : gold;
+      c += surf * ((0.47 + 0.75 * fleck) * spray * fade + surge * (0.31 * ripple + 0.13 * fleck));
+      c += hexc(0xfff0c0) * fade * (1.0 - smoothstep(0.4, 2.7, abs(wave + 6.0))) * 0.71;
+    }
+  }
+  if (home > 0.0 && reach > 0.0) {
+    // 还名后莲灯由上游逐排亮起。火芯和倒影共用每盏灯的漂移，避开固定网格。
+    vec2 water = vec2(p.x + sin(p.y * 0.012 + t) * 16.0, p.y - 43.0 * t);
+    vec2 size = vec2(124.0, 105.0);
+    vec2 seed = hash22(floor(water / size) + 127.0);
+    vec2 lamp = (fract(water / size) - 0.28 - seed * 0.44) * size;
+    float appear = reach * smoothstep(0.0, 0.28, home - 0.54 * p.y / PLAY_H - 0.18 * seed.x);
+    float light = exp(-0.096 * length(lamp));
+    float tail = 1.0 - smoothstep(0.0, 23.0, abs(lamp.y - 7.0));
+    float streak = exp(-0.17 * abs(lamp.x + 2.0 * sin(lamp.y + t))) * tail;
+    c += gold * appear * (0.55 * light + streak * (0.15 + 0.14 * sin(lamp.y * 2.4 + t)));
+    float petal = abs(abs(lamp.x) - 6.0) + abs(lamp.y + abs(lamp.x) * 0.46);
+    c += hexc(0xff7942) * appear * (1.0 - smoothstep(4.0, 6.0, petal));
+    c += hexc(0xffedac) * appear * (1.0 - smoothstep(3.0, 4.0, length(vec2(lamp.x, (lamp.y + 5.0) * 0.51))));
+  }
+  return c;
+}`;
+
 const SCENE: Bg3D = {
   glsl: GLSL,
+  compHook: TIDE_FX,
   fogTop: 90,
   camS: 2400,
   models: [

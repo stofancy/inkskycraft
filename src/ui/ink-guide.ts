@@ -1,6 +1,6 @@
 // 演出层直接用战场坐标，示范、玩家笔迹和实际判定点始终对齐。
 import { drawRescueBridge } from '../art/rescue-bridge';
-import { drawRiverFleet } from '../art/river-fleet';
+import { drawRiverEncounter } from '../art/river-boss';
 import { drawInkLock } from '../art/ink-lock';
 import { drawStormCue, drawWingSeal } from '../art/storm';
 import { clamp, TAU } from '../core/math';
@@ -181,7 +181,7 @@ function fieldCue(c: Ctx, e: Enemy, w: World) {
     c.restore();
   };
   if (w.stageIndex === 2) {
-    drawRiverFleet(c, e, w, label, arrow);
+    drawRiverEncounter(c, e, w, label, arrow);
   } else {
     drawStormCue(c, e, w, label, arrow);
   }

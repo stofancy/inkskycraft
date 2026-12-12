@@ -17,7 +17,7 @@ export async function runValidation(extra = '', base = 'http://127.0.0.1:5180/')
  for (const key of ['god','autofire','bot']) if (parameters[key] !== '1') throw new Error(`完整自动验收要求 ${key}=1；不覆盖手工/有损通关参数`);
  for (const key of ['stage','skip']) if (url.searchParams.has(key)) throw new Error(`完整三关验收不支持 ${key} 参数`);
  const quantity = { easy:.65, normal:1, hard:1.25 }[parameters.diff];
- const expectedBodies = {easy:[173,496,128],normal:[262,760,200],hard:[333,948,248]}[parameters.diff];
+ const expectedBodies = {easy:[114,147,81],normal:[170,222,119],hard:[219,280,149]}[parameters.diff];
  const expectedTypes = [18,12,15];
  const expectedRescues = [3,4,5];
  const expectedPhases = [{SERPENT:2,SPARROW:6},{PAGODA:3,MIRAGE:6},{LEIGONG:2,KUN:4,PENG:3}];
@@ -65,10 +65,21 @@ try {
  }
  const failed=await page.evaluate(()=>{const g=window.__game,w=g.world;w.resetStage();w.debugAuto=false;let result=null;w.root.run((function*(){result=yield* w.challenge({action:'focus',title:'失败恢复',hint:'不按',duration:.3});})());for(let i=0;i<30;i++){g.input.poll();w.tick(1/60);}return{result,state:w.challengeState,ink:w.player.ink};});
  if(failed.result!==false||failed.state!==null||failed.ink<.5)throw new Error('反制失败恢复未完成');report.input.push({action:'timeout',...failed});
- // 使用实际Brush结算：实际C输入与移动轨迹，经游戏反制/落笔契约完成闭环。
+ // 按住 C，模拟方向输入绕靶一圈。执笔期间战机留在起点。
  await page.evaluate(()=>{const g=window.__game,w=g.world;w.resetStage();w.player.entering=0;w.player.ink=1;w.player.x=520;w.player.y=620;w.spawn({sprite:'e_arraydisc',hp:45,noCollide:true},450,620,e=>{e.data.contentRole='prop';});w.tick(1/60);});
  await page.keyboard.down('c');
- const drawing=await page.evaluate(()=>{const g=window.__game,w=g.world;g.input.poll();w.tick(1/60);for(let i=1;i<=96;i++){const a=i/96*Math.PI*2;w.player.x=450+Math.cos(a)*70;w.player.y=620+Math.sin(a)*70;g.input.axisX=g.input.axisY=0;w.tick(1/60);}return{started:w.brush.active,points:w.brush.pts.length};});
+ const drawing=await page.evaluate(()=>{
+   const g=window.__game,w=g.world,p=w.player;
+   const x=p.x,y=p.y;
+   g.input.poll();
+   for(let i=0;i<40;i++){
+     const a=(i+.5)/40*Math.PI*2;
+     g.input.axisX=-Math.sin(a);g.input.axisY=Math.cos(a);
+     w.tick(1/60);
+   }
+   if(p.x!==x || p.y!==y)throw new Error('执笔方向误移战机');
+   return{started:w.brush.active,points:w.brush.pts.length};
+ });
  await page.keyboard.up('c');
  const sealed=await page.evaluate(()=>{const g=window.__game,w=g.world;g.input.poll();w.tick(1/60);return{enemies:w.enemies.filter(e=>!e.dead).length,sealed:w.brush.sealed,level:w.progression.brushLevel};});
  if(!drawing.started||sealed.enemies!==0||sealed.sealed<1)throw new Error(`真实闭环失败 ${JSON.stringify({drawing,sealed})}`);report.input.push({action:'brush',...drawing,...sealed});
@@ -76,7 +87,12 @@ try {
  for(let stage=1;stage<=3;stage++) {
   const r=await page.evaluate(async()=>{
    const g=window.__game,w=g.world,start=performance.now();
-   const events=[], phases={}, nodes=new Set();
+   const events=[], phases={}, nodes=new Set(), guided=new Set();
+   const mark=(cue,action,detail={})=>{
+     if(guided.has(cue))return;
+     guided.add(cue);
+     events.push({action,checkpoint:w.currentCheckpoint,t:w.t,...detail});
+   };
    let startLoadout=null,frames=0,lastCircle=-1,laidWall=false,bridgeRipostes=0;
    const stroke=points=>{
      if(!w.brush.pointerDown(1,...points[0]))return false;
@@ -116,13 +132,41 @@ try {
        }
        bridgeRipostes=w.riposte.count;
      }else{
-       const cue=w.enemies.find(e=>!e.dead && e.data.cue);
-       if(cue?.data.cue==='rope'){
+       const cue=w.enemies.find(e=>!e.dead && e.data.cue && e.data.cue!=='castOff');
+       if(cue?.data.cue==='tide'){
+         steer(cue.x,cue.y+155);
+       }else if(cue?.data.cue==='rope'){
          const x=(cue.x+cue.data.boatX)/2;
-         if(stroke([[x,cue.y-85],[x,cue.y+85]]))events.push({action:'rope',t:w.t});
+         if(stroke([[x,cue.y-85],[x,cue.y+85]]))mark(cue,'rope');
+       }else if(cue?.data.cue==='ferry'){
+         steer(240,850);
+         if(cue.data.progress>.9)mark(cue,'ferry',{side:cue.data.side});
+       }else if(cue?.data.cue==='riverSeal'){
+         if(ring(cue.x,cue.y,100))mark(cue,'riverSeal');
+       }else if(cue?.data.cue==='pursuit'){
+         const {chasers,boarding}=cue.data;
+         const live=chasers.find(n=>!n.dead);
+         if(boarding){
+           if(chasers.length!==2 || live)throw new Error('追兵尚未击破就进入了接应');
+           mark(cue,'pursuit');
+           steer(cue.x,cue.y);
+         }else if(live){
+           steer(live.x,850);
+           if(w.t-lastCircle>.25 && ring(live.x,live.y,72))lastCircle=w.t;
+         }
        }else if(cue?.data.cue==='lightning'){
-         const sidestep=cue.x<450?160:-160;
-         steer(cue.x+(cue.data.weakWeapon==='red'?sidestep:0),900);
+         const {storm,lines,step,weakWeapon}=cue.data;
+         if(weakWeapon==='red'){
+           const retreat=storm==='link'?450:cue.x+(cue.x<450?150:-150);
+           if(lines.some(x=>Math.abs(x-retreat)<=26))throw new Error('撤离点仍在雷线内');
+           steer(retreat,900);
+           mark(cue,'lightning',{storm,step});
+         }else if(storm==='link'){
+           steer(450,900);
+           stroke([[250,560],[650,560]]);
+         }else if(storm==='seal'){
+           ring(cue.x,cue.y,100);
+         }else steer(cue.x,900);
        }else if(boss){
          // 逐个接近亮起的阵眼，靠射击或闭环实际击破。全程不写入玩家位置或敌人血量。
          const node=w.enemies.find(e=>!e.dead && e.data.bodyPhase==='ally' && e.data.weakLabel);
@@ -152,14 +196,22 @@ try {
     await page.evaluate(()=>{const g=window.__game;g.input.poll();g.update(1/60);});
     await page.keyboard.up('Enter');
     await page.evaluate(()=>window.__game.input.poll());
+    await new Promise(resolve=>setTimeout(resolve,450));
   }
   await page.screenshot({path:`.shots/expansion/stage${stage}-results.png`});
   if(r.events.filter(e=>e.action==='boss').length!==1 || r.challengeFail || r.challengeSuccess!==1)throw new Error('首领封印未实际结算');
   if(r.shops.join()!=='2,4' || r.talents.length!==stage*3)throw new Error(`第${stage}幕补给或成长次数有误`);
   if(r.rescued!==expectedRescues[stage-1])throw new Error(`第${stage}幕支援目标未完成`);
   if(stage===1 && (!r.events.some(e=>e.action==='bridge') || !r.bridgeRipostes))throw new Error('未实际搭桥或反弹吞桥兽的攻击');
-  if(stage===2 && r.events.filter(e=>e.action==='rope').length!==5)throw new Error('道中四舟或镜中救舟未断缆');
-  if(stage===3 && r.nodesBroken!==3)throw new Error('鹏的三处阵眼未实际击破');
+  if(stage===2){
+    const route=r.events.filter(e=>e.checkpoint).map(e=>e.checkpoint+':'+e.action);
+    if(route.join()!=='W07:rope,W23:ferry,W39:riverSeal,W55:pursuit,MIRAGE:rope')throw new Error('四舟救援或镜中断缆未完成 '+route);
+  }
+  if(stage===3){
+    const route=r.events.filter(e=>e.action==='lightning' && e.checkpoint.startsWith('W')).map(e=>e.checkpoint+':'+e.storm+e.step);
+    if(route.join()!=='W11:single1,W17:fork1,W23:link1,W31:relay1,W31:relay2,W45:seal1')throw new Error('五处引雷或双雷接力未完成 '+route);
+    if(r.nodesBroken!==3)throw new Error('鹏的三处阵眼未实际击破');
+  }
   for(const [name,count] of Object.entries(expectedPhases[stage-1])){
     const seen=r.phases[name];
     if(seen?.length!==count || seen.some((n,i)=>n!==i+1))throw new Error(`${name} 阶段缺失或乱序 ${seen}`);
@@ -168,7 +220,15 @@ try {
   await page.click('.res .rnext.on');
  }
  const end=await page.evaluate(()=>window.__game.state);if(end!=='ending')throw new Error(`终章未到达 ${end}`);
+ await page.$eval('.end-art',art=>art.decode());
+ await new Promise(resolve=>setTimeout(resolve,1200));
+ report.ending=await page.evaluate(()=>({
+   title:document.querySelector('.end h1')?.textContent,
+   saved:[...document.querySelectorAll('.end-record li')].map(row=>row.querySelectorAll('.lantern.lit').length),
+   score:document.querySelector('.end-score b')?.textContent,
+ }));
  await page.screenshot({path:'.shots/expansion/ending.png'});
+ if(report.ending.saved.join()!==expectedRescues.join() || report.ending.score!==report.stages[2].score.toLocaleString('en-US'))throw new Error('尾声与三幕救援或总分不一致');
  if(errors.length)throw new Error(errors.join('\n'));
  report.complete=true;console.log('真实反制/闭环、三关内容与终章通过');
 } catch (error) {
