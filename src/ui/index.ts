@@ -1,5 +1,6 @@
 // 墨空 UI：纯 DOM + CSS。入口 createUI()。时序要求见 tools/ui-preview.ts 顶部与最终报告。
 import { DIFFS, DIFF_ORDER, type Difficulty } from '../core/difficulty';
+import { publicURL } from '../core/assets';
 import { DEFAULT_SETTINGS } from '../types';
 import type {
   DialogueActor, GameUI, HudState, InputState, PopupKind, Rect, ScreenData, ScreenName, Settings, StageResult, UIEvents, WeaponColor,
@@ -227,24 +228,24 @@ export function createUI(): GameUI & PresentationUI {
     if (prev[key] !== on) { prev[key] = on; el.classList.toggle(cls, on); }
   }
 
+  function setHudVisible(visible: boolean) {
+    if (visible === hudVis) return;
+    hudVis = visible;
+    hostL.classList.toggle('off', !visible);
+    hostR.classList.toggle('off', !visible);
+    movesDock.classList.toggle('off', !visible);
+    if (!visible) {
+      motion.clear(challengeEl); motion.clear(comboEl); motion.clear(bossEl); motion.clear(moveFeedbackEl);
+      prev.moveFeedback = null; prev.challengeOn = false; prev.comboOn = false; prev.boss = false;
+      ik.classList.remove('challenging', 'bs');
+      challengeEl.classList.remove('on'); comboEl.classList.remove('on'); moveFeedbackEl.classList.remove('on'); bossEl.classList.remove('on');
+    }
+  }
+
   function hud(s: HudState, visible: boolean) {
     const wasVis = hudVis;
-    if (visible !== hudVis) {
-      hudVis = visible;
-      hostL.classList.toggle('off', !visible);
-      hostR.classList.toggle('off', !visible);
-      movesDock.classList.toggle('off', !visible);
-    }
-    if (!visible) {
-      if (wasVis) {
-        motion.clear(challengeEl); motion.clear(comboEl); motion.clear(bossEl); motion.clear(moveFeedbackEl);
-        prev.moveFeedback = null; prev.challengeOn = false; prev.comboOn = false; prev.boss = false;
-        ik.classList.remove('challenging', 'bs');
-        challengeEl.classList.remove('on'); comboEl.classList.remove('on'); moveFeedbackEl.classList.remove('on'); bossEl.classList.remove('on');
-      }
-      return;
-    }
-
+    setHudVisible(visible);
+    if (!visible) return;
     const nowMs = performance.now();
     const dt = lastHudAt > 0 ? Math.min(0.1, (nowMs - lastHudAt) / 1000) : 1 / 60;
     lastHudAt = nowMs;
@@ -511,9 +512,10 @@ export function createUI(): GameUI & PresentationUI {
     motion.life(d, Math.max(1, duration), 'float', () => motion.remove(d));
   }
   const actorIds: Record<string, string> = {
-    '小满': 'xiaoman', '赤燕': 'chiyan', '老盾': 'laodun', '墨鸢': 'moyuan', '算盘': 'suanpan',
+    '小满': 'xiaoman', '朱雀': 'xiaoman', '曜雀': 'chiyan', '赤燕': 'chiyan', '老盾': 'laodun', '墨鸢': 'moyuan', '算盘': 'suanpan',
     '掌门': 'zhangmen', '铜雀': 'tongque', '纸龙': 'zhilong', '工头': 'gongtou', '藏灯': 'mirage', '蜃': 'mirage',
   };
+  const portraits: Record<string, string> = { '青璃': 'qingli', '衡天': 'hengtian', '雷公': 'leigong' };
   const expressions: Record<string, string> = { '平静': 'calm', '坚定': 'calm', '得意': 'smug', '着急': 'alarmed', '急切': 'alarmed' };
   const silhouette = '<svg viewBox="0 0 96 128" aria-hidden="true"><path d="M22 126c-2-23 9-34 19-39v-9c-10-7-16-19-15-31 0-18 8-30 23-30s23 12 23 30c1 12-5 24-15 31v9c10 5 21 16 19 39Z" fill="currentColor"/><path d="M28 43c-3-20 5-35 22-35 14 0 23 11 22 31l-14-9-10 9-10-7Z" fill="#211c18"/></svg>';
   let capTimer = 0;
@@ -522,7 +524,8 @@ export function createUI(): GameUI & PresentationUI {
     clearTimeout(capTimer); clearInterval(typeTimer);
     const a = typeof actor === 'string' ? { name: actor } : actor;
     const actorId = actorIds[a.name];
-    const portrait = a.expressions?.[expression] ?? a.portrait ?? (actorId ? `art/portraits/${actorId}/${expressions[expression] ?? 'calm'}.png` : undefined);
+    const still = portraits[a.name];
+    const portrait = a.expressions?.[expression] ?? a.portrait ?? (still ? `art/portraits/${still}/calm.webp` : actorId ? `art/portraits/${actorId}/${expressions[expression] ?? 'calm'}.png` : undefined);
     const signal = h('i', 'speech-signal', '', ik); motion.life(signal, .9, 'float', () => motion.remove(signal));
     let d = capL.querySelector<HTMLElement>('.communication');
     const sameActor = d?.dataset.actor === a.name;
@@ -630,7 +633,7 @@ export function createUI(): GameUI & PresentationUI {
       const leaving = scr.cloneNode(true) as HTMLElement;
       leaving.style.pointerEvents = 'none'; leaving.setAttribute('aria-hidden', 'true');
       leaving.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
-      play.appendChild(leaving);
+      scr.after(leaving);
       motion.exit(leaving, () => motion.remove(leaving));
     }
     timers.forEach(clearTimeout); timers = [];
@@ -638,6 +641,7 @@ export function createUI(): GameUI & PresentationUI {
     motion.clear(scr);
     scr.textContent = '';
     scr.className = 'scr';
+    if (scr.parentElement !== play) play.append(scr);
     rows = []; idx = 0; onBack = onConfirm = null; hint = null; horizontal = false;
   }
   function focus(i: number, snd: boolean) {
@@ -675,6 +679,10 @@ export function createUI(): GameUI & PresentationUI {
     if (!hint) return;
     const g = device === 'gamepad';
     const k = hint.dataset.kind!;
+    if (k === 'ending') {
+      hint.textContent = g ? '← → 选择　A 确认　B 返回标题' : '← → 选择　Z / Enter 确认　Esc 返回标题';
+      return;
+    }
     const move = g ? '<b>↑↓</b> 选择' : '<b>↑↓</b> 选择';
     const ok = g ? '<b>A（南）</b> 确认' : '<b>Z / Enter</b> 确认';
     const bk = g ? '<b>B（东）</b> 返回' : '<b>X / Esc</b> 返回';
@@ -691,6 +699,19 @@ export function createUI(): GameUI & PresentationUI {
     if (data?.settings) settings = { ...data.settings };
     if (data?.difficulty) curDiff = data.difficulty;
     if (name === cur && name !== 'none' && name !== 'growth') { updateScreen(name, data); return; }
+    // 同一帧内可以退回标题后立即开局。退出战斗时同步清掉旧演出，避免误删下一关的开场对白。
+    if (name === 'title' || name === 'results' || name === 'gameover' || name === 'ending') {
+      setHudVisible(false);
+      clearTimeout(capTimer);
+      clearInterval(typeTimer);
+      clearLayer(capL);
+      clearLayer(cardL);
+      clearLayer(warnL);
+      ik.querySelectorAll('.speech-signal,.battle-notice').forEach(el => motion.remove(el));
+      motion.clear(fx);
+      mergedPopups.clear();
+      for (const el of pool) el.style.display = 'none';
+    }
     ik.classList.toggle('presentation-hidden', name !== 'none');
     const from = cur;
     if (name === 'settings' && (from === 'title' || from === 'pause')) base = from;
@@ -1098,26 +1119,56 @@ export function createUI(): GameUI & PresentationUI {
   }
 
   // --- 尾声
-  function buildEnding(d?: ScreenData) {
-    scr.classList.add('dim');
-    const box = h('div', 'end', '', scr);
-    const L = (c: string, t: string) => `<div class="ln ${c}">${t}</div>`;
-    const fs = d?.finalScore;
-    box.innerHTML = `<div class="roll">
-${L('s', '终　章')}${L('', '最后一笔落下，<br>裂纹在天幕上逐一愈合。')}
-${L('', '三垣共同供墨，<br>浮城向晨光缓缓落下。')}
-${L('', '师父的名字回到原契，<br>灯河把姓名归还给每个人。')}
-${L('', '朱雀撤回旧律，三曜仍在身旁。<br>山河的下一笔，<br>由众人共同写下。')}
-${L('s', '监　制')}${L('', '墨空 INKSKY')}
-${L('s', '水墨与霓虹')}${L('', '原画　·　程序美术　·　音乐　·　音效')}
-${L('r', '一笔封天')}${L('b', '完')}${fs !== undefined ? L('s', '最终得分') + L('', fmt(fs)) : ''}</div>
-<div class="go">${device === 'gamepad' ? 'A' : 'Z / Enter'}　返回标题</div>`;
-    const roll = box.querySelector<HTMLElement>('.roll')!;
-    motion.credits(roll, pr.h * .5 - roll.offsetHeight + 70 * u);
-    motion.enter(box.querySelector('.go')!, 'panel', 600);
-    onConfirm = onBack = () => ev.onQuitToTitle();
-    box.addEventListener('click', () => ev.onQuitToTitle());
-    box.querySelector('.go')!.addEventListener('click', (e) => { e.stopPropagation(); ev.onQuitToTitle(); });
+  function buildEnding({ savedByStage, finalScore }: ScreenData = {}) {
+    // 尾声用整幅画布。离开时由 clearScreen 将菜单放回竖向战场。
+    ik.append(scr);
+    scr.classList.add('end-screen');
+    const box = h('section', 'end', '', scr);
+    const art = h('img', 'end-art', '', box) as HTMLImageElement;
+    art.alt = '月照晓山，小满回望，乡亲们提着灯从桥上走来。';
+    art.onerror = () => { art.hidden = true; };
+    art.src = publicURL('art/epilogue/homecoming.webp');
+    const copy = h('div', 'end-copy', '', box);
+    const [crew = 0, boats = 0, thunder = 0] = savedByStage ?? [];
+    const [title, quote, action] = !savedByStage
+      ? ['月下归桥', '“小满，回来啦！”', '隔着一条江，她认出了师父的声音。']
+      : crew < MISSIONS[1].max
+      ? ['提灯再渡', '“师父，左岸还有人。”', '小满接过灯，转身又上了桥。']
+      : boats < MISSIONS[2].max
+      ? ['循声寻舟', '“听，还有人在摇橹。”', '小满解开缆绳，迎着水声划去。']
+      : thunder < MISSIONS[3].max
+      ? ['灯照下城', '“还有几条街，灯没亮。”', '小满把笔往耳后一别，提灯下山。']
+      : ['万家灯火', '“小满，人齐了，开饭！”', '师父把灯举过头顶，朝她晃了两下。'];
+    const head = h('header', 'end-heading', `<h1>${title}</h1><span class="inkseal">尾<br>声</span>`, copy);
+    const story = h('p', 'end-story', `<b>${quote}</b>${action}`, copy);
+    if (savedByStage) {
+      const count = (n: number) => n === 2 ? '两' : CN[n];
+      const scenes = [
+        ['晓山', crew ? `${count(crew)}名桥工平安过桥` : '桥工退守左岸'],
+        ['灯河', boats ? `${count(boats)}艘灯舟驶回渡口` : '灯舟仍困在河上'],
+        ['云垣', thunder ? `${count(thunder)}道雷光送到下城` : '下城仍在等灯亮'],
+      ];
+      const record = h('ol', 'end-record', '', copy);
+      scenes.forEach(([place, line], i) => {
+        const amount = savedByStage[i] ?? 0, max = MISSIONS[i + 1].max;
+        const row = h('li', '', `<b>${place}</b><span>${line}</span>${lanterns(amount, max)}`, record);
+        row.setAttribute('aria-label', `${place}，${line}，${amount} / ${max}`);
+        motion.enter(row, 'float', 480 + 130 * i);
+      });
+    }
+    if (finalScore !== undefined) h('p', 'end-score', `最终得分 <b>${fmt(finalScore)}</b>`, copy);
+    const go = h('button', 'go', '返回标题', copy);
+    const credits = h('div', 'end-credits', `<a href="${publicURL('audio/credits.html')}" target="_blank" rel="noopener noreferrer">配乐与音效署名 ↗</a>
+      <p>Musopen · Czech National Symphony Orchestra · RafaelCaro · xserra</p>`, box);
+    const link = credits.querySelector('a')!;
+    link.addEventListener('click', e => e.stopPropagation());
+    setMenu([{ el: go, activate: () => ev.onQuitToTitle() }, { el: credits, activate: () => link.click() }], true);
+    onBack = () => ev.onQuitToTitle();
+    hint = h('p', 'end-hint', '', copy);
+    hint.dataset.kind = 'ending';
+    renderHint();
+    motion.brush(head);
+    motion.enter(story, 'float', 230);
   }
 
   // --- 载入

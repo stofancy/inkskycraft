@@ -148,16 +148,4 @@ export class Motion {
     ];
     this.play(el, frames, { duration }, true, done);
   }
-
-  /** 长篇结尾滚动保持阅读速度；结束后固化终态位置，避免回弹到顶部。 */
-  credits(el: HTMLElement, distance: number) {
-    if (this.reduced) return;
-    this.play(
-      el,
-      [{ transform: 'translateY(100cqh)', easing: EASING.cubic }, { transform: 'translateY(0)', offset: 0.35 }, { transform: `translateY(${distance}px)`, offset: 1 }],
-      { duration: 52000 },
-      false,
-      () => { el.style.transform = `translateY(${distance}px)`; },
-    );
-  }
 }

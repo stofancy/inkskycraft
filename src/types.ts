@@ -132,6 +132,7 @@ export interface ScreenData {
   /** continue 画面倒计时秒数。 */
   countdown?: number;
   finalScore?: number;
+  savedByStage?: number[];
   hiScore?: number;
   settings?: Settings;
   /** 标题画面当前难度。 */

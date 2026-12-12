@@ -34,6 +34,7 @@ export class Game implements UIEvents {
   readonly world: World;
   private stages: StageDef[];
   private stageIdx = 0;
+  private savedByStage = [0, 0, 0];
   private continueT = 0;
   private restMode: 'talent' | 'shop' = 'talent';
   private hudVisible = false;
@@ -224,6 +225,7 @@ export class Game implements UIEvents {
     const w = this.world;
     const def = test?.chapter === 4 ? FINAL_TEST_STAGE : this.debug.stage === 0 && !test ? TEST_STAGE : this.stages[i];
     this.stageIdx = i;
+    if (i === 0 || test) this.savedByStage.fill(0);
     w.resetStage();
     w.stageIndex = def.index;
     w.stageName = def.name;
@@ -251,6 +253,7 @@ export class Game implements UIEvents {
   private toResults(def: StageDef): void {
     const w = this.world;
     const bonus = (w.noMiss ? 200000 : 0) + w.player.bombs * 20000 + w.maxChain * 500 + w.brush.sealed * 100;
+    if (def.index >= 1 && def.index <= 3) this.savedByStage[def.index - 1] = w.rescued;
     const res: StageResult = {
       stage: def.index, stageName: def.name, score: w.score, kills: w.kills, graze: w.graze,
       rescued: w.rescued, ripostes: w.riposte.count,
@@ -267,7 +270,6 @@ export class Game implements UIEvents {
   private toContinue(): void {
     this.state = 'continue';
     this.continueT = 10;
-    this.audio.music('gameover', 1);
     this.ui.screen('continue', { countdown: 10 });
   }
 
@@ -275,6 +277,7 @@ export class Game implements UIEvents {
     const w = this.world;
     saveHiScore(w.hiScore);
     this.state = 'gameover';
+    this.audio.music('gameover', 1);
     this.ui.screen('gameover', { finalScore: w.score, hiScore: w.hiScore });
   }
 
@@ -284,7 +287,7 @@ export class Game implements UIEvents {
     this.state = 'ending';
     this.r.setBackground('title');
     this.audio.music('ending', 2);
-    this.ui.screen('ending', { finalScore: w.score, hiScore: w.hiScore });
+    this.ui.screen('ending', { finalScore: w.score, hiScore: w.hiScore, savedByStage: [...this.savedByStage] });
   }
 
   // ------------------------------------------------------------ 帧
