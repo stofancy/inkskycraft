@@ -5,6 +5,7 @@ import { extractLoops, pointInPoly } from '../core/math';
 import { PI } from './stage3_enemies';
 import { stormSupport, strikePart } from './stage3_extra';
 import { activate, cast, chooseSign, enemyTurn, heldSign, mark, Node, sign } from './stage3_seals';
+import { dive, takeFlight } from './stage3_metamorph';
 
 const Eye: EnemyDef = { sprite: 'b_kun_eye', hp: 165, score: 2500, noCollide: true, drops: 'ink' };
 const Fin: EnemyDef = {
@@ -242,20 +243,7 @@ export const Kun: EnemyDef = {
     e.data.weakLabel = '守住空隙，击破吸口';
     yield* g.phase(e, { hp: 1010, time: 25, name: '吞天' }, () => swallow(g, e, ally));
 
-    e.invulnerable = e.data.decorative = true;
-    e.data.weakWeapon = undefined;
-    e.data.weakLabel = '鲲化鹏';
-    e.data.bodyPhase = 'transform';
-    g.caption('衡天', '我一松手，整座城都会掉下去。', 2.2);
-    g.fx.charge(e.x, 390, 218, .86, [.3, 1, 1]);
-    g.fork(e.tween('angle', 0, .55));
-    g.fork(e.tween('scaleX', .5, .82));
-    g.fork(e.tween('scaleY', .56, .82));
-    yield* e.moveTo(450, 318, .85);
-    g.fx.shockwave(450, 378, 380, 14, .65);
-    g.fx.burst(450, 378, 32, 140, [.3, 1, 1]);
-    g.sfx('boss_phase');
-    yield* e.tween('alpha', 0, .42, 'inQuad');
+    yield* dive(g, e, Fin);
   },
 };
 
@@ -523,21 +511,28 @@ export const Peng: EnemyDef = {
     e.x = 450;
     e.y = 316;
     const wings = pair(g, e, Wing, 'wingL', 'red', '断翼削风', 'wing');
-    for (const w of wings) {
-      w.invulnerable = true;
-      w.scaleX = .48;
-      w.offRot = w.mirror ? -.22 : .22;
-      g.fork(w.tween('scaleX', 1, .82, 'outBack'));
-    }
+    for (const w of wings) w.invulnerable = true;
     // 每道援雷点亮一条街，空缺处保持黑暗。无援时最后一笔仍能止住下坠。
     g.bg(7, 0);
     g.bg(6, 1, 1.5);
     g.bg(5, g.rescued, 1.5);
-    g.fx.shockwave(450, 362, 505, 14, .8);
-    e.scaleY = .78;
-    yield* e.tween('scaleY', 1, .86, 'outBack');
-    raise(g, wings, 0, .6);
-    yield* e.moveTo(450, 303, .65);
+    const m = g.liveEnemies().find(n => n.data.kunShell)?.data.kunShell;
+    if (m) {
+      yield* takeFlight(g, m, e, wings);
+      for (const w of wings) mark(w, 'red', '断翼削风', 'wing');
+    } else {
+      // 演武直达鹏的任一招，保留原来的短入场。
+      for (const w of wings) {
+        w.scaleX = .48;
+        w.offRot = w.mirror ? -.22 : .22;
+        g.fork(w.tween('scaleX', 1, .82, 'outBack'));
+      }
+      g.fx.shockwave(450, 362, 505, 14, .8);
+      e.scaleY = .78;
+      yield* e.tween('scaleY', 1, .86, 'outBack');
+      raise(g, wings, 0, .6);
+      yield* e.moveTo(450, 303, .65);
+    }
     if (start <= 1) {
       for (const w of wings) w.invulnerable = false;
       yield* g.phase(e, { hp: 1380, time: 29, name: '鹏断律' }, () => wingbeat(g, e, wings, ally));

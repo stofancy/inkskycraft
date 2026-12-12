@@ -38,6 +38,8 @@ const cues: Record<Clip, Cue> = {
   ricochet: { gap: .26, rest: .16, gain: .48, foreground: true },
   rush: { gap: .7, gain: .82, foreground: true, focus: [.36, .48] },
   lamp: { gap: .105, gain: .34, foreground: true }, festival: { gap: .8, gain: .54, foreground: true },
+  metamorph_dive: { gap: 1, gain: .72, foreground: true, focus: [.66, .56] },
+  metamorph_wings: { gap: 1, gain: .82, foreground: true, focus: [1, .46] },
   safe: { gap: .22, gain: .86, foreground: true, focus: [.32, .44] },
   plank: { gap: .32, gain: .79, foreground: true, focus: [.32, .5] },
   menu_move: { gap: .085, gain: .37, foreground: true },

@@ -12,6 +12,7 @@ export enum RS {
   Bolt = 6,        // 雷主干：飞白干笔断续（加色）
   Glow = 7,        // 纯软辉光（加色）
   Calligraphy = 8, // 朱墨笔锋：沿程飞白，实色混合
+  Surf = 10,       // 水浪：湿墨与碎白沫
   InkHalo = 9,     // 湿墨环：纤维边与向外渗化
 }
 
@@ -75,6 +76,16 @@ void main() {
       pigment += vec3(1.8,1.22,.26) * vein * (.65 + .35 * sin(u * .034 - uTime * 6.));
     }
     o = vec4(pigment * alpha, alpha);
+  } else if (s == 10) {
+    // 浪花只扭动色带，不让高频波纹扭折三角网。+v 朝上，沿法线铺开白沫。
+    float foam = noise(vec2(u*.073,v*3.1));
+    float stipple = noise(vec2(u*.28,v*13.));
+    float d = v + (foam-.5)*.33 + (stipple-.5)*.17;
+    float a = smoothstep(-.94,-.26,d) * (1.-smoothstep(.64,.9,d)) * A;
+    float lap = smoothstep(.16,.56,d+(stipple-.5)*.5);
+    vec3 water = mix(vec3(.006,.053,.10), c, (.49+.51*foam)*smoothstep(-.65,.29,d));
+    vec3 white = vec3(1.02,1.58,1.45) * (.66+.34*stipple);
+    o = vec4(mix(water,white,lap)*a,a);
   } else if (s == 8 || s == 9) {
     float along = u / max(vLen, 1.0);
     float av = abs(v);

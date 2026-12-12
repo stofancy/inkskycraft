@@ -1,6 +1,6 @@
 # 飞行与救援拟音来源
 
-[成品目录](../../public/audio/sfx/organic/)共有 36 组、81 个 Ogg Vorbis 文件。全部以现场拟音或真实乐器的录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
+[成品目录](../../public/audio/sfx/organic/)共有 38 组、83 个 Ogg Vorbis 文件。全部以现场拟音或真实乐器的录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
 
 ## 剪辑和播放
 
@@ -12,6 +12,7 @@
 | 命中、撞甲和反弹 | 普通命中用木片和石块。撞甲叠入金属碰撞和链节，反弹以竹竿掠风和水沫为主，铁砧余响和链节退到后面。 |
 | 击破和爆发 | 小目标破裂用木板落地、石块碰撞和布料。大目标叠入现场雷声、大鼓和钹。灵墨爆发用越南筝真实上行扫弦，以鼓、锣和水声收束。 |
 | 吞桥兽 | 叠合狮吼和犬类咆哮，起声处加入水花和扑翼。 |
+| 鲲化鹏 | 鲲低头时，木片和链节先扣紧，近处的入水声随后展开，水沫退去时露出换羽的摩擦声。鹏展翼和下扑分别取自两组鸟翼扑动，外套掠过和阵风补足气流，关节处保留木片与链节的轻响。 |
 | 架桥和过桥 | 木板先后落地，最后一块叠入闷击框鼓。每人上岸时先响木地板脚步，约 60 毫秒后拨弦，随后响起手持音条的余韵。按顺序原速播放 `safe_1`、`safe_2`、`safe_3`，三个音高已写入录音。 |
 | 运笔和蓄势 | 起落笔用真笔刷、钢笔、翻纸和泼水。运笔循环用 128 毫秒交叉淡化。慢动作和蓄势中倒放部分水声、拍翅或锣钹尾音，形成吸气般的渐强。 |
 | 百灯竞渡 | 接灯是纸响、木块轻击和水花。收齐五灯才响筝弦，过完五阵时换成扫弦与排铃。 |
@@ -27,28 +28,28 @@
 | Anthousai | [coins - in cloth 03.wav](https://freesound.org/people/Anthousai/sounds/336573/) | 硬币落在布上 | `item`、`medal` |
 | BenjaminNelan | [Paper Rustle](https://freesound.org/people/BenjaminNelan/sounds/353125/) | 纸页摩擦 | `lamp`、`brush_release`、`graze`、`menu_back`、`menu_move`、`menu_ok` |
 | craigsmith | [R11-45-Growling Dog.wav](https://freesound.org/people/craigsmith/sounds/479637/) | 大型犬近处低吼 | `roar` |
-| craigsmith | [R21-40b-Bird Wings Flapping.wav](https://freesound.org/people/craigsmith/sounds/479605/) | 室内鸟翼扑动 | `bomb`、`bullet_time`、`roar`、`rush`、`shot_purple`、`shot_red` |
+| craigsmith | [R21-40b-Bird Wings Flapping.wav](https://freesound.org/people/craigsmith/sounds/479605/) | 室内鸟翼扑动 | `bomb`、`bullet_time`、`roar`、`rush`、`shot_purple`、`shot_red`、`metamorph_wings` |
 | craigsmith | [S01-09_Short lion roars.wav](https://freesound.org/people/craigsmith/sounds/675443/) | 短促狮吼 | `roar` |
 | craigsmith | [S10-20 Heavy stone falling onto stone.wav](https://freesound.org/people/craigsmith/sounds/675741/) | 重石落在石面 | `explode_boss`、`explode_l`、`explode_m`、`explode_s`、`hit`、`hit_armor` |
-| felix.blume | [Water Splash](https://freesound.org/people/felix.blume/sounds/434978/) | Sara Lana 在罗马尼亚录制的近距离入水声 | `bomb`、`bullet_time`、`laser_fire`、`roar`、`water` |
+| felix.blume | [Water Splash](https://freesound.org/people/felix.blume/sounds/434978/) | Sara Lana 在罗马尼亚录制的近距离入水声 | `bomb`、`bullet_time`、`laser_fire`、`roar`、`water`、`metamorph_dive` |
 | hanasmusic | [Fountainpen_Write_1_Texture](https://freesound.org/people/hanasmusic/sounds/841413/) | 钢笔接触纸面 | `brush_loop`、`brush_start` |
 | IENBA | [Footsteps on wood floor](https://freesound.org/people/IENBA/sounds/485421/) | 木地板脚步 | `safe` |
 | Infinita08 | [Lightning Thunder Crack](https://freesound.org/people/Infinita08/sounds/729539/) | 近场雷声 | `bomb`、`explode_boss`、`explode_l`、`explode_m`、`laser_fire` |
 | krokoi63 | [Painting, many short brush strokes](https://freesound.org/people/krokoi63/sounds/415518/) | 短促笔刷 | `brush_loop`、`brush_release`、`brush_start`、`bullet_time`、`medal`、`menu_back`、`seal`、`shot_blue`、`shot_red` |
-| kyles | [chain thick rattle hooked onto metal1.wav](https://freesound.org/people/kyles/sounds/452576/) | 粗链撞击金属 | `hit_armor`、`ricochet` |
+| kyles | [chain thick rattle hooked onto metal1.wav](https://freesound.org/people/kyles/sounds/452576/) | 粗链撞击金属 | `hit_armor`、`ricochet`、`metamorph_dive`、`metamorph_wings` |
 | Mihacappy | [paperrustle.wav / Notebook Page Flipping](https://freesound.org/people/Mihacappy/sounds/814247/) | 笔记本连续翻页 | `brush_start`、`counter_fail`、`item`、`menu_move`、`shot_purple` |
 | Mihacappy | [wrench_impacts.wav](https://freesound.org/people/Mihacappy/sounds/835174/) | 扳手碰击 | `hit_armor`、`ricochet`、`slash` |
 | nicoproson | [Couple of coins on wood top](https://freesound.org/people/nicoproson/sounds/776504/) | 硬币落在木台 | `medal` |
-| Nox_Sound | [Foley_Clothes_Jacket_Whoosh_Sequence_Stereo.wav](https://freesound.org/people/Nox_Sound/sounds/495390/) | 外套快速掠过 | `brush_release`、`graze`、`shot_blue`、`shot_red`、`slash` |
+| Nox_Sound | [Foley_Clothes_Jacket_Whoosh_Sequence_Stereo.wav](https://freesound.org/people/Nox_Sound/sounds/495390/) | 外套快速掠过 | `brush_release`、`graze`、`shot_blue`、`shot_red`、`slash`、`metamorph_wings` |
 | PelicanPolice | [Fabric flaps](https://freesound.org/people/PelicanPolice/sounds/580967/) | 抖动布料 | `explode_s`、`laser_charge`、`laser_fire`、`shot_purple`、`slash` |
 | qubodup | [SWOSH-01 44.1kHz](https://freesound.org/people/qubodup/sounds/59988/) | 竹竿掠风 | `ricochet` |
 | qubodup | [Swipe Whoosh](https://freesound.org/people/qubodup/sounds/60007/) | 竹竿掠风 | `graze`、`ricochet`、`slash` |
 | qubodup | [Swoosh Metal Rod Swing Sound made with Bamboo Stick](https://freesound.org/people/qubodup/sounds/60006/) | 竹竿掠风 | `graze`、`ricochet`、`slash` |
-| qubodup | [Water Splash 2](https://freesound.org/people/qubodup/sounds/210427/) | 浇水声 | `lamp`、`festival`、`brush_release`、`brush_start`、`counter_success`、`extend`、`plank`、`ricochet`、`rush`、`safe`、`shot_blue`、`water` |
+| qubodup | [Water Splash 2](https://freesound.org/people/qubodup/sounds/210427/) | 浇水声 | `lamp`、`festival`、`brush_release`、`brush_start`、`counter_success`、`extend`、`plank`、`ricochet`、`rush`、`safe`、`shot_blue`、`water`、`metamorph_dive` |
 | qubodup | [Whoosh](https://freesound.org/people/qubodup/sounds/60013/) | 竹竿掠风 | `graze`、`ricochet`、`slash` |
-| SamsterBirdies | [Heavy gusts of wind](https://freesound.org/people/SamsterBirdies/sounds/565140/) | 阵风 | `laser_charge` |
-| TheLittleCrow | [Wooden Planks Dropping on Concrete, Breaking Wood](https://freesound.org/people/TheLittleCrow/sounds/589866/) | 木板撞地与断裂 | `counter_fail`、`explode_boss`、`explode_l`、`explode_m`、`explode_s`、`hit`、`plank` |
-| unfa | [wood plank impact ground hits forest bouncing](https://freesound.org/people/unfa/sounds/857862/) | 木板从不同高度落地 | `counter_fail`、`explode_l`、`explode_m`、`explode_s`、`hit`、`item`、`menu_back`、`menu_ok`、`plank`、`safe`、`seal` |
+| SamsterBirdies | [Heavy gusts of wind](https://freesound.org/people/SamsterBirdies/sounds/565140/) | 阵风 | `laser_charge`、`metamorph_dive`、`metamorph_wings` |
+| TheLittleCrow | [Wooden Planks Dropping on Concrete, Breaking Wood](https://freesound.org/people/TheLittleCrow/sounds/589866/) | 木板撞地与断裂 | `counter_fail`、`explode_boss`、`explode_l`、`explode_m`、`explode_s`、`hit`、`plank`、`metamorph_wings` |
+| unfa | [wood plank impact ground hits forest bouncing](https://freesound.org/people/unfa/sounds/857862/) | 木板从不同高度落地 | `counter_fail`、`explode_l`、`explode_m`、`explode_s`、`hit`、`item`、`menu_back`、`menu_ok`、`plank`、`safe`、`seal`、`metamorph_dive` |
 
 ## Versilian Studios 乐器录音
 

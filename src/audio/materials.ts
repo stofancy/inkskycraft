@@ -36,6 +36,7 @@ export const TAKES = {
   explode_s: 4, explode_m: 3, explode_l: 3, explode_boss: 1, slash: 3, graze: 3, item: 3,
   brush_start: 2, brush_release: 2, brush_loop: 1, menu_move: 2, menu_ok: 1, menu_back: 1,
   lamp: 3, festival: 3,
+  metamorph_dive: 1, metamorph_wings: 1,
   water: 2, roar: 1, plank: 1, rush: 1, seal: 1, warning: 1, safe: 3, counter_success: 1,
   counter_fail: 1, bomb: 1, extend: 1, laser_charge: 2, laser_fire: 2, bullet_time: 1, medal: 3,
 } as const;
@@ -52,6 +53,7 @@ export const EFFECTS: Record<Effect, Clip> = {
   brush_start: 'brush_start', brush_release: 'brush_release', bullet_time: 'bullet_time',
   slash: 'slash', seal: 'seal', roar: 'roar', ricochet: 'ricochet', rush: 'rush',
   lamp: 'lamp', festival: 'festival',
+  metamorph_dive: 'metamorph_dive', metamorph_wings: 'metamorph_wings',
   plank: 'plank', safe: 'safe', counter_success: 'counter_success', counter_fail: 'counter_fail',
   skill_unlock: 'extend', player_die: 'explode_l', extend: 'extend', warning: 'warning',
   menu_move: 'menu_move', menu_ok: 'menu_ok', menu_back: 'menu_back',

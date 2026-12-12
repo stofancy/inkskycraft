@@ -4,6 +4,7 @@ import type { Input } from '../core/input';
 import { Rng, angleTo, approach, clamp, segDist2 } from '../core/math';
 import { Clock, Scope, fork, until, wait, type Co } from '../core/tasks';
 import { PK } from '../gl/particles';
+import { tideBeat, turningTide } from '../art/turning-tide';
 import { RS } from '../gl/ribbons';
 import type { Renderer } from '../gl/renderer';
 import { SHEETED } from '../art/sprites_ch1_art';
@@ -129,6 +130,7 @@ export class World implements G {
 
   // Boss 显示
   private bossE: Enemy | null = null;
+  get transforming(): boolean { return !!this.bossE?.data.metamorph; }
   private bossPhases = 0;
   private bossPhaseT = 0;
   private bossPhaseLimit = 0;
@@ -352,6 +354,12 @@ export class World implements G {
 
     // 协程（关卡脚本 + 敌人 AI）
     this.root.tick();
+    const morph = this.bossE?.data.metamorph;
+    if (morph) {
+      // 鲲与鹏交班时共用同一副甲壳，计时连续，入水与第一下振翅各响一次。
+      tideBeat(this, morph.kun.data.tideAt ?? 0, morph.elapsed);
+      morph.kun.data.tideAt = morph.elapsed;
+    }
     this.bridge?.animate(dt);
 
     // 敌人更新 + 原地压缩
@@ -906,6 +914,7 @@ export class World implements G {
         }
       }
     }
+    if (this.bossE?.data.metamorph) turningTide(r.ribbonMid, this.bossE.data.metamorph.elapsed);
     this.race?.draw();
     this.bridge?.draw();
     this.riposte.draw(r);
