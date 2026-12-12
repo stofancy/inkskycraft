@@ -292,7 +292,8 @@ export class BridgeRaid {
       w.sfx('safe', { take: w.rescued, pan: .47 });
       const x = porterX(i, 1);
       w.fx.burst(x, DECK - 40, 21, 136, [2, 1.5, .46]);
-      w.ui.popup(Math.min(x, 764), DECK - 119, '上岸 +10,000', 'chain');
+      // 计分浮字一秒收起，避开交灯处，也让下一人的奖励能单独出现。
+      w.ui.popup(670, DECK - 171, '上岸 +10,000', 'score');
     }
     if (this.crossing >= 1 || this.retreat.filter(Boolean).length === 3) {
       this.leaving = dt;
@@ -307,7 +308,7 @@ export class BridgeRaid {
   draw() {
     const s = this.plan;
     this.w.r.drawRiver(this.time, this.construction, this.crossing,
-      s.stroke, s.reverse, this.retreat, this.alpha);
+      s.stroke, s.reverse, this.retreat, this.alpha, this.attack);
     this.rebound?.draw(this.w.r);
     if (this.exposed) {
       const p = this.beast.anchor('core');

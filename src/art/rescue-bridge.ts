@@ -1,11 +1,17 @@
 // 晓山断桥。两岸按山水长卷分层，桥板、悬索与过桥人的落脚点都来自同一笔。
 import { clamp, lerp, TAU } from '../core/math';
+import { drawFestivalLamp } from './festival';
 import { PAL as P, brushStroke, dryBrush, inkOutline, pathFrom, rng, type Pt } from './style';
 
 type Ctx = CanvasRenderingContext2D;
 const LEFT = 235, RIGHT = 665, DECK = 760;
 const unit = (n: number) => clamp(n, 0, 1);
+function ease(n: number) {
+  const u = unit(n);
+  return u*u*(3-2*u);
+}
 const slate = '#233236', pine = '#283831', sun = '#ffdf92';
+export interface BridgeWarning { worker: number; x: number; elapsed: number; windup: number }
 
 function shape(c: Ctx, points: Pt[], color: string, width = 0) {
   const path = pathFrom(points);
@@ -35,6 +41,44 @@ function wash(c: Ctx, x: number, y: number, w: number, h: number, color: string)
   // 径向渐变保留边缘的原色，避免透明黑在纸面上形成一圈灰边。
   g.addColorStop(0, color); g.addColorStop(1, color.slice(0, 7) + '00');
   c.fillStyle = g; c.fillRect(-1, -1, 2, 2);
+  c.restore();
+}
+
+// 共用竞渡花灯的纸罩和流苏，预绘六帧供桥头、桥工和亭檐缩放。
+const lamps = { lamp: [] as HTMLCanvasElement[], wisp: [] as HTMLCanvasElement[] };
+function lamp(c: Ctx, x: number, y: number, w: number, t: number, red = false) {
+  const kind = red ? 'lamp' : 'wisp', frame = Math.floor(t * 8) % 6;
+  let img = lamps[kind][frame];
+  if (!img) {
+    img = lamps[kind][frame] = document.createElement('canvas');
+    img.width = 68; img.height = 88;
+    drawFestivalLamp(img.getContext('2d')!, 34, 44, 68, frame, kind);
+  }
+  c.drawImage(img, x-w/2, y-w*44/68, w, w*88/68);
+}
+
+/** 桥桩向断口探出一根短梁。判定中心在灯腹，落笔后金环转青。 */
+export function drawBridgeAnchor(c: Ctx, x: number, y: number, lit: boolean, t: number) {
+  c.save();
+  c.translate(x, y);
+  c.lineCap = c.lineJoin = 'round';
+  const side = x === LEFT ? -1 : 1;
+  const beam: Pt[] = [[side*21,-46],[side*21,-61],[-side*8,-61]];
+  line(c,beam,P.ink,9);
+  line(c,beam,P.bronze,5);
+  line(c,[[side*21,-81],[side*21,-57]],P.ink,8);
+  line(c,[[side*21,-81],[side*21,-57]],P.bronze,4);
+  line(c,[[side*21,-64],[-side*8,-64]],P.gold,1.7);
+  line(c,[[0,-62],[0,-24]],P.ink,5);
+  line(c,[[0,-62],[0,-24]],P.gold,2);
+  const color = lit ? '#6effd7' : '#ffdf7b';
+  wash(c,0,0,78,83,lit?'#34d5aacc':'#ff952ac9');
+  const r = lit ? 43 : 46 + 2.5*Math.sin(t*5);
+  c.beginPath(); c.arc(0,0,r,0,TAU);
+  c.fillStyle = lit ? '#0f564bd6' : '#42190dab'; c.fill();
+  c.lineWidth=10; c.strokeStyle='#142326'; c.stroke();
+  c.lineWidth=5; c.strokeStyle=color; c.stroke();
+  lamp(c,0,5,59,t,true);
   c.restore();
 }
 
@@ -92,7 +136,7 @@ function oldPine(c: Ctx) {
   }
 }
 
-// 出檐、瓦垄与透光的驿亭。安全一侧的橙灯和左岸的求救巾同色。
+// 驿亭只留空钩。谁过了桥，谁手上的灯才会挂在这里。
 function pavilion(c: Ctx) {
   for (const x of [771,811,883]) {
     line(c,[[x,594],[x,770]],P.ink,12);
@@ -117,7 +161,19 @@ function pavilion(c: Ctx) {
   brushStroke(c,[[821,462],[824,489],[861,512],[915,513]],1,10,P.ink2);
   line(c,[[749,605],[901,612]],P.ink,12);
   line(c,[[749,601],[901,608]],P.gold2,2);
+  for(let i=0;i<3;i++) {
+    const x=porterX(i,1)+16;
+    const cord:Pt[]=[[x,608],[x,641],[x+3,645],[x+7,641]];
+    line(c,cord,P.ink,5);
+    line(c,cord,P.gold,1.9);
+    oval(c,x,617,4,5,P.cinnabar3);
+    oval(c,x,615,3,2,sun);
+  }
 }
+
+// 最后一块顺着断口收为楔形，承接笔迹铺出的第一块桥板。
+const plank=(x:number):Pt[]=>[[x,768],[Math.min(LEFT,x+21),768],
+  [Math.min(LEFT,x+33),744],[Math.min(LEFT-2,x+13),744]];
 
 function pier(c: Ctx) {
   for (const x of [115,196]) {
@@ -128,9 +184,10 @@ function pier(c: Ctx) {
   }
   const beam=shape(c,[[-5,747],[238,750],[233,757],[247,761],[227,765],[241,770],[226,781],[-5,781]],P.ink2,2);
   dryBrush(c,beam,[-5,755,250,24],P.paper3,{angle:0,count:130,alpha:.55,len:49});
-  for (let x=-5; x<225; x+=23) {
-    shape(c,[[x,768],[x+21,768],[x+33,744],[x+13,744]],x%3?P.bronze:'#946c46',1.4);
-    line(c,[[x,767],[x+13,744],[x+30,744]],P.paper3,1.5);
+  for (let x=-5; x<LEFT; x+=23) {
+    const face=plank(x);
+    shape(c,face,x%3?P.bronze:'#946c46',1.4);
+    line(c,[[x,767],face[3],face[2]],P.paper3,1.5);
     oval(c,x+8,764,1.7,1.2,P.ink);
   }
   for (const x of [14,214]) {
@@ -210,25 +267,7 @@ export function bridgeLandscape(): HTMLCanvasElement {
   return landscape=layer;
 }
 
-function beacon(c: Ctx, t: number, crossed: number, retreat: Retreats) {
-  // 每人到岸后点亮自己头顶的灯，撤离者的灯保持暗色。
-  for(const [x,y,s,i] of [[741,596,1,2],[798,615,.7,1],[871,617,.8,0]]) {
-    const light = retreat[i] ? 0 : unit((crossed-.74-i*.11)*30);
-    c.save(); c.translate(x,y); c.rotate(.14*Math.sin(t*2.5+x)+.09); c.scale(s,s);
-    line(c,[[0,0],[0,66],[3*Math.sin(t*3),77]],P.ink2,2);
-    oval(c,0,37,14,19,P.cinnabar3);
-    if(light>0){
-      c.save(); c.globalAlpha*=light*(.92+.07*Math.sin(t*5));
-      wash(c,0,37,75,76,'#ff9632d0');
-      oval(c,0,37,13,18,P.cinnabar);
-      oval(c,0,37,9,17,P.glowFire);
-      oval(c,-2,36,4,15,sun); c.restore();
-    }
-    for(let i=-2;i<=2;i++) line(c,[[-12,37+i*5],[12,37+i*5]],'#713a1c91',1);
-    for(const y of [18,55]) line(c,[[-7,y],[7,y]],P.ink,4);
-    for(let i=-1;i<=1;i++) line(c,[[0,58],[Math.sin(t*3)*5+i*2,79]],P.cinnabar2,1.9);
-    c.restore();
-  }
+function flagAtInn(c: Ctx, t: number) {
   line(c,[[714,731],[704,523]],P.ink2,5);
   oval(c,704,523,4,7,P.gold);
   const flag: Pt[] = [], hem: Pt[] = [];
@@ -267,7 +306,36 @@ export function deckHeight(pts: readonly number[], x: number): number {
   return DECK;
 }
 
-function crossingSpan(c: Ctx, t: number, p: number, pts: readonly number[], reverse: boolean) {
+// 红光追着脚步铺到预判落点。第二次落点常在驿亭前，岸上固定木板也要接上。
+function warningTrail(c: Ctx, crossing: number, a: BridgeWarning) {
+  const from=porterX(a.worker,crossing);
+  const front=lerp(from,a.x,unit(a.elapsed/(a.windup*.62)));
+  const board=(face:Pt[])=>{
+    const x=(face[0][0]+face[1][0])*.5;
+    if (x<from-9 || x>a.x+9) return;
+    c.save();
+    c.globalAlpha*=.45+.55*unit((front+10-x)/18);
+    shape(c,face,'#e5290ddb');
+    line(c,[face[0],face[1]],'#ff6b31',5);
+    line(c,[face[0],face[3]],'#72261b',1.8);
+    if (x<=front && (front-x<24 || Math.cos((front-x)*.065+a.elapsed*8)>.4)) {
+      line(c,[face[0],face[1]],'#fff1a2',3.4);
+    }
+    c.restore();
+  };
+  for(const mirror of [false,true]){
+    if(mirror?a.x<RIGHT:from>LEFT) continue;
+    for(let x=-5;x<LEFT;x+=23){
+      const face=plank(x);
+      if(mirror) for(const p of face) p[0]=900-p[0];
+      board(face);
+    }
+  }
+  return board;
+}
+
+function crossingSpan(c: Ctx, t: number, p: number, pts: readonly number[], reverse: boolean,
+  mark?: (face:Pt[])=>void) {
   const count=26, stride=(RIGHT-LEFT)/count;
   const u = (i:number) => reverse ? 1-i/count : i/count;
   const x = (i:number) => lerp(LEFT,RIGHT,u(i));
@@ -295,6 +363,7 @@ function crossingSpan(c: Ctx, t: number, p: number, pts: readonly number[], reve
     line(c,[face[0],face[1]],P.gold,2.2);
     line(c,[face[0],face[3]],P.paper3,1.2);
     line(c,[[x0,y0+17],[x1,y1+17]],P.cinnabar2,2.3);
+    mark?.(face);
     if(i%2===0) {
       const cy=y0-(62-28*Math.sin(u(i)*Math.PI))*split;
       cable.push([x0,cy]);
@@ -327,8 +396,9 @@ export function porterX(i: number, crossing: number): number {
   return lerp(176-i*58,858-i*56,unit((crossing-i*.11)/.74));
 }
 
-// 受惊时先俯身护头，再沿来路退到左岸。用受阻瞬间的进度算回程，避免中途瞬移。
-function porter(c: Ctx, i: number, t: number, crossing: number, pts: readonly number[], retreat?: PorterRetreat) {
+// 灯随手提起，遇险时收在胸前，到岸后抬到檐下。撤离者一路带灯退回。
+function porter(c: Ctx, i: number, t: number, crossing: number, pts: readonly number[],
+  retreat?: PorterRetreat, warning?: BridgeWarning, lowering = 0) {
   const start=porterX(i,0), finish=porterX(i,1);
   const distance=porterX(i,retreat?.crossing ?? crossing)-start;
   const elapsed=retreat ? Math.max(0,t-retreat.time) : 0;
@@ -336,16 +406,20 @@ function porter(c: Ctx, i: number, t: number, crossing: number, pts: readonly nu
   const x=start+remaining, y=deckHeight(pts,x);
   const walking=unit(Math.min(remaining,finish-x)/22);
   const stride=remaining*TAU/68;
-  const wave=retreat?0:(1-walking)*Math.sin(6*t+i*2);
-  const bow=retreat?0:Math.sin(Math.PI*unit((crossing-.74-i*.11)*25));
+  const arrival=crossing-.74-i*.11;
+  const protect=retreat?1:ease((warning?.elapsed ?? lowering)/.24);
+  const lift=warning?0:ease((arrival+.028)/.046)*(1-protect);
+  const release=lift*ease((arrival-.016)/.023);
+  const bow=lift*Math.sin(Math.PI*unit((arrival-.012)/.028));
   const duck=retreat ? Math.max(unit(elapsed*12)*unit(2.6-elapsed*10),unit((44-remaining)/44)*unit(elapsed*6)) : 0;
   const cloth=duck>.85 ? '#67594a' : [P.cinnabar2,P.verdigris2,'#485165'][i];
-  const facing=retreat ? (elapsed>.13?-1:1) : (x===finish?-1:1);
+  const turn=retreat?1-2*ease((elapsed-.04)/.22):1;
+  const facing=turn<0?-1:1;
   c.save(); c.translate(x,y);
   oval(c,0,1,19,4,'#22140685');
   c.scale(facing*1.1,1.1);
   const bounce=walking*Math.cos(stride*2)*1.8+Math.sin(t*3+i)*.75;
-  const hip=-26+bounce+14*duck;
+  const hip=-26+bounce+12*duck+4*protect;
   // 大腿与小腿分两段，着地脚沿桥面采样，摆动腿屈膝。
   for(const d of [1,-1]){
     const sx=d*Math.sin(stride)*walking*13+d*7*(1-walking);
@@ -357,46 +431,62 @@ function porter(c: Ctx, i: number, t: number, crossing: number, pts: readonly nu
     line(c,[knee,[sx,sy-5]],'#b4a081',3);
     line(c,[foot,[sx+5,sy-2]],P.ink,4);
   }
-  c.translate(0,hip); c.rotate((retreat ? .32 : .12)*walking+.43*bow+.69*duck);
-  const arm=(d:number)=>{
-    const reaching=!retreat && d===1 && (remaining<24 || x===finish);
-    const swing=Math.sin(stride)*walking*facing;
-    const elbow:Pt=[d*(reaching?19:11),reaching?-27:-8];
-    const wrist:Pt=reaching?[22+8*wave,-46+4*wave]:
-      [d*(6+swing*13)+6,-4*walking-d*swing*6+2];
-    if (bow>0) {
-      elbow[0]=lerp(elbow[0],6+d*8,bow); elbow[1]=lerp(elbow[1],-7,bow);
-      wrist[0]=lerp(wrist[0],16+d*1.5,bow); wrist[1]=lerp(wrist[1],-16,bow);
-    }
-    if (duck>0) {
-      elbow[0]=lerp(elbow[0],d*14,duck); elbow[1]=lerp(elbow[1],-18,duck);
-      wrist[0]=lerp(wrist[0],d*10,duck); wrist[1]=lerp(wrist[1],-31,duck);
-    }
-    line(c,[[d*4,-18],elbow,wrist],P.ink,9);
-    line(c,[[d*4,-18],elbow],cloth,7);
+  const tilt=(retreat ? .32 : .12)*walking+.33*bow+.52*duck+.19*protect;
+  const sway=Math.sin(3*t+i*2.2);
+  const carryX=lerp(26+2*Math.sin(stride)*walking,20,protect);
+  const carryY=lerp(-64+walking*18+3*sway+bounce,hip-12,protect);
+  const lx=lerp(carryX*Math.abs(turn),(16+2*sway)/1.1,lift);
+  const ly=lerp(carryY,(661-y)/1.1,lift);
+  const pulse=warning?Math.sin(warning.elapsed*12):0;
+  const glow=warning?46+pulse*10:34+lift*18+bow*21;
+  wash(c,lx,ly-2,glow,glow,warning?'#ff230edf':retreat?'#ffac2166':'#ffac21c3');
+  const arm=(side:number,wrist:Pt)=>{
+    const shoulder:Pt=[side*4+Math.sin(tilt)*18,hip-Math.cos(tilt)*18];
+    const elbow:Pt=[lerp(shoulder[0],wrist[0],.5)+side*5,lerp(shoulder[1],wrist[1],.5)+7];
+    line(c,[shoulder,elbow,wrist],P.ink,9);
+    line(c,[shoulder,elbow],cloth,7);
     line(c,[elbow,wrist],'#d7ae79',4);
     oval(c,wrist[0],wrist[1],3,3.4,P.paper2);
   };
-  arm(1);
+  c.save();
+  c.translate(0,hip); c.rotate(tilt);
   shape(c,[[-8,-21],[6,-22],[9,-9],[8,5],[-14,6],[-10,-8]],cloth,2.5);
   line(c,[[-5,-20],[2,-13],[7,-20]],P.paper2,2.1);
   line(c,[[-10,-5],[7,-7]],P.ink,4);
   line(c,[[-10,-6],[7,-8]],P.gold,1.5);
-  arm(-1);
   oval(c,0,-28,8,9,P.ink);
   oval(c,4,-27,5,6,'#d1915b');
   // 风把头巾吹向断桥一侧。
   line(c,[[-4,-21],[-16,-23],[-25,-19+3*Math.sin(t*6+i)]],i?P.paper3:P.cinnabar,3);
-  c.rotate(-.13+.06*wave);
+  c.rotate(-.13+.06*sway-.16*protect);
   shape(c,[[-19,-30],[0,-43],[18,-30],[9,-28],[-11,-28]],'#aa6927',2);
   shape(c,[[-18,-30],[0,-42],[5,-31]],P.gold);
   line(c,[[-18,-30],[16,-30]],sun,1.6);
+  c.restore();
+
+  // 提灯杆挑上檐钩，交灯时伸长的是杆，手臂只抬到斗笠旁。
+  const gripX=lerp(lx-8,lx+5,lift), gripY=Math.max(-66,ly-2);
+  const wrist:Pt=[lerp(gripX,13-5*bow,release),lerp(gripY,hip+1-12*bow,release)];
+  if(release<1) {
+    const pole:Pt[]=[[gripX,gripY+2],[gripX,ly-16],[lx,ly-16]];
+    c.save(); c.globalAlpha*=1-release;
+    line(c,pole,P.ink,4); line(c,pole,sun,1.6); c.restore();
+  }
+  arm(1,wrist);
+  const opacity=c.globalAlpha;
+  if(retreat) c.globalAlpha*=1-.4*unit(elapsed*3);
+  if(warning) wash(c,lx,ly-2,24,24,'#ff280da3');
+  lamp(c,lx,ly,warning?33+2*pulse:28+lift*4,t+i,!!warning);
+  c.globalAlpha=opacity;
+  // 空着的一手随步伐摆动，遇险时从下托住灯座，抵岸时拱手。
+  const swing=Math.sin(stride)*walking*facing;
+  arm(-1,[lerp(-10-12*swing+15*bow,lx-4,protect),lerp(hip+2+4*swing-12*bow,ly+8,protect)]);
   c.restore();
 }
 
 export function drawRescueBridge(
   ctx: Ctx, time: number, progress: number, crossing: number, stroke: readonly number[], reverse = false,
-  retreat: Retreats = [],
+  retreat: Retreats = [], warning?: BridgeWarning, lowering?: { worker: number; until: number },
 ): void {
   const p=unit(progress);
   ctx.save();
@@ -413,10 +503,17 @@ export function drawRescueBridge(
     const dx=450+320*Math.cos(i*5.1+time*.086);
     wash(ctx,dx,942+Math.sin(time*.3+i*13)*66,180+i*21,21+i*4,'#fff3da58');
   }
-  beacon(ctx,time,crossing,retreat);
+  flagAtInn(ctx,time);
   brokenCable(ctx,time,unit(1-p*4),reverse);
   brokenCable(ctx,time,unit(4-p*4),!reverse);
-  if(p>0) crossingSpan(ctx,time,p,stroke,reverse);
-  for(let i=2;i>=0;i--) porter(ctx,i,time,crossing,stroke,retreat[i]);
+  if(p>0) crossingSpan(ctx,time,p,stroke,reverse,warning && warningTrail(ctx,crossing,warning));
+  for(let i=2;i>=0;i--) {
+    porter(ctx,i,time,crossing,stroke,retreat[i], warning?.worker===i?warning:undefined,
+      lowering?.worker===i?lowering.until-time:0);
+  }
+  if(p>0 && p<.29) {
+    ctx.globalAlpha*=1-ease(p/.29);
+    for(const x of [LEFT,RIGHT]) drawBridgeAnchor(ctx,x,DECK,true,time);
+  }
   ctx.restore();
 }

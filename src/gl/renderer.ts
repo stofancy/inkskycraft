@@ -316,8 +316,9 @@ export class Renderer {
   }
 
   /** 只在当前帧的背景上铺开峡谷，交给后续战斗层和镜头统一处理。 */
-  drawRiver(time: number, progress: number, crossing: number, stroke: readonly number[], reverse: boolean, retreat: Retreats, alpha: number): void {
-    this.riverFrame = { time, progress, crossing, stroke, reverse, retreat, alpha };
+  drawRiver(time: number, progress: number, crossing: number, stroke: readonly number[], reverse: boolean,
+    retreat: Retreats, alpha: number, warning?: RiverFrame['warning']): void {
+    this.riverFrame = { time, progress, crossing, stroke, reverse, retreat, alpha, warning };
   }
 
   render(time: number, real: number, scroll: number, beat: number, bgFlash: number, fluidDt: number): void {

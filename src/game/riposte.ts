@@ -1,4 +1,4 @@
-import { dist2, segDist2, type polyBounds } from '../core/math';
+import { dist2, segDist2, segIntersect, type polyBounds } from '../core/math';
 import type { Renderer } from '../gl/renderer';
 import { PK } from '../gl/particles';
 import { RS } from '../gl/ribbons';
@@ -7,10 +7,20 @@ import type { Bullet } from './bullets';
 import type { Enemy } from './enemy';
 import type { World } from './world';
 
-interface Wall { pts: number[]; box: ReturnType<typeof polyBounds>; left: number }
+interface Wall { pts: number[]; box: ReturnType<typeof polyBounds>; left: number; sill?: number[] }
 interface Dart {
   x: number; y: number; target: Enemy; age: number; angle: number; power: number; curve: number;
   core: boolean;
+}
+
+/** 笔迹与剩余弹道的第一个交点，只用于绘制预告。 */
+export function strokeCrossing(pts: readonly number[], x0: number, y0: number, x: number, y: number) {
+  let first = Infinity;
+  for (let j = 2; j < pts.length; j += 2) {
+    const u = segIntersect(x0, y0, x, y, pts[j - 2], pts[j - 1], pts[j], pts[j + 1]);
+    if (u >= 0 && u < first) first = u;
+  }
+  return first;
 }
 
 /** 留笔挡弹。反射物只取敌弹坐标，原弹回池后仍可追敌。 */
@@ -40,7 +50,9 @@ export class Riposte {
     const raid = this.w.bridge;
     // 搭桥这一笔还要等吞桥兽现身。让横跨桥面的墨墙接住第一排紫弹，在第一颗火球之前消退。
     const life = !raid ? 1.6 : raid.plan.resolved === 0 ? 3.65 : 2.8;
-    this.walls.push({ pts, box, left: life });
+    // 搭桥的描金沿桥板下缘走。实际接弹仍用原笔迹和包围盒。
+    const sill = raid?.plan.resolved === 0 ? raid.plan.stroke.map((v, i) => i % 2 ? v + 23 : v) : undefined;
+    this.walls.push({ pts, box, left: life, sill });
     return true;
   }
 
@@ -137,10 +149,34 @@ export class Riposte {
     this.darts.length = keep;
   }
 
+  // 火球离爪后路线才固定。只给到时仍有墨的交点打标记，命中由 update 的接触判定负责。
+  wallCrossing(ball: Bullet, x: number, y: number, flight: number) {
+    let first = Infinity;
+    for (const { pts, left, sill } of this.walls) {
+      if (sill) continue;
+      const u = strokeCrossing(pts, ball.x, ball.y, x, y);
+      if (u < first && u * (flight - ball.age) < left) first = u;
+    }
+    return first;
+  }
+
   draw(r: Renderer) {
-    for (const { pts, left } of this.walls) {
-      const a = Math.min(1, left * 3);
-      r.ribbonTop.strip(pts, 12 + 6 * a, RS.Wall, .018, .49, .36, a);
+    const raid = this.w.bridge, attack = raid?.attack;
+    const ball = attack?.track && this.w.bullets.list.find(b => !b.dead && b.update === attack.track);
+    for (const { pts, left, sill } of this.walls) {
+      let a = Math.min(1, left * (raid ? 1.25 : 3));
+      if (sill) {
+        r.ribbonTop.strip(sill, 6, RS.Wall, .018, .49, .36, a * .8);
+        continue;
+      }
+      // 旧墨等不到下一球到达，预警时就淡成细痕。紫弹仍能触发余下的墨。
+      if (attack) {
+        const u = strokeCrossing(pts, ball?.x ?? attack.source.x, ball?.y ?? attack.source.y + 86, attack.x, attack.y);
+        const launch = Math.max(0, attack.windup - attack.elapsed);
+        const flight = attack.flight - (ball?.age ?? 0);
+        if (left <= launch || (u <= 1 && left <= launch + u * flight)) a *= Math.max(.12, 1 - attack.elapsed * 3);
+      }
+      r.ribbonTop.strip(pts, raid ? 5 + 13 * a : 12 + 6 * a, RS.Wall, .018, .49, .36, a);
     }
     for (const { x, y, angle, age, power, core } of this.darts) {
       const width = power > 20 ? 9 : 6;

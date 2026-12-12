@@ -1,5 +1,5 @@
 // 演出层直接用战场坐标，示范、玩家笔迹和实际判定点始终对齐。
-import { drawRescueBridge } from '../art/rescue-bridge';
+import { deckHeight, drawBridgeAnchor, drawRescueBridge, porterX } from '../art/rescue-bridge';
 import { drawRaceHud } from './lantern-race';
 import { drawConvoy } from '../art/convoy';
 import { drawSwordSweep } from '../art/sword-sweep';
@@ -8,6 +8,7 @@ import { drawRiverEncounter } from '../art/river-boss';
 import { drawInkLock } from '../art/ink-lock';
 import { drawStormCue, drawWingSeal } from '../art/storm';
 import { clamp, TAU } from '../core/math';
+import { strokeCrossing } from '../game/riposte';
 import { BANKS, DECK, type InkTrial } from '../game/ink-trial';
 import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
@@ -94,22 +95,6 @@ function heading(c: Ctx, s: InkTrial, w: World) {
   }
 }
 
-function lantern(c: Ctx, x: number, y: number, lit: boolean, t: number) {
-  const color = lit ? jade : gold;
-  c.save();
-  c.translate(x, y);
-  c.shadowBlur = 14; c.shadowColor = color;
-  circle(c, 0, 0, 31, lit ? '#116855' : '#902919');
-  c.shadowBlur = 0;
-  circle(c, 0, 0, 31, color, 4);
-  circle(c, 0, 0, 41 + Math.sin(t * 5) * 5, color, 2.5);
-  c.beginPath();
-  c.moveTo(0, -22); c.quadraticCurveTo(-3, -7, -20, 1);
-  c.quadraticCurveTo(-3, 6, 0, 22); c.quadraticCurveTo(4, 6, 20, 1);
-  c.quadraticCurveTo(4, -6, 0, -22); c.fillStyle = color; c.fill();
-  c.restore();
-}
-
 function demonstration(c: Ctx, s: InkTrial, active: boolean) {
   const bridge = s.kind === 'bridge', cut = s.kind === 'cut';
   const t = s.elapsed, u = Math.min(1, (t % 2.55) / 2);
@@ -140,7 +125,7 @@ function demonstration(c: Ctx, s: InkTrial, active: boolean) {
   }
   c.restore();
   if (bridge) {
-    BANKS.forEach((x, i) => lantern(c, x, DECK, active && (s.ready || s.bank === i), t));
+    BANKS.forEach((x, i) => drawBridgeAnchor(c, x, DECK, active && (s.ready || s.bank === i), t));
   } else if (!cut) {
     if (s.kind === 'seal') {
       circle(c, s.x, s.y, 32, '#8c2786a3');
@@ -261,32 +246,68 @@ function drawRaid(c: Ctx, w: World) {
     c.fillStyle = '#ff8861';
     c.fillRect(370, y - 5, 280 * e.hpFrac, 10);
   }
+  let covered = false, crossed = false;
   if (a) {
     const ball = a.track && w.bullets.list.find(b => !b.dead && b.update === a.track);
     const x0 = ball ? ball.x : a.source.x, y0 = ball ? ball.y : a.source.y + 86;
+    const dx = a.x - x0, dy = a.y - y0;
     const k = clamp(a.elapsed / (a.windup + a.flight), 0, 1);
     c.save();
+    // 运笔时镜头会推近，准星和横划引导跟随同一条弹道。
+    const post = w.r.post, zoom = post.zoom + post.inkMode * .028;
+    c.translate(450, 600); c.scale(zoom, zoom); c.translate(-450 - post.shake[0], -600 - post.shake[1]);
     c.beginPath();
     c.moveTo(x0, y0); c.lineTo(a.x, a.y);
     c.setLineDash([17, 13]); c.lineDashOffset = -raid.time * 80;
     c.lineWidth = 10; c.strokeStyle = '#521718be'; c.stroke();
     c.lineWidth = 5; c.strokeStyle = '#ff7645'; c.stroke();
     c.setLineDash([]);
+
+    let meet = ball ? w.riposte.wallCrossing(ball, a.x, a.y, a.flight) : Infinity;
+    covered = Number.isFinite(meet);
+    // 手中这一笔真正划过红线后，箭头在交点收成金环。松手成墙、确认能接上球时才变青。
+    const pts = w.brush.pts;
+    if (!covered && w.brush.active && pts.length >= 8 && Math.hypot(pts.at(-2)! - pts[0], pts.at(-1)! - pts[1]) >= 60) {
+      meet = strokeCrossing(pts, x0, y0, a.x, a.y);
+      crossed = Number.isFinite(meet);
+    }
+    if (covered || crossed) {
+      const x = x0 + dx * meet, y = y0 + dy * meet;
+      const r = 17 + Math.sin(w.real * 8) * 3;
+      circle(c, x, y, r, ink, 9);
+      circle(c, x, y, r, covered ? jade : gold, 5);
+    } else {
+      // 与 Brush.penOrigin 一样，始终在剩余红线的中点横切。虚线示范区别于已经成形的实线墨墙。
+      const x = x0 + dx / 2, y = y0 + dy / 2;
+      const from = Math.max(20, x - 155), to = Math.min(880, x + 155);
+      c.save();
+      c.globalAlpha = w.brush.active ? .38 : 1;
+      c.beginPath(); c.moveTo(from, y); c.lineTo(to, y);
+      c.setLineDash([18, 13]); c.lineDashOffset = -w.real * 82;
+      c.strokeStyle = '#122f2b'; c.lineWidth = 11; c.stroke();
+      c.strokeStyle = jade; c.lineWidth = 5; c.stroke();
+      c.setLineDash([]);
+      c.beginPath(); c.moveTo(to - 25, y - 16); c.lineTo(to, y); c.lineTo(to - 25, y + 16);
+      c.strokeStyle = '#122f2b'; c.lineWidth = 13; c.stroke();
+      c.strokeStyle = jade; c.lineWidth = 6; c.stroke();
+      c.restore();
+    }
+    // 末段火球与落点会合，横划虚线给球体和朱灯留白。
+    c.globalCompositeOperation = 'destination-out';
+    for (const b of w.bullets.list) if (!b.dead) circle(c, b.x, b.y, b.size + 5, '#000');
+    for (let i = 0; i < 3; i++) if (!raid.retreat[i]) {
+      const x = porterX(i, raid.crossing);
+      circle(c, x + 7, deckHeight(s.stroke, x) - 42, 42, '#000');
+    }
+    circle(c, a.x, a.y, 53 - k * 22, '#000');
+    circle(c, w.player.x, w.player.y, 32, '#000');
+    c.globalCompositeOperation = 'source-over';
     if (ball) circle(c, x0, y0, 34, white, 3);
     circle(c, a.x, a.y, 53 - k * 22, '#61190e', 8);
     circle(c, a.x, a.y, 53 - k * 22, '#ff7246', 4);
     c.beginPath();
     c.arc(a.x, a.y, 29, -TAU / 4, TAU * (k - .25));
     c.lineWidth = 5; c.strokeStyle = '#ffdfad'; c.stroke();
-    // 横向飞白提示落笔方向，画笔接手后让出视线。
-    if (!w.brush.active && !ball) {
-      const x = (x0 + a.x) / 2, y = (y0 + a.y) / 2;
-      c.translate(clamp(x, 165, 735), y);
-      c.beginPath(); c.moveTo(-155, 0); c.lineTo(155, 0);
-      c.moveTo(130, -16); c.lineTo(155, 0); c.lineTo(130, 16);
-      c.strokeStyle = '#122f2b'; c.lineWidth = 13; c.stroke();
-      c.strokeStyle = jade; c.lineWidth = 6; c.stroke();
-    }
     c.restore();
   }
   const built = s.resolved >= 0, active = w.brush.active;
@@ -296,6 +317,8 @@ function drawRaid(c: Ctx, w: World) {
   if (raid.ending) hint = w.rescued ? w.rescued + ' 人上岸 · 将回援铜雀战' : '桥工退守左岸';
   else if (!built && ((active && s.bank >= 0) || s.errorUntil > raid.time)) hint = s.hint;
   else if (raid.returning) hint = '拦住了！火球正飞回去';
+  else if (covered) hint = '墨墙已就位，等火球撞上来';
+  else if (crossed) hint = '划过了，松手拦截！';
   else if (a) hint = active ? '划过红线，松开留下墨墙' : '横划红线，把火球打回去';
   else if (!built) hint = guide + '，一笔连两灯';
   else if (raid.construction < 1) hint = '木板正在沿笔迹铺开';

@@ -1,4 +1,4 @@
-import { drawRescueBridge, type Retreats } from '../art/rescue-bridge';
+import { drawRescueBridge, type BridgeWarning, type Retreats } from '../art/rescue-bridge';
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL } from './util';
 
@@ -27,6 +27,7 @@ void main() {
 export interface RiverFrame {
   time: number; progress: number; crossing: number; stroke: readonly number[];
   reverse: boolean; retreat: Retreats; alpha: number;
+  warning?: BridgeWarning;
 }
 
 export class River {
@@ -34,6 +35,7 @@ export class River {
   private readonly program: Program;
   private readonly texture: WebGLTexture;
   private painted?: RiverFrame;
+  private lowering?: { worker: number; until: number };
 
   constructor(private readonly gl: GL) {
     const canvas = document.createElement('canvas');
@@ -54,19 +56,27 @@ export class River {
 
   reset(): void {
     this.painted = undefined;
+    this.lowering = undefined;
   }
 
   draw(frame: RiverFrame): void {
-    const { time, progress, crossing, stroke, reverse, retreat, alpha } = frame;
+    const { time, progress, crossing, stroke, reverse, retreat, alpha, warning } = frame;
     const prev = this.painted;
     const gl = this.gl;
     this.program.use().set('uAlpha', alpha).tex('uRiver', this.texture);
     // 淡入淡出走每帧的 uniform。行走时每帧位移约 3px，快速铺桥和撤离时提高刷新率。
     const fps = (progress > 0 && progress < 1) || retreat.some(r => r && time - r.time < 1.7) ? 60 : 30;
     if (!prev || time < prev.time || Math.floor(time * fps) !== Math.floor(prev.time * fps) ||
-        prev.stroke !== stroke || prev.reverse !== reverse || (progress === 1 && prev.progress < 1)) {
+        prev.warning !== warning || prev.stroke !== stroke || prev.reverse !== reverse || (progress === 1 && prev.progress < 1)) {
       this.ctx.clearRect(0, TOP, PLAY_W, HEIGHT);
-      drawRescueBridge(this.ctx, time, progress, crossing, stroke, reverse, retreat);
+      // 拦下火球当帧消掉朱色预警，手臂仍需从护灯姿势舒展开。
+      if (prev?.warning && !warning) {
+        this.lowering = { worker: prev.warning.worker, until: prev.time + Math.min(.24, prev.warning.elapsed) };
+      }
+      if (this.lowering && (warning || prev?.stroke !== stroke || time < prev.time || time >= this.lowering.until)) {
+        this.lowering = undefined;
+      }
+      drawRescueBridge(this.ctx, time, progress, crossing, stroke, reverse, retreat, warning, this.lowering);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
       try {
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.ctx.canvas);
