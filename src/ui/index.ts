@@ -17,7 +17,7 @@ import { relic } from './relics';
 import { passivePreview } from './passive-preview';
 import { TALENTS } from '../game/progression';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
-import { defaultTestOptions, PRACTICE_MISSIONS } from '../game/test-options';
+import { defaultTestOptions, PRACTICE_MISSIONS, practiceWaveName } from '../game/test-options';
 import { COMBO_MOVES } from '../game/combos';
 import { ACTIVE_MOVES, quickMoveFor } from '../game/moves';
 import { bindTouchMoves } from './touch';
@@ -1037,6 +1037,7 @@ export function createUI(): GameUI & PresentationUI {
           wave = waves[i];
           if (changed) selectPoint(wave.id);
           row.el.dataset.checkpoint = wave.id;
+          row.el.querySelector('.ml')!.textContent = practiceWaveName(chapter, i);
           return (i + 1) + ' / ' + waves.length + ' 波';
         });
         add(list, 'start', item('从头练起', () => start('start'), '本幕开场'));

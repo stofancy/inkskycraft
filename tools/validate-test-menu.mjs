@@ -99,6 +99,33 @@ try {
   await routeShot('1024');
   await key('ArrowDown');
   assert.ok(await page.$(selector('W17') + '.on'), '上下选择练习');
+  for (const [chapter, count, highlights] of [
+    [1, 24, { W11: '供墨双炮', W19: '滚石破盾', W43: '三炮封路' }],
+    [2, 32, { W43: '分水口两岸' }],
+    [3, 24, { W11: '入阵引雷', W27: '云网右路' }],
+  ]) {
+    await choose('stage-' + chapter);
+    const waves = await page.$eval(selector('wave'), (row, count) => {
+      const next = row.querySelector('.practice-step:last-of-type');
+      const list = row.closest('.practice-list');
+      return Array.from({ length: count + 1 }, (_, i) => {
+        if (i) next.click();
+        const id = row.dataset.checkpoint;
+        const title = row.querySelector('.ml').textContent;
+        const mission = list.querySelector('[data-practice="' + id + '"] .ml')?.textContent;
+        return { id, title, mission };
+      });
+    }, count);
+    assert.deepEqual(waves.pop(), waves[0], '末波后应回到首波');
+    assert.equal(new Set(waves.map(w => w.id)).size, count);
+    assert.equal(new Set(waves.map(w => w.title)).size, count, '同幕波次应能通过名称区分');
+    for (const { id, title, mission } of waves) {
+      assert.match(title, /^\p{Script=Han}{2,5}$/u, id);
+      if (mission) assert.equal(title, mission, id + ' 与直达练习同名');
+    }
+    for (const [id, expected] of Object.entries(highlights)) assert.equal(waves.find(w => w.id === id)?.title, expected, id);
+    report.checks.push({ chapter, waves });
+  }
   await choose('stage-1');
   await choose('gear');
   await change('brushPower', true);
