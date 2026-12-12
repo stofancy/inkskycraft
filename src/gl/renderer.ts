@@ -87,6 +87,7 @@ export class Renderer {
   }
   quality: 'high' | 'ultra' = 'ultra';
   private lastReal = 0;
+  private lastTime = 0;
   scene!: Target;
   private bgTarget!: Target;
   private river?: River;
@@ -321,7 +322,7 @@ export class Renderer {
     this.riverFrame = { time, progress, crossing, stroke, reverse, retreat, alpha, warning };
   }
 
-  render(time: number, real: number, scroll: number, beat: number, bgFlash: number, fluidDt: number): void {
+  render(time: number, real: number, scroll: number, beat: number, bgFlash: number): void {
     const gl = this.gl;
     const P = this.bgProgs(this.bgId);
     this.partLow.time = time;
@@ -330,6 +331,9 @@ export class Renderer {
 
     const tm = this.timer;
     if (tm && tm.only === 'frame') tm.begin('frame');
+    // 世界时钟已包含慢放、顿帧和暂停。一次绘制可合并多步，录制跳帧时也限制单次平流距离。
+    const fluidDt = Math.min(time - this.lastTime, 4 / 60);
+    this.lastTime = time;
     if (fluidDt > 0 && this.bgId !== 'title') this.fluid.step(fluidDt);
 
     // 1. 背景

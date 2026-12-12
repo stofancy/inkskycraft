@@ -465,7 +465,7 @@ export class Game implements UIEvents {
     const playing = this.state === 'playing' || this.state === 'paused' || this.state === 'continue' || this.state === 'results' || this.state === 'growth';
     if (playing) w.draw();
     const beat = this.audio.beat();
-    this.r.render(w.time, w.real, w.scroll, beat.phase, w.bgFlashValue, this.state === 'playing' ? w.dt : this.state === 'paused' || this.state === 'growth' ? 0 : 1 / 60);
+    this.r.render(w.time, w.real, w.scroll, beat.phase, w.bgFlashValue);
     if (this.captureLoss && this.loss?.frame) {
       // 合成后立即截取一次战场，不需要为正常帧开启 preserveDrawingBuffer。
       const f = this.loss.frame, rect = this.r.playPx;

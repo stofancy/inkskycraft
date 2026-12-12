@@ -56,7 +56,8 @@ async function boot(): Promise<void> {
   const touch = navigator.maxTouchPoints > 0 ? new TouchControls(uiRoot.querySelector('.ik')!, input) : null;
   if (touch) r.playInsets = (w, h) => touch.layout(w, h);
   const layout = () => ui.layout(r.playCss, { w: window.innerWidth, h: window.innerHeight - (touch?.bottom ?? 0) });
-  r.onResize = layout;
+  let redraw = true;
+  r.onResize = () => { layout(); redraw = true; };
 
   const unlock = () => { audio.init().catch((e) => console.warn('音频初始化失败', e)); };
   input.onFirstGesture = unlock;
@@ -98,7 +99,6 @@ async function boot(): Promise<void> {
   const release = () => { touch?.clear(); brush.interrupt(); };
   window.addEventListener('blur', release);
   window.addEventListener('pagehide', release);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
   if (touch) window.addEventListener('resize', release);
 
   if (debug.stage !== undefined) {
@@ -138,31 +138,52 @@ async function boot(): Promise<void> {
 
   const STEP = 1 / 60;
   let acc = 0;
-  let last = performance.now();
+  let last: number | undefined;
+  let drawnState = game.state;
   let fpsAcc = 0, fpsN = 0;
+  const resetClock = () => {
+    last = undefined;
+    acc = fpsAcc = fpsN = 0;
+    redraw = true;
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) release();
+    resetClock();
+  });
+  window.addEventListener('blur', resetClock);
+  window.addEventListener('focus', resetClock);
+  window.addEventListener('pageshow', resetClock);
+
   const frame = (now: number) => {
-    let dt = (now - last) / 1000;
+    if (document.hidden) {
+      requestAnimationFrame(frame);
+      return;
+    }
+    const dt = last === undefined ? 0 : Math.max(0, (now - last) / 1000);
     last = now;
-    if (dt > 0.1) dt = 0.1;
-    fpsAcc += dt; fpsN++;
-    if (fpsAcc >= 0.5) { game!.fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
-    if (Math.abs(dt - STEP) < 0.0015) dt = STEP; // 60Hz 显示器上锁步，避免抖动
-    acc += dt;
-    let n = 0;
-    while (acc >= STEP - 1e-6 && n < 4) {
+    // 最多追四步。容忍 rAF 时间戳的取整误差，把余量留到下一帧，避免刷新率偏离 60 时累积漂移。
+    acc += Math.min(dt, 4 * STEP);
+    while (acc >= STEP - 0.0002) {
       input.poll();
       game!.update(STEP);
       acc -= STEP;
-      n++;
+      redraw = true;
     }
-    if (n === 4) acc = 0;
     // 落笔途中切换输入设备，等收笔后再调整画幅，保持指尖和墨线对齐。
     const playing = game!.state === 'playing';
     if ((!playing || !brush.active) && touch?.sync(playing, !!game!.settings.autoFire)) {
       if (!playing) brush.interrupt();
       r.resize();
     }
-    game!.render();
+    // 高刷空帧保留上一次合成结果。切屏和重设画布尺寸无需等下一次模拟。
+    if (redraw || drawnState !== game!.state) {
+      drawnState = game!.state;
+      redraw = false;
+      game!.render();
+      if (dt > 0) fpsN++;
+    }
+    fpsAcc += dt;
+    if (fpsAcc >= 0.5) { game!.fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
