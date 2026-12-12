@@ -317,7 +317,7 @@ vec3 compHook(vec3 col, vec4 fog, vec2 uv) {
   c += hexc(0xffc565) * gold * (0.068 + 0.43 * (1.0 - fog.a));
   return c;
 }`,
-  models: [{ mesh: pineMesh(), cell: 14, cols: 82, rows: 118, place: PINE_PLACE, shade: PINE_SHADE }],
+  models: [{ mesh: pineMesh(), cell: 14, cols: 82, rows: 118, place: PINE_PLACE, shade: PINE_SHADE, sparse: true }],
 };
 
 export const BG_STAGE1: BgDef = {

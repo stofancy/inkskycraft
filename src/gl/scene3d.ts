@@ -20,6 +20,8 @@ export interface Model3D {
   reflect?: boolean;
   /** 实例位置是否随 uTime 每帧变化（如河灯）；false 时仅在网格越过 cell 或参数变化时重烘。 */
   dynamic?: boolean;
+  /** 稀疏静景（松林）：同一地形中格点是否有效只取决于世界坐标，滚动一行时可复用。 */
+  sparse?: boolean;
 }
 
 export interface Bg3D {
@@ -395,6 +397,10 @@ const MODEL_VS = `
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNrm;
 layout(location = 2) in float aAux;
+#ifdef SPARSE
+layout(location = 3) in float aCell;
+uniform bool uPacked;
+#endif
 uniform vec4 uGrid;
 uniform sampler2D uInstA;
 uniform sampler2D uInstB;
@@ -405,7 +411,11 @@ out float vRnd;
 out float vShadow;
 void main() {
   int cols = int(uGrid.w);
-  ivec2 ij = ivec2(gl_InstanceID % cols, gl_InstanceID / cols);
+  int cell = gl_InstanceID;
+#ifdef SPARSE
+  if (uPacked) cell = int(aCell);
+#endif
+  ivec2 ij = ivec2(cell % cols, cell / cols);
   vec4 iB = texelFetch(uInstB, ij, 0);
   if (iB.w < 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vW = vec3(0.0); vN = vec3(0.0, 0.0, 1.0); vAux = 0.0; vRnd = 0.0; vShadow = 0.0; return; }
   vec4 iA = texelFetch(uInstA, ij, 0);
@@ -605,6 +615,80 @@ const CLR_COL0 = new Float32Array([0, 0, 0, 1]);
 const CLR_AUX0 = new Float32Array([0, 0, 1, 4000]);
 const CLR_DEPTH1 = new Float32Array([1]);
 
+// 每棵松有 1392 个顶点，近万格中通常只有几百棵。只在重烘时异步取回实例表 B，
+// 沿用 GPU 已算好的坐标、朝向和阴影。结果未就绪或失效时用全表。
+class SparseCells {
+  private readonly pack: WebGLBuffer;
+  private readonly ids: WebGLBuffer;
+  private readonly baked: Float32Array;
+  private fence: WebGLSync | null = null;
+  count: number;
+
+  constructor(gl: GL, private readonly size: number) {
+    this.count = size;
+    this.baked = new Float32Array(size * 4);
+    this.pack = gl.createBuffer()!;
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pack);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, this.baked.byteLength, gl.STREAM_READ);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    this.ids = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.ids);
+    gl.bufferData(gl.ARRAY_BUFFER, size * Float32Array.BYTES_PER_ELEMENT, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(3, 1);
+  }
+
+  private upload(gl: GL, n: number): void {
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.ids);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.baked, 0, n);
+    this.count = n;
+  }
+
+  // 平移一行时保留重叠区域的格号，新行先交给着色器逐格检查，避免每隔 14 像素重画近万格。
+  // 跳转、地形或密度变化时旧结果立即作废。
+  capture(gl: GL, m: Model3D, advance: boolean): void {
+    if (this.fence) gl.deleteSync(this.fence);
+    if (advance && this.count < this.size) {
+      let n = 0;
+      for (let i = 0; i < this.count; i++) {
+        const id = this.baked[i] - m.cols;
+        if (id >= 0) this.baked[n++] = id;
+      }
+      for (let i = this.size - m.cols; i < this.size; i++) this.baked[n++] = i;
+      this.upload(gl, n);
+    } else this.count = this.size;
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pack);
+    gl.readBuffer(gl.COLOR_ATTACHMENT1);
+    gl.readPixels(0, 0, m.cols, m.rows, gl.RGBA, gl.FLOAT, 0);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  }
+
+  poll(gl: GL): void {
+    if (!this.fence) return;
+    const status = gl.clientWaitSync(this.fence, 0, 0);
+    if (status === gl.TIMEOUT_EXPIRED) return;
+    gl.deleteSync(this.fence);
+    this.fence = null;
+    if (status === gl.WAIT_FAILED) return;
+    this.count = this.size;
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pack);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.baked);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    // 每四项取一次有效位。按原序把格号写回数组头部，只覆盖已经读过的项。
+    let n = 0;
+    for (let i = 0; i < this.size; i++) {
+      const valid = this.baked[i * 4 + 3];
+      if (valid === 1) this.baked[n++] = i;
+      else if (valid !== 0) return;
+    }
+    // 读回被屏蔽或结果异常时，保留原有着色器逐格检查。
+    if (n) this.upload(gl, n);
+  }
+}
+
 interface ModelGpu {
   m: Model3D;
   instProg: Program;
@@ -617,6 +701,7 @@ interface ModelGpu {
   progR: Program | null;
   vao: WebGLVertexArrayObject;
   verts: number;
+  sparse?: SparseCells;
 }
 
 interface SceneView {
@@ -734,7 +819,7 @@ export class Scene3D {
       gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
-      const prog = new Program(gl, pre + MODEL_VS, pre + m.shade + MODEL_FS);
+      const prog = new Program(gl, pre + (m.sparse ? '\n#define SPARSE\n' : '') + MODEL_VS, pre + m.shade + MODEL_FS);
       const progR = m.reflect ? new Program(gl, pre + MODEL_VS_R, pre + m.shade + MODEL_FS_R) : null;
       if (progR) this.hasReflect = true;
       const vao = gl.createVertexArray()!;
@@ -745,8 +830,9 @@ export class Scene3D {
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
       gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 28, 12);
       gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 28, 24);
+      const sparse = m.sparse ? new SparseCells(gl, m.cols * m.rows) : undefined;
       gl.bindVertexArray(null);
-      this.models.push({ m, instProg, instA, instB, instFbo, lastGx: NaN, lastGy: NaN, prog, progR, vao, verts: m.mesh.length / 7 });
+      this.models.push({ m, instProg, instA, instB, instFbo, lastGx: NaN, lastGy: NaN, prog, progR, vao, sparse, verts: m.mesh.length / 7 });
     }
   }
 
@@ -867,14 +953,15 @@ export class Scene3D {
       const gx = Math.floor(GRID_X0 / c) * c;
       const gy = Math.floor((v.scroll + GRID_Y0) / c) * c;
       if (md.m.dynamic || fullHmap || p1yChanged || gx !== md.lastGx || gy !== md.lastGy) {
-        md.lastGx = gx;
-        md.lastGy = gy;
         gl.bindFramebuffer(gl.FRAMEBUFFER, md.instFbo);
         gl.viewport(0, 0, md.m.cols, md.m.rows);
         this.common(md.instProg, v, 0, false);
         md.instProg.set('uGrid', gx, gy, c, md.m.cols);
         fullscreen(gl);
-      }
+        md.sparse?.capture(gl, md.m, !fullHmap && !p1yChanged && gx === md.lastGx && gy === md.lastGy + c);
+        md.lastGx = gx;
+        md.lastGy = gy;
+      } else md.sparse?.poll(gl);
     }
 
     // 2. 光栅化（地形开启背面剔除）
@@ -919,7 +1006,10 @@ export class Scene3D {
       this.common(md.prog, v, nl, true);
       md.prog.set('uGrid', md.lastGx, md.lastGy, md.m.cell, md.m.cols).tex('uInstA', md.instA).tex('uInstB', md.instB);
       gl.bindVertexArray(md.vao);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, md.verts, md.m.cols * md.m.rows);
+      const size = md.m.cols * md.m.rows;
+      const count = md.sparse?.count ?? size;
+      if (md.sparse) md.prog.set('uPacked', count < size ? 1 : 0);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, md.verts, count);
     }
     gl.bindVertexArray(null);
     gl.disable(gl.DEPTH_TEST);
