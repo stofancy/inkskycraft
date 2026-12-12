@@ -717,6 +717,7 @@ export function createUI(): GameUI & PresentationUI {
     scr.className = 'scr';
     if (scr.parentElement !== play) play.append(scr);
     rows = []; idx = 0; onBack = onConfirm = null; hint = null; horizontal = false;
+    for (const key in holdT) delete holdT[key];
   }
   function focus(i: number, snd: boolean) {
     if (!rows.length) return;
@@ -1742,7 +1743,8 @@ export function createUI(): GameUI & PresentationUI {
   function rep(inp: InputState, a: 'up' | 'down' | 'left' | 'right', now: number): boolean {
     if (!inp.down(a)) { delete holdT[a]; return false; }
     if (inp.pressed(a)) { holdT[a] = now + 380; return true; }
-    if (holdT[a] === undefined) { holdT[a] = now + 380; return false; }
+    // 只有在当前菜单里重新按下的方向才会连选，飞行中的长按不能带进选牌页。
+    if (holdT[a] === undefined) return false;
     if (now >= holdT[a]) { holdT[a] = now + 90; return true; }
     return false;
   }
@@ -1750,9 +1752,9 @@ export function createUI(): GameUI & PresentationUI {
     if (inp.device !== device) { device = inp.device; renderHint(); renderChallenge(); }
     if (cur === 'none' || cur === 'loading') return;
     const now = performance.now();
-    const conf = inp.pressed('confirm'), back = inp.pressed('back');
-    const up = rep(inp, 'up', now), dn = rep(inp, 'down', now), lf = rep(inp, 'left', now), rt = rep(inp, 'right', now);
     if (now < lockUntil) return;
+    const conf = inp.pressed('confirm'), back = inp.pressed('back') || (cur === 'pause' && inp.pressed('pause'));
+    const up = rep(inp, 'up', now), dn = rep(inp, 'down', now), lf = rep(inp, 'left', now), rt = rep(inp, 'right', now);
     const book = scr.querySelector<HTMLElement>('.inventory-active .inventory-book');
     if (book) {
       if (conf || back) {

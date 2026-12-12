@@ -20,13 +20,15 @@ const DIRECT_WEAPON: Record<string, WeaponColor> = {
 
 const ACTIONS: Action[] = ['up', 'down', 'left', 'right', 'shoot', 'bomb', 'brush', 'focus', 'weapon', 'move', 'guard', 'pause', 'confirm', 'back'];
 
-/** 外提手柄映射表，消除每帧数组分配。 */
-const PAD_MAP: readonly (readonly [number, readonly Action[]])[] = [
-  [0, ['shoot', 'confirm']], [1, ['bomb', 'back']], [2, ['brush']], [3, ['weapon']],
-  [7, ['brush']], [6, ['focus']], [4, ['focus']], [5, ['brush']],
-  [9, ['pause']], [8, ['back']], [10, ['guard']], [11, ['move']],
-  [12, ['up']], [13, ['down']], [14, ['left']], [15, ['right']],
+/** 按标准手柄键位编号排列。 */
+const PAD_MAP: readonly (readonly Action[])[] = [
+  ['shoot', 'confirm'], ['bomb', 'back'], ['brush'], ['weapon'],
+  ['focus'], ['brush'], ['focus'], ['brush'],
+  ['back'], ['pause'], ['guard'], ['move'],
+  ['up'], ['down'], ['left'], ['right'],
 ];
+const DPAD = 0xf000;
+interface PadState { held: number; blocked: number; moving: boolean; centerStick: boolean }
 
 /** 键盘 + 手柄统一输入：含 Last-Input-Priority SOCD、120ms 输入缓冲与 1/2/3 直选武器。 */
 export class Input implements InputState {
@@ -52,10 +54,13 @@ export class Input implements InputState {
   private touchTaps = new Set<Action>();
   private touchX = 0;
   private touchY = 0;
+  private pads: (PadState | undefined)[] = [];
+  private refocusing = false;
+  private padDenied = false;
   /** 任意按键的首次回调（用于解锁音频）。 */
   onFirstGesture: (() => void) | null = null;
 
-  constructor(target: Window = window) {
+  constructor(private readonly target: Window = window) {
     if (target.navigator?.maxTouchPoints && target.matchMedia('(pointer: coarse)').matches) this.device = 'touch';
     target.addEventListener('keydown', (e) => {
       // 忽略浏览器快捷键组合（Ctrl/Alt/Meta），避免阻断刷新/截图等系统操作
@@ -66,12 +71,13 @@ export class Input implements InputState {
       if (e.repeat) return;
       if (dw) {
         this.queuedWeapon = dw;
-        this.device = 'keyboard';
+        this.use('keyboard');
         this.gesture();
         return;
       }
-      this.keys.add(e.code);
       if (acts) {
+        this.keys.add(e.code);
+        this.use('keyboard');
         for (let i = 0; i < acts.length; i++) {
           const a = acts[i];
           this.tapped.add(a);
@@ -81,21 +87,45 @@ export class Input implements InputState {
           else if (a === 'down') this.lastV = 1;
         }
       }
-      this.device = 'keyboard';
       this.gesture();
     });
     target.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    target.addEventListener('blur', () => {
+    const release = () => {
       this.keys.clear();
       this.tapped.clear();
+      this.cur.clear();
+      this.prev.clear();
+      this.pressedNow.clear();
       this.pressedAt.clear();
-      this.queuedWeapon = null;
-      this.resetSerial++;
-    });
+      this.queuedWeapon = this.directWeapon = null;
+      this.axisX = this.axisY = 0;
+      this.clearTouch();
+      this.refocusing = true;
+    };
+    target.addEventListener('blur', release);
+    target.addEventListener('pagehide', release);
+    target.document.addEventListener('visibilitychange', () => { if (target.document.hidden) release(); });
     target.addEventListener('pointerdown', e => {
-      if (e.pointerType === 'touch') this.device = 'touch';
+      if (e.pointerType === 'touch') this.use('touch');
       this.gesture();
     });
+  }
+
+  private use(device: InputState['device']) {
+    if (device !== this.device) {
+      this.device = device;
+      this.resetSerial++; // 换设备时，上一套方向序列不能参与新设备的出招。
+    }
+  }
+
+  private gamepads() {
+    if (this.padDenied) return;
+    try { return this.target.navigator.getGamepads?.(); }
+    catch (error) {
+      // 嵌入页可能禁止 Gamepad API。仍需让键盘和触控逐帧更新。
+      if ((error as DOMException)?.name !== 'SecurityError') throw error;
+      this.padDenied = true;
+    }
   }
 
   steerTouch(x: number, y: number) {
@@ -149,25 +179,41 @@ export class Input implements InputState {
     for (const a of this.touchTaps) this.tapped.add(a);
     this.touchTaps.clear();
 
-    const pads = navigator.getGamepads ? navigator.getGamepads() : null;
+    const pads = this.gamepads();
     if (pads) {
+      const sync = this.refocusing;
+      if (sync && !this.target.document.hidden && this.target.document.hasFocus()) this.refocusing = false;
+      const steering = !!(ax || ay);
+      this.pads.length = pads.length;
       for (let pi = 0; pi < pads.length; pi++) {
         const gp = pads[pi];
-        if (!gp || !gp.connected) continue;
-        let any = false;
+        if (!gp || !gp.connected) { this.pads[pi] = undefined; continue; }
+        const state = this.pads[pi] ??= { held: 0, blocked: 0, moving: false, centerStick: false };
+        let held = 0;
         const btns = gp.buttons;
         for (let mi = 0; mi < PAD_MAP.length; mi++) {
-          const [idx, acts] = PAD_MAP[mi];
-          const btn = btns[idx];
-          if (btn && (btn.pressed || btn.value > 0.4)) {
-            any = true;
-            for (let ai = 0; ai < acts.length; ai++) this.cur.add(acts[ai]);
-          }
+          const btn = btns[mi];
+          if (btn && (btn.pressed || btn.value > 0.4)) held |= 1 << mi;
         }
+        // 失焦期间按下的键，回到前台后必须松开才能再次触发。其他键仍可用。
+        if (sync) state.blocked = held;
+        if (steering) state.blocked |= held & DPAD;
+        state.blocked &= held;
+        held &= ~state.blocked;
+        let fresh = !!(held & ~state.held);
+        state.held = held;
+        for (let mi = 0; mi < PAD_MAP.length; mi++) if (held & (1 << mi)) {
+          for (const a of PAD_MAP[mi]) this.cur.add(a);
+        }
+
         const sx = gp.axes[0] ?? 0, sy = gp.axes[1] ?? 0;
         const mag = Math.hypot(sx, sy);
-        if (mag > 0.22) {
-          any = true;
+        // 先回中再接管。十字键、键盘和触屏给出的明确方向优先于摇杆残偏。
+        if (mag <= .3) state.centerStick = false;
+        else if (sync || steering || (held & DPAD)) state.centerStick = true;
+        const moving = !sync && !steering && !(held & DPAD) && !state.centerStick && mag > (state.moving ? .22 : .3);
+        if (moving) {
+          if (!state.moving) fresh = true;
           const k = Math.min(1, (mag - 0.22) / 0.7) / mag;
           ax = sx * k;
           ay = sy * k;
@@ -176,12 +222,13 @@ export class Input implements InputState {
           if (sy < -0.5) this.cur.add('up');
           if (sy > 0.5) this.cur.add('down');
         } else {
-          if (btns[14]?.pressed) ax = -1;
-          if (btns[15]?.pressed) ax = 1;
-          if (btns[12]?.pressed) ay = -1;
-          if (btns[13]?.pressed) ay = 1;
+          if (held & (1 << 14)) ax = -1;
+          if (held & (1 << 15)) ax = 1;
+          if (held & (1 << 12)) ay = -1;
+          if (held & (1 << 13)) ay = 1;
         }
-        if (any) { this.device = 'gamepad'; this.gesture(); }
+        state.moving = moving;
+        if (fresh) { this.use('gamepad'); this.gesture(); }
       }
     }
     const m = Math.hypot(ax, ay);
