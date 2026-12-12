@@ -111,7 +111,7 @@ async function validate(scale, limit, glowScale = scale) {
     const image = sizes.get(def.sheet?.image ?? def.image);
     if (def.sheet) assert.ok(image, def.sheet.image);
     const dw = Math.min(Math.ceil(def.w * scale), image ? Math.ceil(image.width / (def.sheet?.columns ?? 1)) : Infinity);
-    const dh = Math.min(Math.ceil(def.h * scale), image ? Math.ceil(image.height / (def.sheet?.rows ?? 1)) : Infinity);
+    const dh = Math.min(Math.ceil(def.h * scale), image ? Math.ceil(image.height / (def.sheet?.rows ?? 1)) - 2 * (def.sheet?.trimY ?? 0) : Infinity);
     for (const frame of info.frames) {
       assert.equal(!!frame.glow, !!def.glow);
       for (const [t, uv] of [[albedo, frame], [glow, frame.glow]]) {
@@ -122,8 +122,9 @@ async function validate(scale, limit, glowScale = scale) {
         assert.ok(slot, 'UV 未指向实际上传的帧');
         // 同源别名沿用主帧的规格。
         if (!def.sheet || def.id === defs.find(d => d.sheet?.image === def.sheet.image).id) {
-          assert.equal(w, t === glow ? Math.min(dw, Math.ceil(def.w * glowScale)) : dw);
-          assert.equal(h, t === glow ? Math.min(dh, Math.ceil(def.h * glowScale)) : dh);
+          const glow = def.softGlow ? 1 : glowScale;
+          assert.equal(w, t === albedo ? dw : Math.min(dw, Math.ceil(def.w * glow)));
+          assert.equal(h, t === albedo ? dh : Math.min(dh, Math.ceil(def.h * glow)));
         }
         // 模拟 GPU 的单精度 UV，验证每一级的双线性采样范围均在本图块内。
         for (const [a, b, size, start, end] of [[uv.u0, uv.u1, t.w, slot[0], slot[2]], [uv.v0, uv.v1, t.h, slot[1], slot[3]]]) {
@@ -137,7 +138,6 @@ async function validate(scale, limit, glowScale = scale) {
   }
   if (limit === 4096) {
     const area = t => t.w * t.h * t.layers;
-    // 救舟、竞渡和雷城守卫增加动画后，含留白的图块净面积已达 4597760 / 33967872。
     // 按实际纹素计费。1.5 倍的两层矩形总面积仍须小于单层 4096²。
     if (scale === 1.25) assert.ok(area(glow) <= 4_800_000);
     if (scale === 1.5) assert.ok(area(albedo) <= 4096 ** 2);

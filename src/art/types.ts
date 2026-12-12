@@ -16,6 +16,8 @@ export interface SpriteSheet extends PlaybackSpec {
   image: string;
   columns: number;
   rows: number;
+  /** 每格上下各去掉的全透明源像素数，保留中心与图案大小。 */
+  trimY?: number;
 }
 
 export interface SpriteDef {
@@ -34,6 +36,8 @@ export interface SpriteDef {
   pivot?: [number, number];
   draw?(ctx: CanvasRenderingContext2D, frame: number): void;
   glow?(ctx: CanvasRenderingContext2D, frame: number): void;
+  /** 散射灯晕只需一倍采样，金属轮廓和笔触仍按画质烘焙。 */
+  softGlow?: boolean;
   /**
    * 命名挂点（精灵本地坐标，未镜像状态）：炮口、炮塔座、部件连接点、引擎喷口等。
    * 关卡脚本用它来对齐弹幕发射点和部件位置。

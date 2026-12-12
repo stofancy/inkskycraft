@@ -43,7 +43,8 @@ export function drawSprite(ctx: CanvasRenderingContext2D, def: SpriteDef, frame:
     const col = index % sheet.columns, row = Math.floor(index / sheet.columns);
     const x0 = Math.round(col * image.width / sheet.columns), x1 = Math.round((col + 1) * image.width / sheet.columns);
     const y0 = Math.round(row * image.height / sheet.rows), y1 = Math.round((row + 1) * image.height / sheet.rows);
-    ctx.drawImage(image, x0, y0, x1 - x0, y1 - y0, -def.w * scale / 2, -def.h * scale / 2, def.w * scale, def.h * scale);
+    const trim = sheet.trimY ?? 0;
+    ctx.drawImage(image, x0, y0 + trim, x1 - x0, y1 - y0 - 2 * trim, -def.w * scale / 2, -def.h * scale / 2, def.w * scale, def.h * scale);
   } else if (image) ctx.drawImage(image, -def.w * scale / 2, -def.h * scale / 2, def.w * scale, def.h * scale);
   else if (def.draw) def.draw(ctx, frame);
   else {

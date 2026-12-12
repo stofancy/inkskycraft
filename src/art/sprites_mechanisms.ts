@@ -132,7 +132,7 @@ function boat(c: Ctx, frame: number) {
 }
 
 export const rescueBoat: SpriteDef = {
-  id: 's2_rescueboat', w: 194, h: 120, radius: 18, frames: boatFrames, draw: boat,
+  id: 's2_rescueboat', w: 194, h: 120, radius: 18, frames: boatFrames, draw: boat, softGlow: true,
   glow(c,frame) {
     const phase = oarPhase(frame);
     c.translate(0,Math.cos(phase)*1.5);

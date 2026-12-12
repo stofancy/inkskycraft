@@ -110,7 +110,7 @@ export class Atlas {
     const uniqueDefs: SpriteDef[] = [];
     for (const def of list) {
       const sh = def.sheet;
-      const key = sh && !def.glow && images.has(sh.image) ? `${sh.image}|${sh.columns}|${sh.rows}|${sh.count}` : '';
+      const key = sh && !def.glow && images.has(sh.image) ? `${sh.image}|${sh.columns}|${sh.rows}|${sh.count}|${sh.trimY ?? 0}` : '';
       if (key) {
         const canon = sheetCanonical.get(key);
         if (canon) { aliases.push({ def, canonical: canon }); continue; }
@@ -132,7 +132,11 @@ export class Atlas {
         const img = images.get(def.sheet.image);
         if (img) {
           targetW = Math.min(targetW, Math.ceil(img.width / def.sheet.columns));
-          targetH = Math.min(targetH, Math.ceil(img.height / def.sheet.rows));
+          const trim = def.sheet.trimY ?? 0;
+          if (!Number.isInteger(trim) || trim < 0 || trim * 2 >= Math.floor(img.height / def.sheet.rows)) {
+            throw new Error(`精灵 ${def.id} 裁切超出分镜`);
+          }
+          targetH = Math.min(targetH, Math.ceil(img.height / def.sheet.rows) - trim * 2);
         }
       } else if (typeof def.image === 'string') {
         const img = images.get(def.image);
@@ -203,8 +207,9 @@ export class Atlas {
   private async updateGlow(progress?: (n: number) => void): Promise<void> {
     const scale = this.requestedScale;
     const jobs = this.glowFrames.map(j => {
-      const drawW = Math.min(j.drawW, Math.ceil(j.def.w * scale));
-      const drawH = Math.min(j.drawH, Math.ceil(j.def.h * scale));
+      const detail = j.def.softGlow ? Math.min(1, scale) : scale;
+      const drawW = Math.min(j.drawW, Math.ceil(j.def.w * detail));
+      const drawH = Math.min(j.drawH, Math.ceil(j.def.h * detail));
       return { ...j, drawW, drawH, pw: drawW + PAD * 2, ph: drawH + PAD * 2 };
     });
     const tex = await this.upload(jobs, new Map(), progress);
