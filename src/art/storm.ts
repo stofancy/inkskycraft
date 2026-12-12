@@ -139,7 +139,9 @@ function drawLink(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
     outline(c, color, 5);
     if (!link && p.length > 1) arc(c, p[0], p[1], 15, '#fffbe4');
   }
-  const hint = ready ? '松手引雷' : link ? '一笔连两柱' : '一笔圈住金芯';
+  const key = w.input.device === 'gamepad' ? 'RT' : 'C';
+  const hint = ready ? '松手引雷' : link ? '一笔连两柱' : w.brush.tracing ? '继续按住' :
+    active || w.input.device === 'touch' ? '一笔圈住金芯' : '画圈或只按住 ' + key;
   label(450, y - 149, hint + clock(e.data.remaining), color);
 }
 

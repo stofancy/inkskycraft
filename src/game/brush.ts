@@ -1,5 +1,5 @@
 // 「一笔」：执笔后方向输入控制笔尖，鼠标可独立拖画。松开时划线为斩，闭环为封。
-import { clamp, dist2, extractLoops, pointInPoly, polyArea, polyBounds, segDist2 } from '../core/math';
+import { clamp, dist2, extractLoops, pointInPoly, polyArea, polyBounds, segDist2, TAU } from '../core/math';
 import { CURVES } from '../ui/motion';
 import { firstArtOrigin } from '../art/first-art';
 import { PK } from '../gl/particles';
@@ -29,6 +29,7 @@ export class Brush {
   private nibX = 0;
   private nibY = 0;
   private awaitingDirection = false;
+  private guideRadius = 0;
   private startInk = 0;
   private quietIn = 0;
   private strokes: Stroke[] = [];
@@ -50,8 +51,8 @@ export class Brush {
     return inp.pressed('brush') || !!(inp.buffered?.('brush', 110) && inp.down('brush'));
   }
 
-  // 只放置起笔点。连接两岸、切断绳索、围住目标均走与鼠标相同的笔迹判定。
-  private penOrigin(): [number, number] {
+  // 只有必须闭环的题目附带描圈半径。锁芯和雷芯共用场上虚线圈的大小。
+  private penOrigin(): [number, number, number?] {
     const { trial, bridge, player, input, enemies } = this.w;
     const left = input.axisX < 0;
     if (trial?.kind === 'bridge' || (bridge && bridge.plan.resolved < 0)) {
@@ -61,7 +62,7 @@ export class Brush {
       const len = Math.hypot(input.axisX, input.axisY);
       return len ? [trial.x - input.axisX * 175 / len, trial.y - input.axisY * 175 / len] : [trial.x, trial.y + 175];
     }
-    if (trial) return [trial.x, trial.y - 135];
+    if (trial) return [trial.x, trial.y - 135, 135];
     const lamp = this.w.race?.penOrigin(left);
     if (lamp) return lamp;
     const path = bridge?.firePath;
@@ -81,7 +82,7 @@ export class Brush {
         return [x + (left ? 72 : -72), e.y];
       }
       if (d.cue === 'rope') return [(e.x + d.boatX) / 2, e.y + (input.axisY < 0 ? 135 : -135)];
-      if (d.cue === 'riverSeal') return [e.x, e.y - 110];
+      if (d.cue === 'riverSeal') return [e.x, e.y - 100, 100];
       if (d.cue === 'pursuit' && !d.boarding) {
         // 两只追兵从左右向中间收网，先清掉一只也能从另一只外沿起笔。
         const live = (d.chasers as Enemy[]).filter(n => !n.dead);
@@ -90,9 +91,13 @@ export class Brush {
       }
       if (d.cue !== 'lightning' || d.progress > 0) continue;
       if (d.storm === 'link') return [d.lines[left ? 1 : 0], e.y];
-      if (d.storm === 'seal') return [e.x, e.y - 115];
+      if (d.storm === 'seal') return [e.x, e.y - 100, 100];
     }
     return [player.x, player.y];
+  }
+
+  get tracing(): boolean {
+    return this.active && this.awaitingDirection && this.guideRadius > 0;
   }
 
   update(realDt: number): void {
@@ -114,18 +119,29 @@ export class Brush {
         // 先按住 C 或扳机时只预览默认端点。第一次推方向再定起点，不补一条跨屏笔迹。
         if (this.awaitingDirection && (inp.axisX || inp.axisY)) {
           this.awaitingDirection = false;
-          const [x, y] = this.penOrigin();
-          this.pts[0] = this.nibX = x;
-          this.pts[1] = this.nibY = y;
+          if (this.pts.length === 2) {
+            const [x, y] = this.penOrigin();
+            this.pts[0] = this.nibX = x;
+            this.pts[1] = this.nibY = y;
+          }
         }
-        const step = (inp.down('focus') ? 260 : 700) * realDt;
-        this.nibX = clamp(this.nibX + inp.axisX * step, 8, PLAY_W - 8);
-        this.nibY = clamp(this.nibY + inp.axisY * step, 8, PLAY_H - 8);
+        if (this.tracing) {
+          // 按住不推方向才沿范本走笔。笔锋停在起点等松手，中途推方向可从当前笔尖续画。
+          const radius = this.guideRadius;
+          const a = clamp((this.t - .22) * 720 / radius, 0, TAU);
+          this.nibX = this.pts[0] + Math.sin(a) * radius;
+          this.nibY = this.pts[1] + (1 - Math.cos(a)) * radius;
+        } else {
+          const step = (inp.down('focus') ? 260 : 700) * realDt;
+          this.nibX = clamp(this.nibX + inp.axisX * step, 8, PLAY_W - 8);
+          this.nibY = clamp(this.nibY + inp.axisY * step, 8, PLAY_H - 8);
+        }
         this.append(this.nibX, this.nibY, realDt);
       }
       if (this.quietIn > 0 && (this.quietIn -= realDt) <= 0) w.audio.setBrushLoop?.(true, 0);
       const maxTime = w.trial ? 8 : w.progression.brushMods.maxTime;
-      if ((this.pointer === null && !inp.down('brush')) || this.t > maxTime || !p.alive) this.release();
+      if (this.tracing && (!p.alive || this.t > maxTime)) this.interrupt();
+      else if ((this.pointer === null && !inp.down('brush')) || this.t > maxTime || !p.alive) this.release();
     }
     let sw = 0;
     for (let i = 0; i < this.strokes.length; i++) {
@@ -203,13 +219,14 @@ export class Brush {
     if (p.ink <= 0 || this.pts.length > 1200) this.release();
   }
 
-  private start(x: number, y: number): void {
+  private start(x: number, y: number, guideRadius = 0): void {
     this.w.trial?.begin();
     this.w.bridge?.plan.begin();
     this.active = true;
     this.t = 0;
     this.nibX = x;
     this.nibY = y;
+    this.guideRadius = guideRadius;
     this.startInk = this.w.player.ink;
     this.quietIn = 0;
     this.pts = [x, y];

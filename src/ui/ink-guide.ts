@@ -84,8 +84,11 @@ function heading(c: Ctx, s: InkTrial, w: World) {
 
   const held = w.brush.active, pad = w.input.device === 'gamepad';
   const error = s.errorUntil > s.elapsed;
-  const controls = w.input.device === 'touch' ? '在战场上拖画，松手落笔' : pad ? '按住 RT，摇杆运笔，画完松开' : '鼠标拖画，或按住 C 用方向键运笔';
-  const feedback = held || error ? s.hint : controls;
+  const loop = s.kind === 'boss' || s.kind === 'seal';
+  const controls = w.input.device === 'touch' ? '在战场上拖画，松手落笔' :
+    loop ? (pad ? '松开摇杆，按住 RT 描圈，合拢后松手' : '鼠标画圈，或只按住 C，圈合拢再松手') :
+    pad ? '按住 RT，摇杆运笔，画完松开' : '鼠标拖画，或按住 C 用方向键运笔';
+  const feedback = w.brush.tracing && !s.ready ? '继续按住，等圈合拢' : held || error ? s.hint : controls;
   const low = final && compact ? 1145 : s.target || s.kind === 'cut' ? 962 : 937;
   wash(c, low, 62, 812);
   text(c, feedback, 450, low + 1, held || error ? 32 : 28,

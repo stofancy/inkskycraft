@@ -130,7 +130,9 @@ function seal(c: Ctx, e: Enemy, w: World, label: Marker, arrow: Arrow) {
     stroke(c,hoop(sx,sy,17),ink,8);
     stroke(c,hoop(sx,sy,17),gold,4);
   }
-  label(x,y-150,ready ? '松手解锁' : w.brush.active ? '回到起笔处' : '圈住锁芯',ready ? jade : silk);
+  const key = w.input.device === 'gamepad' ? 'RT' : 'C';
+  const hint = w.input.device === 'touch' ? '圈住锁芯' : '画圈或只按住 ' + key;
+  label(x,y-150,ready ? '松手解锁' : w.brush.tracing ? '继续按住' : w.brush.active ? '回到起笔处' : hint,ready ? jade : silk);
 }
 
 function pursuit(c: Ctx, e: Enemy, w: World, label: Marker, arrow: Arrow) {
