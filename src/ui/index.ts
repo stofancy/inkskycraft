@@ -7,6 +7,7 @@ import type {
 } from '../types';
 import { Motion, CURVES, MOTION } from './motion';
 import { CSS } from './css';
+import { RESULT_SCENES, revealResults } from './results-art';
 import { relic } from './relics';
 import { passivePreview } from './passive-preview';
 import { TALENTS } from '../game/progression';
@@ -1299,13 +1300,19 @@ export function createUI(): GameUI & PresentationUI {
     const r: StageResult = d?.results ?? { stage: 1, stageName: '', score: 0, kills: 0, graze: 0, sealed: 0, maxChain: 0, noMiss: false, bonus: 0 };
     const p = h('div', 'panel res', '', scr);
     p.innerHTML = `<div class="rh"><span class="t">第${CN[r.stage] ?? r.stage}幕</span><span class="n">${esc(r.stageName)}</span><span class="t">完</span></div><div class="pline"></div>`;
+    let scroll: HTMLElement | undefined;
     const mission = MISSIONS[r.stage];
     if (mission && r.rescued !== undefined) {
       const saved = r.rescued, full = saved >= mission.max;
-      const title = full ? mission.full : `${mission.goal}　${saved} / ${mission.max}`;
-      const detail = saved > 0 ? `${mission.goal}已得 ${fmt(saved * 10000)} 分` : '本幕未获得支援';
-      const target = full ? '' : ` · 下次目标　${mission.full}`;
-      h('div', 'mission-result' + (full ? ' full' : ''), `${lanterns(saved, mission.max)}<b>${title}</b><p>${detail}${target}</p>`, p);
+      const scene = RESULT_SCENES[r.stage];
+      const title = full ? mission.full : saved ? scene.partial(saved === 2 ? '两' : CN[saved]) : scene.waiting;
+      const note = saved ? `已得 ${fmt(saved * 10000)} 分` : scene.hint;
+      const result = h('div', 'mission-result' + (full ? ' full' : ''), '', p);
+      scroll = h('div', 'result-scroll', lanterns(saved, mission.max), result);
+      scroll.setAttribute('aria-hidden', 'true');
+      void revealResults(scroll, scene, saved, motion);
+      h('b', '', title, result);
+      h('p', '', `${mission.goal} ${saved} / ${mission.max}　·　${note}`, result);
     }
     type L = [string, number | null, string?];
     const lines: L[] = [['击破', r.kills], ['擦弹', r.graze], ['封印', r.sealed], ['最大连锁', r.maxChain], ['无失误', null], ['当前得分', r.score], ['结算加分', r.bonus, '+']];
@@ -1324,6 +1331,7 @@ export function createUI(): GameUI & PresentationUI {
     const STEP = 130, COUNT = 380;
     const finish = () => {
       done = true;
+      if (scroll) { scroll.classList.add('settled'); motion.clear(scroll); }
       els.forEach((e) => { e.row.classList.add('on'); e.v.textContent = e.val === null ? '' : e.pre + fmt(e.val); paintNoMiss(e); });
       next.classList.add('on'); motion.enter(next);
       setHint('confirm');
