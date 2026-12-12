@@ -2,7 +2,7 @@
 import { clamp, lerp, TAU } from '../core/math';
 import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
-import { BOARD_RADIUS, ESCORT_TIME, FERRY, MOORING } from '../stages/stage2_rescue';
+import { BOARD_RADIUS, ESCORT_TIME, FERRY, MOORING, type LanternRun } from '../stages/stage2_rescue';
 import { brushStroke, pathFrom } from './style';
 
 type Ctx = CanvasRenderingContext2D;
@@ -171,34 +171,84 @@ function castOff(c: Ctx, e: Enemy, w: World) {
     if (!u || u===1) continue;
     const x=lerp(savedX,450,.34*u)+(i-1)*(42+66*u), y=savedY+78+u*(235-i*10);
     c.save(); c.translate(x,y); c.globalAlpha=Math.sin(u*Math.PI)*e.alpha;
-    const glow=c.createRadialGradient(0,0,2,0,0,41);
-    glow.addColorStop(0,'#ffbc4cbb'); glow.addColorStop(1,'#ff8a2500');
-    c.fillStyle=glow; c.fillRect(-41,-41,82,82);
-    for (let j=0;j<4;j++) {
-      const dx=Math.cos(j*4+u*13)*6;
-      brushStroke(c,[[dx-13,11+j*4],[dx+12-j*3,11+j*4]],2,.5,gold);
-    }
-    for (const d of [-1,1]) {
-      c.fillStyle='#e87246';
-      const petal=pathFrom([[0,6],[d*12,3],[d*19,-7],[d*6,-3],[0,1]]);
-      c.fill(petal); stroke(c,petal,gold,1.8);
-    }
-    c.fillStyle=silk;
-    c.fill(pathFrom([[-6,-3],[0,-18],[5,-3],[0,4]]));
+    lotus(c,u,gold);
     c.restore();
   }
+  kite(c,e,w);
+}
+
+function lotus(c: Ctx, u: number, color: string) {
+  const glow=c.createRadialGradient(0,0,2,0,0,41);
+  glow.addColorStop(0,color+'bb'); glow.addColorStop(1,color+'00');
+  c.fillStyle=glow; c.fillRect(-41,-41,82,82);
+  for (let j=0;j<4;j++) {
+    const dx=Math.cos(j*4+u*13)*6;
+    brushStroke(c,[[dx-13,11+j*4],[dx+12-j*3,11+j*4]],2,.5,color);
+  }
+  for (const d of [-1,1]) {
+    c.fillStyle=color===jade ? '#189780' : '#e87246';
+    const petal=pathFrom([[0,6],[d*12,3],[d*19,-7],[d*6,-3],[0,1]]);
+    c.fill(petal); stroke(c,petal,color,1.8);
+  }
+  c.fillStyle=silk;
+  c.fill(pathFrom([[-6,-3],[0,-18],[5,-3],[0,4]]));
+}
+
+function kite(c: Ctx, e: Enemy, w: World) {
   const leader = e.data.escortTarget as Enemy | undefined;
   if (!leader || leader.dead) return;
   // 接应航程末段，金色纸鸢从船头追上领队。
   const u = clamp(((w.t-e.data.escortStart)/ESCORT_TIME-.3)/.7,0,1);
   if (u > 0) {
-    const bow = e.x+(e.mirror?-70:70);
+    const bow = e.x+(e.mirror?-70:70)*e.scaleX;
     const head = (s:number): [number,number] => [lerp(bow,leader.x,s),lerp(e.y,leader.y,s)];
     const trail = [head(Math.max(0,u-.3)),head(Math.max(0,u-.12)),head(u)];
     brushStroke(c,trail,.3,12,gold);
     brushStroke(c,trail,.3,5,silk);
     drawPaperKite(c, ...trail[2], Math.atan2(leader.y-e.y, leader.x-bow), u);
   }
+}
+
+function lanternRun(c: Ctx, run: LanternRun, w: World, label: Marker, arrow: Arrow) {
+  const {lamps,crew,radius,timeLeft,result,resolvedAt}=run;
+  const t=w.t, age=t-resolvedAt;
+  for(const boat of crew)kite(c,boat,w);
+  for(const {x,y,kind} of lamps){
+    const color=kind==='bomb' ? jade : gold;
+    c.save();
+    if(result){
+      // 选中的灯荡起水纹，其余灯火变暗，沿水流散去。
+      c.globalAlpha=clamp(1-age,0,1);
+      if(kind===result){
+        stroke(c,hoop(x,y,radius+age*90),color,4);
+      }else{
+        c.translate(0,age*age*145);
+        c.globalAlpha*=.45;
+      }
+    }else{
+      const dx=x-w.player.x,dy=y-w.player.y;
+      const a=Math.atan2(dy,dx);
+      const dist=Math.hypot(dx,dy);
+      if(dist>radius+90){
+        const ax=w.player.x+60*Math.cos(a),ay=w.player.y+60*Math.sin(a);
+        const bx=x-(radius+20)*Math.cos(a),by=y-(radius+20)*Math.sin(a);
+        const trace=pathFrom([[ax,ay],[bx,by]],false);
+        c.save(); c.setLineDash([10,13]); c.lineDashOffset=-t*50;
+        stroke(c,trace,ink,6);stroke(c,trace,color,2.5); c.restore();
+        const u=(t*1.3)%1;
+        arrow(lerp(ax,bx,u),lerp(ay,by,u),a,color);
+      }
+      const edge=hoop(x,y,radius);
+      stroke(c,edge,ink,8);stroke(c,edge,color+'77',4);
+      stroke(c,hoop(x,y,radius,timeLeft),timeLeft<.25 ? '#ff8262' : color,5);
+      label(x,y-radius-38,kind==='start' ? '飞过金灯消弹' : kind==='bomb' ? '近 · 泼墨' : '远 · 追踪弹',color);
+    }
+    c.translate(x,y);
+    c.scale(2.35,2.35);
+    lotus(c,t*.32,color);
+    c.restore();
+  }
+  if(result)label(450,660,result==='miss' ? '灯已漂远' : result==='bomb' ? '接到泼墨' : '接到追踪弹',result==='miss' ? silk : jade);
 }
 
 export function drawPaperKite(c: Ctx, x: number, y: number, angle: number, u: number) {
@@ -226,5 +276,6 @@ export function drawRiverFleet(c: Ctx, e: Enemy, w: World, marker: Marker, arrow
   if (cue === 'riverSeal') seal(c,e,w,label,arrow);
   if (cue === 'pursuit') pursuit(c,e,w,label,arrow);
   if (cue === 'castOff') castOff(c,e,w);
+  if (cue === 'lanternRun') lanternRun(c,e.data.run,w,label,arrow);
   c.restore();
 }

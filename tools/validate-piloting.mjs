@@ -33,6 +33,8 @@ try {
         active: b.active, start: b.pts.slice(0, 2), pen: b.pts.slice(-2),
         x: w.player.x, y: w.player.y, alive: w.player.alive, lives: w.player.lives,
         shots: w.bullets.list.filter(b => !b.dead).length, rescued: w.rescued,
+        checkpoint: w.currentCheckpoint, bombs: w.player.bombs, missile: w.player.missile,
+        crew: d?.run?.crew.length, lamps: d?.run?.lamps.length, prize: d?.run?.result,
         remaining: d?.remaining, mode: g.state, t: w.real, device: g.input.device,
       };
     };
@@ -139,7 +141,39 @@ try {
     await shot('board');
     await hold(37, U);
     await saved();
+    if (dir === L) {
+      // 连打到河口，验证获救的那艘船真的跟过来了，途中没有保送或补命。
+      await until(s => s.checkpoint === 'W57', '接应后没有遭遇拦截者');
+      await hold(35, D); await step(230); await hold(45, L);
+      await step(300); await hold(45, R);
+      const finale = await until(s => s.cue === 'lanternRun', '河灯未出现', 420);
+      assert.equal(finale.crew, 1);
+      const incoming = await step(47);
+      await shot('convoy');
+      const crossing = await hold(36, R, U);
+      assert.equal(crossing.lamps, 2);
+      assert.ok(crossing.shots < incoming.shots, '接灯未消弹');
+      await step(10); await hold(78, L, U);
+      assert.equal((await step(3)).missile, finale.missile + 1);
+      assert.equal((await step(0)).rescued, 1);
+    }
   }, 1, '-' + dir);
+  for (const prize of ['bomb','missile','miss']) await run(2, 'W63', 'lanternRun', async initial => {
+    assert.equal(initial.crew, 0);
+    if (prize !== 'miss') {
+      assert.equal((await hold(36, L, U)).lamps, 2);
+      await shot('fork');
+      if (prize === 'bomb') await hold(33, U);
+      else { await hold(55, R); await hold(49, U); }
+    }
+    const end = await until(s => s.prize, '未结算接灯');
+    assert.equal(end.prize, prize);
+    assert.equal(end.bombs, initial.bombs + Number(prize === 'bomb'));
+    assert.equal(end.missile, initial.missile + Number(prize === 'missile'));
+    assert.equal(end.rescued, 0, '接灯不能虚增救援数');
+    await shot('prize');
+    await until(s => s.checkpoint === 'MIRAGE', '灯阵没有退场');
+  }, 1, '-' + prize);
 
   async function lure(dir, frames, x) {
     const armed = await hold(frames, dir);

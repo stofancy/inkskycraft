@@ -4,11 +4,11 @@ import type { StageDef } from './types';
 import { STAGE2_ENEMIES } from './stage2_enemies';
 import { waveCheckpoint } from './checkpoints';
 import { Mirage, Pagoda } from './stage2_boss';
-import { intercept, rescue, spawnBoat, type Escort, type Mission } from './stage2_rescue';
+import { intercept, lanternRun, rescue, spawnBoat, type Escort, type Mission } from './stage2_rescue';
 
 const chapters=['渡灯','拆税舟','宝塔记忆','蜃还名'];
 type Kind=keyof typeof STAGE2_ENEMIES;
-type Formation='shoal'|'cross'|'bank'|'wake'|'dive';
+type Formation='shoal'|'cross'|'bank'|'wake'|'dive'|'lantern';
 interface Attack {
   bodies:number;
   formation:Formation;
@@ -45,7 +45,7 @@ const river:Encounter[][]=[
     wave(8,'dive','paperray','tideshuttle'), wave(10,'cross','rotor','lampboat'), wave(6,'dive','moth','tideshuttle'),
     {mission:'pursuit',bodies:2},
     wave(10,'wake','rotor','mirrorfish'), wave(12,'shoal','belleel','taxcrab'),
-    wave(8,'dive','paperray','tideshuttle'), wave(3,'bank','lantern'),
+    wave(8,'dive','paperray','tideshuttle'), wave(3,'lantern','lantern'),
   ],
 ];
 export const STAGE2_ENCOUNTERS=river.flatMap((waves,c)=>waves.map(w=>({...w,chapter:chapters[c]})));
@@ -61,13 +61,15 @@ function entry(formation:Formation,i:number,count:number,side:number){
     case 'bank':return {x:450+side*(285-(i/(count-1))*570),y:-60,gap:.38};
     case 'wake':return {x:lane+wing*(65+rank%2*52),y:-60,gap:i%2 ? .6 : .17};
     case 'dive':return {x:450+side*([0,-270,270,-140,140][i%5]),y:-54,gap:i%3 ? .28 : .75};
+    // 金灯上游留一道空隙。直上可领泼墨，斜穿敌阵去对岸取追踪弹。
+    case 'lantern':return {x:450+side*(i/(count-1)*290-200),y:-30,gap:.18};
   }
 }
 
 // 把敌阵的火力峰值放在领队抵达时。玩家提前清掉这一拨，下一拨直接进场。
 function* attack(g:G,w:Attack,side:number,escort?:Escort,openBank=0):Co {
   // 上一拨的慢弹还在过河时，推迟增援。清得快的玩家不必等计时器。
-  if(g.bulletCount()>16) yield* g.until(()=>g.bulletCount()<12,1.5);
+  if(w.formation!=='lantern' && g.bulletCount()>16) yield* g.until(()=>g.bulletCount()<12,1.5);
   const count=Math.round(w.bodies*g.difficulty.quantity);
   const start=g.t;
   const fleet:Enemy[]=[];
@@ -84,8 +86,17 @@ function* attack(g:G,w:Attack,side:number,escort?:Escort,openBank=0):Co {
       e.data.oldX=g.player.x;
     });
     fleet.push(enemy);
+    // 灯阵斜穿远路，在两件补给之间收口。可以提前射开缺口，也可以绕过去。
+    if(w.formation==='lantern'){
+      const guardX=450+side*(i/(count-1)*114-57);
+      enemy.run(enemy.moveTo(guardX,558-i*85,3.2,'linear'));
+    }
     if(i===0 && escort) g.fork(intercept(g,escort,enemy));
     if(i+1<count) yield* g.wait(leader ? .72 : pos.gap);
+  }
+  if(w.formation==='lantern'){
+    yield* lanternRun(g,side);
+    return;
   }
   const limit=w.formation==='dive' ? 5.7 : w.formation==='shoal' ? 4.2 : 5.2;
   yield* g.until(()=>fleet.every(n=>n.dead) || g.t>=start+limit,limit);
@@ -137,7 +148,6 @@ export const STAGE2:StageDef={
         }
         if(c===3 && i===7){
           g.bg(0,.05,2);g.bg(3,.9,2);g.scrollSpeed(38,2);
-          g.caption('青璃','听，橹声停了。水底有人在喊我们的名字。',3);
         }
         yield* attack(g,w,i%2 ? -bank : bank,i===4 ? escort : undefined,i===5 ? escort?.side : undefined);
         if(i===5) escort=undefined;
@@ -146,7 +156,7 @@ export const STAGE2:StageDef={
         if(i===5) g.drop('weapon',450,260);
       }
       if(!g.seekingCheckpoint){
-        yield* g.waitClear(3);
+        if(c!==3) yield* g.waitClear(3);
         yield* quiet(g);
       }
       if(c===2 && g.checkpoint('PAGODA')){

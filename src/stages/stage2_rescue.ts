@@ -245,3 +245,86 @@ export function* intercept(g:G,escort:Escort,leader:Enemy):Co{
   yield* boat.tween('alpha',0,1.25);
   g.remove(boat);
 }
+
+interface Lamp {
+  x:number;
+  y:number;
+  kind:'start'|'bomb'|'missile';
+}
+
+export interface LanternRun {
+  crew:Enemy[];
+  lamps:Lamp[];
+  radius:number;
+  timeLeft:number;
+  result?:'bomb'|'missile'|'miss';
+  resolvedAt:number;
+}
+
+// 终段的莲灯顺流而下。先在下游接到火，再逆流飞向一件补给，没有额外救援计数。
+export function* lanternRun(g:G,side:number):Co {
+  const crew=Array.from({length:g.rescued},(_,i)=>{
+    const x=450+(i%2 ? -side : side)*(i<2?246:86);
+    const boat=spawnBoat(g,x,1260);
+    boat.scaleX=boat.scaleY=.82;
+    boat.run(boat.moveTo(x,1100+(i<2?0:55),.72));
+    return boat;
+  });
+  const x=450+210*side;
+  const run:LanternRun={crew,radius:78+crew.length*6,timeLeft:1,resolvedAt:0,lamps:[{x,y:770,kind:'start'}]};
+  // 借用非碰撞锚点接入现有演出层，灯瓣、倒影和命中圈由同一个坐标绘制。
+  const light=g.spawn(Mooring,x,770,n=>{
+    n.data.cue='lanternRun';n.data.run=run;
+    n.data.contentRole='prop';n.data.decorative=true;n.alpha=0;
+  });
+  const count=crew.length;
+  let duration=2.65*g.difficulty.warn;
+  let end=g.t+duration;
+  g.caption('青璃',count ? `${count} 艘灯舟回援！飞过金灯，船工替你开路。` : '飞过金灯，借火把敌弹化成金子！',duration);
+  while(g.t<end){
+    run.timeLeft=(end-g.t)/duration;
+    // 增援越多，莲灯被船牵得越稳，接灯范围也越大。
+    const drift=(60-count*6)*g.dt;
+    for(const lamp of run.lamps)lamp.y+=drift;
+    const hit=run.lamps.find(l=>g.player.alive && Math.hypot(g.player.x-l.x,g.player.y-l.y)<=run.radius);
+    if(hit){
+      g.fx.burst(hit.x,hit.y,18,135,[1.6,1.1,.36]);
+      g.fx.shockwave(hit.x,hit.y,185,4,.42);
+      g.clearBullets(true);
+      if(hit.kind!=='start'){
+        run.result=hit.kind;
+        g.drop(hit.kind,g.player.x,g.player.y);
+        break;
+      }
+      g.sfx('counter_success');
+      run.lamps=[{x,y:hit.y-265,kind:'bomb'},{x:900-x,y:hit.y-435,kind:'missile'}];
+      duration=2.3*g.difficulty.warn;
+      end=g.t+duration;
+      run.timeLeft=1;
+      g.caption('老盾','只能接一盏！直上取泼墨，过河拿追踪弹。',duration);
+      const targets=g.liveEnemies().filter(n=>n.data.contentRole==='normal' && n.y<1050).sort((a,b)=>b.y-a.y);
+      for(const [i,boat] of crew.entries()){
+        const target=targets[i];
+        if(!target)break;
+        boat.data.escortTarget=target;boat.data.escortStart=g.t;
+        boat.run((function*():Co{
+          yield* g.wait(ESCORT_TIME);
+          if(!target.dead)g.damage(target,target.hp,target.x,target.y,true,'ink');
+        })());
+      }
+    }
+    yield;
+  }
+  run.resolvedAt=g.t;
+  if(!run.result){
+    run.result='miss';
+    g.sfx('menu_back',{vol:.6});
+    g.caption('青璃','灯漂远了，别追。水底有人在喊我们的名字。',2.8);
+  }else{
+    g.caption('青璃','听，橹声停了。水底有人在喊我们的名字。',3);
+  }
+  for(const boat of crew)boat.vy=145;
+  yield* g.wait(1.05);
+  for(const boat of crew)g.remove(boat);
+  g.remove(light);
+}
