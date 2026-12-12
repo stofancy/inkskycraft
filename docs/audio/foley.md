@@ -1,6 +1,6 @@
 # 飞行与救援拟音来源
 
-[成品目录](../../public/audio/sfx/organic/)共有 38 组、83 个 Ogg Vorbis 文件。全部以现场拟音或真实乐器的录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
+[成品目录](../../public/audio/sfx/organic/)共有 39 组、84 个 Ogg Vorbis 文件。全部以现场拟音或真实乐器的录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
 
 ## 剪辑和播放
 
@@ -16,11 +16,12 @@
 | 架桥和过桥 | 木板先后落地，最后一块叠入闷击框鼓。每人上岸时先响木地板脚步，约 60 毫秒后拨弦，随后响起手持音条的余韵。按顺序原速播放 `safe_1`、`safe_2`、`safe_3`，三个音高已写入录音。 |
 | 运笔和蓄势 | 起落笔用真笔刷、钢笔、翻纸和泼水。运笔循环用 128 毫秒交叉淡化。慢动作和蓄势中倒放部分水声、拍翅或锣钹尾音，形成吸气般的渐强。 |
 | 百灯竞渡 | 接灯是纸响、木块轻击和水花。收齐五灯才响筝弦，过完五阵时换成扫弦与排铃。 |
+| 循声寻舟 | 取河上划桨录音中的两次划水，略微加快，叠入船内录下的桨架声。削弱低频风噪与近处的水花高频，让第二桨在琴声中淡出。整段长 4.65 秒，只在寻舟结局播放一次。 |
 | 菜单和拾取 | 移动光标时翻动纸页，轻敲木块，确认时先听到纸页擦过木面，随后是越南筝较低的 B3 拨弦。道具和奖牌使用钱币落在木面和布上的录音，轻碰声中留有手铃余音。 |
 
 ## Freesound 录音
 
-以下 26 段在各自作品页标为 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。取材使用作品页公开提供的高质量预听文件。链接指向标题、上传者、说明与许可所在的原作品页。表内保留上传名，已知实际录音者另列。
+以下 28 段在各自作品页标为 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。取材使用作品页公开提供的高质量预听文件。链接指向标题、上传者、说明与许可所在的原作品页。表内保留上传名，已知实际录音者另列。
 
 | 上传者 | 作品与许可 | 声源 | 用于成品组 |
 | --- | --- | --- | --- |
@@ -32,6 +33,8 @@
 | craigsmith | [S01-09_Short lion roars.wav](https://freesound.org/people/craigsmith/sounds/675443/) | 短促狮吼 | `roar` |
 | craigsmith | [S10-20 Heavy stone falling onto stone.wav](https://freesound.org/people/craigsmith/sounds/675741/) | 重石落在石面 | `explode_boss`、`explode_l`、`explode_m`、`explode_s`、`hit`、`hit_armor` |
 | felix.blume | [Water Splash](https://freesound.org/people/felix.blume/sounds/434978/) | Sara Lana 在罗马尼亚录制的近距离入水声 | `bomb`、`bullet_time`、`laser_fire`、`roar`、`water`、`metamorph_dive` |
+| Fenodyrie | [rowing boat from inside.wav](https://freesound.org/people/Fenodyrie/sounds/588307/) | 船内的桨架吱响及桨叶入水声 | `ending_oars` |
+| fran_marenco | [Paddling 3](https://freesound.org/people/fran_marenco/sounds/796427/) | El Manso 河上的划桨声 | `ending_oars` |
 | hanasmusic | [Fountainpen_Write_1_Texture](https://freesound.org/people/hanasmusic/sounds/841413/) | 钢笔接触纸面 | `brush_loop`、`brush_start` |
 | IENBA | [Footsteps on wood floor](https://freesound.org/people/IENBA/sounds/485421/) | 木地板脚步 | `safe` |
 | Infinita08 | [Lightning Thunder Crack](https://freesound.org/people/Infinita08/sounds/729539/) | 近场雷声 | `bomb`、`explode_boss`、`explode_l`、`explode_m`、`laser_fire` |

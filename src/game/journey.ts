@@ -12,6 +12,12 @@ export interface Journey {
 }
 
 const key = (d: Difficulty) => 'inksky.journey.v1.' + d;
+export const GOALS = [3, 4, 5] as const;
+// 配画、对白和拟音都指向最早仍需回援的一幕，全部完成时返回 0。
+export function unfinishedStage(saved: readonly number[]): number {
+  return GOALS.findIndex((n,i) => (saved[i] ?? 0) < n) + 1;
+}
+
 const number = (n: number, max = Number.MAX_SAFE_INTEGER) => Number.isFinite(n) && n >= 0 && n <= max;
 const int = (n: number, max?: number) => Number.isInteger(n) && number(n, max);
 const level = (n: number, max: number) => int(n, max) && n > 0;
@@ -24,7 +30,7 @@ function valid({next, saved, start: s}: Journey): boolean {
   const {growth:g, bag, stats} = s;
   const a = bag.state;
   return (next === 1 || next === 2) && Array.isArray(saved) && saved.length === 3
-    && int(saved[0],3) && int(saved[1], next === 1 ? 0 : 4) && saved[2] === 0
+    && int(saved[0],GOALS[0]) && int(saved[1], next === 1 ? 0 : GOALS[1]) && saved[2] === 0
     && int(s.score) && int(s.medalIdx,8) && int(s.extendIdx,3)
     && int(s.lives,99) && int(s.bombs,7) && level(s.power,8) && weapon(s.weapon)
     && int(s.missile,4) && number(s.ink,1) && int(s.total) && int(s.combos)

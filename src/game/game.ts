@@ -1,7 +1,7 @@
 // 顶层状态机：标题 → 关卡 → 结算 → 下一关 / 续关 / 结局。
 import type { Input } from '../core/input';
 import { DIFF_ORDER, loadDifficulty, saveDifficulty, type Difficulty } from '../core/difficulty';
-import { saveJourney, type Journey } from './journey';
+import { saveJourney, unfinishedStage, type Journey } from './journey';
 import { loadHiScore, saveHiScore, saveSettings } from '../core/settings';
 import { Clock, wait } from '../core/tasks';
 import type { Renderer } from '../gl/renderer';
@@ -479,6 +479,7 @@ export class Game implements UIEvents {
     this.state = 'ending';
     this.r.setBackground('title');
     this.audio.music('ending', 2);
+    if (unfinishedStage(this.savedByStage) === 2) this.audio.sfx('ending_oars');
     this.ui.screen('ending', { finalScore: w.score, hiScore: w.hiScore, savedByStage: [...this.savedByStage] });
   }
 

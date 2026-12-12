@@ -26,6 +26,7 @@ export class SampleAudio {
   private pending?: Track & { fade: number };
   private voice?: AudioBufferSourceNode;
   private brush?: { src: AudioBufferSourceNode; gain: GainNode };
+  private oars?: { src: AudioBufferSourceNode; gain: GainNode };
   private sequence: Record<string, number> = {};
   private lastVoice = -10;
   private lastCompanion = -10;
@@ -39,6 +40,7 @@ export class SampleAudio {
     // 开头的交互先就绪，避免几十个请求同时和第一首长曲抢带宽。
     const queue = SFX_MATERIALS.slice().sort((a, b) => priority(b.id) - priority(a.id));
     function priority(key: string) {
+      if (key === 'ending_oars_1') return -1;
       return /^(menu_|roar_|brush_|shot_red_)/.test(key) ? 2 : key.endsWith('_1') ? 1 : 0;
     }
     const worker = async () => {
@@ -93,6 +95,13 @@ export class SampleAudio {
   get playing() { return this.track; }
 
   music(id: MusicId | null, fade: number) {
+    // 提前离开「循声寻舟」时收住水声，即使尾声配乐还没加载完。
+    if (this.oars && id !== 'ending') {
+      const t = this.G.ctx.currentTime;
+      this.oars.gain.gain.setTargetAtTime(0, t, .045);
+      this.oars.src.stop(t + .26);
+      this.oars = undefined;
+    }
     if (this.pending) {
       if (this.pending.id === id) return this.resumeMusic();
       const { id: stale, deck } = this.pending;
@@ -253,8 +262,10 @@ export class SampleAudio {
         pan.pan.value = clamp(opts.pan!, -.85, .85);
         gain.connect(pan).connect(dest);
       } else gain.connect(dest);
+      if (id === 'ending_oars') this.oars = { src, gain };
       if (!cue.foreground) this.backgroundCount++;
       src.onended = () => {
+        if (this.oars?.src === src) this.oars = undefined;
         if (!cue.foreground) this.backgroundCount--;
         src.disconnect();
         gain.disconnect();

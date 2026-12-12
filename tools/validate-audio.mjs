@@ -132,6 +132,19 @@ try {
   });
   assert.deepEqual(duck, [.98, .71, 1]);
 
+  // 尾声刚出现就退回标题，第二桨不应在菜单里响起。
+  const oars = await page.evaluate(async () => {
+    const audio = window.audioPreview, samples = audio.diagnostics();
+    audio.music('ending', 2);
+    audio.sfx('ending_oars');
+    audio.sfx('ending_oars');
+    const ended = new Promise(resolve => samples.oars.src.addEventListener('ended', () => resolve(true)));
+    audio.music('title', .05);
+    const stopped = await Promise.race([ended, new Promise(resolve => setTimeout(() => resolve(false), 1000))]);
+    return [samples.log.filter(e => e.event === 'ending_oars').length, stopped];
+  });
+  assert.deepEqual(oars, [1, true]);
+
   // 在下载完成前撤销一次切歌，随后将竞渡请求扣住，超过整个淡出时间。
   const held = await page.evaluate(async () => {
     const audio = window.audioPreview, samples = audio.diagnostics();

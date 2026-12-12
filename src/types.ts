@@ -238,7 +238,7 @@ export type Sfx =
   | 'bomb' | 'bomb_red' | 'bomb_blue' | 'bomb_purple'
   | 'brush_start' | 'brush_release' | 'bullet_time' | 'slash' | 'seal'
   | 'roar' | 'ricochet' | 'rush' | 'plank' | 'safe' | 'lamp' | 'festival'
-  | 'metamorph_dive' | 'metamorph_wings'
+  | 'metamorph_dive' | 'metamorph_wings' | 'ending_oars'
   | 'counter_success' | 'counter_fail' | 'skill_unlock'
   | 'player_die' | 'extend' | 'warning'
   | 'menu_move' | 'menu_ok' | 'menu_back'

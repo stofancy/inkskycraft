@@ -7,7 +7,7 @@ import type {
 } from '../types';
 import { Motion, CURVES, MOTION } from './motion';
 import { CSS } from './css';
-import { readJourney, type Journey } from '../game/journey';
+import { GOALS, readJourney, unfinishedStage, type Journey } from '../game/journey';
 import { loadHiScore } from '../core/settings';
 import { GUARDIAN_CSS, showGuardian } from './guardian';
 import { journeyPanel, JOURNEY_CSS } from './journey';
@@ -70,9 +70,9 @@ const INK_SVG = `<svg viewBox="0 0 220 220" fill="none" aria-hidden="true">
 </svg>`;
 
 const MISSIONS: Record<number, { goal: string; record: string; max: number; aid: string; full: string }> = {
-  1: { goal: '护送过桥', record: '过桥', max: 3, aid: '每救一人可拔一根供墨桩', full: '三人平安过桥' },
-  2: { goal: '解救灯舟', record: '救舟', max: 4, aid: '救下的船工会帮你断链', full: '四艘灯舟脱险' },
-  3: { goal: '引雷', record: '蓄雷', max: 5, aid: '蓄下的雷能帮你破甲', full: '五道雷点亮下城' },
+  1: { goal: '护送过桥', record: '过桥', max: GOALS[0], aid: '每救一人可拔一根供墨桩', full: '三人平安过桥' },
+  2: { goal: '解救灯舟', record: '救舟', max: GOALS[1], aid: '救下的船工会帮你断链', full: '四艘灯舟脱险' },
+  3: { goal: '引雷', record: '蓄雷', max: GOALS[2], aid: '蓄下的雷能帮你破甲', full: '五道雷点亮下城' },
 };
 
 function lanterns(lit: number, max: number): string {
@@ -1680,13 +1680,14 @@ export function createUI(): GameUI & PresentationUI {
     const home = '月照晓山，小满回望，乡亲们提着灯从桥上走来。';
     const copy = h('div', 'end-copy', '', box);
     const [crew = 0, boats = 0, thunder = 0] = savedByStage ?? [];
+    const missing = unfinishedStage(savedByStage ?? []);
     const [title, quote, action, scene, alt] = !savedByStage
       ? ['月下归桥', '“小满，回来啦！”', '隔着一条江，她认出了师父的声音。', 'homecoming', home]
-      : crew < MISSIONS[1].max
+      : missing === 1
       ? ['提灯再渡', '“师父，左岸还有人。”', '小满接过灯，转身又上了桥。', 'bridge', '小满一手挽着绳索，一手提灯，望向雾中的吊桥。']
-      : boats < MISSIONS[2].max
+      : missing === 2
       ? ['循声寻舟', '“听，还有人在摇橹。”', '小满解开缆绳，迎着水声划去。', 'boat', '小满划着小船离开渡口，望向月光下的江面。']
-      : thunder < MISSIONS[3].max
+      : missing === 3
       ? ['灯照下城', '“还有几条街，灯没亮。”', '小满把笔往耳后一别，提灯下山。', 'city', '小满手提灯笼，把笔别到耳后。石阶尽头的街巷仍是一片漆黑。']
       : ['万家灯火', '“小满，人齐了，开饭！”', '师父把灯举过头顶，朝她晃了两下。', 'homecoming', home];
     art.alt = alt;

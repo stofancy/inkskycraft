@@ -40,6 +40,7 @@ const cues: Record<Clip, Cue> = {
   lamp: { gap: .105, gain: .34, foreground: true }, festival: { gap: .8, gain: .54, foreground: true },
   metamorph_dive: { gap: 1, gain: .72, foreground: true, focus: [.66, .56] },
   metamorph_wings: { gap: 1, gain: .82, foreground: true, focus: [1, .46] },
+  ending_oars: { gap: 4.7, gain: .42 },
   safe: { gap: .22, gain: .86, foreground: true, focus: [.32, .44] },
   plank: { gap: .32, gain: .79, foreground: true, focus: [.32, .5] },
   menu_move: { gap: .085, gain: .37, foreground: true },
