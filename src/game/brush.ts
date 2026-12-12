@@ -241,9 +241,9 @@ export class Brush {
 
   /** 运笔预览和松手判定共用整段笔迹，快速甩笔穿过炮台也算命中。 */
   crosses(e: Enemy, pts = this.pts, width = this.w.progression.brushMods.width): boolean {
-    const rr = (e.radius + width) ** 2;
+    const rr = ((e.data.brushRadius ?? e.radius) + width) ** 2;
     for (let i = 2; i < pts.length; i += 2) {
-      if (segDist2(e.x, e.y, pts[i - 2], pts[i - 1], pts[i], pts[i + 1]) < rr) return true;
+      if (segDist2(e.x, e.y, pts[i - 2], pts[i - 1], pts[i], pts[i + 1]) <= rr) return true;
     }
     return false;
   }
@@ -263,7 +263,7 @@ export class Brush {
     for (let ei = 0; ei < enemies.length; ei++) {
       const e = enemies[ei];
       if (!w.targetable(e)) continue;
-      const pad = e.radius + bw;
+      const pad = (e.data.brushRadius ?? e.radius) + bw;
       if (e.x + pad < bb.minX || e.x - pad > bb.maxX || e.y + pad < bb.minY || e.y - pad > bb.maxY) continue;
       if (this.crosses(e, pts, bw)) hitSet.add(e);
     }

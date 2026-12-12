@@ -173,6 +173,7 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
       if (def === Turret && formation === 'tow') e.hp = e.maxHp = 145;
       if (def === Turret && gate) {
         e.data.cue = 'gate';
+        e.data.brushRadius = 56;
         e.data.delay = .65;
         e.scaleX = e.scaleY = 1.35;
       }

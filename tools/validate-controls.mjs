@@ -55,6 +55,19 @@ try {
   };
   const initial = await step(1);
   assert.ok(initial.auto && initial.power === 1, '新局默认连射，跳过双炮不领奖励');
+  for (const [margin, dy, left] of [[-72, 0, 0], [74, 0, 0], [46, 25, 0], [80, 0, 2]]) {
+    const guns = await page.evaluate(([margin, dy]) => {
+      const g = window.__game, w = g.world;
+      g.toTitle(); g.onStart(); tick(98);
+      const pair = w.enemies.filter(e => e.data.cue === 'gate');
+      const y = pair[0].y + dy;
+      w.brush.pointerDown(7, 275 + margin, y);
+      w.brush.pointerMove(7, 625 - margin, y, true);
+      tick(2);
+      return pair.filter(e => !e.dead).length;
+    }, [margin, dy]);
+    assert.equal(guns, left, '双炮演示和金圈边缘判定应一致，端点到炮心 ' + margin);
+  }
   for (const dir of ['ArrowRight','ArrowLeft']) {
     await page.evaluate(()=>{const g=window.__game;g.toTitle();g.onStart();tick(98);});
     const guns = () => page.evaluate(()=>__game.world.enemies.filter(e=>!e.dead&&e.data.cue==='gate').length);

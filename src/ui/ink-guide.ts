@@ -172,7 +172,7 @@ function drawGate(c: Ctx, w: World, gate: Enemy) {
   const y = gate.y;
   const ring = (tower: Enemy) => {
     const crossed = brush.active && brush.crosses(tower);
-    const r = crossed ? 57 : 55 + 4 * Math.sin(w.real * 6);
+    const r = tower.data.brushRadius;
     for (const pass of [0, 1]) {
       c.lineWidth = pass ? 4 : 9;
       c.strokeStyle = pass ? crossed ? jade : gold : ink;
@@ -190,7 +190,13 @@ function drawGate(c: Ctx, w: World, gate: Enemy) {
   const first = ring(gate);
   const ready = other ? ring(other) && first : first;
   if (other && !brush.active) {
-    const x = Math.min(gate.x, other.x) + 74, end = Math.max(gate.x, other.x) - 74;
+    const x = Math.min(gate.x, other.x) - 72, end = Math.max(gate.x, other.x) + 72;
+    // 示范笔迹穿过两座炮台。飞白虚线一直保留完整起点和终点。
+    c.setLineDash([10, 12]);
+    c.strokeStyle = '#fff0b9ba';
+    c.lineWidth = 4;
+    c.beginPath(); c.moveTo(x, y); c.lineTo(end, y); c.stroke();
+    c.setLineDash([]);
     const tip = x + (end - x) * Math.min(1, (w.real % 1.45) / 1.05);
     for (const pass of [0, 1]) {
       c.lineWidth = pass ? 4 : 9;
