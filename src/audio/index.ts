@@ -1,6 +1,6 @@
 import type { GameAudio, MusicId } from '../types';
 import { DEFAULT_SETTINGS } from '../types';
-import { buildGraph, type Graph } from './engine';
+import { buildGraph, focusCue, type Graph } from './engine';
 import { MUSIC_MAP } from './materials';
 import { SampleAudio } from './samples';
 
@@ -21,6 +21,12 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
     graph.musicIn.gain.setTargetAtTime(musicVol, t, .02);
     graph.heroBus.gain.setTargetAtTime(sfxVol, t, .02);
     graph.sfxIn.gain.setTargetAtTime(sfxVol * (1 - .45 * slow), t, .035);
+    // 音效调小时同步减轻对配乐的压低，包含正在播放的长提示。
+    const duck = Math.min(1, sfxVol / DEFAULT_SETTINGS.sfxVol);
+    if (duck !== graph.musicDuck) {
+      graph.musicDuck = duck;
+      if (t < graph.mixUntil) focusCue(graph, 0, 1);
+    }
   }
 
   function pause() {

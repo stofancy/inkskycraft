@@ -10,6 +10,7 @@ export interface Graph {
   lp: BiquadFilterNode;
   mixUntil: number;
   mixDepth: number;
+  musicDuck: number;
 }
 
 export function buildGraph(ctx: BaseAudioContext): Graph {
@@ -32,7 +33,7 @@ export function buildGraph(ctx: BaseAudioContext): Graph {
   combatFocus.connect(sfxIn).connect(lp).connect(limiter);
   heroBus.connect(limiter);
   limiter.connect(master).connect(ctx.destination);
-  return { ctx, master, musicIn, musicFocus, combatFocus, sfxIn, heroBus, lp, mixUntil: 0, mixDepth: 1 };
+  return { ctx, master, musicIn, musicFocus, combatFocus, sfxIn, heroBus, lp, mixUntil: 0, mixDepth: 1, musicDuck: 1 };
 }
 
 /** 台词、危险和反制出现时，压低战场声，乐队只轻退一层。 */
@@ -48,5 +49,5 @@ export function focusCue(g: Graph, hold: number, depth: number): void {
     p.setTargetAtTime(1, g.mixUntil, .13);
   };
   dip(g.combatFocus.gain, g.mixDepth);
-  dip(g.musicFocus.gain, .6 + .4 * g.mixDepth);
+  dip(g.musicFocus.gain, 1 - .4 * (1 - g.mixDepth) * g.musicDuck);
 }

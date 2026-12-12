@@ -10,6 +10,8 @@ interface Deck {
   stopTimer?: number;
 }
 
+interface Track { deck: Deck; id: MusicId }
+
 type State = 'idle' | 'loading' | 'ready' | 'failed';
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
 
@@ -20,7 +22,8 @@ export class SampleAudio {
   private director = new SoundDirector();
   private buffers = new Map<string, AudioBuffer>();
   private decks = new Map<MusicId, Deck>();
-  private track: { deck: Deck; id: MusicId } | null = null;
+  private track: Track | null = null;
+  private pending?: Track & { fade: number };
   private voice?: AudioBufferSourceNode;
   private brush?: { src: AudioBufferSourceNode; gain: GainNode };
   private sequence: Record<string, number> = {};
@@ -68,8 +71,15 @@ export class SampleAudio {
     el.crossOrigin = 'anonymous';
     el.loop = MUSIC_MAP[id].loop;
     this.status[material.id] = 'loading';
-    el.addEventListener('canplay', () => { this.status[material.id] = 'ready'; });
-    el.addEventListener('error', () => { this.status[material.id] = 'failed'; });
+    el.oncanplay = () => { this.status[material.id] = 'ready'; };
+    el.onplaying = () => {
+      const next = this.pending;
+      if (next?.deck.el === el && !el.paused) this.crossfade(next, next.fade);
+    };
+    el.onerror = () => {
+      this.status[material.id] = 'failed';
+      if (this.pending?.deck.el === el) this.pending = undefined;
+    };
     el.src = publicURL(material.url);
     const ctx = this.G.ctx as AudioContext;
     const gain = ctx.createGain();
@@ -83,29 +93,54 @@ export class SampleAudio {
   get playing() { return this.track; }
 
   music(id: MusicId | null, fade: number) {
+    if (this.pending) {
+      if (this.pending.id === id) return this.resumeMusic();
+      const { id: stale, deck } = this.pending;
+      this.pending = undefined;
+      // 菜单中迅速改选时停止旧下载，避免占用带宽或稍后抢播。
+      const el = deck.el;
+      el.oncanplay = el.onplaying = el.onerror = null;
+      el.removeAttribute('src');
+      el.load();
+      deck.gain.disconnect();
+      this.decks.delete(stale);
+      this.status['music:' + stale] = 'idle';
+    }
     // 竞渡重试要从头播放，哪怕同一首曲子正停在暂停页。
-    if (id && id !== 'race' && this.track?.id === id && !this.track.deck.el.ended) return;
+    if (id && id !== 'race' && this.track?.id === id && !this.track.deck.el.ended) return this.resumeMusic();
+    if (!id) return this.crossfade(null, fade);
+    const deck = this.deckFor(id);
+    if (deck.el.error) return;
+    clearTimeout(deck.stopTimer);
+    // 护送结束后续上晓山的乐句，避免重播刚听过的开头。
+    if (!(id === 'stage1' && this.track?.id === 'raid')) deck.el.currentTime = 0;
+    // 首次加载的曲目先静音起播。旧曲保持原音量，直到浏览器真正开始播放新曲。
+    // 离线渲染的录音已全数解码，直接在当前音频帧交接。
+    if (this.status['music:' + id] === 'loading') {
+      this.pending = { deck, id, fade };
+      this.resumeMusic();
+    } else this.crossfade({ deck, id }, fade);
+  }
+
+  private crossfade(next: Track | null, fade: number) {
     const old = this.track?.deck;
     const t = this.G.ctx.currentTime;
     const dur = Math.max(.04, fade);
-    this.track = null;
-    if (old) {
-      old.gain.gain.cancelScheduledValues(t);
-      old.gain.gain.setTargetAtTime(0, t, dur / 4);
+    this.pending = undefined;
+    this.track = next;
+    if (old && old !== next?.deck) {
+      const gain = old.gain.gain;
+      gain.cancelAndHoldAtTime?.(t) ?? gain.cancelScheduledValues(t);
+      gain.setTargetAtTime(0, t, dur / 4);
       old.stopTimer = window.setTimeout(() => {
         if (this.track?.deck !== old) old.el.pause();
       }, (dur + .1) * 1000);
     }
-    if (!id) return;
-    const deck = this.deckFor(id);
-    clearTimeout(deck.stopTimer);
-    // 护送结束后续上晓山的乐句，避免重播刚听过的开头。
-    const resumeStage = id === 'stage1' && old === this.decks.get('raid') && old !== undefined;
-    if (!resumeStage) deck.el.currentTime = 0;
+    if (!next) return;
+    const { deck, id } = next;
     deck.gain.gain.cancelScheduledValues(t);
     deck.gain.gain.setValueAtTime(0, t);
     deck.gain.gain.linearRampToValueAtTime(1, t + dur);
-    this.track = { deck, id };
     this.resumeMusic();
     this.record('music:' + id, 'music:' + id);
   }
@@ -115,9 +150,10 @@ export class SampleAudio {
   }
 
   resumeMusic() {
-    const el = this.track?.deck.el;
-    if (!document.hidden && el?.paused && !el.ended && !el.error) {
-      void el.play().catch(() => { /* 首次交互后重试 */ });
+    if (document.hidden) return;
+    for (const song of [this.track, this.pending]) {
+      const el = song?.deck.el;
+      if (el?.paused && !el.ended && !el.error) void el.play().catch(() => { /* 首次交互后重试 */ });
     }
   }
 
@@ -146,7 +182,7 @@ export class SampleAudio {
       this.brush = { src, gain };
     }
     // 竞渡靠每次触灯的声音指路，连续运笔的纸面摩擦退到后面。
-    const level = this.track?.id === 'race' ? .14 : .42;
+    const level = (this.pending ?? this.track)?.id === 'race' ? .14 : .42;
     this.brush.gain.gain.setTargetAtTime(level * clamp(speed / 670, 0, 1), t, .025);
   }
 
@@ -195,8 +231,6 @@ export class SampleAudio {
     const key = EFFECTS[id];
     if (!key) return;
     const { ctx } = this.G;
-    const cue = this.director.cue(id, key, at);
-    if (!cue || (!cue.foreground && this.backgroundCount >= 8)) return;
     const count = TAKES[key];
     const n = opts.take ? opts.take - 1 : this.sequence[key] ?? 0;
     // 只允许同一种声音的另一条录音补位。
@@ -205,6 +239,9 @@ export class SampleAudio {
       const take = key + '_' + (index + 1);
       const b = this.buffers.get(take);
       if (!b) continue;
+      // 缺录音时不占用发声间隔，否则连射会一直把刚就绪的第一声挡住。
+      const cue = this.director.cue(id, key, at);
+      if (!cue || (!cue.foreground && this.backgroundCount >= 8)) return;
       this.sequence[key] = index + 1;
       const src = ctx.createBufferSource(), gain = ctx.createGain();
       src.buffer = b;

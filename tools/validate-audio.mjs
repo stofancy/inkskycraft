@@ -9,10 +9,13 @@ try {
   const page = await browser.newPage();
   const errors = [];
   let blockBoss = false;
+  let releaseRace;
+  const raceGate = new Promise(resolve => { releaseRace = resolve; });
   await page.setRequestInterception(true);
   page.on('request', r => {
     const path = new URL(r.url()).pathname;
     if (path.endsWith('/@vite/client')) return r.respond({contentType:'text/javascript',body:'export {}'});
+    if (path.endsWith('/audio/music/race.ogg')) return raceGate.then(() => r.continue());
     if (blockBoss && path.endsWith('/audio/music/boss.ogg')) return r.abort();
     return r.continue();
   });
@@ -86,14 +89,18 @@ try {
     audio.sfx('shot_blue');
     samples.buffers.delete('menu_ok_1');
     audio.sfx('menu_ok');
+    // 开火后才收到录音，下一发就该能响，不能一直等到玩家松手。
+    for (let i = 1; i <= 4; i++) samples.buffers.delete('shot_red_' + i);
+    audio.sfx('shot_red');
     samples.buffers = backup;
+    audio.sfx('shot_red');
     return { rate, picked, events: samples.log.map(e => e.material),
       burst: count('shot_red', .1, 150), armor: count('hit_armor', .085, 100), coins: count('medal', .05, 20) };
   });
   assert.equal(cues.rate, 1);
   for (const result of [cues.burst, cues.armor, cues.coins]) assert.deepEqual(result, [1, true]);
   assert.deepEqual(cues.picked, ['safe_1', 'safe_2', 'safe_3']);
-  assert.deepEqual(cues.events, ['music:title','laser_fire_1','laser_fire_2','ricochet_1','plank_1','roar_1','rush_1','xiaoman-cut',...cues.picked,'shot_blue_2']);
+  assert.deepEqual(cues.events, ['music:title','laser_fire_1','laser_fire_2','ricochet_1','plank_1','roar_1','rush_1','xiaoman-cut',...cues.picked,'shot_blue_2','shot_red_1']);
 
   const priority = await page.evaluate(async () => {
     const audio = window.audioPreview, { log } = audio.diagnostics();
@@ -109,6 +116,41 @@ try {
     return log.slice(start).map(e => e.event);
   });
   assert.deepEqual(priority, ['festival','seal','laser_charge','thunder','counter_success','brush_release','laser_fire']);
+
+  // 同一次泼墨中调节音效，已排定的配乐避让也应当跟着变。
+  const duck = await page.evaluate(async () => {
+    const audio = window.audioPreview, gain = audio.diagnostics().G.musicFocus.gain;
+    const levels = [];
+    for (const vol of [.05, .8, 0]) {
+      audio.setVolumes(.8, .7, vol);
+      if (vol === .05) audio.sfx('bomb');
+      await new Promise(resolve => setTimeout(resolve, 100));
+      levels.push(+gain.value.toFixed(2));
+    }
+    audio.setVolumes(.8, .7, .8);
+    return levels;
+  });
+  assert.deepEqual(duck, [.98, .71, 1]);
+
+  // 在下载完成前撤销一次切歌，随后将竞渡请求扣住，超过整个淡出时间。
+  const held = await page.evaluate(async () => {
+    const audio = window.audioPreview, samples = audio.diagnostics();
+    audio.music('stage1', .05);
+    const first = samples.decks.get('stage1').el;
+    audio.music('title', .05);
+    audio.music('race', .05);
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const title = samples.decks.get('title');
+    const result = [first.paused, samples.playing?.id, title.el.paused, title.gain.gain.value];
+    audio.setMusicPaused(true);
+    return result;
+  });
+  releaseRace();
+  assert.deepEqual(held, [true, 'title', false, 1]);
+  await page.waitForFunction(() => window.audioPreview.diagnostics().status['music:race'] === 'ready');
+  assert.ok(await page.evaluate(() => [...window.audioPreview.diagnostics().decks.values()].every(d => d.el.paused)));
+  await page.evaluate(() => window.audioPreview.setMusicPaused(false));
+  await page.waitForFunction(() => window.audioPreview.diagnostics().playing?.id === 'race');
 
   // 逐一切曲，检查音源真实推进，切回上一曲时不能被旧的延迟停止误杀。
   for (const id of [...tracks.filter(id => !['title', 'boss'].includes(id)), 'title','stage1','title']) {
