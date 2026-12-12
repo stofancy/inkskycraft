@@ -34,9 +34,8 @@ export class Game implements UIEvents {
   private stages: StageDef[];
   private stageIdx = 0;
   private continueT = 0;
-  private titleT = 0;
-  private pendingResult: StageResult | null = null;
   private restMode: 'talent' | 'shop' = 'talent';
+  private hudVisible = false;
   fps = 60;
   testRun: TestRunOptions | null = null;
 
@@ -49,7 +48,7 @@ export class Game implements UIEvents {
     this.world.setDifficulty(loadDifficulty(debug.diff));
     this.world.onGameOver = () => this.toContinue();
     this.world.debugAuto = !!debug.bot;
-    this.world.onMilestone = label => this.openMilestone(label);
+    this.world.onMilestone = (label) => this.openMilestone(label);
     this.stages = STAGES.length ? STAGES : [TEST_STAGE];
     this.applySettings(settings);
   }
@@ -59,6 +58,7 @@ export class Game implements UIEvents {
     this.audio.setVolumes(s.masterVol, s.musicVol, s.sfxVol);
     this.world.fx.shakeEnabled = s.screenShake;
     this.world.fx.density = s.quality === 'ultra' ? 2 : 1;
+    this.world.player.autoFire = !!s.autoFire;
     this.r.setQuality(s.quality);
     if (Math.abs(this.r.renderScale - s.renderScale) > 1e-3) this.r.setRenderScale(s.renderScale);
   }
@@ -72,20 +72,22 @@ export class Game implements UIEvents {
   }
 
   onTestStart(options: TestRunOptions): void {
-    if(this.state !== 'title')return;
-    const entry=TEST_CHECKPOINTS[options.chapter]?.find(p=>p.id===options.checkpoint);
-    if(!entry)return;
-    const selected=structuredClone(options);
-    selected.bossPhase=Math.max(1,Math.min(entry.phases??1,Math.trunc(selected.bossPhase)||1));
-    selected.companions=[...new Set(selected.companions)].filter(k=>['chiyan','laodun','moyuan','suanpan'].includes(k)).slice(0,2);
-    selected.passives=[...new Set(selected.passives)].filter(id=>TALENTS.some(t=>t.id===id));
+    if (this.state !== 'title') return;
+    const entry = TEST_CHECKPOINTS[options.chapter]?.find((p) => p.id === options.checkpoint);
+    if (!entry) return;
+    const selected = structuredClone(options);
+    selected.bossPhase = Math.max(1, Math.min(entry.phases ?? 1, Math.trunc(selected.bossPhase) || 1));
+    selected.companions = [...new Set(selected.companions)].filter((k) => ['chiyan', 'laodun', 'moyuan', 'suanpan'].includes(k)).slice(0, 2);
+    selected.passives = [...new Set(selected.passives)].filter((id) => TALENTS.some((t) => t.id === id));
     this.world.newGame();
-    this.testRun=selected;
-    this.startStage(selected.chapter-1,selected);
+    this.testRun = selected;
+    this.startStage(selected.chapter - 1, selected);
   }
 
   onResume(): void {
     if (this.state === 'paused') {
+      // X / 手柄 B 同时映射返回与泼墨，菜单输入不能带回战斗。
+      this.input.consume('bomb');
       this.state = 'playing';
       this.ui.screen('none');
     }
@@ -113,7 +115,7 @@ export class Game implements UIEvents {
 
   onResultsDone(): void {
     if (this.state !== 'results') return;
-    if(this.testRun){this.toTitle();return;}
+    if (this.testRun) { this.toTitle(); return; }
     if (this.stageIdx + 1 < this.stages.length) this.startStage(this.stageIdx + 1);
     else this.toEnding();
   }
@@ -136,16 +138,35 @@ export class Game implements UIEvents {
   private openMilestone(label: string): void {
     const w = this.world;
     if (!label.startsWith('成长 ')) {
-      const goods=w.shop.offerChapter(Math.min(4,w.contentStats.milestones));
-      if(this.debug.bot){const affordable=goods.find(g=>g.cost<=w.shop.credits);if(affordable)w.shop.purchase(affordable.id);else w.shop.skip();w.restLabel='';return;}
-      this.restMode='shop';this.state='growth';
-      this.ui.screen('growth',{choiceTitle:'行囊补给',choiceHint:`补给 ${w.shop.credits} · 采购一项或保留`,choices:[...goods.map(g=>({id:g.id,name:g.name,description:g.description,cost:g.cost,disabled:g.cost>w.shop.credits})),{id:'skip',name:'继续前行',description:'保留补给额度'}],moves:this.moveCards()});return;
+      const goods = w.shop.offerChapter(Math.min(4, w.contentStats.milestones));
+      if (this.debug.bot) {
+        const affordable = goods.find((g) => g.cost <= w.shop.credits);
+        if (affordable) w.shop.purchase(affordable.id);
+        else w.shop.skip();
+        w.restLabel = '';
+        return;
+      }
+      this.restMode = 'shop';
+      this.state = 'growth';
+      this.ui.screen('growth', {
+        choiceTitle: '行囊补给',
+        choiceHint: `补给 ${w.shop.credits} · 采购一项或保留`,
+        choices: [...goods.map((g) => ({ id: g.id, name: g.name, description: g.description, cost: g.cost, disabled: g.cost > w.shop.credits })), { id: 'skip', name: '继续前行', description: '保留补给额度' }],
+        moves: this.moveCards(),
+      });
+      return;
     }
     const talents = w.progression.offerTalents();
-    if (this.debug.bot) {if(talents[0])w.progression.choose(talents[0].id);w.restLabel='';return;}
-    this.restMode='talent';this.state='growth';
-    if(w.progression.talents.size===0)w.say('算盘','平静','三项挑一项，照着示意行动就会生效。',3);
-    this.ui.screen('growth', {choiceTitle:label,choiceHint:'先看效果示意，选一项；之后按条件自动生效',choices:talents.map(t=>({id:t.id,name:t.name,description:t.description,detail:t.route,preview:t.preview,icon:t.icon})),moves:this.moveCards()});
+    if (this.debug.bot) { if (talents[0]) w.progression.choose(talents[0].id); w.restLabel = ''; return; }
+    this.restMode = 'talent';
+    this.state = 'growth';
+    if (w.progression.talents.size === 0) w.say('算盘', '平静', '三项挑一项，照着示意行动就会生效。', 3);
+    this.ui.screen('growth', {
+      choiceTitle: label,
+      choiceHint: '先看效果示意，选一项；之后按条件自动生效',
+      choices: talents.map((t) => ({ id: t.id, name: t.name, description: t.description, detail: t.route, preview: t.preview, icon: t.icon })),
+      moves: this.moveCards(),
+    });
   }
 
   onChoice(id: string): void {
@@ -153,9 +174,12 @@ export class Game implements UIEvents {
     const w = this.world;
     if (this.restMode === 'talent') {
       if (!w.progression.choose(id)) return;
-      w.restLabel='';this.state='playing';this.ui.screen('none');
+      w.restLabel = '';
+      this.state = 'playing';
+      this.ui.screen('none');
     } else {
-      if (id === 'skip') w.shop.skip(); else if (!w.shop.purchase(id)) return;
+      if (id === 'skip') w.shop.skip();
+      else if (!w.shop.purchase(id)) return;
       w.restLabel = '';
       this.state = 'playing';
       this.ui.screen('none');
@@ -163,13 +187,22 @@ export class Game implements UIEvents {
   }
 
   private moveCards() {
-    return [...ACTIVE_MOVES.map(m=>({name:`主动 · ${m.name}`,input:`${m.input} + F / U（手柄 R3）`,effect:`${m.effect} · 冷却 ${m.cooldown} 秒`,window:m.window,cost:m.cost})), ...this.world.combos.moves.map(m => ({ name: `被动 · ${m.name}` + (m.talent && !this.world.progression.has(m.talent) ? ' · 天赋' : ''), input: m.description.split('：')[0], effect: m.description.split('：')[1] ?? m.description, window: m.window, cost: m.cost }))];
+    return [
+      ...ACTIVE_MOVES.map((m) => ({ name: `主动 · ${m.name}`, input: `${m.input} + F / U（手柄 R3）`, effect: `${m.effect} · 冷却 ${m.cooldown} 秒`, window: m.window, cost: m.cost })),
+      ...this.world.combos.moves.map((m) => ({
+        name: `被动 · ${m.name}` + (m.talent && !this.world.progression.has(m.talent) ? ' · 天赋' : ''),
+        input: m.description.split('：')[0],
+        effect: m.description.split('：')[1] ?? m.description,
+        window: m.window,
+        cost: m.cost,
+      })),
+    ];
   }
 
   // ------------------------------------------------------------ 流程
 
   toTitle(): void {
-    this.testRun=null;
+    this.testRun = null;
     this.state = 'title';
     this.world.resetStage();
     this.r.setBackground('title');
@@ -179,18 +212,18 @@ export class Game implements UIEvents {
 
   startStage(i: number, test?: TestRunOptions): void {
     const w = this.world;
-    const def = test?.chapter===4 ? FINAL_TEST_STAGE : this.debug.stage === 0 && !test ? TEST_STAGE : this.stages[i];
+    const def = test?.chapter === 4 ? FINAL_TEST_STAGE : this.debug.stage === 0 && !test ? TEST_STAGE : this.stages[i];
     this.stageIdx = i;
     w.resetStage();
     w.stageIndex = def.index;
     w.stageName = def.name;
     w.player.reset(false);
-    if(test){
-      w.testOptions=test;
-      w.checkpointTarget=test.checkpoint==='start'?null:test.checkpoint;
-      w.scroll=TEST_CHECKPOINTS[test.chapter].find(p=>p.id===test.checkpoint)!.scroll;
+    if (test) {
+      w.testOptions = test;
+      w.checkpointTarget = test.checkpoint === 'start' ? null : test.checkpoint;
+      w.scroll = TEST_CHECKPOINTS[test.chapter].find((p) => p.id === test.checkpoint)!.scroll;
       w.companions.setTestSelection(test.companions);
-      for(const id of test.passives)w.progression.talents.set(id,1);
+      for (const id of test.passives) w.progression.talents.set(id, 1);
       this.applyDebug();
     }
     this.r.setBackground(def.bg);
@@ -214,7 +247,6 @@ export class Game implements UIEvents {
     };
     w.addScore(bonus);
     saveHiScore(w.hiScore);
-    this.pendingResult = res;
     this.state = 'results';
     this.audio.music('clear', 0.5);
     this.audio.sfx('stage_clear');
@@ -253,6 +285,7 @@ export class Game implements UIEvents {
         if (inp.pressed('pause')) {
           this.state = 'paused';
           w.moves.resetInput();
+          this.audio.setBrushLoop?.(false);
           this.ui.screen('pause', { settings: this.settings, moves: this.moveCards() });
           this.audio.sfx('menu_ok');
           break;
@@ -268,13 +301,12 @@ export class Game implements UIEvents {
         break;
       case 'title':
       case 'ending':
-        this.titleT += dt;
         this.idle(dt, 18);
         break;
       default:
         this.idle(dt);
     }
-    this.ui.menuInput(inp); // 游戏中 UI 无菜单，只同步最近使用的设备
+    this.ui.menuInput(inp);
   }
 
   /** 非游戏状态：只推进时间让背景和特效继续动。 */
@@ -289,13 +321,14 @@ export class Game implements UIEvents {
     w.timeScale = 1;
     this.r.post.inkMode = 0;
     this.audio.setSlowmo(0);
+    this.audio.setBrushLoop?.(false);
   }
 
   private applyDebug(): void {
     const d = this.debug, p = this.world.player;
     if (this.testRun?.god || (!this.testRun && d.god)) p.invuln = Math.max(p.invuln, 1);
-    if(this.testRun?.fullInk)p.ink=1;
-    if(this.testRun?.fullBombs)p.bombs=7; // 与道具/商店的库存上限一致。
+    if (this.testRun?.fullInk) p.ink = 1;
+    if (this.testRun?.fullBombs) p.bombs = 7;
     if (d.power) { p.power = d.power; d.power = 0; }
     if (d.weapon) { p.weapon = d.weapon; d.weapon = undefined; }
   }
@@ -306,6 +339,10 @@ export class Game implements UIEvents {
     if (playing) w.draw();
     const beat = this.audio.beat();
     this.r.render(w.time, w.real, w.scroll, beat.phase, w.bgFlashValue, this.state === 'playing' ? w.dt : this.state === 'paused' || this.state === 'growth' ? 0 : 1 / 60);
-    this.ui.hud(w.hud(this.fps), this.state === 'playing' || this.state === 'continue');
+    const showHud = this.state === 'playing' || this.state === 'continue';
+    if (showHud || this.hudVisible) {
+      this.hudVisible = showHud;
+      this.ui.hud(w.hud(this.fps), showHud);
+    }
   }
 }

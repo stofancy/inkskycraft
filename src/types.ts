@@ -35,6 +35,8 @@ export interface Settings {
   /** 特效档位。 */
   quality: 'high' | 'ultra';
   screenShake: boolean;
+  /** 自动连射（按住射击可暂停或直接免按射击键）。 */
+  autoFire?: boolean;
   masterVol: number; // 0..1
   musicVol: number;  // 0..1
   sfxVol: number;    // 0..1
@@ -45,6 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
   renderScale: 1,
   quality: 'ultra',
   screenShake: true,
+  autoFire: false,
   masterVol: 0.8,
   musicVol: 0.7,
   sfxVol: 0.8,
@@ -186,12 +189,14 @@ export type Sfx =
   | 'hit' | 'hit_armor' | 'hit_red' | 'hit_blue' | 'hit_purple'
   | `move:${string}` | `companion:${string}` | `boss:${string}`
   | 'explode_s' | 'explode_m' | 'explode_l' | 'explode_boss'
-  | 'graze' | 'item' | 'powerup' | 'weapon_change' | 'medal'
-  | 'bomb' | 'brush_start' | 'brush_release' | 'slash' | 'seal'
+  | 'graze' | 'item' | 'item_bomb' | 'item_ink' | 'powerup' | 'weapon_change' | 'medal'
+  | 'bomb' | 'bomb_red' | 'bomb_blue' | 'bomb_purple'
+  | 'brush_start' | 'brush_release' | 'bullet_time' | 'slash' | 'seal'
+  | 'counter_success' | 'counter_fail' | 'skill_unlock'
   | 'player_die' | 'extend' | 'warning'
   | 'menu_move' | 'menu_ok' | 'menu_back'
   | 'enemy_shot' | 'enemy_shot_big' | 'laser_charge' | 'laser_fire' | 'thunder'
-  | 'boss_phase' | 'stage_clear'
+  | 'boss_phase' | 'boss_part' | 'stage_clear'
   | `move:${MoveId}`;
 
 export type MusicId =
@@ -215,6 +220,8 @@ export interface GameAudio {
   music(id: MusicId | null, fadeSec?: number): void;
   /** 一笔（子弹时间）强度 0..1：低通、降调、混响加深。 */
   setSlowmo(amount: number): void;
+  /** 执笔循环音效：active=false 停止，speed 为笔尖速率（像素/秒）。 */
+  setBrushLoop?(active: boolean, speed?: number): void;
   setVolumes(master: number, music: number, sfx: number): void;
   beat(): BeatInfo;
 }

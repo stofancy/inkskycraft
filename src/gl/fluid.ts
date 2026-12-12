@@ -1,5 +1,4 @@
-// 全屏 GPU 墨流体（Stable Fluids）：爆炸、尾流、一笔、泼墨把墨与光注入流场，涡量约束让墨色翻卷。
-// 速度场单位：游戏区单位/秒，纹理空间 y 向上。墨场 rgb=预乘颜料，a=浓度；光场 rgb=发光。
+// 全屏 GPU 墨流体：增加空闲休眠（无墨空屏 0 Pass）、分离墨/光注入与平流、优化分辨率与压力求解循环。
 import { PLAY_H, PLAY_W } from '../types';
 import { DoubleTarget, FS_TRI_VS, Program, Target, fullscreen, type GL } from './util';
 
@@ -149,18 +148,21 @@ uniform sampler2D uGlow;
 uniform vec2 uTexel;
 uniform float uOpacity;
 uniform float uGlowMul;
-uniform float uTime;
 float h(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 void main() {
   vec4 ink = texture(uInk, vUv);
   float a = ink.a;
   vec3 glow = texture(uGlow, vUv).rgb * uGlowMul;
-  if (a < 0.002) { o = vec4(glow, 0.0); return; }
+  if (a < 0.002) {
+    if (max(glow.r, max(glow.g, glow.b)) < 0.002) discard;
+    o = vec4(glow, 0.0);
+    return;
+  }
   vec2 t = uTexel * 1.5;
   float gx = texture(uInk, vUv + vec2(t.x, 0.0)).a - texture(uInk, vUv - vec2(t.x, 0.0)).a;
   float gy = texture(uInk, vUv + vec2(0.0, t.y)).a - texture(uInk, vUv - vec2(0.0, t.y)).a;
-  float edge = clamp(length(vec2(gx, gy)) * 4.0, 0.0, 1.0);        // 水渍边：墨边更浓
-  float grain = h(floor(vUv / uTexel * 2.0)) * 0.25 + 0.875;         // 纸面颗粒
+  float edge = clamp(length(vec2(gx, gy)) * 4.0, 0.0, 1.0);
+  float grain = h(floor(vUv / uTexel * 2.0)) * 0.25 + 0.875;
   float A = clamp((a * 0.85 + edge * 0.45 * smoothstep(0.02, 0.2, a)) * grain * uOpacity, 0.0, 0.9);
   vec3 pig = ink.rgb / max(a, 1e-3);
   o = vec4(pig * A + glow, A);
@@ -169,11 +171,11 @@ void main() {
 const FLOATS = 16;
 
 export interface Splat {
-  x: number; y: number;            // 游戏区坐标（y 向下）
-  r: number;                        // 半径（单位）
-  vx?: number; vy?: number;         // 速度（单位/秒，y 向下）；radial 时 vx 为径向速度
+  x: number; y: number;
+  r: number;
+  vx?: number; vy?: number;
   radial?: boolean;
-  ink?: [number, number, number, number]; // 颜料（线性，非预乘）+ 浓度
+  ink?: [number, number, number, number];
   glow?: [number, number, number];
 }
 
@@ -197,11 +199,16 @@ export class Fluid {
   private splatVbo: WebGLBuffer;
   private splats = new Float32Array(4096 * FLOATS);
   private nSplats = 0;
-  private dyeSplats = 0;
+  private hasVelSplat = false;
+  private hasInkSplat = false;
+  private hasGlowSplat = false;
+  /** 活跃度追踪：能量归零后自动休眠跳过全部 Pass。 */
+  private velEnergy = 0;
+  private inkEnergy = 0;
+  private glowEnergy = 0;
   simW = 0; simH = 0; dyeW = 0; dyeH = 0;
   curlK = 18;
-  iterations = 24;
-  /** 墨向下漂移速度（单位/秒，随滚动速度设置）。 */
+  iterations = 14;
   drift = 40;
   inkDecay = 0.3;
   glowDecay = 2.2;
@@ -209,7 +216,8 @@ export class Fluid {
   opacity = 1;
 
   constructor(readonly gl: GL, quality: 'high' | 'ultra') {
-    const [sw, dw] = quality === 'ultra' ? [288, 1350] : [144, 600];
+    const [sw, dw] = quality === 'ultra' ? [192, 675] : [128, 450];
+    this.iterations = quality === 'ultra' ? 14 : 10;
     this.simW = sw; this.simH = Math.round(sw * 4 / 3);
     this.dyeW = dw; this.dyeH = Math.round(dw * 4 / 3);
     const L = gl.LINEAR;
@@ -247,31 +255,38 @@ export class Fluid {
     if (this.nSplats >= 4096) return;
     const o = this.nSplats++ * FLOATS, D = this.splats;
     D[o] = s.x / PLAY_W; D[o + 1] = 1 - s.y / PLAY_H; D[o + 2] = s.r; D[o + 3] = s.radial ? 1 : 0;
-    D[o + 4] = s.vx ?? 0; D[o + 5] = s.radial ? 0 : -(s.vy ?? 0); D[o + 6] = 0; D[o + 7] = 0;
-    const ink = s.ink ?? [0, 0, 0, 0];
-    D[o + 8] = ink[0] * ink[3]; D[o + 9] = ink[1] * ink[3]; D[o + 10] = ink[2] * ink[3]; D[o + 11] = ink[3];
-    const g = s.glow ?? [0, 0, 0];
-    D[o + 12] = g[0]; D[o + 13] = g[1]; D[o + 14] = g[2]; D[o + 15] = 0;
-    if (s.ink || s.glow) this.dyeSplats++;
+    const vx = s.vx ?? 0, vy = s.radial ? 0 : -(s.vy ?? 0);
+    D[o + 4] = vx; D[o + 5] = vy; D[o + 6] = 0; D[o + 7] = 0;
+    if (vx !== 0 || vy !== 0) { this.hasVelSplat = true; this.velEnergy = 1; }
+    if (s.ink) {
+      const a = s.ink[3];
+      D[o + 8] = s.ink[0] * a; D[o + 9] = s.ink[1] * a; D[o + 10] = s.ink[2] * a; D[o + 11] = a;
+      if (a > 0) { this.hasInkSplat = true; this.inkEnergy = 1; }
+    } else {
+      D[o + 8] = D[o + 9] = D[o + 10] = D[o + 11] = 0;
+    }
+    if (s.glow) {
+      D[o + 12] = s.glow[0]; D[o + 13] = s.glow[1]; D[o + 14] = s.glow[2]; D[o + 15] = 0;
+      if (s.glow[0] > 0 || s.glow[1] > 0 || s.glow[2] > 0) { this.hasGlowSplat = true; this.glowEnergy = 1; }
+    } else {
+      D[o + 12] = D[o + 13] = D[o + 14] = D[o + 15] = 0;
+    }
   }
 
   clear(): void {
     for (const t of [this.vel, this.pres, this.ink, this.glow]) { t.read.bind([0, 0, 0, 0]); t.write.bind([0, 0, 0, 0]); }
     this.nSplats = 0;
-  }
-
-  private pass(p: Program, target: Target): void {
-    target.bind();
-    p.use();
-    fullscreen(this.gl);
+    this.hasVelSplat = this.hasInkSplat = this.hasGlowSplat = false;
+    this.velEnergy = this.inkEnergy = this.glowEnergy = 0;
   }
 
   step(dt: number): void {
-    const gl = this.gl;
     if (dt <= 0) return;
+    if (!this.nSplats && this.velEnergy <= 0.002 && this.inkEnergy <= 0.002 && this.glowEnergy <= 0.002) return;
+    const gl = this.gl;
     gl.disable(gl.BLEND);
-    const texel = [1 / this.simW, 1 / this.simH];
-    // 注入
+    const tx = 1 / this.simW, ty = 1 / this.simH;
+    // 注入（只对实际有数据的目标执行）
     if (this.nSplats) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.splatVbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.splats, 0, this.nSplats * FLOATS);
@@ -279,60 +294,90 @@ export class Fluid {
       gl.blendFunc(gl.ONE, gl.ONE);
       this.pSplat.use().set('uWorld', PLAY_W, PLAY_H);
       gl.bindVertexArray(this.splatVao);
-      const targets: [Target, number][] = [[this.vel.read, 0]];
-      if (this.dyeSplats) targets.push([this.ink.read, 1], [this.glow.read, 2]);
-      for (const [t, id] of targets) {
-        t.bind();
-        this.pSplat.set('uTarget', id);
+      if (this.hasVelSplat) {
+        this.vel.read.bind();
+        this.pSplat.set('uTarget', 0);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nSplats);
+      }
+      if (this.hasInkSplat) {
+        this.ink.read.bind();
+        this.pSplat.set('uTarget', 1);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nSplats);
+      }
+      if (this.hasGlowSplat) {
+        this.glow.read.bind();
+        this.pSplat.set('uTarget', 2);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nSplats);
       }
       gl.bindVertexArray(null);
       gl.disable(gl.BLEND);
       this.nSplats = 0;
-      this.dyeSplats = 0;
+      this.hasVelSplat = this.hasInkSplat = this.hasGlowSplat = false;
     }
-    // 涡量
-    this.pCurl.use().set('uTexel', texel).tex('uVel', this.vel.read.tex);
-    this.pass(this.pCurl, this.curl);
-    this.pVort.use().set('uTexel', texel).set('uCurlK', this.curlK).set('uDt', dt).tex('uVel', this.vel.read.tex).tex('uCurl', this.curl.tex);
-    this.pass(this.pVort, this.vel.write);
-    this.vel.swap();
-    // 投影
-    this.pDiv.use().set('uTexel', texel).tex('uVel', this.vel.read.tex);
-    this.pass(this.pDiv, this.div);
-    this.pScale.use().set('uK', 0.8).tex('uSrc', this.pres.read.tex);
-    this.pass(this.pScale, this.pres.write);
-    this.pres.swap();
-    this.pPres.use().set('uTexel', texel).tex('uDiv', this.div.tex);
-    for (let i = 0; i < this.iterations; i++) {
-      this.pPres.tex('uP', this.pres.read.tex);
-      this.pass(this.pPres, this.pres.write);
+    // 速度场求解（仅在有速度能量时运行）
+    if (this.velEnergy > 0.002) {
+      this.pCurl.use().set('uTexel', tx, ty).tex('uVel', this.vel.read.tex);
+      this.curl.bind(); fullscreen(gl);
+
+      this.pVort.use().set('uTexel', tx, ty).set('uCurlK', this.curlK).set('uDt', dt).tex('uVel', this.vel.read.tex).tex('uCurl', this.curl.tex);
+      this.vel.write.bind(); fullscreen(gl);
+      this.vel.swap();
+
+      this.pDiv.use().set('uTexel', tx, ty).tex('uVel', this.vel.read.tex);
+      this.div.bind(); fullscreen(gl);
+
+      this.pScale.use().set('uK', 0.8).tex('uSrc', this.pres.read.tex);
+      this.pres.write.bind(); fullscreen(gl);
       this.pres.swap();
+
+      this.pPres.use().set('uTexel', tx, ty).tex('uDiv', this.div.tex);
+      for (let i = 0; i < this.iterations; i++) {
+        this.pPres.tex('uP', this.pres.read.tex);
+        this.pres.write.bind(); fullscreen(gl);
+        this.pres.swap();
+      }
+
+      const damp = Math.exp(-this.velDamp * dt);
+      this.pGrad.use().set('uTexel', tx, ty).set('uDamp', damp).tex('uP', this.pres.read.tex).tex('uVel', this.vel.read.tex);
+      this.vel.write.bind(); fullscreen(gl);
+      this.vel.swap();
+
+      this.pAdvect.use().set('uWorld', PLAY_W, PLAY_H).set('uDt', dt).set('uDrift', 0, 0).set('uDecay', 1).set('uClampA', 0)
+        .tex('uVel', this.vel.read.tex).tex('uSrc', this.vel.read.tex);
+      this.vel.write.bind(); fullscreen(gl);
+      this.vel.swap();
+      this.velEnergy *= damp;
+      if (this.velEnergy <= 0.002) this.velEnergy = 0;
     }
-    this.pGrad.use().set('uTexel', texel).set('uDamp', Math.exp(-this.velDamp * dt)).tex('uP', this.pres.read.tex).tex('uVel', this.vel.read.tex);
-    this.pass(this.pGrad, this.vel.write);
-    this.vel.swap();
-    // 平流
-    this.pAdvect.use().set('uWorld', PLAY_W, PLAY_H).set('uDt', dt).set('uDrift', 0, 0).set('uDecay', 1).set('uClampA', 0)
-      .tex('uVel', this.vel.read.tex).tex('uSrc', this.vel.read.tex);
-    this.pass(this.pAdvect, this.vel.write);
-    this.vel.swap();
-    this.pAdvect.set('uDrift', 0, -this.drift).set('uDecay', Math.exp(-this.inkDecay * dt)).set('uClampA', 1)
-      .tex('uVel', this.vel.read.tex).tex('uSrc', this.ink.read.tex);
-    this.pass(this.pAdvect, this.ink.write);
-    this.ink.swap();
-    this.pAdvect.set('uDecay', Math.exp(-this.glowDecay * dt)).set('uClampA', 0).tex('uSrc', this.glow.read.tex);
-    this.pass(this.pAdvect, this.glow.write);
-    this.glow.swap();
+    // 墨/光平流（各自按需运行）
+    if (this.inkEnergy > 0.002 || this.glowEnergy > 0.002) {
+      this.pAdvect.use().set('uWorld', PLAY_W, PLAY_H).set('uDt', dt).set('uDrift', 0, -this.drift).tex('uVel', this.vel.read.tex);
+      if (this.inkEnergy > 0.002) {
+        const dInk = Math.exp(-this.inkDecay * dt);
+        this.pAdvect.set('uDecay', dInk).set('uClampA', 1).tex('uSrc', this.ink.read.tex);
+        this.ink.write.bind(); fullscreen(gl);
+        this.ink.swap();
+        this.inkEnergy *= dInk;
+        if (this.inkEnergy <= 0.002) { this.inkEnergy = 0; this.ink.read.bind([0, 0, 0, 0]); }
+      }
+      if (this.glowEnergy > 0.002) {
+        const dGlow = Math.exp(-this.glowDecay * dt);
+        this.pAdvect.set('uDecay', dGlow).set('uClampA', 0).tex('uSrc', this.glow.read.tex);
+        this.glow.write.bind(); fullscreen(gl);
+        this.glow.swap();
+        this.glowEnergy *= dGlow;
+        if (this.glowEnergy <= 0.002) { this.glowEnergy = 0; this.glow.read.bind([0, 0, 0, 0]); }
+      }
+    }
   }
 
-  /** 把墨与光合成进当前绑定的目标（需预乘混合）。 */
-  composite(time: number, glowMul = 1): void {
+  /** 把墨与光合成进当前绑定的目标；无墨无光时直接跳过全屏合成。 */
+  composite(_time: number, glowMul = 1): void {
+    if (this.inkEnergy <= 0.002 && this.glowEnergy <= 0.002) return;
     this.pComp.use()
       .set('uTexel', 1 / this.dyeW, 1 / this.dyeH)
       .set('uOpacity', this.opacity)
       .set('uGlowMul', glowMul)
-      .set('uTime', time)
       .tex('uInk', this.ink.read.tex)
       .tex('uGlow', this.glow.read.tex);
     fullscreen(this.gl);

@@ -87,15 +87,6 @@ export function symmetric(leftTopToBottom: Pt[]): Pt[] {
   return [...leftTopToBottom, ...right];
 }
 
-/** 先画 fn，再以 x=0 为轴镜像再画一次。 */
-export function mirrorX(ctx: CanvasRenderingContext2D, fn: () => void): void {
-  fn();
-  ctx.save();
-  ctx.scale(-1, 1);
-  fn();
-  ctx.restore();
-}
-
 function catmull(pts: Pt[], step: number): Pt[] {
   if (pts.length < 2) return pts.slice();
   const out: Pt[] = [];
@@ -207,36 +198,6 @@ export function inkOutline(
 }
 
 /**
- * 墨洗填充：竖向渐变 + 随机淡色晕斑，得到水墨渲染的不均匀质感。
- * bbox 为 [x, y, w, h]。
- */
-export function washFill(
-  ctx: CanvasRenderingContext2D, path: Path2D, top: string, bottom: string,
-  bbox: [number, number, number, number], opts: { blots?: number; blotColor?: string; seed?: number; alpha?: number } = {},
-): void {
-  const [x, y, w, h] = bbox;
-  const { blots = 10, blotColor = 'rgba(0,0,0,0.10)', seed = 11, alpha = 1 } = opts;
-  const r = rng(seed);
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  const g = ctx.createLinearGradient(0, y, 0, y + h);
-  g.addColorStop(0, top);
-  g.addColorStop(1, bottom);
-  ctx.fillStyle = g;
-  ctx.fill(path);
-  ctx.clip(path);
-  for (let i = 0; i < blots; i++) {
-    const cx = x + r() * w, cy = y + r() * h, rad = (0.1 + r() * 0.35) * Math.min(w, h);
-    const rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    rg.addColorStop(0, blotColor);
-    rg.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = rg;
-    ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
-  }
-  ctx.restore();
-}
-
-/**
  * 枯笔擦痕：在 clip 区域内画许多同向短笔触，做金属磨损、纸张纤维、羽毛纹理。
  */
 export function dryBrush(
@@ -305,32 +266,5 @@ export function glyph(
   ctx.textBaseline = 'middle';
   ctx.fillStyle = color;
   ctx.fillText(ch, x, y + size * 0.04);
-  ctx.restore();
-}
-
-/** 细线组（铆接缝、面板线）。 */
-export function panelLines(ctx: CanvasRenderingContext2D, lines: Pt[][], color: string, width = 0.8): void {
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.lineCap = 'round';
-  for (const l of lines) {
-    ctx.beginPath();
-    ctx.moveTo(l[0][0], l[0][1]);
-    for (let i = 1; i < l.length; i++) ctx.lineTo(l[i][0], l[i][1]);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-/** 铆钉/圆点列。 */
-export function rivets(ctx: CanvasRenderingContext2D, pts: Pt[], r = 1.2, color: string = PAL.gold2): void {
-  ctx.save();
-  ctx.fillStyle = color;
-  for (const [x, y] of pts) {
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
   ctx.restore();
 }

@@ -424,12 +424,12 @@ class Mesh {
 function roof(m: Mesh, Lx: number, Ly: number, z0: number, H: number, U: number, tmax: number): number {
   const R = Lx - Ly;
   const faces = [
-    { e0: [-Lx, -Ly], e1: [Lx, -Ly], r0: [-R, 0], r1: [R, 0], ns: 12 },
-    { e0: [Lx, Ly], e1: [-Lx, Ly], r0: [R, 0], r1: [-R, 0], ns: 12 },
-    { e0: [Lx, -Ly], e1: [Lx, Ly], r0: [R, 0], r1: [R, 0], ns: 6 },
-    { e0: [-Lx, Ly], e1: [-Lx, -Ly], r0: [-R, 0], r1: [-R, 0], ns: 6 },
+    { e0: [-Lx, -Ly], e1: [Lx, -Ly], r0: [-R, 0], r1: [R, 0], ns: 8 },
+    { e0: [Lx, Ly], e1: [-Lx, Ly], r0: [R, 0], r1: [-R, 0], ns: 8 },
+    { e0: [Lx, -Ly], e1: [Lx, Ly], r0: [R, 0], r1: [R, 0], ns: 4 },
+    { e0: [-Lx, Ly], e1: [-Lx, -Ly], r0: [-R, 0], r1: [-R, 0], ns: 4 },
   ];
-  const NT = 6;
+  const NT = 4;
   const zAt = (t: number, cf: number): number => z0 + H * Math.pow(t, 1.7) + U * cf;
   for (const f of faces) {
     const pts: V3[] = [];
@@ -490,15 +490,15 @@ function building(tiers: Tier[], finial: boolean, lanternTiers: number): Float32
       const n = Math.max(2, Math.round(t.Lx / 0.12));
       for (const sy of [-1, 1]) for (let i = 0; i <= n; i++) {
         const x = -t.Lx * 0.92 + (1.84 * t.Lx * i) / n;
-        m.sphere(x, sy * t.Ly * 0.97, ze + t.U * smooth(0.6, 1, Math.abs(x) / t.Lx) - 0.06, 0.032, 0.042, 2.0, 2.9);
+        m.sphere(x, sy * t.Ly * 0.97, ze + t.U * smooth(0.6, 1, Math.abs(x) / t.Lx) - 0.06, 0.032, 0.042, 2.0, 2.9, 4, 2);
       }
     }
     z = top;
   });
   if (finial) {
     m.cone(0, 0, z, z + 0.32, 0.018, 3);
-    m.sphere(0, 0, z + 0.1, 0.045, 0.05, 3, 3);
-    m.sphere(0, 0, z + 0.2, 0.035, 0.04, 3, 3);
+    m.sphere(0, 0, z + 0.1, 0.045, 0.05, 3, 3, 5, 3);
+    m.sphere(0, 0, z + 0.2, 0.035, 0.04, 3, 3, 5, 3);
   }
   return m.f32();
 }
@@ -528,7 +528,7 @@ function lotusMesh(): Float32Array {
   };
   for (let i = 0; i < 8; i++) petal((i / 8) * Math.PI * 2, 0.1, 0.32, 0.5, 0.03, 0.08, 0.11, 0.28);
   for (let i = 0; i < 8; i++) petal(((i + 0.5) / 8) * Math.PI * 2, 0.08, 0.22, 0.30, 0.08, 0.15, 0.27, 0.24);
-  m.sphere(0, 0, 0.2, 0.12, 0.15, 2.2, 2.9);
+  m.sphere(0, 0, 0.2, 0.12, 0.15, 2.2, 2.9, 5, 3);
   return m.f32();
 }
 
@@ -537,7 +537,7 @@ function postMesh(): Float32Array {
   const m = new Mesh();
   m.walls(0.03, 0.03, 0, 0.74, 3, 3);
   m.walls(0.06, 0.06, 0, 0.05, 3, 3);
-  m.sphere(0, 0, 0.86, 0.11, 0.15, 2.0, 2.9);
+  m.sphere(0, 0, 0.86, 0.11, 0.15, 2.0, 2.9, 5, 3);
   m.cone(0, 0, 1.0, 1.14, 0.12, 3);
   return m.f32();
 }
@@ -591,7 +591,7 @@ const SCENE: Bg3D = {
     { mesh: TOWER, cell: LOT, cols: 11, rows: 16, place: lotPlace(1), shade: '', reflect: true },
     { mesh: PAGODA, cell: LOT, cols: 11, rows: 16, place: lotPlace(2), shade: '', reflect: true },
     { mesh: postMesh(), cell: POST, cols: 2, rows: 28, place: POST_PLACE, shade: '', reflect: true },
-    { mesh: lotusMesh(), cell: LAMPC, cols: 17, rows: 25, place: LAMP_PLACE, shade: '' },
+    { mesh: lotusMesh(), cell: LAMPC, cols: 17, rows: 25, place: LAMP_PLACE, shade: '', dynamic: true },
   ],
 };
 

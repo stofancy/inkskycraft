@@ -1,5 +1,5 @@
 // 敌人实体：移动、朝向、部件挂接、受伤、死亡掉落。行为由 EnemyDef.ai 协程驱动。
-import { Ease, type EaseName, angleTo, lerp } from '../core/math';
+import { Ease, type EaseName, lerp } from '../core/math';
 import { Clock, Scope, type Co } from '../core/tasks';
 import type { SpriteInfo } from '../gl/atlas';
 import type { MusicId, DamageSource } from '../types';
@@ -52,6 +52,8 @@ export interface EnemyDef {
   onDeath?: (e: Enemy, g: G) => void;
 }
 
+export type TweenProp = 'offX' | 'offY' | 'offRot' | 'scaleX' | 'scaleY' | 'alpha' | 'angle';
+
 let nextId = 1;
 
 export class Enemy {
@@ -62,6 +64,9 @@ export class Enemy {
   vy = 0;
   /** 渲染旋转（弧度，顺时针）。0 = 精灵原始朝向。 */
   angle = 0;
+  private _ang = 0;
+  private _cos = 1;
+  private _sin = 0;
   scaleX = 1;
   scaleY = 1;
   alpha = 1;
@@ -82,6 +87,11 @@ export class Enemy {
   /** 墨鸢减速倍率，到期由伙伴系统恢复。 */
   companionSpeed = 1;
   flash = 0;
+  /** 受击视觉微震与弹性挤压（纯渲染效果，不影响逻辑坐标与判定）。 */
+  hitShake = 0;
+  squash = 0;
+  hitDirX = 0;
+  hitDirY = -1;
   radius: number;
   readonly info: SpriteInfo;
   readonly scope: Scope;
@@ -102,8 +112,6 @@ export class Enemy {
   jointRoot: [number, number] = [0, 0];
   /** Boss：阶段中血量降到 0 不会死亡，由阶段逻辑处理。 */
   phaseLock = false;
-  /** 最近一次受伤的累计量（用于 UI/特效节流）。 */
-  hitAccum = 0;
   lastDamageSource: DamageSource = 'neutral';
 
   constructor(readonly def: EnemyDef, info: SpriteInfo, parentScope: Scope) {
@@ -114,12 +122,25 @@ export class Enemy {
     this.scope = new Scope(parentScope);
   }
 
-  get alive(): boolean {
-    return !this.dead;
+  /** 缓存的 cos(angle) / sin(angle)，仅角度变化时重算。 */
+  get cosA(): number {
+    if (this._ang !== this.angle) {
+      this._ang = this.angle;
+      this._cos = Math.cos(this.angle);
+      this._sin = Math.sin(this.angle);
+    }
+    return this._cos;
   }
-  get ground(): boolean {
-    return !!this.def.ground;
+
+  get sinA(): number {
+    if (this._ang !== this.angle) {
+      this._ang = this.angle;
+      this._cos = Math.cos(this.angle);
+      this._sin = Math.sin(this.angle);
+    }
+    return this._sin;
   }
+
   get hpFrac(): number {
     return this.maxHp > 0 ? Math.max(0, this.hp / this.maxHp) : 0;
   }
@@ -159,22 +180,24 @@ export class Enemy {
     yield* this.moveTo(this.x + dx, this.y + dy, sec, ease);
   }
 
-  /** 平滑旋转到 angle（弧度）。 */
-  *rotateTo(angle: number, sec: number, ease: EaseName = 'inOutQuad'): Co {
-    const s = this.angle, f = Ease[ease];
+  /** 平滑插值任意数值属性（用于 Boss 部件展开、开壳、化鹏等变身动画）。 */
+  *tween(prop: TweenProp, to: number, sec: number, ease: EaseName = 'inOutCubic'): Co {
+    const from = this[prop], f = Ease[ease];
+    if (sec <= 0) { this[prop] = to; return; }
     let t = 0;
     while (t < sec && !this.dead) {
       yield;
-      t += Clock.dt;
-      this.angle = lerp(s, angle, f(Math.min(1, t / sec)));
+      t += Clock.dt * this.companionSpeed;
+      this[prop] = lerp(from, to, f(Math.min(1, t / sec)));
     }
+    if (!this.dead) this[prop] = to;
   }
 
   /** 精灵本地坐标 (lx, ly) → 世界坐标（考虑旋转、缩放、镜像）。 */
   local(lx: number, ly: number): { x: number; y: number } {
     const sx = this.scaleX * (this.mirror ? -1 : 1);
     const px = lx * sx, py = ly * this.scaleY;
-    const c = Math.cos(this.angle), s = Math.sin(this.angle);
+    const c = this.cosA, s = this.sinA;
     return { x: this.x + px * c - py * s, y: this.y + px * s + py * c };
   }
 
@@ -191,28 +214,30 @@ export class Enemy {
     return this.local(a[0], a[1]);
   }
 
-  /** 从中心指向玩家的角度（需由世界注入玩家位置）。 */
-  aim(): number {
-    return angleTo(this.x, this.y, Enemy.px, Enemy.py);
-  }
-
-  /** 由世界每帧更新的玩家位置。 */
-  static px = 450;
-  static py = 1000;
-
-  /** 部件相对父体的挂接位置更新。 */
+  /** 部件相对父体的挂接位置更新（零对象分配）。 */
   syncToParent(): void {
     const p = this.parent;
     if (!p) return;
     const bone = this.def.bone;
-    const w = p.local(this.offX + oscillate(bone?.x, this.age), this.offY + oscillate(bone?.y, this.age));
-    const rot = this.offRot + oscillate(bone?.rot, this.age);
+    const bx = this.offX + (bone?.x ? oscillate(bone.x, this.age) : 0);
+    const by = this.offY + (bone?.y ? oscillate(bone.y, this.age) : 0);
+    const psx = p.scaleX * (p.mirror ? -1 : 1);
+    const ppx = bx * psx, ppy = by * p.scaleY;
+    const pc = p.cosA, ps = p.sinA;
+    const wx = p.x + ppx * pc - ppy * ps;
+    const wy = p.y + ppx * ps + ppy * pc;
+    const rot = this.offRot + (bone?.rot ? oscillate(bone.rot, this.age) : 0);
     if (this.followRot) this.angle = p.angle + rot * (p.mirror ? -1 : 1);
-    this.x = w.x;
-    this.y = w.y;
-    // 先旋转部件，再把变换后的 root 移回关节。翼根在扇动与缩放时保持贴合。
-    const root = this.local(...this.jointRoot);
-    this.x += w.x - root.x;
-    this.y += w.y - root.y;
+    const jx = this.jointRoot[0], jy = this.jointRoot[1];
+    if (jx === 0 && jy === 0) {
+      this.x = wx;
+      this.y = wy;
+      return;
+    }
+    const sx = this.scaleX * (this.mirror ? -1 : 1);
+    const rx = jx * sx, ry = jy * this.scaleY;
+    const c = this.cosA, s = this.sinA;
+    this.x = wx - (rx * c - ry * s);
+    this.y = wy - (rx * s + ry * c);
   }
 }

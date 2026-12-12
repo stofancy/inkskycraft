@@ -2,6 +2,7 @@
 // 仅预览页显式加载；正常四章资产与内容保持原有路径。
 import type { Game } from '../src/game/game';
 import { ALL_SPRITES } from '../src/art';
+import { PIPELINE_SPRITES } from '../src/art/sprites_pipeline';
 import { loadSheetSprite } from '../src/art/sheets';
 import { SpritePlayback, animateEntity } from '../src/art/playback';
 import type { Enemy } from '../src/game/enemy';
@@ -27,7 +28,7 @@ export async function installSheetScene(game: Game, version: 1 | 2 = 2) {
   const oldAlbedo = r.atlas.albedo, oldGlow = r.atlas.glow;
   // 在独立图集中完整构建后同步切换，加载期间游戏仍可使用旧图集绘制。
   const next = new Atlas(r.gl);
-  await next.build([...ALL_SPRITES, ...defs], 1.5);
+  await next.build([...ALL_SPRITES, ...PIPELINE_SPRITES, ...defs], 1.5);
   r.atlas.map.clear();
   for (const [id, info] of next.map) r.atlas.map.set(id, info);
   r.atlas.albedo = next.albedo; r.atlas.glow = next.glow;

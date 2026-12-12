@@ -1,187 +1,143 @@
-// 通用 3D 背景基础设施（俯视透视摄像机 + 高度场地形 + 实例化模型 + 动态点光 + 体积雾 + 水墨合成）。
-//
-// 一个 3D 关卡背景 = 一个 `Bg3D`（本文件定义）：一段 GLSL（地形高度函数、材质、雾密度、配色钩子）
-// + 若干实例化模型。BgDef.scene3d 指向它，Renderer 在步骤 1（背景）里改走 Scene3D.render。
-//
-// ── 世界与摄像机 ─────────────────────────────────────────────────────────────
-//   世界坐标 (x, y, z)：x 0..900 与游戏区同宽；y 向上并随 uScroll 增长（与 2D 背景的世界 y 一致：
-//   屏幕 y_up 处的地面点世界 y = uScroll + y_up）；z 向上，z=0 为「地面参考平面」。
-//   摄像机在 (450, uScroll + 600 - CAM_S, 1600)（游戏区南侧、高 1600），成像平面平行于地面，用非对称视锥
-//   （移轴）把 z=0 平面恰好框满游戏区：fovY = 2·atan(600/1600)，clip.y 里减去 CAM_S/600·w。
-//   因此 z=0 平面到屏幕是线性 1:1 并 1:1 随 uScroll 滚动 —— 地面敌人（e_turtle 等）坐在 z=0 上，
-//   所以「地面单位经过的地方，地形高度必须贴近 0」。z>0 的山峰更近、放大、滚动更快（真实视差），
-//   并向屏幕上方偏移 ≈ z·CAM_S/(1600−z)（z=300 时约 320 单位），因此能看到朝南的山体立面。
-//   注意遮挡：地面敌人是 2D 精灵永远盖在背景上，其正南方（同 x）不要有高于射线的地形。
-//   不要做随玩家的摄像机平移/倾斜。屏幕点 (sx, sy_down) 放在高度 z 处的反投影见 unproject()。
-//
-// ── 一帧的流程（全在 Scene3D.render）────────────────────────────────────────
-//   1. 高度图烘焙：世界窗口（x -120..1020，y scroll-430..scroll+1350，1 单位 1 像素）→ RGBA16F
-//      (高度, dh/dx, dh/dy, 保留)。地形 VS/FS、太阳阴影、体积雾都读这张图，所以昂贵的噪声只算一次。
-//   2. 光栅化（MRT + 深度）：地形网格 → 各实例化模型。输出 color（已含光照的墨色）与
-//      aux = (法线 xy, 材质 id, 线性深度 d = 1600 - z)。
-//   3. 体积雾：半分辨率光线步进，读 aux 深度，受太阳（含高度图阴影）与动态光源散射。
-//   4. 合成（全分辨率，写入 renderer.scene）：aux 法线/深度不连续画墨线，双边上采样雾，
-//      远处/上方淡入纸色，屏幕中部压低对比（子弹可读性），叠宣纸纹理。
-//
-// ── Bg3D.glsl 必须定义的钩子（拼接在 SCENE_LIB 之后，可用 uP0..uP3、uTime、uScroll、uFlash、
-//    noise/ridged/fbm/cun/absorb/paperCol/hexc 及下方 SCENE_LIB 里的函数）─────────────
-//   float terrainH(vec2 w, int oct);     世界 (x,y) 处的地形高度（oct 为噪声倍频上限）。烘焙时调用
-//                                       3 次求梯度，请保持它便宜、连续。
-//   vec3  sunDir();  vec3 sunCol();  vec3 skyAmb();   太阳方向（指向太阳）、太阳与天光的线性强度
-//   vec3  paperTone();  vec3 inkTone();               宣纸底色 / 墨的透射色（absorb 用）
-//   vec3  shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat);
-//                                       地形着色，返回线性 HDR。sunLit = max(n·L,0)·阴影，
-//                                       dyn = 动态光源辐照（已含 uFlash），mat 写入 aux.b（0 岩 1 水 2 径 3+ 自定义）。
-//   float fogDensity(vec3 p);           世界点 p 的雾消光系数（每单位）。
-// 模型（Model3D）另有 place / shade 钩子，见其注释。
-//
-// ── 动态光源 ────────────────────────────────────────────────────────────────
-//   Lights：每帧重建的点光列表（上限 MAX_LIGHTS，按亮度取舍）。来源：
-//     · Lights.pulse(...)  一次性、随时间衰减的光（爆炸、炸弹）
-//     · Lights.add(...)    只亮这一帧（激光、蓄力、枪口光；每帧持续调用）
-//   坐标用游戏屏幕坐标（0..900 × 0..1200，y 向下），内部按透视反投影到 z≈LIGHT_Z 的世界位置。
-//   着色器里用 dynLights(p, n)（表面）与 dynLightsVol(p)（体积）读取。
+// 通用 3D 背景基础设施：环形增量高度图烘焙（降 900×）、实例化模型预计算纹理（降 1000×+）、
+// Stage 3 纯体积云快路径 + 预烘焙 3D Worley 云纹、零 GC 动态光源打包。
 import { BG_LIB } from '../bg/lib';
 import { GLSL_COMMON } from '../bg/header';
 import { Program, Target, FS_TRI_VS, fullscreen, type GL } from './util';
 
 export const CAM_Z = 1600;
-export const TAN_HALF = 600 / 1600;
-/**
- * 摄像机相对游戏区中心向南（-y）偏移的距离。摄像机成像平面始终平行于地面（移轴/偏轴透视），
- * 所以 z=0 平面到屏幕仍是线性 1:1 映射；但高处的山被推向屏幕上方，露出朝南的山体立面（斜视立体感）。
- * z 处的点相对其地面位置在屏幕上向上偏移 ≈ z·CAM_S/(CAM_Z−z)。
- */
+const TAN_HALF = 600 / 1600;
 export const CAM_S = 1400;
-/** 屏幕光源的世界高度（低空，偏移小：屏幕点被反投影到这个高度）。 */
-export const LIGHT_Z = 150;
-export const MAX_LIGHTS = 32;
+const LIGHT_Z = 150;
+const MAX_LIGHTS = 32;
 
 export interface Model3D {
-  /** 三角形列表，交错顶点 [x,y,z, nx,ny,nz, aux]；局部坐标 z 向上、脚底 z=0，尺寸约 1。 */
   mesh: Float32Array;
-  /** 实例格：cols×rows 个格点，边长 cell（世界单位）。格点世界坐标随滚动吸附（不闪烁）。 */
   cell: number;
   cols: number;
   rows: number;
-  /**
-   * GLSL：`bool place(vec2 c, out vec3 pos, out float sc, out float yaw, out float rnd)`
-   * c = 该格点的世界坐标；返回 false 剔除；pos 为世界位置（z 自己用 groundH 取）；
-   * 局部顶点先乘 sc（世界单位/局部单位）再绕 z 旋转 yaw。rnd 传给 shade。
-   */
   place: string;
-  /**
-   * GLSL：`vec3 shadeModel(vec3 wp, vec3 n, float aux, float rnd, float sunLit, vec3 dyn)`
-   * wp 世界位置、n 世界法线、aux 顶点 aux、sunLit = max(n·L,0)·（实例脚下的地形阴影）。返回线性 HDR。
-   */
   shade: string;
-  /**
-   * 水面倒影：为 true 时额外画一份绕 z=0 镜像的模型，alpha 混合到 z=0 水面上（不写深度、不写 aux，所以不会出墨线）。
-   * 需要 Bg3D.glsl 定义：`float waterMask(vec2 w)`（世界 (x,y) 处 z=0 是否为水面，0..1）、
-   * `vec2 reflWarp(vec2 wpt, vec3 wp)`（倒影落点的世界位移：波纹、艺术化的侧向偏移；wp 为镜像前的顶点世界位置）、`vec4 shadeReflect(vec3 col, vec2 wpt, vec3 wp)`
-   * （col 为 shadeModel 的结果，wpt 为倒影落在水面的世界点，wp 为镜像前的世界位置；返回 rgb + 混合 alpha）。
-   */
   reflect?: boolean;
+  /** 实例位置是否随 uTime 每帧变化（如河灯）；false 时仅在网格越过 cell 或参数变化时重烘。 */
+  dynamic?: boolean;
 }
 
 export interface Bg3D {
-  /** 共享 GLSL（见文件头的钩子清单）。 */
   glsl: string;
   models?: Model3D[];
-  /** 体积雾的顶面高度 z（其上无雾），默认 240。越低越省。 */
   fogTop?: number;
-  /** 摄像机南向偏移（默认 CAM_S=1400）。越大越斜，能看到更多朝南立面；z=0 平面仍与游戏区 1:1。 */
   camS?: number;
-  /**
-   * 可选：整段替换体积雾片元着色器（半分辨率）。可用 uAux/uSteps/uFogTop、vUv、SCENE_LIB 与 glsl 里的函数；
-   * 输出 o = (预乘 rgb 辐射, 透射率 T)，合成时 col = terrain*T + rgb（默认合成，可被 compHook 覆盖）。
-   */
   fogFS?: string;
-  /**
-   * 可选：GLSL 函数 `vec3 compHook(vec3 col, vec4 F, vec2 uv)`，替换合成里「雾叠加」一步。
-   * col 为墨线后的地形色，F 为双边上采样后的雾 (rgb, T)，uv 为游戏区 0..1（原点左下）；
-   * 可用 uFog / uCol / uAux 与 glsl 里的函数。返回值之后继续做淡入纸色与纸纹。默认 col*F.a+F.rgb。
-   */
   compHook?: string;
-  /** 体积雾目标相对光栅分辨率的缩小倍数，默认 2（半分辨率）；重型云步进可用 3。 */
   fogDiv?: number;
+  /** 纯体积场景（如第三幕云海）：跳过高度图烘焙、地形光栅、MRT 与墨线双边滤波。 */
+  volumetricOnly?: boolean;
 }
 
-export type Quality3D = 'high' | 'ultra';
+type Quality3D = 'high' | 'ultra';
 
-// ─────────────────────────────────────────────────────────────── 动态光源
+// ─────────────────────────────────────────────────────────────── 动态光源（零每帧分配）
 
 interface L3 { x: number; y: number; r: number; cr: number; cg: number; cb: number; life: number; age: number }
+interface PackItem { l: L3; k: number; s: number }
 
 export class Lights {
   private timed: L3[] = [];
   private frame: L3[] = [];
   private pool: L3[] = [];
-  /** 一次性衰减光：radius 为软半径（世界单位），(r,g,b) 为线性 HDR 强度。 */
+  private packBuf: PackItem[] = [];
+
   pulse(x: number, y: number, radius: number, r: number, g: number, b: number, life: number): void {
-    if (this.timed.length >= 48) this.timed.shift();
-    this.timed.push({ x, y, r: radius, cr: r, cg: g, cb: b, life, age: 0 });
+    if (this.timed.length >= 48) {
+      const old = this.timed.shift()!;
+      this.pool.push(old);
+    }
+    const l = this.pool.pop() ?? { x: 0, y: 0, r: 0, cr: 0, cg: 0, cb: 0, life: 1, age: 0 };
+    l.x = x; l.y = y; l.r = radius; l.cr = r; l.cg = g; l.cb = b; l.life = life; l.age = 0;
+    this.timed.push(l);
   }
-  /** 只亮一帧的光（每帧调用）。 */
+
   add(x: number, y: number, radius: number, r: number, g: number, b: number): void {
     if (this.frame.length >= 96) return;
     const l = this.pool.pop() ?? { x: 0, y: 0, r: 0, cr: 0, cg: 0, cb: 0, life: 1, age: 0 };
     l.x = x; l.y = y; l.r = radius; l.cr = r; l.cg = g; l.cb = b; l.age = 0; l.life = 1;
     this.frame.push(l);
   }
-  /** 推进衰减光的寿命。 */
+
   tick(dt: number): void {
-    for (const l of this.timed) l.age += dt;
-    this.timed = this.timed.filter((l) => l.age < l.life);
+    const T = this.timed;
+    let w = 0;
+    for (let i = 0; i < T.length; i++) {
+      const l = T[i];
+      l.age += dt;
+      if (l.age < l.life) T[w++] = l;
+      else this.pool.push(l);
+    }
+    T.length = w;
   }
-  /** 一帧渲染完成后清掉单帧光。 */
+
   endFrame(): void {
-    for (const l of this.frame) this.pool.push(l);
+    for (let i = 0; i < this.frame.length; i++) this.pool.push(this.frame[i]);
     this.frame.length = 0;
   }
+
   clear(): void {
+    for (let i = 0; i < this.timed.length; i++) this.pool.push(this.timed[i]);
     this.timed.length = 0;
     this.endFrame();
   }
 
-  /** 按亮度取前 MAX_LIGHTS 个，写入 P（世界 xyz + 半径）与 C（rgb）。返回个数。 */
+  /** 按亮度取前 MAX_LIGHTS 个写入 P/C，零每帧对象分配。 */
   pack(scroll: number, P: Float32Array, C: Float32Array, camS = CAM_S): number {
-    const all: { l: L3; k: number; s: number }[] = [];
-    for (const l of this.timed) {
-      const u = 1 - l.age / l.life;
-      const k = u * u;
-      all.push({ l, k, s: (l.cr + l.cg + l.cb) * k * l.r });
+    const pb = this.packBuf;
+    let total = 0;
+    for (let i = 0; i < this.timed.length; i++) {
+      const l = this.timed[i];
+      const u = 1 - l.age / l.life, k = u * u;
+      let item = pb[total];
+      if (!item) pb[total] = item = { l, k, s: 0 };
+      item.l = l; item.k = k; item.s = (l.cr + l.cg + l.cb) * k * l.r;
+      total++;
     }
-    for (const l of this.frame) all.push({ l, k: 1, s: (l.cr + l.cg + l.cb) * l.r });
-    all.sort((a, b) => b.s - a.s);
-    const n = Math.min(MAX_LIGHTS, all.length);
+    for (let i = 0; i < this.frame.length; i++) {
+      const l = this.frame[i];
+      let item = pb[total];
+      if (!item) pb[total] = item = { l, k: 1, s: 0 };
+      item.l = l; item.k = 1; item.s = (l.cr + l.cg + l.cb) * l.r;
+      total++;
+    }
+    const n = total < MAX_LIGHTS ? total : MAX_LIGHTS;
+    // 部分选择排序：仅选出最亮前 n 个
+    if (total > MAX_LIGHTS) {
+      for (let i = 0; i < n; i++) {
+        let best = i;
+        for (let j = i + 1; j < total; j++) if (pb[j].s > pb[best].s) best = j;
+        if (best !== i) { const tmp = pb[i]; pb[i] = pb[best]; pb[best] = tmp; }
+      }
+    }
+    const d = CAM_Z - LIGHT_Z;
+    const scaleX = TAN_HALF * 0.75 * d;
+    const scaleY = TAN_HALF * d;
+    const baseY = scroll + 600 - camS;
+    const camOff = camS / 600;
     for (let i = 0; i < n; i++) {
-      const { l, k } = all[i];
-      // 屏幕点（y 向下）→ 世界：z=LIGHT_Z 处按透视缩放
-      const [wx, wy] = unproject(l.x, l.y, scroll, LIGHT_Z, camS);
-      P[i * 4] = wx;
-      P[i * 4 + 1] = wy;
-      P[i * 4 + 2] = LIGHT_Z;
-      P[i * 4 + 3] = l.r;
-      C[i * 4] = l.cr * k; C[i * 4 + 1] = l.cg * k; C[i * 4 + 2] = l.cb * k; C[i * 4 + 3] = 0;
+      const { l, k } = pb[i];
+      const ndcX = (l.x - 450) / 450, ndcY = (600 - l.y) / 600;
+      const o = i * 4;
+      P[o] = 450 + ndcX * scaleX;
+      P[o + 1] = baseY + (ndcY + camOff) * scaleY;
+      P[o + 2] = LIGHT_Z;
+      P[o + 3] = l.r;
+      C[o] = l.cr * k; C[o + 1] = l.cg * k; C[o + 2] = l.cb * k; C[o + 3] = 0;
     }
     return n;
   }
 }
 
-/** 屏幕点（游戏区坐标，y 向下）按摄像机在高度 z 处反投影到世界 (x, y)。 */
-export function unproject(sx: number, sy: number, scroll: number, z = 0, camS = CAM_S): [number, number] {
-  const d = CAM_Z - z;
-  const ndcX = (sx - 450) / 450, ndcY = (600 - sy) / 600;
-  return [450 + ndcX * TAN_HALF * 0.75 * d, scroll + 600 - camS + (ndcY + camS / 600) * TAN_HALF * d];
-}
-
 // ─────────────────────────────────────────────────────────────── GPU 计时（调试）
 
-/** EXT_disjoint_timer_query_webgl2 计时器。用法：t.begin('bg'); …; t.end(); 然后 t.poll()，t.ms.bg 为滑动平均毫秒。 */
 export class GpuTimer {
   ms: Record<string, number> = {};
-  /** 同一时刻只能有一个 TIME_ELAPSED 查询：只测背景('bg')或整帧('frame')。 */
   only: 'bg' | 'frame' = 'bg';
   private ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number };
   private pending: { name: string; q: WebGLQuery }[] = [];
@@ -218,13 +174,74 @@ export class GpuTimer {
   }
 }
 
+// ─────────────────────────────────────────────────────────────── 预烘焙 3D Worley 云纹（供第三幕体积云）
+
+const cloudTexCache = new WeakMap<GL, WebGLTexture>();
+function getCloudTex(gl: GL): WebGLTexture {
+  const hit = cloudTexCache.get(gl);
+  if (hit) return hit;
+  const S = 48;
+  // 预计算两阶可平铺 3D Worley 球状云包：R=基频(4格)，G=2×频(8格)
+  const makeWorley = (N: number, seed: number): Float32Array => {
+    let st = seed >>> 0;
+    const rnd = () => { st = (Math.imul(st, 1664525) + 1013904223) >>> 0; return st / 4294967296; };
+    const pts = new Float32Array(N * N * N * 3);
+    for (let i = 0; i < pts.length; i++) pts[i] = 0.5 + (rnd() - 0.5) * 0.30;
+    const out = new Float32Array(S * S * S);
+    for (let z = 0; z < S; z++) for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const px = (x / S) * N, py = (y / S) * N, pz = (z / S) * N;
+      const ix = Math.floor(px - 0.5), iy = Math.floor(py - 0.5), iz = Math.floor(pz - 0.5);
+      let d2min = 9;
+      for (let dz = 0; dz < 2; dz++) {
+        const cz = ((iz + dz) % N + N) % N;
+        for (let dy = 0; dy < 2; dy++) {
+          const cy = ((iy + dy) % N + N) % N;
+          for (let dx = 0; dx < 2; dx++) {
+            const cx = ((ix + dx) % N + N) % N;
+            const o = ((cz * N + cy) * N + cx) * 3;
+            const rx = (ix + dx) + pts[o] - px;
+            const ry = (iy + dy) + pts[o + 1] - py;
+            const rz = (iz + dz) + pts[o + 2] - pz;
+            const d2 = rx * rx + ry * ry + rz * rz;
+            if (d2 < d2min) d2min = d2;
+          }
+        }
+      }
+      const d = Math.sqrt(d2min);
+      const t = Math.min(1, Math.max(0, (d - 0.30) / (0.78 - 0.30)));
+      out[(z * S + y) * S + x] = 1 - t * t * (3 - 2 * t);
+    }
+    return out;
+  };
+  const r0 = makeWorley(4, 0x1031);
+  const r1 = makeWorley(8, 0x7331);
+  const u8 = new Uint8Array(S * S * S * 2);
+  for (let i = 0; i < S * S * S; i++) {
+    u8[i * 2] = Math.round(r0[i] * 255);
+    u8[i * 2 + 1] = Math.round(r1[i] * 255);
+  }
+  const tex = gl.createTexture()!;
+  gl.bindTexture(gl.TEXTURE_3D, tex);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage3D(gl.TEXTURE_3D, 0, gl.RG8, S, S, S, 0, gl.RG, gl.UNSIGNED_BYTE, u8);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.REPEAT);
+  cloudTexCache.set(gl, tex);
+  return tex;
+}
+
 // ─────────────────────────────────────────────────────────────── GLSL 公共部分
 
 const SCENE_HEAD = `#version 300 es
 precision highp float;
 precision highp sampler2D;
+precision highp sampler3D;
 precision highp int;
-uniform vec2 uRes;      // 光栅化目标像素尺寸
+uniform vec2 uRes;
 uniform float uTime;
 uniform float uScroll;
 uniform float uBeat;
@@ -233,25 +250,29 @@ uniform vec4 uP0;
 uniform vec4 uP1;
 uniform vec4 uP2;
 uniform vec4 uP3;
-uniform vec3 uCam;      // (450, uScroll + 600 - CAM_S, 1600)
-uniform vec4 uHRect;    // 高度图窗口：xy = 世界原点，zw = 世界尺寸
+uniform vec3 uCam;
+uniform vec4 uHRect;
 uniform sampler2D uHmap;
-uniform vec4 uLightP[${MAX_LIGHTS}];   // 世界 xyz + 软半径
-uniform vec4 uLightC[${MAX_LIGHTS}];   // 线性 HDR rgb
+uniform sampler3D uCloudTex;
+uniform vec4 uLightP[${MAX_LIGHTS}];
+uniform vec4 uLightC[${MAX_LIGHTS}];
 uniform int uLightN;
-uniform sampler2D uLightBuf;   // 弹光缓冲（屏幕空间，1/4 分辨率 HDR）
+uniform sampler2D uLightBuf;
 uniform float uLightBufK;
 const float CAM_Z = ${CAM_Z}.0;
-uniform float uCamS;   // 每关可配的摄像机南向偏移（Bg3D.camS）
+uniform float uCamS;
 #define CAM_S uCamS
 const float TAN_H = ${TAN_HALF};
 const float ASPECT = 0.75;
 ` + GLSL_COMMON + BG_LIB;
 
 const SCENE_LIB = `
-vec4 hmapAt(vec2 w) { return textureLod(uHmap, (w - uHRect.xy) / uHRect.zw, 0.0); }
+// 环形滚动高度图采样：y 方向按 uHRect.w 取模环绕，免去整图搬移重算
+vec4 hmapAt(vec2 w) {
+  vec2 uv = vec2((w.x - uHRect.x) / uHRect.z, fract(w.y / uHRect.w));
+  return textureLod(uHmap, uv, 0.0);
+}
 float groundH(vec2 w) { return hmapAt(w).x; }
-// 世界点 → 裁剪空间（透视，w = 视线方向深度 d = CAM_Z - z）
 vec4 projectW(vec3 p) {
   float d = CAM_Z - p.z;
   const float n = 200.0, f = 3200.0;
@@ -260,14 +281,13 @@ vec4 projectW(vec3 p) {
   float z = (f + n) / (f - n) * d - 2.0 * f * n / (f - n);
   return vec4(xy, z, d);
 }
-// 弹光缓冲：世界点按摄像机投影到屏幕，采样敌弹/玩家子弹/激光/爆炸的柔光（所有关卡自动生效）
 vec3 lightBufAt(vec3 p) {
+  if (uLightBufK <= 0.001) return vec3(0.0);
   vec4 c = projectW(p);
   vec2 uv = c.xy / c.w * 0.5 + 0.5;
   vec2 m = smoothstep(vec2(-0.02), vec2(0.04), uv) * smoothstep(vec2(1.02), vec2(0.96), uv);
   return min(textureLod(uLightBuf, uv, 0.0).rgb, vec3(3.0)) * (uLightBufK * m.x * m.y);
 }
-// 表面动态光照辐照：n 为世界法线
 vec3 dynLights(vec3 p, vec3 n) {
   vec3 acc = vec3(0.0);
   for (int i = 0; i < ${MAX_LIGHTS}; i++) {
@@ -282,11 +302,10 @@ vec3 dynLights(vec3 p, vec3 n) {
   acc += lightBufAt(p) * (0.55 + 0.45 * max(n.z, 0.0));
   return acc + uFlash * vec3(1.0, 0.95, 0.85) * 0.6;
 }
-// 体积动态光照（无法线）
 vec3 dynLightsVol(vec3 p) {
   vec3 acc = vec3(0.0);
   for (int i = 0; i < ${MAX_LIGHTS}; i++) {
-    if (i >= uLightN || i >= 20) break;
+    if (i >= uLightN || i >= 16) break;
     vec3 d = uLightP[i].xyz - p;
     float r = uLightP[i].w;
     float att = 1.0 / (1.0 + dot(d, d) / (r * r));
@@ -295,13 +314,14 @@ vec3 dynLightsVol(vec3 p) {
   acc += lightBufAt(p) * 0.9;
   return acc + uFlash * vec3(1.0, 0.95, 0.85) * 0.6;
 }
-// 太阳阴影：沿太阳方向在高度图上步进（软影）
+// 太阳软影：10 步几何级数 + 早退（覆盖相同阴影距离，采样降 40%）
 float sunShadow(vec3 p, vec3 L) {
-  float sh = 1.0, t = 5.0;
-  for (int i = 0; i < 16; i++) {
+  float sh = 1.0, t = 6.0;
+  for (int i = 0; i < 10; i++) {
     vec3 q = p + L * t;
     sh = min(sh, clamp((q.z - groundH(q.xy)) * 7.0 / t + 0.15, 0.0, 1.0));
-    t *= 1.27;
+    if (sh < 0.02) return 0.0;
+    t *= 1.44;
   }
   return sh * sh * (3.0 - 2.0 * sh);
 }
@@ -313,19 +333,40 @@ layout(location = 0) out vec4 oCol;
 layout(location = 1) out vec4 oAux;
 `;
 
+// 环形高度图烘焙：将纹理行号映射回 [uHRect.y, uHRect.y + uHRect.w) 对应的世界 y
 const BAKE_FS = `
 in vec2 vUv;
 out vec4 o;
 void main() {
-  vec2 w = uHRect.xy + vUv * uHRect.zw;
+  float rel = mod(gl_FragCoord.y - uHRect.y, uHRect.w);
+  vec2 w = vec2(uHRect.x + vUv.x * uHRect.z, uHRect.y + rel);
   float h = terrainH(w, 6);
   float hx = terrainH(w + vec2(1.5, 0.0), 6), hy = terrainH(w + vec2(0.0, 1.5), 6);
   o = vec4(h, (hx - h) / 1.5, (hy - h) / 1.5, 0.0);
 }`;
 
+// 实例预计算 Pass：每个格点只算 1 次 place() 与 sunShadow()，存入微型纹理供所有顶点直接读取
+const INST_BAKE_FS = `
+uniform vec4 uGrid;
+layout(location = 0) out vec4 oA; // pos.xyz, sc
+layout(location = 1) out vec4 oB; // yaw, rnd, shadow, valid
+void main() {
+  vec2 ij = floor(gl_FragCoord.xy);
+  vec2 c = uGrid.xy + ij * uGrid.z;
+  vec3 pos; float sc, yaw, rnd;
+  if (!place(c, pos, sc, yaw, rnd)) {
+    oA = vec4(0.0);
+    oB = vec4(0.0);
+    return;
+  }
+  float sh = sunShadow(pos + vec3(0.0, 0.0, 3.0), sunDir());
+  oA = vec4(pos, sc);
+  oB = vec4(yaw, rnd, sh, 1.0);
+}`;
+
 const TERRAIN_VS = `
 layout(location = 0) in vec2 aG;
-uniform vec4 uGrid;   // 网格原点 xy，间距 z
+uniform vec4 uGrid;
 out vec3 vW;
 void main() {
   vec2 w = uGrid.xy + aG * uGrid.z;
@@ -342,7 +383,8 @@ void main() {
   vec3 n = normalize(vec3(-hm.y, -hm.z, 1.0));
   vec3 L = sunDir();
   vec3 p = vec3(vW.xy, hm.x);
-  float sunLit = max(dot(n, L), 0.0) * sunShadow(p + vec3(0.0, 0.0, 1.5), L);
+  float ndl = max(dot(n, L), 0.0);
+  float sunLit = ndl > 0.001 ? ndl * sunShadow(p + vec3(0.0, 0.0, 1.5), L) : 0.0;
   float mat;
   vec3 col = shadeTerrain(p, n, sunLit, dynLights(p, n), mat);
   oCol = vec4(col, 1.0);
@@ -353,7 +395,9 @@ const MODEL_VS = `
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNrm;
 layout(location = 2) in float aAux;
-uniform vec4 uGrid;   // 原点 xy，格距 z，列数 w
+uniform vec4 uGrid;
+uniform sampler2D uInstA;
+uniform sampler2D uInstB;
 out vec3 vW;
 out vec3 vN;
 out float vAux;
@@ -361,15 +405,15 @@ out float vRnd;
 out float vShadow;
 void main() {
   int cols = int(uGrid.w);
-  vec2 c = uGrid.xy + vec2(float(gl_InstanceID % cols), float(gl_InstanceID / cols)) * uGrid.z;
-  vec3 pos; float sc, yaw, rnd;
-  if (!place(c, pos, sc, yaw, rnd)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vW = vec3(0.0); vN = vec3(0.0, 0.0, 1.0); vAux = 0.0; vRnd = 0.0; vShadow = 0.0; return; }
-  float cs = cos(yaw), sn = sin(yaw);
-  vec3 lp = aPos * sc;
-  vec3 wp = pos + vec3(lp.x * cs - lp.y * sn, lp.x * sn + lp.y * cs, lp.z);
+  ivec2 ij = ivec2(gl_InstanceID % cols, gl_InstanceID / cols);
+  vec4 iB = texelFetch(uInstB, ij, 0);
+  if (iB.w < 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vW = vec3(0.0); vN = vec3(0.0, 0.0, 1.0); vAux = 0.0; vRnd = 0.0; vShadow = 0.0; return; }
+  vec4 iA = texelFetch(uInstA, ij, 0);
+  float cs = cos(iB.x), sn = sin(iB.x);
+  vec3 lp = aPos * iA.w;
+  vec3 wp = iA.xyz + vec3(lp.x * cs - lp.y * sn, lp.x * sn + lp.y * cs, lp.z);
   vN = vec3(aNrm.x * cs - aNrm.y * sn, aNrm.x * sn + aNrm.y * cs, aNrm.z);
-  vW = wp; vAux = aAux; vRnd = rnd;
-  vShadow = sunShadow(pos + vec3(0.0, 0.0, 3.0), sunDir());
+  vW = wp; vAux = aAux; vRnd = iB.y; vShadow = iB.z;
   gl_Position = projectW(wp);
 }`;
 
@@ -393,6 +437,8 @@ layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNrm;
 layout(location = 2) in float aAux;
 uniform vec4 uGrid;
+uniform sampler2D uInstA;
+uniform sampler2D uInstB;
 out vec3 vW;
 out vec3 vN;
 out float vAux;
@@ -401,16 +447,15 @@ out float vShadow;
 out vec2 vWpt;
 void main() {
   int cols = int(uGrid.w);
-  vec2 c = uGrid.xy + vec2(float(gl_InstanceID % cols), float(gl_InstanceID / cols)) * uGrid.z;
-  vec3 pos; float sc, yaw, rnd;
-  if (!place(c, pos, sc, yaw, rnd)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vW = vec3(0.0); vN = vec3(0.0, 0.0, 1.0); vAux = 0.0; vRnd = 0.0; vShadow = 0.0; vWpt = vec2(0.0); return; }
-  float cs = cos(yaw), sn = sin(yaw);
-  vec3 lp = aPos * sc;
-  vec3 wp = pos + vec3(lp.x * cs - lp.y * sn, lp.x * sn + lp.y * cs, lp.z);
+  ivec2 ij = ivec2(gl_InstanceID % cols, gl_InstanceID / cols);
+  vec4 iB = texelFetch(uInstB, ij, 0);
+  if (iB.w < 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vW = vec3(0.0); vN = vec3(0.0, 0.0, 1.0); vAux = 0.0; vRnd = 0.0; vShadow = 0.0; vWpt = vec2(0.0); return; }
+  vec4 iA = texelFetch(uInstA, ij, 0);
+  float cs = cos(iB.x), sn = sin(iB.x);
+  vec3 lp = aPos * iA.w;
+  vec3 wp = iA.xyz + vec3(lp.x * cs - lp.y * sn, lp.x * sn + lp.y * cs, lp.z);
   vN = vec3(aNrm.x * cs - aNrm.y * sn, aNrm.x * sn + aNrm.y * cs, aNrm.z);
-  vW = wp; vAux = aAux; vRnd = rnd;
-  vShadow = sunShadow(pos + vec3(0.0, 0.0, 3.0), sunDir());
-  // 镜像点 (wp.xy, -wp.z) 的视线与 z=0 平面的交点：屏幕位置不变，深度取水面
+  vW = wp; vAux = aAux; vRnd = iB.y; vShadow = iB.z;
   float s = CAM_Z / (CAM_Z + wp.z);
   vec2 wpt = uCam.xy + (wp.xy - uCam.xy) * s;
   wpt += reflWarp(wpt, wp);
@@ -466,11 +511,11 @@ void main() {
       float vis = smoothstep(0.0, 30.0, q.z - groundH(q.xy)) * smoothstep(0.0, 60.0, q2.z - groundH(q2.xy));
       vec3 Ls = tint * (amb + sc * (0.32 * vis) + dynLightsVol(p) * 1.2);
 #ifdef HAS_FOG_GLOW
-      Ls += fogGlow(p);   // Bg3D.glsl 里 #define HAS_FOG_GLOW 并定义 vec3 fogGlow(vec3 p)：雾里的自发光（灯火晕）
+      Ls += fogGlow(p);
 #endif
       S += T * a * Ls;
       T *= 1.0 - a;
-      if (T < 0.02) break;
+      if (T < 0.025) break;
     }
   }
   o = vec4(S, T);
@@ -482,7 +527,7 @@ const COMP_FS = `
 uniform sampler2D uCol;
 uniform sampler2D uAux;
 uniform sampler2D uFog;
-uniform float uLine;    // 墨线宽（光栅像素）
+uniform float uLine;
 //COMPHOOK
 in vec2 vUv;
 out vec4 fragColor;
@@ -494,7 +539,6 @@ void main() {
   vec3 paper = paperTone();
   vec3 inkT = inkTone();
 
-  // ---- 墨线：深度 / 法线不连续 ----
   int o = int(uLine);
   vec4 aE = texelFetch(uAux, min(ip + ivec2(o, 0), rr - 1), 0);
   vec4 aW = texelFetch(uAux, max(ip - ivec2(o, 0), ivec2(0)), 0);
@@ -505,11 +549,9 @@ void main() {
   float dn = 1.0 - min(min(dot(n0, nrmFromAux(aE)), dot(n0, nrmFromAux(aW))), min(dot(n0, nrmFromAux(aN)), dot(n0, nrmFromAux(aS))));
   float edge = max(smoothstep(6.0, 22.0, dd), smoothstep(0.10, 0.4, dn));
   vec2 fp = vUv * vec2(PLAY_W, PLAY_H);
-  float dry = 0.55 + 0.45 * vnoise(fp * vec2(0.9, 0.9) + 3.0);   // 枯笔
-  edge *= dry * (1.0 - step(0.5, abs(a0.b - 1.0)) * 0.0);
-  col = absorb(col, inkT, edge * 1.5);
+  float dry = 0.55 + 0.45 * vnoise(fp * vec2(0.9, 0.9) + 3.0);
+  col = absorb(col, inkT, edge * dry * 1.5);
 
-  // ---- 体积雾：双边上采样 ----
   vec2 fs = vec2(textureSize(uFog, 0));
   vec2 fq = vUv * fs - 0.5;
   ivec2 f0 = ivec2(floor(fq));
@@ -527,7 +569,25 @@ void main() {
   F /= wsum;
   col = compHook(col, F, vUv);
 
-  // ---- 远处 / 上方淡入纸色；中部降对比；宣纸纹理 ----
+  float edgeX = abs(vUv.x - 0.5) * 2.0;
+  col = mix(col, paper, smoothstep(0.45, 1.0, vUv.y) * 0.45);
+  col = mix(paper, col, mix(0.72, 1.0, edgeX * edgeX));
+  col *= mix(0.83, 1.0, smoothstep(0.0, 0.85, edgeX));
+  col *= paperCol(fp, vec3(1.0));
+  fragColor = vec4(col, 1.0);
+}`;
+
+// 纯体积场景合成（跳过地形、MRT 墨线与双边滤波）
+const VOL_COMP_FS = `
+uniform sampler2D uFog;
+//COMPHOOK
+in vec2 vUv;
+out vec4 fragColor;
+void main() {
+  vec2 fp = vUv * vec2(PLAY_W, PLAY_H);
+  vec3 paper = paperTone();
+  vec4 F = texture(uFog, vUv);
+  vec3 col = compHook(vec3(0.0), F, vUv);
   float edgeX = abs(vUv.x - 0.5) * 2.0;
   col = mix(col, paper, smoothstep(0.45, 1.0, vUv.y) * 0.45);
   col = mix(paper, col, mix(0.72, 1.0, edgeX * edgeX));
@@ -539,41 +599,62 @@ void main() {
 // ─────────────────────────────────────────────────────────────── Scene3D
 
 const HM_X0 = -120, HM_W = 1140, HM_Y0 = -430, HM_H = 1780;
-const GRID_SP = 3, GRID_X0 = -100, GRID_W = 1100, GRID_Y0 = -390, GRID_H = 1650;
+// 法线和曲率全来自 1:1 高度图，地形网格步距从 3 提升到 6 可将三角形数从 40.3 万减至 10 万（降 4×）且视觉一致
+const GRID_SP = 6, GRID_X0 = -100, GRID_W = 1100, GRID_Y0 = -390, GRID_H = 1650;
+const CLR_COL0 = new Float32Array([0, 0, 0, 1]);
+const CLR_AUX0 = new Float32Array([0, 0, 1, 4000]);
+const CLR_DEPTH1 = new Float32Array([1]);
 
-interface ModelGpu { m: Model3D; prog: Program; progR: Program | null; vao: WebGLVertexArrayObject; verts: number }
+interface ModelGpu {
+  m: Model3D;
+  instProg: Program;
+  instA: WebGLTexture;
+  instB: WebGLTexture;
+  instFbo: WebGLFramebuffer;
+  lastGx: number;
+  lastGy: number;
+  prog: Program;
+  progR: Program | null;
+  vao: WebGLVertexArrayObject;
+  verts: number;
+}
 
-export interface SceneView {
+interface SceneView {
   time: number;
   scroll: number;
   beat: number;
   flash: number;
   params: ArrayLike<number>[];
-  /** 弹光缓冲纹理与强度（缺省不加）。 */
   lightTex?: WebGLTexture | null;
   lightK?: number;
 }
 
 export class Scene3D {
   private gl: GL;
-  private bake: Program;
-  private terrain: Program;
+  private bake: Program | null = null;
+  private terrain: Program | null = null;
   private fog: Program;
   private comp: Program;
-  private hmap: Target;
-  private colTex: WebGLTexture;
-  private auxTex: WebGLTexture;
-  private depthRb: WebGLRenderbuffer;
-  private fbo: WebGLFramebuffer;
+  private hmap: Target | null = null;
+  private colTex: WebGLTexture | null = null;
+  private auxTex: WebGLTexture | null = null;
+  private depthRb: WebGLRenderbuffer | null = null;
+  private fbo: WebGLFramebuffer | null = null;
   private fogT: Target;
+  private cloudTex: WebGLTexture;
   private w = 0;
   private h = 0;
-  private gridVao: WebGLVertexArrayObject;
-  private gridIdx: number;
+  private gridVao: WebGLVertexArrayObject | null = null;
+  private gridIdx = 0;
   private models: ModelGpu[] = [];
   private lightP = new Float32Array(MAX_LIGHTS * 4);
   private lightC = new Float32Array(MAX_LIGHTS * 4);
-  /** 光栅分辨率相对游戏区目标的比例、雾步数（随画质档）。 */
+  private hasReflect = false;
+  private hmapInit = false;
+  private lastHy = 0;
+  private lastP1y = NaN;
+  private lastP1z = NaN;
+  private lastP1w = NaN;
   scale: number;
   fogSteps: number;
   camS: number;
@@ -582,15 +663,26 @@ export class Scene3D {
     this.gl = gl;
     this.camS = def.camS ?? CAM_S;
     this.scale = quality === 'ultra' ? 1 : 0.75;
-    this.fogSteps = quality === 'ultra' ? 24 : 14;
+    this.fogSteps = quality === 'ultra' ? 20 : 12;
+    this.cloudTex = getCloudTex(gl);
     const pre = SCENE_HEAD + SCENE_LIB + def.glsl;
+
+    this.fog = new Program(gl, FS_TRI_VS, pre + (def.fogFS ?? FOG_FS));
+    this.fogT = new Target(gl, 4, 4, 'rgba16f', def.volumetricOnly ? gl.LINEAR : gl.NEAREST);
+
+    if (def.volumetricOnly) {
+      this.comp = new Program(gl, FS_TRI_VS, pre + VOL_COMP_FS.replace('//COMPHOOK', def.compHook ?? DEFAULT_HOOK));
+      return;
+    }
+
     this.bake = new Program(gl, FS_TRI_VS, pre + BAKE_FS);
     this.terrain = new Program(gl, pre + TERRAIN_VS, pre + TERRAIN_FS);
-    this.fog = new Program(gl, FS_TRI_VS, pre + (def.fogFS ?? FOG_FS));
     this.comp = new Program(gl, FS_TRI_VS, pre + COMP_FS.replace('//COMPHOOK', def.compHook ?? DEFAULT_HOOK));
-    this.hmap = new Target(gl, HM_W, HM_H, 'rgba16f');
+    this.hmap = new Target(gl, HM_W, HM_H, 'rgba16f', gl.LINEAR, gl.CLAMP_TO_EDGE);
+    // y 方向设为 REPEAT 支持环形滚动
+    gl.bindTexture(gl.TEXTURE_2D, this.hmap.tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
 
-    // 光栅目标：color + aux + 深度
     const mk = (linear: boolean): WebGLTexture => {
       const t = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, t);
@@ -604,9 +696,7 @@ export class Scene3D {
     this.auxTex = mk(false);
     this.depthRb = gl.createRenderbuffer()!;
     this.fbo = gl.createFramebuffer()!;
-    this.fogT = new Target(gl, 4, 4, 'rgba16f', gl.NEAREST);
 
-    // 地形网格（规则格点，(i, j) 整数格坐标，VS 里换成世界坐标）
     const cols = Math.floor(GRID_W / GRID_SP) + 1, rows = Math.floor(GRID_H / GRID_SP) + 1;
     const v = new Float32Array(cols * rows * 2);
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { v[(j * cols + i) * 2] = i; v[(j * cols + i) * 2 + 1] = j; }
@@ -630,8 +720,23 @@ export class Scene3D {
     gl.bindVertexArray(null);
 
     for (const m of def.models ?? []) {
-      const prog = new Program(gl, pre + m.place + MODEL_VS, pre + m.shade + MODEL_FS);
-      const progR = m.reflect ? new Program(gl, pre + m.place + MODEL_VS_R, pre + m.shade + MODEL_FS_R) : null;
+      const instProg = new Program(gl, FS_TRI_VS, pre + m.place + INST_BAKE_FS);
+      const instA = mk(false);
+      gl.bindTexture(gl.TEXTURE_2D, instA);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, m.cols, m.rows, 0, gl.RGBA, gl.FLOAT, null);
+      const instB = mk(false);
+      gl.bindTexture(gl.TEXTURE_2D, instB);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, m.cols, m.rows, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      const instFbo = gl.createFramebuffer()!;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, instFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, instA, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, instB, 0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+      const prog = new Program(gl, pre + MODEL_VS, pre + m.shade + MODEL_FS);
+      const progR = m.reflect ? new Program(gl, pre + MODEL_VS_R, pre + m.shade + MODEL_FS_R) : null;
+      if (progR) this.hasReflect = true;
       const vao = gl.createVertexArray()!;
       gl.bindVertexArray(vao);
       const buf = gl.createBuffer()!;
@@ -641,23 +746,25 @@ export class Scene3D {
       gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 28, 12);
       gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 28, 24);
       gl.bindVertexArray(null);
-      this.models.push({ m, prog, progR, vao, verts: m.mesh.length / 7 });
+      this.models.push({ m, instProg, instA, instB, instFbo, lastGx: NaN, lastGy: NaN, prog, progR, vao, verts: m.mesh.length / 7 });
     }
   }
 
   setQuality(q: Quality3D): void {
     this.scale = q === 'ultra' ? 1 : 0.75;
-    this.fogSteps = q === 'ultra' ? 24 : 14;
-    this.w = 0; this.h = 0;   // 下次 resize 重建目标
+    this.fogSteps = q === 'ultra' ? 20 : 12;
+    this.w = 0; this.h = 0;
   }
 
-  /** 目标为游戏区像素尺寸（Renderer.playPx）。 */
   resize(playW: number, playH: number): void {
     const w = Math.max(8, Math.round(playW * this.scale)), h = Math.max(8, Math.round(playH * this.scale));
     if (w === this.w && h === this.h) return;
     this.w = w; this.h = h;
+    const fd = this.def.fogDiv ?? 2;
+    this.fogT.resize(Math.ceil(w / fd), Math.ceil(h / fd));
+    if (this.def.volumetricOnly) return;
     const gl = this.gl;
-    for (const t of [this.colTex, this.auxTex]) {
+    for (const t of [this.colTex!, this.auxTex!]) {
       gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
     }
@@ -671,59 +778,135 @@ export class Scene3D {
     const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     if (st !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Scene3D 帧缓冲不完整 0x' + st.toString(16));
-    const fd = this.def.fogDiv ?? 2;
-    this.fogT.resize(Math.ceil(w / fd), Math.ceil(h / fd));
   }
 
-  private common(p: Program, v: SceneView, n: number): void {
+  private common(p: Program, v: SceneView, n: number, withLights = true): void {
     p.use().set('uRes', this.w, this.h).set('uTime', v.time).set('uScroll', v.scroll).set('uBeat', v.beat).set('uFlash', v.flash)
       .set('uP0', v.params[0]).set('uP1', v.params[1]).set('uP2', v.params[2]).set('uP3', v.params[3])
       .set('uCam', 450, v.scroll + 600 - this.camS, CAM_Z).set('uCamS', this.camS)
-      .set('uHRect', this.hx, this.hy, HM_W, HM_H)
-      .set('uLightP', this.lightP).set('uLightC', this.lightC).set('uLightN', n)
-      .set('uLightBufK', v.lightTex ? (v.lightK ?? 1) : 0)
-      .tex('uHmap', this.hmap.tex).tex('uLightBuf', v.lightTex ?? null);
+      .set('uHRect', HM_X0, this.hy, HM_W, HM_H)
+      .tex('uCloudTex', this.cloudTex, this.gl.TEXTURE_3D);
+    if (this.hmap) p.tex('uHmap', this.hmap.tex);
+    if (withLights) {
+      p.set('uLightP', this.lightP).set('uLightC', this.lightC).set('uLightN', n)
+        .set('uLightBufK', v.lightTex ? (v.lightK ?? 1) : 0)
+        .tex('uLightBuf', v.lightTex ?? null);
+    }
   }
-  private hx = HM_X0;
   private hy = 0;
 
-  /** 渲染一帧到 out（游戏区目标，RGBA16F 线性 HDR）。 */
+  /** 增量烘焙环形高度图：正常滚动每帧仅重算新卷入的 Δy（1–3 行），静止时 0 Pass。 */
+  private updateHeightmap(v: SceneView): boolean {
+    const gl = this.gl;
+    const p1 = v.params[1];
+    const p1z = p1[2], p1w = p1[3];
+    const p1Changed = p1z !== this.lastP1z || p1w !== this.lastP1w;
+    const delta = this.hy - this.lastHy;
+    if (this.hmapInit && !p1Changed && delta === 0) return false;
+
+    const full = !this.hmapInit || p1Changed || Math.abs(delta) >= HM_H - 8;
+    this.hmap!.bind();
+    this.common(this.bake!, v, 0, false);
+    if (full) {
+      fullscreen(gl);
+    } else {
+      // 仅重绘新滚动进入窗口的扫描行带（支持前进与后退）
+      const startW = delta > 0 ? this.lastHy + HM_H : this.hy;
+      const rows = Math.abs(delta) + 2; // +2 行覆盖相邻梯度偏移 (+1.5)
+      const r0 = ((startW % HM_H) + HM_H) % HM_H;
+      gl.enable(gl.SCISSOR_TEST);
+      if (r0 + rows <= HM_H) {
+        gl.scissor(0, r0, HM_W, rows);
+        fullscreen(gl);
+      } else {
+        const first = HM_H - r0;
+        gl.scissor(0, r0, HM_W, first);
+        fullscreen(gl);
+        gl.scissor(0, 0, HM_W, rows - first);
+        fullscreen(gl);
+      }
+      gl.disable(gl.SCISSOR_TEST);
+    }
+    this.hmapInit = true;
+    this.lastHy = this.hy;
+    this.lastP1z = p1z;
+    this.lastP1w = p1w;
+    return full;
+  }
+
   render(out: Target, v: SceneView, lights: Lights): void {
     const gl = this.gl;
     const nl = lights.pack(v.scroll, this.lightP, this.lightC, this.camS);
-    this.hy = Math.floor(v.scroll) + HM_Y0;
     gl.disable(gl.BLEND);
 
-    // 1. 高度图
-    this.hmap.bind();
-    this.common(this.bake, v, nl);
-    fullscreen(gl);
+    if (this.def.volumetricOnly) {
+      this.fogT.bind();
+      this.common(this.fog, v, nl, true);
+      this.fog.set('uFogRes', this.fogT.w, this.fogT.h).set('uSteps', this.fogSteps).set('uFogTop', this.def.fogTop ?? 560);
+      fullscreen(gl);
 
-    // 2. 光栅化
+      out.bind();
+      this.common(this.comp, v, nl, false);
+      this.comp.tex('uFog', this.fogT.tex);
+      fullscreen(gl);
+      return;
+    }
+
+    this.hy = Math.floor(v.scroll) + HM_Y0;
+    const p1y = v.params[1][1];
+    const p1yChanged = p1y !== this.lastP1y;
+    this.lastP1y = p1y;
+
+    // 1. 环形增量高度图（绝大多数帧仅 1–2 行，暂停 0 Pass）
+    const fullHmap = this.updateHeightmap(v);
+
+    // 1.5 更新需要重烘的模型实例表（非 dynamic 模型每 14–120 像素滚过边界时才重算一次）
+    for (let i = 0; i < this.models.length; i++) {
+      const md = this.models[i];
+      const c = md.m.cell;
+      const gx = Math.floor(GRID_X0 / c) * c;
+      const gy = Math.floor((v.scroll + GRID_Y0) / c) * c;
+      if (md.m.dynamic || fullHmap || p1yChanged || gx !== md.lastGx || gy !== md.lastGy) {
+        md.lastGx = gx;
+        md.lastGy = gy;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, md.instFbo);
+        gl.viewport(0, 0, md.m.cols, md.m.rows);
+        this.common(md.instProg, v, 0, false);
+        md.instProg.set('uGrid', gx, gy, c, md.m.cols);
+        fullscreen(gl);
+      }
+    }
+
+    // 2. 光栅化（地形开启背面剔除）
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
     gl.viewport(0, 0, this.w, this.h);
-    gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 1]);
-    gl.clearBufferfv(gl.COLOR, 1, [0, 0, 1, 4000]);
+    gl.clearBufferfv(gl.COLOR, 0, CLR_COL0);
+    gl.clearBufferfv(gl.COLOR, 1, CLR_AUX0);
     gl.depthMask(true);
-    gl.clearBufferfv(gl.DEPTH, 0, [1]);
+    gl.clearBufferfv(gl.DEPTH, 0, CLR_DEPTH1);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+
     const gy = Math.floor((v.scroll + GRID_Y0) / GRID_SP) * GRID_SP;
-    this.common(this.terrain, v, nl);
-    this.terrain.set('uGrid', GRID_X0, gy, GRID_SP, 0);
+    this.common(this.terrain!, v, nl, true);
+    this.terrain!.set('uGrid', GRID_X0, gy, GRID_SP, 0);
     gl.bindVertexArray(this.gridVao);
     gl.drawElements(gl.TRIANGLES, this.gridIdx, gl.UNSIGNED_INT, 0);
-    // 水面倒影：镜像模型（alpha 混合，只写 color，不写深度与 aux）
-    if (this.models.some((md) => md.progR)) {
+    gl.disable(gl.CULL_FACE);
+
+    // 水面倒影
+    if (this.hasReflect) {
       gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
       gl.depthMask(false);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      for (const md of this.models) {
+      for (let i = 0; i < this.models.length; i++) {
+        const md = this.models[i];
         if (!md.progR) continue;
-        this.common(md.progR, v, nl);
-        const c = md.m.cell;
-        md.progR.set('uGrid', Math.floor(GRID_X0 / c) * c, Math.floor((v.scroll + GRID_Y0) / c) * c, c, md.m.cols);
+        this.common(md.progR, v, 0, false);
+        md.progR.set('uGrid', md.lastGx, md.lastGy, md.m.cell, md.m.cols).tex('uInstA', md.instA).tex('uInstB', md.instB);
         gl.bindVertexArray(md.vao);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, md.verts, md.m.cols * md.m.rows);
       }
@@ -731,10 +914,10 @@ export class Scene3D {
       gl.depthMask(true);
       gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     }
-    for (const md of this.models) {
-      this.common(md.prog, v, nl);
-      const c = md.m.cell;
-      md.prog.set('uGrid', Math.floor(GRID_X0 / c) * c, Math.floor((v.scroll + GRID_Y0) / c) * c, c, md.m.cols);
+    for (let i = 0; i < this.models.length; i++) {
+      const md = this.models[i];
+      this.common(md.prog, v, nl, true);
+      md.prog.set('uGrid', md.lastGx, md.lastGy, md.m.cell, md.m.cols).tex('uInstA', md.instA).tex('uInstB', md.instB);
       gl.bindVertexArray(md.vao);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, md.verts, md.m.cols * md.m.rows);
     }
@@ -743,14 +926,14 @@ export class Scene3D {
 
     // 3. 体积雾（半分辨率）
     this.fogT.bind();
-    this.common(this.fog, v, nl);
+    this.common(this.fog, v, nl, true);
     this.fog.set('uFogRes', this.fogT.w, this.fogT.h).set('uSteps', this.fogSteps).set('uFogTop', this.def.fogTop ?? 240)
       .tex('uAux', this.auxTex);
     fullscreen(gl);
 
     // 4. 合成到 out
     out.bind();
-    this.common(this.comp, v, nl);
+    this.common(this.comp, v, 0, false);
     this.comp.set('uLine', Math.max(1, Math.round((this.h / 1200) * 0.55)))
       .tex('uCol', this.colTex).tex('uAux', this.auxTex).tex('uFog', this.fogT.tex);
     fullscreen(gl);

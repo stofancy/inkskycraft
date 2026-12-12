@@ -28,7 +28,7 @@ function annotate(src: string, log: string): string {
   return out.join('\n');
 }
 
-export function compileShader(gl: GL, type: number, src: string): WebGLShader {
+function compileShader(gl: GL, type: number, src: string): WebGLShader {
   const s = gl.createShader(type)!;
   gl.shaderSource(s, src);
   gl.compileShader(s);
@@ -41,18 +41,20 @@ export function compileShader(gl: GL, type: number, src: string): WebGLShader {
   return s;
 }
 
-type UInfo = { loc: WebGLUniformLocation; type: number; size: number; unit?: number };
+type UInfo = { loc: WebGLUniformLocation; type: number; unit?: number };
+
+const activeProg = new WeakMap<GL, WebGLProgram | null>();
 
 export class Program {
   readonly prog: WebGLProgram;
   private u = new Map<string, UInfo>();
-  constructor(readonly gl: GL, vs: string, fs: string, opts: { tfVaryings?: string[] } = {}) {
+
+  constructor(readonly gl: GL, vs: string, fs: string) {
     const p = gl.createProgram()!;
     const v = compileShader(gl, gl.VERTEX_SHADER, vs);
     const f = compileShader(gl, gl.FRAGMENT_SHADER, fs);
     gl.attachShader(p, v);
     gl.attachShader(p, f);
-    if (opts.tfVaryings) gl.transformFeedbackVaryings(p, opts.tfVaryings, gl.INTERLEAVED_ATTRIBS);
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('程序链接失败: ' + gl.getProgramInfoLog(p));
     gl.deleteShader(v);
@@ -60,52 +62,71 @@ export class Program {
     this.prog = p;
     const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) as number;
     let unit = 0;
+    gl.useProgram(p);
+    activeProg.set(gl, p);
     for (let i = 0; i < n; i++) {
       const info = gl.getActiveUniform(p, i)!;
       const name = info.name.replace(/\[0\]$/, '');
       const loc = gl.getUniformLocation(p, info.name)!;
       const isSampler = info.type === gl.SAMPLER_2D || info.type === gl.SAMPLER_2D_ARRAY || info.type === gl.SAMPLER_3D;
-      this.u.set(name, { loc, type: info.type, size: info.size, unit: isSampler ? unit++ : undefined });
+      if (isSampler) {
+        gl.uniform1i(loc, unit);
+        this.u.set(name, { loc, type: info.type, unit: unit++ });
+      } else {
+        this.u.set(name, { loc, type: info.type });
+      }
     }
   }
+
   use(): this {
-    this.gl.useProgram(this.prog);
+    if (activeProg.get(this.gl) !== this.prog) {
+      this.gl.useProgram(this.prog);
+      activeProg.set(this.gl, this.prog);
+    }
     return this;
   }
-  has(name: string): boolean {
-    return this.u.has(name);
-  }
-  /** 设置 uniform；数组或向量传 number[] / Float32Array。未使用的 uniform 静默忽略。 */
-  set(name: string, ...v: (number | ArrayLike<number>)[]): this {
+
+  /** 零分配设置 uniform：标量/2-4 元直传，数组传 ArrayLike。未使用的 uniform 静默忽略。 */
+  set(name: string, a: number | ArrayLike<number>, b?: number, c?: number, d?: number): this {
     const info = this.u.get(name);
     if (!info) return this;
     const gl = this.gl;
-    const flat: ArrayLike<number> = v.length === 1 && typeof v[0] !== 'number' ? (v[0] as ArrayLike<number>) : (v as number[]);
+    if (typeof a === 'number') {
+      switch (info.type) {
+        case gl.FLOAT: gl.uniform1f(info.loc, a); break;
+        case gl.FLOAT_VEC2: gl.uniform2f(info.loc, a, b!); break;
+        case gl.FLOAT_VEC3: gl.uniform3f(info.loc, a, b!, c!); break;
+        case gl.FLOAT_VEC4: gl.uniform4f(info.loc, a, b!, c!, d!); break;
+        case gl.INT: case gl.BOOL: gl.uniform1i(info.loc, a | 0); break;
+        default: throw new Error(`uniform ${name} 类型不支持标量 set()`);
+      }
+      return this;
+    }
     switch (info.type) {
-      case gl.FLOAT: gl.uniform1fv(info.loc, flat as Float32List); break;
-      case gl.FLOAT_VEC2: gl.uniform2fv(info.loc, flat as Float32List); break;
-      case gl.FLOAT_VEC3: gl.uniform3fv(info.loc, flat as Float32List); break;
-      case gl.FLOAT_VEC4: gl.uniform4fv(info.loc, flat as Float32List); break;
-      case gl.INT: case gl.BOOL: gl.uniform1iv(info.loc, Array.from(flat) as number[]); break;
-      case gl.FLOAT_MAT3: gl.uniformMatrix3fv(info.loc, false, flat as Float32List); break;
-      case gl.FLOAT_MAT4: gl.uniformMatrix4fv(info.loc, false, flat as Float32List); break;
+      case gl.FLOAT: gl.uniform1fv(info.loc, a as Float32List); break;
+      case gl.FLOAT_VEC2: gl.uniform2fv(info.loc, a as Float32List); break;
+      case gl.FLOAT_VEC3: gl.uniform3fv(info.loc, a as Float32List); break;
+      case gl.FLOAT_VEC4: gl.uniform4fv(info.loc, a as Float32List); break;
+      case gl.INT: case gl.BOOL: gl.uniform1iv(info.loc, a as Int32List); break;
+      case gl.FLOAT_MAT3: gl.uniformMatrix3fv(info.loc, false, a as Float32List); break;
+      case gl.FLOAT_MAT4: gl.uniformMatrix4fv(info.loc, false, a as Float32List); break;
       default: throw new Error(`uniform ${name} 类型不支持 set()，采样器请用 tex()`);
     }
     return this;
   }
-  /** 绑定纹理到采样器 uniform。 */
+
+  /** 绑定纹理到采样器 uniform（单元索引已在构造期绑定）。 */
   tex(name: string, tex: WebGLTexture | null, target: number = this.gl.TEXTURE_2D): this {
     const info = this.u.get(name);
     if (!info || info.unit === undefined) return this;
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0 + info.unit);
     gl.bindTexture(target, tex);
-    gl.uniform1i(info.loc, info.unit);
     return this;
   }
 }
 
-export type TargetFormat = 'rgba16f' | 'rgba8' | 'rg16f' | 'r16f' | 'rgba32f';
+type TargetFormat = 'rgba16f' | 'rgba8' | 'rg16f' | 'r16f' | 'rgba32f';
 
 const FORMATS: Record<TargetFormat, [number, number, number]> = {
   rgba16f: [WebGL2RenderingContext.RGBA16F, WebGL2RenderingContext.RGBA, WebGL2RenderingContext.HALF_FLOAT],
@@ -160,6 +181,31 @@ export class Target {
   }
 }
 
+/** 带 DEPTH24 的共享离屏渲染目标（供 debris 与 thunder 复用，避免重复占用全分辨率 FBO）。 */
+export class DepthTarget {
+  readonly target: Target;
+  readonly depth: WebGLRenderbuffer;
+  private dw = 0;
+  private dh = 0;
+  constructor(readonly gl: GL) {
+    this.target = new Target(gl, 8, 8, 'rgba16f');
+    this.depth = gl.createRenderbuffer()!;
+  }
+  ensure(w: number, h: number): void {
+    if (this.dw === w && this.dh === h) return;
+    const gl = this.gl;
+    this.target.resize(w, h);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, this.depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target.fbo);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depth);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.dw = w;
+    this.dh = h;
+  }
+}
+
 /** 乒乓双缓冲（流体模拟等）。 */
 export class DoubleTarget {
   read: Target;
@@ -173,16 +219,16 @@ export class DoubleTarget {
     this.read = this.write;
     this.write = t;
   }
-  resize(w: number, h: number): void {
-    this.read.resize(w, h);
-    this.write.resize(w, h);
-  }
 }
 
-let emptyVao: WebGLVertexArrayObject | null = null;
+const emptyVaoMap = new WeakMap<GL, WebGLVertexArrayObject>();
 /** 画全屏三角形（使用 FS_TRI_VS）。 */
 export function fullscreen(gl: GL): void {
-  if (!emptyVao) emptyVao = gl.createVertexArray();
-  gl.bindVertexArray(emptyVao);
+  let vao = emptyVaoMap.get(gl);
+  if (!vao) {
+    vao = gl.createVertexArray()!;
+    emptyVaoMap.set(gl, vao);
+  }
+  gl.bindVertexArray(vao);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }

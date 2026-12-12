@@ -62,4 +62,3 @@ export const BridgeBreaker=def('bridgebreaker',220,function*(e,g){
   e.data.weakWeapon='red';e.data.weakLabel='刃 · 桥吊';yield* e.moveTo(e.x,200,2);
   for(let k=0;k<3;k++){const side=k%2===0?-1:1;g.fx.charge(e.x+side*55,e.y,45,1,[1,.5,.2]);yield* g.wait(1);g.laser(e.x+side*55,e.y,PI/2+side*.18,{warn:1,duration:1,width:12,color:'amber',follow:e});yield* g.wait(2.5/g.difficulty.aggression);}yield* exit(e,g);
 });
-export const EXTRA_ENEMIES=[Swallow,SwordShuttle,ShieldKite,SealBee,InkSnail,ArrayDisc,DartSkater,BellBoat,MountainApe,InkOtter,LanternFox,BridgeBreaker];

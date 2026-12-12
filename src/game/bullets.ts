@@ -18,6 +18,10 @@ export const BULLET_COLORS = {
 } as const satisfies Record<string, readonly [number, number, number]>;
 export type BulletColor = keyof typeof BULLET_COLORS;
 
+const SHAPE_IDX: Record<BulletShape, number> = Object.fromEntries(
+  BULLET_SHAPES.map((s, i) => [s, i]),
+) as Record<BulletShape, number>;
+
 const DEFAULT_SIZE: Record<BulletShape, number> = {
   orb: 7, rice: 7, needle: 8, star: 8, ring: 8, petal: 7, big: 16, crystal: 8, flame: 9,
 };
@@ -51,7 +55,9 @@ export interface BulletStyle {
 export class Bullet {
   x = 0; y = 0;
   speed = 0;
-  angle = 0;
+  private _angle = 0;
+  dx = 1;
+  dy = 0;
   accel = 0;
   minSpeed = 0;
   maxSpeed = 1e9;
@@ -68,11 +74,24 @@ export class Bullet {
   hard = false;
   seed = 0;
   update: BulletStyle['update'] = undefined;
-  /** 脚本可用的临时数据。 */
-  data: Record<string, number> = {};
+  private _data: Record<string, number> | null = null;
 
-  get vx(): number { return Math.cos(this.angle) * this.speed; }
-  get vy(): number { return Math.sin(this.angle) * this.speed; }
+  get angle(): number { return this._angle; }
+  set angle(a: number) {
+    if (a !== this._angle) {
+      this._angle = a;
+      this.dx = Math.cos(a);
+      this.dy = Math.sin(a);
+    }
+  }
+
+  /** 脚本可用的临时数据（惰性分配，普通子弹零开销）。 */
+  get data(): Record<string, number> { return this._data ?? (this._data = {}); }
+  set data(v: Record<string, number>) { this._data = v; }
+  resetData(): void { this._data = null; }
+
+  get vx(): number { return this.dx * this.speed; }
+  get vy(): number { return this.dy * this.speed; }
 }
 
 export class BulletPool {
@@ -84,15 +103,15 @@ export class BulletPool {
     const shape = st.shape ?? 'orb';
     b.x = x; b.y = y; b.angle = angle; b.speed = speed;
     b.accel = st.accel ?? 0; b.minSpeed = st.minSpeed ?? 0; b.maxSpeed = st.maxSpeed ?? 1e9;
-    b.angVel = st.angVel ?? 0; b.delay = st.delay ?? 0; b.life = st.life ?? (st.angVel ? 14 : Infinity); // 旋转弹可能永远绕圈不出界，默认 14 秒寿命
+    b.angVel = st.angVel ?? 0; b.delay = st.delay ?? 0; b.life = st.life ?? (st.angVel ? 14 : Infinity);
     b.age = 0; b.size = st.size ?? DEFAULT_SIZE[shape]; b.radius = b.size * HIT_FACTOR[shape];
-    b.shape = BULLET_SHAPES.indexOf(shape);
+    b.shape = SHAPE_IDX[shape];
     const c = typeof st.color === 'string' ? BULLET_COLORS[st.color] : st.color ?? BULLET_COLORS.magenta;
     b.r = c[0]; b.g = c[1]; b.b = c[2];
     b.grazed = false; b.dead = false; b.hard = !!st.hard;
     b.seed = Math.random();
     b.update = st.update;
-    b.data = {};
+    b.resetData();
     this.list.push(b);
     return b;
   }
@@ -107,8 +126,9 @@ export class BulletPool {
         if (b.age > b.delay) {
           if (b.accel) b.speed = Math.min(b.maxSpeed, Math.max(b.minSpeed, b.speed + b.accel * dt));
           if (b.angVel) b.angle += b.angVel * dt;
-          b.x += Math.cos(b.angle) * b.speed * dt;
-          b.y += Math.sin(b.angle) * b.speed * dt;
+          const step = b.speed * dt;
+          b.x += b.dx * step;
+          b.y += b.dy * step;
         }
         if (b.update && b.update(b, dt) === false) b.dead = true;
         if (b.age > b.life) b.dead = true;
@@ -124,7 +144,7 @@ export class BulletPool {
   }
 
   clear(): void {
-    for (const b of this.list) this.free.push(b);
+    for (let i = 0; i < this.list.length; i++) this.free.push(this.list[i]);
     this.list.length = 0;
   }
 }

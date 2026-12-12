@@ -2,7 +2,7 @@
 import { DIFFS, type DiffCfg, type Difficulty } from '../core/difficulty';
 import type { Input } from '../core/input';
 import { Rng, angleTo, approach, clamp, segDist2 } from '../core/math';
-import { Clock, Scope, all, fork, frames, until, wait, type Co } from '../core/tasks';
+import { Clock, Scope, fork, until, wait, type Co } from '../core/tasks';
 import { PK } from '../gl/particles';
 import { RS } from '../gl/ribbons';
 import type { Renderer } from '../gl/renderer';
@@ -24,6 +24,8 @@ import { MoveSystem } from './moves';
 
 const MEDALS = [100, 200, 500, 1000, 2000, 3000, 5000, 8000, 10000];
 const EXTENDS = [1_000_000, 3_000_000, 6_000_000];
+/** 五声音阶倍率（擦弹连击、金印连吸递增音高）。 */
+const PENTA = [1.0, 1.1225, 1.2599, 1.4983, 1.6818, 2.0];
 const LASER_COL: Record<NonNullable<LaserOpts['color']>, [number, number, number]> = {
   cyan: [0.3, 1.4, 1.8], magenta: [1.8, 0.3, 1.3], violet: [1.0, 0.45, 2.0], amber: [2.0, 0.9, 0.2], red: [2.0, 0.25, 0.15], gold: [2.0, 1.4, 0.45],
 };
@@ -33,12 +35,10 @@ class EnemyLaser implements Laser {
   dead = false;
   firedSfx = false;
   constructor(public x: number, public y: number, public angle: number, readonly o: Required<Omit<LaserOpts, 'follow' | 'anchor'>> & LaserOpts) {}
-  kill(): void {
-    this.dead = true;
-  }
+  kill(): void { this.dead = true; }
 }
 
-interface Tween { get: () => number; set: (v: number) => void; from: number; to: number; t: number; dur: number }
+interface Tween { set: (v: number) => void; from: number; to: number; t: number; dur: number }
 
 export class World implements G {
   testOptions: import('./test-options').TestRunOptions | null = null;
@@ -71,6 +71,7 @@ export class World implements G {
   debugAuto = false;
   readonly contentStats = { bodies: 0, types: new Set<string>(), challenges: 0, successes: 0, failures: 0, milestones: 0 };
   enemies: Enemy[] = [];
+  private enemyById = new Map<number, Enemy>();
   private lasers: EnemyLaser[] = [];
   private forces: (ForceOpts & { left: number })[] = [];
   root = new Scope();
@@ -81,23 +82,30 @@ export class World implements G {
   time = 0;
   real = 0;
   timeScale = 1;
+  /** 戏剧性短慢放（如 Boss 击破终爆、化鹏变身），独立于执笔子弹时间。 */
+  dramaSlow = 0;
   frameNo = 0;
   scroll = 0;
   private scrollV = 60;
   private tweens: Tween[] = [];
   private bgFlashAmt = 0;
 
-  // 计分
+  // 计分与连击
   score = 0;
   hiScore = 0;
   chain = 0;
   private chainT = 0;
   maxChain = 0;
   graze = 0;
+  private grazeCombo = 0;
+  private grazeComboT = 0;
+  private goldCombo = 0;
+  private goldComboT = 0;
+  private goldSfxT = 0;
+  private hitSfxT = 0;
   private medalIdx = 0;
   kills = 0;
   noMiss = true;
-  bombsUsed = 0;
   private extendIdx = 0;
   private grazeSfxT = 0;
   rank = 0;
@@ -136,24 +144,28 @@ export class World implements G {
     this.currentCheckpoint = '';
     this.root.cancel();
     this.root = new Scope();
-    this.enemies = [];
-    this.lastWeaponTarget=null;
-    this.lasers = [];
-    this.forces = [];
+    this.enemies.length = 0;
+    this.enemyById.clear();
+    this.lastWeaponTarget = null;
+    this.lasers.length = 0;
+    this.forces.length = 0;
     this.bullets.clear();
     this.items.clear();
     this.brush.clear();
     this.fx.clear();
-    this.tweens = [];
+    this.tweens.length = 0;
     this.t = 0;
     this.scroll = 0;
     this.scrollV = 60;
+    this.dramaSlow = 0;
     this.bossE = null;
     this.maxChain = 0;
     this.kills = 0;
     this.graze = 0;
+    this.grazeCombo = this.grazeComboT = 0;
+    this.goldCombo = this.goldComboT = 0;
+    this.hitSfxT = this.goldSfxT = this.grazeSfxT = 0;
     this.noMiss = true;
-    this.bombsUsed = 0;
     this.brush.sealed = 0;
     this.challengeState = null;
     this.restLabel = '';
@@ -167,6 +179,7 @@ export class World implements G {
     this.r.fluid.clear();
     this.r.partLow.reset();
     this.r.partHigh.reset();
+    this.audio.setBrushLoop?.(false);
   }
 
   setDifficulty(d: Difficulty): void {
@@ -194,103 +207,123 @@ export class World implements G {
 
   tick(realDt: number): void {
     const p = this.player;
-    if(this.moves.consumeHitstop(realDt)){
-      this.real+=realDt;this.dt=0;Clock.dt=0;Clock.realDt=realDt;
-      // 停顿仍读取射击、换色和下一条指令，位置与战斗时钟保持。
-      const oldWeapon=p.weapon;p.update(0,0);
-      if(p.weapon!==oldWeapon){this.progression.recordAction({kind:'weaponChange',source:p.weapon});this.combos.record('weaponChange',p.weapon);}
-      this.moves.update(realDt,0);this.fx.update(0,realDt,this.real);
+    if (this.moves.consumeHitstop(realDt)) {
+      this.real += realDt;
+      this.dt = 0;
+      Clock.dt = 0;
+      // 顿帧仍读取射击、换色、执笔与下一条指令，位置与战斗时钟保持不变
+      const oldWeapon = p.weapon;
+      p.update(0, 0);
+      if (p.weapon !== oldWeapon) this.combos.record('weaponChange', p.weapon);
+      this.brush.update(realDt);
+      this.moves.update(realDt, 0);
+      this.fx.update(0, realDt, this.real);
       return;
     }
     this.frameNo++;
-    // 子弹时间
-    const target = this.brush.active ? 0.25 : 1;
-    this.timeScale = approach(this.timeScale, target, this.brush.active ? 14 : 6, realDt);
-    const slow = (1 - this.timeScale) / 0.75;
-    this.audio.setSlowmo(slow);
+    // 子弹时间（执笔 0.25x，戏剧慢放 0.35x）
+    if (this.dramaSlow > 0) this.dramaSlow = Math.max(0, this.dramaSlow - realDt);
+    const target = this.brush.active ? 0.25 : this.dramaSlow > 0 ? 0.35 : 1;
+    this.timeScale = approach(this.timeScale, target, this.brush.active ? 14 : 7, realDt);
+    const slow = this.brush.active ? (1 - this.timeScale) / 0.75 : clamp((1 - this.timeScale) / 0.75, 0, 1) * (this.dramaSlow > 0 ? 0.35 : 1);
+    this.audio.setSlowmo(this.brush.active ? (1 - this.timeScale) / 0.75 : 0);
     this.r.post.inkMode = slow;
     const dt = realDt * this.timeScale;
     this.dt = dt;
     Clock.dt = dt;
-    Clock.realDt = realDt;
-    Clock.t += dt;
-    Clock.frame++;
     this.t += dt;
     this.time += dt;
     this.real += realDt;
 
-    // 补间（背景参数、滚动速度）
-    for (const tw of this.tweens) {
+    // 补间原地压缩
+    let twW = 0;
+    for (let i = 0; i < this.tweens.length; i++) {
+      const tw = this.tweens[i];
       tw.t += dt;
       const k = Math.min(1, tw.t / tw.dur);
       tw.set(tw.from + (tw.to - tw.from) * (k * k * (3 - 2 * k)));
+      if (tw.t < tw.dur) this.tweens[twW++] = tw;
     }
-    this.tweens = this.tweens.filter((tw) => tw.t < tw.dur);
+    this.tweens.length = twW;
     this.scroll += this.scrollV * dt;
     this.r.fluid.drift = this.scrollV * 0.9;
-    this.bgFlashAmt = Math.max(0, this.bgFlashAmt - realDt * 2.5);
+    if (this.bgFlashAmt > 0) this.bgFlashAmt = Math.max(0, this.bgFlashAmt - realDt * 2.5);
 
     this.updateChallenge(realDt);
     this.progression.update(dt);
     this.shop.update(realDt);
-    if (this.input.pressed('focus') && !this.challengeState) {
-      this.progression.recordAction({ kind: 'focus' });
-      this.combos.record('focus');
-    }
+    if (this.input.pressed('focus') && !this.challengeState) this.combos.record('focus');
+
     const oldWeapon = p.weapon;
     p.update(realDt, dt);
-    for (const f of this.forces) {
+
+    // 力场原地压缩
+    let fW = 0;
+    for (let i = 0; i < this.forces.length; i++) {
+      const f = this.forces[i];
       f.left -= dt;
-      const dx = f.x - p.x, dy = f.y - p.y, distance = Math.hypot(dx, dy);
-      if (p.alive && distance < f.radius && !this.challengeState) {
-        const k = Math.max(0, Math.min(1, f.left * 4)) * Math.min(1, (f.radius - distance) / (f.radius * 0.25));
-        const sign = f.mode === 'repel' ? -1 : 1;
-        const vx = f.mode === 'wind' ? f.vx ?? 1 : dx / Math.max(1, distance) * sign;
-        const vy = f.mode === 'wind' ? f.vy ?? 0 : dy / Math.max(1, distance) * sign;
-        p.x = clamp(p.x + vx * f.strength * k * dt, 26, PLAY_W - 26);
-        p.y = clamp(p.y + vy * f.strength * k * dt, 50, PLAY_H - 36);
+      if (f.left > 0) {
+        const dx = f.x - p.x, dy = f.y - p.y, d2 = dx * dx + dy * dy;
+        if (p.alive && d2 < f.radius * f.radius && !this.challengeState) {
+          const distance = Math.sqrt(d2);
+          const k = Math.min(1, f.left * 4) * Math.min(1, (f.radius - distance) / (f.radius * 0.25));
+          const sign = f.mode === 'repel' ? -1 : 1;
+          const inv = 1 / Math.max(1, distance);
+          const vx = f.mode === 'wind' ? f.vx ?? 1 : dx * inv * sign;
+          const vy = f.mode === 'wind' ? f.vy ?? 0 : dy * inv * sign;
+          p.x = clamp(p.x + vx * f.strength * k * dt, 26, PLAY_W - 26);
+          p.y = clamp(p.y + vy * f.strength * k * dt, 50, PLAY_H - 36);
+        }
+        this.forces[fW++] = f;
       }
     }
-    this.forces = this.forces.filter(f => f.left > 0);
-    if (p.weapon !== oldWeapon) { this.progression.recordAction({ kind: 'weaponChange', source: p.weapon }); this.combos.record('weaponChange', p.weapon); }
+    this.forces.length = fW;
+
+    if (p.weapon !== oldWeapon) this.combos.record('weaponChange', p.weapon);
     this.brush.update(realDt);
-    this.moves.update(realDt,dt);
-    this.moves.interceptCounter();
+    this.moves.update(realDt, dt);
     this.companions.update(dt);
     this.combos.update(dt);
-    Enemy.px = p.x;
-    Enemy.py = p.y;
     this.rank = clamp((this.stageIndex - 1) * 0.3 + (p.power - 1) / 7 * 0.25, 0, 1) * this.diff.rank;
 
     // 协程（关卡脚本 + 敌人 AI）
     this.root.tick();
 
-    // 敌人
-    for (const e of this.enemies) {
-      if (e.dead) continue;
-      e.age += dt;
-      e.flash = Math.max(0, e.flash - realDt * 8);
-      if (e.sealed > 0) {
-        e.sealed = Math.max(0, e.sealed - dt);
-        e.scope.paused = e.sealed > 0;
+    // 敌人更新 + 原地压缩
+    const shakeDecay = Math.exp(-18 * realDt);
+    const squashDecay = Math.exp(-16 * realDt);
+    let eW = 0;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (!e.dead) {
+        e.age += dt;
+        if (e.flash > 0) e.flash = Math.max(0, e.flash - realDt * 8);
+        if (e.hitShake > 0.04) e.hitShake *= shakeDecay; else e.hitShake = 0;
+        if (e.squash > 0.002) e.squash *= squashDecay; else e.squash = 0;
+        if (e.sealed > 0) {
+          e.sealed = Math.max(0, e.sealed - dt);
+          e.scope.paused = e.sealed > 0;
+        }
+        if (e.parent) e.syncToParent();
+        else if (e.sealed <= 0) {
+          e.x += e.vx * dt * e.companionSpeed;
+          e.y += e.vy * dt * e.companionSpeed;
+        }
+        if (e.def.ground && !e.parent) e.y += this.scrollV * dt;
+        if (e.def.face === 'move' && (e.vx || e.vy) && !e.parent) e.angle = Math.atan2(e.vy, e.vx) - Math.PI * 0.5;
+        else if (e.def.face === 'player') e.angle = angleTo(e.x, e.y, p.x, p.y) - Math.PI * 0.5;
+        const animFps = e.def.anim || e.info.sheet?.fps || (SHEETED.has(e.info.id) ? 10 : 0);
+        if (animFps && e.info.frames.length > 1) e.frame = Math.floor(e.age * animFps) % e.info.frames.length;
+        // 离场回收
+        if (!e.parent && !e.def.boss && e.age > 1.5) {
+          const m = 60 + e.radius;
+          if (e.y > PLAY_H + m || e.y < -m - 400 || e.x < -m - 200 || e.x > PLAY_W + m + 200) this.remove(e);
+        }
       }
-      if (e.parent) e.syncToParent();
-      else if (e.sealed <= 0) {
-        e.x += e.vx * dt * e.companionSpeed;
-        e.y += e.vy * dt * e.companionSpeed;
-      }
-      if (e.def.ground && !e.parent) e.y += this.scrollV * dt;
-      if (e.def.face === 'move' && (e.vx || e.vy) && !e.parent) e.angle = Math.atan2(e.vy, e.vx) - Math.PI / 2;
-      else if (e.def.face === 'player') e.angle = angleTo(e.x, e.y, p.x, p.y) - Math.PI / 2;
-      const animFps = e.def.anim || (SHEETED.has(e.info.id) ? 10 : 0);
-      if (animFps && e.info.frames.length > 1) e.frame = Math.floor(e.age * animFps) % e.info.frames.length;
-      // 离场回收
-      if (!e.parent && !e.def.boss && e.age > 1.5) {
-        const m = 60 + e.radius;
-        if (e.y > PLAY_H + m || e.y < -m - 400 || e.x < -m - 200 || e.x > PLAY_W + m + 200) this.remove(e);
-      }
+      if (e.dead) this.enemyById.delete(e.id);
+      else this.enemies[eW++] = e;
     }
-    this.enemies = this.enemies.filter((e) => !e.dead);
+    this.enemies.length = eW;
 
     this.bullets.tick(dt);
     this.updateLasers(dt);
@@ -303,7 +336,11 @@ export class World implements G {
       this.chainT -= dt;
       if (this.chainT <= 0) this.chain = 0;
     }
-    this.grazeSfxT -= realDt;
+    if (this.grazeSfxT > 0) this.grazeSfxT -= realDt;
+    if (this.hitSfxT > 0) this.hitSfxT -= realDt;
+    if (this.goldSfxT > 0) this.goldSfxT -= realDt;
+    if (this.grazeComboT > 0) { this.grazeComboT -= realDt; if (this.grazeComboT <= 0) this.grazeCombo = 0; }
+    if (this.goldComboT > 0) { this.goldComboT -= realDt; if (this.goldComboT <= 0) this.goldCombo = 0; }
     if (this.bossE) this.bossPhaseT += dt;
 
     this.fx.update(dt, realDt, this.real);
@@ -311,14 +348,15 @@ export class World implements G {
 
   // ================================================================ 碰撞
 
-  /** 最近一次 shotHit 命中的位置。 */
+  /** 最近一次 shotHit / hitSegment 命中的位置。 */
   hitX = 0;
   hitY = 0;
 
   /** 敌机外廓半径：遮罩实心格最远距离 × 缩放；无遮罩时退回 e.radius。 */
   private extent(e: Enemy): number {
     const mr = e.info.maskR;
-    return mr > 0 ? mr * Math.max(Math.abs(e.scaleX), Math.abs(e.scaleY)) : e.radius;
+    const s = Math.max(Math.abs(e.scaleX), Math.abs(e.scaleY));
+    return mr > 0 ? mr * s : e.radius * s;
   }
 
   targetable(e: Enemy, includeShield = false): boolean {
@@ -327,18 +365,29 @@ export class World implements G {
     return e.y > -ext && e.y < PLAY_H + ext && e.x > -ext && e.x < PLAY_W + ext;
   }
 
-  private hitCircles(e: Enemy, fn: (x: number, y: number, r: number) => boolean): boolean {
-    if (fn(e.x, e.y, e.radius * Math.max(Math.abs(e.scaleX), Math.abs(e.scaleY)))) return true;
-    if (e.def.hits) {
-      for (const [hx, hy, hr] of e.def.hits) {
-        const p = e.local(hx, hy);
-        if (fn(p.x, p.y, hr * Math.abs(e.scaleX))) return true;
+  /** 零闭包碰撞圆检测。 */
+  private hitCircles(e: Enemy, x: number, y: number, r: number, crScale = 1): boolean {
+    const asx = Math.abs(e.scaleX), asy = Math.abs(e.scaleY);
+    const cr = e.radius * (asx > asy ? asx : asy) * crScale + r;
+    const dx = e.x - x, dy = e.y - y;
+    if (dx * dx + dy * dy < cr * cr) return true;
+    const hits = e.def.hits;
+    if (hits) {
+      const sx = e.scaleX * (e.mirror ? -1 : 1), sy = e.scaleY;
+      const c = e.cosA, s = e.sinA;
+      for (let i = 0; i < hits.length; i++) {
+        const h = hits[i];
+        const px = h[0] * sx, py = h[1] * sy;
+        const hx = e.x + px * c - py * s - x;
+        const hy = e.y + px * s + py * c - y;
+        const hr = h[2] * asx * crScale + r;
+        if (hx * hx + hy * hy < hr * hr) return true;
       }
     }
     return false;
   }
 
-  /** 世界圆 (x,y,r) 是否碰到敌机精灵的实心格（遮罩，含缩放、旋转、镜像）。 */
+  /** 世界圆 (x,y,r) 是否碰到敌机精灵的实心格（遮罩，复用缓存 cosA/sinA）。 */
   hitMask(e: Enemy, x: number, y: number, r: number): boolean {
     const info = e.info;
     if (info.maskR <= 0) return false;
@@ -346,71 +395,93 @@ export class World implements G {
     const asx = Math.abs(sx), asy = Math.abs(sy);
     if (asx < 1e-3 || asy < 1e-3) return false;
     const dx = x - e.x, dy = y - e.y;
-    const R = info.maskR * Math.max(asx, asy) + r;
+    const R = info.maskR * (asx > asy ? asx : asy) + r;
     if (dx * dx + dy * dy > R * R) return false;
-    const c = Math.cos(e.angle), s = Math.sin(e.angle);
-    const lx = (dx * c + dy * s) / sx + info.pivot[0], ly = (-dx * s + dy * c) / sy + info.pivot[1];
+    const c = e.cosA, s = e.sinA;
+    const lx = (dx * c + dy * s) / sx + info.pivot[0];
+    const ly = (-dx * s + dy * c) / sy + info.pivot[1];
     const rx = r / asx, ry = r / asy;
     const C = MASK_CELL, mw = info.maskW, mh = info.maskH;
-    const i0 = Math.max(0, Math.floor((lx - rx + info.w / 2) / C)), i1 = Math.min(mw - 1, Math.floor((lx + rx + info.w / 2) / C));
-    const j0 = Math.max(0, Math.floor((ly - ry + info.h / 2) / C)), j1 = Math.min(mh - 1, Math.floor((ly + ry + info.h / 2) / C));
+    const hw = info.w * 0.5, hh = info.h * 0.5;
+    const i0 = Math.max(0, Math.floor((lx - rx + hw) / C));
+    const i1 = Math.min(mw - 1, Math.floor((lx + rx + hw) / C));
+    const j0 = Math.max(0, Math.floor((ly - ry + hh) / C));
+    const j1 = Math.min(mh - 1, Math.floor((ly + ry + hh) / C));
     const m = info.mask;
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (m[j * mw + i]) return true;
+    for (let j = j0; j <= j1; j++) {
+      const row = j * mw;
+      for (let i = i0; i <= i1; i++) if (m[row + i]) return true;
+    }
     return false;
   }
 
   /** 命中判定 = 碰撞圆 或 精灵遮罩。 */
   hitShape(e: Enemy, x: number, y: number, r: number): boolean {
-    return this.hitCircles(e, (cx, cy, cr) => (cx - x) ** 2 + (cy - y) ** 2 < (cr + r) ** 2) || this.hitMask(e, x, y, r);
+    return this.hitCircles(e, x, y, r) || this.hitMask(e, x, y, r);
   }
 
   /** 线段 a→b 加宽 r 是否碰到敌机（遮罩/圆），命中点（离 a 最近）写入 hitX/hitY。仅在粗筛圆内按 ≤4 步长采样。 */
   hitSegment(e: Enemy, ax: number, ay: number, bx: number, by: number, r: number): boolean {
     const ext = this.extent(e), R = ext + r;
     const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
-    if (L2 <= 0) return this.hitShape(e, ax, ay, r);
-    const L = Math.sqrt(L2);
-    const tc = ((e.x - ax) * dx + (e.y - ay) * dy) / L2;
+    if (L2 <= 1e-6) {
+      if (this.hitShape(e, ax, ay, r)) { this.hitX = ax; this.hitY = ay; return true; }
+      return false;
+    }
+    const ex = e.x - ax, ey = e.y - ay;
+    const tc = (ex * dx + ey * dy) / L2;
     const cx = ax + dx * tc, cy = ay + dy * tc;
     const d2 = (e.x - cx) ** 2 + (e.y - cy) ** 2;
-    if (d2 > R * R) return false;
-    const hc = Math.sqrt(R * R - d2) / L;
-    const t0 = Math.max(0, tc - hc), t1 = Math.min(1, tc + hc);
+    const R2 = R * R;
+    if (d2 > R2) return false;
+    const L = Math.sqrt(L2);
+    const hc = Math.sqrt(R2 - d2) / L;
+    const t0 = tc - hc > 0 ? tc - hc : 0;
+    const t1 = tc + hc < 1 ? tc + hc : 1;
     if (t0 > t1) return false;
-    const n = Math.max(1, Math.ceil((t1 - t0) * L / 4));
+    const n = Math.max(1, Math.ceil((t1 - t0) * L * 0.25));
     for (let k = 0; k <= n; k++) {
-      const t = t0 + (t1 - t0) * k / n;
+      const t = t0 + ((t1 - t0) * k) / n;
       const x = ax + dx * t, y = ay + dy * t;
       if (this.hitShape(e, x, y, r)) { this.hitX = x; this.hitY = y; return true; }
     }
     return false;
   }
 
-  /** 玩家子弹命中检测（点或线段扫掠 x0,y0→x1,y1，步长 ≤4），返回命中的敌人，命中点写入 hitX/hitY（地面单位优先级最低）。 */
+  /**
+   * 玩家子弹命中检测（点或线段扫掠 px,py→x,y）：
+   * 先对敌机做 AABB + 外接圆投影粗筛（99% 直接跳过），仅命中的交点区间精细采样。
+   */
   shotHit(x: number, y: number, r: number, px = x, py = y): Enemy | null {
-    const dist = Math.hypot(x - px, y - py);
-    const n = Math.max(1, Math.ceil(dist / 4));
+    const minX = (x < px ? x : px) - r, maxX = (x > px ? x : px) + r;
+    const minY = (y < py ? y : py) - r, maxY = (y > py ? y : py) + r;
     let best: Enemy | null = null;
-    for (const e of this.enemies) {
-      if (!this.targetable(e, true)) continue;
-      let hx = 0, hy = 0, hit = false;
-      // 沿线段从旧点到新点采样
-      for (let k = 1; k <= n; k++) {
-        const t = k / n;
-        hx = px + (x - px) * t; hy = py + (y - py) * t;
-        if (this.hitShape(e, hx, hy, r)) { hit = true; break; }
-      }
-      if (hit) {
-        if (!best || (best.def.ground && !e.def.ground)) { best = e; this.hitX = hx; this.hitY = hy; }
+    let bestX = 0, bestY = 0;
+    const enemies = this.enemies;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (e.dead) continue;
+      const ext = this.extent(e);
+      if (e.x + ext < minX || e.x - ext > maxX || e.y + ext < minY || e.y - ext > maxY) continue;
+      if (e.y <= -ext || e.y >= PLAY_H + ext || e.x <= -ext || e.x >= PLAY_W + ext) continue;
+      if (this.hitSegment(e, px, py, x, y, r)) {
+        if (!best || (best.def.ground && !e.def.ground)) {
+          best = e;
+          bestX = this.hitX;
+          bestY = this.hitY;
+        }
         if (!e.def.ground) break;
       }
     }
+    if (best) { this.hitX = bestX; this.hitY = bestY; }
     return best;
   }
 
   nearestEnemy(x: number, y: number, maxY: number): Enemy | null {
     let best: Enemy | null = null, bd = Infinity;
-    for (const e of this.enemies) {
+    const enemies = this.enemies;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
       if (!this.targetable(e) || e.y > maxY) continue;
       const d = (e.x - x) ** 2 + (e.y - y) ** 2;
       if (d < bd) { bd = d; best = e; }
@@ -422,40 +493,60 @@ export class World implements G {
     const p = this.player;
     if (!p.alive || p.entering > 0) return;
     const hr = p.hitR, gr = p.grazeR;
-    for (const b of this.bullets.list) {
+    const bl = this.bullets.list;
+    for (let i = 0; i < bl.length; i++) {
+      const b = bl[i];
       if (b.dead) continue;
-      const d2 = (b.x - p.x) ** 2 + (b.y - p.y) ** 2;
-      if (d2 < (b.radius + hr) ** 2) {
+      const dx = b.x - p.x, dy = b.y - p.y;
+      const d2 = dx * dx + dy * dy;
+      const hSum = b.radius + hr;
+      if (d2 < hSum * hSum) {
         if (p.invuln <= 0 && p.bombT <= 0) {
           b.dead = true;
-          p.die();
+          p.onFatalHit();
           return;
         }
-      } else if (!b.grazed && d2 < (b.radius + gr) ** 2) {
-        b.grazed = true;
-        this.graze++;
-        this.progression.recordAction({ kind: 'graze' });
-        p.ink = Math.min(1, p.ink + 0.014);
-        this.addScore(20 * this.multiplier);
-        this.fx.emitHigh({ x: (b.x + p.x) / 2, y: (b.y + p.y) / 2, vx: (b.x - p.x) * 4, vy: (b.y - p.y) * 4, life: 0.25, size: 2, r: 2, g: 2, b: 1.6, kind: PK.Spark });
-        if (this.grazeSfxT <= 0) { this.audio.sfx('graze', { vol: 0.4 }); this.grazeSfxT = 0.06; }
+      } else if (!b.grazed) {
+        const gSum = b.radius + gr;
+        if (d2 < gSum * gSum) {
+          b.grazed = true;
+          this.graze++;
+          this.grazeCombo++;
+          this.grazeComboT = 0.7;
+          p.ink = Math.min(1, p.ink + 0.014);
+          this.addScore(20 * this.multiplier);
+          const mx = (b.x + p.x) * 0.5, my = (b.y + p.y) * 0.5;
+          this.r.partHigh.emitRaw(mx, my, dx * 4.5, dy * 4.5, 0.24, 2.4, 0.4, 0, 0, 4, 0, 2.2, 2.0, 1.4, 1, 1.2, 0.6, 0.2, PK.Spark);
+          this.r.partLow.emitRaw(mx, my, -dx * 5, -dy * 5, 0.26, 3.6, 1.0, 0, 0, 2, 0, 0.03, 0.025, 0.02, 0.85, 0.02, 0.02, 0.02, PK.Ink);
+          if (this.grazeCombo % 5 === 0) this.ui.popup(p.x, p.y - 34, `擦 ×${this.grazeCombo}`, 'graze', 'graze:combo');
+          if (this.grazeSfxT <= 0) {
+            const pitch = PENTA[Math.min(PENTA.length - 1, (this.grazeCombo - 1) >> 1)];
+            this.audio.sfx('graze', { vol: 0.42, pitch, pan: clamp((p.x / PLAY_W) * 2 - 1, -0.7, 0.7) });
+            this.grazeSfxT = 0.055;
+          }
+        }
       }
     }
     // 机体碰撞
-    for (const e of this.enemies) {
+    const enemies = this.enemies;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
       if (e.dead || e.def.ground || e.def.noCollide || e.sealed > 0 || !this.targetable(e)) continue;
-      if (this.hitCircles(e, (cx, cy, cr) => (cx - p.x) ** 2 + (cy - p.y) ** 2 < (cr * 0.55 + hr) ** 2)) {
-        p.die();
+      if (this.hitCircles(e, p.x, p.y, hr, 0.55)) {
+        p.onFatalHit();
         return;
       }
     }
     // 激光
-    for (const l of this.lasers) {
+    const lasers = this.lasers;
+    for (let i = 0; i < lasers.length; i++) {
+      const l = lasers[i];
       if (l.dead || l.t < l.o.warn || l.t > l.o.warn + l.o.duration) continue;
       const ex = l.x + Math.cos(l.angle) * l.o.length, ey = l.y + Math.sin(l.angle) * l.o.length;
       const ramp = Math.min(1, (l.t - l.o.warn) / 0.12);
-      if (segDist2(p.x, p.y, l.x, l.y, ex, ey) < (l.o.width * 0.6 * ramp + hr) ** 2) {
-        p.die();
+      const rr = l.o.width * 0.6 * ramp + hr;
+      if (segDist2(p.x, p.y, l.x, l.y, ex, ey) < rr * rr) {
+        p.onFatalHit();
         return;
       }
     }
@@ -467,19 +558,27 @@ export class World implements G {
   damage(e: Enemy, amount: number, x = e.x, y = e.y, quiet = false, source: DamageSource = 'neutral'): void {
     if (e.dead || amount <= 0) return;
     if (e.invulnerable) { this.fx.onDamage(e, source, x, y, 0, true); return; }
-    const armor = e.def.armor ?? 1;
+    // 修复第 3 幕曜雀卸甲后 armorBroken 真正生效
+    const baseArmor = e.def.armor ?? 1;
+    const armor = e.data.armorBroken ? Math.max(baseArmor, 1) : baseArmor;
     const primary = source === 'red' || source === 'blue' || source === 'purple';
     const actual = amount * this.progression.primaryScale(source) * armor * (e.data.weakWeapon === source ? 1.35 : 1) * (primary ? this.companions.weaknessBonus(e) : 1);
     e.hp -= actual;
-    if(primary)this.lastWeaponTarget=e;
+    if (primary) this.lastWeaponTarget = e;
     e.lastDamageSource = source;
     this.fx.onDamage(e, source, x, y, actual);
-    this.progression.recordAction({ kind: 'hit', source, amount: actual, enemy: e });
     if (primary && !quiet) this.combos.record('shoot', source);
-    // 受击闪白不累加：大体型（Boss、部件）上限低，连射时呈闪烁而不是整片泛白
-    e.flash = Math.max(e.flash, e.def.boss || e.parent || e.radius > 60 ? 0.28 : armor < 1 ? 0.4 : 0.6);
-    e.hitAccum += amount;
-    if (!quiet && this.frameNo % 4 === 0) this.audio.sfx(armor < 1 ? 'hit_armor' : primary ? `hit_${source as 'red' | 'blue' | 'purple'}` : 'hit', { vol: 0.25, pan: (x / PLAY_W) * 2 - 1 });
+    const big = !!(e.def.boss || e.parent || e.radius > 60);
+    // 受击闪白 + 微颤 + 弹性挤压
+    e.flash = Math.max(e.flash, big ? 0.28 : armor < 1 ? 0.4 : 0.6);
+    e.hitShake = Math.min(big ? 3.2 : 5.0, e.hitShake + (big ? 1.4 : 2.6));
+    e.squash = Math.min(big ? 0.055 : 0.16, e.squash + (big ? 0.02 : 0.095));
+    const dx = e.x - x, dy = e.y - y, dl = Math.hypot(dx, dy);
+    if (dl > 1) { e.hitDirX = dx / dl; e.hitDirY = dy / dl; }
+    if (!quiet && this.hitSfxT <= 0) {
+      this.hitSfxT = 0.045;
+      this.audio.sfx(armor < 1 ? 'hit_armor' : primary ? `hit_${source as 'red' | 'blue' | 'purple'}` : 'hit', { vol: 0.27, pan: clamp((x / PLAY_W) * 2 - 1, -0.8, 0.8) });
+    }
     if (e.hp <= 0) {
       if (e.phaseLock) e.hp = 0;
       else this.kill(e);
@@ -490,23 +589,33 @@ export class World implements G {
   kill(e: Enemy): void {
     if (e.dead) return;
     e.dead = true;
+    this.enemyById.delete(e.id);
     e.scope.cancel();
-    for (const c of e.children) if (!c.dead) { c.lastDamageSource = e.lastDamageSource; this.kill(c); }
+    for (let i = 0; i < e.children.length; i++) {
+      const c = e.children[i];
+      if (!c.dead) { c.lastDamageSource = e.lastDamageSource; this.kill(c); }
+    }
     const size = e.def.explosion ?? (e.def.hp >= 400 ? 'l' : e.def.hp >= 60 ? 'm' : 's');
     this.fx.explosion(e.x, e.y, size, this.damagePalette(e.lastDamageSource), this.r.bgId === 'stage1');
-    // 未设 score 时按血量估算并封顶，避免用超大血量做伤害转发的部件被连带击毁时爆分
+    if (e.parent?.def.boss) this.audio.sfx('boss_part', { vol: 0.85, pan: clamp((e.x / PLAY_W) * 2 - 1, -0.8, 0.8) });
     const pts = Math.floor((e.def.score ?? Math.min(e.def.hp * 10, 20000)) * this.multiplier);
     this.addScore(pts);
     if (pts >= 3000) this.ui.popup(e.x, e.y - 20, pts.toLocaleString(), 'score');
     this.kills++;
-    this.progression.recordAction({ kind: 'kill', source: e.lastDamageSource, enemy: e });
     if (!e.parent && !e.def.boss && this.player.missile < 4 && this.kills % 35 === 0) this.drop('missile', e.x, e.y);
     this.addChain(1);
     const p = this.player;
-    const close = Math.hypot(e.x - p.x, e.y - p.y) < 200;
+    const dx = p.x - e.x, dy = p.y - e.y;
+    const close = dx * dx + dy * dy < 40000;
     p.ink = Math.min(1, p.ink + (close ? 0.03 : 0.012));
+    if (close && p.alive) {
+      // 贴脸击破回墨的视觉飞墨反馈
+      for (let i = 0; i < 4; i++) {
+        this.r.partHigh.emitRaw(e.x, e.y, dx * 2.4 + this.rng.range(-50, 50), dy * 2.4 + this.rng.range(-50, 50), 0.32, 3.2, 1.0, 0, 0, 1.2, 0, 1.9, 0.5, 0.2, 0.9, 0.9, 0.15, 0.05, PK.Dot);
+      }
+    }
     const drops = e.def.drops ? (Array.isArray(e.def.drops) ? e.def.drops : [e.def.drops]) : [];
-    for (const d of drops) this.drop(d, e.x + this.rng.range(-20, 20), e.y + this.rng.range(-20, 20));
+    for (let i = 0; i < drops.length; i++) this.drop(drops[i], e.x + this.rng.range(-20, 20), e.y + this.rng.range(-20, 20));
     try { e.def.onDeath?.(e, this); } catch (err) { console.error(err); }
   }
 
@@ -514,9 +623,11 @@ export class World implements G {
   remove(e: Enemy): void {
     if (e.dead) return;
     e.dead = true;
+    this.enemyById.delete(e.id);
     e.scope.cancel();
-    for (const c of e.children) this.remove(c);
+    for (let i = 0; i < e.children.length; i++) this.remove(e.children[i]);
   }
+
   private damagePalette(source: DamageSource): ExplosionPalette {
     return source === 'red' ? 'fire' : source === 'blue' ? 'cyan' : source === 'purple' ? 'violet' : source === 'ink' ? 'ink' : 'neon';
   }
@@ -529,7 +640,7 @@ export class World implements G {
     if (n <= 0) return;
     this.chain += n;
     this.chainT = 2.6;
-    this.maxChain = Math.max(this.maxChain, this.chain);
+    if (this.chain > this.maxChain) this.maxChain = this.chain;
   }
 
   addScore(n: number): void {
@@ -554,35 +665,47 @@ export class World implements G {
   private pickup(it: Item): void {
     const p = this.player;
     const a = this.audio;
+    const pan = clamp((it.x / PLAY_W) * 2 - 1, -0.7, 0.7);
     switch (it.kind) {
-      case 'gold': this.addScore(100 * this.multiplier); if (this.frameNo % 3 === 0) a.sfx('medal', { vol: 0.25, pitch: 1.5 }); return;
+      case 'gold':
+        this.addScore(100 * this.multiplier);
+        this.goldCombo++;
+        this.goldComboT = 0.45;
+        if (this.goldSfxT <= 0) {
+          this.goldSfxT = 0.042;
+          const pitch = PENTA[Math.min(PENTA.length - 1, (this.goldCombo - 1) >> 2)] * 1.18;
+          a.sfx('medal', { vol: 0.24, pitch, pan });
+        }
+        return;
       case 'p':
-        if (p.power < 8) { p.power++; a.sfx('powerup'); this.ui.popup(it.x, it.y, p.power === 8 ? '力 · 满' : '力 +1', 'info'); }
-        else { this.addScore(10000); this.ui.popup(it.x, it.y, '10,000', 'score'); a.sfx('item'); }
+        if (p.power < 8) { p.power++; p.triggerFlare(); a.sfx('powerup', { pan }); this.ui.popup(it.x, it.y, p.power === 8 ? '力 · 满' : '力 +1', 'info'); }
+        else { this.addScore(10000); this.ui.popup(it.x, it.y, '10,000', 'score'); a.sfx('item', { pan }); }
         break;
       case 'weapon': {
         const c = Items.weaponColor(it);
-        if (c !== p.weapon) a.sfx('weapon_change');
-        else a.sfx('powerup');
-        p.weapon = c;
+        if (c !== p.weapon) a.sfx('weapon_change', { pan });
+        else a.sfx('powerup', { pan });
+        p.setWeapon(c, false);
         if (p.power < 8) p.power++;
         this.ui.popup(it.x, it.y, { red: '朱', blue: '青', purple: '雷' }[c], 'info');
         break;
       }
-      case 'bomb': p.bombs = Math.min(7, p.bombs + 1); a.sfx('item'); this.ui.popup(it.x, it.y, '墨 +1', 'info'); break;
+      case 'bomb': p.bombs = Math.min(7, p.bombs + 1); a.sfx('item_bomb', { pan }); this.ui.popup(it.x, it.y, '墨 +1', 'info'); break;
       case 'missile':
         if (p.missile < 4) p.missile++;
         else this.addScore(10000);
-        a.sfx('powerup'); this.ui.popup(it.x, it.y, '矢', 'info'); break;
+        a.sfx('powerup', { pan });
+        this.ui.popup(it.x, it.y, '矢', 'info');
+        break;
       case 'medal': {
         const v = MEDALS[this.medalIdx];
         this.medalIdx = Math.min(MEDALS.length - 1, this.medalIdx + 1);
         this.addScore(v);
-        a.sfx('medal');
+        a.sfx('medal', { pitch: 0.92 + this.medalIdx * 0.06, pan });
         this.ui.popup(it.x, it.y, v.toLocaleString(), 'score');
         break;
       }
-      case 'ink': p.ink = Math.min(1, p.ink + 0.25); a.sfx('item'); break;
+      case 'ink': p.ink = Math.min(1, p.ink + 0.25); a.sfx('item_ink', { pan }); break;
       case '1up': p.lives++; a.sfx('extend'); this.ui.popup(it.x, it.y, '命 +1', 'extend'); break;
     }
     this.fx.burst(it.x, it.y, 10, 260, [2.0, 1.5, 0.5], 0.4);
@@ -591,71 +714,94 @@ export class World implements G {
   // ================================================================ 激光
 
   private updateLasers(dt: number): void {
-    for (const l of this.lasers) {
-      if (l.dead) continue;
-      const f = l.o.follow;
-      if (f) {
-        if (f.dead) { l.dead = true; continue; }
-        const p = l.o.anchor ? f.anchor(l.o.anchor) : f;
-        l.x = p.x; l.y = p.y;
+    const lasers = this.lasers;
+    let w = 0;
+    for (let i = 0; i < lasers.length; i++) {
+      const l = lasers[i];
+      if (!l.dead) {
+        const f = l.o.follow;
+        if (f) {
+          if (f.dead) { l.dead = true; continue; }
+          const p = l.o.anchor ? f.anchor(l.o.anchor) : f;
+          l.x = p.x; l.y = p.y;
+        }
+        l.angle += (l.o.sweep ?? 0) * dt;
+        l.t += dt;
+        if (!l.firedSfx && l.t >= l.o.warn) { l.firedSfx = true; this.audio.sfx('laser_fire', { vol: 0.7, pan: clamp((l.x / PLAY_W) * 2 - 1, -0.7, 0.7) }); this.fx.shake(0.12); }
+        if (l.t > l.o.warn + l.o.duration + 0.25) l.dead = true;
       }
-      l.angle += (l.o.sweep ?? 0) * dt;
-      l.t += dt;
-      if (!l.firedSfx && l.t >= l.o.warn) { l.firedSfx = true; this.audio.sfx('laser_fire', { vol: 0.7 }); this.fx.shake(0.12); }
-      if (l.t > l.o.warn + l.o.duration + 0.25) l.dead = true;
+      if (!l.dead) lasers[w++] = l;
     }
-    this.lasers = this.lasers.filter((l) => !l.dead);
+    lasers.length = w;
   }
 
   // ================================================================ 绘制
 
   draw(): void {
     const r = this.r;
-    for (const e of this.enemies) {
+    const enemies = this.enemies;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
       if (e.dead) continue;
-      const sx = e.scaleX * (e.mirror ? -1 : 1);
+      // 受击微震 + 弹性挤压仅用于视觉提交，绝不影响逻辑坐标
+      const sq = e.squash;
+      const sx = e.scaleX * (1 + sq * 0.65) * (e.mirror ? -1 : 1);
+      const sy = e.scaleY * (1 - sq * 0.5);
+      const ox = e.hitShake > 0 ? Math.sin(this.real * 110 + e.id * 3.1) * e.hitShake + e.hitDirX * e.hitShake * 0.35 : 0;
+      const oy = e.hitShake > 0 ? Math.cos(this.real * 97 + e.id * 2.3) * e.hitShake + e.hitDirY * e.hitShake * 0.35 : 0;
+      const ex = e.x + ox, ey = e.y + oy;
       const sealed = e.sealed > 0;
-      const d = {
-        x: e.x, y: e.y, rot: e.angle, sx, sy: e.scaleY, frame: e.frame, flash: e.flash, glow: e.glow * (sealed ? 0.3 : 1), alpha: e.alpha,
-        r: e.tint[0] * (sealed ? 1.3 : 1), g: e.tint[1] * (sealed ? 0.35 : 1), b: e.tint[2] * (sealed ? 0.3 : 1),
-        deform: e.def.deform,
-      };
-      if (e.def.ground) r.ground.add(e.info, d);
-      else {
-        r.shadows.add(e.info, d);
-        r.air.add(e.info, d);
+      const glow = e.glow * (sealed ? 0.3 : 1);
+      const cr = e.tint[0] * (sealed ? 1.3 : 1), cg = e.tint[1] * (sealed ? 0.35 : 1), cb = e.tint[2] * (sealed ? 0.3 : 1);
+      if (e.def.ground) {
+        r.ground.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
+      } else {
+        r.shadows.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
+        r.air.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
       }
-      this.fx.drawDamage(e, this.real);
+      this.fx.drawDamage(e);
       if (e.data.weakWeapon || e.data.weakLabel) {
-        const c: [number, number, number] = e.data.weakWeapon === 'red' ? [2.3, 0.4, 0.12] : e.data.weakWeapon === 'blue' ? [0.18, 1.7, 2] : [1.4, 0.5, 2];
+        const cr0 = e.data.weakWeapon === 'red' ? 2.3 : e.data.weakWeapon === 'blue' ? 0.18 : 1.4;
+        const cg0 = e.data.weakWeapon === 'red' ? 0.4 : e.data.weakWeapon === 'blue' ? 1.7 : 0.5;
+        const cb0 = e.data.weakWeapon === 'red' ? 0.12 : 2.0;
         const rr = Math.min(80, e.radius + 12), a = this.real * 1.1;
         for (let j = 0; j < 4; j++) {
-          const q = a + j * Math.PI / 2;
-          r.ribbonTop.line(e.x + Math.cos(q) * rr, e.y + Math.sin(q) * rr, e.x + Math.cos(q + 0.35) * rr, e.y + Math.sin(q + 0.35) * rr, 2.4, RS.Warn, ...c, 0.85);
+          const q = a + j * 1.5707963;
+          r.ribbonTop.line(e.x + Math.cos(q) * rr, e.y + Math.sin(q) * rr, e.x + Math.cos(q + 0.35) * rr, e.y + Math.sin(q + 0.35) * rr, 2.4, RS.Warn, cr0, cg0, cb0, 0.85);
         }
-        const link = typeof e.data.linkTo === 'number' ? this.enemies.find(n => n.id === e.data.linkTo) : e.data.linkTo as Enemy | undefined;
-        if (link && !link.dead) r.ribbonMid.line(e.x, e.y, link.x, link.y, 2, RS.Warn, ...c, 0.6);
+        const link = typeof e.data.linkTo === 'number' ? this.enemyById.get(e.data.linkTo) : e.data.linkTo as Enemy | undefined;
+        if (link && !link.dead) r.ribbonMid.line(e.x, e.y, link.x, link.y, 2, RS.Warn, cr0, cg0, cb0, 0.6);
       }
       if (sealed && this.frameNo % 3 === 0) {
-        this.fx.emitHigh({ x: e.x + this.rng.range(-e.radius, e.radius), y: e.y + this.rng.range(-e.radius, e.radius), vy: -40, life: 0.6, size: 2.5, r: 2.2, g: 0.3, b: 0.1, kind: PK.Ember });
+        r.partHigh.emitRaw(e.x + this.rng.range(-e.radius, e.radius), e.y + this.rng.range(-e.radius, e.radius), 0, -40, 0.6, 2.5, 0.5, 0, 0, 0, 0, 2.2, 0.3, 0.1, 1, 2.2, 0.3, 0.1, PK.Ember);
       }
     }
-    for (const it of this.items.list) {
+    const items = this.items.list;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
       const gold = it.kind === 'gold';
       const s = gold ? 0.42 : 1 + 0.06 * Math.sin(it.age * 8);
-      r.items.add(Items.sprite(it), { x: it.x, y: it.y, sx: s, sy: s, rot: gold ? it.age * 6 : 0, glow: 1.2 + 0.4 * Math.sin(it.age * 10) });
+      r.items.push(r.atlas.get(Items.sprite(it)), it.x, it.y, gold ? it.age * 6 : 0, s, s, 0, 0, 1.2 + 0.4 * Math.sin(it.age * 10), 1, 1, 1, 1);
     }
-    r.shotLight = this.player.weapon === 'blue' ? [0.3, 0.6, 1.0] : this.player.weapon === 'purple' ? [0.7, 0.35, 1.0] : [1.0, 0.42, 0.28];
+    // 原地写入 shotLight 避免每帧建数组
+    const sl = r.shotLight;
+    if (this.player.weapon === 'blue') { sl[0] = 0.3; sl[1] = 0.6; sl[2] = 1.0; }
+    else if (this.player.weapon === 'purple') { sl[0] = 0.7; sl[1] = 0.35; sl[2] = 1.0; }
+    else { sl[0] = 1.0; sl[1] = 0.42; sl[2] = 0.28; }
+
     this.player.draw(r, this.real);
     this.companions.draw(r, this.real);
     this.progression.draw(r);
     this.moves.draw();
     const B = r.bullets;
-    for (const b of this.bullets.list) {
-      const ang = b.shape === 6 ? b.seed * 6.28 : b.angle;
+    const bl = this.bullets.list;
+    for (let i = 0; i < bl.length; i++) {
+      const b = bl[i];
+      const ang = b.shape === 6 ? b.seed * 6.2831853 : b.angle;
       B.add(b.x, b.y, ang, b.size, b.shape, b.r, b.g, b.b, b.age, 1, b.seed, b.speed);
     }
-    for (const l of this.lasers) {
+    for (let i = 0; i < this.lasers.length; i++) {
+      const l = this.lasers[i];
       const c = LASER_COL[l.o.color ?? 'magenta'];
       const ex = l.x + Math.cos(l.angle) * l.o.length, ey = l.y + Math.sin(l.angle) * l.o.length;
       if (l.t < l.o.warn) {
@@ -667,17 +813,19 @@ export class World implements G {
         const wdt = l.o.width * ramp;
         r.ribbonTop.line(l.x, l.y, ex, ey, wdt * 2.2, RS.Beam, c[0], c[1], c[2], 0.9);
         r.ribbonTop.line(l.x, l.y, ex, ey, wdt * 0.8, RS.Beam, 1.5, 1.5, 1.5, 1);
-        if (this.frameNo % 2 === 0) this.fx.emitHigh({ x: l.x, y: l.y, life: 0.1, size: wdt * 3, sizeEnd: wdt, r: c[0], g: c[1], b: c[2], a: 0.8, kind: PK.Dot });
+        if (this.frameNo % 2 === 0) r.partHigh.emitRaw(l.x, l.y, 0, 0, 0.1, wdt * 3, wdt, 0, 0, 0, 0, c[0], c[1], c[2], 0.8, c[0], c[1], c[2], PK.Dot);
       }
     }
     this.brush.draw(r, this.real);
-    for (const f of this.forces) {
+    for (let fi = 0; fi < this.forces.length; fi++) {
+      const f = this.forces[fi];
+      const sign = f.mode === 'repel' ? -1 : 1;
       for (let i = 0; i < 8; i++) {
-        const a = i * Math.PI / 4, radius = 45 + ((this.time * 90 + i * 25) % 140);
-        const x = f.x + Math.cos(a) * radius, y = f.y + Math.sin(a) * radius;
-        const sign = f.mode === 'repel' ? -1 : 1;
-        const dx = f.mode === 'wind' ? f.vx ?? 1 : -Math.cos(a) * sign;
-        const dy = f.mode === 'wind' ? f.vy ?? 0 : -Math.sin(a) * sign;
+        const a = i * 0.78539816, radius = 45 + ((this.time * 90 + i * 25) % 140);
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const x = f.x + ca * radius, y = f.y + sa * radius;
+        const dx = f.mode === 'wind' ? f.vx ?? 1 : -ca * sign;
+        const dy = f.mode === 'wind' ? f.vy ?? 0 : -sa * sign;
         r.ribbonMid.line(x, y, x + dx * 22, y + dy * 22, 2, RS.Glow, 0.12, 0.7, 0.65, 0.45);
       }
     }
@@ -694,7 +842,9 @@ export class World implements G {
       boss: b && !b.dead ? { name: b.def.boss?.name ?? b.def.name ?? '', hp: b.hpFrac, phasesLeft: this.bossPhases, timer: Math.max(0, this.bossPhaseLimit - this.bossPhaseT), hint: b.data.weakLabel ?? b.data.bodyPhase } : null,
       brushActive: this.brush.active, fps, difficulty: this.diff.name,
       challenge: this.challengeState,
-      companions: this.companions.team.filter(s => this.companions.testSelection === null || this.companions.testSelection.has(s.kind)).map(s => ({ name: s.name, kind:s.kind, role:s.role, active:s.active, count:s.count, level: 1, xp: 0 })),
+      companions: this.companions.team
+        .filter((s) => this.companions.testSelection === null || this.companions.testSelection.has(s.kind))
+        .map((s) => ({ name: s.name, kind: s.kind, role: s.role, active: s.active, count: s.count, level: 1, xp: 0 })),
       passives: this.progression.passiveHud(),
       growth: { brush: this.progression.brushLevel, bomb: this.progression.bombLevel, talents: this.progression.talents.size },
       activeMoves: this.moves.hud,
@@ -702,23 +852,20 @@ export class World implements G {
     };
   }
 
-  get bgFlashValue(): number {
-    return this.bgFlashAmt;
-  }
+  get bgFlashValue(): number { return this.bgFlashAmt; }
 
   // ================================================================ G 接口
 
   wait(sec: number): Co { return wait(sec); }
-  frames(n: number): Co { return frames(n); }
   until(cond: () => boolean, timeout?: number): Co { return until(cond, timeout); }
   fork(co: Co): Co { return fork(co); }
-  all(...cos: Co[]): Co { return all(...cos); }
 
   spawn(def: EnemyDef, x: number, y: number, init?: (e: Enemy) => void): Enemy {
     const e = new Enemy(def, this.r.atlas.get(def.sprite), this.root);
     e.x = x;
     e.y = y;
     this.enemies.push(e);
+    this.enemyById.set(e.id, e);
     init?.(e);
     if (!def.boss && e.data.contentRole === 'normal') { this.contentStats.bodies++; this.contentStats.types.add(def.name ?? def.sprite); }
     this.scaleHp(e);
@@ -740,7 +887,6 @@ export class World implements G {
       const a = parent.info.anchors[at];
       if (!a) console.warn(`精灵 ${parent.info.id} 缺少挂点 ${at}`);
       [ax, ay] = a ?? [0, 0];
-      // 部件自身的 root 挂点与父体挂点对齐
       e.jointRoot = e.info.anchors.root ?? [0, 0];
     } else [ax, ay] = at;
     e.offX = m ? -ax : ax;
@@ -753,6 +899,7 @@ export class World implements G {
     this.scaleHp(e);
     e.syncToParent();
     this.enemies.push(e);
+    this.enemyById.set(e.id, e);
     if (def.ai) e.run(def.ai(e, this));
     return e;
   }
@@ -774,7 +921,7 @@ export class World implements G {
     count = Math.max(1, Math.round(count * this.diff.count));
     speed *= this.diff.speed;
     for (let i = 0; i < count; i++) {
-      const a = count === 1 ? angle : angle - spread / 2 + (spread * i) / (count - 1);
+      const a = count === 1 ? angle : angle - spread * 0.5 + (spread * i) / (count - 1);
       out.push(this.bullets.spawn(x, y, a, speed, style));
     }
     return out;
@@ -784,7 +931,7 @@ export class World implements G {
     const out: Bullet[] = [];
     count = Math.max(1, Math.round(count * this.diff.count));
     speed *= this.diff.speed;
-    for (let i = 0; i < count; i++) out.push(this.bullets.spawn(x, y, offset + (i / count) * Math.PI * 2, speed, style));
+    for (let i = 0; i < count; i++) out.push(this.bullets.spawn(x, y, offset + (i / count) * 6.2831853, speed, style));
     return out;
   }
 
@@ -798,24 +945,24 @@ export class World implements G {
     });
     l.o.warn *= this.diff.warn;
     this.lasers.push(l);
-    this.audio.sfx('laser_charge', { vol: 0.6 });
+    this.audio.sfx('laser_charge', { vol: 0.6, pan: clamp((x / PLAY_W) * 2 - 1, -0.7, 0.7) });
     return l;
   }
 
   clearBullets(toGold = true): void {
-    for (const b of this.bullets.list) {
+    const bl = this.bullets.list;
+    for (let i = 0; i < bl.length; i++) {
+      const b = bl[i];
       if (b.dead) continue;
       if (toGold) this.bulletToGold(b);
       else {
         b.dead = true;
-        this.fx.emitHigh({ x: b.x, y: b.y, life: 0.25, size: b.size, sizeEnd: b.size * 2.5, r: b.r, g: b.g, b: b.b, a: 0.7, kind: PK.Ring });
+        this.r.partHigh.emitRaw(b.x, b.y, 0, 0, 0.25, b.size, b.size * 2.5, 0, 0, 0, 0, b.r, b.g, b.b, 0.7, b.r, b.g, b.b, PK.Ring);
       }
     }
   }
 
-  bulletCount(): number {
-    return this.bullets.list.length;
-  }
+  bulletCount(): number { return this.bullets.list.length; }
 
   drop(kind: ItemKind, x: number, y: number): void {
     this.items.spawn(kind, clamp(x, 30, PLAY_W - 30), y);
@@ -823,50 +970,36 @@ export class World implements G {
 
   scrollSpeed(v: number, sec = 0): void {
     if (sec <= 0) { this.scrollV = v; return; }
-    this.tweens.push({ get: () => this.scrollV, set: (x) => (this.scrollV = x), from: this.scrollV, to: v, t: 0, dur: sec });
+    this.tweens.push({ set: (x) => (this.scrollV = x), from: this.scrollV, to: v, t: 0, dur: sec });
   }
 
   bg(index: number, value: number, sec = 0): void {
     const P = this.r.bgParams[index >> 2];
     const c = index & 3;
     if (sec <= 0) { P[c] = value; return; }
-    this.tweens.push({ get: () => P[c], set: (x) => (P[c] = x), from: P[c], to: value, t: 0, dur: sec });
+    this.tweens.push({ set: (x) => (P[c] = x), from: P[c], to: value, t: 0, dur: sec });
   }
 
-  bgFlash(amount: number): void {
-    this.bgFlashAmt = Math.max(this.bgFlashAmt, amount);
-  }
+  bgFlash(amount: number): void { this.bgFlashAmt = Math.max(this.bgFlashAmt, amount); }
+  music(id: MusicId | null, fade?: number): void { this.audio.music(id, fade); }
+  sfx(id: Sfx, opts?: { pan?: number; vol?: number; pitch?: number }): void { this.audio.sfx(id, opts); }
+  card(title: string, subtitle: string): void { this.ui.stageCard(this.stageIndex, title, subtitle); }
+  caption(speaker: string, text: string, duration = 3.5): void { this.ui.caption(speaker, text, duration); }
+  say(actor: string | DialogueActor, expression: string, text: string, duration = 4): void { this.ui.say(actor, expression, text, duration); }
 
-  music(id: MusicId | null, fade?: number): void {
-    this.audio.music(id, fade);
-  }
-
-  sfx(id: Sfx, opts?: { pan?: number; vol?: number; pitch?: number }): void {
-    this.audio.sfx(id, opts);
-  }
-
-  card(title: string, subtitle: string): void {
-    this.ui.stageCard(this.stageIndex, title, subtitle);
-  }
-
-  caption(speaker: string, text: string, duration = 3.5): void {
-    this.ui.caption(speaker, text, duration);
-  }
-
-  say(actor: string | DialogueActor, expression: string, text: string, duration = 4): void {
-    this.ui.say(actor, expression, text, duration);
-  }
-
-  *growthChoice(slot:number): Co {
-    if(!this.progression.claimChoice(this.stageIndex,slot))return;
-    this.clearBullets(true);for(const l of this.lasers)l.kill();this.forces=[];
-    this.restLabel=`成长 ${slot}/3`;this.onMilestone(this.restLabel);
-    yield* until(()=>!this.restLabel);
+  *growthChoice(slot: number): Co {
+    if (!this.progression.claimChoice(this.stageIndex, slot)) return;
+    this.clearBullets(true);
+    for (const l of this.lasers) l.kill();
+    this.forces.length = 0;
+    this.restLabel = `成长 ${slot}/3`;
+    this.onMilestone(this.restLabel);
+    yield* until(() => !this.restLabel);
   }
 
   *milestone(label: string): Co {
     this.clearBullets(true);
-    this.forces = [];
+    this.forces.length = 0;
     for (const l of this.lasers) l.kill();
     this.player.ink = Math.min(1, this.player.ink + 0.25);
     this.player.invuln = Math.max(this.player.invuln, 2);
@@ -879,7 +1012,7 @@ export class World implements G {
   *challenge(opts: ChallengeOpts): Generator<unknown, boolean, unknown> {
     if (this.challengeState) return false;
     this.clearBullets(false);
-    this.forces = [];
+    this.forces.length = 0;
     for (const l of this.lasers) l.kill();
     if (opts.action === 'brush') this.player.ink = Math.max(this.player.ink, 0.6);
     const state = { ...opts, remaining: opts.duration, result: null as boolean | null, elapsed: 0 };
@@ -888,8 +1021,17 @@ export class World implements G {
     while (state.result === null) yield;
     const ok = state.result;
     this.challengeState = null;
-    if (ok) { this.contentStats.successes++; this.fx.burst(this.player.x, this.player.y, 24, 240, [1.5, 1.2, 0.4]); this.ui.popup(this.player.x, this.player.y - 55, '反制 · 成', 'seal'); }
-    else { this.contentStats.failures++; this.player.ink = Math.max(0.5, this.player.ink); this.ui.popup(this.player.x, this.player.y - 55, '退一步 · 寻隙', 'info'); }
+    if (ok) {
+      this.contentStats.successes++;
+      this.audio.sfx('counter_success', { vol: 0.85 });
+      this.fx.burst(this.player.x, this.player.y, 24, 240, [1.5, 1.2, 0.4]);
+      this.ui.popup(this.player.x, this.player.y - 55, '反制 · 成', 'seal');
+    } else {
+      this.contentStats.failures++;
+      this.audio.sfx('counter_fail', { vol: 0.7 });
+      this.player.ink = Math.max(0.5, this.player.ink);
+      this.ui.popup(this.player.x, this.player.y - 55, '退一步 · 寻隙', 'info');
+    }
     return ok;
   }
 
@@ -899,11 +1041,11 @@ export class World implements G {
     s.elapsed += realDt;
     s.remaining = Math.max(0, s.duration - s.elapsed);
     if (this.input.pressed(s.action) || (this.debugAuto && s.elapsed > 0.6)) {
-      // 落笔反制沿用同次按住作画；其闭环由关卡检验。爆发反制不扣常规库存。
       if (s.action !== 'brush') this.input.consume(s.action);
       s.result = true;
     } else if (s.remaining <= 0) s.result = false;
   }
+
   force(opts: ForceOpts): void {
     this.forces.push({ ...opts, left: opts.duration });
     this.fx.push(opts.x, opts.y, (opts.vx ?? 0) * opts.strength * 2, (opts.vy ?? 0) * opts.strength * 2, Math.min(150, opts.radius));
@@ -928,7 +1070,6 @@ export class World implements G {
     this.bossPhases = info.phases - e.data.startPhase + 1;
     this.bossPhaseT = 0;
     this.bossPhaseLimit = 0;
-    // 等 ai 结束（全部阶段完成）；部件炮塔的协程不计入
     let done = !def.ai;
     if (def.ai) {
       const ai = def.ai(e, this);
@@ -936,7 +1077,7 @@ export class World implements G {
     }
     yield* until(() => e.dead || done);
     if (!e.dead) {
-      if (opts.transition) { this.remove(e); this.forces = []; for (const l of this.lasers) l.kill(); }
+      if (opts.transition) { this.remove(e); this.forces.length = 0; for (const l of this.lasers) l.kill(); }
       else yield* this.bossDefeat(e);
     }
     this.bossE = null;
@@ -951,36 +1092,39 @@ export class World implements G {
     this.audio.music(null, 1);
     e.scope.cancel();
     for (const c of e.children) if (!c.dead) this.kill(c);
-    // 连环爆炸
+    // 连环爆炸：仅视觉抖动（不偏移逻辑位置），终爆前叠加短暂戏剧慢放
     const n = big ? 14 : 6;
     for (let i = 0; i < n; i++) {
       const r = e.radius * 1.1;
       this.fx.explosion(e.x + this.rng.range(-r, r), e.y + this.rng.range(-r, r), i % 3 === 0 ? 'l' : 'm', this.damagePalette(e.lastDamageSource), this.r.bgId === 'stage1');
       e.flash = 1;
-      e.x += this.rng.range(-3, 3);
-      yield* wait(big ? 0.14 : 0.1);
+      e.hitShake = 9;
+      if (i === n - 2 && big) this.dramaSlow = 0.28;
+      yield* wait(big ? 0.13 : 0.1);
     }
     this.fx.explosion(e.x, e.y, 'xl', this.damagePalette(e.lastDamageSource), this.r.bgId === 'stage1');
     this.fx.flash(big ? 0.9 : 0.4);
+    this.fx.impulse(0, 14);
     this.fx.shockwave(e.x, e.y, 700, 30, 1.2);
-    // 泼墨式爆发：中心墨团冲开，外圈 12 股火光与墨沿放射方向甩出（避免一整块均匀光盘）
     this.r.fluid.splat({ x: e.x, y: e.y, r: 70, radial: true, vx: 1400, ink: [0.015, 0.012, 0.012, 0.9], glow: [1.6, 0.6, 0.2] });
     for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * 6.283 + this.rng.range(-0.2, 0.2), d = this.rng.range(20, 90), sp = this.rng.range(500, 1100), warm = this.rng.next();
+      const a = (i / 12) * 6.2831853 + this.rng.range(-0.2, 0.2), d = this.rng.range(20, 90), sp = this.rng.range(500, 1100), warm = this.rng.next();
       this.r.fluid.splat({
         x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d, r: this.rng.range(16, 32), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
         ink: i % 2 ? [0.015, 0.012, 0.012, 0.8] : undefined, glow: [2.6, 1.0 + warm * 0.8, 0.3 + warm * 0.3],
       });
     }
-    for (let i = 0; i < 200 * this.fx.density; i++) {
-      const a = this.rng.next() * 6.28, sp = this.rng.range(100, 900);
-      this.fx.emitHigh({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, drag: 1.5, grav: 60, life: this.rng.range(1, 2.5), size: 3.5, spin: 10, r: 2.2, g: 1.5, b: 0.4, kind: PK.Leaf });
+    const leafCnt = Math.round(200 * this.fx.density);
+    for (let i = 0; i < leafCnt; i++) {
+      const a = this.rng.next() * 6.2831853, sp = this.rng.range(100, 900);
+      this.r.partHigh.emitRaw(e.x, e.y, Math.cos(a) * sp, Math.sin(a) * sp, this.rng.range(1, 2.5), 3.5, 0.7, 0, 10, 1.5, 60, 2.2, 1.5, 0.4, 1, 2.2, 1.5, 0.4, PK.Leaf);
     }
     const pts = Math.floor((e.def.score ?? 100000) * this.multiplier);
     this.addScore(pts);
     this.ui.popup(e.x, e.y, pts.toLocaleString(), 'score');
     this.kills++;
     e.dead = true;
+    this.enemyById.delete(e.id);
     try { e.def.onDeath?.(e, this); } catch (err) { console.error(err); }
     const drops = e.def.drops ? (Array.isArray(e.def.drops) ? e.def.drops : [e.def.drops]) : [];
     for (const d of drops) this.drop(d, e.x + this.rng.range(-40, 40), e.y);
@@ -1005,7 +1149,7 @@ export class World implements G {
       t += Clock.dt;
     }
     scope.cancel();
-    this.forces = [];
+    this.forces.length = 0;
     const broken = e.hp <= 0;
     this.bossPhases = Math.max(0, this.bossPhases - 1);
     for (const l of this.lasers) if (l.o.follow === e || l.o.follow?.parent === e) l.kill();
@@ -1014,6 +1158,7 @@ export class World implements G {
       this.audio.sfx('boss_phase');
       this.fx.explosion(e.x, e.y, 'l');
       this.fx.flash(0.3);
+      this.fx.impulse(0, 10);
       e.invulnerable = true;
       yield* wait(1.2);
       e.invulnerable = false;

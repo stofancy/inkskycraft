@@ -1,6 +1,6 @@
 import type { SpriteDef } from './types';
 import {
-  PAL, TONE, poly, sym, ell, rrect, ngon, cog, body, bevel, scales, hatch, rivetLine, rivetRing, seamLine, seamPath,
+  PAL, TONE, poly, sym, ell, rrect, ngon, body, bevel, scales, hatch, rivetLine, rivetRing, seamLine, seamPath,
   neon, neonPath, orb, stroke, barrel, inkOutline, dryBrush, rng,
 } from './b2_helpers';
 import type { Ctx, Pt, Shape } from './b2_helpers';
@@ -57,23 +57,6 @@ function glowLantern(ctx: Ctx): void {
   }
   ctx.restore();
   ctx.fillStyle = '#000'; ctx.fillRect(-10, -26, 20, 8); ctx.fillRect(-9, 16, 18, 7);
-}
-
-/* -------------------------------------------------------------- e_junk_gun */
-function drawJunkGun(ctx: Ctx): void {
-  const base = ell(0, 0, 15);
-  body(ctx, base, TONE.bronze, { line: 2, blots: 5, seed: 8 });
-  rivetRing(ctx, 0, 0, 12.5, 10, 0.9);
-  barrel(ctx, 0, 6, 17.5, 6.5, TONE.iron);
-  ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(0, 17, 2.4, 0, TAU); ctx.fill();
-  const dome = ell(-0.5, -0.5, 9);
-  body(ctx, dome, TONE.verd, { line: 1.8, bev: 2, blots: 3, seed: 9 });
-  seamLine(ctx, [[-6, 1], [0, -2], [6, 1]], 0.8);
-  ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(0, -0.5, 3.6, 0, TAU); ctx.stroke();
-}
-function glowJunkGun(ctx: Ctx): void {
-  orb(ctx, 0, 0, 5, PAL.neonCyan, 0.4);
-  orb(ctx, 0, 16.5, 4, PAL.neonMagenta, 0.4);
 }
 
 /* ---------------------------------------------------------------- e_junk */
@@ -718,7 +701,6 @@ function previewMirage(ctx: Ctx, glow: boolean): void {
 export const STAGE2_SPRITES: SpriteDef[] = [
   { id: 'e_lantern', w: 44, h: 56, radius: 15, draw: drawLantern, glow: glowLantern },
   { id: 'e_junk', w: 100, h: 170, radius: 34, draw: drawJunk, glow: glowJunk, anchors: { gunF: [0, 52], gunR: [0, -50] } },
-  { id: 'e_junk_gun', w: 36, h: 36, radius: 12, draw: drawJunkGun, glow: glowJunkGun, anchors: { muzzle: [0, 17] } },
   { id: 'e_rotor', w: 60, h: 60, frames: ROTOR_FRAMES, radius: 20, draw: drawRotor, glow: glowRotor },
   { id: 'e_moth', w: 70, h: 56, frames: 2, radius: 20, draw: drawMoth, glow: glowMoth },
   {

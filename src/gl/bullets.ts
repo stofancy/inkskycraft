@@ -1,5 +1,4 @@
-// 敌弹：实例化 SDF 渲染。深色描边（alpha 压暗背景）+ 彩色本体 + 白热核心 + 加色光晕，
-// 在纸白与夜色背景上都清晰可辨。
+// 敌弹：实例化 SDF 渲染（增透明角早退减少混合填充率）。
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL } from './util';
 
@@ -9,7 +8,7 @@ export type BulletShape = (typeof BULLET_SHAPES)[number];
 const VS = `#version 300 es
 layout(location=0) in vec4 aA;  // x, y, angle, size
 layout(location=1) in vec4 aB;  // shape, r, g, b
-layout(location=2) in vec4 aC;  // age, alpha, seed, -
+layout(location=2) in vec4 aC;  // age, alpha, seed, speed
 uniform vec2 uView;
 out vec2 vP;
 flat out vec4 vB;
@@ -19,12 +18,12 @@ void main() {
   vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
   float spawn = clamp(aA.w > 0.0 ? aC.x / 0.14 : 1.0, 0.0, 1.0);
   float grow = mix(2.2, 1.0, spawn * spawn);
-  float ext = 2.4 * grow;                 // 四边形半径 = size * ext，留出光晕
+  float ext = 2.4 * grow;
   vec2 local = corner * aA.w * ext;
   float c = cos(aA.z), s = sin(aA.z);
   vec2 p = aA.xy + vec2(local.x * c - local.y * s, local.x * s + local.y * c);
   gl_Position = vec4(p.x / uView.x * 2.0 - 1.0, 1.0 - p.y / uView.y * 2.0, 0.0, 1.0);
-  vP = corner * ext;                      // 以 size 为单位的局部坐标，+x 为飞行方向
+  vP = corner * ext;
   vB = aB;
   vC = vec4(aC.x, aC.y * mix(0.25, 1.0, spawn), aC.z, grow);
   vTrail = aC.w;
@@ -77,7 +76,6 @@ void main() {
   float body = smoothstep(aa, -aa, d);
   float core = smoothstep(-0.28, -0.62, d);
   float outline = smoothstep(0.42, 0.14, d) * (1.0 - body);
-  // 光晕：较窄较柔，避免弹幕密集时糊成一片
   float halo = exp(-max(d, 0.0) * 4.2) * (1.0 - body);
   vec3 col = vB.yzw;
   if (shape == 6) {
@@ -86,13 +84,13 @@ void main() {
   }
   if (shape == 4) core *= 0.4;
   float pulse = 0.85 + 0.15 * sin(uTime * 14.0 + vC.z * 40.0);
-  // 快速弹的短拖尾（沿飞行反方向，加色，不压暗背景）
   float sp = smoothstep(160.0, 420.0, vTrail);
   float tt = clamp(-p.x / 2.3, 0.0, 1.0);
   float trail = sp * step(p.x, 0.0) * (1.0 - tt) * (1.0 - tt) * exp(-p.y * p.y / (0.28 + 0.5 * (1.0 - tt))) * (1.0 - body) * 0.55;
   vec3 emit = col * (body * 1.1 + halo * 0.6 * pulse + trail) + vec3(1.0, 0.97, 0.92) * core * 3.0;
   float alpha = clamp(body + outline * 0.78, 0.0, 1.0);
   float A = vC.y;
+  if (alpha * A < 0.002 && max(emit.r, max(emit.g, emit.b)) * A < 0.004) discard;
   o = vec4(emit * uIntensity * A, alpha * A);
 }`;
 

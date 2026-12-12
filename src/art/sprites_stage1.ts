@@ -2,7 +2,7 @@ import type { SpriteDef } from './types';
 import { PAL, brushStroke, inkOutline, glowDot, symmetric, pathFrom, rng, goldTrim } from './style';
 import type { Pt } from './style';
 import {
-  plate, line, groove, dots, ellipsePath, neonLine, neonSeamDraw, bevel, litFill, bboxOf, orb, rectPath, feather, softShadow, rotated,
+  plate, line, groove, dots, ellipsePath, neonLine, neonSeamDraw, bevel, litFill, bboxOf, orb, rectPath, feather, softShadow,
 } from './b1_helpers';
 
 const NEON = PAL.neonCyan;
@@ -145,8 +145,6 @@ const kite: SpriteDef = {
     glowDot(ctx, 0, 29.4, 3.4, M, 0.3);
   },
 };
-
-void 0; void rng; void goldTrim; void groove; void rectPath; void feather; void rotated; void plate;
 
 // ================= 铜龟 84x84 =================
 function hexPts(cx: number, cy: number, r: number, rot = Math.PI / 6): Pt[] {

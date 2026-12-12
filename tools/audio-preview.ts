@@ -5,7 +5,7 @@ import { createAudio, makeSongOut, scheduleSteps } from '../src/audio';
 import { buildGraph } from '../src/audio/engine';
 import { getSong, MUSIC_IDS } from '../src/audio/songs';
 import { playSfx, SFX_IDS } from '../src/audio/sfx';
-import { VOICE_EVENTS, SFX_FILES } from '../src/audio/materials';
+import { MUSIC_MAP, VOICE_EVENTS, SFX_FILES } from '../src/audio/materials';
 import type { MusicId, Sfx } from '../src/types';
 
 const audio = createAudio();
@@ -13,14 +13,19 @@ const audio = createAudio();
 const $ = (id: string) => document.getElementById(id)!;
 const btn = (host: string, label: string, fn: () => void) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { void audio.init().then(fn); }; $(host).appendChild(b); };
 const musicNames: Partial<Record<MusicId,string>> = { title:'标题 · 群山初晴', stage1:'第一章道中 · 晨山飞行', boss:'铜雀战 · 铜翼封桥' };
-for (const id of MUSIC_IDS) btn('music', musicNames[id] ?? `${id}（未配置素材，静音）`, () => audio.music(id, 0.5));
+for (const id of MUSIC_IDS) btn('music', musicNames[id] ?? `${id}（${MUSIC_MAP[id].file}）`, () => audio.music(id, 0.5));
 btn('music', '■ stop', () => audio.music(null, 0.5));
 for (const id of [...new Set([...SFX_IDS, ...SFX_FILES])]) btn('sfx', id, () => audio.sfx(id, { pan: 0 }));
 for (const event of Object.keys(VOICE_EVENTS)) btn('voice', `${event} · ${VOICE_EVENTS[event].join(' / ')}`, () => audio.sfx(event as Sfx));
 btn('ctl', 'slowmo 1', () => audio.setSlowmo(1)); btn('ctl', 'slowmo 0', () => audio.setSlowmo(0));
 setInterval(() => {
   const samples = audio.diagnostics();
-  $('materials').textContent = samples ? `素材：${Object.values(samples.status).filter(s=>s==='ready').length} 已加载 / ${Object.keys(samples.status).length}；最近播放：${samples.log.slice(-5).map(e=>`${e.event} → ${e.material}`).join(' | ')}` : '点击试听后解锁并加载音频';
+  if (samples) {
+    const counts = { ready: 0, loading: 0, idle: 0, failed: 0 };
+    for (const state of Object.values(samples.status)) counts[state]++;
+    const recent = samples.log.slice(-5).map(e => `${e.event} → ${e.material}`).join(' | ');
+    $('materials').textContent = `已就绪 ${counts.ready} · 加载中 ${counts.loading} · 未请求 ${counts.idle} · 失败 ${counts.failed}　最近播放 ${recent}`;
+  } else $('materials').textContent = '点击试听后解锁并加载音频';
   const b = audio.beat(); $('beat').textContent = `beat ${b.beat.toFixed(2)} phase ${b.phase.toFixed(2)} bpm ${b.bpm.toFixed(1)}`; }, 100);
 
 const SR = 44100;

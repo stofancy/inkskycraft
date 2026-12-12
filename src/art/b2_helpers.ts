@@ -186,18 +186,6 @@ export function stroke(ctx: Ctx, pts: Pt[], w0: number, w1: number, color: strin
   brushStroke(ctx, pts, w0, w1, color, { seed, ...o });
 }
 
-/** 齿轮/锯齿圆。 */
-export function cog(cx: number, cy: number, r: number, teeth: number, depth: number, rot = 0): Shape {
-  const pts: Pt[] = [];
-  for (let i = 0; i < teeth; i++) {
-    const a0 = rot + (i / teeth) * Math.PI * 2, da = (Math.PI * 2) / teeth;
-    for (const [f, rr] of [[0.05, r - depth], [0.2, r], [0.55, r], [0.7, r - depth]] as const) {
-      const a = a0 + da * f; pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]);
-    }
-  }
-  return poly(pts);
-}
-
 /** 炮管（朝 +y）：带高光的圆柱。 */
 export function barrel(ctx: Ctx, x: number, y0: number, y1: number, w: number, t: Tone = TONE.iron): void {
   const s = rrect(x - w / 2, y0, w, y1 - y0, w * 0.3);

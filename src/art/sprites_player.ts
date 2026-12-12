@@ -1,7 +1,7 @@
 import type { SpriteDef } from './types';
 import { PAL, brushStroke, inkOutline, goldTrim, glowDot, symmetric, pathFrom } from './style';
 import type { Pt } from './style';
-import { plate, line, groove, dots, feather, ellipsePath, neonLine, bevel, litFill, bboxOf, softShadow } from './b1_helpers';
+import { plate, line, groove, dots, feather, ellipsePath, bevel, litFill, bboxOf } from './b1_helpers';
 
 // 翼根（未倾斜时相对机身中心）与羽毛几何（左翼局部坐标，翼根为原点）
 const ROOT: Pt = [-4.5, -3];
@@ -9,13 +9,9 @@ const MEMB: Pt[] = [[0, -10], [-7, -9.5], [-15, -3], [-22, 8], [-29, 22], [-22, 
 const F_BASE: Pt[] = [[-20, 10], [-16, 10], [-12, 11], [-9, 12], [-6, 13], [-3, 14]];
 const F_TIP: Pt[] = [[-33, 29], [-29, 31], [-25, 32], [-20, 33], [-14, 34], [-8, 34]];
 
-function wingScale(side: number, t: number): number { return 1 + side * -0.17 * t * -1 * -1 * (side < 0 ? 1 : 1); }
-
 function sideScale(side: -1 | 1, t: number): number {
-  // t<0 左倾：左翼压低（缩短），右翼抬起（拉长）
   return side < 0 ? 1 + 0.22 * t : 1 - 0.22 * t;
 }
-void wingScale;
 
 function drawWing(ctx: CanvasRenderingContext2D, side: -1 | 1, t: number, bx: number): void {
   const s = sideScale(side, t);
@@ -34,16 +30,14 @@ function drawWing(ctx: CanvasRenderingContext2D, side: -1 | 1, t: number, bx: nu
     line(ctx, [[x0 + dx * 0.18, y0 + dy * 0.18], [x0 + dx * 0.9, y0 + dy * 0.9]], lit ? 'rgba(241,232,212,0.55)' : 'rgba(241,232,212,0.25)', 0.6);
   }
   // 翼膜/覆羽
-  const mp = plate(ctx, MEMB, {
+  plate(ctx, MEMB, {
     light: lit ? '#4a4038' : '#33302b', base: lit ? PAL.ink2 : '#1f1a16', dark: PAL.ink, edge: PAL.ink, edgeW: 1.5, seed: 6, wear: 'rgba(241,232,212,0.5)', wearN: 14,
   });
-  // 覆羽鳞片（朱砂）
   for (let i = 0; i < 3; i++) {
-    const y = 0 + i * 4.4;
+    const y = i * 4.4;
     brushStroke(ctx, [[-3, y - 3], [-11 - i * 1.5, y - 1], [-19 + i * 2, y + 6 - i * 0.5]], 4.2 - i * 0.4, 1.2, lit ? PAL.cinnabar : PAL.cinnabar2, { seed: 60 + i, jitter: 0.1 });
     brushStroke(ctx, [[-4, y - 3.7], [-11 - i * 1.5, y - 1.7], [-19 + i * 2, y + 5.2 - i * 0.5]], 0.9, 0.3, 'rgba(255,226,190,0.55)', { seed: 70 + i });
   }
-  void mp;
   // 前缘金边
   const lead = pathFrom([[0, -10], [-7, -9.5], [-15, -3], [-22, 8], [-30, 24]], false, true);
   goldTrim(ctx, lead, 1.3);
@@ -62,16 +56,13 @@ function drawBody(ctx: CanvasRenderingContext2D, t: number, bx: number): void {
   }
   // 引擎舱
   for (const sg of [-1, 1]) {
-    const e = plate(ctx, [[sg * 3.2, 20], [sg * 6.8, 20], [sg * 7.2, 31], [sg * 2.8, 31]].map(([x, y]) => [x, y] as Pt), {
+    plate(ctx, [[sg * 3.2, 20], [sg * 6.8, 20], [sg * 7.2, 31], [sg * 2.8, 31]].map(([x, y]) => [x, y] as Pt), {
       light: PAL.ink3, base: PAL.ink2, dark: PAL.ink, edgeW: 1.3, seed: 12 + sg,
     });
-    void e;
     line(ctx, [[sg * 3, 31.3], [sg * 7.2, 31.3]], PAL.gold, 1.6);
   }
-  // 机身
   const left: Pt[] = [[-1.2, -38.6], [-3.2, -32], [-5.6, -22], [-6.6, -8], [-6.4, 6], [-5.2, 20], [-3.6, 30]];
-  const pts = symmetric(left);
-  const body = plate(ctx, pts, {
+  plate(ctx, symmetric(left), {
     light: '#5b4f44', base: PAL.ink2, dark: PAL.ink, smooth: true, edgeW: 2, seed: 4, wear: 'rgba(241,232,212,0.55)', wearN: 18, blots: 3,
   });
   // 朱砂前甲
@@ -103,7 +94,6 @@ function drawBody(ctx: CanvasRenderingContext2D, t: number, bx: number): void {
   // 机身金边
   goldTrim(ctx, pathFrom([[-4.8, -18], [-5.8, -6], [-5.6, 6]], false, true), 0.9);
   goldTrim(ctx, pathFrom([[4.8, -18], [5.8, -6], [5.6, 6]], false, true), 0.9);
-  void body;
   ctx.restore();
 }
 
@@ -132,15 +122,11 @@ function glowPlayer(ctx: CanvasRenderingContext2D, frame: number): void {
     ctx.restore();
     glowDot(ctx, x, 31.5, 4.5, PAL.glowFire, 0.3);
   }
-  // 翼尖灯
   for (const sg of [-1, 1] as const) {
     const s = sideScale(sg, t);
-    const x = bx + sg * -ROOT[0] + sg * s * -30 * -1 * -1;
-    void x;
     const tx = bx + sg * (-ROOT[0] + s * 0.9 * 31);
     glowDot(ctx, tx, ROOT[1] + 26, 4.2, PAL.cinnabar, 0.3);
   }
-  // 座舱
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const cg = ctx.createRadialGradient(bx - 0.6, -17, 0.3, bx, -15, 6);
@@ -148,7 +134,6 @@ function glowPlayer(ctx: CanvasRenderingContext2D, frame: number): void {
   ctx.fillStyle = cg;
   ctx.beginPath(); ctx.ellipse(bx, -15, 4, 7.5, 0, 0, 7); ctx.fill();
   ctx.restore();
-  void neonLine; void softShadow; void inkOutline; void brushStroke; void groove; void dots; void feather;
 }
 
 const player: SpriteDef = {
@@ -156,37 +141,6 @@ const player: SpriteDef = {
   draw: drawPlayer, glow: glowPlayer,
   anchors: {
     gun: [0, -38], gunL: [-7, -26], gunR: [7, -26], missileL: [-19, 6], missileR: [19, 6], engineL: [-5, 32], engineR: [5, 32],
-  },
-};
-
-// ---- 朱砂火羽弹 16x40（朝上） ----
-const shotRed: SpriteDef = {
-  id: 'player_shot_red', w: 16, h: 40, radius: 4,
-  draw(ctx) {
-    const p = pathFrom([[0, -19], [3.2, -8], [4, 6], [1.6, 17], [0, 19], [-1.6, 17], [-4, 6], [-3.2, -8]], true, true);
-    ctx.fillStyle = PAL.cinnabar; ctx.fill(p);
-    ctx.save(); ctx.clip(p);
-    ctx.fillStyle = PAL.cinnabar3; ctx.fillRect(0, -20, 6, 40);
-    ctx.restore();
-    line(ctx, [[0, -17], [0, 17]], '#ffcf8a', 0.8);
-  },
-  glow(ctx) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const g = ctx.createLinearGradient(0, -19, 0, 19);
-    g.addColorStop(0, '#ffe2b0'); g.addColorStop(0.3, '#ff9a4a'); g.addColorStop(0.7, '#d8391f'); g.addColorStop(1, 'rgba(110,20,9,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.moveTo(0, -19); ctx.quadraticCurveTo(5.6, -6, 3.6, 8); ctx.quadraticCurveTo(2.4, 15, 0, 19); ctx.quadraticCurveTo(-2.4, 15, -3.6, 8); ctx.quadraticCurveTo(-5.6, -6, 0, -19); ctx.fill();
-    // 羽枝
-    ctx.strokeStyle = 'rgba(255,225,170,0.6)'; ctx.lineCap = 'round';
-    for (let i = 0; i < 5; i++) {
-      const y = -10 + i * 5.5, w = 3.6 - Math.abs(i - 1.5) * 0.35;
-      ctx.lineWidth = 0.7;
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(-w, y + 4); ctx.moveTo(0, y); ctx.lineTo(w, y + 4); ctx.stroke();
-    }
-    ctx.lineWidth = 1; ctx.strokeStyle = '#ffe9c0';
-    ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(0, 12); ctx.stroke();
-    ctx.restore();
   },
 };
 
@@ -226,4 +180,4 @@ const missile: SpriteDef = {
   },
 };
 
-export const PLAYER_SPRITES: SpriteDef[] = [player, shotRed, missile];
+export const PLAYER_SPRITES: SpriteDef[] = [player, missile];

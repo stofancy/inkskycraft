@@ -4,18 +4,15 @@ import type { DialogueActor } from '../types';
 
 const LABEL = { calm: '平静', smug: '得意', alarmed: '着急' } as const;
 type Expr = keyof typeof LABEL;
-// public/art/portraits 里已有的表情图；缺的表情回退到 calm。
-const HAVE: Record<string, Expr[]> = {
-  xiaoman: ['calm', 'smug', 'alarmed'], chiyan: ['calm'], laodun: ['calm'], moyuan: ['calm'],
-  suanpan: ['calm'], zhangmen: ['calm'], tongque: ['calm'],
-};
+const ALL_EXPRS: Expr[] = ['calm', 'smug', 'alarmed'];
 const NAMES: Record<string, string> = { xiaoman: '小满', chiyan: '赤燕', laodun: '老盾', moyuan: '墨鸢', suanpan: '算盘', zhangmen: '掌门', tongque: '铜雀', zhilong: '纸龙' };
 const actors: Record<string, DialogueActor> = {};
 for (const id of Object.keys(NAMES)) {
-  const have = HAVE[id];
-  actors[id] = have
-    ? { name: NAMES[id], portrait: `/art/portraits/${id}/calm.png`, expressions: Object.fromEntries(have.map(e => [LABEL[e], `/art/portraits/${id}/${e}.png`])) }
-    : { name: NAMES[id] };
+  actors[id] = {
+    name: NAMES[id],
+    portrait: `art/portraits/${id}/calm.png`,
+    expressions: Object.fromEntries(ALL_EXPRS.map((e) => [LABEL[e], `art/portraits/${id}/${e}.png`])),
+  };
 }
 
 // 台词 ID -> [说话人, 表情, 台词, 时长]

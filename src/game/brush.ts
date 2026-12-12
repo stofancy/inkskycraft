@@ -1,5 +1,5 @@
 // 「一笔」：按住画笔键 → 子弹时间，战机拖出墨迹；松开 → 笔画「斩」，闭环「封」。
-import { clamp, pointInPoly, polyArea, segDist2, segIntersect } from '../core/math';
+import { clamp, dist2, extractLoops, pointInPoly, polyArea, polyBounds, segDist2 } from '../core/math';
 import { CURVES } from '../ui/motion';
 import { PK } from '../gl/particles';
 import type { Renderer } from '../gl/renderer';
@@ -7,21 +7,22 @@ import { RS } from '../gl/ribbons';
 import type { Enemy } from './enemy';
 import type { World } from './world';
 
-const MIN_INK = 0.25;
 const INK_PER_UNIT = 1 / 2600;
-const MAX_TIME = 3.2;
 const STEP = 7;
 const HALF_W = 18;
 
-interface Stroke { pts: number[]; t: number; dur: number }
+interface Stroke { pts: number[]; spds: number[]; t: number; dur: number }
 interface Stamp { x: number; y: number; scale: number; t: number; rot: number; reduced: boolean }
 
 export class Brush {
   active = false;
   pts: number[] = [];
+  /** 与 pts 逐点对应的运笔速率（px/s），用于速度压感：快细飞白、慢粗浓墨。 */
+  private spds: number[] = [];
   private t = 0;
   private strokes: Stroke[] = [];
-  private stamps: Stamp[] = [];
+  stamps: Stamp[] = [];
+  private wdScratch = new Float32Array(1280);
   private readonly motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
   /** 本关封印计数（结算用）。 */
   sealed = 0;
@@ -31,29 +32,47 @@ export class Brush {
   update(realDt: number): void {
     const w = this.w, p = w.player, inp = w.input;
     if (!this.active) {
-      if (inp.pressed('brush')) {
-        if (p.alive && p.entering <= 0 && p.bombT <= 0 && p.ink >= w.progression.brushMods.minInk) this.start();
-        else if (p.alive) w.audio.sfx('menu_back', { vol: 0.5 });
+      if (inp.pressed('brush') || (inp.buffered?.('brush', 110) && inp.down('brush'))) {
+        if (p.alive && p.entering <= 0 && p.bombT <= 0 && p.ink >= w.progression.brushMods.minInk) {
+          inp.consume?.('brush');
+          this.start();
+        } else if (p.alive && inp.pressed('brush')) {
+          w.audio.sfx('menu_back', { vol: 0.5 });
+        }
       }
     } else {
       this.t += realDt;
       const n = this.pts.length;
       const lx = this.pts[n - 2], ly = this.pts[n - 1];
       const d = Math.hypot(p.x - lx, p.y - ly);
+      const speed = realDt > 1e-4 ? d / realDt : 0;
+      w.audio.setBrushLoop?.(true, speed);
       if (d >= STEP) {
         this.pts.push(p.x, p.y);
+        this.spds.push(speed);
         p.ink = Math.max(0, p.ink - d * INK_PER_UNIT * w.progression.brushMods.costScale);
         if (this.pts.length % 6 === 0) {
           w.r.fluid.splat({ x: p.x, y: p.y, r: 9, glow: [0.9, 0.12, 0.04] });
-          w.fx.emitHigh({ x: p.x, y: p.y, vx: (Math.random() - 0.5) * 60, vy: (Math.random() - 0.5) * 60, life: 0.5, size: 2.5, r: 2.4, g: 0.4, b: 0.12, kind: PK.Ember });
+          w.r.partHigh.emitRaw(p.x, p.y, (Math.random() - 0.5) * 60, (Math.random() - 0.5) * 60, 0.5, 2.5, 0.5, 0, 0, 0, 0, 2.4, 0.4, 0.12, 1, 2.4, 0.4, 0.12, PK.Ember);
         }
       }
       if (!inp.down('brush') || p.ink <= 0 || this.t > w.progression.brushMods.maxTime || this.pts.length > 1200 || !p.alive) this.release();
     }
-    for (const s of this.strokes) s.t += realDt;
-    this.strokes = this.strokes.filter((s) => s.t < s.dur);
-    for (const s of this.stamps) s.t += realDt;
-    this.stamps = this.stamps.filter((s) => s.t < 1.6);
+    let sw = 0;
+    for (let i = 0; i < this.strokes.length; i++) {
+      const s = this.strokes[i];
+      s.t += realDt;
+      if (s.t < s.dur) this.strokes[sw++] = s;
+    }
+    this.strokes.length = sw;
+
+    let stw = 0;
+    for (let i = 0; i < this.stamps.length; i++) {
+      const s = this.stamps[i];
+      s.t += realDt;
+      if (s.t < 1.6) this.stamps[stw++] = s;
+    }
+    this.stamps.length = stw;
   }
 
   private start(): void {
@@ -61,34 +80,48 @@ export class Brush {
     this.active = true;
     this.t = 0;
     this.pts = [p.x, p.y];
+    this.spds = [0];
     this.w.audio.sfx('brush_start');
+    this.w.audio.sfx('bullet_time', { vol: 0.45 });
+    this.w.audio.setBrushLoop?.(true, 0);
   }
 
   cancel(): void {
     this.active = false;
     this.pts = [];
+    this.spds = [];
+    this.w.audio.setBrushLoop?.(false);
   }
 
   private release(): void {
     this.active = false;
-    const pts = this.pts;
+    this.w.audio.setBrushLoop?.(false);
+    const pts = this.pts, spds = this.spds;
     this.pts = [];
+    this.spds = [];
     if (pts.length < 8) return;
-    this.strokes.push({ pts, t: 0, dur: 0.9 });
+    this.strokes.push({ pts, spds, t: 0, dur: 0.9 });
     this.resolve(pts);
   }
 
   private resolve(pts: number[]): void {
     const w = this.w;
-    const n = pts.length / 2;
+    const n = pts.length >> 1;
     w.audio.sfx('brush_release');
 
-    // ---- 斩：沿笔画 ----
+    const bb = polyBounds(pts);
+    const bw = w.progression.brushMods.width;
+
+    // ---- 斩：先做笔画总 AABB 粗筛，再逐段检测 ----
     let slashed = 0, erased = 0;
     const hitSet = new Set<Enemy>();
-    for (const e of w.enemies) {
+    const enemies = w.enemies;
+    for (let ei = 0; ei < enemies.length; ei++) {
+      const e = enemies[ei];
       if (!w.targetable(e)) continue;
-      const rr = (e.radius + w.progression.brushMods.width) ** 2;
+      const pad = e.radius + bw;
+      if (e.x + pad < bb.minX || e.x - pad > bb.maxX || e.y + pad < bb.minY || e.y - pad > bb.maxY) continue;
+      const rr = pad * pad;
       for (let i = 0; i < n - 1; i++) {
         if (segDist2(e.x, e.y, pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2], pts[i * 2 + 3]) < rr) {
           hitSet.add(e);
@@ -96,9 +129,13 @@ export class Brush {
         }
       }
     }
-    for (const b of w.bullets.list) {
+    const bl = w.bullets.list;
+    for (let bi = 0; bi < bl.length; bi++) {
+      const b = bl[bi];
       if (b.dead || b.hard) continue;
-      const rr = (b.radius + w.progression.brushMods.width) ** 2;
+      const pad = b.radius + bw;
+      if (b.x + pad < bb.minX || b.x - pad > bb.maxX || b.y + pad < bb.minY || b.y - pad > bb.maxY) continue;
+      const rr = pad * pad;
       for (let i = 0; i < n - 1; i++) {
         if (segDist2(b.x, b.y, pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2], pts[i * 2 + 3]) < rr) {
           w.bulletToGold(b);
@@ -108,49 +145,22 @@ export class Brush {
       }
     }
 
-    // ---- 封：自交闭环 ----
-    const loops: number[][] = [];
-    let i = 0;
-    while (i < n - 3) {
-      let found = false;
-      for (let j = n - 2; j >= i + 2; j--) {
-        const t = segIntersect(
-          pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2], pts[i * 2 + 3],
-          pts[j * 2], pts[j * 2 + 1], pts[j * 2 + 2], pts[j * 2 + 3],
-        );
-        if (t >= 0) {
-          const ix = pts[i * 2] + (pts[i * 2 + 2] - pts[i * 2]) * t;
-          const iy = pts[i * 2 + 1] + (pts[i * 2 + 3] - pts[i * 2 + 1]) * t;
-          const poly = [ix, iy];
-          for (let k = i + 1; k <= j; k++) poly.push(pts[k * 2], pts[k * 2 + 1]);
-          loops.push(poly);
-          i = j + 1;
-          found = true;
-          break;
-        }
-      }
-      if (!found) i++;
-    }
-    // 首尾相近也算闭合
-    if (!loops.length && n > 12) {
-      const dx = pts[0] - pts[(n - 1) * 2], dy = pts[1] - pts[(n - 1) * 2 + 1];
-      if (Math.hypot(dx, dy) < 55) loops.push(pts.slice());
-    }
-
+    // ---- 封：使用共享 extractLoops（忽略小毛刺，支持首尾与前段磁吸闭合） ----
+    const loops = extractLoops(pts, 1500, 120);
     let sealedEnemies = 0, sealedBullets = 0;
-    for (const poly of loops) {
+    for (let li = 0; li < loops.length; li++) {
+      const poly = loops[li];
       const area = polyArea(poly);
       if (area < 1500) continue;
+      const lbb = polyBounds(poly);
       let cx = 0, cy = 0;
-      const m = poly.length / 2;
-      let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
-      for (let k = 0; k < m; k++) {
-        cx += poly[k * 2]; cy += poly[k * 2 + 1];
-        minX = Math.min(minX, poly[k * 2]); maxX = Math.max(maxX, poly[k * 2]);
-        minY = Math.min(minY, poly[k * 2 + 1]); maxY = Math.max(maxY, poly[k * 2 + 1]);
-      }
+      const m = poly.length >> 1;
+      for (let k = 0; k < m; k++) { cx += poly[k * 2]; cy += poly[k * 2 + 1]; }
       cx /= m; cy /= m;
-      for (const e of w.enemies) {
+
+      for (let ei = 0; ei < enemies.length; ei++) {
+        const e = enemies[ei];
+        if (e.x < lbb.minX || e.x > lbb.maxX || e.y < lbb.minY || e.y > lbb.maxY) continue;
         if (!w.targetable(e) || !pointInPoly(e.x, e.y, poly)) continue;
         sealedEnemies++;
         hitSet.delete(e);
@@ -159,24 +169,35 @@ export class Brush {
         w.damage(e, (boss ? 260 : 160) * w.progression.brushMods.damageScale, e.x, e.y, true, 'ink');
         e.data.lastSealedAt = w.t;
       }
-      for (const b of w.bullets.list) {
-        if (b.dead || b.hard || !pointInPoly(b.x, b.y, poly)) continue;
+      for (let bi = 0; bi < bl.length; bi++) {
+        const b = bl[bi];
+        if (b.dead || b.hard) continue;
+        if (b.x < lbb.minX || b.x > lbb.maxX || b.y < lbb.minY || b.y > lbb.maxY) continue;
+        if (!pointInPoly(b.x, b.y, poly)) continue;
         w.bulletToGold(b);
         sealedBullets++;
       }
-      // 印章与演出
+
+      // 印章与重砸演出（严格保持 fx_seal 缩放 [0.96, 1.04] 契约，以光环+冲击波+飞瓣放大气势）
       const size = Math.sqrt(area);
-      this.stamps.push({ x: cx, y: cy, scale: Math.min(1.5, Math.max(0.35, size / 256 * 1.2)), t: 0,
-        rot: (Math.random() - 0.5) * Math.PI / 30, reduced: this.motionPreference.matches });
-      w.fx.shockwave(cx, cy, size * 1.1, 14, 0.6);
+      this.stamps.push({
+        x: cx, y: cy, scale: Math.min(1.5, Math.max(0.35, size / 256 * 1.2)), t: 0,
+        rot: (Math.random() - 0.5) * Math.PI / 30, reduced: this.motionPreference.matches,
+      });
+      w.fx.shockwave(cx, cy, size * 1.15, 15, 0.62);
       w.fx.shake(0.45);
+      w.fx.impulse(0, 8);
       w.fx.flash(0.18, [1.0, 0.25, 0.12]);
-      w.r.fluid.splat({ x: cx, y: cy, r: size * 0.35, radial: true, vx: 500, ink: [0.75, 0.06, 0.03, 0.55], glow: [1.4, 0.2, 0.06] });
-      for (let k = 0; k < 90 * w.fx.density; k++) {
-        const x = minX + Math.random() * (maxX - minX), y = minY + Math.random() * (maxY - minY);
+      w.r.partHigh.emitRaw(cx, cy, 0, 0, 0.42, size * 0.35, size * 0.95, 0, 0, 0, 0, 2.2, 0.45, 0.12, 0.85, 1.4, 0.18, 0.05, PK.Ring);
+      w.r.fluid.splat({ x: cx, y: cy, r: size * 0.35, radial: true, vx: 520, ink: [0.75, 0.06, 0.03, 0.55], glow: [1.4, 0.2, 0.06] });
+      const pl = w.r.partLow, ph = w.r.partHigh;
+      const cnt = Math.round(90 * w.fx.density);
+      const spanX = lbb.maxX - lbb.minX, spanY = lbb.maxY - lbb.minY;
+      for (let k = 0; k < cnt; k++) {
+        const x = lbb.minX + Math.random() * spanX, y = lbb.minY + Math.random() * spanY;
         if (!pointInPoly(x, y, poly)) continue;
-        w.fx.emit({ x, y, vx: (Math.random() - 0.5) * 120, vy: -80 - Math.random() * 120, drag: 1.2, grav: 90, life: 1.6, size: 5, spin: 5, rot: Math.random() * 6, r: 0.8, g: 0.08, b: 0.05, a: 0.95, kind: PK.Petal });
-        w.fx.emitHigh({ x, y, vx: (Math.random() - 0.5) * 200, vy: -150 - Math.random() * 200, drag: 2, life: 1.1, size: 3, spin: 9, r: 2.2, g: 1.5, b: 0.4, kind: PK.Leaf });
+        pl.emitRaw(x, y, (Math.random() - 0.5) * 120, -80 - Math.random() * 120, 1.6, 5, 1, Math.random() * 6, 5, 1.2, 90, 0.8, 0.08, 0.05, 0.95, 0.8, 0.08, 0.05, PK.Petal);
+        ph.emitRaw(x, y, (Math.random() - 0.5) * 200, -150 - Math.random() * 200, 1.1, 3, 0.6, 0, 9, 2, 0, 2.2, 1.5, 0.4, 1, 2.2, 1.5, 0.4, PK.Leaf);
       }
       w.audio.sfx('seal');
     }
@@ -191,24 +212,23 @@ export class Brush {
     }
     if (slashed) w.audio.sfx('slash');
 
-    // 笔锋墨迹注入流体：顺着笔势甩出
+    // 笔锋墨迹注入流体
     for (let k = 0; k < n - 1; k += 3) {
       const x = pts[k * 2], y = pts[k * 2 + 1];
       const dx = pts[k * 2 + 2] - x, dy = pts[k * 2 + 3] - y;
-      const l = Math.hypot(dx, dy) || 1;
-      w.r.fluid.splat({ x, y, r: 11, vx: (dx / l) * 700, vy: (dy / l) * 700, ink: [0.012, 0.01, 0.01, 0.55], glow: [0.8, 0.1, 0.03] });
+      const inv = 1 / (Math.hypot(dx, dy) || 1);
+      w.r.fluid.splat({ x, y, r: 11, vx: dx * inv * 700, vy: dy * inv * 700, ink: [0.012, 0.01, 0.01, 0.55], glow: [0.8, 0.1, 0.03] });
     }
 
-    // 计分与倍率
     const bonus = slashed * 2 + sealedEnemies * 6 + Math.floor(sealedBullets * 0.3) + Math.floor(erased * 0.1);
     w.addChain(bonus);
     if (loops.length && (sealedEnemies || sealedBullets)) {
       const lp = loops[0];
-      const pts2 = lp.length / 2;
+      const pts2 = lp.length >> 1;
       let cx = 0, cy = 0;
       for (let k = 0; k < pts2; k++) { cx += lp[k * 2]; cy += lp[k * 2 + 1]; }
       w.ui.popup(cx / pts2, Math.max(60, cy / pts2 - 170), `封 ×${sealedEnemies + sealedBullets}`, 'seal');
-      w.addScore((sealedEnemies * 3000 + sealedBullets * 200));
+      w.addScore(sealedEnemies * 3000 + sealedBullets * 200);
     }
     if (slashed) w.ui.popup(pts[(n - 1) * 2], pts[(n - 1) * 2 + 1] - 30, `斩 ×${slashed}`, 'chain');
     w.progression.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies);
@@ -218,43 +238,64 @@ export class Brush {
   }
 
   draw(r: Renderer, time: number): void {
-    const cin: [number, number, number] = [1.9, 0.28, 0.08];
+    const cinR = 1.9, cinG = 0.28, cinB = 0.08;
     if (this.active && this.pts.length >= 4) {
-      const n = this.pts.length / 2;
-      const wd = new Float32Array(n);
+      const n = this.pts.length >> 1;
+      if (this.wdScratch.length < n) this.wdScratch = new Float32Array(n * 2);
+      const wd = this.wdScratch.subarray(0, n);
       for (let i = 0; i < n; i++) {
         const head = Math.min(1, i / 5), tail = Math.min(1, (n - 1 - i) / 3 + 0.35);
-        wd[i] = HALF_W * (0.35 + 0.65 * head) * tail * (0.9 + 0.1 * Math.sin(i * 0.7 + time * 10));
+        // 速度压感：运笔越慢越粗重浓墨，疾走越细锐带飞白感
+        const sp = this.spds[i] ?? 260;
+        const pressure = clamp(1.24 - sp / 950, 0.58, 1.24);
+        wd[i] = HALF_W * pressure * (0.35 + 0.65 * head) * tail * (0.92 + 0.08 * Math.sin(i * 0.7 + time * 10));
       }
-      r.ribbonTop.strip(this.pts, wd, RS.Brush, cin[0], cin[1], cin[2], 1);
-      // 起点提示：回到这里即可闭合
-      const pulse = 0.6 + 0.4 * Math.sin(time * 12);
-      r.bullets.add(this.pts[0], this.pts[1], 0, 10 * pulse + 6, 4, 1.8, 0.3, 0.1, 1, 0.8, 0.3);
+      r.ribbonTop.strip(this.pts, wd, RS.Brush, cinR, cinG, cinB, 1);
+
+      // 起点脉冲 + 闭合磁吸引导线（当笔尖靠近起点 120px 内，拉起金色预闭合引导）
+      const sx = this.pts[0], sy = this.pts[1];
+      const ex = this.pts[this.pts.length - 2], ey = this.pts[this.pts.length - 1];
+      const nearClose = n >= 6 && dist2(sx, sy, ex, ey) <= 14400;
+      const pulse = 0.65 + 0.35 * Math.sin(time * (nearClose ? 20 : 12));
+      r.bullets.add(sx, sy, 0, (nearClose ? 15 : 10) * pulse + 6, 4, nearClose ? 2.4 : 1.8, nearClose ? 1.5 : 0.3, nearClose ? 0.35 : 0.1, 1, 0.85, 0.3);
+      if (nearClose) {
+        r.ribbonTop.line(ex, ey, sx, sy, 4.5, RS.Warn, 2.3, 1.4, 0.35, 0.75);
+      }
     }
-    for (const s of this.strokes) {
+    for (let si = 0; si < this.strokes.length; si++) {
+      const s = this.strokes[si];
       const u = s.t / s.dur;
-      const n = s.pts.length / 2;
-      const wd = new Float32Array(n);
+      const n = s.pts.length >> 1;
+      if (this.wdScratch.length < n) this.wdScratch = new Float32Array(n * 2);
+      const wd = this.wdScratch.subarray(0, n);
       for (let i = 0; i < n; i++) {
         const head = Math.min(1, i / 5), tail = Math.min(1, (n - 1 - i) / 5);
-        wd[i] = HALF_W * (1 + 0.6 * (1 - u)) * (0.3 + 0.7 * Math.min(head, tail));
+        const sp = s.spds[i] ?? 260;
+        const pressure = clamp(1.22 - sp / 950, 0.6, 1.22);
+        wd[i] = HALF_W * pressure * (1 + 0.6 * (1 - u)) * (0.3 + 0.7 * Math.min(head, tail));
       }
       const hot = Math.max(0, 1 - u * 6);
-      r.ribbonTop.strip(s.pts, wd, RS.Brush, cin[0] + hot * 2, cin[1] + hot * 1.6, cin[2] + hot, 1 - u * u);
+      r.ribbonTop.strip(s.pts, wd, RS.Brush, cinR + hot * 2, cinG + hot * 1.6, cinB + hot, 1 - u * u);
     }
-    for (const s of this.stamps) {
-      // 与界面印章共用 460ms 弹簧；幅度相对闭环尺寸，保留 1.6s 生命期及透明度时序。
+    for (let i = 0; i < this.stamps.length; i++) {
+      const s = this.stamps[i];
+      // 与界面印章共用 460ms 弹簧；严格保留 [0.96, 1.04] 区间及 1.6s 生命期与透明度契约
       const t = clamp(s.t / 0.46, 0, 1);
       const scale = s.scale * (s.reduced ? 1 : clamp(1.04 - 0.04 * CURVES.spring(t), 0.96, 1.04));
       const a = Math.min(1, s.t / 0.12) * Math.min(1, (1.6 - s.t) / 0.5);
-      r.top.add('fx_seal', { x: s.x, y: s.y, rot: s.rot, sx: scale, sy: scale, alpha: a * 0.92, glow: 1.5,
-        flash: !s.reduced && s.t < 0.15 ? 0.6 : 0 });
+      r.top.add('fx_seal', {
+        x: s.x, y: s.y, rot: s.rot, sx: scale, sy: scale, alpha: a * 0.92, glow: 1.5,
+        flash: s.reduced ? 0 : Math.max(0, 1 - s.t * 8),
+      });
     }
   }
 
   clear(): void {
-    this.cancel();
-    this.strokes = [];
-    this.stamps = [];
+    this.active = false;
+    this.pts = [];
+    this.spds = [];
+    this.strokes.length = 0;
+    this.stamps.length = 0;
+    this.w.audio.setBrushLoop?.(false);
   }
 }
