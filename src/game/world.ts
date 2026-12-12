@@ -892,13 +892,29 @@ export class World implements G {
     const active = this.bossPhaseLimit > 0;
     // 登场、换招、封印与退场没有可打的阶段。停火后未拆完的机关仍属原阶段。
     if (!active && !b.data.objective) return null;
+    // 首领战的机关指令集中在血条旁。弹道里只画路径、锁扣和最后三秒的计时环。
+    let hint = b.data.hudHint ?? b.data.weakLabel;
+    if (this.stageIndex === 3) {
+      const cue = this.enemies.find(e => !e.dead && (e.data.cue === 'arrayEye' ||
+        (e.data.cue === 'lightning' && e.data.linkTo != null)));
+      if (cue?.data.cue === 'arrayEye') {
+        if (cue.invulnerable) hint = '飞过金线，解锁' + cue.data.weakLabel;
+        else if (active && this.t - cue.data.openedAt < 1.5) hint = cue.data.openHint;
+      } else if (cue) {
+        const target = this.enemies.find(e => e.id === cue.data.linkTo);
+        const part = target?.data.bodyPhase === 'fin' ? '鱼鳍' : '鼓心';
+        hint = cue.data.weakWeapon === 'red' ? '横移出红线，等雷落' : '飞入青线，或射' + part;
+      }
+    } else if (this.stageIndex === 2 && this.enemies.some(e => !e.dead && e.data.braces && e.data.weakWeapon === 'blue')) {
+      hint = '松手放船';
+    }
     return {
       name: b.def.boss?.name ?? b.def.name ?? '',
       hp: b.hpFrac,
       phasesLeft: this.bossPhases + (active ? 0 : 1),
       timerKind: b.data.objective ? 'objective' : b.data.offer ? 'offer' : 'survive',
       timer: active ? this.bossPhaseLimit - this.bossPhaseT : undefined,
-      hint: b.data.hudHint ?? b.data.weakLabel,
+      hint,
     };
   }
 

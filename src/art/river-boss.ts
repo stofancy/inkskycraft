@@ -168,13 +168,7 @@ export function drawRiverEncounter(c: Ctx, e: Enemy, w: World, marker: Label, ar
   if (cue === 'riverBoss') objectives(c, e, w, label, arrow);
   else if (cue === 'tide') tide(c, e, w, label, arrow);
   else if (cue === 'home') home(c, e, w);
-  else if (cue === 'lanternRun') drawRiverFleet(c, e, w, label, arrow);
-  else {
-    drawRiverFleet(c, e, w, (x, y, hint, color) => {
-      const choice = !w.brush.active && e.data.remaining > 3;
-      marker(x, y, choice ? '划缆或射掉镜架' : hint, color);
-    }, arrow);
-  }
+  else drawRiverFleet(c, e, w, label, arrow);
   c.globalAlpha = 1;
   // 弹道经过题签、铜链、灯舟时保留可见的弹体。
   c.globalCompositeOperation = 'destination-out';

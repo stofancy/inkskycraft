@@ -345,7 +345,13 @@ export function createUI(): GameUI & PresentationUI {
     setText('quick', quick ? `${key}　${quick.name}${wait}` : '');
     toggle('quickReady', R.quick, 'ready', !!quick && quick.available && !wait && s.ink >= quick.cost);
     movesDock.hidden = !active;
-    const feedback = active?.feedback ?? '';
+    // 单键成功已有机旁题字和按键冷却。仅让未标在按键上的指令招及失败原因占用消息位。
+    let feedback = active?.feedback ?? '';
+    if (feedback && (device === 'touch' || !compact)) {
+      const keyMove = device === 'touch' && guard && feedback.startsWith(guard.name) ? guard : quick;
+      if (keyMove && feedback === keyMove.name + '！') feedback = '';
+      if (keyMove && feedback.startsWith(keyMove.name + ' · 冷却')) feedback = keyMove.name + ' · 冷却中';
+    }
     if (prev.moveFeedback !== feedback) {
       prev.moveFeedback = feedback; motion.clear(moveFeedbackEl);
       if (feedback) { moveFeedbackEl.textContent = feedback; moveFeedbackEl.classList.add('on'); motion.enter(moveFeedbackEl, 'sweep'); }
@@ -458,18 +464,20 @@ export function createUI(): GameUI & PresentationUI {
     const roomForBoss = banded && margin >= type * 8;
     ik.classList.toggle('banded', banded);
     ik.classList.toggle('boss-room', roomForBoss);
-    const bossParent = roomForBoss ? hostL : play;
-    if (bossEl.parentElement !== bossParent) bossParent.insertBefore(bossEl, roomForBoss ? null : challengeEl);
+    const bossParent = banded ? hostL : play;
+    if (bossEl.parentElement !== bossParent) bossParent.insertBefore(bossEl, banded ? null : challengeEl);
     ik.style.setProperty('--speech-y', `${banded ? viewport.h - margin + 24 : compact ? 92 : viewport.h * .52 + 70}px`);
     if (banded) {
       const inset = type * .85;
       ik.style.setProperty('--band-font', type + 'px');
-      set(dock, rect.x + inset, viewport.h - margin, rect.w - 2 * inset, margin);
-      set(movesDock, rect.x + rect.w * .55, viewport.h - type * 1.65, rect.w * .45 - inset, type * 1.65);
+      const width = Math.min(viewport.w, Math.max(rect.w, 420));
+      const left = (viewport.w - width) / 2;
+      set(dock, left + inset, viewport.h - margin, width - 2 * inset, margin);
+      set(movesDock, left + width * .55, viewport.h - type * 1.65, width * .45 - inset, type * 1.65);
     } else if (compact) {
       const x = rect.x + 222 * u, width = rect.w - 444 * u;
       set(dock, x, rect.y + 6 * u, width, 174 * u);
-      // 上方预留给得分和 WebGL 招式题字，下方为 Boss 血条。
+      // 上方预留给得分，下方为首领血条。
       set(movesDock, rect.x + 16 * u, rect.y + 152 * u, 186 * u, 40 * u);
     } else {
       const dockHeight = wings && viewport.h <= 600 ? 144 : 294;
@@ -1487,15 +1495,18 @@ export function createUI(): GameUI & PresentationUI {
 
   // --- 结算
   function buildResults(d?: ScreenData) {
-    scr.classList.add('dim');
+    ik.append(scr);
+    scr.classList.add('result-screen');
     const r: StageResult = d?.results ?? { stage: 1, stageName: '', score: 0, kills: 0, graze: 0, sealed: 0, maxChain: 0, noMiss: false, bonus: 0 };
-    const p = h('div', 'panel res', '', scr);
-    p.innerHTML = `<div class="rh"><span class="t">第${CN[r.stage] ?? r.stage}幕</span><span class="n">${esc(r.stageName)}</span><span class="t">完</span></div><div class="pline"></div>`;
+    const scene = RESULT_SCENES[r.stage];
+    scr.style.setProperty('--result-art', `url("${publicURL('art/results/' + (scene?.image ?? 'bridge') + '-waiting.webp')}")`);
+    const p = h('section', 'panel res', '', scr);
+    p.setAttribute('aria-label', '本幕战绩');
+    p.innerHTML = `<div class="rh"><span class="t">第${CN[r.stage] ?? r.stage}幕</span><span class="n">${esc(r.stageName)}</span><span class="t">完</span></div>`;
     let scroll: HTMLElement | undefined;
     const mission = MISSIONS[r.stage];
     if (mission && r.rescued !== undefined) {
       const saved = r.rescued, full = saved >= mission.max;
-      const scene = RESULT_SCENES[r.stage];
       const title = full ? mission.full : saved ? scene.partial(saved === 2 ? '两' : CN[saved]) : scene.waiting;
       const note = saved ? `已得 ${fmt(saved * 10000)} 分` : scene.hint;
       const result = h('div', 'mission-result' + (full ? ' full' : ''), '', p);
@@ -1508,15 +1519,15 @@ export function createUI(): GameUI & PresentationUI {
     type L = [string, number | null, string?];
     const lines: L[] = [['击破', r.kills], ['擦弹', r.graze], ['封印', r.sealed], ['最高连笔', r.maxChain], ['无失误', null], ['当前得分', r.score], ['结算加分', r.bonus, '+']];
     if (r.ripostes !== undefined) lines.splice(3, 0, ['反击弹数', r.ripostes]);
+    const ledger = h('div', 'ledger', '', p);
     const els: { row: HTMLElement; v: HTMLElement; val: number | null; pre: string }[] = [];
     for (const [l, val, pre = ''] of lines) {
-      const row = h('div', 'rr', `<span class="rl">${l}</span><span class="rv"></span>`, p);
+      const row = h('div', 'rr', `<span class="rl">${l}</span><span class="rv"></span>`, ledger);
       els.push({ row, v: row.querySelector('.rv') as HTMLElement, val, pre });
     }
-    const tot = h('div', 'rr tot', '<span class="rl">总　计</span><span class="rv"></span>', p);
+    const tot = h('div', 'rr tot', '<span class="rl">总　计</span><span class="rv"></span>', ledger);
     els.push({ row: tot, v: tot.querySelector('.rv') as HTMLElement, val: r.score + r.bonus, pre: '' });
-    const next = h('div', 'rnext', '继　续', p);
-    next.addEventListener('click', () => { if (done) ev.onResultsDone(); });
+    const next = h('button', 'rnext', '跳过计分', p);
     let done = false;
     const t0 = performance.now();
     const STEP = 130, COUNT = 380;
@@ -1524,9 +1535,8 @@ export function createUI(): GameUI & PresentationUI {
       done = true;
       if (scroll) { scroll.classList.add('settled'); motion.clear(scroll); }
       els.forEach((e) => { e.row.classList.add('on'); e.v.textContent = e.val === null ? '' : e.pre + fmt(e.val); paintNoMiss(e); });
-      next.classList.add('on'); motion.enter(next);
-      setHint('confirm');
-      hint!.style.display = 'none';
+      next.textContent = '继　续';
+      next.classList.add('on');
     };
     const paintNoMiss = (e: (typeof els)[number]) => {
       if (e.val === null) e.v.innerHTML = r.noMiss ? '<span class="stampx">无失误</span>' : '<span class="none">—</span>';
@@ -1549,6 +1559,7 @@ export function createUI(): GameUI & PresentationUI {
     };
     raf = requestAnimationFrame(tick);
     onConfirm = () => { if (done) ev.onResultsDone(); else { cancelAnimationFrame(raf); finish(); } };
+    next.addEventListener('click', onConfirm);
     onBack = onConfirm;
   }
 

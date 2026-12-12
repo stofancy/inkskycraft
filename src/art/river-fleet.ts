@@ -4,7 +4,7 @@ import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
 import { BOARD_RADIUS, ESCORT_TIME, FERRY, MOORING, type LanternRun } from '../stages/stage2_rescue';
 import { GATE, type ShoalRun } from '../stages/stage2_chase';
-import { brushStroke, pathFrom } from './style';
+import { brushStroke, cueClock, pathFrom } from './style';
 
 type Ctx = CanvasRenderingContext2D;
 type Marker = (x: number, y: number, value: string, color: string) => void;
@@ -52,12 +52,18 @@ function moored(c: Ctx, e: Enemy, w: World, label: Marker, arrow: Arrow) {
   const x = (post+bow)/2, y = e.y;
   rope(c, bow, y, post, y, ready ? jade : violet, ready ? 0 : 4*Math.cos(w.t*6));
   if (!w.brush.active) {
-    const u = Math.min(1, w.real % 1.65);
-    const tip = y-67+137*u;
-    const guide = pathFrom([[x,y-70],[x,y+68]],false);
-    c.setLineDash([5,10]); stroke(c,guide,silk,2.5); c.setLineDash([]);
-    brushStroke(c,[[x,tip-52],[x,tip-23],[x,tip-7]],.8,8,gold);
+    const u = Math.min(1, (w.real % 1.45) / 1.05);
+    const tip = y - 64 + 140 * u;
+    const guide = pathFrom([[x,y-78],[x,y+76]],false);
+    stroke(c,guide,ink,8);
+    c.setLineDash([8,11]); stroke(c,guide,silk,4); c.setLineDash([]);
+    brushStroke(c,[[x,y-78],[x,(tip+y-78)/2],[x,tip-5]],.85,8,gold);
     arrow(x,tip,Math.PI/2,gold);
+  }
+  if (e.data.braces) {
+    const near = Math.abs(w.player.x - x) < 94 && Math.abs(w.player.y - (y - 124)) < 90;
+    cueClock(c, x, near ? y + 124 : y - 124, e.data.remaining, gold);
+    return;
   }
   label(x,y-135,ready ? '松手放船' : '划断紫缆',ready ? jade : silk);
 }

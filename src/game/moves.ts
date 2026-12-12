@@ -307,7 +307,7 @@ export class MoveSystem {
     }
     this.stopLeft = Math.max(this.stopLeft, move.id === 'cut' ? 0.065 : 0.045);
     w.fx.shake(move.id === 'cut' ? 0.13 : 0.075);
-    w.r.moveTitles.spawn(move.id, w.real);
+    w.r.moveTitles.spawn(move.id, w.real, x, y);
     w.audio.sfx(`move:${move.id}`);
   }
 

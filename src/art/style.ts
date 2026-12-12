@@ -268,3 +268,17 @@ export function glyph(
   ctx.fillText(ch, x, y + size * 0.04);
   ctx.restore();
 }
+
+/** 机关最后三秒。数字给出剩余秒数，短弧随关卡时钟连续缩短。 */
+export function cueClock(c: CanvasRenderingContext2D, x: number, y: number, left: number, color: string) {
+  if (!(left > 0 && left <= 3)) return;
+  c.save();
+  c.beginPath(); c.arc(x, y, 35, 0, Math.PI * 2);
+  c.fillStyle = '#081621eb'; c.fill();
+  c.beginPath(); c.arc(x, y, 31, -Math.PI / 2, Math.PI * (2 * left / 3 - .5));
+  c.lineWidth = 5; c.strokeStyle = color; c.stroke();
+  c.font = 'bold 39px "InkskyNumbers", sans-serif';
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fffae7';
+  c.fillText(String(Math.ceil(left)), x, y + 1);
+  c.restore();
+}

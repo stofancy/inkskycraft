@@ -6,6 +6,7 @@ import type { World } from '../game/world';
 import { STORM } from '../stages/stage3_storm';
 import type { CloudWeb } from '../stages/stage3_web';
 import { drawSignOffer } from './kunpeng';
+import { cueClock } from './style';
 
 type Ctx = CanvasRenderingContext2D;
 type Label = (x: number, y: number, text: string, color: string) => void;
@@ -111,7 +112,15 @@ function drawLanes(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
     if (storm === 'fork' && !armed)
       label(x, e.y - 116, (x < 450 ? '左 · 火力' : '右 · 泼墨') + clock(remaining), ice);
   }
-  if (armed) {
+  if (e.data.linkTo != null) {
+    if (!armed) {
+      const near = Math.abs(w.player.x - e.x) < 94 && Math.abs(w.player.y - (e.y - 90)) < 90;
+      cueClock(c, e.x, near ? e.y + 90 : e.y - 90, remaining, ice);
+    } else if (safe) {
+      c.beginPath(); c.moveTo(e.x - 19, e.y - 88); c.lineTo(e.x - 5, e.y - 74); c.lineTo(e.x + 22, e.y - 103);
+      outline(c, jade, 7);
+    }
+  } else if (armed) {
     const x = lines.length === 2 ? 450 : e.x;
     label(x, e.y - 116, safe ? '已避开 · 等雷落' : '横移出红线', safe ? jade : red);
   } else if (storm !== 'fork') {
@@ -122,7 +131,7 @@ function drawLanes(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
   arc(c, w.player.x, w.player.y, 6, armed ? (safe ? jade : red) : '#fffbe4');
 }
 
-function drawArrayEye(c: Ctx, eye: Enemy, w: World, label: Label, arrow: Arrow) {
+function drawArrayEye(c: Ctx, eye: Enemy, w: World, arrow: Arrow) {
   const { x, y } = eye;
   const radius = eye.data.openRadius ?? 0;
   if (eye.invulnerable) {
@@ -149,7 +158,6 @@ function drawArrayEye(c: Ctx, eye: Enemy, w: World, label: Label, arrow: Arrow) 
     c.fillStyle = '#473222'; c.fill(); outline(c, gold, 4);
     c.beginPath(); c.moveTo(x, y - 55); c.lineTo(x, y - 49);
     c.strokeStyle = gold; c.lineWidth = 5; c.stroke();
-    label(x, y - 115, '飞过金线解锁', gold);
     return;
   }
 
@@ -170,8 +178,6 @@ function drawArrayEye(c: Ctx, eye: Enemy, w: World, label: Label, arrow: Arrow) 
   const dx = 68 + 5 * Math.cos(w.real * 5);
   arrow(x - dx, y, 0, jade);
   arrow(x + dx, y, Math.PI, jade);
-  const hint = age < 1.5 && eye.data.openHint;
-  label(x, y - 98, hint || '射破' + eye.data.weakLabel, jade);
 }
 
 function drawCloudWeb(c: Ctx, knot: Enemy, w: World, label: Label, arrow: Arrow) {
@@ -230,7 +236,7 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
   } else if (e.data.cue === 'cloudWeb') {
     drawCloudWeb(c, e, w, label, arrow);
   } else if (e.data.cue === 'arrayEye') {
-    drawArrayEye(c, e, w, label, arrow);
+    drawArrayEye(c, e, w, arrow);
   } else if (e.data.cue === 'stormAid') {
     drawAid(c, e, w, label, arrow);
   } else if ((e.data.storm === 'link' || e.data.storm === 'seal') && e.data.weakWeapon !== 'red') {
