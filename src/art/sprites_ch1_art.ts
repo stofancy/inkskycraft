@@ -1,6 +1,7 @@
 // 第一章玩家机与敌机分镜。只登记已接入的家族，同族共享 PNG。
 import type { SpriteDef } from './types';
 import { bindActorSheet } from './sheets';
+import { stage1ExtraSprites } from './sprites_stage1_extra';
 
 const ENEMY_ART: Record<string, string> = {
   e_hornet: 'hornet', e_sealbee: 'hornet',
@@ -11,8 +12,8 @@ const ENEMY_ART: Record<string, string> = {
   e_chariot: 'carrier', e_bellboat: 'carrier', e_bridgebreaker: 'carrier',
   e_mountainape: 'ape',
 };
-/** 使用分镜的敌机贴图 id；世界更新时据此按 sheet.fps 推进帧。 */
-export const SHEETED = new Set<string>();
+/** 第一幕的机械和贴图分镜都由世界按机龄推进。 */
+export const SHEETED = new Set(stage1ExtraSprites.filter(d => d.frames).map(d => d.id));
 
 // 16 帧分镜里的平飞、左倾和右倾映射回旧画法的五种姿势。仅当 PNG 加载失败才使用。
 const BANK = [2, 2, 2, 2, 1, 1, 0, 0, 2, 2, 2, 2, 3, 3, 4, 4];

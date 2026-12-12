@@ -68,6 +68,26 @@ export function drawSwordSweep(c: CanvasRenderingContext2D, w: World, hilt: Enem
   c.translate(450, 600);
   c.scale(zoom, zoom);
   c.translate(hilt.x - 450 - post.shake[0], hilt.y - 600 - post.shake[1]);
+  // 铜柄叠在尾羽上，朱漆护手从两侧扣住可击断的位置，留出中间的光刃和弹道。
+  if (Math.hypot(w.player.x - hilt.x, w.player.y - hilt.y) > 80 &&
+      !w.bullets.list.some(b => !b.dead && Math.hypot(b.x - hilt.x, b.y - hilt.y) < b.size + 49)) {
+    c.save();
+    c.rotate(hilt.angle);
+    c.lineJoin = c.lineCap = 'round';
+    const grip = 17 + 6 * (1 - t);
+    c.beginPath();
+    for (const side of [-1, 1]) {
+      c.moveTo(side * grip, -19);
+      c.lineTo(side * (grip + 11), -14);
+      c.lineTo(side * (grip + 6), 0);
+      c.lineTo(side * (grip + 11), 14);
+      c.lineTo(side * grip, 19);
+    }
+    c.strokeStyle = '#341514'; c.lineWidth = 11; c.stroke();
+    c.strokeStyle = '#ff6937'; c.lineWidth = 7; c.stroke();
+    c.strokeStyle = '#fff4ad'; c.lineWidth = 3; c.stroke();
+    c.restore();
+  }
   // 将左右两刀都映射为向左扫。剑柄与肩轴之间的空段不涂色。
   c.scale(Math.sign(end), 1);
   const a = Math.abs(hilt.angle), limit = Math.abs(end);
