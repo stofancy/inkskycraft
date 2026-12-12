@@ -32,8 +32,8 @@ export const MirrorFish: EnemyDef = {sprite:'e_mirrorfish',hp:22,score:300,
   *ai(e,g): Co {e.vy=135;e.data.weakWeapon='blue';for(;;){const a=target(e,g);g.laser(e.x,e.y,a,{warn:1.1,duration:0.35,width:6,color:'cyan',follow:e});yield* g.wait(cadence(g,3.5));e.vx=-e.vx+(e.x<450?35:-35);}}};
 export const NetSpider: EnemyDef = {sprite:'e_netspider',hp:20,score:350,
   *ai(e,g): Co {e.vy=125;e.data.weakWeapon='purple';for(;;){yield* g.wait(cadence(g,2.5));const side=e.x<450?1:-1;g.laser(e.x,e.y,side>0?0:PI,{warn:1.1,duration:0.45,length:210,width:6,color:'violet',follow:e});}}};
-export const TideShuttle: EnemyDef = {sprite:'e_tideshuttle',hp:14,score:240,
-  *ai(e,g): Co {e.vy=135;yield* g.wait(1.1);const a=target(e,g);g.laser(e.x,e.y,a,{warn:0.9,duration:0.05,width:4,color:'cyan',follow:e});e.stop();yield* g.wait(0.95);e.vel(a,330);yield* g.wait(1.4);e.vy=-140;e.vx*=0.4;yield* g.wait(0.8);e.vy=230;}};
+// 潮梭与岸边的浪线由同一段追逐脚本驱动。
+export const TideShuttle: EnemyDef = {sprite:'e_tideshuttle',hp:14,score:240};
 export const BellEel: EnemyDef = {sprite:'e_belleel',hp:20,score:320,
   *ai(e,g): Co {e.vy=165;for(;;){yield* g.wait(cadence(g,3));g.fx.charge(e.x,e.y,48,1,[0.3,1.3,1.6]);yield* g.wait(1);shot(e,g,'crystal');if(g.difficulty.intelligence>0.3){for(const ally of g.liveEnemies().filter(a=>a!==e&&a.data.contentRole==='normal'&&Math.abs(a.y-e.y)<90).slice(0,2))shot(ally,g);}}}};
 export const Umbrella: EnemyDef = {sprite:'e_umbrellaguest',hp:76,score:850,

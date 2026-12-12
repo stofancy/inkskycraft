@@ -5,17 +5,18 @@ import { STAGE2_ENEMIES } from './stage2_enemies';
 import { waveCheckpoint } from './checkpoints';
 import { Mirage, Pagoda } from './stage2_boss';
 import { intercept, lanternRun, rescue, spawnBoat, type Escort, type Mission } from './stage2_rescue';
+import { chase, chaseWave, type ChaseWave } from './stage2_chase';
 
 const chapters=['渡灯','拆税舟','宝塔记忆','蜃还名'];
 type Kind=keyof typeof STAGE2_ENEMIES;
-type Formation='shoal'|'cross'|'bank'|'wake'|'dive'|'lantern';
+type Formation='shoal'|'cross'|'bank'|'wake'|'lantern';
 interface Attack {
   bodies:number;
   formation:Formation;
   main:Kind;
   leader?:Kind;
 }
-type Encounter=Attack | {mission:Mission;bodies:number};
+type Encounter=Attack | ChaseWave | {mission:Mission;bodies:number};
 
 function wave(bodies:number,formation:Formation,main:Kind,leader?:Kind):Attack {
   return {bodies,formation,main,leader};
@@ -42,10 +43,11 @@ const river:Encounter[][]=[
     wave(8,'wake','belleel','netspider'), wave(5,'shoal','moth','mirrorfish'),
   ],
   [
-    wave(8,'dive','paperray','tideshuttle'), wave(10,'cross','rotor','lampboat'), wave(6,'dive','moth','tideshuttle'),
+    chaseWave(8,'paperray','tideshuttle',-1,'p'), chaseWave(10,'rotor','lampboat',1),
+    chaseWave(6,'moth','tideshuttle',1,'missile'),
     {mission:'pursuit',bodies:2},
-    wave(10,'wake','rotor','mirrorfish'), wave(12,'shoal','belleel','taxcrab'),
-    wave(8,'dive','paperray','tideshuttle'), wave(3,'lantern','lantern'),
+    chaseWave(10,'rotor','mirrorfish',-1), chaseWave(12,'belleel','taxcrab',1),
+    chaseWave(8,'paperray','tideshuttle',-1,'bomb'), wave(3,'lantern','lantern'),
   ],
 ];
 export const STAGE2_ENCOUNTERS=river.flatMap((waves,c)=>waves.map(w=>({...w,chapter:chapters[c]})));
@@ -60,7 +62,6 @@ function entry(formation:Formation,i:number,count:number,side:number){
     case 'cross':return {x:450+wing*(285-rank%3*74),y:-52,gap:.32};
     case 'bank':return {x:450+side*(285-(i/(count-1))*570),y:-60,gap:.38};
     case 'wake':return {x:lane+wing*(65+rank%2*52),y:-60,gap:i%2 ? .6 : .17};
-    case 'dive':return {x:450+side*([0,-270,270,-140,140][i%5]),y:-54,gap:i%3 ? .28 : .75};
     // 金灯上游留一道空隙。直上可领泼墨，斜穿敌阵去对岸取追踪弹。
     case 'lantern':return {x:450+side*(i/(count-1)*290-200),y:-30,gap:.18};
   }
@@ -98,7 +99,7 @@ function* attack(g:G,w:Attack,side:number,escort?:Escort,openBank=0):Co {
     yield* lanternRun(g,side);
     return;
   }
-  const limit=w.formation==='dive' ? 5.7 : w.formation==='shoal' ? 4.2 : 5.2;
+  const limit=w.formation==='shoal' ? 4.2 : 5.2;
   yield* g.until(()=>fleet.every(n=>n.dead) || g.t>=start+limit,limit);
 }
 
@@ -128,7 +129,8 @@ export const STAGE2:StageDef={
       g.scrollSpeed(pace,2);
       if(!g.seekingCheckpoint){
         if(c>0) g.card(`灯河 · ${chapters[c]}`,`CHAPTER ${c+1}`);
-        g.caption('老盾',['听见橹声了。左岸还有一船人。','前面是税关。两条水道，只够带一条船过去。','塔影底下那一点光，是船家给我们的信号。','最后一船人冲出来了，后头跟着两张网。'][c],3.5);
+        // 末段一入水道，青璃就要报近道和潮头。
+        if(c<3) g.caption('老盾',['听见橹声了。左岸还有一船人。','那批电池早就空了。谁还在给天城供电？','原契就藏在塔里。看，塔下有船在求救！'][c],3.5);
       }
       let escort:Escort|undefined;
       let bank=c%2 ? 1 : -1;
@@ -149,7 +151,8 @@ export const STAGE2:StageDef={
         if(c===3 && i===7){
           g.bg(0,.05,2);g.bg(3,.9,2);g.scrollSpeed(38,2);
         }
-        yield* attack(g,w,i%2 ? -bank : bank,i===4 ? escort : undefined,i===5 ? escort?.side : undefined);
+        if('chase' in w) yield* chase(g,w,escort);
+        else yield* attack(g,w,i%2 ? -bank : bank,i===4 ? escort : undefined,i===5 ? escort?.side : undefined);
         if(i===5) escort=undefined;
         if(i===4 && c<3) yield* g.growthChoice(c+1);
         if(i===1 || i===4 || i===6) g.drop('p',450+(i%3-1)*180,240);

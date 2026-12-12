@@ -3,6 +3,7 @@ import { clamp, lerp, TAU } from '../core/math';
 import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
 import { BOARD_RADIUS, ESCORT_TIME, FERRY, MOORING, type LanternRun } from '../stages/stage2_rescue';
+import { GATE, type ShoalRun } from '../stages/stage2_chase';
 import { brushStroke, pathFrom } from './style';
 
 type Ctx = CanvasRenderingContext2D;
@@ -251,6 +252,101 @@ function lanternRun(c: Ctx, run: LanternRun, w: World, label: Marker, arrow: Arr
   if(result)label(450,660,result==='miss' ? '灯已漂远' : result==='bomb' ? '接到泼墨' : '接到追踪弹',result==='miss' ? silk : jade);
 }
 
+// 青旗沿外侧水道指路。门开后，金色水流仅覆盖能抢道的水面。
+function shoal(c: Ctx, run: ShoalRun, w: World, label: Marker, arrow: Arrow) {
+  const {leader,side,x,warning,open,claimedAt,wakes}=run;
+  const {y,half,depth}=GATE;
+  const t=w.t-run.start,age=w.t-claimedAt;
+  const post=w.r.post,zoom=post.zoom+post.inkMode*.028;
+  c.translate(450,600); c.scale(zoom,zoom); c.translate(-450-post.shake[0],-600-post.shake[1]);
+
+  // 浪头位置取实际判定线。只在预警时补半透明水沫，出浪后让出整条光束。
+  if(t<warning){
+    for(const wave of wakes){
+      if(wave.dead)continue;
+      c.save(); c.translate(wave.x,wave.y); c.rotate(wave.angle);
+      const foam=new Path2D();
+      for(let i=0;i<22;i++){
+        const u=(i*51+t*345)%1100;
+        const d=i%2?1:-1;
+        foam.moveTo(u,d*7);
+        foam.quadraticCurveTo(u-20,d*9,u-46,d*(13+Math.sin(i*13+t*6)*4));
+      }
+      c.globalAlpha=.35+.3*t/warning;
+      stroke(c,foam,'#e76f51',5);stroke(c,foam,silk,1.6);
+      c.restore();
+    }
+  }
+  if(!open && !leader.dead && t<warning){
+    const lx=leader.x,ly=leader.y;
+    c.save(); c.translate(lx,ly); c.rotate(leader.angle);
+    const wake=new Path2D('M-24 -21 Q-35 11 -27 63 T-47 166 M-19 35 Q-30 61 -26 105');
+    const hull=new Path2D('M-2 -45 L-18 -10 L-15 22 L-24 40 M-3 -32 L-10 -20 M-5 9 L-6 21 L-14 30');
+    for(const d of [1,-1]){
+      c.scale(d,1);
+      stroke(c,wake,'#5ee4ea80',9); stroke(c,wake,'#dcfffdcc',2);
+      stroke(c,hull,ink,5);stroke(c,hull,gold,2);
+      c.beginPath();
+      for(let i=0;i<18;i++){
+        const u=(i*.17+t*2)%1;
+        const px=-27-16*u+Math.sin(i*2.6)*15,py=u*148;
+        c.moveTo(px,py);c.lineTo(px-1,py-10*(1-u));
+      }
+      c.lineWidth=2.5;c.strokeStyle='#dbfffbce';c.stroke();
+    }
+    c.restore();
+    const ring=hoop(lx,ly,69,1-t/warning);
+    stroke(c,ring,ink,9);stroke(c,ring,gold,5);
+    label(clamp(lx,135,765),ly-100,leader.invulnerable?'领梭出水':'击落领梭',gold);
+  }
+  if(!claimedAt && wakes.some(l=>!l.dead)){
+    const outer=450+side*248;
+    for(const d of [-1,1]){
+      const px=outer+d*60,py=815;
+      const pole=pathFrom([[px,py-31],[px,py+59]],false);
+      stroke(c,pole,ink,7);stroke(c,pole,gold,3);
+      const flag=pathFrom([[px,py-29],[px+d*49,py-8+5*Math.cos(8*t)],[px,py+8]]);
+      c.fillStyle='#125348'; c.fill(flag);stroke(c,flag,jade,2.6);
+    }
+    for(let j=0;j<3;j++)arrow(outer,844+j*31-(t*62)%31,-Math.PI/2,jade);
+    label(outer,754,'青旗绕行',jade);
+  }
+  if(!open){
+    // 拦河木是领梭控制的闸门，和救舟时能用笔划断的紫缆区分开。
+    const gate=pathFrom([[x-half+14,y],[x+half-14,y]],false);
+    stroke(c,gate,ink,16);stroke(c,gate,'#864922',10);
+    c.save();c.setLineDash([16,15]);stroke(c,gate,gold,8);c.restore();
+    if(t>=warning)label(x,y-72,'近道已封',silk);
+  }else{
+    const p=w.player;
+    const reward={p:p.power<8?'火力':'积分',missile:p.missile<4?'追踪弹':'积分',bomb:p.bombs<7?'泼墨':''}[run.prize];
+    if(claimedAt)c.globalAlpha=clamp(1-age,0,1);
+    c.save();c.translate(x,y);c.scale(half,depth);
+    const bank=c.createRadialGradient(0,0,.2,0,0,1);
+    bank.addColorStop(0,'#ffc048aa');bank.addColorStop(1,'#ffc04800');
+    c.fillStyle=bank;c.fillRect(-1,-1,2,2);c.restore();
+    if(!claimedAt){
+      const left=half*(1-t/run.duration);
+      stroke(c,pathFrom([[x-half,y+depth],[x+half,y+depth]],false),ink,7);
+      stroke(c,pathFrom([[x-left,y+depth],[x+left,y+depth]],false),gold,4);
+    }
+    for(let j=0;j<3;j++){
+      const py=y+depth-((t*95+j*44)%(depth*2-16));
+      const chevron=pathFrom([[x-39,py],[x,py-15],[x+39,py]],false);
+      stroke(c,chevron,ink,8);stroke(c,chevron,gold,4);
+    }
+    label(x,y-105,claimedAt?'抢道成功':reward?'穿门拿'+reward:'穿门冲刺',claimedAt?jade:gold);
+  }
+  // 镜头震动和运笔慢放期间，仍能看见穿过题签的弹体与自身机心。
+  c.globalAlpha=1;c.globalCompositeOperation='destination-out';
+  c.fillStyle=ink;c.beginPath();
+  c.ellipse(w.player.x,w.player.y,40,49,0,0,TAU);
+  for(const b of w.bullets.list)if(!b.dead){
+    c.moveTo(b.x+b.size+7,b.y);c.arc(b.x,b.y,b.size+7,0,TAU);
+  }
+  c.fill();
+}
+
 export function drawPaperKite(c: Ctx, x: number, y: number, angle: number, u: number) {
   c.save(); c.translate(x, y); c.rotate(angle + Math.PI/2);
   for(const d of [-1,1]) {
@@ -277,5 +373,6 @@ export function drawRiverFleet(c: Ctx, e: Enemy, w: World, marker: Marker, arrow
   if (cue === 'pursuit') pursuit(c,e,w,label,arrow);
   if (cue === 'castOff') castOff(c,e,w);
   if (cue === 'lanternRun') lanternRun(c,e.data.run,w,label,arrow);
+  if (cue === 'shoalRun') shoal(c,e.data.race,w,label,arrow);
   c.restore();
 }
