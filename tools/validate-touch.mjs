@@ -15,6 +15,10 @@ const report = { checks: [], errors: [] };
 try {
   const page = await browser.newPage();
   page.on('pageerror', e => report.errors.push(e.message));
+  // 开发时重建字体也会触发整页刷新，令正在派发的触点失去接收页面。
+  await page.setRequestInterception(true);
+  page.on('request', req => new URL(req.url()).pathname.endsWith('/@vite/client')
+    ? req.respond({ contentType: 'text/javascript', body: 'export {};' }) : req.continue());
   const cdp = await page.createCDPSession();
   const viewport = (width, height) => page.setViewport({width, height, hasTouch:true, isMobile:true});
   const frame = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
@@ -28,7 +32,7 @@ try {
     if (type === 'touchStart') serial += 2;
     return cdp.send('Input.dispatchTouchEvent', {
       type, touchPoints: points.map((p,i) => ({id:serial+i, ...p})),
-    });
+    }, {timeout:10000});
   };
   const tap = async id => {
     await dispatch('touchStart', await center(id));
@@ -216,6 +220,11 @@ try {
     await row('设置');
     await checkPage('settings',width,'.settings-panel');
     if (width===390) {
+      assert.equal(await page.evaluate(()=>window.__game.settings.voiceEnabled),true);
+      await row('配音');
+      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('inksky.settings.v1')).voiceEnabled),false);
+      await row('配音');
+      assert.equal(await page.evaluate(()=>window.__game.settings.voiceEnabled),true);
       await row('自动射击');
       assert.equal(await page.evaluate(()=>window.__game.settings.autoFire),false);
       const slider = await center(null,panel+' .mi:nth-child(6) .sl');
@@ -272,6 +281,9 @@ try {
   }
   report.checks.push('键盘模式横屏布局');
   assert.deepEqual(report.errors,[]);
+} catch (error) {
+  if (!report.errors.length) report.errors.push(error.message);
+  throw error;
 } finally {
   writeFileSync(out+'/validation.json', JSON.stringify(report,null,2));
   console.log(JSON.stringify(report));
