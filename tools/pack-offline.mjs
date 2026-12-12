@@ -23,13 +23,27 @@ function publicURL(path) {
     bytes = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   }
-  // file: 打开的署名页不能读取原页面的 blob:null 录音，给它独立的试听源。
-  if (!path.startsWith('audio/music/')) node.textContent = '';
-  if (path === 'audio/credits.html') {
-    bytes = new TextDecoder().decode(bytes).replace(/href="(music\/[^"]+)"/g,
-      (_, track) => 'href="data:audio/ogg;base64,' + document.getElementById('audio/' + track).textContent + '"');
+  // file: 打开的署名页不能读取原页面的 blob:null 录音。让 Blob 逐段拼装试听源，
+  // 避免把全部配乐的 Base64 和中文展平成一份双字节长字符串。
+  let parts = [bytes];
+  if (node.id === 'audio/credits.html') {
+    const html = new TextDecoder().decode(bytes);
+    parts = [];
+    let start = 0;
+    for (const link of html.matchAll(/href="(music\/[^"]+)"/g)) {
+      const track = document.getElementById('audio/' + link[1]);
+      parts.push(html.slice(start, link.index), 'href="data:audio/ogg;base64,', track.textContent, '"');
+      start = link.index + link[0].length;
+    }
+    parts.push(html.slice(start));
   }
-  return node.dataset.url = URL.createObjectURL(new Blob([bytes], { type: node.dataset.mime }));
+  node.dataset.url = URL.createObjectURL(new Blob(parts, { type: node.dataset.mime }));
+  // 保留尚未播放的曲目，确保看完署名后仍能重新开局和切换关卡。
+  if (node.id === 'audio/credits.html') {
+    for (const track of document.querySelectorAll('[id^="audio/music/"][data-url]')) track.textContent = '';
+  }
+  if (!node.id.startsWith('audio/music/') || document.getElementById('audio/credits.html').dataset.url) node.textContent = '';
+  return node.dataset.url;
 }
 
 function listen() {
@@ -94,12 +108,13 @@ const assets = [...files].sort().map(path => {
       '<details><summary>字体授权</summary><pre style="white-space:pre-wrap">' + licences.join('\n') +
       '</pre></details></main><script>(' + listen + ')()</script>'));
   }
-  return '<script type="application/octet-stream" id="' + path + '" data-mime="' + mime + '">' + bytes.toString('base64') + '</script>';
+  return '<div id="' + path + '" data-mime="' + mime + '">' + bytes.toString('base64') + '</div>';
 });
 const js = (await bundle('src/main.ts', 'iife')).replace(/<\/script/gi, '<\\/script');
 const page = readFileSync(join(root, 'index.html'), 'utf8').replace(/<link rel="preload"[^>]*>\s*/g, '');
 const entry = '<script type="module" src="./src/main.ts"></script>';
 if (!page.includes(entry)) throw new Error('index.html 缺少游戏入口 ' + entry);
-const html = page.replace(entry, () => assets.join('\n') + '\n<script>' + js + '</script>');
+// Base64 不含 HTML 标记字符。整段按隐藏文本解析，省去逐项处理脚本标签的开销。
+const html = page.replace(entry, () => '<div hidden inert translate="no">' + assets.join('\n') + '</div>\n<script>' + js + '</script>');
 writeFileSync(out, html);
 console.log(out, (Buffer.byteLength(html) / 1048576).toFixed(1) + ' MiB', files.size + ' 项内嵌资源');
