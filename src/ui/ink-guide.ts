@@ -2,7 +2,7 @@
 import { deckHeight, drawBridgeAnchor, drawRescueBridge, porterX } from '../art/rescue-bridge';
 import { drawRaceHud } from './lantern-race';
 import { drawConvoy } from '../art/convoy';
-import { drawFirstArt } from '../art/first-art';
+import { drawFirstArt, firstArtLesson } from '../art/first-art';
 import { drawFeatherRain, drawSwordSweep } from '../art/sword-sweep';
 import { drawCommand } from '../art/command';
 import { drawRiverEncounter } from '../art/river-boss';
@@ -213,7 +213,6 @@ function fieldCue(c: Ctx, e: Enemy, w: World) {
   }
   if (e.data.cue === 'swordSweep') return drawSwordSweep(c, w, e);
   if (e.data.cue === 'convoy') return drawConvoy(c, w, e);
-  if (e.data.cue === 'firstArt') return drawFirstArt(c, w);
   if (e.data.cue === 'gate') return drawGate(c, w, e);
   const label = (x: number, y: number, message: string, color: string) => {
     c.save();
@@ -457,7 +456,11 @@ export class InkGuide {
     const s = w.trial, rescue = w.player.deathbombT > 0;
     const cue = playing && !rescue && !s && !w.bridge ? w.enemies.find(e => !e.dead && (e.data.cue || e.data.bodyPhase === 'revoke') &&
       (e.data.cue !== 'castOff' || e.data.escortTarget || w.t-e.data.savedAt < 1.3)) : undefined;
-    if (!playing || (!rescue && !s && !cue && !w.bridge && !w.race)) {
+    // 两排车共用一次示范。出招成功就收起整层，后排入场时不能重新挂出空画布。
+    const teaching = cue?.data.cue === 'firstArt';
+    const lesson = teaching ? firstArtLesson(w) : undefined;
+    const hasCue = teaching ? !!lesson : !!cue;
+    if (!playing || (!rescue && !s && !hasCue && !w.bridge && !w.race)) {
       if (this.ctx) this.ctx.canvas.hidden = true;
       return;
     }
@@ -493,6 +496,7 @@ export class InkGuide {
     if (rescue) return drawDeathbomb(c, w);
     if (w.race) return drawRaceHud(c, w.race);
     if (w.bridge) return drawRaid(c, w);
+    if (lesson) return drawFirstArt(c, w, lesson);
     if (!s) return fieldCue(c, cue!, w);
     c.fillStyle = s.target ? '#09171344' : '#fae6b51a';
     c.fillRect(0, 0, 900, 1200);

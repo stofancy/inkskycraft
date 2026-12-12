@@ -5,7 +5,7 @@ import type { World } from '../game/world';
 type Ctx = CanvasRenderingContext2D;
 const ink = '#192721', gold = '#ffdf82', jade = '#80ffdb';
 
-function lesson(w: World) {
+export function firstArtLesson(w: World) {
   const card = w.progression.passiveHud()[0];
   if (!card || card.triggers || !w.player.alive || w.player.bombT > 0) return;
   const brush = card.id === 'W1' || card.id === 'W2';
@@ -15,14 +15,16 @@ function lesson(w: World) {
   const cars = w.enemies.filter(e => !e.dead && e.data.cue === 'firstArt' && e.y >= (brush ? 312 : 135) && e.y <= 360);
   if (!cars.length) return;
   const row = cars.filter(e => e.data.rear === cars[0].data.rear);
+  if (card.id === 'B1' && row.length < 2) return;
   const loop = card.id === 'W2';
   const left = row[0].x - 68, right = row[row.length - 1].x + 68;
   const y = row[0].y - (loop ? 90 : 0);
   return { id: card.id, row, left, right, y, loop, brush };
 }
+type Lesson = NonNullable<ReturnType<typeof firstArtLesson>>;
 
 export function firstArtOrigin(w: World, left: boolean): [number, number] {
-  const l = lesson(w);
+  const l = firstArtLesson(w);
   return l?.brush ? [left ? l.right : l.left, l.y] : [w.player.x, w.player.y];
 }
 
@@ -37,7 +39,7 @@ function arrow(c: Ctx, x: number, y: number, a: number) {
   trace(c, '#fff6ce', 6); c.restore();
 }
 
-function stroke(c: Ctx, l: NonNullable<ReturnType<typeof lesson>>, w: World) {
+function stroke(c: Ctx, l: Lesson, w: World) {
   const { left, right, y, row, loop } = l;
   const { active, pts } = w.brush;
   const ready = active && pts.length >= 8 && (loop ? extractLoops(pts).some(p => row.some(e => pointInPoly(e.x, e.y, p)))
@@ -65,7 +67,7 @@ function stroke(c: Ctx, l: NonNullable<ReturnType<typeof lesson>>, w: World) {
   return prefix + (loop ? '圈住车队' : '横斩车队');
 }
 
-function aim(c: Ctx, l: NonNullable<ReturnType<typeof lesson>>, w: World) {
+function aim(c: Ctx, l: Lesson, w: World) {
   const { id, row } = l, p = w.player;
   const touch = w.input.device === 'touch', pad = w.input.device === 'gamepad';
   const focus = touch ? '集中' : pad ? 'LT' : 'Shift';
@@ -76,7 +78,6 @@ function aim(c: Ctx, l: NonNullable<ReturnType<typeof lesson>>, w: World) {
   if (id === 'B1') {
     const i = row.indexOf(car);
     const next = row[i + 1] ?? row[i - 1];
-    if (!next) return;
     const end = next.x - x;
     c.beginPath(); c.moveTo(x, y + 62); c.lineTo(x + t * end, y + 62); trace(c, jade, 4);
     arrow(c, x + t * end, y + 62, end > 0 ? 0 : TAU / 2);
@@ -96,9 +97,7 @@ function aim(c: Ctx, l: NonNullable<ReturnType<typeof lesson>>, w: World) {
   return '按住 ' + fire + focus + '，瞄准同一辆车';
 }
 
-export function drawFirstArt(c: Ctx, w: World) {
-  const l = lesson(w);
-  if (!l) return;
+export function drawFirstArt(c: Ctx, w: World, l: Lesson) {
   const p = w.player;
   c.save();
   // 上冲时给机心留空，题签换到另一侧。
