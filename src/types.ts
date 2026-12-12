@@ -184,6 +184,7 @@ export interface UIEvents {
   onStart(resume?: import('./game/journey').Journey): void;
   onRaceStart?(): void;
   onTestStart?(options: import('./game/test-options').TestRunOptions): void;
+  onPause?(): void;
   onResume(): void;
   onQuitToTitle(): void;
   onContinue(yes: boolean): void;

@@ -189,7 +189,10 @@ export function createUI(): GameUI & PresentationUI {
  <div class="score"><div class="lbl"><span data-k="streak">得分</span><span class="mv" data-k="mult"></span></div>
   <div class="digits" data-k="score"></div><div class="chain-clock" data-k="chainClock" aria-hidden="true"><i></i></div></div>
  <div class="fps" data-k="fps"></div></div>`;
-    hostR.innerHTML = `<div class="hud">
+    hostR.innerHTML = `<div class="flight-controls" data-k="flightControls">
+  <span data-k="flyKey"></span><button type="button" class="hud-pause">暂停 <span data-k="pauseKey"></span></button>
+ </div>
+ <div class="hud">
  <div class="inkrow" data-k="inkrow">
   <div class="ink" data-k="ink">${INK_SVG}
     <div class="ink-state" data-k="inkState"></div><div class="ink-value" data-k="inkValue"></div>
@@ -206,6 +209,7 @@ export function createUI(): GameUI & PresentationUI {
  <div class="quick-status" data-k="quick"></div>
  <div class="passive-dock" data-k="passiveDock"></div></div>`;
     for (const e of ik.querySelectorAll<HTMLElement>('[data-k]')) R[e.dataset.k!] = e;
+    R.flightControls.querySelector('button')!.addEventListener('click', () => ev.onPause?.());
     movesDock = h('div', 'moves-dock off', '', ik);
     moveFeedbackEl = h('div', 'move-feedback-card', '', movesDock);
     moveFeedbackEl.setAttribute('aria-live', 'polite');
@@ -302,6 +306,18 @@ export function createUI(): GameUI & PresentationUI {
     setText('inkValue', `${Math.floor(Math.min(1, Math.max(0, s.ink)) * 100)}%`);
     setText('inkState', rush ? '返墨' : s.brushResult ?? (s.brushActive ? '运笔中' : s.inkReady ? '墨' : '回墨中'));
     setText('charge', rush ? `追击 ${(Math.ceil(rush * 50) / 10).toFixed(1)} 秒` : `蓄势 ${Math.round(charge * 12)} / 12`);
+    if (prev.flightDevice !== device) {
+      const fly = device === 'gamepad' ? '左摇杆飞行' : 'WASD 飞行';
+      const pause = device === 'gamepad' ? 'Start' : 'Esc';
+      // 无侧栏的键鼠、手柄首局借用原通知位，保留整张画面的落笔范围。
+      if (compact && !prev.flightDevice && device !== 'touch' && !noticeL.querySelector('.battle-notice')) {
+        notice(fly + '　' + pause + ' 暂停', 3.5);
+      }
+      prev.flightDevice = device;
+      R.flightControls.hidden = device === 'touch';
+      setText('flyKey', fly);
+      setText('pauseKey', pause);
+    }
     const brushHint = device === 'touch' ? '滑动左侧摇杆，在战场画墨' : device === 'gamepad' ? '按住 RT 用摇杆运笔' : '鼠标拖画或 C + 方向键';
     const guard = s.activeMoves?.moves.find(m => m.id === 'guard');
     const guardKey = device === 'touch' ? '点按' : device === 'gamepad' ? 'L3' : 'E';
@@ -490,7 +506,7 @@ export function createUI(): GameUI & PresentationUI {
       // 上方预留给得分，下方为首领血条。
       set(movesDock, rect.x + 16 * u, rect.y + 152 * u, 186 * u, 40 * u);
     } else {
-      const dockHeight = wings && viewport.h <= 600 ? 144 : 294;
+      const dockHeight = wings ? (viewport.h <= 600 ? 144 : 294) : Math.min(294, viewport.h * .48 - 8);
       const bottom = wings ? 116 : 0;
       set(dock, colInset, wings ? viewport.h - bottom - dockHeight : viewport.h * .52, colWidth, dockHeight);
       set(movesDock, rect.x + rect.w + (sideR - colWidth) / 2, viewport.h - bottom - (wings ? 36 : 86), colWidth, wings ? 36 : 64);
@@ -745,6 +761,10 @@ export function createUI(): GameUI & PresentationUI {
       return;
     }
     if (k === 'talent' || k === 'shop') {
+      if (device === 'touch') {
+        hint.textContent = k === 'shop' ? '点选补给购买，或保留券继续' : '点选一式，立即生效';
+        return;
+      }
       hint.innerHTML = '<b>← →</b> 选择　' + (g ? '<b>A</b> 确认' : '<b>Z / Enter</b> 确认') +
         (k === 'shop' ? (g ? '　<b>B</b> 保留券' : '　<b>X / Esc</b> 保留券') : '');
       return;
@@ -1151,6 +1171,21 @@ export function createUI(): GameUI & PresentationUI {
     };
     row.adjust = cycle;
     row.activate = () => cycle(1);
+    const picker = h('div', 'quick-picker');
+    value.replaceWith(picker);
+    const arrow = (direction: number) => {
+      const button = h('button', 'quick-step', '', picker);
+      button.setAttribute('aria-label', direction < 0 ? '上一招' : '下一招');
+      button.addEventListener('click', e => {
+        e.stopPropagation();
+        focus(rows.indexOf(row), false);
+        ev.onMenuSound('ok');
+        cycle(direction);
+      });
+    };
+    arrow(-1);
+    picker.append(value);
+    arrow(1);
     paint();
     return row;
   }

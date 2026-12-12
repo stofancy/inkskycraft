@@ -30,6 +30,18 @@ const RAW = /* css */ `
 /* ---------- HUD 宿主 ---------- */
 .host{position:absolute;transition:opacity .35s;display:flex;justify-content:center;align-items:flex-start;padding-top:60h}
 .host.off{opacity:0}
+/* 舷侧留白放飞行键与暂停，指针只在按钮上截取。触屏用下方操作区。 */
+.flight-controls{position:absolute;top:max(4px,10h);width:min(calc(100% - 32px),max(150px,var(--column-width)));
+  display:flex;align-items:center;justify-content:space-between;container-type:inline-size;
+  font-size:clamp(12px,16h,18px);color:var(--paper);white-space:nowrap;text-shadow:0 1px 3px #000}
+.flight-controls[hidden],.host.c .flight-controls,.host.off .flight-controls,.presentation-hidden .flight-controls{display:none}
+.hud-pause{display:flex;align-items:center;gap:.48em;background:none;border:0;cursor:pointer;pointer-events:auto;
+  min-height:max(30px,38h);font:inherit;color:var(--paper);text-shadow:inherit;touch-action:manipulation}
+.hud-pause::before{content:"";width:.22em;height:.85em;border-inline:.18em solid var(--gold)}
+@container(max-width:145px){.hud-pause::before{display:none}}
+.hud-pause span{font-family:var(--font-number);color:var(--gold)}
+.hud-pause:hover,.hud-pause:focus-visible{color:#ffdd95;text-shadow:0 0 .9em #ffb552}
+.host.r:not(.c):has(.flight-controls:not([hidden])){padding-top:max(42px,60h)}
 .hud{display:flex;flex-direction:column;gap:22h;width:var(--column-width);text-shadow:0 1px 3px #000c;
   font-size:clamp(12px,16h,20px);color:var(--paper2);font-variant-numeric:tabular-nums}
 .lbl{font-size:14h;letter-spacing:.32em;color:var(--gold);display:flex;align-items:baseline;gap:8h;white-space:nowrap}
@@ -228,8 +240,12 @@ const RAW = /* css */ `
 .quick-status:empty,.host.c .quick-status{display:none}
 .quick-row{display:grid;grid-template-columns:auto 1fr auto;row-gap:4u}
 .quick-row .ms{font-size:.76em;letter-spacing:.06em;color:var(--gold);opacity:1}
-.quick-row .ms::before{content:'‹ ';color:var(--paper2)}
-.quick-row .ms::after{content:' ›';color:var(--paper2)}
+.quick-picker{display:flex;align-items:center}
+.quick-step{width:1.35em;height:1em;border:none;background:none;font:inherit;color:var(--paper2);cursor:pointer;display:grid;place-items:center}
+.quick-step::before{content:"";width:.31em;height:.31em;border-top:1.5px solid;border-left:1.5px solid;transform:rotate(-45deg)}
+.quick-step:last-child::before{transform:rotate(135deg)}
+.quick-step:hover,.quick-step:focus-visible{color:#ffe4a2}
+.touch-sheet .quick-step{width:36px;height:40px}
 .quick-info{grid-column:2/-1;min-height:2.8em;font-size:19u;line-height:1.4;letter-spacing:.025em;color:var(--paper2)}
 .book-open .quick-info{display:none}
 .title-menu{width:13.4em;position:absolute;top:43%;left:var(--side);min-width:0;margin:0;gap:.3em}
@@ -424,7 +440,7 @@ const RAW = /* css */ `
 .qte{z-index:10}
 .move-entry .move-conditions{color:#d1bf99;font-variant-numeric:tabular-nums}
 /* 演出边签：宽屏独立侧栏，窄屏顶部三行。尺寸采用 CSS 像素保证可读性。 */
-.presentation-dock{position:absolute;pointer-events:none;z-index:12;display:grid;grid-template-rows:60px 194px 32px;gap:4px;color:var(--paper)}
+.presentation-dock{position:absolute;pointer-events:none;z-index:12;display:grid;grid-template-rows:60px minmax(0,1fr) 32px;gap:4px;color:var(--paper)}
 .presentation-hidden .presentation-dock{display:none}
 .presentation-dock>div{position:relative;min-width:0;inset:auto}
 .presentation-dock .cardl,.presentation-dock .warnl{grid-row:1;grid-column:1}
@@ -461,6 +477,12 @@ const RAW = /* css */ `
   .ik:not(.compact) .c-t,.ik:not(.compact) .w-name{font-size:20px}
   .ik:not(.compact) .c-s,.ik:not(.compact) .w-sub{font-size:12px}
   .ik:not(.compact) .battle-notice,.ik:not(.compact) .combo-banner{font-size:14px;letter-spacing:0}
+}
+@media(max-height:560px){
+  .ik:not(.compact):not(.touch-wings) .presentation-dock{grid-template-rows:44px minmax(0,1fr) 28px}
+  .ik:not(.compact) .dialogue-text{font-size:13px;min-height:0;line-height:1.4}
+  .ik:not(.compact) .speaker{padding:0;min-height:0;margin-bottom:3px}
+  .ik:not(.compact) .portrait,.ik:not(.compact) .c-s,.ik:not(.compact) .w-sub{display:none}
 }
 .compact .presentation-dock{grid-template-rows:44u 92u 30u;gap:4u}
 .compact .card,.compact .warn,.compact .communication{gap:10u}

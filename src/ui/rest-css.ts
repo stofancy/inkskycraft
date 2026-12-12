@@ -50,7 +50,7 @@ export const REST_CSS = /* css */ `
 .rest-panel .rest-menu .mi{font-size:1.06em;padding:.53em 1.4em;gap:.8em;color:#e9dfca;letter-spacing:.12em}
 .rest-panel .rest-menu .ms{font-size:.82em;letter-spacing:.06em;margin-left:.7em;color:#f3ddad}
 .rest-panel .rest-menu .mi.on{color:#ffdb90}
-.rest-panel .pfoot{font-size:.84em;margin-top:1.1em;opacity:1;color:#e3d8bf;letter-spacing:.09em}
+.rest-panel .pfoot{font-size:max(14px,.86em);margin-top:.9em;opacity:1;color:#e3d8bf;letter-spacing:.06em}
 .inventory-book[hidden]{display:none}
 .inventory-book{padding:1.45em 1.65em;max-height:69vh;overflow:auto;overscroll-behavior:contain;
   background:#0d191df7;border:1px solid #ba9c58aa;scrollbar-width:thin;scrollbar-color:#9b8059 #121813}

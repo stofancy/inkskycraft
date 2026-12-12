@@ -142,6 +142,24 @@ export class Game implements UIEvents {
     if (!this.testRun && !this.world.race && this.world.ranked) saveHiScore(this.world.hiScore, this.world.diffId);
   }
 
+  onPause(): void {
+    if (this.state !== 'playing') return;
+    const w = this.world;
+    this.state = 'paused';
+    if (w.race) this.audio.setMusicPaused(true);
+    w.moves.resetInput();
+    w.brush.interrupt();
+    this.audio.setBrushLoop?.(false);
+    this.ui.screen('pause', {
+      settings: this.settings, moves: this.moveCards(), loadout: this.loadout(),
+      stopTrip: w.returnTrip?.finish,
+      retryPractice: w.race ? () => this.onRaceStart() : this.testRun ? () => {
+        if (this.state === 'paused' && this.testRun) this.beginPractice(this.testRun);
+      } : undefined,
+    });
+    this.audio.sfx('menu_ok');
+  }
+
   onResume(): void {
     if (this.state !== 'paused') return;
     if (this.world.race) this.audio.setMusicPaused(false);
@@ -268,6 +286,8 @@ export class Game implements UIEvents {
   onChoice(id: string): void {
     if (this.state !== 'growth') return;
     const w = this.world;
+    // 成功选择会清空候选项。只在实际学会或购入后回显名称。
+    const offer = (this.restMode === 'talent' ? w.progression : w.shop).offers.find(o => o.id === id);
     if (this.restMode === 'talent') {
       if (!w.progression.choose(id)) return;
     } else {
@@ -276,6 +296,7 @@ export class Game implements UIEvents {
     }
     w.restLabel = '';
     this.resumeBattle();
+    if (offer) this.ui.caption('', (this.restMode === 'talent' ? '习得 · ' : '购入 · ') + offer.name, 2.6);
   }
 
   private moveCards() {
@@ -452,22 +473,7 @@ export class Game implements UIEvents {
     const inp = this.input, w = this.world;
     switch (this.state) {
       case 'playing':
-        if (inp.pressed('pause')) {
-          this.state = 'paused';
-          if (w.race) this.audio.setMusicPaused(true);
-          w.moves.resetInput();
-          w.brush.interrupt();
-          this.audio.setBrushLoop?.(false);
-          this.ui.screen('pause', {
-            settings: this.settings, moves: this.moveCards(), loadout: this.loadout(),
-            stopTrip: w.returnTrip?.finish,
-            retryPractice: w.race ? () => this.onRaceStart() : this.testRun ? () => {
-              if (this.state === 'paused' && this.testRun) this.beginPractice(this.testRun);
-            } : undefined,
-          });
-          this.audio.sfx('menu_ok');
-          break;
-        }
+        if (inp.pressed('pause')) { this.onPause(); break; }
         this.applyDebug();
         w.tick(dt);
         if (w.returnTrip && (w.returnTrip.done || w.player.lives < 0)) w.returnTrip.finish();

@@ -42,6 +42,7 @@ async function boot(): Promise<void> {
     onStart: (resume?: import('./game/journey').Journey) => game?.onStart(resume),
     onRaceStart: () => game?.onRaceStart(),
     onTestStart: (options: import('./game/test-options').TestRunOptions) => game?.onTestStart(options),
+    onPause: () => game?.onPause(),
     onResume: () => game?.onResume(),
     onQuitToTitle: () => game?.onQuitToTitle(),
     onContinue: (y: boolean) => game?.onContinue(y),
