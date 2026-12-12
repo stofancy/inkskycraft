@@ -164,8 +164,54 @@ function cursor(c: Ctx, w: World, s: InkTrial) {
   circle(c, x, y, 3, white);
 }
 
+// 双炮是第一次自由落笔。横划经过哪一座就点亮哪一座，直接射掉也能过。
+function drawGate(c: Ctx, w: World, gate: Enemy) {
+  if (gate.age < .18 || w.player.entering > 0) return;
+  const { brush, input } = w;
+  const other = w.enemies.find(e => e !== gate && !e.dead && e.data.cue === 'gate');
+  const y = gate.y;
+  const ring = (tower: Enemy) => {
+    const crossed = brush.active && brush.crosses(tower);
+    const r = crossed ? 57 : 55 + 4 * Math.sin(w.real * 6);
+    for (const pass of [0, 1]) {
+      c.lineWidth = pass ? 4 : 9;
+      c.strokeStyle = pass ? crossed ? jade : gold : ink;
+      c.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2 + .2;
+        c.moveTo(tower.x + r * Math.cos(a), y + r * Math.sin(a));
+        c.arc(tower.x, y, r, a, a + (crossed ? 1.58 : .97));
+      }
+      c.stroke();
+    }
+    return crossed;
+  };
+  c.save();
+  const first = ring(gate);
+  const ready = other ? ring(other) && first : first;
+  if (other && !brush.active) {
+    const x = Math.min(gate.x, other.x) + 74, end = Math.max(gate.x, other.x) - 74;
+    const tip = x + (end - x) * Math.min(1, (w.real % 1.45) / 1.05);
+    for (const pass of [0, 1]) {
+      c.lineWidth = pass ? 4 : 9;
+      c.strokeStyle = pass ? gold : ink;
+      c.beginPath();
+      c.moveTo(x, y); c.lineTo(tip, y);
+      c.moveTo(tip - 14, y - 10); c.lineTo(tip, y); c.lineTo(tip - 14, y + 10);
+      c.stroke();
+    }
+  }
+  const how = input.device === 'touch' ? '手指横划' : input.device === 'gamepad' ? '按住 RT 推摇杆' : '鼠标拖画或按住 C + →';
+  const message = ready ? '松手，斩断炮台' : brush.active ? '划过金圈再松手' :
+    w.player.ink < w.progression.brushMods.minInk ? '墨不足，避开炮火' : how + (other ? '，横斩双炮' : '，斩余炮');
+  wash(c, y - 108, 58, Math.min(850, 212 + message.length * 30));
+  text(c, message, 450, y - 108, 32, ready ? jade : white, true);
+  c.restore();
+}
+
 // 实战提示贴在缆绳和雷柱上，只占用目标附近的空间，战机和敌弹保持可见。
 function fieldCue(c: Ctx, e: Enemy, w: World) {
+  if (e.data.cue === 'gate') return drawGate(c, w, e);
   const label = (x: number, y: number, message: string, color: string) => {
     c.save();
     c.translate(x - 450, 0);
@@ -194,7 +240,7 @@ function drawRaid(c: Ctx, w: World) {
   const compact = w.r.playCss.w > innerWidth * .8 && w.r.playCss.y < 68;
   const y = compact && w.player.y < 1070 ? 1150 : 52;
   c.save();
-  if (!e.dead && !raid.ending) {
+  if (!e.dead && !raid.ending && s.resolved >= 0) {
     wash(c, y, 50, 600);
     text(c, '吞桥兽', 292, y, 31, gold, true);
     c.fillStyle = '#513934';
@@ -220,11 +266,11 @@ function drawRaid(c: Ctx, w: World) {
     c.arc(a.x, a.y, 29, -TAU / 4, TAU * (k - .25));
     c.lineWidth = 5; c.strokeStyle = '#ffdfad'; c.stroke();
     // 横向飞白提示落笔方向，画笔接手后让出视线。
-    if (!w.brush.active && !ball && raid.time < 9) {
+    if (!w.brush.active && !ball) {
       const x = (x0 + a.x) / 2, y = (y0 + a.y) / 2;
-      c.translate(x, y);
-      c.beginPath(); c.moveTo(-92, 0); c.lineTo(92, 0);
-      c.moveTo(67, -16); c.lineTo(92, 0); c.lineTo(67, 16);
+      c.translate(clamp(x, 165, 735), y);
+      c.beginPath(); c.moveTo(-155, 0); c.lineTo(155, 0);
+      c.moveTo(130, -16); c.lineTo(155, 0); c.lineTo(130, 16);
       c.strokeStyle = '#122f2b'; c.lineWidth = 13; c.stroke();
       c.strokeStyle = jade; c.lineWidth = 6; c.stroke();
     }
@@ -247,6 +293,13 @@ function drawRaid(c: Ctx, w: World) {
     const h = Math.abs(w.player.y - 866) < 90 ? 1050 : 866;
     wash(c, h, 53, Math.min(880, hint.length * 34 + 168));
     text(c, hint, 450, h, 32, a ? white : gold, true);
+    if (raid.waiting && !active && s.canAssist) {
+      const ask = w.input.device === 'touch' ? '点泼墨' : w.input.device === 'gamepad' ? '按 B' : '按 X';
+      const time = s.idle >= 20 ? ` · ${Math.ceil(30 - s.idle)} 秒后撤离` : ' · 你来护送';
+      const msg = ask + ' 请老盾搭桥' + time;
+      wash(c, h + 62, 48, 186 + msg.length * 30);
+      text(c, msg, 450, h + 62, 29, white);
+    }
     // 提示层在战场之上，始终露出穿过题签的敌弹。
     c.globalCompositeOperation = 'destination-out';
     for (const b of w.bullets.list) {
@@ -261,7 +314,7 @@ export class InkGuide {
 
   render(w: World, playing: boolean) {
     const s = w.trial;
-    const cue = playing && !s && w.stageIndex > 1 ? w.enemies.find(e => !e.dead && (e.data.cue || e.data.bodyPhase === 'revoke') &&
+    const cue = playing && !s && !w.bridge ? w.enemies.find(e => !e.dead && (e.data.cue || e.data.bodyPhase === 'revoke') &&
       (e.data.cue !== 'castOff' || e.data.escortTarget || w.t-e.data.savedAt < 1.3)) : undefined;
     if (!playing || (!s && !cue && !w.bridge)) {
       if (this.ctx) this.ctx.canvas.hidden = true;

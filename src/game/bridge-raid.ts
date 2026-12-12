@@ -29,8 +29,8 @@ export class BridgeRaid {
   private readonly paws: Enemy[] = [];
   readonly retreat: (PorterRetreat | undefined)[] = [];
   private landed = 0;
-  private nextFan = 1.9;
-  private nextAttack = 3;
+  private nextFan = Infinity;
+  private nextAttack = Infinity;
   private sequence = 0;
   private leaving = 0;
   private rebound?: BridgeReturn;
@@ -58,7 +58,9 @@ export class BridgeRaid {
       ornament('whisker', mirror);
     }
     this.jaw = ornament('jaw');
-    w.sfx('roar');
+    // 桥还没接通时，吞桥兽只是悬在山口的影子。等待期间不受伤，也不瞄准桥工。
+    beast.data.decorative = true;
+    for (const paw of this.paws) paw.data.decorative = true;
   }
 
   get time() { return this.plan.elapsed; }
@@ -66,6 +68,7 @@ export class BridgeRaid {
   get crossing() { return clamp((this.plan.resolved - BUILD_TIME) / CROSS_TIME, 0, 1); }
   get alpha() { return clamp(Math.min(this.time * 2, (1.8 - this.leaving) * 2), 0, 1); }
   get ending() { return this.leaving > 0; }
+  get waiting() { return !this.ending && this.plan.resolved < 0; }
   get returning() { return !!this.rebound; }
   get exposed() { return !this.beast.dead && !this.ending && this.time < this.exposedUntil; }
 
@@ -74,19 +77,31 @@ export class BridgeRaid {
     if (s.resolved >= 0 || this.ending) return;
     s.inspect(this.w, pts);
     if (!s.ready) {
+      s.attempts++;
+      s.idle = 0;
+      this.w.player.ink = 1;
       if (s.bank >= 0) {
         s.hint = '只点亮一岸，试着一笔连过两盏灯';
-        s.errorUntil = this.time + 1.8;
-      }
+      } else s.hint = '从一盏灯起笔，拉到另一盏再松手';
+      s.errorUntil = this.time + 1.8;
       return;
     }
-    s.submit(this.w, pts);
+    if (s.submit(this.w, pts)) {
+      this.beast.data.decorative = false;
+      for (const paw of this.paws) paw.data.decorative = false;
+      // 第一人踏上桥再预警。桥笔的墨墙能接住紫弹，碰不到完整飞行后的火球。
+      this.nextAttack = this.time + BUILD_TIME + .55;
+      this.nextFan = this.time + .54;
+    }
   }
 
   animate(dt: number) {
     const s = this.plan, e = this.beast;
     s.elapsed += dt;
-    if (s.resolved >= 0) s.resolved += dt;
+    if (s.resolved >= 0) {
+      if (s.resolved < .38 && s.resolved + dt >= .38) this.w.sfx('roar');
+      s.resolved += dt;
+    }
     if (e.dead) return;
     const t = this.time;
     const a = this.attack, bite = a ? a.elapsed - a.windup : -2;
@@ -95,12 +110,15 @@ export class BridgeRaid {
     e.x = 450 + 59 * Math.sin(t * .87);
     this.recoil = Math.max(0, this.recoil - dt);
     const recoil = Math.sin(Math.min(1, (.61 - this.recoil) / .18) * Math.PI / 2) * this.recoil / .61;
-    e.y = 218 - 433 * Math.pow(Math.max(0, 1 - t / 1.55), 3) + 12 * Math.sin(t * 2.4) - 72 * recoil
+    const emerge = clamp(s.resolved / 1.12, 0, 1);
+    e.y = 218 - 153 * Math.max(0, 1 - t) ** 2 - 280 * (1 - emerge) ** 3 + 12 * Math.sin(t * 2.4) - 72 * recoil
       - Math.pow(this.leaving, 2) * 240;
+    e.alpha = .52 + .48 * emerge;
+    for (const part of e.children) part.alpha = e.alpha;
     e.data.armorBroken = this.exposed;
     const open = clamp((this.exposedUntil - t) * 4, 0, 1);
     this.eyes.glow = .75 + 1.4 * lift + 1.7 * open;
-    this.jaw.offY = 126 + 39 * lift - 31 * slam + 34 * Math.max(0, 1 - Math.abs(t - 1) * 3)
+    this.jaw.offY = 126 + 39 * lift - 31 * slam + 34 * Math.max(0, 1 - Math.abs(s.resolved - .55) * 3)
       + 60 * open + 14 * recoil;
     this.paws.forEach((paw, i) => {
       const active = a?.source === paw;
@@ -171,15 +189,13 @@ export class BridgeRaid {
 
   private aim(a: Attack) {
     const remaining = a.windup + a.flight - a.elapsed;
-    const u = this.plan.resolved < 0 ? 0 : clamp((this.plan.resolved + remaining - BUILD_TIME) / CROSS_TIME, 0, 1);
+    const u = clamp((this.plan.resolved + remaining - BUILD_TIME) / CROSS_TIME, 0, 1);
     a.x = porterX(a.worker, u);
     a.y = deckHeight(this.plan.stroke, a.x) - 28;
   }
 
   private warn() {
     const w = this.w;
-    // 最后一人在左岸掩体内等桥，给迟迟没画通的玩家一次救援机会。
-    if (this.plan.resolved < 0 && this.retreat.filter(Boolean).length >= 2) return;
     const windup = 1.25 * w.diff.warn, flight = 1.75 * w.diff.warn;
     const i = [0, 1, 2].find(i => !this.retreat[i] &&
       this.plan.resolved + windup + flight < BUILD_TIME + arrival(i) * CROSS_TIME);
@@ -240,11 +256,18 @@ export class BridgeRaid {
     if (s.resolved < 0) {
       w.player.ink = Math.min(1, w.player.ink + dt * .08);
       if (w.brush.active) s.inspect(w, w.brush.pts);
-      if (this.time > 30 || (w.debugAuto && this.time > 1.75)) {
+      else s.idle += dt;
+      // X 的缓冲不得带到随后的战斗。
+      const asked = w.input.pressed('bomb');
+      if (asked) w.input.consume('bomb');
+      if (!w.brush.active && ((s.canAssist && asked) || (w.debugAuto && this.time > 1.75))) {
         s.assisted = true;
         s.begin();
         this.tryBuild([235, DECK, 450, DECK - 42, 665, DECK]);
-        w.ui.popup(450, 646, '伙伴接桥', 'info');
+        w.ui.popup(450, 646, '老盾接桥', 'info');
+      } else if (s.idle >= 30) {
+        // 发呆不能代替玩家领赏，也不让不熟悉画笔的玩家卡在第一幕。
+        for (let i = 0; i < 3; i++) this.retreat[i] = { time: this.time, crossing: 0 };
       }
     }
     if (this.rebound) this.flyBack(dt, this.rebound);

@@ -54,7 +54,24 @@ try {
     await page.screenshot({ path: dir + '/' + name + '.png' });
   };
   const initial = await step(1);
-  assert.ok(initial.auto && initial.hp < 840, '新局默认开火');
+  assert.ok(initial.auto && initial.power === 1, '新局默认连射，跳过双炮不领奖励');
+  for (const dir of ['ArrowRight','ArrowLeft']) {
+    await page.evaluate(()=>{const g=window.__game;g.toTitle();g.onStart();tick(98);});
+    const guns = () => page.evaluate(()=>__game.world.enemies.filter(e=>!e.dead&&e.data.cue==='gate').length);
+    assert.equal(await guns(),2);
+    await shot('gate');
+    await keys(true,'c');await step(9);
+    await keys(true,dir);await step(41);
+    await shot('gate-ready');
+    await keys(false,dir,'c');
+    await step(6);
+    assert.equal(await guns(),0,'横笔松手应同时斩断双炮');
+    await shot('gate-reward');
+    const powered=await step(48);
+    assert.equal(powered.power,2);
+    assert.equal(powered.lives,initial.lives);
+  }
+  await begin();
   await keys(true, 'c', 'ArrowRight');
   let s = await step(20);
   assert.deepEqual(s.start, [235, 760]);

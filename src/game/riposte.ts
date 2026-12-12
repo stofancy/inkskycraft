@@ -37,7 +37,10 @@ export class Riposte {
     if (Math.hypot(box.maxX - box.minX, box.maxY - box.minY) < 60) return false;
     if (this.walls.length === 2) this.walls.shift();
     // 预警出现时立刻横划，墨墙要能等到最慢难度的火球飞到红线中点。
-    this.walls.push({ pts, box, left: this.w.bridge ? 2.8 : 1.6 });
+    const raid = this.w.bridge;
+    // 搭桥这一笔还要等吞桥兽现身。让横跨桥面的墨墙接住第一排紫弹，在第一颗火球之前消退。
+    const life = !raid ? 1.6 : raid.plan.resolved === 0 ? 3.65 : 2.8;
+    this.walls.push({ pts, box, left: life });
     return true;
   }
 

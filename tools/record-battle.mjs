@@ -102,6 +102,14 @@ try {
     const step = () => {
       if (frame === 120) key('Enter', true);
       if (frame === 122) key('Enter', false);
+      // 在山口横划拆炮，随后让同一局的火力带入断桥。
+      if (frame === 218) key('KeyC', true);
+      if (frame === 227) key('ArrowRight', true);
+      if (frame === 268) {
+        key('ArrowRight', false);
+        key('KeyC', false);
+      }
+      if (frame === 316) marks.push(['破关', t(), w.player.power]);
       const s = w.bridge;
       if (s) {
         if (arriving < 0) {
@@ -163,6 +171,7 @@ try {
   assert.deepEqual(errors, []);
   assert.equal(result.errors, 0);
   assert.equal(result.difficulty, 'normal');
+  assert.equal(result.marks[0][2], 2, '开局应斩断双炮并接到火力');
   assert.equal(result.saved, 3);
   assert.equal(result.lives, 3);
   assert.equal(result.state, 'growth');

@@ -109,6 +109,28 @@ try {
   // 拱桥那一笔自身也是墨墙，会挡住几枚紫弹。后续横划才足以护住整队。
   assert.ok(unguarded.saved < guarded.saved && unguarded.returned>0 && unguarded.returned<12);
   assert.equal(unguarded.lives,guarded.lives);
+  // 看提示的时间不该改变桥工命运，桥没通时自动连射也不该提前杀死吞桥兽。
+  for (const delay of [1.4, 3.6, 5.5, 12]) {
+    await page.evaluate(()=>start());
+    const hp = (await state()).hp;
+    await go(delay);
+    const waiting = await state();
+    assert.equal(waiting.target,undefined);
+    assert.equal(waiting.lost,0);
+    assert.equal(waiting.hp,hp);
+    assert.equal(waiting.built,false);
+    if (delay===5.5) await shot('late-read');
+    await draw([[235,760],[665,760]]);
+    await go(delay + .98);
+    assert.equal((await state()).target,undefined,'第一位桥工上桥前不应出现火球预警');
+    await go(delay + 1.65);
+    assert.equal((await state()).target,0);
+    await go(delay + 13.5);
+    const result = await state();
+    assert.equal(result.saved,unguarded.saved,'搭桥快慢不应改变只搭不挡的结果');
+    assert.equal(result.lives,unguarded.lives);
+    console.log('读完提示再起笔', delay, result.saved, result.lives);
+  }
   // 竖屏、全键盘。低难度下看见预警立刻落笔，墙也要等得到火球。
   await page.setViewport({width:900,height:1200});
   await page.evaluate(()=>{ window.__game.world.setDifficulty('easy'); start(); });
@@ -120,7 +142,7 @@ try {
   await page.keyboard.down('c'); await tick(1); await fly('ArrowRight',62);
   await page.keyboard.up('c'); await tick(2);
   assert.equal((await state()).built,true,'方向键应能从左至右搭桥');
-  await go(3.05); await shot('08-keyboard');
+  await go(3.55); await shot('08-keyboard');
   const [x,y]=await page.evaluate(()=>{
     const a=window.__game.world.bridge.attack;
     return [(a.source.x+a.x)/2,(a.source.y+86+a.y)/2];
@@ -133,6 +155,8 @@ try {
     const w=__game.world;
     w.setDifficulty('normal'); w.player.autoFire=false; start();
   });
+  await go(1.35);
+  await draw([[230,760],[665,760]]);
   await go(3.15);
   const [fx,fy,base]=await page.evaluate(()=>{
     const w=__game.world, beast=w.bridge.beast;
@@ -208,17 +232,32 @@ try {
   assert.deepEqual(pad.slice(0,2),['guard',1],'模拟 L3 应单独护身');
   assert.ok(Math.abs(pad[2]-6)<1e-6,'护身冷却六秒');
 
-  // 只为验证超时出口开启无敌。全程不画，伙伴代笔不能把落后的桥工直接算作获救。
+  // 求助必须主动按键。全程不画时撤离，不能自动画桥或计为获救。
   await page.evaluate(()=>{
     const g=window.__game;
-    g.toTitle(); g.onTestStart({chapter:1,checkpoint:'RAID',god:true,passives:[],companions:[]}); tick();
+    g.toTitle(); g.onTestStart({chapter:1,checkpoint:'RAID',god:false,passives:[],companions:[]}); tick();
   });
   await go(30.5);
-  assert.equal((await state()).built,true);
+  assert.equal((await state()).built,false);
+  assert.equal((await state()).lost,3);
   assert.equal((await state()).saved,0);
   await go(45);
   assert.equal((await state()).phase,'growth');
   assert.equal((await state()).saved,0);
+  await page.evaluate(()=>start());
+  await go(1.4);
+  const stock=()=>page.evaluate(()=>__game.world.player.bombs);
+  const bombs=await stock();
+  await page.keyboard.press('x');await tick(2);
+  assert.equal((await state()).built,false,'不能在求助出现前接桥');
+  assert.equal(await stock(),bombs);
+  await draw([[235,760],[354,760]]);
+  await draw([[235,760],[381,760]]);
+  await shot('assist');
+  await page.keyboard.press('x');await tick(12);
+  assert.equal((await state()).built,true,'两次失手后可以求助');
+  assert.equal(await stock(),bombs,'求助不得消耗泼墨');
+  assert.equal((await state()).saved,0,'代画桥不直接算作获救');
   console.log('键盘搭桥、预警拦截、斩封伤害、硬弹、近身护身、返墨、代笔均通过');
   // 用刚才两局的真实救援数直达铜雀，不开火。只有来援的桥工能拆桩。
   await page.setViewport({width:1440,height:900});

@@ -122,6 +122,16 @@ function* towGuns(g: G, guns: Enemy[]): Co {
   g.remove(boat);
 }
 
+// 第一笔可略过。击碎双炮后，来弹化金，火力补给落到机头前。
+function* breakGate(g: G, guns: Enemy[]): Co {
+  yield* g.until(() => guns.every(e => e.dead), 5);
+  // 吞桥兽入场清掉的炮台不计击破。
+  if (guns.some(e => e.hp > 0)) return;
+  g.clearBullets(true);
+  g.drop('p', g.player.x, g.player.y - 72);
+  g.fx.shockwave(450, guns[0].y, 284, 10, .42);
+}
+
 function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co {
   const { formation, leader, main, escort } = STAGE1_ENCOUNTERS[index];
   const gate = formation === 'gate';
@@ -141,7 +151,8 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
     }
     const dir = formation === 'cross' ? side : index % 2 ? 1 : -1;
     const entryX = def === Kite ? (dir === 1 ? -60 : 960) : def === Gunship ? -90 : x;
-    const y = def === Kite ? 245 + i * 145 : def === Turret ? (formation === 'tow' && i < 2 ? 235 : 100) : -55;
+    const towerY = gate ? 258 : formation === 'tow' && i < 2 ? 235 : 100;
+    const y = def === Kite ? 245 + i * 145 : def === Turret ? towerY : -55;
     const enemy = g.spawn(def, entryX, y, e => {
       e.data.contentRole = 'normal';
       e.data.encounter = index;
@@ -160,9 +171,15 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
         e.data.weakWeapon = 'purple';
       }
       if (def === Turret && formation === 'tow') e.hp = e.maxHp = 145;
+      if (def === Turret && gate) {
+        e.data.cue = 'gate';
+        e.data.delay = .65;
+        e.scaleX = e.scaleY = 1.35;
+      }
     });
     if (def === Turret) guns.push(enemy);
     if (i + 1 < front) continue;
+    if (gate && i + 1 === front) g.fork(breakGate(g, guns));
     if (formation === 'tow' && i + 1 === front && g.rescued) g.fork(towGuns(g, guns));
     const regroup = j === Math.floor((count - front) / 2) - 1;
     if (i + 1 < count) yield* g.wait(regroup ? 1.05 : gate ? .72 : formation === 'sweep' ? .33 : .4);
@@ -230,7 +247,7 @@ export const STAGE1: StageDef = {
     if (!g.seekingCheckpoint) {
       g.card(this.title, this.subtitle);
       g.bg(2, .45, 3);
-      yield* g.wait(1.65);
+      yield* g.wait(.78);
     }
     let index = 0;
     for (let chapter = 0; chapter < waves.length; chapter++) {

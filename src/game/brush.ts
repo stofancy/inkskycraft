@@ -71,6 +71,11 @@ export class Brush {
     for (const e of enemies) {
       if (e.dead) continue;
       const d = e.data;
+      if (d.cue === 'gate') {
+        const other = enemies.find(n => !n.dead && n !== e && n.data.cue === 'gate');
+        const x = other && (left ? other.x > e.x : other.x < e.x) ? other.x : e.x;
+        return [x + (left ? 72 : -72), e.y];
+      }
       if (d.cue === 'rope') return [(e.x + d.boatX) / 2, e.y + (input.axisY < 0 ? 135 : -135)];
       if (d.cue === 'riverSeal') return [e.x, e.y - 110];
       if (d.cue === 'pursuit' && !d.boarding) {
@@ -234,6 +239,15 @@ export class Brush {
     if (trial?.kind === 'seal') this.w.clearBullets(true);
   }
 
+  /** 运笔预览和松手判定共用整段笔迹，快速甩笔穿过炮台也算命中。 */
+  crosses(e: Enemy, pts = this.pts, width = this.w.progression.brushMods.width): boolean {
+    const rr = (e.radius + width) ** 2;
+    for (let i = 2; i < pts.length; i += 2) {
+      if (segDist2(e.x, e.y, pts[i - 2], pts[i - 1], pts[i], pts[i + 1]) < rr) return true;
+    }
+    return false;
+  }
+
   private resolve(pts: number[]): void {
     const w = this.w;
     const n = pts.length >> 1;
@@ -251,13 +265,7 @@ export class Brush {
       if (!w.targetable(e)) continue;
       const pad = e.radius + bw;
       if (e.x + pad < bb.minX || e.x - pad > bb.maxX || e.y + pad < bb.minY || e.y - pad > bb.maxY) continue;
-      const rr = pad * pad;
-      for (let i = 0; i < n - 1; i++) {
-        if (segDist2(e.x, e.y, pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2], pts[i * 2 + 3]) < rr) {
-          hitSet.add(e);
-          break;
-        }
-      }
+      if (this.crosses(e, pts, bw)) hitSet.add(e);
     }
     const bl = w.bullets.list;
     for (let bi = 0; bi < bl.length; bi++) {
