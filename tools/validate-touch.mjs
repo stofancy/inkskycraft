@@ -161,9 +161,88 @@ try {
   await dispatch('touchEnd');
   await clear();
   assert.equal(await page.$eval('.touch-deck',e=>e.hidden),true);
-  await page.evaluate(()=>{const g=window.__game;g.onSettingsChange({...g.settings,autoFire:false})});
-  await frame();await shot('pause');
-  await page.tap('.pause-panel .mi:first-child');
+  const live = '.scr:not([aria-hidden]) ';
+  const panel = live + '.control-panel';
+  const row = async label => {
+    const rows = await page.$$(panel + ' .mi');
+    const labels = await page.$$eval(panel + ' .mi .ml',els=>els.map(el=>el.textContent.replace(/\s/g,'')));
+    const target = rows[labels.indexOf(label)];
+    assert.ok(target,'找不到'+label);
+    await target.tap();
+    await frame();
+  };
+  const back = async () => { await page.tap(panel+' .sheet-back'); await frame(); };
+  const checkPage = async (name, width, selector) => {
+    await page.waitForSelector(panel + selector,{visible:true,timeout:5000});
+    await page.evaluate(sel => Promise.all(document.querySelector(sel).getAnimations().map(a=>a.finished)),panel);
+    const data = await page.$eval(panel, e => {
+      const shown = sel => [...e.querySelectorAll(sel)].filter(n=>n.offsetWidth);
+      return {
+        text:e.innerText,
+        overflow:e.scrollWidth-e.clientWidth,
+        height:Math.min(...shown('.mi,.sheet-back').map(n=>n.offsetHeight)),
+        font:Math.min(...shown('.mi,.quick-info,.how .k,.move-entry small,.move-legend,.pfoot')
+          .map(n=>parseFloat(getComputedStyle(n).fontSize))),
+      };
+    });
+    await shot(name+'-'+width);
+    assert.doesNotMatch(data.text,/WASD|键鼠|Esc|Enter|手柄|F \/ U|R3|Shift/);
+    assert.ok(data.overflow<=1 && data.height>=44 && data.font>=14,JSON.stringify(data));
+    return data.text;
+  };
+  const swipe = async (pt,dx,dy) => {
+    await dispatch('touchStart',pt);
+    for (let i=1;i<=6;i++) await dispatch('touchMove',{x:pt.x+dx*i/6,y:pt.y+dy*i/6});
+    await dispatch('touchEnd');
+    await frame();
+  };
+  for (const [width,height] of [[390,844],[320,568],[568,320]]) {
+    await viewport(width,height);
+    await frame();
+    await checkPage('pause',width,'.pause-panel');
+    if (width===390) {
+      const previous = await page.evaluate(()=>window.__game.settings.quickMove);
+      await row('单键出招');
+      assert.notEqual(await page.evaluate(()=>window.__game.settings.quickMove),previous);
+      assert.match(await page.$eval(panel+' .quick-info',el=>el.innerText),/点「招式」.*耗墨/);
+    }
+    await row('设置');
+    await checkPage('settings',width,'.settings-panel');
+    if (width===390) {
+      await row('自动射击');
+      assert.equal(await page.evaluate(()=>window.__game.settings.autoFire),false);
+      const slider = await center(null,panel+' .mi:nth-child(6) .sl');
+      await swipe(slider,-34,0);
+      assert.ok(await page.evaluate(()=>window.__game.settings.masterVol < .5));
+    } else if (width===320) {
+      const original = await page.evaluate(()=>window.__game.settings.masterVol);
+      await swipe(await center(null,panel+' .mi:nth-child(6) .sl'),0,-130);
+      assert.ok(await page.$eval(panel,e=>e.scrollTop>0));
+      assert.equal(await page.evaluate(()=>window.__game.settings.masterVol),original);
+    }
+    await back();
+    await row('操作说明');
+    assert.match(await checkPage('how',width,'.wide .how'),/按住「射击」/);
+    await row('进阶出招表');
+    assert.match(await checkPage('advanced',width,'.book-open'),/「招式」已固定/);
+    await swipe({x:width/2,y:height-70},0,-150);
+    assert.ok(await page.$eval(panel,e=>e.scrollTop>0));
+    await back();
+    await page.waitForSelector(panel+'.wide .how',{visible:true,timeout:5000});
+    await back();
+    await page.waitForSelector(panel+'.pause-panel',{visible:true,timeout:5000});
+    report.checks.push(width+'×'+height+' 触控暂停、设置、出招表滑动与逐级返回');
+  }
+  await viewport(390,844);
+  await page.keyboard.press('ArrowDown');
+  await page.waitForSelector('.play > '+live+'.pause-panel .pkeys .kr',{visible:true,timeout:5000});
+  assert.match(await page.$eval(panel+' .pkeys',el=>el.innerText),/WASD/);
+  await page.touchscreen.tap(2,2);
+  await page.waitForSelector('.touch-sheet:not([aria-hidden]) .pause-panel',{visible:true,timeout:5000});
+  assert.match(await page.$eval(panel+' .pkeys',el=>el.innerText),/按住「射击」/);
+  report.checks.push('触控设置生效，切回键盘再触摸恢复提示');
+  await shot('pause');
+  await row('继续');
   await page.waitForSelector('[data-touch=shoot]',{visible:true});
   await dispatch('touchStart',await center('shoot'));
   await frame();

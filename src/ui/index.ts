@@ -423,13 +423,14 @@ export function createUI(): GameUI & PresentationUI {
     };
     set(play, rect.x, rect.y, rect.w, rect.h);
     ik.classList.toggle('compact', compact);
-    const colWidth = Math.min(282 * hu, side - 56);
+    const wings = ik.classList.contains('touch-wings');
+    const colWidth = wings && viewport.h <= 600 ? side - 36 : Math.min(282 * hu, side - 56);
     const colInset = (sideL - colWidth) / 2;
     ik.style.setProperty('--column-width', `${Math.max(0, colWidth)}px`);
     ik.style.setProperty('--column-gutter', `${colInset}px`);
     ik.style.setProperty('--speech-x', `${Math.max(2, rect.x - 2)}px`);
     // 扣掉金边后，上下各留出至少 50px，就能把状态和对白移出战场。
-    const margin = Math.min(rect.y, viewport.h - rect.y - rect.h) - 18;
+    const margin = Math.min(rect.y, viewport.h - rect.y - rect.h) - Math.max(18, 44 * u);
     const banded = compact && margin >= 50;
     const type = Math.min(22, rect.w / 25, margin / 5.35); // 25 字宽，至少 5.35 行高。
     const roomForBoss = banded && margin >= type * 8;
@@ -449,7 +450,6 @@ export function createUI(): GameUI & PresentationUI {
       // 上方预留给得分和 WebGL 招式题字，下方为 Boss 血条。
       set(movesDock, rect.x + 16 * u, rect.y + 152 * u, 186 * u, 40 * u);
     } else {
-      const wings = ik.classList.contains('touch-wings');
       const dockHeight = wings && viewport.h <= 600 ? 144 : 294;
       const bottom = wings ? 116 : 0;
       set(dock, colInset, wings ? viewport.h - bottom - dockHeight : viewport.h * .52, colWidth, dockHeight);
@@ -690,6 +690,11 @@ export function createUI(): GameUI & PresentationUI {
     renderHint();
   }
   function renderHint() {
+    const panel = scr.querySelector<HTMLElement>('.control-panel');
+    if (panel) {
+      renderControlPanel(panel);
+      if (device === 'touch') return;
+    }
     if (!hint) return;
     const g = device === 'gamepad';
     const k = hint.dataset.kind!;
@@ -979,6 +984,63 @@ export function createUI(): GameUI & PresentationUI {
     lockUntil = performance.now() + 150;
   }
 
+  function quickHelp(): string {
+    const m = ACTIVE_MOVES.find(m => m.id === settings.quickMove);
+    if (device === 'touch') return m
+      ? `点「招式」使出${m.name}。耗墨 ${Math.round(m.cost * 100)}%，冷却 ${m.cooldown} 秒。再点本行换招。`
+      : '点这里选招，战斗中点「招式」。';
+    const key = device === 'gamepad' ? 'R3' : 'F / U';
+    return m
+      ? `${key} · ${m.effect} · ${Math.round(m.cost * 100)}% 墨 · ${m.cooldown} 秒`
+      : `方向指令后按 ${key}。左右切换可固定一招，移动时也能直接使出。`;
+  }
+
+  // 暂停、设置、说明共用。切换输入设备时保留正在阅读的页和单键选择。
+  function renderControlPanel(p: HTMLElement) {
+    const touch = device === 'touch';
+    const parent = touch ? ik : play;
+    if (scr.parentElement !== parent) parent.append(scr);
+    scr.classList.toggle('touch-sheet', touch);
+    const head = p.querySelector<HTMLElement>('.ph1')!;
+    const back = head.querySelector('.sheet-back');
+    if (touch && !back) {
+      const b = h('button', 'sheet-back', '返回', head);
+      b.addEventListener('click', () => {
+        const expanded = rows.find(r => r.el.getAttribute('aria-expanded') === 'true');
+        ev.onMenuSound('back');
+        (expanded?.activate ?? onBack)?.();
+      });
+    } else if (!touch) back?.remove();
+    const info = p.querySelector('.quick-info');
+    if (info) info.textContent = quickHelp();
+    const legend = p.querySelector('.move-legend');
+    if (legend) legend.textContent = moveLegend();
+    for (const el of p.querySelectorAll<HTMLElement>('[data-command]')) {
+      el.textContent = touch ? el.dataset.command!.replace(/ \+ F .*$/, '，点「招式」') : el.dataset.command!;
+    }
+    const how = p.querySelector<HTMLElement>('.how');
+    if (how) {
+      const fire = settings.autoFire ? '有敌人时自动射击' : '按住「射击」连续开火';
+      const guide = [
+        ['飞行', '左下滑动，松手停下'], ['射击', fire], ['一笔', '右手在战场拖画，松手落笔'],
+        ['集中', '按住慢飞，松手恢复'], ['护身', '反弹身边普通弹'], ['换色', '切换武器'],
+        ['泼墨', '消耗一次泼墨，清除敌弹'], ['招式', '在暂停页选好招式，轻点使出'],
+      ];
+      how.innerHTML = touch
+        ? guide.map(([a, k]) => `<div class="a">${a}</div><div class="k">${k}</div>`).join('')
+        : '<div class="hh">动作</div><div class="hh">键鼠</div><div class="hh">手柄</div>' +
+          KEYS.filter(([a]) => a !== '暂停').map(([a, k, g]) => `<div class="a">${a}</div><div class="k">${a === '一笔' ? '鼠标拖画 / C + 方向' : k}</div><div class="g">${a === '一笔' ? 'RT + 摇杆' : g}</div>`).join('');
+      p.querySelector('.brush-lessons span')!.textContent = touch
+        ? '划过敌弹，松手留下一道墨墙。左手可以同时操纵战机。'
+        : '按住执笔键，方向控制笔尖。松开留下墨墙拦弹。按住集中可细画。';
+    }
+    if (touch) {
+      const pk = p.querySelector('.pkeys');
+      if (pk) pk.textContent = '左下滑动飞行，右手在战场画墨。' + (settings.autoFire ? '遇敌自动射击。' : '按住「射击」开火。');
+      if (hint) hint.textContent = pk ? '' : '拖动滑杆调整，点按选项切换。';
+    }
+  }
+
   function quickMoveRow(): Row {
     const choices = ACTIVE_MOVES.flatMap(m => m.id === 'guard' ? [] : [m.id]);
     const row = item('单键出招', undefined, '方向指令');
@@ -988,10 +1050,7 @@ export function createUI(): GameUI & PresentationUI {
     const paint = () => {
       const m = ACTIVE_MOVES.find(m => m.id === settings.quickMove);
       value.textContent = m?.name ?? '关';
-      const key = device === 'gamepad' ? 'R3' : device === 'touch' ? '招' : 'F / U';
-      info.textContent = m
-        ? `${key} · ${m.effect} · ${Math.round(m.cost * 100)}% 墨 · ${m.cooldown} 秒`
-        : `方向指令后按 ${key}。左右切换可固定一招，移动时也能直接使出。`;
+      info.textContent = quickHelp();
     };
     const cycle = (delta: number) => {
       const count = choices.length + 1;
@@ -1012,7 +1071,7 @@ export function createUI(): GameUI & PresentationUI {
   function buildPause() {
     let pauseArm = 0;
     scr.classList.add('dim');
-    const p = h('div', 'panel pause-panel', `<div class="ph1">暂 停</div><div class="pause-scene">${esc(R.stageNo.textContent ?? '')}　${esc(R.stageName.textContent ?? '')}</div><div class="pline"></div>`, scr);
+    const p = h('div', 'panel pause-panel control-panel', `<div class="ph1">暂 停</div><div class="pause-scene">${esc(R.stageNo.textContent ?? '')}　${esc(R.stageName.textContent ?? '')}</div><div class="pline"></div>`, scr);
     const menu = h('div', 'menu', '', p);
     let quit: Row;
     const rs = [
@@ -1046,7 +1105,7 @@ export function createUI(): GameUI & PresentationUI {
   // --- 设置
   function buildSettings() {
     scr.classList.add('dim');
-    const p = h('div', 'panel', '<div class="ph1">设 置</div><div class="pline"></div>', scr);
+    const p = h('div', 'panel control-panel settings-panel', '<div class="ph1">设 置</div><div class="pline"></div>', scr);
     const menu = h('div', 'menu', '', p);
     const emit = () => ev.onSettingsChange({ ...settings });
     const slider = (label: string, key: 'renderScale' | 'masterVol' | 'musicVol' | 'sfxVol', min: number, max: number, step: number, f: (v: number) => string): Row => {
@@ -1070,8 +1129,19 @@ export function createUI(): GameUI & PresentationUI {
           ev.onMenuSound('move');
         }
       };
-      sl.addEventListener('pointerdown', (e) => { sl.setPointerCapture(e.pointerId); fromX(e); e.stopPropagation(); });
-      sl.addEventListener('pointermove', (e) => { if (sl.hasPointerCapture(e.pointerId)) fromX(e); });
+      let startX = 0, startY = 0;
+      sl.addEventListener('pointerdown', e => {
+        sl.setPointerCapture(e.pointerId);
+        startX = e.clientX; startY = e.clientY;
+        if (e.pointerType !== 'touch') fromX(e);
+        e.stopPropagation();
+      });
+      sl.addEventListener('pointermove', e => {
+        if (!sl.hasPointerCapture(e.pointerId)) return;
+        if (e.pointerType === 'touch' && Math.abs(e.clientX - startX) < Math.max(4, Math.abs(e.clientY - startY))) return;
+        fromX(e);
+      });
+      sl.addEventListener('pointerup', e => { if (sl.hasPointerCapture(e.pointerId) && e.pointerType === 'touch') fromX(e); });
       sl.addEventListener('click', (e) => e.stopPropagation());
       return { el, adjust: (d) => { const b = settings[key]; setV(b + d * step); if (settings[key] !== b) ev.onMenuSound('move'); } };
     };
@@ -1104,11 +1174,10 @@ export function createUI(): GameUI & PresentationUI {
   // --- 操作说明
   function buildHowto() {
     scr.classList.add('dim');
-    const p = h('div', 'panel wide', '<div class="ph1">操作说明</div><div class="pline"></div>', scr);
-    const core = KEYS.filter(([a]) => a !== '暂停');
-    p.insertAdjacentHTML('beforeend', `<div class="how"><div class="hh">动作</div><div class="hh">键鼠</div><div class="hh">手柄</div>${core.map(([a, k, g]) => `<div class="a">${a}</div><div class="k">${a === '一笔' ? '鼠标拖画 / C + 方向' : k}</div><div class="g">${a === '一笔' ? 'RT + 摇杆' : g}</div>`).join('')}</div>
+    const p = h('div', 'panel wide control-panel', '<div class="ph1">操作说明</div><div class="pline"></div>', scr);
+    p.insertAdjacentHTML('beforeend', `<div class="how"></div>
 <div class="brush-lessons">
-  <div><b>斩</b><span>按住执笔键，方向控制笔尖。松开留下墨墙拦弹。按住集中可细画。</span></div>
+  <div><b>斩</b><span></span></div>
   <div><b>返</b><span>画圈收弹反击。拦截或圈住 12 枚敌弹，可回满墨并自动追击 5 秒。近身一枚算两枚。</span></div>
   <div><b>渡</b><span>吞桥兽来袭时，一笔连起两岸。每护送一人上岸可得一万分，首领战还有援手。</span></div>
 </div>`);
@@ -1120,10 +1189,15 @@ export function createUI(): GameUI & PresentationUI {
     const gallery = galleryToggle(p); menu.insertBefore(gallery.el, r.el);
     setMenu([moves, gallery, r]);
     onBack = backToBase;
+    renderHint();
   }
 
   function moveLegend() {
     const quick = ACTIVE_MOVES.find(m => m.id === settings.quickMove);
+    if (device === 'touch') return (quick
+      ? `「招式」已固定为${quick.name}。关闭单键出招后可用下方指令。`
+      : '用摇杆依次推向箭头方向，再点「招式」。连续同向先松手，也可在暂停页固定一招。') +
+      '「护身」可直接点按。被动满足条件时自动触发。';
     return 'E / L3 随时护身。' + (quick
       ? `F / U（手柄 R3）已固定为「${quick.name}」。关闭单键出招后可用下方指令。`
       : '方向指令后按 F / U（手柄 R3）出招。连续同向需松开再按，也可在设置中固定一招。') + '被动按条件触发。';
@@ -1134,7 +1208,8 @@ export function createUI(): GameUI & PresentationUI {
       const open = !table.hidden;
       table.hidden = open;
       parent.classList.toggle('book-open', !open);
-      if (!open) { const gallery = parent.querySelector<HTMLElement>('.art-gallery'); if (gallery) gallery.hidden = true; parent.classList.remove('gallery-open'); for (const row of parent.querySelectorAll('.mi')) if (row.querySelector('.ml')?.textContent === '三垣图鉴') { row.querySelector('.ms')!.textContent = '展开'; } }
+      if (device === 'touch') parent.scrollTop = 0;
+      if (!open) { const gallery = parent.querySelector<HTMLElement>('.art-gallery'); if (gallery) gallery.hidden = true; parent.classList.remove('gallery-open'); for (const row of parent.querySelectorAll('.mi')) if (row.querySelector('.ml')?.textContent === '三垣图鉴') { row.setAttribute('aria-expanded', 'false'); row.querySelector('.ms')!.textContent = '展开'; } }
       r.el.setAttribute('aria-expanded', String(!open));
       r.el.querySelector('.ms')!.textContent = open ? '展开' : '收起';
     }, '展开');
@@ -1146,13 +1221,14 @@ export function createUI(): GameUI & PresentationUI {
     const grid = h('div', 'move-grid', '', table);
     for (const m of moves) {
       const condition = m.window === undefined || m.cost === undefined ? '' : `${m.window} 秒内 · ${m.cost ? `额外耗墨 ${Math.round(m.cost * 100)}%` : '不耗墨'}`;
-      h('div', 'move-entry', `<strong>${esc(m.name)}</strong><span>${esc(m.input.replaceAll('换武', '换色').replaceAll('聚焦', '集中'))}</span>${condition ? `<small class="move-conditions">${esc(condition)}</small>` : ''}<small>${esc(m.effect)}</small>`, grid);
+      const command = m.input.replaceAll('换武', '换色').replaceAll('聚焦', '集中');
+      h('div', 'move-entry', `<strong>${esc(m.name)}</strong><span data-command="${esc(command)}"></span>${condition ? `<small class="move-conditions">${esc(condition)}</small>` : ''}<small>${esc(m.effect)}</small>`, grid);
     }
     return r;
   }
 
   function galleryToggle(parent: HTMLElement): Row {
-    const r = item('三垣图鉴', () => { gallery.hidden = !gallery.hidden; parent.classList.toggle('gallery-open', !gallery.hidden); if (!gallery.hidden) { const book = parent.querySelector<HTMLElement>('.move-book'); if (book) book.hidden = true; parent.classList.remove('book-open'); for (const row of parent.querySelectorAll('.mi')) if (row.querySelector('.ml')?.textContent === '进阶出招表') { row.querySelector('.ms')!.textContent = '展开'; row.setAttribute('aria-expanded', 'false'); } } r.el.querySelector('.ms')!.textContent = gallery.hidden ? '展开' : '收起'; }, '展开');
+    const r = item('三垣图鉴', () => { gallery.hidden = !gallery.hidden; r.el.setAttribute('aria-expanded', String(!gallery.hidden)); if (device === 'touch') parent.scrollTop = 0; parent.classList.toggle('gallery-open', !gallery.hidden); if (!gallery.hidden) { const book = parent.querySelector<HTMLElement>('.move-book'); if (book) book.hidden = true; parent.classList.remove('book-open'); for (const row of parent.querySelectorAll('.mi')) if (row.querySelector('.ml')?.textContent === '进阶出招表') { row.querySelector('.ms')!.textContent = '展开'; row.setAttribute('aria-expanded', 'false'); } } r.el.querySelector('.ms')!.textContent = gallery.hidden ? '展开' : '收起'; }, '展开');
     const gallery = h('div', 'art-gallery', '<figure><img src="art/direction/three-enclosures-world.png" alt="晓山、灯河、云垣的未来武侠三垣场景"><figcaption>晓山返笔 · 灯河还名 · 云垣断律</figcaption></figure><figure><img src="art/direction/boss-transformations.png" alt="铜雀、蜃与鲲鹏的部件解构和变形分镜"><figcaption>破甲、开壳、鲲化鹏 · 看轮廓预告再寻弱点</figcaption></figure>', parent);
     gallery.hidden = true;
     return r;
