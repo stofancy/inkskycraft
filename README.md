@@ -83,7 +83,7 @@ node tools/validate-touch.mjs http://127.0.0.1:5173/
 node tools/validate-expansion.mjs http://127.0.0.1:5173/
 ```
 
-要复看开场，可在预览服务启动后运行 `node tools/record-battle.mjs .shots/bridge http://127.0.0.1:4173/ --keyframes`。另有[二、三幕录制脚本](tools/record-highlights.mjs)和[竞渡录制脚本](tools/record-race.mjs)。
+要复看开场，可在预览服务启动后运行 `node tools/record-battle.mjs .shots/bridge http://127.0.0.1:4173/ --keyframes`。另有[二、三幕录制脚本](tools/record-highlights.mjs)、[分岔打法对照](tools/record-routes.mjs)和[竞渡录制脚本](tools/record-race.mjs)。分岔脚本用同一套演武装备分别验证碎石补墨、撞盾、青灯单岸和金灯双岸夺印。加 `--dry` 只跑输入与断言。
 
 ## 素材与署名
 
