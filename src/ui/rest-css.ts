@@ -63,14 +63,44 @@ export const REST_CSS = /* css */ `
 .inventory-grid article{display:flex;align-items:flex-start;gap:.8em;border-top:1px solid #e6bd6b42;padding:.65em 0}
 .inventory-grid b{font-size:1.1em;color:#f4d48e}.inventory-grid p{font-size:.9em;line-height:1.48;color:#ded6c3;margin-top:.3em}
 .inventory-grid i{width:2.4em;text-align:center;color:#f6d08a;font-size:1em}.inventory-grid img{width:2.4em;vertical-align:middle}
-.inventory-empty{grid-column:1/-1;text-align:center;padding:1.7em}
+.inventory-empty{grid-column:1/-1;text-align:center;padding:.6em}
 .inventory-supply{border-top:1px solid #e6bd6b42;padding-top:.85em;color:#aadbc9}.inventory-supply b{color:#efc377}
+/* 掌中名册只占用本局所学的滚动区，收起入口始终留在下方。 */
+.inventory-crew{container-type:inline-size;margin-top:1.1em;border-top:1px solid #e6bd6b42;padding-top:1em}
+.inventory-crew>h2{color:#ffedc3;font:600 1.35em/1.3 var(--font-title);letter-spacing:.14em}
+.inventory-crew>p{font-size:.92em;color:#d7ccb4;line-height:1.55;margin:.32em 0}
+.crew-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:1.55em}
+@container(max-width:32em){.crew-list{grid-template-columns:1fr}}
+.crew-member{display:grid;grid-template-columns:3.55em 1fr;gap:.25em .75em;align-items:center;
+  border-top:1px solid #e6bd6b36;padding:.75em 0}
+.crew-member img{grid-row:1/3;width:100%;aspect-ratio:1;object-fit:contain;background:radial-gradient(ellipse at 50% 65%,#c5925540,transparent 72%)}
+.crew-name,.crew-progress,.crew-marks{display:flex;align-items:center}
+.crew-name{gap:.55em;color:#e5d9c0}
+.crew-name b{font:700 1.2em var(--font-title);letter-spacing:.08em;color:#fff0c9}
+.crew-name span{font-size:.9em;letter-spacing:.06em}
+.crew-name strong{margin-left:auto;color:#ffcc73}
+.crew-progress{font-size:.92em;line-height:1.45;color:#b4dcd4;white-space:nowrap}
+.crew-marks{margin:0 .6em 0 auto;gap:.28em}
+.crew-marks i{display:block;width:.58em;height:.58em;transform:rotate(45deg);border:1px solid #b8a379}
+.crew-marks i.lit{border-color:#ffe7ae;background:#ffcb7b}
+.crew-skill{grid-column:1/-1;display:flex;gap:.7em;font-size:.93em;color:#cfc9bc;line-height:1.5}
+.crew-skill b{flex:none;font-weight:400;color:#ddbd84}
+.crew-skill.learned{color:#ffedd0}.crew-skill.learned b{color:#a9e2c8}
+
 .panel.inventory-active{display:flex;flex-direction:column}
-.panel.inventory-active .rest-menu{margin-top:1em}
-.panel.pause-panel.inventory-active{width:min(92vw,980u);padding:20u;font-size:max(12px,20u)}
+.panel.inventory-active .inventory-book{min-height:0;touch-action:pan-y}
+.panel.inventory-active .menu,.panel.inventory-active .pfoot{flex:none}
+.panel.rest-panel.inventory-active{max-height:96vh;padding:.6em 0;font-size:clamp(15px,1.9vh,20px)}
+.panel.inventory-active .rest-menu{margin-top:.65em}
+.panel.inventory-active .rest-menu .mi{min-height:44px}
+.panel.pause-panel.inventory-active{width:min(94%,860u);padding:20u;font-size:clamp(14px,21u,22px)}
 .pause-panel.inventory-active .menu{margin-top:12u}
-.pause-panel.inventory-active .mi{font-size:25u;justify-content:center}
-.pause-panel.inventory-active .pfoot{margin-top:12u}
+.pause-panel.inventory-active .mi{font-size:1.15em;justify-content:center}
+.panel.inventory-active .pfoot,.touch-sheet .panel.inventory-active .pfoot{
+  margin:.5em 0 0;padding:0;font-size:max(13px,.86em);letter-spacing:.05em;line-height:1.5;opacity:1;color:#e3d8bf}
+@media(max-width:730px),(max-height:560px){
+  .panel.rest-panel.inventory-active{width:94vw}
+}
 @media (max-width:730px) and (orientation:portrait){
   .panel.rest-panel{font-size:clamp(13px,3.45vw,17px);width:91vw}
   .rest-title h1{font-size:2em}.rest-title p{font-size:.92em}.rest-title .credit{top:1.1em;bottom:auto}

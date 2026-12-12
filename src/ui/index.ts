@@ -712,13 +712,14 @@ export function createUI(): GameUI & PresentationUI {
     const panel = scr.querySelector<HTMLElement>('.control-panel');
     if (panel) {
       renderControlPanel(panel);
-      if (device === 'touch') return;
+      if (device === 'touch' && !panel.classList.contains('inventory-active')) return;
     }
     if (!hint) return;
     const g = device === 'gamepad';
     const k = hint.dataset.kind!;
     if (scr.querySelector('.inventory-active')) {
-      hint.textContent = g ? '↑↓ 翻阅　B 收起' : '↑↓ 翻阅　X / Esc 收起';
+      hint.textContent = device === 'touch' ? '上下滑动翻阅　点「收起」返回' :
+        g ? '十字键翻阅　B 收起' : '↑↓ 或滚轮翻阅　X / Esc 收起';
       return;
     }
     if (k === 'talent' || k === 'shop') {
@@ -1280,7 +1281,37 @@ export function createUI(): GameUI & PresentationUI {
       h('div', 'inventory-supply', '<b>行囊　' + bag.credits + ' 券</b><span>' +
         (supply.length ? supply.map(esc).join('　') : '暂无待用补给') + '</span>', book);
     }
-    const label = learned.length + ' 式　' + supply.length + ' 件';
+    const crew = bag?.companions ?? [];
+    // 打开时再取头像。离线版首次读取会解码图片并生成 Blob URL。
+    function showCrew() {
+      if (!crew.length || book.querySelector('.inventory-crew')) return;
+      const host = h('section', 'inventory-crew', '<h2>出战伙伴</h2><p>操控战机时，每次有效出手积一点经验。</p>', book);
+      const list = h('div', 'crew-list', '', host);
+      const actions: Record<string, string> = {
+        chiyan: '追击命中', laodun: '开盾挡弹', moyuan: '缚住敌人', suanpan: '补墨生效',
+      };
+      for (const mate of crew) {
+        const { kind, name, role, level, xp, upgrades } = mate;
+        const max = level >= 3;
+        const photo = publicURL('art/portraits/' + kind + '/calm.png');
+        const row = h('article', 'crew-member', `<img src="${photo}" alt="" draggable="false">
+          <div class="crew-name"><b>${esc(name)}</b><span>${esc(role)}</span><strong>${level} 级</strong></div>`, list);
+        row.dataset.companion = kind;
+        const progress = h('p', 'crew-progress', max ? '已满级' : esc(actions[kind] ?? role), row);
+        if (!max) {
+          const marks = h('span', 'crew-marks', '', progress);
+          marks.setAttribute('aria-hidden', 'true');
+          for (let i = 0; i < level + 1; i++) h('i', i < xp ? 'lit' : '', '', marks);
+          h('span', '', `${xp} / ${level + 1} 次`, progress);
+        }
+        for (const [i, skill] of upgrades.entries()) {
+          const unlocked = level >= i + 2;
+          h('p', 'crew-skill' + (unlocked ? ' learned' : ''),
+            `<b>${unlocked ? '已学' : CN[i + 2] + '级'}</b>${esc(skill)}`, row);
+        }
+      }
+    }
+    const label = (crew.length ? crew.length + ' 人　' : '') + learned.length + ' 式　' + supply.length + ' 件';
     const toggle = item('本局所学', () => {
       const expanded = !!book.hidden;
       if (expanded) rows.find(r => r.el.getAttribute('aria-expanded') === 'true')?.activate?.();
@@ -1288,7 +1319,7 @@ export function createUI(): GameUI & PresentationUI {
       parent.classList.toggle('inventory-active', expanded);
       toggle.el.setAttribute('aria-expanded', String(expanded));
       toggle.el.querySelector('.ms')!.textContent = expanded ? '收起' : label;
-      if (expanded) book.scrollTop = 0;
+      if (expanded) { showCrew(); book.scrollTop = 0; }
       renderHint();
     }, label);
     toggle.el.dataset.action = 'inventory';
