@@ -7,6 +7,7 @@ import type {
 } from '../types';
 import { Motion, CURVES, MOTION } from './motion';
 import { CSS } from './css';
+import { racePanel, RACE_CSS } from './lantern-race';
 import { RESULT_SCENES, revealResults } from './results-art';
 import { relic } from './relics';
 import { passivePreview } from './passive-preview';
@@ -272,14 +273,16 @@ export function createUI(): GameUI & PresentationUI {
       R.chainClock.classList.toggle('fading', left < .27);
     }
     const mission = MISSIONS[s.stage];
-    const rescueKey = `${s.stage}/${s.rescued}`;
+    const rescueKey = s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` : `${s.stage}/${s.rescued}`;
     if (prev.rescueKey !== rescueKey) {
       prev.rescueKey = rescueKey;
-      R.rescue.innerHTML = mission && s.rescued !== undefined ?
+      R.rescue.innerHTML = s.race ?
+        `<div class="rescue-count">花灯 <b>${s.race.lit} / 100</b></div><div class="rescue-effect">第 ${s.race.group} 阵 ${s.race.previous === undefined ? "" : "· 上局 " + s.race.previous + " 盏"}</div>`
+        : mission && s.rescued !== undefined ?
         `<div class="rescue-count">${mission.goal} <b>${s.rescued} / ${mission.max}</b></div>${lanterns(s.rescued, mission.max)}
         <div class="rescue-effect">${mission.aid}</div>` : '';
     }
-    setText('stageNo', `第${CN[s.stage] ?? s.stage}幕`);
+    setText('stageNo', s.race ? '竞渡' : `第${CN[s.stage] ?? s.stage}幕`);
     setText('stageName', s.stageName);
     iconRow('lives', s.lives, ICON_LIFE);
     iconRow('bombs', s.bombs, ICON_BOMB);
@@ -766,7 +769,7 @@ export function createUI(): GameUI & PresentationUI {
     if (data?.difficulty) curDiff = data.difficulty;
     if (name === cur && name !== 'none' && name !== 'growth') { updateScreen(name, data); return; }
     // 同一帧内可以退回标题后立即开局。退出战斗时同步清掉旧演出，避免误删下一关的开场对白。
-    if (name === 'title' || name === 'results' || name === 'gameover' || name === 'ending') {
+    if (name === 'title' || name === 'race' || name === 'results' || name === 'gameover' || name === 'ending') {
       setHudVisible(false);
       clearTimeout(capTimer);
       clearInterval(typeTimer);
@@ -797,6 +800,13 @@ export function createUI(): GameUI & PresentationUI {
     switch (name) {
       case 'title': buildTitle(); break;
       case 'test': buildTest(); break;
+      case 'race': {
+        ik.append(scr);
+        const [enter, back] = racePanel(scr, data?.difficulty ?? curDiff, data?.race);
+        onBack = data?.race ? () => ev.onQuitToTitle() : () => show('title', screenData, true);
+        setMenu([{el:enter,activate:() => ev.onRaceStart?.()}, {el:back,activate:onBack}], true);
+        break;
+      }
       case 'pause': buildPause(); break;
       case 'growth': buildGrowth(); break;
       case 'settings': buildSettings(); break;
@@ -847,6 +857,7 @@ export function createUI(): GameUI & PresentationUI {
       item('设 置', () => { base = 'title'; baseData = screenData; show('settings'); cur = 'settings'; lockUntil = performance.now() + 150; }),
       item('操作说明', () => { base = 'title'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
       item('演 武', () => show('test')),
+      item('百灯竞渡', () => show('race')),
     ];
     rs.forEach(r => {
       r.el.setAttribute('role', 'button');
@@ -1655,7 +1666,7 @@ export function createUI(): GameUI & PresentationUI {
     }
     const n = rows.length;
     if (n) {
-      const both = cur === 'continue' || cur === 'gameover';
+      const both = cur === 'continue' || cur === 'gameover' || cur === 'race';
       const prevK = horizontal ? lf || (both && up) : cur === 'growth' ? up || lf : up;
       const nextK = horizontal ? rt || (both && dn) : cur === 'growth' ? dn || rt : dn;
       if (prevK) focus((idx + n - 1) % n, true);
@@ -1675,7 +1686,7 @@ export function createUI(): GameUI & PresentationUI {
     ev = events;
     const st = document.createElement('style');
     // 保留指向内联滤镜的 url(#...)。字体和图案与游戏图集共用同一资源入口。
-    st.textContent = CSS.replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
+    st.textContent = (CSS + RACE_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
       (_, path) => `url("${publicURL(path)}")`);
     root.appendChild(st);
     ik = h('div', 'ik', DEFS, root);

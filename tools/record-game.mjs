@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 import { runnerImport } from 'vite';
 
-export async function record(setup) {
+export async function record(setup, maxSeconds = 45) {
   const keyframes = process.argv.includes('--keyframes');
   const dry = process.argv.includes('--dry');
   const [out, url = 'http://127.0.0.1:4173/'] = process.argv.slice(2).filter(v => !v.startsWith('--'));
@@ -45,7 +45,8 @@ export async function record(setup) {
         await writeFile(join(out, name), Buffer.from(data, 'base64'));
         if (!(n % 90)) console.log(n, new Date().toISOString());
       }
-      if (done || end >= 2400) break;
+      if (done) break;
+      if (end >= maxSeconds * 60) throw Error('录制超时，最后一段尚未完成');
     }
     const result = await page.evaluate(() => window.recorder.result());
     console.log({...result, events: result.events.length}, errors);

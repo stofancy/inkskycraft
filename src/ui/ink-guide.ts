@@ -1,8 +1,10 @@
 // 演出层直接用战场坐标，示范、玩家笔迹和实际判定点始终对齐。
 import { drawRescueBridge } from '../art/rescue-bridge';
+import { drawRaceHud } from './lantern-race';
 import { drawConvoy } from '../art/convoy';
-import { drawRiverEncounter } from '../art/river-boss';
+import { drawSwordSweep } from '../art/sword-sweep';
 import { drawCommand } from '../art/command';
+import { drawRiverEncounter } from '../art/river-boss';
 import { drawInkLock } from '../art/ink-lock';
 import { drawStormCue, drawWingSeal } from '../art/storm';
 import { clamp, TAU } from '../core/math';
@@ -219,6 +221,7 @@ function drawGate(c: Ctx, w: World, gate: Enemy) {
 
 // 实战提示贴在缆绳和雷柱上，只占用目标附近的空间，战机和敌弹保持可见。
 function fieldCue(c: Ctx, e: Enemy, w: World) {
+  if (e.data.cue === 'swordSweep') return drawSwordSweep(c, w, e);
   if (e.data.cue === 'convoy') return drawConvoy(c, w, e);
   if (e.data.cue === 'gate') return drawGate(c, w, e);
   const label = (x: number, y: number, message: string, color: string) => {
@@ -412,7 +415,7 @@ export class InkGuide {
     const s = w.trial, rescue = w.player.deathbombT > 0;
     const cue = playing && !rescue && !s && !w.bridge ? w.enemies.find(e => !e.dead && (e.data.cue || e.data.bodyPhase === 'revoke') &&
       (e.data.cue !== 'castOff' || e.data.escortTarget || w.t-e.data.savedAt < 1.3)) : undefined;
-    if (!playing || (!rescue && !s && !cue && !w.bridge)) {
+    if (!playing || (!rescue && !s && !cue && !w.bridge && !w.race)) {
       if (this.ctx) this.ctx.canvas.hidden = true;
       return;
     }
@@ -446,6 +449,7 @@ export class InkGuide {
     c.clearRect(0, 0, 900, 1200);
     c.textBaseline = 'middle'; c.textAlign = 'center'; c.lineCap = c.lineJoin = 'round';
     if (rescue) return drawDeathbomb(c, w);
+    if (w.race) return drawRaceHud(c, w.race);
     if (w.bridge) return drawRaid(c, w);
     if (!s) return fieldCue(c, cue!, w);
     c.fillStyle = s.target ? '#09171344' : '#fae6b51a';

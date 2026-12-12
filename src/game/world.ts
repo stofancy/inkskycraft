@@ -11,6 +11,7 @@ import { PLAY_H, PLAY_W, type DamageSource, type DialogueActor, type GameAudio, 
 import type { BossOpts, ChallengeOpts, ExplosionPalette, ForceOpts, G, Laser, LaserOpts, PhaseOpts } from './api';
 import { InkTrial, rescueTrial, type Rescue } from './ink-trial';
 import { BridgeRaid } from './bridge-raid';
+import type { LanternRace } from './lantern-race';
 import { returnGuardian } from './departure';
 import { Riposte } from './riposte';
 import { Brush } from './brush';
@@ -78,6 +79,8 @@ export class World implements G {
   restLabel = '';
   onMilestone: (label: string) => void = () => { this.restLabel = ''; };
   debugAuto = false;
+  ranked = true;
+  race: LanternRace | null = null;
   readonly contentStats = { bodies: 0, types: new Set<string>(), challenges: 0, successes: 0, failures: 0, milestones: 0 };
   enemies: Enemy[] = [];
   private enemyById = new Map<number, Enemy>();
@@ -167,6 +170,8 @@ export class World implements G {
     this.dramaSlow = 0;
     this.bossE = null;
     this.stageSealed = false;
+    this.race = null;
+    this.timeScale = 1;
     this.maxChain = this.chain = this.chainT = 0;
     this.kills = 0;
     this.graze = 0;
@@ -694,7 +699,7 @@ export class World implements G {
 
   addScore(n: number): void {
     this.score += Math.floor(n);
-    if (!this.testOptions && this.score > this.hiScore) this.hiScore = this.score;
+    if (this.ranked && !this.race && !this.testOptions && this.score > this.hiScore) this.hiScore = this.score;
     while (this.extendIdx < EXTENDS.length && this.score >= EXTENDS[this.extendIdx]) {
       this.extendIdx++;
       this.player.lives++;
@@ -869,6 +874,7 @@ export class World implements G {
         if (this.frameNo % 2 === 0) r.partHigh.emitRaw(l.x, l.y, 0, 0, 0.1, wdt * 3, wdt, 0, 0, 0, 0, c[0], c[1], c[2], 0.8, c[0], c[1], c[2], PK.Dot);
       }
     }
+    this.race?.draw();
     this.bridge?.draw();
     this.riposte.draw(r);
     this.brush.draw(r, this.real);
@@ -922,6 +928,7 @@ export class World implements G {
     const p = this.player;
     const finished = this.trial && this.trial.resolved >= 0 ? this.trial : null;
     return {
+      race: this.race ? {group:this.race.index+1, lit:this.race.lit, previous:this.race.previous[this.race.index]} : undefined,
       rescued: this.rescued, ripostes: this.riposte.count,
       rush: this.riposte.rush / 5, charge: this.riposte.charge / 12,
       brushResult: finished ? finished.kind === 'bridge' ? '护送过桥' : '已落笔' : undefined,

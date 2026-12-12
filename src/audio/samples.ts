@@ -83,7 +83,11 @@ export class SampleAudio {
   get playing() { return this.track; }
 
   music(id: MusicId | null, fade: number) {
-    if (id && this.track?.id === id && !this.track.deck.el.ended) return;
+    if (id && this.track?.id === id && !this.track.deck.el.ended) {
+      // 暂停页重新竞渡时，乐句与第一阵重新起跑。
+      if (id === 'race') this.track.deck.el.currentTime = 0;
+      return;
+    }
     const old = this.track?.deck;
     const t = this.G.ctx.currentTime;
     const dur = Math.max(.04, fade);

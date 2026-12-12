@@ -6,6 +6,7 @@ export const MUSIC_MAP: Record<MusicId, Track> = {
   title: { name: '墨空', bpm: 72, loop: true },
   stage1: { name: '晓山返笔', bpm: 116, loop: true },
   raid: { name: '吞桥兽', bpm: 132, loop: true },
+  race: { name: '百灯竞渡', bpm: 142, loop: true },
   stage2: { name: '灯河还名', bpm: 96, loop: true },
   stage3: { name: '云垣断律', bpm: 132, loop: true },
   boss: { name: '守晨', bpm: 140, loop: true },
@@ -34,6 +35,7 @@ export const TAKES = {
   shot_red: 4, shot_blue: 4, shot_purple: 4, hit: 4, hit_armor: 4, ricochet: 4,
   explode_s: 4, explode_m: 3, explode_l: 3, explode_boss: 1, slash: 3, graze: 3, item: 3,
   brush_start: 2, brush_release: 2, brush_loop: 1, menu_move: 2, menu_ok: 1, menu_back: 1,
+  lamp: 3, festival: 3,
   water: 2, roar: 1, plank: 1, rush: 1, seal: 1, warning: 1, safe: 3, counter_success: 1,
   counter_fail: 1, bomb: 1, extend: 1, laser_charge: 2, laser_fire: 2, bullet_time: 1, medal: 3,
 } as const;
@@ -49,6 +51,7 @@ export const EFFECTS: Record<Effect, Clip> = {
   bomb: 'bomb', bomb_red: 'bomb', bomb_blue: 'bomb', bomb_purple: 'bomb',
   brush_start: 'brush_start', brush_release: 'brush_release', bullet_time: 'bullet_time',
   slash: 'slash', seal: 'seal', roar: 'roar', ricochet: 'ricochet', rush: 'rush',
+  lamp: 'lamp', festival: 'festival',
   plank: 'plank', safe: 'safe', counter_success: 'counter_success', counter_fail: 'counter_fail',
   skill_unlock: 'extend', player_die: 'explode_l', extend: 'extend', warning: 'warning',
   menu_move: 'menu_move', menu_ok: 'menu_ok', menu_back: 'menu_back',

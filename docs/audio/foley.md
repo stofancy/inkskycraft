@@ -1,6 +1,6 @@
 # 飞行与救援拟音来源
 
-[成品目录](../../public/audio/sfx/organic/)共有 34 组、75 个 Ogg Vorbis 文件。全部以现场拟音或真实乐器的录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
+[成品目录](../../public/audio/sfx/organic/)共有 36 组、81 个 Ogg Vorbis 文件。全部以现场拟音或真实乐器的录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
 
 ## 剪辑和播放
 
@@ -14,6 +14,7 @@
 | 吞桥兽 | 叠合狮吼和犬类咆哮，起声处加入水花和扑翼。 |
 | 架桥和过桥 | 木板先后落地，最后一块叠入闷击框鼓。每人上岸时先响木地板脚步，约 60 毫秒后拨弦，随后响起手持音条的余韵。按顺序原速播放 `safe_1`、`safe_2`、`safe_3`，三个音高已写入录音。 |
 | 运笔和蓄势 | 起落笔用真笔刷、钢笔、翻纸和泼水。运笔循环用 128 毫秒交叉淡化。慢动作和蓄势中倒放部分水声、拍翅或锣钹尾音，形成吸气般的渐强。 |
+| 百灯竞渡 | 接灯是纸响、木块轻击和远处手铃。收齐五灯才响筝弦，过完五阵时换成扫弦与风铃。 |
 | 菜单和拾取 | 移动光标时翻动纸页，轻敲木块，确认时先听到纸页擦过木面，随后是越南筝较低的 B3 拨弦。道具和奖牌使用钱币落在木面和布上的录音，轻碰声中留有手铃余音。 |
 
 ## Freesound 录音
@@ -24,7 +25,7 @@
 | --- | --- | --- | --- |
 | acrober | [slowpaintstrokes_1-2.aif](https://freesound.org/people/acrober/sounds/86114/) | 缓慢涂刷 | `brush_loop` |
 | Anthousai | [coins - in cloth 03.wav](https://freesound.org/people/Anthousai/sounds/336573/) | 硬币落在布上 | `item`、`medal` |
-| BenjaminNelan | [Paper Rustle](https://freesound.org/people/BenjaminNelan/sounds/353125/) | 纸页摩擦 | `brush_release`、`graze`、`menu_back`、`menu_move`、`menu_ok` |
+| BenjaminNelan | [Paper Rustle](https://freesound.org/people/BenjaminNelan/sounds/353125/) | 纸页摩擦 | `lamp`、`brush_release`、`graze`、`menu_back`、`menu_move`、`menu_ok` |
 | craigsmith | [R11-45-Growling Dog.wav](https://freesound.org/people/craigsmith/sounds/479637/) | 大型犬近处低吼 | `roar` |
 | craigsmith | [R21-40b-Bird Wings Flapping.wav](https://freesound.org/people/craigsmith/sounds/479605/) | 室内鸟翼扑动 | `bomb`、`bullet_time`、`roar`、`rush`、`shot_purple`、`shot_red` |
 | craigsmith | [S01-09_Short lion roars.wav](https://freesound.org/people/craigsmith/sounds/675443/) | 短促狮吼 | `roar` |
@@ -43,7 +44,7 @@
 | qubodup | [SWOSH-01 44.1kHz](https://freesound.org/people/qubodup/sounds/59988/) | 竹竿掠风 | `ricochet` |
 | qubodup | [Swipe Whoosh](https://freesound.org/people/qubodup/sounds/60007/) | 竹竿掠风 | `graze`、`ricochet`、`slash` |
 | qubodup | [Swoosh Metal Rod Swing Sound made with Bamboo Stick](https://freesound.org/people/qubodup/sounds/60006/) | 竹竿掠风 | `graze`、`ricochet`、`slash` |
-| qubodup | [Water Splash 2](https://freesound.org/people/qubodup/sounds/210427/) | 浇水声 | `brush_release`、`brush_start`、`counter_success`、`extend`、`plank`、`ricochet`、`rush`、`safe`、`shot_blue`、`water` |
+| qubodup | [Water Splash 2](https://freesound.org/people/qubodup/sounds/210427/) | 浇水声 | `festival`、`brush_release`、`brush_start`、`counter_success`、`extend`、`plank`、`ricochet`、`rush`、`safe`、`shot_blue`、`water` |
 | qubodup | [Whoosh](https://freesound.org/people/qubodup/sounds/60013/) | 竹竿掠风 | `graze`、`ricochet`、`slash` |
 | SamsterBirdies | [Heavy gusts of wind](https://freesound.org/people/SamsterBirdies/sounds/565140/) | 阵风 | `laser_charge` |
 | TheLittleCrow | [Wooden Planks Dropping on Concrete, Breaking Wood](https://freesound.org/people/TheLittleCrow/sounds/589866/) | 木板撞地与断裂 | `counter_fail`、`explode_boss`、`explode_l`、`explode_m`、`explode_s`、`hit`、`plank` |

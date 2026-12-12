@@ -61,6 +61,8 @@ export class Brush {
       return len ? [trial.x - input.axisX * 175 / len, trial.y - input.axisY * 175 / len] : [trial.x, trial.y + 175];
     }
     if (trial) return [trial.x, trial.y - 135];
+    const lamp = this.w.race?.penOrigin(left);
+    if (lamp) return lamp;
     const a = bridge?.attack;
     if (a) {
       // 火球离爪后从剩余弹道找拦截点，避免把迟半拍的笔放在球后。
@@ -189,6 +191,7 @@ export class Brush {
       this.spds.push(speed);
     }
     p.ink = Math.max(0, p.ink - d * cost);
+    if (w.race && count) w.race.sweep(lx, ly, this.pts[this.pts.length-2], this.pts[this.pts.length-1]);
     if (this.pts.length % 6 === 0) {
       w.r.partHigh.emitRaw(x, y, (Math.random() - 0.5) * 60, (Math.random() - 0.5) * 60, 0.5, 2.5, 0.5, 0, 0, 0, 0, 2.4, 0.4, 0.12, 1, 2.4, 0.4, 0.12, PK.Ember);
     }

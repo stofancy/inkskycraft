@@ -73,6 +73,7 @@ export interface BossHud {
 }
 
 export interface HudState {
+  race?: { group: number; lit: number; previous?: number };
   rescued?: number;
   ripostes?: number;
   rush?: number;
@@ -130,7 +131,7 @@ export interface StageResult {
 
 export type ScreenName =
   | 'none' | 'title' | 'pause' | 'settings' | 'continue'
-  | 'test' | 'gameover' | 'results' | 'ending' | 'loading' | 'growth';
+  | 'test' | 'race' | 'gameover' | 'results' | 'ending' | 'loading' | 'growth';
 
 export interface ChoiceCard {
   id: string; name: string; description: string; detail?: string; reason?: string;
@@ -146,6 +147,7 @@ export interface Loadout {
 }
 
 export interface ScreenData {
+  race?: import('./game/lantern-race').RaceResult;
   retryPractice?: () => void;
   retryStage?: () => void;
   loss?: { stage: number; stageName: string; x: number; y: number; boss?: string; rescued: number; frame?: HTMLCanvasElement };
@@ -173,6 +175,7 @@ export type PopupKind = 'score' | 'seal' | 'extend' | 'graze' | 'info' | 'chain'
 /** UI 回调给游戏的事件。 */
 export interface UIEvents {
   onStart(): void;
+  onRaceStart?(): void;
   onTestStart?(options: import('./game/test-options').TestRunOptions): void;
   onResume(): void;
   onQuitToTitle(): void;
@@ -224,7 +227,7 @@ export type Sfx =
   | 'graze' | 'item' | 'item_bomb' | 'item_ink' | 'powerup' | 'weapon_change' | 'medal'
   | 'bomb' | 'bomb_red' | 'bomb_blue' | 'bomb_purple'
   | 'brush_start' | 'brush_release' | 'bullet_time' | 'slash' | 'seal'
-  | 'roar' | 'ricochet' | 'rush' | 'plank' | 'safe'
+  | 'roar' | 'ricochet' | 'rush' | 'plank' | 'safe' | 'lamp' | 'festival'
   | 'counter_success' | 'counter_fail' | 'skill_unlock'
   | 'player_die' | 'extend' | 'warning'
   | 'menu_move' | 'menu_ok' | 'menu_back'
@@ -233,7 +236,7 @@ export type Sfx =
   | `move:${MoveId}`;
 
 export type MusicId =
-  | 'title' | 'stage1' | 'stage2' | 'stage3' | 'raid'
+  | 'title' | 'stage1' | 'stage2' | 'stage3' | 'raid' | 'race'
   | 'boss' | 'mirage' | 'kun' | 'finalboss' | 'clear' | 'gameover' | 'ending';
 
 export interface BeatInfo {

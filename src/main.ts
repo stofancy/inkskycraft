@@ -40,6 +40,7 @@ async function boot(): Promise<void> {
   let game: Game | null = null;
   const events = {
     onStart: () => game?.onStart(),
+    onRaceStart: () => game?.onRaceStart(),
     onTestStart: (options: import('./game/test-options').TestRunOptions) => game?.onTestStart(options),
     onResume: () => game?.onResume(),
     onQuitToTitle: () => game?.onQuitToTitle(),

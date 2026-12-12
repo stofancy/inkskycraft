@@ -8,6 +8,7 @@ import { STAGES, TEST_STAGE } from '../stages/index';
 import type { StageDef } from '../stages/types';
 import type { GameAudio, GameUI, Loadout, ScreenData, Settings, StageResult, UIEvents } from '../types';
 import { InkGuide } from '../ui/ink-guide';
+import { LanternRace } from './lantern-race';
 import { World } from './world';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
 import { FINAL_TEST_STAGE } from '../stages/stage3';
@@ -54,7 +55,9 @@ export class Game implements UIEvents {
     this.world = new World(r, audio, ui, input);
     this.world.hiScore = hiScore;
     this.world.setDifficulty(loadDifficulty(debug.diff));
-    this.world.onGameOver = () => this.toContinue();
+    // 调试器可能在第一帧后清掉开局参数，开局时一次判定。
+    this.world.ranked = !(debug.stage !== undefined || debug.god || debug.bot || debug.power || debug.weapon || debug.skip);
+    this.world.onGameOver = () => { if (!this.world.race) this.toContinue(); };
     this.world.debugAuto = !!debug.bot;
     this.world.onMilestone = (label) => this.openMilestone(label);
     this.stages = STAGES.length ? STAGES : [TEST_STAGE];
@@ -80,6 +83,30 @@ export class Game implements UIEvents {
     this.startStage(0);
   }
 
+  onRaceStart(): void {
+    const w = this.world;
+    if (this.state !== 'title' && !(w.race && (this.state === 'paused' || this.state === 'results'))) return;
+    w.newGame();
+    w.resetStage();
+    this.restoreStage = this.loss = undefined;
+    w.stageIndex = 2;
+    w.stageName = '百灯竞渡';
+    this.r.setBackground('stage2');
+    this.audio.music('race', .55);
+    w.race = new LanternRace(w);
+    this.resumeBattle();
+  }
+
+  private endRace(race: LanternRace) {
+    const w = this.world;
+    this.state = 'results';
+    w.brush.cancel();
+    this.audio.setSlowmo(0);
+    this.audio.music('clear', .5);
+    this.audio.sfx('stage_clear');
+    this.ui.screen('race', { race: race.result(w.ranked), difficulty:w.diffId });
+  }
+
   onTestStart(options: TestRunOptions): void {
     if (this.state !== 'title') return;
     const entry = TEST_CHECKPOINTS[options.chapter]?.find((p) => p.id === options.checkpoint);
@@ -103,7 +130,7 @@ export class Game implements UIEvents {
   }
 
   private saveRecord(): void {
-    if (!this.testRun) saveHiScore(this.world.hiScore);
+    if (!this.testRun && !this.world.race && this.world.ranked) saveHiScore(this.world.hiScore);
   }
 
   onResume(): void {
@@ -142,7 +169,7 @@ export class Game implements UIEvents {
 
   onResultsDone(): void {
     if (this.state !== 'results') return;
-    if (this.testRun) { this.toTitle(); return; }
+    if (this.testRun || this.world.race) { this.toTitle(); return; }
     if (this.stageIdx + 1 < this.stages.length) this.startStage(this.stageIdx + 1);
     else this.toEnding();
   }
@@ -345,7 +372,7 @@ export class Game implements UIEvents {
     const restore = this.restoreStage;
     this.ui.screen('gameover', {
       finalScore: w.score, hiScore: w.hiScore, loss: this.loss,
-      newRecord: !practice && w.score > this.previousRecord && w.score >= w.hiScore,
+      newRecord: w.ranked && !practice && w.score > this.previousRecord && w.score >= w.hiScore,
       retryPractice: practice ? () => {
         if (this.state === 'gameover' && this.testRun === practice) this.beginPractice(practice);
       } : undefined,
@@ -382,7 +409,7 @@ export class Game implements UIEvents {
           this.audio.setBrushLoop?.(false);
           this.ui.screen('pause', {
             settings: this.settings, moves: this.moveCards(), loadout: this.loadout(),
-            retryPractice: this.testRun ? () => {
+            retryPractice: w.race ? () => this.onRaceStart() : this.testRun ? () => {
               if (this.state === 'paused' && this.testRun) this.beginPractice(this.testRun);
             } : undefined,
           });
@@ -391,6 +418,7 @@ export class Game implements UIEvents {
         }
         this.applyDebug();
         w.tick(dt);
+        if (w.race && (w.player.lives < 0 || (w.dt > 0 && w.race.tick(dt)))) this.endRace(w.race);
         break;
       case 'continue':
         this.continueT -= dt;

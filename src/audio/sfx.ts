@@ -37,6 +37,7 @@ const cues: Record<Clip, Cue> = {
   roar: { gap: 1, gain: .83, foreground: true, focus: [.58, .5] },
   ricochet: { gap: .26, rest: .16, gain: .48, foreground: true },
   rush: { gap: .7, gain: .82, foreground: true, focus: [.36, .48] },
+  lamp: { gap: .105, gain: .39 }, festival: { gap: .8, gain: .54, foreground: true },
   safe: { gap: .22, gain: .86, foreground: true, focus: [.32, .44] },
   plank: { gap: .32, gain: .79, foreground: true, focus: [.32, .5] },
   menu_move: { gap: .085, gain: .37, foreground: true },
