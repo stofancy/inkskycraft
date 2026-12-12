@@ -318,7 +318,7 @@ function* cutSupply(g: G, { body, core }: SparrowParts): Co {
   try {
     if (g.rescued > 0) {
       boat = g.spawn({ sprite: 's2_rescueboat', hp: 1, invulnerable: true, noCollide: true }, -100, 625,
-        b => { b.data.contentRole = 'prop'; b.data.decorative = true; });
+        b => { b.data.contentRole = 'prop'; b.data.decorative = true; b.data.towing = true; });
       g.say('工头', '得意', '小满，轮到我们拉你一把了！', 2.5);
       boat.glow = 2;
       const crew = pillars.slice(0, g.rescued);

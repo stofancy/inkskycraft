@@ -96,14 +96,15 @@ const Supply: EnemyDef = {
   },
 };
 
-// 铜雀关前，桥工赶船来拖炮。每名上岸的桥工负责一条绳，已被玩家击破的炮不再结算。
+// 第一次见到供墨盘就能看到桥工回援。铜雀关前，每名上岸的桥工再各拖走一门炮。
 function* towGuns(g: G, guns: Enemy[]): Co {
   const boat = g.spawn({ sprite: 's2_rescueboat', anim: 7, hp: 1, invulnerable: true, noCollide: true }, -100, 595, e => {
     e.data.contentRole = 'prop';
     e.data.decorative = true;
+    e.data.towing = true;
     e.glow = 2;
   });
-  g.say('工头', '得意', '小满，看绳子！我们来拖炮！', 2.6);
+  if (guns.length > 1) g.say('工头', '得意', '小满，看绳子！我们来拖炮！', 2.6);
   const targets = guns.slice(0, g.rescued);
   for (const gun of targets) {
     gun.data.linkTo = boat.id;
@@ -185,7 +186,10 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
     if (def === Turret) guns.push(enemy);
     if (i + 1 < front) continue;
     if (gate && i + 1 === front) g.fork(breakGate(g, guns));
-    if (formation === 'tow' && i + 1 === front && g.rescued) g.fork(towGuns(g, guns));
+    if (i + 1 === front && g.rescued) {
+      if (supply) g.fork(towGuns(g, [guns[0]]));
+      else if (formation === 'tow') g.fork(towGuns(g, guns));
+    }
     const regroup = j === Math.floor((count - front) / 2) - 1;
     if (i + 1 < count) yield* g.wait(regroup ? 1.05 : gate ? .72 : formation === 'sweep' ? .33 : .4);
   }

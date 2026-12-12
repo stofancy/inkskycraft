@@ -2,6 +2,7 @@
 import type { Rng } from '../core/math';
 import { PK, type ParticleSpec, type ParticleSystem } from '../gl/particles';
 import type { Wave } from '../gl/post';
+import { RS } from '../gl/ribbons';
 import type { Renderer } from '../gl/renderer';
 import { PLAY_W, type DamageSource, type GameAudio } from '../types';
 import type { Fx, ExplosionPalette } from './api';
@@ -178,6 +179,27 @@ export class FxSystem implements Fx {
     if (!blocked && actualAmount > 0 && this.rng.next() < 0.28) {
       this.r.debris.spawn(now, x, y, 0.32, source === 'blue' ? 2 : 1, this.rng.next(), source === 'blue' ? 'cyan' : source === 'purple' ? 'violet' : 'fire');
     }
+  }
+
+  private rope = new Float32Array(34);
+
+  /** 工船靠岸、抛绳、收紧。与敌方的紫色供墨线分开。 */
+  drawTow(boat: Enemy, target: Enemy): void {
+    const t = boat.age;
+    if (t < .16) return;
+    const x = boat.x + 52, y = boat.y - 12;
+    const flight = Math.min(1, (t - .16) / .38);
+    const slack = Math.max(0, 1 - t / .74);
+    for (let i = 0; i <= 16; i++) {
+      const u = i / 16 * flight, bend = 4 * u * (1 - u);
+      this.rope[i * 2] = x + (target.x - x) * u - bend * (slack * 45 + 3);
+      this.rope[i * 2 + 1] = y + (target.y - y) * u + bend * (slack * 140 + 6);
+    }
+    const r = this.r.ribbonMid;
+    r.strip(this.rope, 10, RS.Calligraphy, .8, .46, .14, 1);
+    r.strip(this.rope, 4, RS.Glow, 1.35, .97, .42, .96);
+    const tip = this.rope;
+    r.line(tip[30], tip[31], tip[32], tip[33], 12, RS.Glow, 1.3, 1.95, 1.66, .98);
   }
 
   drawDamage(enemy: Enemy): void {

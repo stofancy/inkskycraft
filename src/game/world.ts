@@ -846,7 +846,10 @@ export class World implements G {
           r.ribbonTop.line(e.x + Math.cos(q) * rr, e.y + Math.sin(q) * rr, e.x + Math.cos(q + 0.35) * rr, e.y + Math.sin(q + 0.35) * rr, 2.4, RS.Warn, cr0, cg0, cb0, 0.85);
         }
         const link = typeof e.data.linkTo === 'number' ? this.enemyById.get(e.data.linkTo) : e.data.linkTo as Enemy | undefined;
-        if (link && !link.dead) r.ribbonMid.line(e.x, e.y, link.x, link.y, 2, RS.Warn, cr0, cg0, cb0, 0.6);
+        if (link && !link.dead) {
+          if (link.data.towing) this.fx.drawTow(link, e);
+          else r.ribbonMid.line(e.x, e.y, link.x, link.y, 3.5, RS.Warn, cr0, cg0, cb0, .74);
+        }
       }
       if (sealed && emitParticles && this.frameNo % 3 === 0) {
         r.partHigh.emitRaw(e.x + this.rng.range(-e.radius, e.radius), e.y + this.rng.range(-e.radius, e.radius), 0, -40,

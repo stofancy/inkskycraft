@@ -62,6 +62,10 @@ export function sayLine(g: G, id: string, opts: { spaced?: boolean; after?: stri
 
 /** 普通遭遇对白：encounter 开始时按 chapter/round 查表。 */
 export function sayEncounter(g: G, chapter: number, round: number): void {
+  if (chapter === 0 && round === 5 && g.rescued) {
+    g.say('工头', '得意', '刚才多亏你！左炮我来拖，你打紫线那头的供墨盘！', 3.8);
+    return;
+  }
   if (chapter === 0 && round === 1) {
     sayLine(g, g.rescued === 3 ? 'M1-CLEAR' : 'M1-BACK');
     return;
