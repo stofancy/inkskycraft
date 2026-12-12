@@ -1,4 +1,7 @@
 import type { SpriteDef } from './types';
+import type { Enemy } from '../game/enemy';
+import type { World } from '../game/world';
+import { TAU } from '../core/math';
 import { COMMON_SPRITES } from './sprites_common';
 import { PAL, inkOutline, pathFrom, rng, type Pt } from './style';
 
@@ -103,3 +106,60 @@ export const copperGuardSprite: SpriteDef = {
     c.stroke(pathFrom([[-34,0],[0,16],[34,0]], false));
   },
 };
+
+// 两端的引线止于外轮廓，给双钩和墨珠留出完整的落笔空间。
+export function drawStoneChoice(c: CanvasRenderingContext2D, w: World, rock: Enemy) {
+  const ape: Enemy = rock.data.ape;
+  if (ape.dead || rock.data.falling || rock.data.decorative) return;
+  const aimApe = rock.data.aimApe, p = w.player;
+  const post = w.r.post, zoom = post.zoom + post.inkMode * .028;
+  const y = Math.max(396, rock.y + 128);
+  c.save();
+  c.translate(450, 600); c.scale(zoom,zoom); c.translate(-450-post.shake[0],-600-post.shake[1]);
+  const choice = (x: number, tx: number, ty: number, targetApe: boolean) => {
+    const active = targetApe === aimApe;
+    const color = targetApe ? '#ffcf66' : '#79ffda';
+    c.save();
+    c.globalAlpha = active ? 1 : .76;
+    // 猿的前臂一直伸向下方，沿臂外侧绕至肩头，箭尖向内指。
+    const sy = y-28;
+    const cx = targetApe ? Math.max(14,tx-84) : (x+tx)/2;
+    const cy = targetApe ? ty+2 : (sy+ty)/2;
+    c.beginPath(); c.moveTo(x,sy); c.quadraticCurveTo(cx,cy,tx,ty);
+    c.lineWidth = active ? 8 : 6; c.strokeStyle = '#15211e'; c.stroke();
+    c.lineWidth = active ? 4 : 2; c.strokeStyle = color; c.stroke();
+    c.translate(tx,ty); c.rotate(Math.atan2(ty-cy,tx-cx));
+    const tip = pathFrom([[3,0],[-17,-11],[-13,0],[-17,11]]);
+    c.lineWidth = 5; c.strokeStyle = '#15211e'; c.stroke(tip);
+    c.fillStyle = color; c.fill(tip);
+    c.restore();
+    if (active) {
+      const t = (w.t*1.5)%1, u = 1-t;
+      c.fillStyle = '#fff8d7';
+      c.beginPath(); c.arc(u*u*x+2*u*t*cx+t*t*tx,u*u*sy+2*u*t*cy+t*t*ty,4,0,TAU); c.fill();
+    }
+    c.font = 'bold 36px InkskyFangsong, serif';
+    c.fillStyle = active ? color : '#efe8cd';
+    c.fillText(targetApe ? '击猿破盾' : '碎石补墨',x,y);
+  };
+  const shade = c.createLinearGradient(0,0,498,0);
+  shade.addColorStop(0,'#15272200'); shade.addColorStop(.09,'#152722f5');
+  shade.addColorStop(.91,'#152722f5'); shade.addColorStop(1,'#15272200');
+  c.fillStyle = shade; c.fillRect(0,y-30,498,60);
+  c.font = 'bold 28px InkskyFangsong, serif';
+  c.fillStyle = '#ccbfa5'; c.fillText('或',249,y);
+  choice(133,ape.x-76,ape.y-8,true);
+  choice(365,rock.x+38,rock.y+56,false);
+
+  // 让路过题签的敌弹、自机和笔尖始终露在最前面。
+  c.globalCompositeOperation = 'destination-out';
+  c.fillStyle = '#000';
+  c.beginPath();
+  const expose = (x: number, y: number, r: number) => { c.moveTo(x+r,y); c.arc(x,y,r,0,TAU); };
+  expose(p.x,p.y,75);
+  for (const b of w.bullets.list) if (!b.dead) expose(b.x,b.y,b.size+9);
+  const pts = w.brush.pts;
+  if (w.brush.active && pts.length) expose(pts[pts.length-2],pts[pts.length-1],26);
+  c.fill();
+  c.restore();
+}

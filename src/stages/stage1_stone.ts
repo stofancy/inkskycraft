@@ -69,6 +69,7 @@ export function* carryStone(g: G, index: number, wave: Wave): Generator<unknown,
     ...wave.leader,
     onDeath() {
       if (rock.dead || rock.data.falling) return;
+      rock.data.cue = undefined;
       rock.data.decorative = rock.invulnerable = true;
     },
   }, 112, 162);
@@ -77,6 +78,10 @@ export function* carryStone(g: G, index: number, wave: Wave): Generator<unknown,
   ape.data.weakWeapon = 'red';
   const rock = g.spawn(Stone, ape.x, ape.y);
   rock.data.contentRole = 'prop';
+  rock.data.cue = 'stoneChoice';
+  rock.data.ape = ape;
+  // 一滴墨能回复四分之一。按入场时的空位推荐，落笔耗墨时不换边。
+  rock.data.aimApe = g.player.ink > .75;
   rock.data.brushRadius = 51;
   rock.scaleX = rock.scaleY = 1.42;
   const team = escorts(g, index, wave, true);
@@ -102,6 +107,7 @@ export function* carryStone(g: G, index: number, wave: Wave): Generator<unknown,
       rock.angle = -.12 + .16*Math.sin(t*4);
       rock.glow = .7 + draw*1.5;
       if (draw === 1) {
+        rock.data.cue = undefined;
         rock.data.falling = true;
         rock.vel(aim+Math.PI/2, 510*g.difficulty.speed);
         g.sfx('rush');
