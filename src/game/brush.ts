@@ -27,6 +27,7 @@ export class Brush {
   private pointer: number | null = null;
   private nibX = 0;
   private nibY = 0;
+  private awaitingDirection = false;
   private startInk = 0;
   private quietIn = 0;
   private strokes: Stroke[] = [];
@@ -49,30 +50,40 @@ export class Brush {
   }
 
   // 只放置起笔点。连接两岸、切断绳索、围住目标均走与鼠标相同的笔迹判定。
-  private startPen(): void {
+  private penOrigin(): [number, number] {
     const { trial, bridge, player, input, enemies } = this.w;
     const left = input.axisX < 0;
     if (trial?.kind === 'bridge' || (bridge && bridge.plan.resolved < 0)) {
-      return this.start(BANKS[left ? 1 : 0], DECK);
+      return [BANKS[left ? 1 : 0], DECK];
     }
-    if (trial) return this.start(trial.x, trial.y + (trial.kind === 'cut' ? 175 : -135));
+    if (trial?.kind === 'cut') {
+      const len = Math.hypot(input.axisX, input.axisY);
+      return len ? [trial.x - input.axisX * 175 / len, trial.y - input.axisY * 175 / len] : [trial.x, trial.y + 175];
+    }
+    if (trial) return [trial.x, trial.y - 135];
     const a = bridge?.attack;
     if (a) {
       // 火球离爪后从剩余弹道找拦截点，避免把迟半拍的笔放在球后。
       const b = a.track && this.w.bullets.list.find(b => !b.dead && b.update === a.track);
       const x = ((b?.x ?? a.source.x) + a.x) / 2 + (left ? 155 : -155);
-      return this.start(clamp(x, 20, PLAY_W - 20), ((b?.y ?? a.source.y + 86) + a.y) / 2);
+      return [clamp(x, 20, PLAY_W - 20), ((b?.y ?? a.source.y + 86) + a.y) / 2];
     }
     for (const e of enemies) {
       if (e.dead) continue;
       const d = e.data;
-      if (d.cue === 'rope') return this.start((e.x + d.boatX) / 2, e.y + (input.axisY > 0 ? -135 : 135));
-      if (d.cue === 'riverSeal') return this.start(e.x, e.y - 110);
+      if (d.cue === 'rope') return [(e.x + d.boatX) / 2, e.y + (input.axisY < 0 ? 135 : -135)];
+      if (d.cue === 'riverSeal') return [e.x, e.y - 110];
+      if (d.cue === 'pursuit' && !d.boarding) {
+        // 两只追兵从左右向中间收网，先清掉一只也能从另一只外沿起笔。
+        const live = (d.chasers as Enemy[]).filter(n => !n.dead);
+        const first = left ? live.at(-1) : live[0];
+        if (first) return [first.x + (left ? 1 : -1) * (first.radius + HALF_W), first.y];
+      }
       if (d.cue !== 'lightning' || d.progress > 0) continue;
-      if (d.storm === 'link') return this.start(d.lines[left ? 1 : 0], e.y);
-      if (d.storm === 'seal') return this.start(e.x, e.y - 115);
+      if (d.storm === 'link') return [d.lines[left ? 1 : 0], e.y];
+      if (d.storm === 'seal') return [e.x, e.y - 115];
     }
-    this.start(player.x, player.y);
+    return [player.x, player.y];
   }
 
   update(realDt: number): void {
@@ -81,7 +92,8 @@ export class Brush {
       if (this.requested()) {
         if (this.canStart()) {
           inp.consume?.('brush');
-          this.startPen();
+          this.start(...this.penOrigin());
+          this.awaitingDirection = !inp.axisX && !inp.axisY;
         } else if (p.alive && inp.pressed('brush')) {
           w.audio.sfx('menu_back', { vol: 0.5 });
         }
@@ -90,6 +102,13 @@ export class Brush {
     if (this.active) {
       this.t += realDt;
       if (this.pointer === null && inp.down('brush')) {
+        // 先按住 C 或扳机时只预览默认端点。第一次推方向再定起点，不补一条跨屏笔迹。
+        if (this.awaitingDirection && (inp.axisX || inp.axisY)) {
+          this.awaitingDirection = false;
+          const [x, y] = this.penOrigin();
+          this.pts[0] = this.nibX = x;
+          this.pts[1] = this.nibY = y;
+        }
         const step = (inp.down('focus') ? 260 : 700) * realDt;
         this.nibX = clamp(this.nibX + inp.axisX * step, 8, PLAY_W - 8);
         this.nibY = clamp(this.nibY + inp.axisY * step, 8, PLAY_H - 8);

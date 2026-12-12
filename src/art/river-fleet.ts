@@ -141,7 +141,10 @@ function pursuit(c: Ctx, e: Enemy, w: World, label: Marker, arrow: Arrow) {
       arrow(target.x+d*shift,target.y,d>0 ? Math.PI : 0,gold);
     }
   }
-  label(450,e.y-114,e.data.remaining<3.5 ? '横划斩追兵' : '击落追兵',gold);
+  const urgent = e.data.remaining <= 3;
+  const hint = w.brush.active ? (urgent ? '划过再松手' : '划过追兵再松手')
+    : (urgent ? '横划斩追兵' : '横划或击落追兵');
+  label(450,e.y-114,hint,w.brush.active ? jade : gold);
 }
 
 function castOff(c: Ctx, e: Enemy, w: World) {
