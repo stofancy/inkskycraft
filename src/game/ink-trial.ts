@@ -100,7 +100,7 @@ export class InkTrial {
     }
     if (this.ready) {
       this.hint = this.kind === 'bridge' ? '松开，铺桥' : this.kind === 'cut' ? '松开，断锁' : '松开，落印';
-      if (!wasReady) w.sfx('menu_move', { pitch: 1.5 });
+      if (!wasReady) w.sfx('menu_move', { take: 2 });
     }
   }
 
@@ -127,7 +127,7 @@ export class InkTrial {
 
   private finish(w: World) {
     this.resolved = 0;
-    w.sfx('counter_success');
+    w.sfx(this.kind === 'bridge' ? 'plank' : 'counter_success');
     if (this.kind === 'cut') {
       w.fx.shake(.3);
       w.sfx('slash');
@@ -141,7 +141,7 @@ export class InkTrial {
       const previous = this.resolved;
       this.resolved += dt;
       if (this.kind === 'bridge') {
-        if (previous < 1.25 && this.resolved >= 1.25) w.sfx('menu_move', { pitch: 1.33 });
+        if (previous < 1.25 && this.resolved >= 1.25) w.sfx('menu_move', { take: 2 });
         if (previous < 6.25 && this.resolved >= 6.25) {
           if (!this.assisted && w.player.bombs < 7) w.player.bombs++;
           w.sfx('extend');

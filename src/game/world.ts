@@ -7,7 +7,7 @@ import { PK } from '../gl/particles';
 import { RS } from '../gl/ribbons';
 import type { Renderer } from '../gl/renderer';
 import { SHEETED } from '../art/sprites_ch1_art';
-import { PLAY_H, PLAY_W, type DamageSource, type DialogueActor, type GameAudio, type GameUI, type HudState, type MusicId, type Sfx } from '../types';
+import { PLAY_H, PLAY_W, type DamageSource, type DialogueActor, type GameAudio, type GameUI, type HudState, type MusicId, type Sfx, type SoundOptions } from '../types';
 import type { BossOpts, ChallengeOpts, ExplosionPalette, ForceOpts, G, Laser, LaserOpts, PhaseOpts } from './api';
 import { InkTrial, rescueTrial, type Rescue } from './ink-trial';
 import { BridgeRaid } from './bridge-raid';
@@ -27,8 +27,6 @@ import { MoveSystem } from './moves';
 
 const MEDALS = [100, 200, 500, 1000, 2000, 3000, 5000, 8000, 10000];
 const EXTENDS = [1_000_000, 3_000_000, 6_000_000];
-/** 五声音阶倍率（擦弹连击、金印连吸递增音高）。 */
-const PENTA = [1.0, 1.1225, 1.2599, 1.4983, 1.6818, 2.0];
 const LASER_COL: Record<NonNullable<LaserOpts['color']>, [number, number, number]> = {
   cyan: [0.3, 1.4, 1.8], magenta: [1.8, 0.3, 1.3], violet: [1.0, 0.45, 2.0], amber: [2.0, 0.9, 0.2], red: [2.0, 0.25, 0.15], gold: [2.0, 1.4, 0.45],
 };
@@ -106,8 +104,6 @@ export class World implements G {
   graze = 0;
   private grazeCombo = 0;
   private grazeComboT = 0;
-  private goldCombo = 0;
-  private goldComboT = 0;
   private goldSfxT = 0;
   private hitSfxT = 0;
   private medalIdx = 0;
@@ -170,7 +166,6 @@ export class World implements G {
     this.kills = 0;
     this.graze = 0;
     this.grazeCombo = this.grazeComboT = 0;
-    this.goldCombo = this.goldComboT = 0;
     this.hitSfxT = this.goldSfxT = this.grazeSfxT = 0;
     this.noMiss = true;
     this.brush.sealed = 0;
@@ -355,7 +350,6 @@ export class World implements G {
     if (this.hitSfxT > 0) this.hitSfxT -= realDt;
     if (this.goldSfxT > 0) this.goldSfxT -= realDt;
     if (this.grazeComboT > 0) { this.grazeComboT -= realDt; if (this.grazeComboT <= 0) this.grazeCombo = 0; }
-    if (this.goldComboT > 0) { this.goldComboT -= realDt; if (this.goldComboT <= 0) this.goldCombo = 0; }
     if (this.bossE) this.bossPhaseT += dt;
 
     this.fx.update(dt, realDt, this.real);
@@ -535,8 +529,7 @@ export class World implements G {
           this.r.partLow.emitRaw(mx, my, -dx * 5, -dy * 5, 0.26, 3.6, 1.0, 0, 0, 2, 0, 0.03, 0.025, 0.02, 0.85, 0.02, 0.02, 0.02, PK.Ink);
           if (this.grazeCombo % 5 === 0) this.ui.popup(p.x, p.y - 34, `擦 ×${this.grazeCombo}`, 'graze', 'graze:combo');
           if (this.grazeSfxT <= 0) {
-            const pitch = PENTA[Math.min(PENTA.length - 1, (this.grazeCombo - 1) >> 1)];
-            this.audio.sfx('graze', { vol: 0.42, pitch, pan: clamp((p.x / PLAY_W) * 2 - 1, -0.7, 0.7) });
+            this.audio.sfx('graze', { vol: 0.42, pan: clamp((p.x / PLAY_W) * 2 - 1, -0.7, 0.7) });
             this.grazeSfxT = 0.055;
           }
         }
@@ -684,12 +677,9 @@ export class World implements G {
     switch (it.kind) {
       case 'gold':
         this.addScore(100 * this.multiplier);
-        this.goldCombo++;
-        this.goldComboT = 0.45;
         if (this.goldSfxT <= 0) {
           this.goldSfxT = 0.042;
-          const pitch = PENTA[Math.min(PENTA.length - 1, (this.goldCombo - 1) >> 2)] * 1.18;
-          a.sfx('medal', { vol: 0.24, pitch, pan });
+          a.sfx('medal', { vol: 0.35, pan });
         }
         return;
       case 'p':
@@ -716,7 +706,7 @@ export class World implements G {
         const v = MEDALS[this.medalIdx];
         this.medalIdx = Math.min(MEDALS.length - 1, this.medalIdx + 1);
         this.addScore(v);
-        a.sfx('medal', { pitch: 0.92 + this.medalIdx * 0.06, pan });
+        a.sfx('medal', { pan });
         this.ui.popup(it.x, it.y, v.toLocaleString(), 'score');
         break;
       }
@@ -1003,7 +993,7 @@ export class World implements G {
 
   bgFlash(amount: number): void { this.bgFlashAmt = Math.max(this.bgFlashAmt, amount); }
   music(id: MusicId | null, fade?: number): void { this.audio.music(id, fade); }
-  sfx(id: Sfx, opts?: { pan?: number; vol?: number; pitch?: number }): void { this.audio.sfx(id, opts); }
+  sfx(id: Sfx, opts?: SoundOptions): void { this.audio.sfx(id, opts); }
   card(title: string, subtitle: string): void { this.ui.stageCard(this.stageIndex, title, subtitle); }
   caption(speaker: string, text: string, duration = 3.5): void { this.ui.caption(speaker, text, duration); }
   say(actor: string | DialogueActor, expression: string, text: string, duration = 4): void { this.ui.say(actor, expression, text, duration); }

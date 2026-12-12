@@ -74,7 +74,7 @@ export class BridgeRaid {
       }
       return;
     }
-    if (s.submit(this.w, pts)) this.w.sfx('plank');
+    s.submit(this.w, pts);
   }
 
   animate(dt: number) {
@@ -138,7 +138,7 @@ export class BridgeRaid {
       };
       w.shoot(x, y, Math.atan2(a.y - y, a.x - x), 0,
         { shape: 'big', color: 'red', size: 28, update: a.track });
-      w.sfx('laser_fire', { pitch: .75, vol: .7 });
+      w.sfx('laser_fire', { pan: (x - 450) / 600, vol: .7 });
       w.fx.impulse(0, 5);
       return;
     } else {
@@ -194,7 +194,7 @@ export class BridgeRaid {
       if (this.retreat[i] || (this.landed & (1 << i)) || this.crossing < arrival(i)) continue;
       this.landed |= 1 << i;
       w.recordRescue();
-      w.sfx('safe', { pitch: [1, 1.125, 1.5][w.rescued - 1], pan: .6 });
+      w.sfx('safe', { take: w.rescued, pan: .47 });
       const x = porterX(i, 1);
       w.fx.burst(x, DECK - 40, 21, 136, [2, 1.5, .46]);
       w.ui.popup(Math.min(x, 764), DECK - 119, '上岸 +10,000', 'chain');

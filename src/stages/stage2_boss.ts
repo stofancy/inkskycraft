@@ -142,7 +142,7 @@ const chains=[part(g,e,-220,160,'red','下层链'),part(g,e,220,180,'red','中�
    e.hp=0;
  });yield* resolve(g,[core],'塔心已露，取回原契。');e.scaleY=1;
  }};
-export const Mirage:EnemyDef={sprite:'b_mirage_body',hp:1,score:80000,explosion:'xl',invulnerable:true,boss:{name:'蜃 · 藏灯',phases:6},
+export const Mirage:EnemyDef={sprite:'b_mirage_body',hp:1,score:80000,explosion:'xl',invulnerable:true,boss:{name:'蜃 · 藏灯',phases:6,music:'mirage'},
  *ai(e,g):Co {
  const start=e.data.startPhase??1;let dock=-1;
  yield* e.moveTo(450,230,2.4);

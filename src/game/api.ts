@@ -1,7 +1,7 @@
 // 关卡脚本与敌人 AI 使用的游戏接口。关卡子代理只需读这个文件和 enemy.ts / bullets.ts 的类型。
 import type { Rng } from '../core/math';
 import type { Co } from '../core/tasks';
-import type { DialogueActor, MusicId, Sfx } from '../types';
+import type { DialogueActor, MusicId, Sfx, SoundOptions } from '../types';
 import type { DamageSource } from '../types';
 import type { DiffCfg } from '../core/difficulty';
 import type { Bullet, BulletStyle } from './bullets';
@@ -166,7 +166,7 @@ export interface G {
   /** 背景闪光（雷电等）0..1，会自然衰减。 */
   bgFlash(amount: number): void;
   music(id: MusicId | null, fade?: number): void;
-  sfx(id: Sfx, opts?: { pan?: number; vol?: number; pitch?: number }): void;
+  sfx(id: Sfx, opts?: SoundOptions): void;
   /** 关卡标题卡（开场用）。 */
   card(title: string, subtitle: string): void;
   /** 剧情字幕。 */

@@ -127,7 +127,9 @@ function* saveWorkers(g: G): Co {
     yield* g.rescue('bridge');
   } else {
     if (!g.checkpoint('RAID')) return;
+    g.music('raid', .45);
     yield* g.bridgeRaid();
+    g.music('stage1', 1.5);
   }
   yield* g.growthChoice(1);
 }

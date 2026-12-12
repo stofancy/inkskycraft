@@ -53,7 +53,7 @@ export class Riposte {
     this.count++;
     const close = dist2(b.x, b.y, p.x, p.y) < 120 ** 2;
     this.launch(b.x, b.y, sealed ? 26 : 13);
-    w.sfx('ricochet', { pan: (b.x - 450) / 600, pitch: 1 + this.charge * .04 });
+    w.sfx('ricochet', { pan: (b.x - 450) / 600 });
     if (this.rush > 0) return;
     this.charge += close ? 2 : 1;
     if (this.charge < 12) return;

@@ -1,4 +1,4 @@
-// 在开发服务的音频预览页验证真实素材、流式就绪状态和主输出静音。
+// 同一播放器验证流式曲目、录音完整性、静音和高密度事件。使用开发服务器。
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
 
@@ -7,17 +7,33 @@ const browser = await puppeteer.launch({
 });
 try {
   const page = await browser.newPage();
+  const errors = [];
+  let blockBoss = false;
+  await page.setRequestInterception(true);
+  page.on('request', r => {
+    const path = new URL(r.url()).pathname;
+    if (path.endsWith('/@vite/client')) return r.respond({contentType:'text/javascript',body:'export {}'});
+    if (blockBoss && path.endsWith('/audio/music/boss.ogg')) return r.abort();
+    return r.continue();
+  });
+  page.on('pageerror', err => errors.push(err.message));
+  await page.evaluateOnNewDocument(() => {
+    window.oscillators = 0;
+    const create = BaseAudioContext.prototype.createOscillator;
+    BaseAudioContext.prototype.createOscillator = function() {
+      window.oscillators++;
+      return create.call(this);
+    };
+  });
   await page.goto(new URL('tools/audio.html', process.argv[2] ?? 'http://127.0.0.1:5173/').href);
   await page.click('#music button');
   await page.evaluate(() => window.audioPreview.init());
   await page.waitForFunction(() => window.audioPreview.diagnostics().playing?.deck.el.currentTime > 0);
-  const { status, short } = await page.evaluate(async () => {
-    const { SFX_MATERIALS } = await import('../src/audio/materials.ts');
-    return { status: window.audioPreview.diagnostics().status, short: SFX_MATERIALS.map(m => m.id) };
+  const { status, short, tracks } = await page.evaluate(async () => {
+    const { SFX_MATERIALS, MUSIC_IDS } = await import('../src/audio/materials.ts');
+    return { status: window.audioPreview.diagnostics().status, short: SFX_MATERIALS.map(m => m.id), tracks: MUSIC_IDS };
   });
-  assert.equal(status['music:title'], 'ready');
-  assert.equal(status['music:stage1'], 'idle');
-  assert.equal(status['music:boss'], 'idle');
+  for (const id of tracks) assert.equal(status['music:' + id], id === 'title' ? 'ready' : 'idle', id);
   for (const id of short) assert.equal(status[id], 'ready', id);
 
   const peaks = await page.evaluate(async () => {
@@ -27,59 +43,77 @@ try {
     graph.master.connect(meter);
     const data = new Float32Array(meter.fftSize);
     const wait = ms => new Promise(r => setTimeout(r, ms));
-    async function measure(level) {
-      audio.setVolumes(1, 0, level);
-      await wait(900); // 让音量平滑过渡，并排空上一段波形
-      audio.sfx('laser_fire', { vol: 0.7 });
-      await wait(160);
+    async function measure(m, level) {
+      audio.setVolumes(m, 0, level);
+      await wait(720);
+      audio.sfx('laser_fire', { vol: .7 });
+      await wait(195);
       meter.getFloatTimeDomainData(data);
       return data.reduce((peak, v) => Math.max(peak, Math.abs(v)), 0);
     }
-    return { muted: await measure(0), audible: await measure(1) };
+    return { muted: await measure(1, 0), masterOff: await measure(0, 1), audible: await measure(1, 1) };
   });
-  assert.ok(peaks.muted < 1e-5 && peaks.audible > 0.01, JSON.stringify(peaks));
+  assert.ok(peaks.muted < 1e-5 && peaks.masterOff < 1e-5 && peaks.audible > .01, JSON.stringify(peaks));
 
   const cues = await page.evaluate(async () => {
-    const { buildGraph } = await import('../src/audio/engine.ts');
-    const { playSfx } = await import('../src/audio/sfx.ts');
-    // 离线逐个渲染，避免背景音乐或前一声的尾音造成假阳性。
-    async function render(id, pitch = 1) {
-      const ctx = new OfflineAudioContext(1, 44100, 44100);
-      const graph = buildGraph(ctx);
-      graph.lp.frequency.value = 820; // 模拟执笔时的世界低通
-      playSfx(graph, id, 0.01, { pitch });
-      const data = (await ctx.startRendering()).getChannelData(0);
-      const peak = data.reduce((v, x) => Math.max(v, Math.abs(x)), 0);
-      // 清铃起音后的基音占主导，在同样长的窗口比较两次上岸的音高。
-      let cycles = 0;
-      for (let i = 3600; i < 8800; i++) if (data[i - 1] <= 0 && data[i] > 0) cycles++;
-      return { id, peak, cycles };
-    }
-    const sounds = [];
-    for (const id of ['roar', 'ricochet', 'rush', 'plank', 'safe']) sounds.push(await render(id));
-    const high = await render('safe', 1.5);
+    const { SoundDirector } = await import('../src/audio/sfx.ts');
+    const { EFFECTS } = await import('../src/audio/materials.ts');
+    const director = new SoundDirector();
+    const count = (id, step, n) => {
+      const key = EFFECTS[id];
+      let played = 0;
+      for (let i = 0; i < n; i++) if (director.cue(id, key, i * step)) played++;
+      return [played, !!director.cue(id, key, n * step + .5)];
+    };
     const audio = window.audioPreview;
+    const samples = audio.diagnostics();
+    const picked = [];
+    audio.setSlowmo(1);
+    audio.setBrushLoop(true, 720);
     for (let i = 0; i < 20; i++) audio.sfx('ricochet');
-    audio.sfx('safe', { pitch: 1.5 });
-    const events = audio.diagnostics().log.filter(e => ['ricochet', 'safe'].includes(e.event));
-    return { sounds, ratio: high.cycles / sounds.at(-1).cycles, events: events.map(e => e.material) };
+    for (const id of ['plank', 'brush_release', 'roar', 'rush', 'move:cut']) audio.sfx(id);
+    for (const take of [1,2,3]) {
+      audio.sfx('safe', { take });
+      picked.push(samples.log.at(-1).material);
+      await new Promise(resolve => setTimeout(resolve, 275));
+    }
+    const rate = samples.playing.deck.el.playbackRate;
+    audio.setBrushLoop(false);
+    audio.setSlowmo(0);
+    // 一份录音缺失时只能选同类另一份。整组都缺失时保持安静。
+    const backup = new Map(samples.buffers);
+    samples.buffers.delete('shot_blue_1');
+    audio.sfx('shot_blue');
+    samples.buffers.delete('menu_ok_1');
+    audio.sfx('menu_ok');
+    samples.buffers = backup;
+    return { rate, picked, events: samples.log.map(e => e.material),
+      burst: count('shot_red', .1, 150), armor: count('hit_armor', .085, 100), coins: count('medal', .05, 20) };
   });
-  for (const sound of cues.sounds) assert.ok(sound.peak > 0.02 && sound.peak < 0.99, JSON.stringify(sound));
-  assert.ok(Math.abs(cues.ratio - 1.5) < 0.1, JSON.stringify(cues));
-  assert.deepEqual(cues.events, ['synth:ricochet', 'synth:safe']);
+  assert.equal(cues.rate, 1);
+  for (const result of [cues.burst, cues.armor, cues.coins]) assert.deepEqual(result, [1, true]);
+  assert.deepEqual(cues.picked, ['safe_1', 'safe_2', 'safe_3']);
+  assert.deepEqual(cues.events, ['music:title','laser_fire_1','laser_fire_2','ricochet_1','plank_1','roar_1','rush_1','xiaoman-cut',...cues.picked,'shot_blue_2']);
 
-  for (const id of ['stage2', 'stage3', 'finalboss']) {
+  // 逐一切曲，检查音源真实推进，切回上一曲时不能被旧的延迟停止误杀。
+  for (const id of [...tracks.filter(id => !['title', 'boss'].includes(id)), 'title','stage1','title']) {
     await page.evaluate(id => window.audioPreview.music(id, .08), id);
     await page.waitForFunction(id => {
-      const song = window.audioPreview.diagnostics().playing;
-      return song?.id === id && typeof song.beat === 'function' && song.beat().phase > 0;
-    }, {}, id);
+      const audio = window.audioPreview, song = audio.diagnostics().playing;
+      return song?.id === id && !song.deck.el.paused && song.deck.el.currentTime > .08 && audio.beat().phase > 0;
+    }, {timeout: 8000}, id);
   }
-  await page.setRequestInterception(true);
-  page.on('request', r => r.url().endsWith('/audio/music/boss.ogg') ? r.abort() : r.continue());
+  await page.waitForFunction(() => [...window.audioPreview.diagnostics().decks].every(([id,d]) => d.el.paused === (id !== 'title')));
+  const report = await page.evaluate(() => window.audioTest());
+  assert.equal(report.split('\n').length, tracks.length + short.length + 1);
+  assert.match(report.split('\n').at(-1), /PROBLEMS: none/);
+  await page.setCacheEnabled(false);
+  blockBoss = true;
   await page.evaluate(() => window.audioPreview.music('boss'));
   await page.waitForFunction(() => window.audioPreview.diagnostics().status['music:boss'] === 'failed');
-  console.log({ ready: short.length + 1, idle: 2, peaks, cues, failedTrack: 'boss' });
+  assert.equal(await page.evaluate(() => window.oscillators), 0);
+  assert.deepEqual(errors, []);
+  console.log({ short: short.length, tracks: tracks.length, peaks, cues, failedTrack: 'boss', oscillators: 0 });
 } finally {
   await browser.close();
 }

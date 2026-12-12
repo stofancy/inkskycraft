@@ -1,21 +1,20 @@
-// 音乐、配音与分层音效素材目录。全部采用相对路径以兼容 base: './' 部署。
-import type { MusicId } from '../types';
+// 长曲在切换时流式播放，短音和角色语音共用解码缓存。
+import type { MusicId, Sfx } from '../types';
 
-export interface MusicSpec { file: string; rate: number; loop: boolean; score?: boolean }
-
-export const MUSIC_FILES = { title: 'title', stage1: 'stage1', boss: 'boss' } as const;
-
-/** score 曲目按需演奏原创曲谱，仅在曲谱加载失败时使用对应的流式音轨。 */
-export const MUSIC_MAP: Record<MusicId, MusicSpec> = {
-  title: { file: 'title', rate: 1.0, loop: true },
-  stage1: { file: 'stage1', rate: 1.0, loop: true },
-  stage2: { score: true, file: 'stage1', rate: 0.92, loop: true },
-  stage3: { score: true, file: 'boss', rate: 0.95, loop: true },
-  boss: { file: 'boss', rate: 1.0, loop: true },
-  finalboss: { score: true, file: 'boss', rate: 1.04, loop: true },
-  clear: { file: 'title', rate: 1.06, loop: false },
-  gameover: { file: 'title', rate: 0.84, loop: false },
-  ending: { file: 'title', rate: 1.0, loop: true },
+interface Track { name: string; bpm: number; loop: boolean }
+export const MUSIC_MAP: Record<MusicId, Track> = {
+  title: { name: '墨空', bpm: 72, loop: true },
+  stage1: { name: '晓山返笔', bpm: 116, loop: true },
+  raid: { name: '吞桥兽', bpm: 132, loop: true },
+  stage2: { name: '灯河还名', bpm: 96, loop: true },
+  stage3: { name: '云垣断律', bpm: 132, loop: true },
+  boss: { name: '守晨', bpm: 140, loop: true },
+  mirage: { name: '蜃 · 藏灯', bpm: 116, loop: true },
+  kun: { name: '衡天 · 鲲', bpm: 124, loop: true },
+  finalboss: { name: '鹏断律', bpm: 150, loop: true },
+  clear: { name: '归舟', bpm: 100, loop: false },
+  gameover: { name: '失约', bpm: 60, loop: false },
+  ending: { name: '山河旧约', bpm: 84, loop: true },
 };
 
 export const VOICE_EVENTS: Record<string, string[]> = {
@@ -31,50 +30,42 @@ export const VOICE_EVENTS: Record<string, string[]> = {
   'boss:tongque': ['tongque-intro'],
 };
 
-/** 核心旧目录音效（保留导出以兼容 audio-preview 工具）。 */
-export const SFX_FILES = [
-  'shot_red', 'shot_blue', 'shot_purple',
-  'hit', 'hit_red', 'hit_blue', 'hit_purple', 'hit_armor',
-  'explode_s', 'explode_m', 'explode_l', 'explode_boss',
-  'item', 'bomb', 'graze', 'warning', 'slash', 'seal', 'menu_ok', 'menu_back',
-] as const;
+export const TAKES = {
+  shot_red: 4, shot_blue: 4, shot_purple: 4, hit: 4, hit_armor: 4, ricochet: 4,
+  explode_s: 4, explode_m: 3, explode_l: 3, explode_boss: 1, slash: 3, graze: 3, item: 3,
+  brush_start: 2, brush_release: 2, brush_loop: 1, menu_move: 2, menu_ok: 1, menu_back: 1,
+  water: 2, roar: 1, plank: 1, rush: 1, seal: 1, warning: 1, safe: 3, counter_success: 1,
+  counter_fail: 1, bomb: 1, extend: 1, laser_charge: 2, laser_fire: 2, bullet_time: 1, medal: 3,
+} as const;
 
-/** 扩展高保真采样（接入 public/audio/sfx/new/ 与 roll.ogg）。 */
-export const EXTRA_SFX_URLS: Record<string, string> = {
-  boss_phase: 'audio/sfx/new/boss_phase.ogg',
-  boss_part: 'audio/sfx/new/boss_part.ogg',
-  brush_start: 'audio/sfx/new/brush_start.ogg',
-  brush_loop: 'audio/sfx/new/brush_loop.ogg',
-  brush_release: 'audio/sfx/new/brush_release.ogg',
-  bullet_time: 'audio/sfx/new/bullet_time.ogg',
-  player_die: 'audio/sfx/new/player_die.ogg',
-  extend: 'audio/sfx/new/extend.ogg',
-  menu_move: 'audio/sfx/new/menu_move.ogg',
-  powerup: 'audio/sfx/new/item_power.ogg',
-  medal: 'audio/sfx/new/item_medal.ogg',
-  item_bomb: 'audio/sfx/new/item_bomb.ogg',
-  item_ink: 'audio/sfx/new/item_ink.ogg',
-  bomb_red: 'audio/sfx/new/bomb_red.ogg',
-  bomb_blue: 'audio/sfx/new/bomb_blue.ogg',
-  bomb_purple: 'audio/sfx/new/bomb_purple.ogg',
-  counter_success: 'audio/sfx/new/counter_success.ogg',
-  counter_fail: 'audio/sfx/new/counter_fail.ogg',
-  skill_unlock: 'audio/sfx/new/skill_unlock.ogg',
-  weapon_change: 'audio/sfx/roll.ogg',
+export type Clip = keyof typeof TAKES;
+export type Effect = Exclude<Sfx, `move:${string}` | `companion:${string}` | `boss:${string}`>;
+export const EFFECTS: Record<Effect, Clip> = {
+  shot_red: 'shot_red', shot_blue: 'shot_blue', shot_purple: 'shot_purple', missile: 'shot_purple',
+  hit: 'hit', hit_red: 'hit', hit_blue: 'hit', hit_purple: 'hit', hit_armor: 'hit_armor',
+  explode_s: 'explode_s', explode_m: 'explode_m', explode_l: 'explode_l', explode_boss: 'explode_boss',
+  graze: 'graze', item: 'item', item_bomb: 'item', item_ink: 'water', medal: 'medal',
+  powerup: 'extend', weapon_change: 'slash',
+  bomb: 'bomb', bomb_red: 'bomb', bomb_blue: 'bomb', bomb_purple: 'bomb',
+  brush_start: 'brush_start', brush_release: 'brush_release', bullet_time: 'bullet_time',
+  slash: 'slash', seal: 'seal', roar: 'roar', ricochet: 'ricochet', rush: 'rush',
+  plank: 'plank', safe: 'safe', counter_success: 'counter_success', counter_fail: 'counter_fail',
+  skill_unlock: 'extend', player_die: 'explode_l', extend: 'extend', warning: 'warning',
+  menu_move: 'menu_move', menu_ok: 'menu_ok', menu_back: 'menu_back',
+  enemy_shot: 'shot_blue', enemy_shot_big: 'shot_red', laser_charge: 'laser_charge',
+  laser_fire: 'laser_fire', thunder: 'explode_l', boss_phase: 'warning', boss_part: 'explode_m',
+  stage_clear: 'counter_success',
 };
 
-export interface MaterialItem { id: string; url: string; bus: 'music' | 'sfx' | 'voice' }
-
-export const SFX_MATERIALS: MaterialItem[] = [
-  ...SFX_FILES.map((id) => ({ id, url: `audio/sfx/${id}.ogg`, bus: 'sfx' as const })),
-  ...Object.entries(EXTRA_SFX_URLS).map(([id, url]) => ({ id, url, bus: 'sfx' as const })),
-  ...Object.values(VOICE_EVENTS).flat().map((id) => ({ id, url: `audio/voice/${id}.ogg`, bus: 'voice' as const })),
-];
-
-export const MUSIC_MATERIALS: MaterialItem[] = Object.values(MUSIC_FILES).map((id) => ({
-  id: `music:${id}`,
-  url: `audio/music/${id}.ogg`,
-  bus: 'music' as const,
+export const MUSIC_IDS = Object.keys(MUSIC_MAP) as MusicId[];
+export const SFX_IDS = Object.keys(EFFECTS) as Effect[];
+export const MUSIC_MATERIALS = MUSIC_IDS.map(id => ({
+  id: `music:${id}`, url: `audio/music/${id}.ogg`, bus: 'music' as const,
 }));
-
-export const MATERIALS: MaterialItem[] = [...MUSIC_MATERIALS, ...SFX_MATERIALS];
+export const SFX_MATERIALS = [
+  ...Object.entries(TAKES).flatMap(([key, count]) => Array.from({ length: count }, (_, i) => {
+    const id = `${key}_${i + 1}`;
+    return { id, url: `audio/sfx/organic/${id}.ogg`, bus: 'sfx' as const };
+  })),
+  ...Object.values(VOICE_EVENTS).flat().map(id => ({ id, url: `audio/voice/${id}.ogg`, bus: 'voice' as const })),
+];

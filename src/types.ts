@@ -209,8 +209,8 @@ export type Sfx =
   | `move:${MoveId}`;
 
 export type MusicId =
-  | 'title' | 'stage1' | 'stage2' | 'stage3'
-  | 'boss' | 'finalboss' | 'clear' | 'gameover' | 'ending';
+  | 'title' | 'stage1' | 'stage2' | 'stage3' | 'raid'
+  | 'boss' | 'mirage' | 'kun' | 'finalboss' | 'clear' | 'gameover' | 'ending';
 
 export interface BeatInfo {
   /** 当前小节内的拍位置（整数拍 + 小数）。 */
@@ -220,14 +220,16 @@ export interface BeatInfo {
   bpm: number;
 }
 
+export interface SoundOptions { pan?: number; vol?: number; take?: number }
+
 /** 由 src/audio 实现。 */
 export interface GameAudio {
   /** 首次用户手势时调用。可重复调用。 */
   init(): Promise<void>;
-  sfx(id: Sfx, opts?: { pan?: number; vol?: number; pitch?: number }): void;
+  sfx(id: Sfx, opts?: SoundOptions): void;
   /** 切换音乐，null 为停止。 */
   music(id: MusicId | null, fadeSec?: number): void;
-  /** 一笔（子弹时间）强度 0..1：低通、降调、混响加深。 */
+  /** 一笔（子弹时间）强度 0..1：收暗战场声，保留乐队和前景动作。 */
   setSlowmo(amount: number): void;
   /** 执笔循环音效：active=false 停止，speed 为笔尖速率（像素/秒）。 */
   setBrushLoop?(active: boolean, speed?: number): void;
