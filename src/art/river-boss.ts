@@ -2,7 +2,7 @@
 import { lerp, TAU } from '../core/math';
 import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
-import { TIDE } from '../stages/stage2_tide';
+import { TIDE, type Ebb } from '../stages/stage2_tide';
 import { drawPaperKite, drawRiverFleet } from './river-fleet';
 import { PAL as P } from './style';
 
@@ -21,24 +21,27 @@ function ring(c: Ctx, x: number, y: number, radius: number, color: string, fract
   rim(c, color);
 }
 
-// 扇骨预示每发弹的初始方向。紫环收紧时仍可拆锁，弹丸离膛后撤去扇骨。
-function lockVolley(c: Ctx, n: Enemy, w: World) {
-  const { start, warn, angle, count, spread } = n.data.volley;
+// 扇骨预示每发弹的初始方向。退潮的青浪比楼锁更宽，沿中间一路再引出一道长线。
+function volley(c: Ctx, n: Enemy, w: World, ebb?: Ebb) {
+  const { start, warn } = ebb ?? n.data.volley;
   const t = Math.min(1, (w.t - start) / warn);
-  const rays = Math.round(count * w.difficulty.count);
+  const rays = ebb?.angles.length ?? Math.round(n.data.volley.count * w.difficulty.count);
   c.save();
   c.translate(n.x, n.y);
-  const color = t > .72 ? '#fff1d2' : '#ffa2ff';
-  ring(c, 0, 0, 86 - t * 44, color);
+  const color = t > .72 ? '#fff1d2' : ebb ? jade : '#ffa2ff';
+  const r = ebb?.radius ?? 42;
+  ring(c, 0, 0, lerp(86, r, t), color);
   c.setLineDash([8, 7]);
   c.lineDashOffset = -t * 42;
   c.beginPath();
   for (let i = 0; i < rays; i++) {
-    const a = angle + (i / (rays - 1) - .5) * spread;
-    c.moveTo(Math.cos(a) * 64, Math.sin(a) * 64);
-    c.lineTo(Math.cos(a) * 150, Math.sin(a) * 150);
+    const a = ebb ? ebb.angles[i] : n.data.volley.angle + (i / (rays - 1) - .5) * n.data.volley.spread;
+    const from = ebb ? r : 64;
+    c.moveTo(Math.cos(a) * from, Math.sin(a) * from);
+    const length = !ebb ? 150 : i === (rays - 1) / 2 ? 420 : 226;
+    c.lineTo(Math.cos(a) * length, Math.sin(a) * length);
   }
-  rim(c, '#ec8dff', 3);
+  rim(c, ebb ? '#83eaff' : '#ec8dff', 3);
   c.restore();
 }
 
@@ -68,6 +71,11 @@ function objectives(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
   const { partType, pearl } = e.data;
   const parts: Enemy[] = e.data.parts;
   const pulse = .5 + .5 * Math.cos(w.real * 4);
+  // 接潮后正下方是扇浪，题签放在避开灯舟的那一侧。辨珠时两侧有虚珠，仍标在下方。
+  function aim(n: Enemy, message: string) {
+    if (partType === 'phantom' && parts.length) label(n.x, n.y + 112, message, jade);
+    else label(n.x - 185 * (e.data.dock ?? e.data.bank ?? -1), n.y + 11, message, jade);
+  }
   if (pearl && !pearl.dead && !pearl.invulnerable) {
     // 真珠有两道向外的涟漪，侧面的幻珠继续留给玩家判断是否需要先清。
     for (let i = 0; i < 2; i++) {
@@ -77,13 +85,13 @@ function objectives(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
       rim(c, jade, 3);
     }
     c.globalAlpha = 1;
-    label(pearl.x, pearl.y + 112, '射击实珠', jade);
+    aim(pearl, '射击实珠');
   }
   for (const n of parts) {
     if (n.dead || n.sealed > 0) continue;
     if (n.data.tier || partType === 'heart') chain(c, n, e);
     if (partType === 'phantom') continue;
-    if (n.data.volley) lockVolley(c, n, w);
+    if (n.data.volley) volley(c, n, w);
     const color = partType === 'heart' ? jade : gold;
     if (n.hpFrac < .99) ring(c, n.x, n.y, 54, color, n.hpFrac);
     else {
@@ -99,7 +107,7 @@ function objectives(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
       const side = n.x < 450 ? '左' : '右';
       label(n.x, n.y + 93, chosen ? '再开' + side + '锁' : side + '渡口', color);
     } else if (partType === 'heart') {
-      label(n.x, n.y + 93, '射击塔心', color);
+      aim(n, '射击塔心');
     }
   }
   // 船工的纸鸢沿用救舟后的动作。同一帧可有多船分别击中不同机关。
@@ -146,6 +154,8 @@ function tide(c: Ctx, boat: Enemy, w: World, label: Label, arrow: Arrow) {
     }
     const hint = progress > 0 ? '保持位置' : remaining < 1.15 ? '快进金环' : '进圈稍停';
     label(x + (x < 450 ? 278 : -278), y - 42, hint, color);
+  } else if (mode === 'miss') {
+    volley(c, target, w, boat.data.ebb);
   } else if (mode === 'return') {
     for (const ally of crew as Enemy[]) wake(c, ally, target, counter);
     wake(c, boat, target, counter);
@@ -198,7 +208,7 @@ export function drawRiverEncounter(c: Ctx, e: Enemy, w: World, marker: Label, ar
   for (const b of w.bullets.list) if (!b.dead) {
     c.moveTo(b.x + b.size + 7, b.y); c.arc(b.x, b.y, b.size + 7, 0, TAU);
   }
-  if (e.data.partType === 'lock') {
+  if (e.data.partType === 'lock' || cue === 'tide') {
     c.moveTo(w.player.x + 29, w.player.y);
     c.ellipse(w.player.x, w.player.y, 29, 40, 0, 0, TAU);
   }

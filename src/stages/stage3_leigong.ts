@@ -79,6 +79,35 @@ function* hammerBeat(g: G, body: Enemy): Co {
   }
 }
 
+// 鼓槌先在两侧蓄力。两拍都从鼓缘向外发射，中路留给贴近鼓心、准备引雷的玩家。
+function* doubleBeat(g: G, drum: Enemy): Co {
+  const sides = [-1, 1].map(d => ({
+    x: drum.x - d * 32, y: drum.y + 15,
+    aim: PI / 2 + d * .74, spread: .86, bend: d * .055,
+  }));
+  drum.data.cue = 'drumBeat';
+  try {
+    for (let k = 0; k < 2; k++) {
+      const warn = k ? .38 : .62 * g.difficulty.warn;
+      drum.data.beat = { sides, start: g.t, warn };
+      drum.glow = 2.6;
+      yield* g.wait(warn);
+      if (drum.dead) return;
+      drum.glow = 1;
+      drum.offY = 184;
+      g.fork(drum.tween('offY', 175, .31, 'outBack'));
+      g.fx.shockwave(drum.x, drum.y, 128, 5, .4);
+      g.sfx('enemy_shot_big');
+      for (const side of sides) g.fan(side.x, side.y, side.aim, 7, side.spread, 144 + k * 32,
+        { color: 'magenta', shape: 'orb', angVel: side.bend, life: 6 });
+    }
+  } finally {
+    drum.data.beat = drum.data.cue = undefined;
+    drum.glow = 1;
+  }
+  yield* g.wait(.38);
+}
+
 export const Leigong: EnemyDef = {
   sprite: 'm_leigong', hp: 1, score: 30000, noCollide: true, drops: ['1up', 'ink'],
   boss: { name: '雷公 · 原签审判', phases: 2 },
@@ -116,19 +145,7 @@ export const Leigong: EnemyDef = {
         while (!drum.dead) { e.hp = e.maxHp * drum.hpFrac; yield; }
       })());
       for (let i = 0; ; i++) {
-        // 两记鼓点向外推开弹浪，把中线让给引雷者。
-        for (let k = 0; k < 2; k++) {
-          drum.glow = 2.6;
-          drum.offY = 184;
-          g.fork(drum.tween('offY', 175, .31, 'outBack'));
-          g.fx.shockwave(drum.x, drum.y, 128, 5, .4);
-          g.sfx('enemy_shot_big');
-          for (const d of [-1, 1]) g.fan(drum.x, drum.y, PI / 2 + d * .74, 7, .86, 144 + k * 32,
-            { color: 'magenta', shape: 'orb', angVel: d * .055, life: 6 });
-          yield* g.wait(.12);
-          drum.glow = 1;
-          yield* g.wait(.26);
-        }
+        yield* doubleBeat(g, drum);
         yield* strikePart(g, drum);
         if (drum.dead) return;
         g.fork(drum.tween('offRot', (i + 2) * PI, .8));

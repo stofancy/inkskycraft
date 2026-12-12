@@ -92,6 +92,21 @@ function drawAid(c: Ctx, e: Enemy, w: World, arrow: Arrow) {
   c.restore();
 }
 
+function drawDrum(c: Ctx, drum: Enemy, w: World) {
+  const { start, warn, sides } = drum.data.beat;
+  const t = clamp((w.t - start) / warn, 0, 1);
+  for (const { x, y, aim, spread } of sides) {
+    const a = aim - spread / 2, b = aim + spread / 2;
+    c.beginPath();
+    c.moveTo(x, y); c.arc(x, y, 138, a, b); c.closePath();
+    c.fillStyle = '#f354bb30'; c.fill();
+    c.beginPath();
+    c.arc(x, y, 138 - 122 * t, a, b);
+    outline(c, t > .72 ? '#fff1d2' : '#ffa2ff', 4);
+    arc(c, x, y, 11, '#ffa2ff');
+  }
+}
+
 function drawSalvo(c: Ctx, body: Enemy, arrow: Arrow) {
   const { beams, elapsed, charge } = body.data.salvo;
   const progress = elapsed / charge;
@@ -314,6 +329,8 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
     drawCloudWeb(c, e, w, label, arrow);
   } else if (e.data.cue === 'arrayEye') {
     drawArrayEye(c, e, w, label, arrow);
+  } else if (e.data.cue === 'drumBeat') {
+    drawDrum(c, e, w);
   } else if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo') {
     const aid = e.data.cue === 'stormAid' ? e : w.enemies.find(n => !n.dead && n.data.cue === 'stormAid');
     if (aid) drawAid(c, aid, w, arrow);
@@ -327,7 +344,7 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
   c.globalCompositeOperation = 'destination-out';
   c.fillStyle = '#000';
   c.beginPath();
-  if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo') {
+  if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo' || e.data.cue === 'drumBeat') {
     c.arc(w.player.x, w.player.y, 42, 0, TAU);
   }
   for (const b of w.bullets.list) if (!b.dead) {

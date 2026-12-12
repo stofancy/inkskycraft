@@ -5,6 +5,31 @@ import { ESCORT_TIME, spawnBoat } from './stage2_rescue';
 
 export const TIDE = { offset:155, radius:115, hold:.36 } as const;
 
+export interface Ebb {
+  start:number;
+  warn:number;
+  radius:number;
+  angles:number[];
+}
+
+// 第一轮反扑过去，玩家已能击破暴露的目标。随后从两侧吐水，给回到中路的战机留一道射界。
+export function* tideVolleys(g:G,target:Enemy,fleet:boolean):Co {
+  if(!target.parent?.data.tideTurned)yield* g.wait(.65);
+  const period=(fleet ? 2.32 : 2.42)/g.difficulty.aggression;
+  const warn=.52*g.difficulty.warn;
+  const sides=[-1,1].map(d=>({d,x:target.x-d*target.radius*target.scaleX}));
+  for(;;){
+    for(const {x} of sides)g.fx.charge(x,target.y,26,warn,[.3,1.25,1.45]);
+    yield* g.wait(warn);
+    for(const {d,x} of sides){
+      g.fan(x,target.y,Math.PI/2+d*(fleet ? .47 : .4),
+        fleet ? 6 : 3,fleet ? .78 : .5,fleet ? 145 : 118,
+        {shape:'rice',color:'cyan',angVel:fleet ? d*.06 : 0});
+    }
+    yield* g.wait(period-warn);
+  }
+}
+
 /** 沿用道中脱险时放出的纸鸢。锁已经打掉时，船工不会跨阶段误伤下一个目标。 */
 export function sendBoats(g:G,targets:Enemy[],label:string) {
   if(!targets.length)return;
@@ -84,10 +109,20 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
       if(count===4)g.caption('老盾','四船齐推，撞开实珠！',2.4);
       g.drop('ink',g.player.x,g.player.y-70);
     }else{
-      g.caption('青璃',fleet ? '潮水退了，瞄准实珠！' : '闸门松了，射击塔心！',2.4);
+      g.caption('青璃',fleet ? '避开扇浪，再射实珠！' : '避开扇浪，再射塔心！',2.4);
     }
-    // 放过这次反击会迎来一轮扇浪，仍能射开同一处机关。
-    const duration=success ? .88 : .58;
+    if(target.parent)target.parent.data.hudHint=success ? '反潮破阵' : '避开扇浪';
+    // 悬停弹一出现就能伤人。退潮时先在水面画出各路弹道，留给玩家横移的时间。
+    // 中间始终有一发，难度只影响两侧的密度。
+    const duration=success ? .88 : .8*g.difficulty.warn;
+    let ebb:Ebb|undefined;
+    if(!success){
+      const pairs=Math.round(4*g.difficulty.count);
+      const radius=target.radius*target.scaleY+18;
+      const angles=Array.from({length:pairs*2+1},(_,i)=>Math.PI/2+(i-pairs)*.84/pairs);
+      d.ebb=ebb={start:begin,warn:duration,angles,radius};
+      g.fx.charge(target.x,target.y,68,duration,[.3,1.25,1.45]);
+    }
     while(g.t-begin<duration){
       d.counter=(g.t-begin)/duration;
       crest(top+((success ? target.y : 1200)-top)*d.counter);
@@ -99,13 +134,17 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
       g.fx.burst(target.x,target.y,34,205,[1.8,1.3,.5]);
       g.sfx('boss_part');
       g.clearBullets(true);
-    }else{
-      g.fan(target.x,target.y,Math.PI/2,9,1.68,128,{color:'cyan',shape:'petal',delay:.38});
+    }else if(ebb){
+      g.sfx('enemy_shot_big');
+      const {angles,radius}=ebb;
+      for(const a of angles){
+        g.shoot(target.x+radius*Math.cos(a),target.y+radius*Math.sin(a),a,128,{color:'cyan',shape:'petal'});
+      }
     }
     return success;
   }finally{
     g.bg(6,0);
-    d.cue=undefined;
+    d.cue=d.ebb=undefined;
     for(const n of crew){
       n.vy=215;
       n.run((function*():Co {

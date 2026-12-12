@@ -2,7 +2,7 @@ import type { Co, G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { cutMooring, spawnBoat } from './stage2_rescue';
 import { dismantle, expose, finished, lockHint, mark, part, pearl, shield } from './stage2_locks';
-import { sendBoats } from './stage2_tide';
+import { sendBoats, tideVolleys } from './stage2_tide';
 
 export { Pagoda } from './stage2_pagoda';
 
@@ -135,12 +135,7 @@ function* holdPassage(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
   body.data.bodyPhase='飞到灯舟后方';
   yield* expose(g,body,jewel,{hp:490,time:20,name:'灯舟迎潮'},function*(){
     body.data.bodyPhase='追击实珠';
-    for(;;){
-      for(const d of [-1,1]){
-        g.fan(jewel.x,jewel.y,DOWN+d*.47,6,.78,145,{shape:'rice',color:'cyan',angVel:d*.06});
-      }
-      yield* g.wait(2.32/g.difficulty.aggression);
-    }
+    yield* tideVolleys(g,jewel,true);
   },{boat});
 }
 

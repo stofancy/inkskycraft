@@ -2,7 +2,7 @@ import type { Co, G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { core, dismantle, expose, finished, part, shield } from './stage2_locks';
 import { spawnBoat } from './stage2_rescue';
-import { sendBoats } from './stage2_tide';
+import { sendBoats, tideVolleys } from './stage2_tide';
 
 const Tier:EnemyDef={sprite:'m_pagoda_tier',hp:1,invulnerable:true,noCollide:true};
 
@@ -93,12 +93,7 @@ export const Pagoda:EnemyDef={
     if(start<=2){
       const boat=spawnBoat(g,450+(e.data.bank??-1)*225,680);
       e.data.bodyPhase='跟船推浪';
-      yield* expose(g,e,heart,{hp:155,time:14,name:'开闸放潮'},function*(){
-        for(;;){
-          g.fan(heart.x,heart.y,Math.PI/2,6,1.3,118,{shape:'rice',color:'cyan'});
-          yield* g.wait(2.42/g.difficulty.aggression);
-        }
-      },{boat});
+      yield* expose(g,e,heart,{hp:155,time:14,name:'开闸放潮'},()=>tideVolleys(g,heart,false),{boat});
       g.remove(boat);
     }
     e.data.bodyPhase='射击塔心';
