@@ -5,7 +5,7 @@ import type { Bg3D } from '../gl/scene3d';
  * 第二幕 · 灯河夜（真 3D 场景：夜色长河、两岸实例化瓦顶/楼阁/宝塔、檐下灯笼、水面倒影、河灯、薄雾；
  * 透视俯视摄像机，见 src/gl/scene3d.ts；fg 为斜雨丝）
  * uP0.x 雨量 0..1：雨丝与水面雨圈密度
- * uP0.y 蚀 0..1：楼阁瓦顶脊线/檐口的霓虹发光覆盖率
+ * uP0.y 蚀 0..1：楼阁瓦顶脊线/檐口的朱光覆盖率
  * uP0.z 水灯密度 0..1：解缆后，江上的莲灯和两岸的灯火随获救船数增加。
  * uP0.w 月色/河雾 0..1：月光碎银与河面薄雾（默认 0.5）
  * uP1.x 水流速度倍率（默认 1）
@@ -130,8 +130,8 @@ vec3 lotStreaks(vec3 p) {
     float sg = inf.w * 0.5;
     acc += exp(-dot(d, d) / (2.0 * sg * sg));
   }
-  float rip = 0.35 + 0.65 * smoothstep(0.2, 0.9, sin(p.y * 0.55 + uTime * 1.6 + vnoise(vec2(p.x * 0.05, p.y * 0.05)) * 6.0) * 0.5 + 0.5);
-  return vec3(1.0, 0.50, 0.18) * acc * rip * exp(aB / 110.0) * 0.39;
+  float rip = sin(p.y * 0.55 + uTime * 2.8 + vnoise(vec2(p.x * 0.05, p.y * 0.05)) * 6.0);
+  return hexc(0xffa34a) * acc * (0.24 + 0.76 * smoothstep(0.35, 0.98, rip)) * exp(aB / 128.0) * 0.60;
 }
 
 // ---- 岸灯 ----
@@ -156,12 +156,17 @@ vec3 postGlow(vec3 p, float streak) {
     float zz = (p.z - 26.0) / 38.0;
     acc += vec3(exp(-dot(d, d) / (2.0 * 34.0 * 34.0) - zz * zz)) * fl;
     if (streak > 0.0) {
-      vec2 e = p.xy - (pc + vec2(0.0, -22.0));
-      float rip = 0.55 + 0.45 * sin(p.y * 0.8 + uTime * 2.2 + k * 3.0);
-      acc += vec3(streak * exp(-e.x * e.x / (2.0 * 7.0 * 7.0) - e.y * e.y / (2.0 * 34.0 * 34.0)) * rip * fl);
+      // 灯座在岸上；水面倒影向河心和镜头延伸。越远离灯座，倒影越散。
+      float depth = clamp(-a / 64.0, 0.0, 1.0);
+      float wave = sin(p.y * 0.38 + uTime * 2.2 + k);
+      float rip = sin(p.y * 0.88 + uTime * 4.4 + 1.2 * wave);
+      float cross = d.x * side + 25.0 + 0.38 * clamp(-d.y, 0.0, 58.0) + 5.0 * wave;
+      vec2 e = vec2(cross / (6.0 + 6.0 * depth), (d.y + 22.0) / 23.0);
+      float glint = 0.24 + 1.65 * smoothstep(0.45, 1.0, rip);
+      acc += vec3(exp(-0.5 * dot(e,e)) * glint * fl * (1.0 - smoothstep(0.74, 1.0, depth)));
     }
   }
-  return acc * vec3(1.0, 0.50, 0.22) * 0.69;
+  return acc * hexc(0xff963b) * 0.86;
 }
 
 // ---- 河灯 ----
@@ -194,9 +199,16 @@ vec3 lampGlow(vec3 p) {
     vec2 d = p.xy - pos;
     float fl = 0.88 + 0.12 * sin(uTime * 4.0 + r * 40.0);
     float radius = dot(d,d) / (2.0 * 22.0 * 22.0);
-    acc += vec3(k * fl * exp(-radius - zz * zz) * (1.0 + 1.4 * max(0.0, 1.0 - radius)));
+    float glow = exp(-radius - zz * zz) * (1.0 + 1.4 * max(0.0, 1.0 - radius));
+    // 莲灯在水面拖出一截火光，随灯漂移，雾里只取原有的漫反射。
+    if (p.z == 0.0 && d.y < 0.0) {
+      float rip = sin(0.69 * d.y + 3.4 * uTime + r * 9.0);
+      vec2 tail = vec2((d.x + 3.0 * rip) / 6.0, (d.y + 13.0) / 21.0);
+      glow += (0.55 + 1.75 * smoothstep(0.2, 1.0, rip)) * exp(-dot(tail,tail));
+    }
+    acc += vec3(k * fl * glow);
   }
-  return acc * vec3(1.0, 0.49, 0.16) * 0.52;
+  return acc * hexc(0xff9e43) * 0.67;
 }
 
 vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
@@ -213,10 +225,10 @@ vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
     vec2 wp = vec2(p.x, p.y + t * vel);
     float u = (p.x - riverC(p.y)) / riverW(p.y);
     float wn = fbm(wp * vec2(0.012, 0.03) + vec2(0.0, 2.0), 2);
-    vec3 col = mix(hexc(0x365765), hexc(0x14283a), smoothstep(0.0, 1.0, abs(u)) * 0.8 + 0.1 * wn);
+    vec3 col = mix(hexc(0x23606b), hexc(0x0e1a36), smoothstep(0.0, 1.0, abs(u)) * 0.8 + 0.2 * wn);
     float rip = sin(wp.y * 0.47 + wn * 12.0 + sin(wp.x * 0.05) * 1.7);
     float ripl = smoothstep(0.85, 1.0, rip) * (0.4 + 0.6 * vnoise(wp * vec2(0.03, 0.08)));
-    col += hexc(0x71989c) * ripl * 0.11;
+    col += hexc(0x71989c) * ripl * (0.08 + 0.15 * wn);
     float sp = vnoise(vec2(wp.x * 0.09, wp.y * 0.35 + t * 0.6)) * vnoise(vec2(wp.x * 0.23 + 4.0, wp.y * 0.12 - t * 0.4));
     // 月影沿着水流时聚时散。复用涟漪和波纹噪声，碎银始终比弹幕暗一个层次。
     float bank = u + 0.24 * sin(p.y * 0.0027) + (wn - 0.5) * 0.34;
@@ -238,19 +250,18 @@ vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
     if (aB > -80.0) { lotEval(vec3(p.xy, 0.0), g, ao); warm += g + postGlow(vec3(p.xy, 0.0), 1.0); }
     warm += lampGlow(vec3(p.xy, 0.0));
     col += lotStreaks(vec3(p.xy, 0.0));
-    col += warm * (0.23 + 0.62 * ripl * vnoise(wp * vec2(0.1, 0.3)) + 0.3 * sheen);
-    // 雨圈
+    col += warm * (0.35 + 0.81 * ripl * vnoise(wp * vec2(0.1, 0.3)) + 0.3 * sheen);
+    // 雨点打在水上，前缘亮、背面暗。波纹随水流向下游，衰减完再换落点。
     if (rain > 0.02) {
-      vec2 rc = vec2(34.0);
-      vec2 ri = floor(p.xy / rc);
-      for (int j = 0; j <= 1; j++) for (int i = 0; i <= 1; i++) {
-        vec2 ci = ri + vec2(float(i) - 0.5, float(j) - 0.5) + 0.5 - 0.5;
-        vec2 h2 = hash22(ci * 1.3 + 5.0);
-        float ph = fract(t * (0.6 + 0.4 * h2.x) + h2.y * 7.0);
-        if (h2.x > rain * 0.9) continue;
-        vec2 c = (ci + 0.5 + (h2 - 0.5) * 0.7) * rc;
-        float dd = abs(length(p.xy - c) - ph * 14.0);
-        col += hexc(0x8fb4d8) * (1.0 - smoothstep(0.0, 1.4, dd)) * (1.0 - ph) * 0.05;
+      vec2 cell = floor(wp / 62.0);
+      float cycle = t * 1.35 + hash21(cell);
+      vec2 seed = hash22(cell + floor(cycle));
+      if (hash21(cell + floor(cycle) + 7.0) < rain) {
+        float phase = fract(cycle);
+        vec2 d = mod(wp, 62.0) - 31.0 - 25.0 * (seed - 0.5);
+        float line = length(d * vec2(1.0, 1.25)) - phase * 16.0;
+        float ring = (1.0 - smoothstep(0.35, 2.0, abs(line))) * phase * (1.0 - phase);
+        col += (hexc(0x8ebec6) + warm) * ring * (0.44 + 0.31 * step(d.y, 0.0));
       }
     }
     col += dyn * hexc(0x304860) * 1.65;
@@ -344,12 +355,12 @@ vec3 shadeModel(vec3 wp, vec3 n, float aux, float rnd, float sunLit, vec3 dyn) {
     float rd = smoothstep(0.90, 0.99, t);
     extra += vec3(0.12, 0.125, 0.11) * rd;
     extra += vec3(0.24, 0.11, 0.04) * (1.0 - smoothstep(0.03, 0.09, t)) * step(rnd, litProb());
-    // 蚀：霓虹沿脊线与檐口
+    // 朱光沿脊线与檐口蔓延
     float corr = uP0.y;
     if (corr > 0.01) {
       float pick = step(fract(rnd * 97.31), corr * 0.85);
       float dash = step(0.3, vnoise(vec2(wp.x + wp.y, rnd * 50.0) * 0.12));
-      vec3 neon = mix(hexc(0x3ff4ff), hexc(0xff3fbf), step(0.5, fract(rnd * 7.0)));
+      vec3 neon = mix(hexc(0xff6b31), hexc(0xffac5a), step(0.5, fract(rnd * 7.0)));
       float pulse = 0.75 + 0.25 * sin(uTime * 2.0 + rnd * 20.0);
       extra += neon * (rd + 0.6 * (1.0 - smoothstep(0.0, 0.06, t))) * dash * pick * pulse * 0.45;
     }
@@ -691,10 +702,10 @@ float rainL(vec2 b, float scale, float speed, float dens, float seed, float len)
   float c = floor(q.x);
   float h = hash21(vec2(c, seed));
   float h2 = hash21(vec2(c, seed + 13.0));
-  float y = q.y * 0.03 / len + uTime * speed * (0.8 + 0.4 * h2) + h * 20.0;
-  float f = fract(y);
+  float y = q.y * 0.063 / len + uTime * speed * (0.8 + 0.4 * h2) + h * 20.0;
+  float f = fract(y) * 3.0;
   float lineX = abs(fract(q.x) - 0.5);
-  float w = 0.06;
+  float w = max(0.06, fwidth(q.x));
   float on = step(1.0 - dens, hash21(vec2(c, floor(y) + seed)));
   return on * (1.0 - smoothstep(0.0, w, lineX)) * smoothstep(0.0, 0.5, f) * (1.0 - smoothstep(0.5, 1.0, f));
 }
@@ -703,7 +714,7 @@ void main() {
   float r = uP0.x;
   if (r < 0.01) { fragColor = vec4(0.0); return; }
   float a = rainL(b, 0.12, 1.7, 0.30 * r, 1.0, 1.0) * 0.5 + rainL(b, 0.07, 2.4, 0.35 * r, 2.0, 1.4) * 0.6;
-  a = a * 0.32;
+  a *= 0.18;
   fragColor = vec4(hexc(0xb8d0ea) * a, a);
 }`,
 };

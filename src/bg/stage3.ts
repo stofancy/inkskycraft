@@ -8,19 +8,20 @@ import type { Bg3D } from '../gl/scene3d';
  */
 const GLSL = `
 vec3 sunDir() { return normalize(vec3(-0.55, -0.45, 0.75)); }
-vec3 paperTone() { return mix(hexc(0xf6e2bc), hexc(0x9195b4), uP0.x * (1.0 - uP1.w)); }
-vec3 inkTone() { return mix(hexc(0x4a3f60), hexc(0x182549), uP0.x * (1.0 - uP1.w)) / vec3(0.86); }
+vec3 paperTone() { return mix(mix(hexc(0x9f91a5), hexc(0x667299), uP0.x), hexc(0xf6d8ac), uP1.w); }
+vec3 inkTone() { return mix(hexc(0x453352), hexc(0x192442), uP0.x * (1.0 - uP1.w)); }
 
 float cloudCover() { return mix(0.30, 0.64, uP0.y) + 0.07 * uP0.x; }
-float spd() { return uP1.x * (1.0 + 0.5 * uP0.w); }
+// 以累计滚动距离驱动云影。风速改变时只有短程的阵风偏移，避免整片云按累计时间跳位。
+float wind() { return 8.0 * uTime + 0.12 * uScroll + 5.0 * uP1.x * sin(uTime * 0.78); }
 const float Z_BASE = -330.0;
 
 // 单/双次硬件 3D 纹理采样替代原 24 邻格循环，云团饱满度与柔和度一致且片元开销暴降 10×+
 float cloudD(vec3 p, int oct, out float h) {
   h = 0.0;
   float storm = uP0.x;
-  vec2 w = p.xy + vec2(uTime * 7.0 * spd(), 0.0);
-  float cov = fbm(w * 0.0038 + 3.0, oct >= 2 ? 3 : 2);
+  vec2 w = p.xy + vec2(wind() + 0.15 * p.z, 0.0);
+  float cov = fbm(w * vec2(0.0027, 0.0044) + 3.0, 2) + 0.06;
   float c = smoothstep(1.0 - cloudCover() - 0.12, 1.0 - cloudCover() + 0.08, cov);
   if (c <= 0.0) return 0.0;
   float tw = smoothstep(0.52 - 0.10 * storm, 0.78, vnoise(w * 0.0042 + 9.0) * 0.6 + (oct >= 2 ? vnoise(w * 0.0095) : 0.5) * 0.4);
@@ -29,11 +30,12 @@ float cloudD(vec3 p, int oct, out float h) {
   h = (p.z - zb) / max(Ht, 1.0);
   if (h < 0.0 || h > 1.0) return 0.0;
   float prof = smoothstep(0.0, 0.14, h) * (1.0 - smoothstep(0.82, 1.0, h));
-  float b = prof * (0.30 + 0.70 * c);
+  float b = prof * c;
   if (b < 0.06) return 0.0;
-  vec3 pn = vec3(w, p.z);
-  vec2 w01 = texture(uCloudTex, pn * 0.001875).rg;
-  float q = w01.r * 0.38 + (oct >= 2 ? w01.g * 0.34 : 0.17) + (oct >= 3 ? texture(uCloudTex, pn * 0.01125 + 0.31).r * 0.28 : 0.14);
+  // 云团和撕碎的边缘沿不同方向取样，避免飞行途中两组纹理周期重合。
+  vec3 pn = vec3(mat2(0.8, 0.6, -0.6, 0.8) * w, p.z);
+  vec2 w01 = texture(uCloudTex, pn * 0.00165).rg;
+  float q = w01.r * 0.41 + (oct >= 2 ? w01.g * 0.32 : 0.16) + (oct >= 3 ? texture(uCloudTex, vec3(w, p.z) * 0.0049 + 0.31).r * 0.27 : 0.135);
   q = clamp((q - 0.5) * 1.6 + 0.5, 0.0, 1.0);
   float d = b - (1.0 - q) * (0.35 + 0.65 * h) - 0.02;
   return clamp(d * 3.4 - 0.12, 0.0, 1.0);
@@ -41,13 +43,19 @@ float cloudD(vec3 p, int oct, out float h) {
 
 const float B_TOP = 470.0, B_BOT = -330.0;
 vec2 boltState() {
-  float t8 = floor(uTime * 0.9), ph = fract(uTime * 0.9);
+  float t8 = floor(uTime * 0.48), ph = fract(uTime * 0.48);
   float r8 = hash21(vec2(t8, 3.0));
-  float autoF = step(0.30, r8) * smoothstep(0.05, 0.4, uP0.x) * 0.40 * (1.0 - uP1.w) * exp(-ph * 7.0) * (0.6 + 0.4 * sin(ph * 60.0));
+  float autoF = step(0.30, r8) * smoothstep(0.08, 0.51, uP0.x) * 0.29 * (1.0 - uP1.w)
+    * smoothstep(0.0, 0.04, ph) * (1.0 - smoothstep(0.04, 0.26, ph));
   float f = max(uFlash, autoF);
   return vec2(f, uFlash > autoF ? floor(uTime * 4.0) : t8);
 }
-vec2 boltRoot(float seed) { return vec2(150.0 + 600.0 * hash21(vec2(seed, 11.0)), uScroll + 300.0 + 560.0 * hash21(vec2(seed, 13.0))); }
+// 远雷沿外缘落在浮城背后，中央留给玩家引出的青线和敌方实雷。
+vec2 boltRoot(float seed) {
+  float u = hash21(vec2(seed, 11.0));
+  float x = 450.0 + (u < 0.5 ? -1.0 : 1.0) * (277.0 + 66.0 * fract(u * 2.0));
+  return vec2(x, uScroll + 538.0 + 364.0 * hash21(vec2(seed, 13.0)));
+}
 vec2 boltXY(float u, float seed) {
   vec2 r = boltRoot(seed);
   float j = (vnoise(vec2(u * 7.0, seed)) - 0.5) * 90.0 + (vnoise(vec2(u * 23.0 + 5.0, seed + 2.0)) - 0.5) * 34.0;
@@ -101,7 +109,7 @@ void main() {
     for (int i = 0; i < NN; i++) {
       float t = t0 + (float(i) + jit) * ds;
       vec3 p = uCam + dir * t;
-      vec2 w = p.xy + vec2(uTime * 11.0 * spd(), 0.0);
+      vec2 w = p.xy + vec2(1.65 * wind(), 0.0);
       float n = fbm(w * 0.0042 + vec2(p.z * 0.002, 17.0), 2);
       float dn = smoothstep(0.50 - 0.04 * storm, 0.82, n) * (0.05 + 0.10 * storm);
       float a = 1.0 - exp(-dn * 0.006 * ds * dl);
@@ -155,18 +163,18 @@ void main() {
   float Bavg = Bacc / max(cov, 1e-3);
   float Eavg = Eacc / max(cov, 1e-3);
   vec2 fp = vUv * vec2(PLAY_W, PLAY_H);
-  float D = 1.0 - smoothstep(0.42, 1.25, Bavg);
-  D = clamp(D + 0.22 * storm * (1.0 - Eavg) * smoothstep(0.0, 0.3, D + 0.3), 0.0, 1.0);
+  float D = 1.0 - smoothstep(0.44, 1.33, Bavg);
+  D = clamp(D + 0.07 * storm * (1.0 - Eavg), 0.0, 1.0);
   D *= 1.0 - 0.8 * sat1(Eavg * 0.9);
   float q = (D + 0.10 * (vnoise(fp * 0.03 + 3.0) - 0.5)) * 3.0;
   float blockD = (floor(q) + smoothstep(0.30, 0.70, fract(q))) / 3.0;
   D = mix(D, clamp(blockD, 0.0, 1.0), 0.2);
-  vec3 paper = paperTone(), inkT = inkTone();
-  vec3 c = absorb(paper, inkT, D * mix(1.5, 1.35, storm));
-  float lit = clamp(Ldir / max(cov, 1e-3) - 0.5, 0.0, 1.0);
-  c *= mix(vec3(1.0), vec3(1.10, 0.98, 0.82), lit * (1.0 - storm));
-  c *= 1.0 + storm * 0.48 * (1.0 - D);
-  c += hexc(0xd0c4ff) * Eavg * 0.5;
+  // 利用现有体积积分的透光量给云镶边；云底青黛，侧光由杏金过渡到冷银。
+  float lit = smoothstep(0.78, 1.26, Ldir / max(cov, 1e-3));
+  vec3 rim = mix(hexc(0xffac66), hexc(0xabb6ed), storm * (1.0 - uP1.w));
+  vec3 c = mix(inkTone(), paperTone(), 1.0 - D);
+  c += rim * lit * (0.35 + 0.20 * T);
+  c += hexc(0xd0c4ff) * Eavg * 0.35;
   c += hexc(0xc08cff) * uP0.w * 0.10 * (1.0 - uBeat) * cov;
   o = vec4(c * cov, T);
 }`;
@@ -199,13 +207,13 @@ vec3 floatingCity(vec3 sky, vec2 fp) {
   vec3 ink = hexc(0x211d34), stone = hexc(0x624357), gold = hexc(0xffac4a);
   vec3 amber = mix(hexc(0xb58464), hexc(0xffde78) * 1.40, lit * gleam);
   float approach = max(max(uP0.z, uP1.z), peace);
-  float opacity = 0.68 + 0.18 * approach + 0.13 * lit;
+  float opacity = 0.87 + 0.08 * approach + 0.05 * lit;
   vec3 c = sky;
   // 云光在屋脊后散开，托举的金丝从下城沿岩根上行。
   vec2 glow = vec2(x, y - 21.0) / vec2(88.0, 94.0);
   float light = exp(-dot(glow,glow)) * (1.0 - smoothstep(55.0,90.0,a));
   float ignite = 4.0 * held * (1.0 - held);
-  c += (gold * (0.14 + 0.41 * lit + ignite) + hexc(0xff7046) * 0.42 * danger) * light;
+  c += (gold * (0.10 + 0.41 * lit + ignite) + hexc(0xff7046) * 0.29 * danger) * light;
   if (y < 0.0) {
     float depth = -y, fade = 1.0 - smoothstep(65.0, 286.0, depth);
     if (held > 0.0) {
@@ -238,7 +246,7 @@ vec3 floatingCity(vec3 sky, vec2 fp) {
   if (a > 50.0 && abs(i + sign(x) - 2.0) <= 2.0) {
     float u = (a - 50.0) / 80.0;
     float next = i + sign(x);
-    float slopeB = sign(next - 2.3) * uP1.z * (1.0 - sat1(uP1.y - next)) * 0.18;
+    float slopeB = sign(next - 2.3) * uP1.z * (1.0 - sat1(uP1.y - next)) * 0.14;
     float bridge = mix(base - sign(x) * slope * 50.0, streetHeight(next) + sign(x) * slopeB * 50.0, u);
     float dy = fp.y - bridge + u * (1.0 - u) * 67.0;
     if (abs(dy) < 2.0 || abs(dy - 9.0) < 0.8 ||
@@ -285,12 +293,12 @@ vec3 abyss(vec2 uv) {
   float storm = uP0.x;
   vec3 dir = vec3((uv.x * 2.0 - 1.0) * TAN_H * ASPECT, (uv.y * 2.0 - 1.0 + CAM_S / 600.0) * TAN_H, -1.0);
   vec3 p = uCam + dir * (CAM_Z + 950.0);
-  float n = fbm(p.xy * 0.0017 + vec2(uTime * 0.012 * spd(), 40.0), 4);
+  float n = fbm(p.xy * 0.0017 + vec2(wind() * 0.0009, 40.0), 3);
   float D = mix(1.1, 0.7, smoothstep(0.38, 0.68, n)) * (1.0 - 0.05 * storm) + 0.15 * storm;
-  vec3 c = absorb(paperTone(), inkTone(), D * mix(1.5, 4.5, storm));
+  vec3 c = absorb(paperTone(), inkTone(), D * mix(0.62, 1.45, storm));
   vec2 sun = vec2(0.22, 0.86);
   float g = exp(-length((uv - sun) * vec2(0.75, 1.0)) * 2.4);
-  c += hexc(0xffb868) * g * 0.42 * (1.0 - storm) * (0.6 + uP0.z * 0.4);
+  c += hexc(0xffad6b) * g * 0.56 * (1.0 - storm) * (0.78 + uP0.z * 0.22);
   c += hexc(0xffd795) * (1.0 - smoothstep(0.037, 0.044, length((uv - sun) * vec2(0.75, 1.0)))) * 0.5 * (1.0 - storm);
   c += hexc(0x9a78ff) * (1.0 - uv.y) * 0.05 * storm;
   return c;
@@ -311,7 +319,9 @@ vec3 compHook(vec3 col, vec4 F, vec2 uv) {
   float g = length(outw);
   float dry = 0.5 + 0.5 * vnoise(fp * 0.9 + 3.0);
   float litSide = smoothstep(0.1, 0.6, dot(outw / (g + 1e-4), vec2(-0.90618, 0.42288)));
-  c = absorb(c, inkTone(), smoothstep(0.09, 0.40, g) * litSide * dry * 1.3);
+  float edge = smoothstep(0.09, 0.45, g) * dry;
+  c = absorb(c, inkTone(), edge * (1.0 - litSide) * 0.34);
+  c += mix(hexc(0xffbe8c), hexc(0x849ac5), uP0.x) * litSide * edge * 0.32;
 
   vec2 bs = boltState();
   float flash = bs.x;
@@ -342,12 +352,12 @@ vec3 compHook(vec3 col, vec4 F, vec2 uv) {
           s0 = sq;
         }
       }
-      float I = sat1((flash - 0.03) * 2.5);
+      float I = sat1((flash - 0.03) * 2.5) * smoothstep(140.0, 310.0, abs(fp.x - 450.0));
       float core = (1.0 - smoothstep(0.6, 3.2, dmin)) + 0.7 * (1.0 - smoothstep(0.4, 2.2, dfk));
       float halo = exp(-dmin * 0.045) * 0.55 + exp(-dfk * 0.06) * 0.25;
       float vis = mix(1.0, 0.55, sat1((1.0 - F.a) * 1.2));
       c += hexc(0xc4b4ff) * halo * I * 0.9 * vis;
-      c = mix(c, hexc(0xfff8ff) * 1.6, sat1(core) * I * vis);
+      c = mix(c, hexc(0xfce2f8), sat1(core) * I * vis);
     }
   }
   // 落印时风暴散开，一轮红日从城墙后升起。日轮和云影都留在弹幕下层。
@@ -361,7 +371,7 @@ vec3 compHook(vec3 col, vec4 F, vec2 uv) {
   return floatingCity(c, fp);
 }`;
 
-const SCENE: Bg3D = { glsl: GLSL, fogFS: FOG, compHook: HOOK, fogTop: 560, fogDiv: 3, volumetricOnly: true };
+const SCENE: Bg3D = { glsl: GLSL, fogFS: FOG, compHook: HOOK, fogTop: 560, fogDiv: 3, camS: 830, volumetricOnly: true };
 
 export const BG_STAGE3: BgDef = {
   id: 'stage3',
