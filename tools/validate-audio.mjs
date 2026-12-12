@@ -95,6 +95,21 @@ try {
   assert.deepEqual(cues.picked, ['safe_1', 'safe_2', 'safe_3']);
   assert.deepEqual(cues.events, ['music:title','laser_fire_1','laser_fire_2','ricochet_1','plank_1','roar_1','rush_1','xiaoman-cut',...cues.picked,'shot_blue_2']);
 
+  const priority = await page.evaluate(async () => {
+    const audio = window.audioPreview, { log } = audio.diagnostics();
+    const start = log.length;
+    // 竞渡收笔晚于接灯。封印、引雷则可能晚于同一次操作的收笔和发射。
+    audio.sfx('festival');
+    audio.sfx('brush_release');
+    await new Promise(resolve => setTimeout(resolve, 170));
+    for (const id of ['counter_success','brush_release','seal','laser_charge','laser_fire','thunder']) audio.sfx(id);
+    await new Promise(resolve => setTimeout(resolve, 170));
+    for (const id of ['counter_success','brush_release','laser_fire']) audio.sfx(id);
+    await Promise.resolve();
+    return log.slice(start).map(e => e.event);
+  });
+  assert.deepEqual(priority, ['festival','seal','laser_charge','thunder','counter_success','brush_release','laser_fire']);
+
   // 逐一切曲，检查音源真实推进，切回上一曲时不能被旧的延迟停止误杀。
   for (const id of [...tracks.filter(id => !['title', 'boss'].includes(id)), 'title','stage1','title']) {
     await page.evaluate(id => window.audioPreview.music(id, .08), id);
@@ -107,6 +122,47 @@ try {
   const report = await page.evaluate(() => window.audioTest());
   assert.equal(report.split('\n').length, tracks.length + short.length + 1);
   assert.match(report.split('\n').at(-1), /PROBLEMS: none/);
+
+  // 竞渡暂停进度与标签页可见性相互独立。重开回到第一阵，曲终后切回页面也不能抢结算重播。
+  await page.evaluate(() => window.audioPreview.music('race', .08));
+  await page.waitForFunction(() => window.audioPreview.diagnostics().playing.deck.el.currentTime > .4);
+  const pausedAt = await page.evaluate(() => {
+    window.audioPreview.setMusicPaused(true);
+    return window.audioPreview.diagnostics().playing.deck.el.currentTime;
+  });
+  const other = await browser.newPage();
+  async function background() {
+    await other.bringToFront();
+    await page.waitForFunction(() => document.hidden && window.audioPreview.diagnostics().G.ctx.state === 'suspended', {polling: 50});
+    assert.equal(await page.evaluate(() => window.audioPreview.diagnostics().playing.deck.el.paused), true);
+    await page.bringToFront();
+    await page.waitForFunction(() => !document.hidden && window.audioPreview.diagnostics().G.ctx.state === 'running');
+  }
+  await background();
+  await page.evaluate(() => window.audioPreview.init());
+  assert.deepEqual(await page.evaluate(() => {
+    const { el } = window.audioPreview.diagnostics().playing.deck;
+    return [el.paused, el.currentTime];
+  }), [true, pausedAt]);
+  await page.evaluate(() => window.audioPreview.setMusicPaused(false));
+  await page.waitForFunction(t => window.audioPreview.diagnostics().playing.deck.el.currentTime > t + .1, {}, pausedAt);
+  await background();
+  await page.waitForFunction(() => !window.audioPreview.diagnostics().playing.deck.el.paused);
+  assert.equal(await page.evaluate(() => {
+    window.audioPreview.setMusicPaused(true);
+    window.audioPreview.music('race', .08);
+    return window.audioPreview.diagnostics().playing.deck.el.currentTime;
+  }), 0);
+  await page.waitForFunction(() => window.audioPreview.diagnostics().playing.deck.el.currentTime > .1);
+  await page.evaluate(() => {
+    const { el } = window.audioPreview.diagnostics().playing.deck;
+    el.currentTime = el.duration - .1;
+  });
+  await page.waitForFunction(() => window.audioPreview.diagnostics().playing.deck.el.ended, {timeout: 4000});
+  await background();
+  assert.equal(await page.evaluate(() => window.audioPreview.diagnostics().playing.deck.el.ended), true);
+  await other.close();
+
   await page.setCacheEnabled(false);
   blockBoss = true;
   await page.evaluate(() => window.audioPreview.music('boss'));

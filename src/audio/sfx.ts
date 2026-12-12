@@ -37,7 +37,7 @@ const cues: Record<Clip, Cue> = {
   roar: { gap: 1, gain: .83, foreground: true, focus: [.58, .5] },
   ricochet: { gap: .26, rest: .16, gain: .48, foreground: true },
   rush: { gap: .7, gain: .82, foreground: true, focus: [.36, .48] },
-  lamp: { gap: .105, gain: .39 }, festival: { gap: .8, gain: .54, foreground: true },
+  lamp: { gap: .105, gain: .34, foreground: true }, festival: { gap: .8, gain: .54, foreground: true },
   safe: { gap: .22, gain: .86, foreground: true, focus: [.32, .44] },
   plank: { gap: .32, gain: .79, foreground: true, focus: [.32, .5] },
   menu_move: { gap: .085, gain: .37, foreground: true },
@@ -57,6 +57,13 @@ const overrides: Partial<Record<Effect, Cue>> = {
   thunder: { group: 'thunder', gap: .46, gain: .8, foreground: true },
 };
 
+// 同一动作保留结果音。光束蓄力仍须独立预警。
+export const yieldTo: Partial<Record<Effect, Effect[]>> = {
+  brush_release: ['plank', 'festival', 'seal'],
+  counter_success: ['seal'],
+  laser_fire: ['thunder'],
+};
+
 export class SoundDirector {
   private heard = new Map<string, number>();
   private requested = new Map<string, number>();
@@ -68,7 +75,7 @@ export class SoundDirector {
     this.requested.set(group, now);
     if (spec.rest && now - last < spec.rest) return;
     if (now - (this.heard.get(group) ?? -Infinity) < spec.gap) return;
-    if (id === 'brush_release' && now - (this.heard.get('plank') ?? -Infinity) < .08) return;
+    if (yieldTo[id]?.some(other => now - (this.heard.get(other) ?? -Infinity) < .09)) return;
     this.heard.set(group, now);
     return spec;
   }

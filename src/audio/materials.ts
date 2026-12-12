@@ -6,7 +6,7 @@ export const MUSIC_MAP: Record<MusicId, Track> = {
   title: { name: '墨空', bpm: 72, loop: true },
   stage1: { name: '晓山返笔', bpm: 116, loop: true },
   raid: { name: '吞桥兽', bpm: 132, loop: true },
-  race: { name: '百灯竞渡', bpm: 142, loop: true },
+  race: { name: '百灯竞渡', bpm: 142, loop: false },
   stage2: { name: '灯河还名', bpm: 96, loop: true },
   stage3: { name: '云垣断律', bpm: 132, loop: true },
   boss: { name: '守晨', bpm: 140, loop: true },

@@ -10,6 +10,7 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
   let samples: SampleAudio | null = null;
   let loading: Promise<void> | undefined;
   let pending: { id: MusicId | null; fade: number } | null = null;
+  let musicPaused = false;
   let { masterVol, musicVol, sfxVol } = DEFAULT_SETTINGS;
   let slow = 0;
 
@@ -29,7 +30,7 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
   function resume() {
     if (document.hidden) return;
     if (ctx?.state === 'suspended') void ctx.resume().catch(() => {});
-    samples?.resumeMusic();
+    if (!musicPaused) samples?.resumeMusic();
   }
 
   return {
@@ -50,6 +51,7 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
       if (document.hidden) pause();
       else resume();
       if (pending) samples.music(pending.id, pending.fade);
+      if (musicPaused) samples.pauseMusic();
       pending = null;
       return loading = samples.load();
     },
@@ -59,8 +61,15 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
       samples.sfx(id, opts);
     },
     music(id, fade = 1) {
+      musicPaused = false;
       if (!samples) pending = { id, fade };
       else samples.music(id, fade);
+    },
+    setMusicPaused(paused) {
+      // 暂停菜单可继续发声。切回标签页、再次解锁音频都要保留菜单的暂停状态。
+      musicPaused = paused;
+      if (paused) samples?.pauseMusic();
+      else samples?.resumeMusic();
     },
     setSlowmo(amount) {
       const v = Math.max(0, Math.min(1, amount));

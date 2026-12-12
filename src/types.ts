@@ -258,6 +258,7 @@ export interface GameAudio {
   sfx(id: Sfx, opts?: SoundOptions): void;
   /** 切换音乐，null 为停止。 */
   music(id: MusicId | null, fadeSec?: number): void;
+  setMusicPaused(paused: boolean): void;
   /** 一笔（子弹时间）强度 0..1：收暗战场声，保留乐队和前景动作。 */
   setSlowmo(amount: number): void;
   /** 执笔循环音效：active=false 停止，speed 为笔尖速率（像素/秒）。 */

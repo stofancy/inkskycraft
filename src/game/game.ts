@@ -142,7 +142,9 @@ export class Game implements UIEvents {
   }
 
   onResume(): void {
-    if (this.state === 'paused') this.resumeBattle();
+    if (this.state !== 'paused') return;
+    if (this.world.race) this.audio.setMusicPaused(false);
+    this.resumeBattle();
   }
 
   private resumeBattle(): void {
@@ -417,6 +419,7 @@ export class Game implements UIEvents {
       case 'playing':
         if (inp.pressed('pause')) {
           this.state = 'paused';
+          if (w.race) this.audio.setMusicPaused(true);
           w.moves.resetInput();
           w.brush.interrupt();
           this.audio.setBrushLoop?.(false);

@@ -213,7 +213,7 @@ export class Brush {
     this.quietIn = 0;
     this.pts = [x, y];
     this.spds = [0];
-    this.w.audio.sfx('brush_start');
+    this.w.audio.sfx('brush_start', this.w.race ? { vol: .38 } : undefined);
     this.w.audio.sfx('bullet_time', { vol: 0.45 });
     this.w.audio.setBrushLoop?.(true, 0);
   }

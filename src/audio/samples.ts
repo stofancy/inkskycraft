@@ -1,6 +1,6 @@
 import { EFFECTS, MUSIC_MAP, MUSIC_MATERIALS, SFX_MATERIALS, TAKES, VOICE_EVENTS, type Effect } from './materials';
 import { focusCue, type Graph } from './engine';
-import { SoundDirector } from './sfx';
+import { SoundDirector, yieldTo } from './sfx';
 import type { MusicId, Sfx, SoundOptions } from '../types';
 import { publicURL } from '../core/assets';
 
@@ -83,11 +83,8 @@ export class SampleAudio {
   get playing() { return this.track; }
 
   music(id: MusicId | null, fade: number) {
-    if (id && this.track?.id === id && !this.track.deck.el.ended) {
-      // 暂停页重新竞渡时，乐句与第一阵重新起跑。
-      if (id === 'race') this.track.deck.el.currentTime = 0;
-      return;
-    }
+    // 竞渡重试要从头播放，哪怕同一首曲子正停在暂停页。
+    if (id && id !== 'race' && this.track?.id === id && !this.track.deck.el.ended) return;
     const old = this.track?.deck;
     const t = this.G.ctx.currentTime;
     const dur = Math.max(.04, fade);
@@ -148,7 +145,9 @@ export class SampleAudio {
       src.start();
       this.brush = { src, gain };
     }
-    this.brush.gain.gain.setTargetAtTime(.42 * clamp(speed / 670, 0, 1), t, .025);
+    // 竞渡靠每次触灯的声音指路，连续运笔的纸面摩擦退到后面。
+    const level = this.track?.id === 'race' ? .14 : .42;
+    this.brush.gain.gain.setTargetAtTime(level * clamp(speed / 670, 0, 1), t, .025);
   }
 
   private speak(id: string, variants: string[], level: number) {
@@ -186,10 +185,17 @@ export class SampleAudio {
     if (!Number.isFinite(level) || level <= 0) return;
     const voices = VOICE_EVENTS[id];
     if (voices) return this.speak(id, voices, level);
-    const key = EFFECTS[id as Effect];
+    const effect = id as Effect, at = this.G.ctx.currentTime;
+    // 落印有时排在收笔之后。次要声音等本轮动作处理完，仍按触发时间判断，避免慢帧漏掉叠声。
+    if (yieldTo[effect]) queueMicrotask(() => this.playEffect(effect, level, opts, at));
+    else this.playEffect(effect, level, opts, at);
+  }
+
+  private playEffect(id: Effect, level: number, opts: SoundOptions, at: number) {
+    const key = EFFECTS[id];
     if (!key) return;
     const { ctx } = this.G;
-    const cue = this.director.cue(id as Effect, key, ctx.currentTime);
+    const cue = this.director.cue(id, key, at);
     if (!cue || (!cue.foreground && this.backgroundCount >= 8)) return;
     const count = TAKES[key];
     const n = opts.take ? opts.take - 1 : this.sequence[key] ?? 0;
