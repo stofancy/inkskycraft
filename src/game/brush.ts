@@ -261,6 +261,44 @@ export class Brush {
     return false;
   }
 
+  /** 仍要追打的目标留在圈内。收笔即确定印位，避免印章跟着移动的弱点跳来跳去。 */
+  private stampPlacement(cx: number, cy: number, size: number, box: ReturnType<typeof polyBounds>) {
+    const { enemies, player, bullets } = this.w;
+    // 阵眼、金心在收笔时可能仍然无敌，要等下一帧才打开。
+    const targets = enemies.filter(e => !e.dead && e.hp > 0 && (!e.data.decorative || e.data.weakLabel || e.data.cue));
+    const gap = (x: number, y: number) => {
+      let space = Math.max(Math.abs(x - player.x), Math.abs(y - player.y)) - 55;
+      for (const e of targets) {
+        const marked = e.data.weakLabel || e.data.cue;
+        const r = clamp(e.radius * Math.max(Math.abs(e.scaleX), Math.abs(e.scaleY)) + 10, marked ? 88 : 40, 112);
+        const dx = Math.abs(x - e.x), dy = y - e.y;
+        space = Math.min(space, Math.max(dx, Math.abs(dy)) - r);
+        // 「射击实珠」等贴在目标下方，圈画偏了也按目标的位置保留空间。
+        if (marked) space = Math.min(space, Math.max(dx - 108, Math.abs(dy - 108) - 28));
+      }
+      return space;
+    };
+    // 印面半宽 112，留出旋转和弹簧缩放的余量。单纯清场沿用原来的大印。
+    const scale = clamp(size / 256 * 1.2, .35, 1.5);
+    if (gap(cx, cy) >= 128 * scale) return { x: cx, y: cy, scale };
+
+    const small = clamp(size / 640, .28, .35), half = 128 * small;
+    let best = -Infinity, x = cx, y = cy;
+    // 先试圈下角，再试提示下方、上角与更外侧。向上时错开「封 ×N」与顶部血条。
+    for (const [dx, dy] of [[100, 90], [75, 140], [145, -90], [175, 215], [220, -165]]) for (const side of [1, -1]) {
+      const px = cx + side * Math.max(dx, (box.maxX - box.minX) * .38);
+      const py = cy + Math.sign(dy) * Math.max(half + Math.abs(dy), (box.maxY - box.minY) * .38);
+      if (px < half || px > PLAY_W - half || py < 86 + half || py > PLAY_H - half) continue;
+      const space = gap(px, py);
+      if (space > best) { best = space; x = px; y = py; }
+      if (space < half) continue;
+      if (this.stamps.some(s => Math.max(Math.abs(px - s.x), Math.abs(py - s.y)) < 128 * s.scale + half)) continue;
+      if (bullets.list.some(b => !b.dead && Math.max(Math.abs(px - b.x), Math.abs(py - b.y)) < b.radius + half)) continue;
+      return { x: px, y: py, scale: small };
+    }
+    return { x, y, scale: small };
+  }
+
   private resolve(pts: number[]): void {
     const w = this.w;
     const n = pts.length >> 1;
@@ -335,7 +373,7 @@ export class Brush {
       // 印章与重砸演出（严格保持 fx_seal 缩放 [0.96, 1.04] 契约，以光环+冲击波+飞瓣放大气势）
       const size = Math.sqrt(area);
       this.stamps.push({
-        x: cx, y: cy, scale: Math.min(1.5, Math.max(0.35, size / 256 * 1.2)), t: 0,
+        ...this.stampPlacement(cx, cy, size, lbb), t: 0,
         rot: (Math.random() - 0.5) * Math.PI / 30, reduced: this.motionPreference.matches,
       });
       w.fx.shockwave(cx, cy, size * 1.15, 15, 0.62);

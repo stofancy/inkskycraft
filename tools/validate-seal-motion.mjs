@@ -1,5 +1,5 @@
 // P0-10：真实键盘闭环产出封印，检查实际渲染参数、减少动态效果、生命周期及两种尺寸阶段截图。
-// 用法：node tools/validate-seal-motion.mjs [dev 服务 URL] [输出目录]
+// 用法：node tools/validate-seal-motion.mjs [dev 服务 URL] [输出目录] [--motion-only]
 // 世界更新冻结后只定位已有战果印章的年龄；性能样本保持完整 render，印章年龄按帧推进。
 import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
@@ -7,8 +7,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 const base = process.argv[2] ?? 'http://127.0.0.1:5174/';
 const out = process.argv[3] ?? '.shots/p0-10/seal';
 mkdirSync(out, { recursive: true });
-const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: true,
-  args: ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', headless: true, pipe: true,
+  args: [...(process.env.SHOT_NOVK ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=vulkan', '--enable-features=Vulkan']),
+    '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const report = { base, cases: [], performance: [], errors: [] };
 try {
   const page = await browser.newPage(); page.on('pageerror', e => report.errors.push(e.message));
@@ -17,24 +18,24 @@ try {
     for (const reduced of [false, true]) {
       await page.setViewport({ width, height });
       await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }]);
-      await page.goto(`${base}?stage=1&god=1`, { waitUntil: 'networkidle0' });
+      await page.goto(`${base}?stage=1`, { waitUntil: 'networkidle0' });
       await page.waitForFunction(() => window.__game?.state === 'playing'); await page.evaluate(() => document.fonts.ready);
       await page.evaluate(() => {
         const g = window.__game, w = g.world;
         g.update = () => {}; w.resetStage(); w.root.cancel(); w.enemies = []; w.bullets.clear();
-        w.player.entering = 0; w.player.ink = 1; w.player.x = 520; w.player.y = 620;
+        w.player.entering = 0; w.player.ink = 1; w.player.x = 520; w.player.y = 620; w.player.autoFire = false;
         window.sealTarget = w.spawn({ sprite: 'e_arraydisc', hp: 45, noCollide: true }, 450, 620);
       });
       await page.keyboard.down('c');
-      await page.evaluate(() => {
-        const g = window.__game, w = g.world;
-        g.input.poll(); w.tick(1 / 60);
-        for (let i = 1; i <= 96; i++) {
-          const angle = i / 96 * Math.PI * 2;
-          w.player.x = 450 + Math.cos(angle) * 70; w.player.y = 620 + Math.sin(angle) * 70;
-          g.input.axisX = g.input.axisY = 0; w.tick(1 / 60);
-        }
-      });
+      // 执笔后方向键控制笔尖，战机留在起点。每 6 帧画 70 像素。
+      for (const [key, count] of [['ArrowUp',6],['ArrowLeft',12],['ArrowDown',12],['ArrowRight',12],['ArrowUp',6]]) {
+        await page.keyboard.down(key);
+        await page.evaluate(n => {
+          const g = window.__game;
+          while (n--) { g.input.poll(); g.world.tick(1 / 60); }
+        }, count);
+        await page.keyboard.up(key);
+      }
       await page.keyboard.up('c');
       const result = await page.evaluate(async () => {
         const g = window.__game, w = g.world, brush = w.brush;
@@ -46,7 +47,7 @@ try {
         g.r.top.add = (id, params) => { if (id === 'fx_seal') window.sealDraw = { ...params }; add(id, params); };
         const samples = [];
         for (let i = 0; i <= 460; i++) {
-          stamp.t = i / 1000; g.r.top.clear(); brush.draw(g.r, w.real);
+          stamp.t = i / 1000; g.r.top.clear(); g.r.ribbonTop.clear(); brush.draw(g.r, w.real);
           const ratio = window.sealDraw.sx / stamp.scale;
           const curve = CURVES.spring(i / 460);
           samples.push({ age: stamp.t, ratio, curve });
@@ -75,8 +76,36 @@ try {
       assert.equal(await page.evaluate(() => window.__game.world.brush.stamps[0].reduced), reduced);
       await page.evaluate(() => { const b = window.__game.world.brush; b.stamps[0].t = 1.59; b.update(.02); });
       assert.equal(await page.evaluate(() => window.__game.world.brush.stamps.length), 0);
-      report.cases.push({ viewport: [width, height], ...result, phases, lifecycleRemoved: true });
+      const placements = await page.evaluate(() => {
+        const w = window.__game.world, b = w.brush, p = w.player;
+        p.x = 450; p.y = 945;
+        const circle = (x, y, hp, locked = false) => {
+          w.enemies = []; b.clear(); p.ink = 1;
+          const e = w.spawn({ sprite: 'e_chariot', hp, noCollide: true, invulnerable: locked }, x, y);
+          if (locked) { e.data.cue = 'arrayEye'; e.y += 42; }
+          if (!b.pointerDown(1, x, y + 66)) throw Error('无法起笔');
+          for (let i = 1; i <= 24; i++) {
+            const angle = i * Math.PI / 12;
+            b.pointerMove(1, x + 66 * Math.sin(angle), y + 66 * Math.cos(angle), i === 24);
+          }
+          return { x: e.x, y: e.y, dead: e.dead, locked, stamp: { ...b.stamps[0] } };
+        };
+        const records = [circle(450, 420, 400, true), circle(78, 155, 400), circle(817, 1108, 400), circle(450, 420, 45)];
+        b.clear(); w.enemies = [];
+        return records;
+      });
+      for (const { x, y, dead, locked, stamp: s } of placements) {
+        const half = s.scale * 128;
+        assert.ok(s.x >= half && s.x <= 900 - half && s.y >= 86 + half && s.y <= 1200 - half);
+        const distance = Math.max(Math.abs(s.x - x), Math.abs(s.y - y));
+        if (dead) assert.ok(distance < 1 && s.scale > .5, '清场后保留圈心原尺寸落印');
+        else assert.ok(distance - half >= 88, '落印不压住弱点或待开放的阵眼');
+        if (locked) assert.ok(Math.abs(s.x - x) > 108 + half || Math.abs(s.y - y - 112) > 24 + half, '偏心圈保留射击提示');
+      }
+      assert.deepEqual(placements.map(p => p.dead), [false, false, false, true]);
+      report.cases.push({ viewport: [width, height], ...result, phases, placements, lifecycleRemoved: true });
     }
+    if (process.argv.includes('--motion-only')) continue;
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
     const performanceSamples = await page.evaluate(async () => {
       const g = window.__game, brush = g.world.brush, render = g.render.bind(g);
