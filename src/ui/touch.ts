@@ -125,6 +125,7 @@ const CSS = /* css */ `
   z-index:14;pointer-events:none;touch-action:none;background:linear-gradient(0deg,#080d0ff2,#152324dc);border-top:1px solid #dcb75e66;
   font-size:clamp(14px,4vw,20px);max-width:780px;margin-inline:auto;-webkit-touch-callout:none}
 .touch-deck[hidden]{display:none}
+.ik.banded:has(.touch-deck:not([hidden])) .communication-copy{text-wrap:balance}
 .touch-steer,.touch-keys{pointer-events:auto;touch-action:none}
 .touch-steer{width:35%;display:grid;place-content:center;justify-items:center;gap:3px;position:relative}
 .touch-steer span{color:#f1d198;font-size:.82em;letter-spacing:.12em;line-height:1}
@@ -154,6 +155,7 @@ const CSS = /* css */ `
   .touch-wings .hud{gap:7px}
   .touch-wings .lanterns,.touch-wings .rescue-effect,.touch-wings .brush-keys,.touch-wings .partners,.touch-wings .passive-dock{display:none}
   .touch-wings .rescue,.touch-wings .loadout{padding:0}
+  .touch-wings .rescue-count{white-space:nowrap;gap:.45em;font-size:13px}
   .touch-wings .presentation-dock{grid-template-rows:34px 82px 20px}
   .ik.touch-wings:not(.compact) .dialogue-text{font-size:13px;min-height:0;line-height:1.3}
   .ik.touch-wings:not(.compact) .speaker{min-height:0;padding:0;margin:0}
