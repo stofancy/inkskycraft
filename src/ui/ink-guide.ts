@@ -503,7 +503,7 @@ export class InkGuide {
     if (rescue) return drawDeathbomb(c, w);
     if (mark) {
       if (w.race) drawRaceHud(c,w.race);
-      return hitMark(c,mark,w.player.respawnT);
+      return hitMark(c,mark,w.player.respawnT,w.input.device,rect.w);
     }
     if (w.race) return drawRaceHud(c, w.race);
     if (w.bridge) return drawRaid(c, w);

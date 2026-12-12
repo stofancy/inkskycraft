@@ -11,6 +11,8 @@ export interface ImpactPoint {
 export interface Impact {
   kind: 'bullet' | 'hard' | 'body' | 'laser';
   points: ImpactPoint[];
+  /** 只在有泼墨却错过自救且还可复飞时记录。暂停回看不能读取后来拾取的数量。 */
+  missedRescue?: { bombs: number; minimum: number; seconds: number };
 }
 
 const INTERVAL = 1 / 20;

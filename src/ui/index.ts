@@ -1230,7 +1230,7 @@ export function createUI(): GameUI & PresentationUI {
         ik.append(scr);
         scr.classList.add('on','dim','impact-screen');
         const map = h('div','impact-closeup','',scr);
-        playImpact = impactMap(map,hit,motion.reduced);
+        playImpact = impactMap(map,hit,motion.reduced,() => device);
         const back = item('返回暂停', () => {
           show('pause',screenData,true);
           focus(saved,false);

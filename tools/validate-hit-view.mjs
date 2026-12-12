@@ -17,7 +17,7 @@ try {
     if(out)await page.screenshot({path:out+'/'+label+'.jpg',quality:94});
   };
   for(const [width,height,kind] of [[1440,900,'bullet'],[1024,768,'laser'],[390,844,'hard'],[844,390,'body']]) {
-    await page.setViewport({width,height});
+    await page.setViewport({width,height,hasTouch:width<900});
     await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:kind==='hard'?'reduce':'no-preference'}]);
     await page.goto(base);
     await page.waitForFunction(()=>window.__game?.state==='title',{timeout:60000});
@@ -27,13 +27,13 @@ try {
       await last;
       const g=__game,w=g.world,p=w.player;
       const tick=()=>{g.input.poll();g.update(1/60)};
-      window.fall=lives=>{
-        p.lives=lives; p.bombs=p.invuln=p.bombT=p.entering=0;
+      window.fall=(lives,bombs=0)=>{
+        p.lives=lives; p.bombs=bombs; p.invuln=p.bombT=p.entering=0;
         p.x=370; p.y=805;
         if(type==='laser') w.laser(370,125,Math.PI/2,{warn:.72,duration:1.4,width:25,color:'red'});
         else if(type==='body')w.spawn({sprite:'e_chariot',hp:5000,radius:35},245,666,e=>{e.vx=150;e.vy=167;});
         else w.shoot(230,655,Math.atan2(150,140),328,{hard:type==='hard',shape:'orb',color:'red'});
-        for(let i=0;i<83&&p.alive;i++)tick();
+        for(let i=0;i<119&&p.alive;i++)tick();
         if(p.alive)throw Error('未命中 '+type);
         if(lives>0)for(let i=0;i<35;i++)tick();
         g.render();
@@ -41,8 +41,15 @@ try {
         return {samples:m?.points.length,kind:m?.kind,state:g.state};
       };
       g.onStart(); tick();
+      if(type==='laser'){
+        const pad={connected:true,axes:[],buttons:[]};
+        navigator.getGamepads=()=>[pad];
+        pad.buttons[4]={pressed:true};
+        g.input.poll();
+        pad.buttons=[];
+      }
       p.autoFire=false;
-      return fall(1);
+      return fall(1, {bullet:3,laser:1,hard:5,body:0}[type]);
     },kind);
     assert.equal(data.state,'playing');
     await snap(kind+'-mark');
@@ -54,6 +61,17 @@ try {
     await click('impact');
     await snap(kind+'-pause');
     assert.equal(await page.$eval('.impact-map',e=>e.dataset.kind),kind);
+    const advice=await page.$eval('.impact-tip',e=>e.textContent);
+    if(kind==='body')assert.doesNotMatch(advice,/自救|复飞/);
+    else {
+      assert.match(advice,{bullet:/按 X 泼墨自救.*复飞至少 3 发/,laser:/按 B 泼墨自救.*复飞补到 3 发/,
+        hard:/点泼墨自救.*复飞保留 5 发/}[kind]);
+      if(kind==='hard'){
+        await page.keyboard.press('Shift');
+        await snap(kind+'-keyboard');
+        assert.match(await page.$eval('.impact-tip',e=>e.textContent),/按 X 泼墨自救/,'减弱动效时也应跟随输入设备');
+      }
+    }
     await click('impact-back');
     await delay(280);
     assert.equal(await page.$eval('[data-action="impact"].on',e=>e.textContent),'失手回看');

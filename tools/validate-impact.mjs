@@ -56,6 +56,7 @@ const curved = w.bullets.spawn(p.x, p.y - 300, Math.PI/2, 240, {
 });
 for (let i = 0; i < 90 && p.alive; i++) tick();
 const flight = impact('bullet');
+assert.equal(w.lastImpact.missedRescue, undefined, '无泼墨时只能提示躲避');
 assert.ok(flight[0].t <= -.75);
 for (const q of flight) {
   assert.deepEqual([q.x,q.y,q.px,q.py], path.at(-1 + Math.round(q.t*60)));
@@ -125,6 +126,32 @@ pressed.add('bomb');
 tick();
 assert.ok(p.alive && p.bombs === 0 && p.deathbombT === 0 && !w.lastImpact);
 
+// 复飞后的消耗不能改写失手时的弹量，补给与实际复飞结果一致。
+for (const [difficulty,bombs,seconds] of [['easy',1,.6],['hard',5,.4],['normal',3,.5]]) {
+  w.setDifficulty(difficulty);
+  start(bombs);
+  w.bullets.spawn(p.x,p.y,0,0);
+  tick(seconds*60);
+  assert.ok(p.alive && p.deathbombT>0 && !w.lastImpact);
+  tick();
+  impact('bullet');
+  const snapshot=w.lastImpact.missedRescue;
+  assert.deepEqual(snapshot,{bombs,minimum:3,seconds});
+  tick(86);
+  assert.ok(p.alive);
+  assert.equal(p.bombs,Math.max(bombs,snapshot.minimum));
+  p.bombs=0;
+  assert.equal(snapshot.bombs,bombs);
+}
+for (const mode of ['race','returnTrip']) {
+  start(2);
+  w[mode]={};
+  w.bullets.spawn(p.x,p.y,0,0);
+  tick(31);
+  impact('bullet');
+  assert.equal(w.lastImpact.missedRescue,undefined);
+}
+
 start(1);
 p.lives = 0;
 let over;
@@ -137,6 +164,7 @@ assert.ok(p.alive && !w.lastImpact && !over);
 tick();
 const points = impact('bullet');
 assert.equal(over, w.lastImpact);
+assert.equal(over.missedRescue,undefined,'最后一架不承诺复飞');
 assert.ok(points[0].t <= -.75);
 for (const q of points) {
   close(q.x, b.x);

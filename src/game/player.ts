@@ -29,6 +29,7 @@ const BEAM_LOCK = .55;
 const BEAM_RELAY = .6;
 const BEAM_TOP = -60;
 const DEATHBOMB_WINDOW = { easy: .6, normal: .5, hard: .4 };
+const RESPAWN_BOMBS = 3;
 const THUNDER_N = [1, 1, 2, 2, 3, 3, 4, 5];
 const THUNDER_RANGE = 760;
 // 未锁定时三束短雷的相对落点，判定与绘制共用。
@@ -637,6 +638,10 @@ export class Player {
     if (!this.alive || this.invuln > 0 || this.bombT > 0) return;
     this.alive = false;
     w.lastImpact = this.pendingImpact?.finish();
+    // 决死期间拾取冻结，库存就是中弹时的余量。最后一架、竞渡和回援不承诺复飞补给。
+    if (w.lastImpact && this.bombs > 0 && this.lives > 0 && !w.race && !w.returnTrip) {
+      w.lastImpact.missedRescue = { bombs: this.bombs, minimum: RESPAWN_BOMBS, seconds: this.deathbombWindow };
+    }
     this.endDeathbomb();
     this.resetAim();
     this.lives--;
@@ -676,7 +681,7 @@ export class Player {
     this.y = PLAY_H + 60;
     this.entering = 0.9;
     this.invuln = 3.2;
-    this.bombs = Math.max(this.bombs, 3);
+    this.bombs = Math.max(this.bombs, RESPAWN_BOMBS);
     this.bank = 0;
     this.deathbombT = 0;
     this.respawnT = 0;

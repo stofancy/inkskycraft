@@ -1,15 +1,26 @@
 // 最后一次失手的近景。只回放本次相撞的两条轨迹，省去爆炸、得分字样和旁观的弹幕。
 import { clamp, lerp, TAU } from '../core/math';
 import type { Impact, ImpactPoint } from '../game/impact';
+import type { InputState } from '../types';
 
 const causes = {
-  bullet: ['敌弹', '横划留墙，拦下敌弹'],
-  hard: ['硬弹', '墨墙挡不住，侧移避开'],
-  laser: ['光束', '在虚线变亮前飞出去'],
-  body: ['撞击', '拉开距离，从侧面绕过'],
+  bullet: ['敌弹', '横划留墙，拦下敌弹', '横划可挡'],
+  hard: ['硬弹', '墨墙挡不住，侧移避开', '侧移避开'],
+  laser: ['光束', '在虚线变亮前飞出去', '避开虚线'],
+  body: ['撞击', '拉开距离，从侧面绕过', '拉开距离'],
 };
 const vermilion = '#ff7353', jade = '#71ffe2', cream = '#ffedb9', ink = '#0c191e';
 type Ctx = CanvasRenderingContext2D;
+type Device = InputState['device'];
+
+function rescueAction(device: Device) {
+  return device === 'touch' ? '点泼墨自救' : device === 'gamepad' ? '按 B 泼墨自救' : '按 X 泼墨自救';
+}
+
+function resupply({bombs, minimum}: NonNullable<Impact['missedRescue']>) {
+  if (bombs < minimum) return '复飞补到 ' + minimum + ' 发';
+  return bombs === minimum ? '复飞至少 ' + minimum + ' 发' : '复飞保留 ' + bombs + ' 发';
+}
 
 function ring(c: Ctx, x: number, y: number, r: number, color: string, width: number) {
   c.beginPath(); c.arc(x,y,r,0,TAU);
@@ -90,8 +101,8 @@ function flight(c: Ctx, q: ImpactPoint, k: number) {
 }
 
 // 只在失去控制的复飞间隙标出刚才相撞的两条线。再次出发前完全撤下。
-export function hitMark(c: Ctx, event: Impact, remaining: number) {
-  const {kind,points}=event, q=points[points.length-1];
+export function hitMark(c: Ctx, event: Impact, remaining: number, device: Device, fieldWidth: number) {
+  const {kind,points,missedRescue}=event, q=points[points.length-1];
   c.save();
   c.globalAlpha=clamp(Math.min((1.35-remaining)*4.5,remaining*5-1),0,1);
   if (kind!=='laser') trail(c,points,q,false,1);
@@ -102,26 +113,46 @@ export function hitMark(c: Ctx, event: Impact, remaining: number) {
   trail(c,points,q,true,1);
   ring(c,q.px,q.py,41,ink,9);
   ring(c,q.px,q.py,41,cream,4);
-  const label = {bullet:'敌弹 · 横划可挡',hard:'硬弹 · 侧移避开',body:'撞击 · 拉开距离',laser:'光束 · 提前离线'}[kind];
-  c.font='bold 34px InkskyFangsong, serif';
-  const width=c.measureText(label).width+68;
-  const x=clamp(q.px,width*.5+12,888-width*.5);
-  const y=q.py<330 ? q.py+115 : q.py-115;
+  // 短横屏的战场可能仅宽 240 像素。只放大字签，轨迹和机心仍对齐战场。
+  const size=clamp(320/fieldWidth,1,1.5);
+  c.scale(size,size);
+  const [name,,avoid]=causes[kind];
+  const label = missedRescue ? '下次中弹' + rescueAction(device) : name + ' · ' + avoid;
+  c.font='bold ' + (missedRescue ? 40 : 34) + 'px InkskyFangsong, serif';
+  const width=c.measureText(label).width+(missedRescue ? 98 : 68);
+  const x=clamp(q.px/size,width*.5+12,900/size-12-width*.5);
+  // 尽量让开来弹方向，贴近底边时则优先保证文字完整。
+  const below=q.py<330 || (q.py<1200-210*size && points[0].y<q.py);
+  const y=q.py/size+(below ? 1 : -1)*(missedRescue ? 136 : 115);
+  const half=missedRescue ? 56 : 31;
   const swash=c.createLinearGradient(x-width*.5,0,x+width*.5,0);
   swash.addColorStop(0,'#190e1200'); swash.addColorStop(.12,'#301716ef');
   swash.addColorStop(.88,'#301716ef'); swash.addColorStop(1,'#190e1200');
-  c.fillStyle=swash; c.fillRect(x-width*.5,y-31,width,62);
-  c.fillStyle='#ffeaca'; c.fillText(label,x,y);
+  c.fillStyle=swash; c.fillRect(x-width*.5,y-half,width,2*half);
+  c.fillStyle='#ffeaca'; c.fillText(label,x,missedRescue ? y-20 : y);
+  if (missedRescue) {
+    c.font='bold 34px InkskyFangsong, serif';
+    c.fillStyle=jade; c.fillText(resupply(missedRescue),x,y+24);
+  }
   c.restore();
 }
 
-export function impactMap(host: HTMLElement, event: Impact, reduced: boolean) {
+export function impactMap(host: HTMLElement, event: Impact, reduced: boolean, device?: () => Device) {
   const {kind,points}=event, first=points[0], last=points[points.length-1];
-  const [name,hint]=causes[kind];
+  const [name,hint,avoid]=causes[kind];
+  const missed=device && event.missedRescue;
   const panel=document.createElement('div');
   panel.className='impact-map'; panel.dataset.kind=kind;
-  panel.innerHTML='<div class="impact-legend"><span>机心</span><span>'+name+'</span></div>'+
+  panel.innerHTML='<div class="impact-legend"><span>机心</span><span>'+name+(missed ? ' · '+avoid : '')+'</span></div>'+
     '<canvas width="540" height="720" aria-hidden="true"></canvas><div class="impact-tip">'+hint+'</div>';
+  const tip=panel.querySelector<HTMLElement>('.impact-tip')!;
+  if (missed) {
+    tip.style.cssText='bottom:2.5%;font-size:clamp(12px,5.8cqw,29px)';
+    const stock=document.createElement('div');
+    stock.style.color=jade;
+    stock.textContent='当时余 ' + missed.bombs + ' 发 · ' + resupply(missed);
+    tip.append(stock);
+  }
   host.append(panel);
   const c=panel.querySelector('canvas')!.getContext('2d')!;
   const start=performance.now();
@@ -131,7 +162,15 @@ export function impactMap(host: HTMLElement, event: Impact, reduced: boolean) {
   const scale=clamp(214/radius,.82,3.2);
   const still=reduced || duration<.05;
   let drawn=NaN;
+  let previousDevice: Device | undefined;
   function draw(now: number) {
+    if (missed && device) {
+      const current=device();
+      if (previousDevice!==current) {
+        tip.firstChild!.textContent='中弹后 ' + missed.seconds + ' 秒内' + rescueAction(current);
+        previousDevice=current;
+      }
+    }
     const elapsed=(now-start)/1000;
     const t=still ? 0 : Math.min(0,first.t + (elapsed%(duration*2.75 + 1.08))/2.75);
     if (drawn===t) return;
