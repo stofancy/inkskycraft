@@ -25,6 +25,7 @@ const RED_COUNT = [3, 3, 5, 5, 7, 7, 9, 11];
 const RED_ANGLES = [0, 5, 11, 19, 26, 32].map(deg);
 const WING_ANGLES = [.35, 4.2, 10.5, 13.5, 16.5, 20, 24, 28, 32, 36, 40].map(deg);
 const BEAM_LOCK = .55;
+const DEATHBOMB_WINDOW = { easy: .6, normal: .5, hard: .4 };
 const THUNDER_N = [1, 1, 2, 2, 3, 3, 4, 5];
 const WEAPON_CYCLE: readonly WeaponColor[] = ['red', 'blue', 'purple'];
 const WEAPON_COL: Record<WeaponColor, [number, number, number]> = {
@@ -79,9 +80,9 @@ export class Player {
   private focusVis = 0;
   /** 切武器/升级的护甲展开高亮 0..1。 */
   private armorFlare = 0;
-  /** 决死炸弹回魂窗（中弹后 85ms 内按炸弹撤销阵亡并发动决死泼墨）。 */
-  private deathbombT = 0;
-  private deathSnap: { lives: number; power: number; missile: number; noMiss: boolean } | null = null;
+  /** 待救时战场定格，生命、火力、无伤和掉落均未结算。 */
+  deathbombT = 0;
+  get deathbombWindow(): number { return DEATHBOMB_WINDOW[this.w.diffId]; }
   private trailL = new Float32Array(TRAIL_N * 2);
   private trailR = new Float32Array(TRAIL_N * 2);
   private trailInit = false;
@@ -127,7 +128,7 @@ export class Player {
     this.focusVis = 0;
     this.armorFlare = 0;
     this.deathbombT = 0;
-    this.deathSnap = null;
+    this.respawnT = 0;
     this.laserOn = 0;
     this.fireCd = 0;
     this.bolts.length = 0;
@@ -146,33 +147,17 @@ export class Player {
 
   update(realDt: number, dt: number): void {
     const w = this.w, inp = w.input;
+    if (this.deathbombT > 0) {
+      // 最后一个可见帧仍接受按键。暂停时 World 不推进这个时钟。
+      if (this.bombs > 0 && inp.pressed('bomb')) this.rescue();
+      else if ((this.deathbombT -= realDt) < 1e-6) this.die();
+      return;
+    }
     this.invuln = Math.max(0, this.invuln - realDt);
     if (this.sfxCd > 0) this.sfxCd -= realDt;
     if (this.armorFlare > 0) this.armorFlare = Math.max(0, this.armorFlare - realDt * 3.4);
 
     if (!this.alive) {
-      // 决死炸弹回魂窗：中弹 85ms 内按下泼墨且有库存，撤销本次阵亡并发动决死泼墨
-      if (this.deathSnap) {
-        const pressedBomb = inp.pressed('bomb') || !!inp.buffered?.('bomb', 100);
-        if (pressedBomb && this.bombs > 0) {
-          inp.consume?.('bomb');
-          this.alive = true;
-          this.lives = this.deathSnap.lives;
-          this.power = this.deathSnap.power;
-          this.missile = this.deathSnap.missile;
-          w.noMiss = this.deathSnap.noMiss;
-          this.deathbombT = 0;
-          this.deathSnap = null;
-          this.bomb(true);
-          w.ui.popup(this.x, this.y - 68, '决死泼墨！', 'seal');
-          return;
-        }
-        this.deathbombT -= realDt;
-        if (this.deathbombT <= 0) {
-          this.dropPower(this.deathSnap.power);
-          this.deathSnap = null;
-        }
-      }
       this.respawnT -= realDt;
       if (this.respawnT <= 0 && this.lives >= 0) this.respawn();
       this.updateShots(dt);
@@ -522,36 +507,55 @@ export class Player {
 
   // ------------------------------------------------------------ 死亡与重生
 
-  /** 被敌弹/激光/撞机致命命中时入口：优先检测 100ms 炸弹预输入触发决死泼墨。 */
+  /** 敌弹、激光、撞机共用一次判定。最后一架也能泼墨自救。 */
   onFatalHit(): void {
-    if (!this.alive || this.invuln > 0 || this.bombT > 0) return;
-    const inp = this.w.input;
-    if (this.bombs > 0 && !this.w.brush.active && (inp.pressed('bomb') || !!inp.buffered?.('bomb', 100))) {
-      inp.consume?.('bomb');
-      this.bomb(true);
-      this.w.ui.popup(this.x, this.y - 68, '决死泼墨！', 'seal');
-      return;
+    if (!this.alive || this.invuln > 0 || this.bombT > 0 || this.deathbombT > 0) return;
+    if (this.bombs <= 0) return this.die();
+    const w = this.w;
+    w.brush.interrupt();
+    w.moves.resetInput();
+    if (w.input.pressed('bomb') || w.input.buffered?.('bomb', 100)) return this.rescue();
+    this.deathbombT = this.deathbombWindow;
+    w.audio.sfx('bullet_time');
+    w.audio.setSlowmo(.85);
+  }
+
+  private rescue(): void {
+    this.endDeathbomb();
+    this.bomb(true);
+    this.triggerFlare();
+    this.w.ui.popup(this.x, this.y - 68, '决死泼墨！', 'seal');
+  }
+
+  private endDeathbomb(): void {
+    this.deathbombT = 0;
+    this.w.audio.setSlowmo(0);
+    // X / B 同时映射返回，射击也映射确认。清掉本帧菜单边沿和战斗缓冲。
+    for (const key of ['bomb', 'brush', 'back', 'confirm'] as const) {
+      this.w.input.consume?.(key);
     }
-    this.die();
   }
 
   die(): void {
     const w = this.w;
     if (!this.alive || this.invuln > 0 || this.bombT > 0) return;
-    this.deathSnap = this.bombs > 0 && this.lives > 0 ? { lives: this.lives, power: this.power, missile: this.missile, noMiss: w.noMiss } : null;
-    this.deathbombT = this.deathSnap ? 0.085 : 0;
+    this.endDeathbomb();
     this.alive = false;
     this.resetAim();
     this.lives--;
     this.respawnT = 1.4;
     w.noMiss = false;
-    w.fx.explosion(this.x, this.y, 'l', 'fire');
+    // 通用大爆炸自带与 player_die 相同的采样，阵亡只播一次。
+    w.r.fireballs.spawn(w.r.partHigh.time, this.x, this.y, 110, 1.9, w.rng.next());
+    w.r.debris.spawn(w.r.partHigh.time, this.x, this.y, 1.8, 24, w.rng.next(), 'fire');
+    w.fx.burst(this.x, this.y, 78, 1580, [2.2, 1.2, .32]);
+    w.fx.shockwave(this.x, this.y, 240, 16, .62);
+    w.fx.shake(.32);
     w.fx.flash(0.6, [1, 0.3, 0.2]);
     w.fx.aberration(1);
     w.audio.sfx('player_die');
     w.brush.cancel();
-    // 可回魂时延迟结算掉落，避免恢复火力后立即拾取本次阵亡的道具。
-    if (!this.deathSnap) this.dropPower(this.power);
+    this.dropPower(this.power);
     this.power = Math.max(1, this.power - 2);
     this.missile = Math.max(0, this.missile - 1);
     w.clearBullets(false);
@@ -572,7 +576,7 @@ export class Player {
     this.bombs = Math.max(this.bombs, 3);
     this.bank = 0;
     this.deathbombT = 0;
-    this.deathSnap = null;
+    this.respawnT = 0;
     this.trailInit = false;
   }
 

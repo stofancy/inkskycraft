@@ -315,26 +315,123 @@ function drawRaid(c: Ctx, w: World) {
   c.restore();
 }
 
+// 题签与触控共用坐标。避开机身，贴边中弹时把题签移回画幅内。
+function deathbombPosition(w: World) {
+  const post = w.r.post, zoom = post.zoom + post.inkMode * .028;
+  const x = 450 + (w.player.x - 450 - post.shake[0]) * zoom;
+  const y = 600 + (w.player.y - 600 - post.shake[1]) * zoom;
+  return { x, y, tx: clamp(x, 256, 644), ty: y < 360 ? y + 178 : y - 178 };
+}
+
+// 战场已定格，只有机心的裂纹和余时在走。外沿留出原来的弹路和敌机。
+function drawDeathbomb(c: Ctx, w: World) {
+  const { player: p, input } = w;
+  const left = clamp(p.deathbombT / p.deathbombWindow, 0, 1);
+  const { x, y, tx, ty } = deathbombPosition(w);
+  const shadow = c.createRadialGradient(x, y, 45, x, y, 335);
+  shadow.addColorStop(0, '#a11c1000');
+  shadow.addColorStop(.22, '#5f0c0dbd');
+  shadow.addColorStop(.58, '#2e09139c');
+  shadow.addColorStop(1, '#18091246');
+  c.save();
+  c.fillStyle = shadow;
+  c.fillRect(0, 0, 900, 1200);
+  c.save();
+  c.translate(x, y);
+  // 固定每道裂缝的分叉和飞墨，按剩余时间向外洇开。
+  const spread = 1 - left ** 5;
+  for (let i = 0; i < 9; i++) {
+    c.save();
+    c.rotate(i * TAU / 9 + .21 * Math.cos(i * 4.5));
+    const k = .77 + .29 * Math.sin(i * 4.1);
+    c.scale(k * (.88 + .38 * spread), i % 2 ? 1 : -1);
+    c.beginPath();
+    c.moveTo(56, 1); c.quadraticCurveTo(134, 30, 197, -24);
+    c.lineTo(139, -7); c.lineTo(169, -25);
+    c.quadraticCurveTo(121, -21, 95, -12); c.closePath();
+    c.fillStyle = '#170e14d0'; c.fill();
+    for (let j = 0; j < 10; j++) {
+      const s = i * 11 + j;
+      circle(c, 195 + Math.sin(s * 3.4) * 56, 32 * Math.cos(s * 7.1),
+        1 + 6 * k * (1 - j / 10) ** 2, j % 4 ? '#210a11ea' : '#e44022');
+    }
+    c.beginPath();
+    c.moveTo(52, 0); c.lineTo(89, -9); c.lineTo(116, -4);
+    c.lineTo(153, -18); c.lineTo(169, -12); c.lineTo(224, -23);
+    c.moveTo(116, -4); c.lineTo(141, 18); c.lineTo(138 + k * 44, 25 * k);
+    c.strokeStyle = '#bd2012'; c.lineWidth = 5 * k; c.stroke();
+    c.strokeStyle = '#ffb07f'; c.lineWidth = 1.7 * k; c.stroke();
+    c.restore();
+  }
+  circle(c, 0, 0, 85, '#260c11', 13);
+  const end = (left - .25) * TAU;
+  c.beginPath(); c.arc(0, 0, 85, -TAU / 4, end);
+  c.strokeStyle = '#ff512e'; c.lineWidth = 9; c.stroke();
+  c.strokeStyle = gold; c.lineWidth = 3; c.stroke();
+  circle(c, Math.cos(end) * 85, Math.sin(end) * 85, 7, white);
+  c.restore();
+
+  c.translate(tx, ty);
+  // 左侧藏锋，末梢飞白。夹一线朱砂，与裂纹相接。
+  c.lineCap = 'butt';
+  for (let i = -14; i <= 14; i++) {
+    const d = 3.7 * i;
+    c.beginPath();
+    c.moveTo(-219 + i + 11 * Math.sin(i * 7), d + 6);
+    c.quadraticCurveTo(-38, d - 7, 224 + Math.sin(i * 4) * 31 + i, d - 4);
+    c.strokeStyle = Math.abs(i) === 14 ? '#db4621' : '#190e15f4';
+    c.lineWidth = Math.abs(i) > 12 ? 2 : 9;
+    c.stroke();
+  }
+  // 机心的余时环超出画面时，让题签上的金线接力计时。
+  if (x < 92 || x > 808 || y < 92 || y > 1108) {
+    c.beginPath(); c.moveTo(-204, 51); c.lineTo(-204 + left * 408, 51 - left * 8);
+    c.strokeStyle = gold; c.lineWidth = 6; c.stroke();
+  }
+  const touch = input.device === 'touch';
+  text(c, touch ? '点' : '按', -147, 1, 42, white, true);
+  c.save();
+  c.translate(touch ? -53 : -74, -1); c.rotate(-.05);
+  const width = touch ? 108 : 69;
+  c.fillStyle = '#b32617'; c.fillRect(-width / 2, -34, width, 68);
+  c.strokeStyle = '#ffe2a6'; c.lineWidth = 2; c.strokeRect(-width / 2 + 4, -30, width - 8, 60);
+  text(c, touch ? '泼墨' : input.device === 'gamepad' ? 'B' : 'X', 0, 3, touch ? 41 : 50, white, true);
+  c.restore();
+  text(c, touch ? '自救' : '泼墨自救', touch ? 92 : 76, 1, 46, gold, true);
+  c.restore();
+}
+
 export class InkGuide {
   private ctx?: Ctx;
 
   render(w: World, playing: boolean) {
-    const s = w.trial;
-    const cue = playing && !s && !w.bridge ? w.enemies.find(e => !e.dead && (e.data.cue || e.data.bodyPhase === 'revoke') &&
+    const s = w.trial, rescue = w.player.deathbombT > 0;
+    const cue = playing && !rescue && !s && !w.bridge ? w.enemies.find(e => !e.dead && (e.data.cue || e.data.bodyPhase === 'revoke') &&
       (e.data.cue !== 'castOff' || e.data.escortTarget || w.t-e.data.savedAt < 1.3)) : undefined;
-    if (!playing || (!s && !cue && !w.bridge)) {
+    if (!playing || (!rescue && !s && !cue && !w.bridge)) {
       if (this.ctx) this.ctx.canvas.hidden = true;
       return;
     }
     if (!this.ctx) {
       const layer = document.createElement('canvas');
       layer.id = 'ink-guide';
-      layer.style.cssText = 'position:fixed;pointer-events:none';
+      layer.style.cssText = 'position:fixed;pointer-events:none;touch-action:none';
+      // 触屏也能直接点中弹题签。仅认新的落指，拖动已有的摇杆或笔迹不会消耗库存。
+      layer.addEventListener('pointerdown', e => {
+        if (e.pointerType !== 'touch' || !w.player.deathbombT) return;
+        const { tx, ty } = deathbombPosition(w), rect = layer.getBoundingClientRect();
+        if (Math.abs((e.clientX - rect.x) * 900 / rect.width - tx) > 245 ||
+          Math.abs((e.clientY - rect.y) * 1200 / rect.height - ty) > 64) return;
+        e.preventDefault();
+        w.input.touchButton('bomb', true);
+        w.input.touchButton('bomb', false);
+      });
       w.r.canvas.after(layer);
       this.ctx = layer.getContext('2d')!;
     }
     const c = this.ctx, layer = c.canvas, rect = w.r.playCss;
     layer.hidden = false;
+    layer.style.pointerEvents = rescue && w.input.device === 'touch' ? 'auto' : 'none';
     const scale = clamp(rect.h * devicePixelRatio / 1200, 1, 2);
     if (layer.height !== Math.round(1200 * scale)) {
       layer.width = Math.round(900 * scale);
@@ -344,6 +441,7 @@ export class InkGuide {
     Object.assign(layer.style, { left: rect.x+'px', top: rect.y+'px', width: rect.w+'px', height: rect.h+'px' });
     c.clearRect(0, 0, 900, 1200);
     c.textBaseline = 'middle'; c.textAlign = 'center'; c.lineCap = c.lineJoin = 'round';
+    if (rescue) return drawDeathbomb(c, w);
     if (w.bridge) return drawRaid(c, w);
     if (!s) return fieldCue(c, cue!, w);
     c.fillStyle = s.target ? '#09171344' : '#fae6b51a';

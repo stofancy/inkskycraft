@@ -60,13 +60,13 @@ try {
       const lives = p.lives;
       w.shoot(p.x, p.y, 0, 0);
       tick();
-      if (p.alive) throw Error('中弹当帧未判死');
+      if (bombs ? !(p.deathbombT > 0) : p.alive) throw Error('中弹判定或决死窗口错误');
       const initialDrops = w.items.list.length;
       if (rescue) {
         window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyX' }));
         window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyX' }));
       }
-      for (let i = 0; i < 10; i++) tick();
+      for (let i = 0; i < 42; i++) tick();
       return { initialDrops, alive: p.alive, lost: lives - p.lives, bombs: p.bombs, power: p.power,
         weapon: p.weapon, missile: p.missile, noMiss: w.noMiss, drops: w.items.list.map(i => i.kind) };
     }

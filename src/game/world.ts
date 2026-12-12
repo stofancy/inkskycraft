@@ -240,6 +240,12 @@ export class World implements G {
 
   tick(realDt: number): void {
     const p = this.player;
+    if (p.deathbombT > 0) {
+      // 决死时只读泼墨输入。保留命中帧，暂停关卡计时、敌弹、拾取和伙伴行动。
+      this.dt = Clock.dt = 0;
+      p.update(realDt, 0);
+      return;
+    }
     if (this.moves.consumeHitstop(realDt)) {
       this.real += realDt;
       this.dt = 0;
@@ -366,6 +372,7 @@ export class World implements G {
     if (!this.trial) this.riposte.update(dt);
     this.bridge?.tick(dt);
     if (!this.trial) this.collide();
+    if (p.deathbombT > 0) return;
 
     this.items.tick(dt, p.x, p.y, p.alive, p.alive && p.y < 330, (it) => this.pickup(it));
 
