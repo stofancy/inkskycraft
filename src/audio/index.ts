@@ -86,7 +86,7 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
       return initP;
     },
     sfx(id: Sfx, opts) {
-      if (!G || !ctx || document.hidden) return;
+      if (!G || !ctx || document.hidden || vols.sfx <= 0 || (opts?.vol ?? 1) <= 0) return;
       if (ctx.state === 'suspended') void ctx.resume();
       const now = ctx.currentTime;
 
@@ -96,7 +96,7 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
       globalLive.length = gw;
 
       const lim = SFX_LIMITS[id];
-      const priority = id === 'player_die' || id === 'warning' || id === 'seal' || id === 'extend' || id.startsWith('counter_') || id.startsWith('bomb') || id.startsWith('menu_') || id.startsWith('move:');
+      const priority = lim?.foreground || id === 'player_die' || id === 'warning' || id === 'seal' || id === 'extend' || id.startsWith('counter_') || id.startsWith('bomb') || id.startsWith('menu_') || id.startsWith('move:');
       if (!priority && globalLive.length >= MAX_GLOBAL_VOICES) return;
 
       if (lim) {

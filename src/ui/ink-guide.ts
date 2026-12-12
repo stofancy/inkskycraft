@@ -207,13 +207,80 @@ function fieldCue(c: Ctx, e: Enemy, w: World) {
   }
 }
 
+// 红线指向火球落点，铺桥后的引导留出机体和弹道。
+function drawRaid(c: Ctx, w: World) {
+  const raid = w.bridge!, s = raid.plan, e = raid.beast, a = raid.attack;
+  // 竖屏上沿留给对话和战况，战机飞到下沿时让开。
+  const compact = w.r.playCss.w > innerWidth * .8;
+  const y = compact && w.player.y < 1070 ? 1150 : 52;
+  c.save();
+  if (!e.dead && !raid.ending) {
+    wash(c, y, 50, 600);
+    text(c, '吞桥兽', 292, y, 31, gold, true);
+    c.fillStyle = '#513934';
+    c.fillRect(370, y - 5, 280, 10);
+    c.fillStyle = '#ff8861';
+    c.fillRect(370, y - 5, 280 * e.hpFrac, 10);
+  }
+  if (a) {
+    const ball = a.track && w.bullets.list.find(b => !b.dead && b.update === a.track);
+    const x0 = ball ? ball.x : a.source.x, y0 = ball ? ball.y : a.source.y + 86;
+    const k = clamp(a.elapsed / (a.windup + a.flight), 0, 1);
+    c.save();
+    c.beginPath();
+    c.moveTo(x0, y0); c.lineTo(a.x, a.y);
+    c.setLineDash([17, 13]); c.lineDashOffset = -raid.time * 80;
+    c.lineWidth = 10; c.strokeStyle = '#521718be'; c.stroke();
+    c.lineWidth = 5; c.strokeStyle = '#ff7645'; c.stroke();
+    c.setLineDash([]);
+    if (ball) circle(c, x0, y0, 34, white, 3);
+    circle(c, a.x, a.y, 53 - k * 22, '#61190e', 8);
+    circle(c, a.x, a.y, 53 - k * 22, '#ff7246', 4);
+    c.beginPath();
+    c.arc(a.x, a.y, 29, -TAU / 4, TAU * (k - .25));
+    c.lineWidth = 5; c.strokeStyle = '#ffdfad'; c.stroke();
+    // 横向飞白提示落笔方向，画笔接手后让出视线。
+    if (!w.brush.active && !ball && raid.time < 9) {
+      const x = (x0 + a.x) / 2, y = (y0 + a.y) / 2;
+      c.translate(x, y);
+      c.beginPath(); c.moveTo(-92, 0); c.lineTo(92, 0);
+      c.moveTo(67, -16); c.lineTo(92, 0); c.lineTo(67, 16);
+      c.strokeStyle = '#122f2b'; c.lineWidth = 13; c.stroke();
+      c.strokeStyle = jade; c.lineWidth = 6; c.stroke();
+    }
+    c.restore();
+  }
+  const built = s.resolved >= 0, active = w.brush.active;
+  if (!built && !raid.ending) demonstration(c, s, active);
+  const guide = w.input.device === 'gamepad' ? '按住 RT 移动' : '鼠标拖画或按住 C 移动';
+  let hint = '';
+  if (raid.ending) hint = w.rescued ? w.rescued + ' 人上岸 · 将回援铜雀战' : '桥工退守左岸';
+  else if (!built && ((active && s.bank >= 0) || s.errorUntil > raid.time)) hint = s.hint;
+  else if (a) hint = '横划红线留墨墙，挡住火球';
+  else if (!built) hint = guide + '，一笔连两灯';
+  else if (raid.construction < 1) hint = '木板正在沿笔迹铺开';
+  else if (s.resolved < 2.5) hint = '桥通了！护送桥工到右岸';
+  else if (!e.dead) hint = '画圈收弹，反打吞桥兽';
+  if (hint) {
+    const h = Math.abs(w.player.y - 866) < 90 ? 1050 : 866;
+    wash(c, h, 53, Math.min(880, hint.length * 34 + 168));
+    text(c, hint, 450, h, 32, a ? white : gold, true);
+    // 提示层在战场之上，始终露出穿过题签的敌弹。
+    c.globalCompositeOperation = 'destination-out';
+    for (const b of w.bullets.list) {
+      if (!b.dead && Math.abs(b.y - h) < 45 + b.size) circle(c, b.x, b.y, b.size + 8, '#000');
+    }
+  }
+  c.restore();
+}
+
 export class InkGuide {
   private ctx?: Ctx;
 
   render(w: World, playing: boolean) {
     const s = w.trial;
     const cue = playing && !s && w.stageIndex > 1 ? w.enemies.find(e => !e.dead && e.data.cue) : undefined;
-    if (!playing || (!s && !cue)) {
+    if (!playing || (!s && !cue && !w.bridge)) {
       if (this.ctx) this.ctx.canvas.hidden = true;
       return;
     }
@@ -235,6 +302,7 @@ export class InkGuide {
     Object.assign(layer.style, { left: rect.x+'px', top: rect.y+'px', width: rect.w+'px', height: rect.h+'px' });
     c.clearRect(0, 0, 900, 1200);
     c.textBaseline = 'middle'; c.textAlign = 'center'; c.lineCap = c.lineJoin = 'round';
+    if (w.bridge) return drawRaid(c, w);
     if (!s) return fieldCue(c, cue!, w);
     c.fillStyle = s.target ? '#09171344' : '#fae6b51a';
     c.fillRect(0, 0, 900, 1200);

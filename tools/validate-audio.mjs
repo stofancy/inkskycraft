@@ -39,6 +39,35 @@ try {
   });
   assert.ok(peaks.muted < 1e-5 && peaks.audible > 0.01, JSON.stringify(peaks));
 
+  const cues = await page.evaluate(async () => {
+    const { buildGraph } = await import('../src/audio/engine.ts');
+    const { playSfx } = await import('../src/audio/sfx.ts');
+    // 离线逐个渲染，避免背景音乐或前一声的尾音造成假阳性。
+    async function render(id, pitch = 1) {
+      const ctx = new OfflineAudioContext(1, 44100, 44100);
+      const graph = buildGraph(ctx);
+      graph.lp.frequency.value = 820; // 模拟执笔时的世界低通
+      playSfx(graph, id, 0.01, { pitch });
+      const data = (await ctx.startRendering()).getChannelData(0);
+      const peak = data.reduce((v, x) => Math.max(v, Math.abs(x)), 0);
+      // 清铃起音后的基音占主导，在同样长的窗口比较两次上岸的音高。
+      let cycles = 0;
+      for (let i = 3600; i < 8800; i++) if (data[i - 1] <= 0 && data[i] > 0) cycles++;
+      return { id, peak, cycles };
+    }
+    const sounds = [];
+    for (const id of ['roar', 'ricochet', 'rush', 'plank', 'safe']) sounds.push(await render(id));
+    const high = await render('safe', 1.5);
+    const audio = window.audioPreview;
+    for (let i = 0; i < 20; i++) audio.sfx('ricochet');
+    audio.sfx('safe', { pitch: 1.5 });
+    const events = audio.diagnostics().log.filter(e => ['ricochet', 'safe'].includes(e.event));
+    return { sounds, ratio: high.cycles / sounds.at(-1).cycles, events: events.map(e => e.material) };
+  });
+  for (const sound of cues.sounds) assert.ok(sound.peak > 0.02 && sound.peak < 0.99, JSON.stringify(sound));
+  assert.ok(Math.abs(cues.ratio - 1.5) < 0.1, JSON.stringify(cues));
+  assert.deepEqual(cues.events, ['synth:ricochet', 'synth:safe']);
+
   for (const id of ['stage2', 'stage3', 'finalboss']) {
     await page.evaluate(id => window.audioPreview.music(id, .08), id);
     await page.waitForFunction(id => {
@@ -50,7 +79,7 @@ try {
   page.on('request', r => r.url().endsWith('/audio/music/boss.ogg') ? r.abort() : r.continue());
   await page.evaluate(() => window.audioPreview.music('boss'));
   await page.waitForFunction(() => window.audioPreview.diagnostics().status['music:boss'] === 'failed');
-  console.log({ ready: short.length + 1, idle: 2, peaks, failedTrack: 'boss' });
+  console.log({ ready: short.length + 1, idle: 2, peaks, cues, failedTrack: 'boss' });
 } finally {
   await browser.close();
 }

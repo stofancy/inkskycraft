@@ -112,21 +112,23 @@ function* encounter(g: G, index: number): Co {
     const regroup = j === Math.floor((count - front) / 2) - 1;
     yield* g.wait(regroup ? 1.15 : gate ? .72 : formation === 'sweep' ? .33 : .4);
   }
-  yield* g.wait(Math.max(0, (gate ? 7 : 8.5) - (g.t - start)));
+  yield* g.until(() => !g.liveEnemies().some(e => e.data.encounter === index),
+    Math.max(0, (gate ? 5 : 8.5) - (g.t - start)));
   if (supply && !supply.dead) g.remove(supply);
   for (const gun of guns) if (!gun.dead) gun.data.disabled = true;
 }
 
 function* saveWorkers(g: G): Co {
-  // 伙伴代笔也会完整演出，等三位桥工都踏上对岸才打开成长选择。
-  if (!g.seekingCheckpoint) {
+  if (g.seekingCheckpoint && g.checkpoint('BRUSH')) {
     yield* g.rescue('cut');
     yield* g.rescue('seal');
+    yield* g.rescue('bridge');
+  } else if (g.seekingCheckpoint && g.checkpoint('BRIDGE')) {
+    yield* g.rescue('bridge');
+  } else {
+    if (!g.checkpoint('RAID')) return;
+    yield* g.bridgeRaid();
   }
-  if (!g.checkpoint('BRIDGE')) return;
-  yield* g.rescue('bridge');
-  sayLine(g, 'M1-SAFE');
-  yield* g.wait(2.2);
   yield* g.growthChoice(1);
 }
 
@@ -139,7 +141,7 @@ export const STAGE1: StageDef = {
     if (!g.seekingCheckpoint) {
       g.card(this.title, this.subtitle);
       g.bg(2, .45, 3);
-      yield* g.wait(3);
+      yield* g.wait(1.65);
     }
     let index = 0;
     for (let chapter = 0; chapter < waves.length; chapter++) {

@@ -1,0 +1,133 @@
+import { dist2, segDist2, type polyBounds } from '../core/math';
+import type { Renderer } from '../gl/renderer';
+import { RS } from '../gl/ribbons';
+import { PLAY_H } from '../types';
+import type { Bullet } from './bullets';
+import type { Enemy } from './enemy';
+import type { World } from './world';
+
+interface Wall { pts: number[]; box: ReturnType<typeof polyBounds>; left: number }
+interface Dart {
+  x: number; y: number; target: Enemy; age: number; angle: number; power: number; curve: number;
+}
+
+/** 留笔挡弹。反射物只取敌弹坐标，原弹回池后仍可追敌。 */
+export class Riposte {
+  count = 0;
+  charge = 0;
+  rush = 0;
+  private nextShot = 0;
+  private readonly walls: Wall[] = [];
+  private readonly darts: Dart[] = [];
+
+  constructor(private readonly w: World) {}
+
+  clearShots() {
+    this.walls.length = this.darts.length = 0;
+  }
+
+  reset() {
+    this.clearShots();
+    this.count = this.charge = this.rush = this.nextShot = 0;
+  }
+
+  wall(pts: number[], box: Wall['box']) {
+    if (Math.hypot(box.maxX - box.minX, box.maxY - box.minY) < 60) return;
+    if (this.walls.length === 2) this.walls.shift();
+    // 预警出现时立刻横划，墨墙要能等到最慢难度的火球飞到红线中点。
+    this.walls.push({ pts, box, left: this.w.bridge ? 2.8 : 1.6 });
+  }
+
+  private launch(x: number, y: number, power: number) {
+    const target = this.w.nearestEnemy(x, y, PLAY_H);
+    if (!target) return;
+    const curve = this.darts.length % 2 ? .85 : -.85;
+    this.darts.push({ x, y, age: 0, angle: -Math.PI / 2, target, power, curve });
+  }
+
+  catch(b: Bullet, sealed = false) {
+    if (b.dead || b.hard) return;
+    const w = this.w, p = w.player;
+    w.bulletToGold(b);
+    if (w.trial) return;
+    this.count++;
+    const close = dist2(b.x, b.y, p.x, p.y) < 120 ** 2;
+    this.launch(b.x, b.y, sealed ? 26 : 13);
+    w.sfx('ricochet', { pan: (b.x - 450) / 600, pitch: 1 + this.charge * .04 });
+    if (this.rush > 0) return;
+    this.charge += close ? 2 : 1;
+    if (this.charge < 12) return;
+    this.charge = 0;
+    this.rush = 5;
+    this.nextShot = 0;
+    p.ink = 1;
+    w.fx.shockwave(p.x, p.y, 260, 8, .44);
+    w.ui.popup(p.x, p.y - 80, '返墨 · 追击五秒', 'chain');
+    w.sfx('rush');
+  }
+
+  update(dt: number) {
+    const w = this.w, p = w.player;
+    for (let i = this.walls.length - 1; i >= 0; i--) {
+      const wall = this.walls[i], { box, pts } = wall;
+      wall.left -= dt;
+      if (wall.left <= 0) { this.walls.splice(i, 1); continue; }
+      for (const b of w.bullets.list) {
+        if (b.dead || b.hard) continue;
+        const pad = b.radius + 12;
+        if (b.x < box.minX - pad || b.x > box.maxX + pad || b.y < box.minY - pad || b.y > box.maxY + pad) continue;
+        for (let j = 2; j < pts.length; j += 2) {
+          if (segDist2(b.x, b.y, pts[j - 2], pts[j - 1], pts[j], pts[j + 1]) <= pad * pad) {
+            this.catch(b);
+            w.progression.grant('brush', .3);
+            break;
+          }
+        }
+      }
+    }
+    if (this.rush > 0) {
+      this.rush = Math.max(0, this.rush - dt);
+      this.nextShot = Math.max(0, this.nextShot - dt);
+      if (this.nextShot <= 0 && p.alive) {
+        this.nextShot = .15;
+        this.launch(p.x + 34 * Math.sin(this.rush * 20), p.y, 14);
+      }
+    }
+    let keep = 0;
+    for (const d of this.darts) {
+      d.age += dt;
+      if (d.age > 1.6) continue;
+      if (!w.targetable(d.target) || d.target.hp <= 0) {
+        const next = w.nearestEnemy(d.x, d.y, PLAY_H);
+        if (!next || next.hp <= 0) continue;
+        d.target = next;
+      }
+      const dx = d.target.x - d.x, dy = d.target.y - d.y;
+      const distance = Math.hypot(dx, dy), step = dt * Math.min(1550, 700 + 1700 * d.age);
+      if (distance <= step + d.target.radius * .55) {
+        w.damage(d.target, d.power, d.x, d.y, true, 'ink');
+        w.fx.burst(d.x, d.y, 4, 110, [.4, 2, 1.4], .18);
+        continue;
+      }
+      d.angle = Math.atan2(dy, dx) + d.curve * Math.max(0, 1 - d.age * 4);
+      d.x += Math.cos(d.angle) * step;
+      d.y += Math.sin(d.angle) * step;
+      this.darts[keep++] = d;
+    }
+    this.darts.length = keep;
+  }
+
+  draw(r: Renderer) {
+    for (const { pts, left } of this.walls) {
+      const a = Math.min(1, left * 3);
+      r.ribbonTop.strip(pts, 10, RS.InkHalo, .015, .07, .09, .8 * a);
+      r.ribbonTop.strip(pts, 4, RS.Glow, .3, 2, 1.45, a);
+    }
+    for (const { x, y, angle, age, power } of this.darts) {
+      const width = power > 20 ? 9 : 6;
+      const tx = Math.cos(angle), ty = Math.sin(angle);
+      r.ribbonTop.line(x - 66 * tx, y - 66 * ty, x, y, width, RS.Trail, .23, 1.8, 1.42, .85);
+      r.bullets.add(x, y, angle, width, 2, .72, 2, 1.38, age, 1, .5);
+    }
+  }
+}

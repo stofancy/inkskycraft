@@ -43,7 +43,7 @@ try{
  await new Promise(r=>setTimeout(r,800));
  await page.screenshot({path:`${out}/ch1-e08.png`});report.cases.push({name:'第一章E08（旧段映射）',...s});
  await page.evaluate(()=>window.__game.toTitle());await click('测 试');
- await cycle('起点','断桥救人');await click('进入测试');await ticks(1);
+ await cycle('起点','练习 · 直接画桥');await click('进入测试');await ticks(1);
  assert.equal(await page.evaluate(()=>window.__game.world.trial?.kind),'bridge');
  assert.equal((await state()).bodyCount,0);
  report.checks.push('断桥入口直达运笔教学');

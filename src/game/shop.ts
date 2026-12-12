@@ -1,9 +1,10 @@
+import { polyBounds } from '../core/math';
 import type { World } from './world';
 import type { Progression } from './progression';
 import type { WeaponColor } from '../types';
 
 /** Supply is a temporary combat preparation, separate from automatic companion growth. */
-export interface ShopCompanions { supply(amount?: number): void }
+export interface ShopCompanions { supply(amount?: number): boolean | void }
 export type ShopItemId = 'ink-cache' | 'arrow-kit' | 'partner-supply' | 'blank-charm' | 'switch-seal' | 'magnet-spool' | 'return-scroll' | 'tide-flask' | 'seal-pin' | 'jade-tea';
 export interface ShopItem {
   id: ShopItemId; name: string; description: string; cost: number;
@@ -13,13 +14,13 @@ interface Goods extends Omit<ShopItem, 'count' | 'state'> {}
 export const SHOP_GOODS: readonly Goods[] = [
   { id: 'ink-cache', name: '储墨匣', description: '墨低于三成时自动补四成，限一次', cost: 2, category: '墨术' },
   { id: 'arrow-kit', name: '改轨矢', description: '追踪矢升一级，最多四级', cost: 2, category: '兵装' },
-  { id: 'partner-supply', name: '伙伴补给匣', description: '四位伙伴立即执行职责动作', cost: 3, category: '兵装' },
+  { id: 'partner-supply', name: '伙伴补给匣', description: '下次敌人靠近，自动发动一次伙伴合击', cost: 3, category: '兵装' },
   { id: 'blank-charm', name: '留白护符', description: '近身险弹触发清障与半秒护体，一次', cost: 3, category: '守备' },
   { id: 'switch-seal', name: '换招符', description: '主武器轮换一色，立即补墨一成五', cost: 1, category: '兵装' },
   { id: 'magnet-spool', name: '牵星丝', description: '四十五秒内吸附二百二十步内掉落', cost: 2, category: '守备' },
   { id: 'return-scroll', name: '回锋笺', description: '下次命中、清弹或封印收笔补墨二成二', cost: 2, category: '墨术' },
   { id: 'tide-flask', name: '潮生瓶', description: '泼墨补一发，最多七发', cost: 2, category: '墨术' },
-  { id: 'seal-pin', name: '定影针', description: '下次封印成功，在收笔处落清弹阵', cost: 2, category: '墨术' },
+  { id: 'seal-pin', name: '定影针', description: '下次画成圈，在每个圈心落下消弹阵', cost: 2, category: '墨术' },
   { id: 'jade-tea', name: '镜水茶', description: '立即补墨二成五，出发护体两秒', cost: 1, category: '守备' },
 ];
 export interface ShopState { inkReserve: number; wardCharges: number; magnetSeconds: number; returnCharges: number; sealCharges: number; purchases: number }
@@ -35,6 +36,7 @@ export class ShopSystem {
   private visits = new Set<number>();
   private killsAtVisit = 0;
   private grazeAtVisit = 0;
+  private assistReady = false;
 
   constructor(readonly world: World, readonly progression: Progression, readonly companions?: ShopCompanions) {}
 
@@ -50,6 +52,7 @@ export class ShopSystem {
     this.chapter = 0;
     this.killsAtVisit = 0;
     this.grazeAtVisit = 0;
+    this.assistReady = false;
     this.state.inkReserve = 0;
     this.state.wardCharges = 0;
     this.state.magnetSeconds = 0;
@@ -70,6 +73,12 @@ export class ShopSystem {
     const eligible = SHOP_GOODS.filter((g) => this.available(g.id));
     const offset = ((this.world.stageIndex - 1) * 3 + (chapter - 1) * 3) % Math.max(1, eligible.length);
     const selected: Goods[] = [];
+    // 一幕第一次采购提供与所选笔法相配的消耗品，后续采购轮换库存。
+    if (this.visits.size === 1) {
+      const paired = this.progression.has('W1') ? 'return-scroll' : this.progression.has('W2') ? 'seal-pin' : null;
+      const item = eligible.find((g) => g.id === paired);
+      if (item) selected.push(item);
+    }
     for (let i = 0; i < eligible.length && selected.length < 3; i++) {
       const g = eligible[(offset + i) % eligible.length];
       if (!selected.some((s) => s.category === g.category)) selected.push(g);
@@ -91,12 +100,13 @@ export class ShopSystem {
     switch (id) {
       case 'ink-cache': return s.inkReserve === 0;
       case 'arrow-kit': return p.missile < 4;
-      case 'partner-supply': return !!this.companions;
+      case 'partner-supply': return !!this.companions && !this.assistReady && this.world.companions.testSelection?.size !== 0;
       case 'blank-charm': return s.wardCharges === 0;
       case 'magnet-spool': return s.magnetSeconds === 0;
       case 'return-scroll': return s.returnCharges === 0;
       case 'seal-pin': return s.sealCharges === 0;
       case 'tide-flask': return p.bombs < 7;
+      case 'jade-tea': return p.ink < 1 || p.invuln < 2;
       default: return true;
     }
   }
@@ -108,7 +118,7 @@ export class ShopSystem {
     switch (offer.id) {
       case 'ink-cache': s.inkReserve = 0.4; break;
       case 'arrow-kit': p.missile = Math.min(4, p.missile + 1); break;
-      case 'partner-supply': this.companions!.supply(1); break;
+      case 'partner-supply': this.assistReady = true; break;
       case 'blank-charm': s.wardCharges = 1; break;
       case 'switch-seal':
         p.weapon = WEAPON_CYCLE[(WEAPON_CYCLE.indexOf(p.weapon) + 1) % 3];
@@ -136,6 +146,14 @@ export class ShopSystem {
     if (!Number.isFinite(dt) || dt <= 0) return;
     const w = this.world, p = w.player, s = this.state;
     if (!p.alive) return;
+    // 章间通常没有目标，等敌人进入伙伴的追击范围后再兑现合击。
+    if (this.assistReady && !p.entering && !w.trial && !w.challengeState) {
+      for (const enemy of w.enemies) {
+        if (!w.targetable(enemy) || (enemy.x - p.x) ** 2 + (enemy.y - p.y) ** 2 > 360 ** 2) continue;
+        if (this.companions!.supply(1) !== false) this.assistReady = false;
+        break;
+      }
+    }
     if (s.inkReserve > 0 && p.ink < 0.3 && !w.brush.active) {
       p.ink = Math.min(1, p.ink + s.inkReserve);
       s.inkReserve = 0;
@@ -172,17 +190,23 @@ export class ShopSystem {
   }
 
   /** Called only by Brush.resolve after a stroke passes its length gate. */
-  onBrushRelease(pts: readonly number[], hits: number, erased: number, sealed: number): void {
+  onBrushRelease(pts: readonly number[], hits: number, erased: number, sealed: number, loops?: number[][]): void {
     const p = this.world.player, s = this.state;
-    if (!p.alive || pts.length < 8) return;
-    if (s.returnCharges > 0 && (hits > 0 || erased > 0 || sealed > 0)) {
+    if (!p.alive || pts.length < 4) return;
+    if (s.returnCharges > 0 && p.ink < 1 && (hits > 0 || erased > 0 || sealed > 0)) {
       s.returnCharges--;
       p.ink = Math.min(1, p.ink + 0.22);
     }
-    if (s.sealCharges > 0 && sealed > 0) {
-      const x = pts[pts.length - 2], y = pts[pts.length - 1];
+    if (!s.sealCharges) return;
+    if (loops?.length) {
       s.sealCharges--;
-      this.progression.addField(x, y, 95, 1.6, 0, true);
+      for (const poly of loops) {
+        const bb = polyBounds(poly);
+        this.progression.addField((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2, 110, 2);
+      }
+    } else if (loops === undefined && sealed > 0) {
+      s.sealCharges--;
+      this.progression.addField(pts[pts.length - 2], pts[pts.length - 1], 110, 2);
     }
   }
 }

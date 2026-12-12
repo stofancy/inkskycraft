@@ -3,7 +3,7 @@ import type { Enemy, EnemyDef } from '../game/enemy';
 import type { StageDef } from './types';
 import { Drum,Hornet,Kite,Lancer,Wingfort } from './stage3_enemies';
 import {
-  chargePillar,Balance,CloudSail,CloudSpider,JadeShuttle,Lawblade,MagnetRing,Sunwheel,
+  chargePillar,LightningPillar,Balance,CloudSail,CloudSpider,JadeShuttle,Lawblade,MagnetRing,Sunwheel,
   SwordCrane,ThunderRay,WhaleCalf,
 } from './stage3_extra';
 import { waveCheckpoint } from './checkpoints';
@@ -40,11 +40,9 @@ export const STAGE3_ENCOUNTERS=clouds.flatMap((waves,chapter) =>
   waves.map(([bodies,formation,leader,left,right]) => ({chapter,bodies,formation,leader,left,right})));
 const enemyTypes=[...new Set(STAGE3_ENCOUNTERS.flatMap(w=>[w.leader.name!,w.left.name!,w.right.name!]))];
 
-const Conductor:EnemyDef={name:'引雷柱',sprite:'s3_pillar',hp:1,invulnerable:true,noCollide:true};
-
 function* lureLightning(g:G,leader:Enemy,x:number):Co {
-  const pillar=g.spawn(Conductor,x,615,e=>{
-    e.data.contentRole='prop';
+  const pillar=g.spawn(LightningPillar,x,615,e=>{
+    e.data.contentRole='prop';e.data.decorative=true;
     e.data.linkTo=leader.id;
     e.glow=1;
   });
@@ -52,7 +50,7 @@ function* lureLightning(g:G,leader:Enemy,x:number):Co {
   const struck = yield* chargePillar(pillar,g,6,1.65);
   g.remove(pillar);
   if(!struck){
-    g.caption('墨鸢','雷柱熄灭了，继续向前！',2);
+    g.caption('墨鸢',pillar.data.weakWeapon==='red' ? '没撤出红线。下次横移，等雷落下再回来。' : '雷柱熄灭了，继续向前！',2);
     return;
   }
   for(const n of g.liveEnemies()){
@@ -63,7 +61,8 @@ function* lureLightning(g:G,leader:Enemy,x:number):Co {
   }
   g.clearBullets(true);
   g.drop('ink',x,615);
-  g.caption('墨鸢','雷劈整列！捡起雷柱掉的墨。',2);
+  g.recordRescue();
+  g.caption('墨鸢',`蓄雷 ${g.rescued}/5。再遇强敌，这道雷就能帮你破甲。`,2.5);
 }
 
 function* encounter(g:G,index:number):Co {
@@ -85,9 +84,10 @@ function* encounter(g:G,index:number):Co {
       e.data.oldX=g.player.x;
     });
     if(storm && j===0) g.fork(lureLightning(g,e,center));
-    yield* g.wait(formation==='arch' ? .38 : .46);
+    if(j+1<n) yield* g.wait(formation==='arch' ? .38 : .46);
   }
-  yield* g.until(()=>g.t>=start+(storm ? 10 : 9),10);
+  yield* g.until(()=>g.t>=start+(storm ? 10 : 9) ||
+    (!storm && !g.liveEnemies().some(e=>e.data.contentRole==='normal')),10);
 }
 
 export const STAGE3:StageDef={
@@ -120,7 +120,25 @@ export const STAGE3:StageDef={
     }
     if(g.checkpoint('PENG')) yield* g.boss(Peng,450,250,{warning:false,startPhase:g.testBossPhase('PENG')});
     g.bg(0,0,4);g.bg(3,0,4);g.bg(4,.6,4);
-    g.caption('朱雀','未来由三垣共同承担。',3);yield* g.wait(2);
+    g.caption('朱雀',g.rescued===5 ? '五道雷点亮了下城。看，家家都在亮灯。'
+      : g.rescued ? `${g.rescued} 道雷送到了下城。还有街巷在等天亮。` : '风停了。我们回下城，挨家挨户点灯。',3);
+    // 下城的五座雷柱逐一点亮，错过的雷柱保持暗色。
+    const lights=Array.from({length:5},(_,i)=>g.spawn(LightningPillar,150+150*i,600+Math.abs(i-2)*52,n=>{
+      n.data.contentRole='prop';n.data.decorative=true;n.alpha=.38;n.glow=0;
+    }));
+    for(let i=0;i<lights.length;i++){
+      const light=lights[i];
+      if(i<g.rescued){
+        light.tint=[1.9,1.4,.55];light.alpha=1;light.glow=2.8;
+        g.fx.burst(light.x,light.y-32,18,100,[1.9,1.25,.45]);
+        g.fx.charge(light.x,light.y-32,60,.7,[1.9,1.25,.45]);
+      }
+      yield* g.wait(.3);
+    }
+    yield* g.wait(.95);
+    for(const light of lights) g.fork(light.tween('alpha',0,.55));
+    yield* g.wait(.55);
+    for(const light of lights) g.remove(light);
   },
 };
 

@@ -1,0 +1,216 @@
+// 真实鼠标和键盘触发救援，固定 60 Hz 步进。普通开场不用无敌、自动射击、满墨等测试开关。
+import puppeteer from 'puppeteer-core';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+
+const out = process.argv[3] ?? '.shots/raid';
+mkdirSync(out, { recursive: true });
+const browser = await puppeteer.launch({
+  executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', headless:true, pipe:true,
+  args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'],
+});
+try {
+  const page = await browser.newPage(), errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type()==='error' || /INVALID_OPERATION|INVALID_FRAMEBUFFER/.test(m.text())) errors.push(m.text()); });
+  await page.setViewport({width:1440,height:900});
+  await page.goto(new URL('?stage=1&diff=normal',process.argv[2] ?? 'http://127.0.0.1:5173/').href);
+  await page.waitForFunction(() => window.__game?.state === 'playing', {timeout:60000});
+  await page.evaluate(async () => {
+    const requestFrame = window.requestAnimationFrame.bind(window);
+    window.nextFrame = () => new Promise(resolve => requestFrame(resolve));
+    const frame = window.nextFrame();
+    window.requestAnimationFrame = () => 0;
+    await frame;
+    await document.fonts.ready;
+    const g = window.__game;
+    window.tick = (frames=1) => {
+      for(let i=0;i<frames;i++){g.input.poll();g.update(1/60);}
+    };
+    window.start = () => {
+      g.toTitle(); g.onStart();
+      for (let i=0;i<650 && !g.world.bridge;i++) tick();
+    };
+    start();
+  });
+  const tick = n => page.evaluate(n=>window.tick(n),n);
+  const go = t => page.evaluate(t=>{
+    const w=window.__game.world;
+    for(let i=0;i<2700 && w.bridge && w.bridge.time<t;i++)tick();
+  },t);
+  const state = () => page.evaluate(()=>{
+    const g=window.__game, w=g.world, b=w.bridge;
+    return {phase:g.state, t:b?.time.toFixed(2), training:!!w.trial, hp:b?.beast.hp.toFixed(1),
+      lost:b?.retreat.filter(Boolean).length, saved:w.rescued, ink:w.player.ink.toFixed(2), lives:w.player.lives,
+      returned:w.riposte.count, rush:w.riposte.rush, built:b?.plan.resolved>=0, reverse:b?.plan.reverse,
+      target:b?.attack?.worker, x:w.player.x, y:w.player.y};
+  });
+  const shot = async name => {
+    // 等视口切换触发的 resize 完成。否则画布可能在提交场景后、截图之前被清空。
+    await page.evaluate(async()=>{
+      await window.nextFrame();
+      window.__game.render();
+      await window.nextFrame();
+    });
+    await page.screenshot({path:out+'/'+name+'.png'});
+    console.log(name,JSON.stringify(await state()));
+  };
+  const draw = async pts => {
+    const r=await page.evaluate(()=>window.__game.r.playCss);
+    for(const [i,[x,y]] of pts.entries()) {
+      await page.mouse.move(r.x+x*r.w/900, r.y+y*r.h/1200);
+      if(!i) await page.mouse.down();
+    }
+    await page.mouse.up();
+  };
+  assert.equal((await state()).training,false);
+  await page.keyboard.down('z');
+  await go(1.6); await shot('01-raid');
+  const bridge = async () => {
+    await draw([[230,760],[385,757]]);
+    assert.equal((await state()).built,false,'半笔不能建桥');
+    await draw([[675,760],[525,718],[405,697],[222,760]]);
+  };
+  await bridge();
+  assert.equal((await state()).reverse,true);
+  await go(3.45); await shot('02-warning');
+  await go(4.9); await shot('03-fireball');
+  await draw([[72,550],[830,550]]);
+  await go(5.8); await shot('04-wall');
+  assert.equal((await state()).saved,0,'到岸以前不计分');
+  await go(7.5);
+  await draw([[190,520],[788,520]]);
+  await go(8.75); await shot('05-return');
+  await go(9.4);
+  await draw([[330,635],[865,635]]);
+  await go(12.6); await shot('06-safe');
+  await go(15);
+  const guarded = await state();
+  await page.keyboard.up('z');
+  console.log('guarded',guarded);
+  assert.equal(guarded.phase,'growth');
+  assert.equal(guarded.saved,3);
+  assert.ok(guarded.returned>=12);
+  await page.evaluate(()=>start());
+  await page.keyboard.down('z');
+  await go(1.6); await bridge();
+  await go(10.6); await shot('07-retreat');
+  await go(15); await page.keyboard.up('z');
+  const unguarded = await state();
+  console.log('unguarded',unguarded);
+  // 拱桥那一笔自身也是墨墙，会挡住几枚紫弹。后续横划才足以护住整队。
+  assert.ok(unguarded.saved < guarded.saved && unguarded.returned>0 && unguarded.returned<12);
+  assert.equal(unguarded.lives,guarded.lives);
+  // 竖屏、全键盘。低难度下看见预警立刻落笔，墙也要等得到火球。
+  await page.setViewport({width:900,height:1200});
+  await page.evaluate(()=>{ window.__game.world.setDifficulty('easy'); start(); });
+  const fly = async (code,n) => {
+    await page.keyboard.down(code); await tick(n);
+    await page.keyboard.up(code); await tick(1);
+  };
+  await fly('ArrowUp',41); await fly('ArrowLeft',31);
+  await page.keyboard.down('c'); await tick(1); await fly('ArrowRight',62);
+  await page.keyboard.up('c'); await tick(2);
+  assert.equal((await state()).built,true,'方向键应能从左至右搭桥');
+  await go(3.05); await shot('08-keyboard');
+  const [x,y]=await page.evaluate(()=>{
+    const a=window.__game.world.bridge.attack;
+    return [(a.source.x+a.x)/2,(a.source.y+86+a.y)/2];
+  });
+  await draw([[x-140,y],[x+140,y]]);
+  await go(7.15); assert.equal((await state()).lost,0,'按箭头位置提前留墙也能救人');
+
+  // 静止目标隔离斩、封、护身和返墨，防止重复结算、穿透硬弹和跨关残留。
+  await page.evaluate(()=>{
+    const w=window.__game.world;
+    w.setDifficulty('normal');
+    window.setup=()=>{
+      w.resetStage(); w.player.reset(true); w.player.ink=1;
+      w.companions.setTestSelection([]);
+      window.dummy=w.spawn({sprite:'b_devourer',hp:2000,noCollide:true},450,260);
+      window.baseHp=dummy.hp;
+      w.shoot(450,660,0,0);
+      w.shoot(450,660,0,0,{hard:true});
+    };
+    setup();
+  });
+  const damage = async () => {
+    await tick(45);
+    return page.evaluate(()=>{
+      const w=window.__game.world;
+      return [baseHp-dummy.hp,w.riposte.count,w.bullets.list.filter(b=>b.hard&&!b.dead).length];
+    });
+  };
+  await draw([[280,660],[610,660]]);
+  assert.deepEqual(await damage(),[13,1,1]);
+  await page.evaluate(()=>setup());
+  await draw(Array.from({length:33},(_,i)=>[450+110*Math.sin(i*Math.PI/16),660+110*Math.cos(i*Math.PI/16)]));
+  assert.deepEqual(await damage(),[26,1,1]);
+  await page.evaluate(()=>{
+    const w=window.__game.world;
+    for(let i=0;i<6;i++) w.shoot(w.player.x+i*5,w.player.y-86,0,0);
+  });
+  assert.equal(await page.evaluate(()=>__game.world.hud(60).guardInRange),true);
+  await fly('ArrowUp',4); await fly('ArrowRight',4);
+  await page.keyboard.press('e'); await tick(1);
+  assert.equal(await page.evaluate(()=>__game.world.moves.lastId),'guard','闪避方向匹配突进时 E 仍护身');
+  const rush=await state();
+  assert.equal(rush.returned,7);
+  assert.equal(rush.ink,'1.00');
+  assert.ok(rush.rush>4.9,'近身拦截六枚触发返墨');
+  await tick(330);
+  assert.equal((await state()).rush,0);
+  await page.evaluate(()=>setup());
+  assert.equal((await state()).returned,0);
+  assert.equal(await page.evaluate(()=>window.__game.world.riposte.charge),0);
+
+  const pad=await page.evaluate(()=>{
+    const g=window.__game,w=g.world;
+    const buttons=Array.from({length:16},(_,i)=>({value:i===10?1:0,pressed:i===10}));
+    Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[{connected:true,buttons,axes:[0,0]}]});
+    const before=w.moves.total;
+    tick();
+    delete navigator.getGamepads;
+    return [w.moves.lastId,w.moves.total-before,w.moves.hud.moves[0].cooldown];
+  });
+  assert.deepEqual(pad.slice(0,2),['guard',1],'模拟 L3 应单独护身');
+  assert.ok(Math.abs(pad[2]-6)<1e-6,'护身冷却六秒');
+
+  // 只为验证超时出口开启无敌。全程不画，伙伴代笔不能把落后的桥工直接算作获救。
+  await page.evaluate(()=>{
+    const g=window.__game;
+    g.toTitle(); g.onTestStart({chapter:1,checkpoint:'RAID',god:true,passives:[],companions:[]}); tick();
+  });
+  await go(30.5);
+  assert.equal((await state()).built,true);
+  assert.equal((await state()).saved,0);
+  await go(45);
+  assert.equal((await state()).phase,'growth');
+  assert.equal((await state()).saved,0);
+  console.log('键盘搭桥、预警拦截、斩封伤害、硬弹、近身护身、返墨、代笔均通过');
+  // 用刚才两局的真实救援数直达铜雀，不开火。只有来援的桥工能拆桩。
+  await page.setViewport({width:1440,height:900});
+  for (const crew of [0, unguarded.saved, guarded.saved]) {
+    await page.evaluate(crew => {
+      const g=window.__game,w=g.world;
+      g.toTitle();
+      g.onTestStart({chapter:1,checkpoint:'SPARROW',bossPhase:2,passives:[],companions:[]});
+      w.recordRescue(crew);
+      for (let i=0;i<800 && !w.enemies.some(e=>e.data.weakLabel==='供墨桩');i++) tick();
+      tick(38);
+    },crew);
+    if(crew===3) {
+      await new Promise(resolve=>setTimeout(resolve,850)); // 等工头说完，保持战场逻辑定格
+      await shot('09-support');
+    }
+    await tick(104);
+    const support=await page.evaluate(()=>{
+      const w=window.__game.world;
+      return {hp:w.bossE.hpFrac,pillars:w.liveEnemies().filter(e=>e.data.weakLabel==='供墨桩').length};
+    });
+    assert.equal(support.pillars,3-crew);
+    assert.ok(Math.abs(support.hp-(1-.17*crew))<1e-6);
+    console.log('铜雀回援',crew,support);
+  }
+  assert.deepEqual(errors,[]);
+} finally { await browser.close(); }

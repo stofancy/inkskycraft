@@ -143,15 +143,57 @@ function pier(c: Ctx) {
   c.stroke(new Path2D('M-5 688 Q124 735 214 700'));
 }
 
+// 两侧的远山隐到纸雾里，江面反射檐下的暖光。崖、松和桥墩压在这层之上。
+function gorge(c: Ctx) {
+  wash(c,450,816,685,232,'#f1e5c7ed');
+  for (const side of [-1,1]) {
+    c.save();
+    if (side===1) { c.translate(900,0); c.scale(-1,1); }
+    for (let i=0;i<3;i++) {
+      const r=rng(542+i+side*23);
+      const ridge: Pt[]=[[-42,941]];
+      for(let x=-24;x<720;x+=2+r()*6) {
+        const h=Math.sin(x*.031+i*1.4+side)+.4*Math.sin(x*.059+i)+.16*Math.sin(x*.124);
+        const y=588+i*56+x*.32+34*h+r()*11+Math.max(0,x-422+i*81)*.53;
+        ridge.push([x,y]);
+        if(y>915) break;
+      }
+      const shade=c.createLinearGradient(0,622+i*56,0,915);
+      shade.addColorStop(0,['#66706852','#3e534f6b','#304440a1'][i]);
+      shade.addColorStop(1,'#435d5400');
+      c.fillStyle=shade; c.fill(pathFrom(ridge,true,true));
+      for(const [x,y] of ridge){
+        if(y>796) continue;
+        const h=14+r()*61;
+        line(c,[[x,y+4],[x-h*.19,y+h*.34],[x-h*.21,y+h]],'#1c26240f',.8+r()*4);
+        if(r()>.7) continue;
+        for(let j=0;j<4;j++) oval(c,x+j,y-2+j*2,1+j,2,'#30444026',-.31);
+      }
+    }
+    c.restore();
+  }
+  wash(c,450,776,319,66,'#fff4dc76');
+  wash(c,450,897,541,156,'#224040db');
+  wash(c,694,903,134,110,'#ffbc6263');
+  const r=rng(487);
+  for (let i=0;i<135;i++) {
+    const x=r()*844,y=842+r()*166,w=12+r()*86;
+    const a=Math.sin((y-842)/166*Math.PI)*(.07+r()*.19);
+    c.globalAlpha=a;
+    line(c,[[x,y],[x+w*.57,y-2],[x+w,y]],i%3?P.paper:slate,r()*2);
+  }
+  c.globalAlpha=1;
+}
+
 let landscape: HTMLCanvasElement | undefined;
-function banks(): HTMLCanvasElement {
+export function bridgeLandscape(): HTMLCanvasElement {
   if (landscape) return landscape;
   const layer = document.createElement('canvas');
-  layer.width=1800; layer.height=1280;
+  layer.width=900; layer.height=640;
   const c=layer.getContext('2d')!;
-  c.scale(2,2); c.translate(0,-450);
+  c.translate(0,-450);
   c.lineJoin='round'; c.lineCap='round';
-  wash(c,450,868,533,196,'#20383792');
+  gorge(c);
   for(const side of [-1,1]){
     c.save();
     if(side===1){ c.translate(900,0); c.scale(-1,1); }
@@ -168,10 +210,10 @@ function banks(): HTMLCanvasElement {
   return landscape=layer;
 }
 
-function beacon(c: Ctx, t: number, crossed: number) {
-  // 灯笼与流苏在风里摆动，檐下次第亮起。
-  for(const [x,y,s] of [[741,596,1],[798,615,.7],[890,617,.8]]) {
-    const light = x===741 ? .9 : unit((crossed-.5)*4-(x-798)/150);
+function beacon(c: Ctx, t: number, crossed: number, retreat: Retreats) {
+  // 每人到岸后点亮自己头顶的灯，撤离者的灯保持暗色。
+  for(const [x,y,s,i] of [[741,596,1,2],[798,615,.7,1],[871,617,.8,0]]) {
+    const light = retreat[i] ? 0 : unit((crossed-.74-i*.11)*30);
     c.save(); c.translate(x,y); c.rotate(.14*Math.sin(t*2.5+x)+.09); c.scale(s,s);
     line(c,[[0,0],[0,66],[3*Math.sin(t*3),77]],P.ink2,2);
     oval(c,0,37,14,19,P.cinnabar3);
@@ -217,7 +259,7 @@ function brokenCable(c: Ctx, t: number, length: number, right: boolean) {
   c.restore();
 }
 
-function height(pts: readonly number[], x: number): number {
+export function deckHeight(pts: readonly number[], x: number): number {
   if (x<=LEFT || x>=RIGHT) return DECK;
   for (let j=2;j<pts.length;j+=2) {
     if(pts[j]>=x) return lerp(pts[j-1],pts[j+1],unit((x-pts[j-2]) / Math.max(.01,pts[j]-pts[j-2])));
@@ -229,7 +271,7 @@ function crossingSpan(c: Ctx, t: number, p: number, pts: readonly number[], reve
   const count=26, stride=(RIGHT-LEFT)/count;
   const u = (i:number) => reverse ? 1-i/count : i/count;
   const x = (i:number) => lerp(LEFT,RIGHT,u(i));
-  const y = (i:number) => height(pts,x(i));
+  const y = (i:number) => deckHeight(pts,x(i));
   const flight=p*(count+4);
   const tip=Math.min(flight,count);
   const trail: Pt[]=[];
@@ -278,38 +320,58 @@ function crossingSpan(c: Ctx, t: number, p: number, pts: readonly number[], reve
   c.restore();
 }
 
-// 斗笠、绑腿、交领短褐。脚步随路程产生，停在岸边时只做呼吸、招手和回身。
-function porter(c: Ctx, i: number, t: number, crossing: number, pts: readonly number[]) {
-  const start=176-i*58, finish=858-i*56;
-  const u=unit((crossing-i*.11)/.74);
-  const x=lerp(start,finish,u), y=height(pts,x);
-  const walking=unit(Math.min(u,1-u)*24);
-  const stride=(x-start)*TAU/56;
-  const wave=(1-walking)*Math.sin(6*t+i*2);
-  const bow=unit((crossing-.74-i*.11)*25);
-  const cloth=[P.cinnabar2,P.verdigris2,'#485165'][i];
+export interface PorterRetreat { time: number; crossing: number }
+export type Retreats = readonly (PorterRetreat | undefined)[];
+
+export function porterX(i: number, crossing: number): number {
+  return lerp(176-i*58,858-i*56,unit((crossing-i*.11)/.74));
+}
+
+// 受惊时先俯身护头，再沿来路退到左岸。用受阻瞬间的进度算回程，避免中途瞬移。
+function porter(c: Ctx, i: number, t: number, crossing: number, pts: readonly number[], retreat?: PorterRetreat) {
+  const start=porterX(i,0), finish=porterX(i,1);
+  const distance=porterX(i,retreat?.crossing ?? crossing)-start;
+  const elapsed=retreat ? Math.max(0,t-retreat.time) : 0;
+  const remaining=Math.max(0,distance-460*Math.max(0,elapsed-.16));
+  const x=start+remaining, y=deckHeight(pts,x);
+  const walking=unit(Math.min(remaining,finish-x)/22);
+  const stride=remaining*TAU/68;
+  const wave=retreat?0:(1-walking)*Math.sin(6*t+i*2);
+  const bow=retreat?0:Math.sin(Math.PI*unit((crossing-.74-i*.11)*25));
+  const duck=retreat ? Math.max(unit(elapsed*12)*unit(2.6-elapsed*10),unit((44-remaining)/44)*unit(elapsed*6)) : 0;
+  const cloth=duck>.85 ? '#67594a' : [P.cinnabar2,P.verdigris2,'#485165'][i];
+  const facing=retreat ? (elapsed>.13?-1:1) : (x===finish?-1:1);
   c.save(); c.translate(x,y);
   oval(c,0,1,19,4,'#22140685');
-  c.scale(u===1?-1:1,1);
+  c.scale(facing*1.1,1.1);
   const bounce=walking*Math.cos(stride*2)*1.8+Math.sin(t*3+i)*.75;
-  const hip=-26+bounce;
+  const hip=-26+bounce+14*duck;
   // 大腿与小腿分两段，着地脚沿桥面采样，摆动腿屈膝。
   for(const d of [1,-1]){
     const sx=d*Math.sin(stride)*walking*13+d*7*(1-walking);
-    const sy=clamp(height(pts,x+sx)-y,-9,8)-walking*Math.max(0,d*Math.cos(stride))*10;
-    const knee:Pt=[sx*.55+4+Math.max(0,-sy*.55),hip*.5+sy*.6];
+    const sy=clamp((deckHeight(pts,x+sx*facing*1.1)-y)/1.1,-9,8)-walking*Math.max(0,d*Math.cos(stride))*10;
+    const knee:Pt=[sx*.55+4+duck*7+Math.max(0,-sy*.55),hip*.5+sy*.6-duck*7];
     const foot:Pt=[sx,sy-2];
     line(c,[[0,hip],knee],P.ink,10);
     line(c,[knee,foot],P.ink2,6);
     line(c,[knee,[sx,sy-5]],'#b4a081',3);
     line(c,[foot,[sx+5,sy-2]],P.ink,4);
   }
-  c.translate(0,hip); c.rotate(.12*walking+.43*bow);
+  c.translate(0,hip); c.rotate((retreat ? .32 : .12)*walking+.43*bow+.69*duck);
   const arm=(d:number)=>{
-    const reaching=d===1 && u<.03;
-    const elbow:Pt=bow>0?[6+d*8,-7]:[d*(reaching?19:11),reaching?-27:-8];
-    const wrist:Pt=bow>0?[16+d*1.5,-16]:reaching?[22+8*wave,-46+4*wave]:
-      [d*(6+walking*Math.sin(stride)*13)+6,walking*(-4-d*Math.sin(stride)*6)+2];
+    const reaching=!retreat && d===1 && (remaining<24 || x===finish);
+    const swing=Math.sin(stride)*walking*facing;
+    const elbow:Pt=[d*(reaching?19:11),reaching?-27:-8];
+    const wrist:Pt=reaching?[22+8*wave,-46+4*wave]:
+      [d*(6+swing*13)+6,-4*walking-d*swing*6+2];
+    if (bow>0) {
+      elbow[0]=lerp(elbow[0],6+d*8,bow); elbow[1]=lerp(elbow[1],-7,bow);
+      wrist[0]=lerp(wrist[0],16+d*1.5,bow); wrist[1]=lerp(wrist[1],-16,bow);
+    }
+    if (duck>0) {
+      elbow[0]=lerp(elbow[0],d*14,duck); elbow[1]=lerp(elbow[1],-18,duck);
+      wrist[0]=lerp(wrist[0],d*10,duck); wrist[1]=lerp(wrist[1],-31,duck);
+    }
     line(c,[[d*4,-18],elbow,wrist],P.ink,9);
     line(c,[[d*4,-18],elbow],cloth,7);
     line(c,[elbow,wrist],'#d7ae79',4);
@@ -334,19 +396,27 @@ function porter(c: Ctx, i: number, t: number, crossing: number, pts: readonly nu
 
 export function drawRescueBridge(
   ctx: Ctx, time: number, progress: number, crossing: number, stroke: readonly number[], reverse = false,
+  retreat: Retreats = [],
 ): void {
   const p=unit(progress);
   ctx.save();
   ctx.lineCap='round'; ctx.lineJoin='round';
-  ctx.drawImage(banks(),0,450,900,640);
-  for(let i=0;i<9;i++){
-    const dx=450+320*Math.cos(i*5.1+time*.086);
-    wash(ctx,dx,916+Math.sin(time*.3+i*13)*55,220+i*21,27+i*4,'#fff3da77');
+  ctx.drawImage(bridgeLandscape(),0,450);
+  // 雾下的碎光随江水分流，明暗起伏始终低于战场上的发光弹。
+  for (let i=0;i<36;i++) {
+    const t=(time*.27+i*.382)%1;
+    const x=674-Math.sin(i*3.7+t)*43-107*t,y=855+120*t;
+    const w=(7+Math.sin(i*7.8)*5)*Math.sin(t*Math.PI);
+    oval(ctx,x,y,w*3,w*.13,i%3?'#ffdf9270':'#fff3da88');
   }
-  beacon(ctx,time,crossing);
+  for(let i=0;i<4;i++){
+    const dx=450+320*Math.cos(i*5.1+time*.086);
+    wash(ctx,dx,942+Math.sin(time*.3+i*13)*66,180+i*21,21+i*4,'#fff3da58');
+  }
+  beacon(ctx,time,crossing,retreat);
   brokenCable(ctx,time,unit(1-p*4),reverse);
   brokenCable(ctx,time,unit(4-p*4),!reverse);
   if(p>0) crossingSpan(ctx,time,p,stroke,reverse);
-  for(let i=2;i>=0;i--) porter(ctx,i,time,crossing,stroke);
+  for(let i=2;i>=0;i--) porter(ctx,i,time,crossing,stroke,retreat[i]);
   ctx.restore();
 }

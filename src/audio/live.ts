@@ -10,7 +10,7 @@ export function playScore(G: Graph, id: MusicId, fade: number, slow: number) {
   gain.connect(G.musicIn);
   const started = c.currentTime;
   gain.gain.setValueAtTime(0, started);
-  gain.gain.linearRampToValueAtTime(id === 'stage2' ? 1.3 : 1, started + Math.max(0.04, fade));
+  gain.gain.linearRampToValueAtTime(id === 'stage2' ? 1.3 : 0.86, started + Math.max(0.04, fade));
 
   // 拨弦余音落在附点八分音符上。回声和直达声一起淡出，服从音乐音量与低通。
   const echo = c.createDelay(1), send = c.createGain();

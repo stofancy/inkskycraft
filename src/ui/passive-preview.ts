@@ -1,28 +1,73 @@
-/** 获取页的机制示意；绘图与正式战斗隔离，不结算资源。尊重 prefers-reduced-motion。 */
+/** 选卡示意采用与战场相同的朝向。减少动态效果时保留轨迹、箭头和目标。 */
 export function passivePreview(kind: string, icon: string, reduced = false): string {
-  const player = '<path d="M120 105l-9 19 9-5 9 5z" fill="#eee6d2"/>';
-  const enemy = '<path d="M114 24l6 13 6-13z" fill="#c36b65"/>';
+  const player = '<path d="M120 101l-17 23 13-4 4 7 4-7 13 4z" stroke="#eee6d2" fill="#51817a"/>';
+  const enemy = (x: number, y: number) => `<path transform="translate(${x} ${y})" d="M-12-5L-4-3 0-8 4-3 12-5 0 9Z" fill="#c94c3b" stroke="#ff9380" stroke-width="1.5"/>`;
+  const mark = '<path d="M100 26v-8h10m20 0h10v8m0 14v8h-10m-20 0h-10v-8" stroke="#c0a4ff"/>';
+  const pulse = (duration: number) => reduced ? '' : `<animate attributeName="opacity" values="1;.65;1" dur="${duration}s" repeatCount="indefinite"/>`;
+  const star = (x: number, y: number) => `<path transform="translate(${x} ${y})" d="M0-9L3-3 9 0 3 3 0 9-3 3-9 0-3-3Z" fill="#ffde88" stroke="none">
+    ${reduced ? '' : `<animateMotion path="M0 0Q${120 - x} ${90 - y} ${120 - x} ${111 - y}" dur="1.65s" repeatCount="indefinite"/>`}
+  </path>`;
+  const shield = '<path d="M75 77Q120 67 165 77" stroke="#72e0cc" stroke-width="6"/>';
   let effect = '';
   switch (kind) {
-    case 'split': effect = '<path d="M110 100L72 26M130 100L168 26"/><path d="M120 100V28" stroke-dasharray="3 6" opacity=".25"/>'; break;
-    case 'beam': effect = '<g class="preview-sway"><path d="M120 100V20" stroke-width="6"/></g>'; break;
-    case 'mark': effect = '<path d="M85 90L120 36" stroke-dasharray="4 3"/><path d="M108 23v-6h24v6M108 35v6h24v-6"/><path d="M120 100l-8-20 20-15-12-29"/>'; break;
+    case 'split':
+    case 'ember':
+      effect = `${enemy(77, 30)}${enemy(163, 30)}
+        <path d="M110 100L77 36M130 100L163 36" stroke-width="5" stroke-dasharray="10 8">${reduced ? '' : '<animate attributeName="stroke-dashoffset" from="18" to="0" dur=".33s" repeatCount="indefinite"/>'}</path>`;
+      if (kind === 'ember') effect += `${enemy(120, 22)}<path d="M120 96V21" stroke="#ff7540" stroke-width="8">${pulse(1.3)}</path>`;
+      break;
+    case 'beam':
+    case 'beamWard':
+      effect = `<g${reduced ? ' transform="rotate(-14 120 105)"' : ' class="preview-sway"'}>
+          <path d="M120 100V18" stroke="#57d8bf" stroke-width="9"/><path d="M120 100V18" stroke="#edfff8" stroke-width="2"/>
+        </g>${enemy(100, 28)}${enemy(140, 28)}`;
+      if (kind === 'beamWard') effect += `<ellipse cx="120" cy="111" rx="45" ry="25" stroke="#72e0cc">${pulse(1.4)}</ellipse>`;
+      break;
+    case 'mark':
+    case 'chain':
+      effect = `${enemy(120, 33)}${mark}<path d="M120 98l-9-21 20-17-11-25" stroke="#c0a4ff">${pulse(0.55)}</path>`;
+      if (kind === 'chain') effect += `${enemy(61, 63)}${enemy(179, 63)}<path d="M61 63l22-22 7 8 30-16 30 16 7-8 22 22" stroke="#c0a4ff">${pulse(0.55)}</path>`;
+      break;
     case 'echo':
-      effect = reduced
-        ? '<path d="M65 90L175 42" opacity=".45"/><circle cx="120" cy="66" r="6" class="preview-return"/>'
-        : '<path d="M65 90L175 42" opacity=".35"/><circle r="6" class="preview-return"><animateMotion dur="2s" repeatCount="indefinite" path="M175 42L65 90"/></circle>';
+    case 'echoDouble':
+      effect = `<path d="M48 80L192 27" stroke="#418f81" stroke-width="7"/>
+        <path d="M192 37L51 90l8-14m-8 14l16 3"/>
+        ${kind === 'echoDouble' ? '<path d="M46 69L187 16l-8 14m8-14l-16-3" stroke="#ff8c55"/>' : ''}
+        ${enemy(83, 68)}${enemy(158, 40)}
+        ${reduced ? '' : `<circle r="6" fill="#fff0b0"><animateMotion dur="1.8s" repeatCount="indefinite" path="M48 80L192 27L51 90${kind === 'echoDouble' ? 'L187 16' : ''}"/></circle>`}`;
       break;
     case 'seal':
-      effect = reduced
-        ? '<ellipse cx="120" cy="60" rx="49" ry="33"/><path d="M114 55l6 13 6-13z" fill="#c36b65"/>'
-        : '<ellipse cx="120" cy="60" rx="49" ry="33"/><path d="M114 12l6 13 6-13z" fill="#c36b65"><animateTransform attributeName="transform" type="translate" values="0 0;0 43;0 43" keyTimes="0;.5;1" dur="2.5s" repeatCount="indefinite"/></path>';
+    case 'sealDouble':
+      effect = `<ellipse cx="120" cy="54" rx="63" ry="35" fill="#ad4d36" fill-opacity=".22" stroke="#ff775a" stroke-width="5">${pulse(0.5)}</ellipse>
+        ${kind === 'sealDouble' ? '<ellipse cx="120" cy="54" rx="71" ry="43" stroke="#ffb168" stroke-width="2"/>' : ''}
+        ${enemy(97, 64)}${enemy(143, 45)}<path d="M77 38Q120 15 163 38M77 71Q120 93 163 71" stroke-width="1.5"/>`;
       break;
-    case 'poolMoving': effect = '<g class="preview-sway"><ellipse cx="120" cy="77" rx="48" ry="22" fill="#51817a" fill-opacity=".3"/><path d="M120 85l-9 19 9-5 9 5z" fill="#eee6d2"/></g>'; break;
-    case 'poolFixed': effect = '<ellipse cx="120" cy="70" rx="48" ry="25" fill="#51817a" fill-opacity=".3"/><path d="M90 113H175" stroke-dasharray="4 4"/>'; break;
-    case 'front': effect = '<path d="M120 74L120 44M85 98L83 60M155 98L157 45M120 137V129"/><circle cx="120" cy="44" r="8"/><circle cx="83" cy="60" r="8"/><circle cx="157" cy="45" r="8"/><circle cx="120" cy="130" r="8"/>'; break;
-    case 'wings': effect = '<path d="M78 70V105M162 70V105M120 72V34"/><circle cx="78" cy="83" r="8"/><circle cx="162" cy="83" r="8"/><circle cx="120" cy="34" r="8"/><circle cx="120" cy="65" r="8"/>'; break;
-    case 'damage': effect = '<rect x="77" y="53" width="85" height="8" fill="#c36b65"/><rect x="77" y="72" width="70" height="8" fill="#c36b65"/><text x="120" y="95">同次命中，伤害 +15%</text>'; break;
-    default: effect = '<path d="M72 65H168M72 83H148" stroke-width="8"/><text x="120" y="52">同次画线，耗墨 -15%</text>';
+    case 'poolMoving':
+    case 'poolFixed':
+    case 'poolClear':
+      effect = `<g${kind === 'poolMoving' && !reduced ? ' class="preview-sway"' : ''}>
+        <ellipse cx="120" cy="${kind === 'poolMoving' ? 93 : 58}" rx="56" ry="33" stroke="#76c5b1" fill="#51817a" fill-opacity=".45"/>
+        ${kind === 'poolMoving' ? player + enemy(93, 81) : enemy(120, 55)}
+        ${kind === 'poolClear' ? '<path d="M81 32l12 12m-12 0l12-12m55 29l12 12m0-12l-12 12" stroke="#fff"/>' : ''}
+      </g>`;
+      break;
+    case 'front':
+    case 'frontSplash':
+      effect = `${enemy(120, 33)}${mark}
+        <path d="M78 81L120 33" stroke="#ff775a" stroke-dasharray="6 5"/>
+        <path d="M68 90l12-18 4 14z" fill="#ff775a"/><path d="M145 74l6-14 12 18z" fill="#c0a4ff"/>
+        ${kind === 'frontSplash' ? `<ellipse cx="120" cy="33" rx="56" ry="26" stroke="#ff775a">${pulse(1)}</ellipse>${enemy(77, 36)}` : ''}`;
+      break;
+    case 'wings':
+    case 'wingsInk':
+      effect = `${shield}<path d="M88 37v20M120 25v20M152 35v20" stroke="#e57572" stroke-dasharray="3 6"/>
+        <circle cx="77" cy="87" r="6" fill="#51817a"/><circle cx="163" cy="87" r="6" fill="#d8ba69"/>
+        ${kind === 'wingsInk' ? star(120, 76) : ''}`;
+      break;
+    case 'ink':
+      effect = `<path d="M55 44Q120 90 120 111M120 24V111M185 44Q120 90 120 111" stroke-dasharray="3 6" opacity=".6"/>
+        <path d="M48 50L192 25" stroke="#70c6ad"/>${star(55, 44)}${star(120, 24)}${star(185, 44)}`;
+      break;
   }
-  return `<div class="passive-preview" aria-label="效果示意"><span>效果示意 · ${icon}</span><svg viewBox="0 0 240 150" role="img"><g fill="none" stroke="#d8ba69" stroke-width="3" stroke-linecap="round">${effect}</g>${kind === 'poolMoving' ? '' : player}${['front', 'wings', 'damage', 'ink'].includes(kind) ? '' : enemy}</svg></div>`;
+  return `<div class="passive-preview" aria-label="效果示意"><span>效果示意 · ${icon}</span><svg viewBox="0 0 240 150" role="img"><g fill="none" stroke="#d8ba69" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${effect}${kind === 'poolMoving' ? '' : player}</g></svg></div>`;
 }

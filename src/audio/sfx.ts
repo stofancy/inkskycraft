@@ -1,4 +1,4 @@
-// 音效回退合成器（仅在对应采样尚未加载完成或特殊激光/雷声事件时触发）与节流复音上限表。
+// 互动音效合成器、缺失采样的回退音与复音上限。
 import { V, env, ar, mtof, focusCue, type Graph, type Out } from './engine';
 import type { Sfx } from '../types';
 
@@ -36,6 +36,56 @@ function notes(G: Graph, o: Out, t: number, p: P, ms: number[], gap: number, x: 
 }
 
 const FX: Partial<Record<Sfx, Fn>> = {
+  roar: (G, o, t, p) => {
+    // 双声带先绷紧再下坠，喉部颤动叠在张口时的短促气声上。
+    const s = new V(G.ctx, o, G, p.pan);
+    const throat = s.filt('lowpass', 350 * p.pitch, 1.6);
+    throat.frequency.setValueAtTime(350 * p.pitch, t);
+    throat.frequency.exponentialRampToValueAtTime(1080 * p.pitch, t + 0.18);
+    throat.frequency.exponentialRampToValueAtTime(210 * p.pitch, t + 0.87);
+    for (const f of [58, 83]) {
+      const x = s.osc('sawtooth', f * p.pitch, t);
+      x.frequency.exponentialRampToValueAtTime(f * 1.86 * p.pitch, t + 0.14);
+      x.frequency.exponentialRampToValueAtTime(f * 0.71 * p.pitch, t + 0.84);
+      x.connect(throat);
+    }
+    const rasp = s.gain(0.72), tremolo = s.gain(0.28), body = s.gain(0);
+    s.osc('sine', 26, t).connect(tremolo).connect(rasp.gain);
+    ar(body.gain, t, 0.08, 0.21 * p.v, 0.32, 0.57);
+    throat.connect(rasp).connect(body);
+    s.send(body, 0.12);
+    s.end(t + 0.92);
+    noise(G, o, t, p, { f: 1250, f2: 290, q: 1.2, a: 0.08, dur: 0.56, vol: 0.16, at: 0.07 });
+    tone(G, o, t, p, { f: 118, f2: 46, dur: 0.75, vol: 0.24, at: 0.11 });
+  },
+  ricochet: (G, o, t, p) => {
+    // 先碰笔锋，随即向上弹开。连续拦弹时给下一击留出间隙。
+    tone(G, o, t, p, { f: 430, f2: 265, dur: 0.042, vol: 0.16, a: 0.001, type: 'triangle' });
+    tone(G, o, t, p, { f: 890, f2: 1750, sweep: 0.033, dur: 0.135, vol: 0.145, at: 0.006 });
+    tone(G, o, t, p, { f: 2430, dur: 0.067, vol: 0.047, a: 0.001 });
+  },
+  rush: (G, o, t, p) => {
+    noise(G, o, t, p, { f: 360, f2: 4200, q: 1.2, a: 0.07, dur: 0.24, vol: 0.21 });
+    notes(G, o, t, p, [50, 57, 62, 69, 74], 0.032, { type: 'triangle', dur: 0.31, vol: 0.19, wet: 0.09 });
+    tone(G, o, t, p, { f: 178, f2: 55, sweep: 0.16, dur: 0.55, at: 0.13, vol: 0.32 });
+    noise(G, o, t, p, { f: 2450, f2: 430, dur: 0.44, at: 0.14, vol: 0.19, q: 0.7 });
+  },
+  plank: (G, o, t, p) => {
+    // 木榫接连咬合，最后一声落在桥墩上。
+    [355, 429, 512].forEach((f, i) => {
+      const at = i * 0.064;
+      tone(G, o, t, p, { f, f2: f * 0.79, type: 'triangle', dur: 0.16, a: 0.001, vol: 0.23, at });
+      noise(G, o, t, p, { f: f * 3.3, q: 2.2, dur: 0.086, vol: 0.26, at });
+    });
+    tone(G, o, t, p, { f: 152, f2: 89, dur: 0.28, vol: 0.25, at: 0.13 });
+  },
+  safe: (G, o, t, p) => {
+    // 一人一枚清铃。基音和泛音一起随 pitch 升高。
+    const f = mtof(74);
+    tone(G, o, t, p, { f, dur: 0.64, vol: 0.235, wet: 0.16 });
+    tone(G, o, t, p, { f: f * 2.006, dur: 0.40, vol: 0.09, a: 0.002 });
+    tone(G, o, t, p, { f: f * 3.48, dur: 0.11, vol: 0.055, a: 0.001 });
+  },
   shot_red: (G, o, t, p) => {
     tone(G, o, t, p, { f: 640, f2: 310, dur: 0.065, vol: 0.10, type: 'triangle', lp: 2100 });
     tone(G, o, t, p, { f: 1320, f2: 1140, dur: 0.085, vol: 0.038, wet: 0.025 });
@@ -127,12 +177,21 @@ const FX: Partial<Record<Sfx, Fn>> = {
 };
 
 /** gap: 同 id 最小间隔(秒)；max: 同时发声数上限。 */
-export const SFX_LIMITS: Partial<Record<Sfx, { gap: number; max: number; life: number }>> = {
+export const SFX_LIMITS: Partial<Record<Sfx, {
+  gap: number; max: number; life: number;
+  /** 前景事件独立保留发声机会。focus 指定背景衰减时长和增益。 */
+  foreground?: boolean; focus?: [number, number];
+}>> = {
+  roar: { gap: 1, max: 1, life: 0.94, foreground: true, focus: [0.46, 0.55] },
+  ricochet: { gap: 0.072, max: 2, life: 0.14, foreground: true },
+  rush: { gap: 0.5, max: 1, life: 0.68, foreground: true, focus: [0.35, 0.38] },
+  plank: { gap: 0.24, max: 1, life: 0.41, foreground: true, focus: [0.22, 0.43] },
+  safe: { gap: 0.06, max: 3, life: 0.64, foreground: true, focus: [0.2, 0.36] },
   shot_red: { gap: 0.075, max: 2, life: 0.115 }, shot_blue: { gap: 0.10, max: 2, life: 0.20 }, shot_purple: { gap: 0.085, max: 2, life: 0.12 },
   hit_red: { gap: 0.035, max: 4, life: 0.08 }, hit_blue: { gap: 0.035, max: 4, life: 0.08 }, hit_purple: { gap: 0.035, max: 4, life: 0.08 },
   missile: { gap: 0.09, max: 3, life: 0.3 }, hit: { gap: 0.035, max: 4, life: 0.08 }, hit_armor: { gap: 0.05, max: 3, life: 0.15 },
   graze: { gap: 0.042, max: 3, life: 0.07 },
-  explode_s: { gap: 0.055, max: 3, life: 0.35 }, explode_m: { gap: 0.075, max: 3, life: 0.65 }, explode_l: { gap: 0.14, max: 2, life: 1 },
+  explode_s: { gap: 0.095, max: 2, life: 0.62 }, explode_m: { gap: 0.12, max: 2, life: 0.85 }, explode_l: { gap: 0.18, max: 2, life: 1.2 },
   explode_boss: { gap: 0.45, max: 1, life: 2.5 },
   item: { gap: 0.05, max: 3, life: 0.4 }, item_bomb: { gap: 0.06, max: 2, life: 0.5 }, item_ink: { gap: 0.06, max: 2, life: 0.5 },
   medal: { gap: 0.04, max: 3, life: 0.45 }, powerup: { gap: 0.1, max: 2, life: 0.8 },
@@ -155,10 +214,13 @@ const BOOST: Partial<Record<Sfx, number>> = {
 export function playSfx(G: Graph, id: Sfx, t: number, opts?: { pan?: number; vol?: number; pitch?: number }) {
   const finite = (v: number | undefined, f: number, a: number, b: number) => Math.max(a, Math.min(b, Number.isFinite(v) ? v! : f));
   const p: P = { v: finite(opts?.vol, 1, 0, 2) * (BOOST[id] ?? 1), pitch: finite(opts?.pitch, 1, 0.25, 4), pan: finite(opts?.pan, 0, -1, 1) };
+  if (!p.v) return;
+  const cue = SFX_LIMITS[id];
+  if (cue?.focus) focusCue(G, t, ...cue.focus);
   const danger = id === 'warning' || id === 'laser_charge' || id === 'laser_fire';
   const accent = id === 'boss_phase' || id === 'bomb' || id === 'seal' || id === 'brush_release';
-  if (p.v > 0 && (danger || accent)) focusCue(G, t, danger ? (id === 'warning' ? 1.25 : 1.1) : id === 'bomb' ? 1.0 : 0.6, danger ? 0.23 : 0.53);
-  const important = danger || accent || id === 'player_die' || id === 'graze' || id.startsWith('menu_');
+  if (danger || accent) focusCue(G, t, danger ? (id === 'warning' ? 1.25 : 1.1) : id === 'bomb' ? 1.0 : 0.6, danger ? 0.23 : 0.53);
+  const important = cue?.foreground || danger || accent || id === 'player_die' || id === 'graze' || id.startsWith('menu_');
   (FX[id] ?? FX.hit!)(G, important ? G.sfxOut : G.combatOut, t, p);
 }
 

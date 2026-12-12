@@ -9,7 +9,7 @@ export async function validateExpandedMoves(page,out,checks,tap){
  await page.setViewport({width:1600,height:900});await wait(100);
  const prep=()=>page.evaluate(()=>{
   const g=window.__game,w=g.world,p=w.player;g.debug.god=false;w.root.cancel();w.enemies=[];w.bullets.clear();w.lasers=[];
-  w.challengeState=null;w.lastWeaponTarget=null;w.moves.resetStage();w.fx.clear();w.fx.trauma=w.fx.flashAmt=w.fx.caAmt=0;w.r.partLow.reset();w.r.partHigh.reset();w.r.fluid.clear();w.r.impact.clear();w.items.clear();p.reset(false);p.x=450;p.y=900;p.ink=1;p.invuln=0;p.weapon='red';
+  w.challengeState=null;w.lastWeaponTarget=null;w.moves.resetStage();w.riposte.reset();w.fx.clear();w.fx.trauma=w.fx.flashAmt=w.fx.caAmt=0;w.r.partLow.reset();w.r.partHigh.reset();w.r.fluid.clear();w.r.impact.clear();w.items.clear();p.reset(false);p.x=450;p.y=900;p.ink=1;p.invuln=0;p.weapon='red';
   w.companions.resetStage();w.combos.resetStage();w.progression.resetStage();for(const s of w.companions.team){s.level=1;s.cooldown=99;}w.timeScale=1;
  });
  const state=()=>page.evaluate(()=>({id:window.__game.world.moves.lastId,total:window.__game.world.moves.total}));
@@ -88,7 +88,15 @@ export async function validateExpandedMoves(page,out,checks,tap){
  // 空伙伴不扣墨、不触发事件；随后恢复队伍，覆盖实际队伍子集路径。
  await prep();await page.evaluate(()=>{const w=window.__game.world;window.p206.team=w.companions.team.splice(0);window.p206.events=[];});const emptyBefore=await result();await trigger('assist');const empty=await result();assert.equal(empty.ink,emptyBefore.ink);assert.equal(empty.total,emptyBefore.total);assert.deepEqual(empty.events,[]);await page.evaluate(()=>window.__game.world.companions.team.push(...window.p206.team));checks.push('empty team rejects joint without ink or event');
  for(const [id,cost]of [['guard',.18],['cut',.12],['dash',.15],['assist',.25],['counter',.1]]){
-  await fixture(id);const once=await result();assert.ok(Math.abs(once.ink-(1-cost))<1e-6);assert.deepEqual(once.events,[`move:${id}`]);await trigger(id);assert.equal((await result()).total,once.total);assert.deepEqual((await result()).events,[`move:${id}`]);
+  await fixture(id);
+  const once=await result();
+  const events=[`move:${id}`];
+  if(id==='guard')assert.equal(await page.evaluate(()=>window.p206.events.filter(e=>e==='ricochet').length),3);
+  assert.ok(Math.abs(once.ink-(1-cost))<1e-6);
+  assert.deepEqual(once.events,events);
+  await trigger(id);
+  assert.equal((await result()).total,once.total);
+  assert.deepEqual((await result()).events,events);
  }checks.push('five costs / cooldown rejection / one move audio event per accepted move');
  // 连续 60Hz 帧 + 合击收尾帧；每张都来自游戏世界正常渲染。
  const strips=[];const names={guard:'回墨护身',cut:'一笔破阵',dash:'飞身追击',assist:'伙伴合击',counter:'回身反击'};

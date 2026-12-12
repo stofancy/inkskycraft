@@ -17,6 +17,13 @@ const HUMANIZE_SFX = new Set([
   'explode_s', 'explode_m',
 ]);
 
+/** 小爆炸本身长达 620 ms，密集击破时给笔锋、反弹和救援铃留出空间。 */
+const SAMPLE_GAIN: Record<string, number> = {
+  explode_s: 0.38, explode_m: 0.48, explode_l: 0.62, explode_boss: 0.75,
+  hit: 0.75, hit_red: 0.75, hit_blue: 0.75, hit_purple: 0.75, hit_armor: 0.75,
+  brush_release: 0.73, bullet_time: 0.7, seal: 0.82,
+};
+
 interface StreamDeck {
   file: string;
   el: HTMLAudioElement;
@@ -54,7 +61,6 @@ export class SampleAudio {
     this.musicBus.connect(G.musicFocus);
     // 角色语音走英雄总线，子弹时间与密集战斗中依旧清亮
     this.voiceBus = G.ctx.createGain();
-    this.voiceBus.gain.value = 0.9;
     this.voiceBus.connect(G.heroBus);
     this.setMusicVolume(0.7);
     for (const m of MUSIC_MATERIALS) this.status[m.id] = 'idle';
@@ -230,8 +236,9 @@ export class SampleAudio {
     if (!sameDeck) deck.el.currentTime = 0;
     if (!document.hidden) void deck.el.play().catch(() => { /* 等待首次用户手势后再播 */ });
     deck.gain.gain.cancelAndHoldAtTime(t);
-    if (!sameDeck) deck.gain.gain.setValueAtTime(fade > 0.04 ? 0 : 1, t);
-    deck.gain.gain.linearRampToValueAtTime(1, t + dur);
+    const level = spec.file === 'title' ? 1 : 0.85;
+    if (!sameDeck) deck.gain.gain.setValueAtTime(fade > 0.04 ? 0 : level, t);
+    deck.gain.gain.linearRampToValueAtTime(level, t + dur);
     this.track = { deck, id, baseRate: spec.rate, started: t };
     this.record(`music:${id}`, `music:${spec.file}`);
     return true;
@@ -250,11 +257,19 @@ export class SampleAudio {
   get playing() { return this.score ?? this.track; }
 
   sfx(id: string, opts?: { vol?: number; pan?: number; pitch?: number }): boolean {
+    const finite = (x: number | undefined, fallback: number, min: number, max: number) =>
+      Math.max(min, Math.min(max, Number.isFinite(x) ? x! : fallback));
+    const level = finite(opts?.vol, 1, 0, 2);
     const voiceIds = VOICE_EVENTS[id];
     if (voiceIds) {
       const t = this.G.ctx.currentTime;
       const isComp = id.startsWith('companion:');
-      if (isComp ? (t - this.lastCompanionVoice < 3.2 || t - this.lastVoice < 0.25) : (t - this.lastVoice < 0.3)) return true;
+      // 同一招会同时触发伙伴和主角的台词，优先让主角说完。
+      if (isComp) {
+        if (this.voice || t < this.G.mixUntil || t - this.lastCompanionVoice < 10 || t - this.lastVoice < 4) return true;
+      } else if (!id.startsWith('boss:') && t - this.lastCompanionVoice > 0.05 && (this.voice || t - this.lastVoice < 2)) {
+        return true;
+      }
       const n = this.sequence[id] ?? 0, key = voiceIds[n % voiceIds.length], b = this.buffers.get(key);
       if (!b) return false;
       this.sequence[id] = n + 1;
@@ -263,11 +278,12 @@ export class SampleAudio {
       if (this.voice) { try { this.voice.stop(); } catch { /* 已结束 */ } }
       const s = this.G.ctx.createBufferSource();
       s.buffer = b;
+      this.voiceBus.gain.setValueAtTime((isComp ? 0.74 : 0.9) * level, t);
       s.connect(this.voiceBus);
       s.start(t);
       this.voice = s;
       s.onended = () => { s.disconnect(); if (this.voice === s) this.voice = null; };
-      this.duck(Math.min(1.6, b.duration), 0.58);
+      if (!isComp) this.duck(Math.min(1.6, b.duration), 0.64);
       this.record(id, key);
       return true;
     }
@@ -277,13 +293,10 @@ export class SampleAudio {
     const c = this.G.ctx;
     const s = c.createBufferSource();
     const gain = c.createGain();
-    const finite = (x: number | undefined, fallback: number, min: number, max: number) =>
-      Math.max(min, Math.min(max, Number.isFinite(x) ? x! : fallback));
-
     const jitterPitch = HUMANIZE_SFX.has(id) ? 1 + (Math.random() - 0.5) * 0.08 : 1;
     const jitterVol = HUMANIZE_SFX.has(id) ? 1 + (Math.random() - 0.5) * 0.1 : 1;
     const hero = HERO_SFX.has(id) || id.startsWith('menu_');
-    const vol = finite(opts?.vol, 1, 0, 2) * jitterVol;
+    const vol = level * jitterVol * (SAMPLE_GAIN[id] ?? 1);
     const panVal = finite(opts?.pan, 0, -1, 1);
 
     s.buffer = b;

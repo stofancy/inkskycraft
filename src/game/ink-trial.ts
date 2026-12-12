@@ -61,6 +61,7 @@ export class InkTrial {
 
   begin() {
     this.idle = this.lastLength = this.errorUntil = 0;
+    this.left = this.right = -1;
     this.bank = -1;
     this.ready = false;
     this.hint = '';

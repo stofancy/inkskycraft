@@ -1,9 +1,8 @@
 import type { Co, G } from '../game/api';
-import type { EnemyDef } from '../game/enemy';
 import type { StageDef } from './types';
 import { STAGE2_ENEMIES } from './stage2_enemies';
 import { waveCheckpoint } from './checkpoints';
-import { Mirage, Pagoda } from './stage2_boss';
+import { cutMooring, Mirage, Pagoda, Rescue } from './stage2_boss';
 
 const chapters = ['渡灯', '拆税舟', '宝塔记忆', '蜃还名'];
 type Kind = keyof typeof STAGE2_ENEMIES;
@@ -35,64 +34,18 @@ const river: Wave[][] = [
 export const STAGE2_ENCOUNTERS = river.flatMap((waves,c) =>
   waves.map(([bodies,formation,main,escort]) => ({chapter: chapters[c], bodies, formation, main, escort})));
 
-const Rescue: EnemyDef = {sprite:'s2_rescueboat',hp:1,invulnerable:true,noCollide:true};
-const Mooring: EnemyDef = {sprite:'s2_node',hp:1,invulnerable:true,noCollide:true};
-
-// 求笔画与水平缆绳的交点。保留本笔引用，以包含松键当帧追加的最后一段。
-function cutAt(pts: readonly number[], left: number, right: number, y: number) {
-  if (pts.length < 8) return;
-  for (let i=2; i<pts.length; i+=2) {
-    const from = pts[i-1], to = pts[i+1];
-    if ((from < y) === (to < y)) continue;
-    const x = pts[i-2] + (pts[i]-pts[i-2]) * (y-from) / (to-from);
-    if (x >= left && x <= right) return x;
-  }
-}
-
 function* rescue(g:G, leftBank:boolean):Co {
   const x = leftBank ? 110 : 790, post = leftBank ? 435 : 465, y = 680;
-  const boat = g.spawn(Rescue,x,y,e => { e.data.contentRole='prop'; });
-  const anchor = g.spawn(Mooring,post,y,e => {
-    e.data.contentRole='prop';
-    e.data.weakLabel='断缆';
-    e.data.linkTo=boat.id;
-    e.data.cue='rope';
-    e.data.boatX=x;
-    e.glow=1;
-  });
-  g.player.ink = Math.max(g.player.ink,0.75);
-  g.fx.charge((x+post)/2,y,55,1.6,[1.4,.5,2]);
-  g.caption('老盾','船被拴住了！划过紫色缆绳，松手放船！',7);
-  const end = g.t + 7;
-  let seen = g.brush.released;
-  let cut: number | undefined;
-  while (g.t < end && !boat.dead && !anchor.dead) {
-    if (!g.brush.active) anchor.data.weakWeapon=undefined;
-    const released = seen !== g.brush.released;
-    if (released || g.brush.active) {
-      const stroke = released ? g.brush.released : g.brush.pts;
-      seen = g.brush.released;
-      const hit = cutAt(stroke,Math.min(x,post),Math.max(x,post),y);
-      if (released) {
-        if (hit !== undefined && g.player.alive) { cut = hit; break; }
-        anchor.data.weakWeapon=undefined;
-        g.caption('老盾','笔迹要穿过紫线，再试一次！',2);
-      } else if (hit !== undefined && !anchor.data.weakWeapon) {
-        anchor.data.weakWeapon='blue';
-        g.fx.burst(hit,y,14,100,[0.3,1.7,2]);
-        g.caption('老盾','划到了，松手放船！',3);
-      }
-    }
-    yield;
-  }
-  g.remove(anchor);
+  const boat = g.spawn(Rescue,x,y,e => { e.data.contentRole='prop';e.data.decorative=true; });
+  const cut = yield* cutMooring(g,boat,post,7);
   if (cut !== undefined && g.player.alive && !boat.dead) {
     g.fx.burst(cut,y,28,190,[1.7,1.1,0.4]);
     g.fx.shockwave(x,y,360,3,0.6);
     g.sfx('counter_success');
     g.clearBullets(true);
     g.drop('medal',x,y);
-    g.caption('老盾','船脱缆了！收下船工送的勋章。',2.4);
+    g.recordRescue();
+    g.caption('老盾',`救出 ${g.rescued}/4 艘灯舟。船工会回来帮你破阵！`,2.6);
     boat.vy=315;
   } else {
     g.caption('老盾','缆绳还在，船家只好退回岸边。',2.4);
@@ -124,9 +77,11 @@ function* encounter(g:G,index:number,leftBank:boolean):Co {
       e.data.amp=formation==='wings' ? 125 : 65;
       e.data.oldX=g.player.x;
     });
-    yield* g.wait(formation==='rescue' ? .31 : .24);
+    if(j+1<n) yield* g.wait(formation==='rescue' ? .31 : .24);
   }
-  yield* g.until(()=>g.t>=start+(formation==='rescue' ? 9 : 7),9);
+  const saving = formation==='rescue';
+  yield* g.until(()=>g.t>=start+(saving ? 9 : 7) ||
+    (!saving && !g.liveEnemies().some(e=>e.data.contentRole==='normal')),9);
 }
 
 export const STAGE2:StageDef={
@@ -159,6 +114,23 @@ export const STAGE2:StageDef={
       } else if(!g.seekingCheckpoint) yield* g.milestone(`灯河 · ${chapters[c]}回墨`);
     }
     if(g.checkpoint('MIRAGE')) yield* g.boss(Mirage,450,-240,{subtitle:'藏灯 · 闭壳藏人',startPhase:g.testBossPhase('MIRAGE')});
-    g.bg(1,0,4);g.caption('藏灯','让他们自己选归处。',2.8);yield* g.wait(3);
+    g.bg(1,0,4);
+    // 水面上只驶回亲手解缆的船，按救援数排成一列。
+    const home=Array.from({length:g.rescued},(_,i)=>{
+      const x=450+(i-(g.rescued-1)/2)*202;
+      const boat=g.spawn(Rescue,x,940+Math.abs(x-450)*.36,n=>{
+        n.data.contentRole='prop';n.data.decorative=true;
+        n.scaleX=n.scaleY=.85;n.glow=2;n.alpha=0;
+      });
+      g.fork(boat.tween('alpha',1,.5));
+      g.fork(boat.moveBy(0,-510,3.5));
+      return boat;
+    });
+    g.caption('藏灯',g.rescued===4 ? '四艘灯舟都回来了。今夜，整条河都亮了。'
+      : g.rescued ? `${g.rescued} 艘灯舟带着名字回乡了。岸上还有人在等。` : '姓名珠到岸了。回去接那些没能脱缆的人吧。',3.5);
+    yield* g.wait(2.9);
+    for(const boat of home) g.fork(boat.tween('alpha',0,.6));
+    yield* g.wait(.6);
+    for(const boat of home) g.remove(boat);
   },
 };

@@ -12,7 +12,7 @@ const wave = (id:string,i:number):TestCheckpoint => {
   return { id, label:`${id} · 遭遇${n+1}`, alias:i%2===1, scroll:n*8.2*60 };
 };
 export const TEST_CHECKPOINTS: Record<number,TestCheckpoint[]> = {
-  1: [{id:'start',label:'关卡开场',scroll:0},{id:'BRIDGE',label:'断桥救人 · 直接画桥',scroll:640},...Array.from({length:48},(_,i)=>wave(stage1Checkpoint(i),i)),
+  1: [{id:'start',label:'关卡开场',scroll:0},{id:'RAID',label:'吞桥兽 · 护送桥工',scroll:640},{id:'BRUSH',label:'练习 · 斩封桥',scroll:640},{id:'BRIDGE',label:'练习 · 直接画桥',scroll:640},...Array.from({length:48},(_,i)=>wave(stage1Checkpoint(i),i)),
     {id:'SERPENT',label:'纸龙 · 中Boss',phases:Serpent.boss!.phases,scroll:18000},{id:'SPARROW',label:'铜雀 · Boss',phases:Sparrow.boss!.phases,scroll:25000}],
   2: [{id:'start',label:'关卡开场',scroll:0},...Array.from({length:64},(_,i)=>wave(waveCheckpoint(i),i)),
     {id:'PAGODA',label:'宝塔 · 中Boss',phases:Pagoda.boss!.phases,scroll:19000},{id:'MIRAGE',label:'蜃 · Boss',phases:Mirage.boss!.phases,scroll:30000}],

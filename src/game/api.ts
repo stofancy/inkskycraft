@@ -155,6 +155,9 @@ export interface G {
   /** 所选Boss的1起算阶段；普通游戏/其他Boss返回undefined。 */
   testBossPhase(id: string): number | undefined;
   /** 未抵达所选检查点时为true，供开场/清场/休整跳过使用。 */
+  readonly rescued: number;
+  recordRescue(count?: number): void;
+  bridgeRaid(): Co;
   readonly seekingCheckpoint: boolean;
   /** 滚动速度（单位/秒，默认 60），sec 秒内平滑过渡。 */
   scrollSpeed(v: number, sec?: number): void;

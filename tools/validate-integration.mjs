@@ -32,7 +32,7 @@ try {
     const w = window.__game.world;
     w.tick = () => {};
     window.integrationHud = w.hud(60);
-    Object.assign(window.integrationHud, { stageName: '晓山返笔', ink: .65, inkReady: true, lives: 5, bombs: 3 });
+    Object.assign(window.integrationHud, { stageName: '晓山返笔', score: 122350, ink: .65, inkReady: true, lives: 5, bombs: 3, ripostes: 24 });
     w.hud = () => window.integrationHud;
   });
   for (const [width, height] of [[1600, 900], [1440, 900], [1024, 768], [900, 1200]]) {
@@ -56,9 +56,11 @@ try {
         const w = window.__game.world, ui = w.ui, hs = window.integrationHud;
         hs.activeMoves.feedback = kind === 'presentation' ? '回墨护身！' : '出招暂不可用';
         if (kind === 'presentation') {
-          ui.stageCard(1, '晓山返笔', '穿过群山，追上前方的敌机。', 15);
+          Object.assign(hs, { rescued: 1, charge: .5, rush: 0 });
+          ui.stageCard(1, '晓山返笔', '一笔连起两岸，护送三人过桥。', 15);
           ui.notice('弱点暴露 · 攻击核心', 15);
         } else {
+          Object.assign(hs, { rescued: 3, charge: 0, rush: .8 });
           ui.warning('铜雀', '小心它的双翼');
           hs.boss = { name: '铜雀', hp: .75, phasesLeft: 3, timer: 42, hint: '集中攻击核心' };
           hs.challenge = { action: 'focus', title: '核心反制', hint: '看准时机，保持移动。', duration: 5, remaining: 4, result: null, elapsed: 1 };
@@ -78,6 +80,9 @@ try {
           dialogue: rect('.communication'), chapter: rect(kind === 'presentation' ? '.card' : '.warn'), notice: rect('.battle-notice'),
           left: rect('.host.l .hud'), right: rect('.host.r .hud'), score: rect('.score .digits'),
           ink: rect('.ink-value'), inkText: document.querySelector('.ink-value')?.textContent,
+          rescue: rect('.rescue-count'), lit: document.querySelectorAll('.rescue .lantern.lit').length,
+          charge: rect('.charge'), chargeText: document.querySelector('.charge')?.textContent,
+          riposte: rect('.riposte'), ricochetText: document.querySelector('.riposte')?.textContent,
           lives: rect('[data-k="lives"]'), bombs: rect('[data-k="bombs"]'), weapon: rect('.loadout .wseal'),
           boss: kind === 'boss-qte' ? rect('.boss') : null, qte: kind === 'boss-qte' ? rect('.qte') : null,
           rows: document.querySelectorAll('.active-move,.active-moves').length,
@@ -87,7 +92,10 @@ try {
       assert.equal(geometry.rows, 0, '实战不常驻出招表');
       assert.equal(geometry.inkText, '65%');
       assert.equal(geometry.feedbackText, kind === 'presentation' ? '回墨护身！' : '出招暂不可用');
-      const hud = ['left', 'right', 'score', 'ink', 'lives', 'bombs', 'weapon'];
+      assert.equal(geometry.lit, kind === 'presentation' ? 1 : 3);
+      assert.equal(geometry.chargeText, kind === 'presentation' ? '蓄势 6 / 12' : '追击 4.0 秒');
+      assert.equal(geometry.ricochetText, '反击 24 枚');
+      const hud = ['left', 'right', 'score', 'ink', 'lives', 'bombs', 'weapon', 'charge', 'rescue', 'riposte'];
       const side = ['dialogue', 'chapter', 'notice', 'feedback'];
       for (const name of [...hud, ...side]) {
         const r = geometry[name];
@@ -98,6 +106,9 @@ try {
       }
       for (const name of ['dialogue', 'chapter', 'notice', 'left', 'right', 'boss', 'qte']) {
         assert.ok(!overlaps(geometry.feedback, geometry[name]), `反馈与 ${name} 重叠 ${width}`);
+      }
+      for (const name of ['weapon', 'riposte', 'ink']) {
+        assert.ok(!overlaps(geometry.dialogue, geometry[name]), `对白与 ${name} 重叠 ${width}`);
       }
       if (kind === 'boss-qte') {
         assert.ok(geometry.qte?.height > 0 && geometry.boss?.height > 0, 'Boss 和 QTE 可见');
@@ -111,11 +122,14 @@ try {
     assert.equal(await page.evaluate(() => window.__game.state), 'paused');
     assert.equal(await page.$eval('.moves-dock', e => getComputedStyle(e).visibility), 'hidden');
     assert.equal(await page.$$eval('.presentation-dock .motion-glyph', glyphs => glyphs.some(e => e.checkVisibility({ visibilityProperty: true }))), false, '暂停后对白文字仍然可见');
+    assert.match(await page.$eval('.scr .pkeys', e => e.textContent), /护身F \/ U/);
+    await delay(450);
+    await page.screenshot({ path: `${out}/${width}x${height}-pause.png` });
     await page.click('.scr .mi[aria-expanded="false"]');
     await page.waitForSelector('.scr .move-book', { visible: true });
     assert.equal(await page.$$eval('.scr .move-entry strong', entries => entries.filter(e => e.textContent.startsWith('主动')).length), 5);
     await delay(350);
-    await page.screenshot({ path: `${out}/${width}x${height}-pause.png` });
+    await page.screenshot({ path: `${out}/${width}x${height}-book.png` });
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => window.__game.state === 'playing' && document.querySelector('.move-feedback-card.on'));
     assert.equal(await page.$eval('.moves-dock', e => getComputedStyle(e).visibility), 'visible');
@@ -132,6 +146,46 @@ try {
     await page.evaluate(() => { window.integrationHud.activeMoves.feedback = ''; });
     await page.waitForSelector('.move-feedback-card', { hidden: true });
     report.checks.push(`${width}: 菜单、HUD 隐藏与恢复`);
+  }
+  for (const [width, height, stage, rescued] of [[1440, 900, 1, 3], [1024, 768, 2, 2], [900, 1200, 3, 0]]) {
+    await page.setViewport({ width, height });
+    await page.evaluate(() => window.__game.toTitle());
+    await delay(800);
+    const title = await page.$$eval('.scr:not([aria-hidden]) .title-menu .ml', labels => labels.map(e => e.textContent));
+    assert.ok(title.includes('测 试') && title[0] === '开 始');
+    await page.screenshot({ path: `${out}/${width}x${height}-title.png` });
+    if (width === 1024) {
+      await page.evaluate(() => [...document.querySelectorAll('.scr:not([aria-hidden]) .mi')].find(e => e.textContent.includes('操作说明')).click());
+      await page.waitForSelector('.brush-lessons', { visible: true });
+      await delay(450);
+      await page.screenshot({ path: `${out}/${width}x${height}-howto.png` });
+      // 让鼠标停在成长页进阶菜单将要出现的地方。
+      await page.mouse.move(width / 2, height * .73);
+      await page.evaluate(() => window.__game.world.onMilestone('成长 一'));
+      await page.waitForSelector('.choice-grid', { visible: true });
+      await delay(600);
+      assert.equal(await page.$$eval('.choice-card[data-route] .choice-route', entries => entries.length), 3);
+      assert.ok(await page.$('.choice-card:first-child.on'), '静止的指针不会抢走默认焦点');
+      await page.screenshot({ path: `${out}/${width}x${height}-growth.png` });
+      await page.hover('.choice-card:nth-child(2)');
+      assert.ok(await page.$('.choice-card:nth-child(2).on'), '实际移动鼠标会切换选项');
+      report.checks.push('核心操作与首次流派选择');
+    }
+    await page.evaluate(({ stage, rescued }) => {
+      const g = window.__game;
+      g.state = 'results';
+      g.ui.screen('results', { results: { stage, rescued, stageName: ['晓山返笔', '灯河还名', '云垣断律'][stage - 1],
+        ripostes: 43, score: 153240, bonus: 50000, kills: 86, graze: 9, sealed: 12, maxChain: 7, noMiss: true } });
+    }, { stage, rescued });
+    await page.waitForSelector('.scr .rnext.on');
+    await delay(400);
+    const result = await page.$eval('.res', e => ({
+      saved: e.querySelectorAll('.lantern.lit').length, total: e.querySelectorAll('.lantern').length,
+      score: e.querySelector('.tot .rv').textContent, ripostes: e.textContent.includes('反击弹数43'), overflow: e.scrollHeight > e.clientHeight + 1,
+    }));
+    assert.deepEqual(result, { saved: rescued, total: stage + 2, score: '203,240', ripostes: true, overflow: false });
+    await page.screenshot({ path: `${out}/${width}x${height}-results.png` });
+    report.checks.push(`${width}: 标题入口、支援进度与总分`);
   }
   assert.deepEqual(report.errors, []);
   writeFileSync(`${out}/validation.json`, JSON.stringify(report, null, 2));

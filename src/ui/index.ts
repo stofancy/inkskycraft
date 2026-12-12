@@ -14,7 +14,8 @@ import { COMBO_MOVES } from '../game/combos';
 
 const CN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const PASSIVE_IMG_IDS = new Set(TALENTS.map((t) => t.id));
+// 已有绘制图标的天赋。其余使用天赋定义中的印字。
+const PASSIVE_IMG_IDS = new Set(['R1', 'R4', 'B1', 'B4', 'T1', 'T4', 'W1', 'W2', 'W4', 'I1', 'I2', 'I4', 'Q1', 'Q2', 'Q4']);
 const passiveIcon = (id: string, label: string) =>
   PASSIVE_IMG_IDS.has(id) ? `<img src="art/icons/passives/${esc(id)}.png" alt="${esc(label)}">` : esc(label);
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -50,30 +51,61 @@ const DEFS = `<svg class="defs" xmlns="http://www.w3.org/2000/svg"><defs>
 const ICON_LIFE = '<svg viewBox="0 0 24 24"><path d="M12 1.5 14 9l8.5 7-8-1.6L12 22.5 9.5 14.400 1.500 16 10 9z" fill="#d8382a" stroke="#dcb75e" stroke-width="1.2" stroke-linejoin="round"/><path d="M12 5v9" stroke="#0b0908" stroke-width="1.6"/></svg>';
 const ICON_BOMB = '<svg viewBox="0 0 24 24"><path d="M12 1.500C12 1.500 4.500 10.500 4.500 15.500a7.500 7.500 0 0 0 15 0C19.500 10.500 12 1.500 12 1.500Z" fill="#14100e" stroke="#dcb75e" stroke-width="1.300"/><path d="M8.500 15a3.500 3.500 0 0 0 2.500 3.400" stroke="#efe6d2" stroke-width="1.400" fill="none" stroke-linecap="round" opacity=".7"/></svg>';
 
-// 毛笔形墨槽（笔杆 + 金箍 + 笔肚 + 笔锋）
-const BRUSH_D = 'M35 4Q43 0 51 4L52 50Q66 70 70 112C73 160 58 222 43 296C28 222 13 160 16 112Q20 70 34 50Z';
-const INK_SVG = `<svg viewBox="0 0 86 300"><defs>
-<clipPath id="ik-bc"><path d="${BRUSH_D}"/></clipPath>
-<linearGradient id="ik-g0" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1a1310"/><stop offset=".5" stop-color="#4a3a30"/><stop offset="1" stop-color="#1a1310"/></linearGradient>
-<linearGradient id="ik-g1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8a1a12"/><stop offset=".45" stop-color="#ff5a3a"/><stop offset="1" stop-color="#a9241a"/></linearGradient>
-<linearGradient id="ik-g2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8d6a1c"/><stop offset=".5" stop-color="#ffe08a"/><stop offset="1" stop-color="#a9791f"/></linearGradient>
-</defs>
-<path d="${BRUSH_D}" fill="#0a0807" fill-opacity=".72"/>
-<g clip-path="url(#ik-bc)">
- <rect class="fill" id="ik-fill" x="0" y="0" width="86" height="300" fill="url(#ik-g0)" style="transform:translateY(300px)"/>
- <path d="M0 75H86M0 150H86M0 225H86" stroke="#ffffff" stroke-opacity=".16" stroke-width="1" stroke-dasharray="3 5"/>
-</g>
-<rect x="31" y="46" width="24" height="9" rx="2" fill="url(#ik-g2)" stroke="#3a2a08" stroke-width=".8"/>
-<path d="${BRUSH_D}" fill="none" stroke="#dcb75e" stroke-width="2" stroke-linejoin="round"/>
+// 一圈枯笔。外圈依次表示蓄势和追击倒计时，墨量始终在圈心。
+const INK_SVG = `<svg viewBox="0 0 220 220" fill="none" aria-hidden="true">
+ <path fill="currentColor" opacity=".34" d="M115 17C70 10 21 55 21 111C22 159 56 197 111 198C171 200 208 150 198 92C194 59 161 27 133 23C194 36 222 89 200 149C181 207 96 227 44 180C6 147 -1 79 43 38C67 17 95 9 115 17Z"/>
+ <path stroke="currentColor" opacity=".48" d="M151 204C101 222 46 202 20 158M17 152Q12 144 10 125M72 24Q119 3 171 39M176 43Q203 66 204 101"/>
+ <path data-k="arc" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" stroke-width="8" stroke="currentColor" d="M119 14C181 19 215 82 203 132C189 195 115 226 58 190C-14 143 7 24 109 14"/>
+ <g fill="currentColor"><path d="M99 13l10 -7 8 7-8 7Z"/><circle cx="33" cy="43" r="2"/><circle cx="37" cy="36" r="1.4"/><circle cx="13" cy="139" r="3"/></g>
 </svg>`;
 
-// 按键表：[动作, 键盘, 手柄]，标题、暂停与操作说明共用
+const MISSIONS: Record<number, { goal: string; max: number; aid: string; full: string }> = {
+  1: { goal: '护送过桥', max: 3, aid: '每救一人可拔一根供墨桩', full: '三人平安过桥' },
+  2: { goal: '解救灯舟', max: 4, aid: '救下的船工会帮你断链', full: '四艘灯舟脱险' },
+  3: { goal: '引雷', max: 5, aid: '蓄下的雷能帮你破甲', full: '五道雷点亮下城' },
+};
+
+function lanterns(lit: number, max: number): string {
+  return `<div class="lanterns" aria-hidden="true">${Array.from({ length: max }, (_, i) => `<svg class="lantern${i < lit ? ' lit' : ''}" viewBox="0 0 32 54" stroke="currentColor" stroke-width="1.5" fill="none">
+    <path d="M16 0v8M9 9h14v3H9zM9 38h14v3H9zM16 41v11M13 44v5M19 44v5"/>
+    <path class="silk" d="M10 12C1 14 1 35 10 38H22C31 35 31 14 22 12Z"/>
+    <path d="M13 12Q6 25 13 38M19 12Q26 25 19 38M16 12v26" opacity=".6"/>
+  </svg>`).join('')}</div>`;
+}
+
+// 月下栈桥。桥面、绳索和引路灯共用一条下垂的曲线。
+function titleBridge(): string {
+  const deck = (k: number) => 646 - 204 * k + 326 * k * (1 - k);
+  const posts = Array.from({ length: 15 }, (_, i) => {
+    const k = i / 14, x = 52 + k * 800, y = deck(k);
+    const pole = i % 5 === 2;
+    return `<g transform="translate(${x} ${y})">
+      <path d="M-2 9L-4 ${pole ? -95 : -46}H${pole ? 5 : 1}L3 11Z"/>
+      ${pole ? `<path d="M-8 -85l40 -10v5l-40 10Z"/><path stroke="#c2a875" d="M22 -90v21m0 16v14"/>
+      <path fill="#d44123" stroke="#fdc374" d="M15 -79h14q9 13 0 24H15q-9 -11 0 -24Z"/><path fill="#ffdb87" d="M21 -78q-6 14 0 22h3q5 -13 -1 -22Z"/>` : ''}
+    </g>`;
+  }).join('');
+  return `<svg class="title-bridge" viewBox="0 0 900 1200" fill="#0b1113" aria-hidden="true">
+    <g filter="url(#ik-rough-s)">
+      <path d="M-5 615L32 618 39 628 67 628 99 653 129 662 139 682 162 691 157 699 180 715 182 734 200 750 168 735 157 759 176 782 163 783Q132 764 119 765L131 789 125 794 155 830 142 842 153 876 127 857 154 918 127 898 65 1026 -5 1087Z"/>
+      <path d="M780 509L796 490 803 469 821 454 832 453 850 427 874 416 881 403 905 390V765L892 717 871 618 854 650 859 609 850 596 862 531 842 518 830 548 812 576 817 526 808 508 823 484Z"/>
+      <path d="M43 630q32 -5 62 22l-6 1 -19 -13 4 8Z M821 446l39 -33 15 -4 -30 27Z M96 664l67 42 -16 -2Z M122 778l39 45 -7 -17Z" fill="#625448"/>
+    </g>
+    <path d="M49 646Q452 707 854 442L854 462Q452 722 49 663Z"/>
+    <path d="M48 644Q452 705 854 440" stroke="#deb985" stroke-width="3" fill="none"/>
+    <g stroke="#131619" stroke-width="4" fill="none"><path d="M50 608Q452 669 854 404M50 626Q452 687 854 422"/></g>
+    ${posts}
+    <g fill="#161c1e"><path d="M550 306l24 4 11 -7 -9 11Z"/><path d="M606 289l14 -4 17 3 -16 1Z"/><path d="M620 324l21 7 22 -10 -20 15Z"/></g>
+  </svg>`;
+}
+
+// 按键表：[动作, 键盘, 手柄]，暂停与操作说明共用
 const KEYS: [string, string, string][] = [
   ['移动', 'WASD / 方向键', '左摇杆 / 十字键'],
   ['射击', 'Z / J / 空格', 'A（南）'],
   ['泼墨', 'X / K', 'B（东）'],
   ['一笔', 'C / L', 'X（西） / RT'],
-  ['出招', '方向 + F / U', '方向 + R3'],
+  ['护身', 'E', 'L3'],
   ['集中', 'Shift', 'LT / LB'],
   ['换色', 'V / Tab / 1-3', 'Y（北）'],
   ['暂停', 'Esc / P', 'Start'],
@@ -136,7 +168,7 @@ export function createUI(): GameUI & PresentationUI {
 
   // ------------------------------------------------ HUD
   const R: Record<string, HTMLElement> = {};
-  let scoreD: Digits, hiD: Digits;
+  let scoreD: Digits;
   let scoreDisp = 0;
   const prev: Record<string, unknown> = {};
   let hudVis = true;
@@ -152,14 +184,17 @@ export function createUI(): GameUI & PresentationUI {
     hostR = h('div', 'host r', '', ik);
     hostL.innerHTML = `<div class="hud">
  <div class="stage"><div class="sn"><span data-k="stageNo"></span><span data-k="diff"></span></div><div class="sm" data-k="stageName"></div></div>
- <div class="score"><div class="lbl">得分</div><div class="digits" data-k="score"></div>
-  <div class="record"><span>最高</span><div class="digits sm" data-k="hi"></div></div></div>
- <div class="stats"><div>倍率 <span class="mv" data-k="mult"></span></div><div>擦弹 <span class="gv" data-k="graze"></span></div></div>
+ <div class="rescue" data-k="rescue"></div>
+ <div class="score"><div class="lbl">得分<span class="mv" data-k="mult"></span></div><div class="digits" data-k="score"></div></div>
  <div class="fps" data-k="fps"></div></div>`;
     hostR.innerHTML = `<div class="hud">
- <div class="inkrow"><div class="ink" data-k="ink">${INK_SVG}</div>
-  <div class="brush-copy"><div class="lbl">墨量</div><div class="ink-value" data-k="inkValue"></div>
-   <div class="ink-state" data-k="inkState"></div><div class="brush-keys" data-k="brushKey"></div></div></div>
+ <div class="inkrow" data-k="inkrow">
+  <div class="ink" data-k="ink">${INK_SVG}
+    <div class="ink-state" data-k="inkState"></div><div class="ink-value" data-k="inkValue"></div>
+    <div class="charge" data-k="charge"></div></div>
+  <div class="brush-keys" data-k="brushKey"></div>
+  <div class="riposte" data-k="riposte"></div>
+ </div>
  <div class="stock"><div><span>生命</span><div class="icons" role="img" data-k="lives"></div></div>
   <div><span>泼墨</span><div class="icons" role="img" data-k="bombs"></div></div></div>
  <div class="loadout"><div class="wseal w-red" data-k="wseal">朱</div>
@@ -168,12 +203,10 @@ export function createUI(): GameUI & PresentationUI {
  <div class="partners" data-k="partners"></div>
  <div class="passive-dock" data-k="passiveDock"></div></div>`;
     for (const e of ik.querySelectorAll<HTMLElement>('[data-k]')) R[e.dataset.k!] = e;
-    R.fill = ik.querySelector('#ik-fill') as HTMLElement;
     movesDock = h('div', 'moves-dock off', '', ik);
     moveFeedbackEl = h('div', 'move-feedback-card', '', movesDock);
     moveFeedbackEl.setAttribute('aria-live', 'polite');
-    scoreD = new Digits(R.score, 8);
-    hiD = new Digits(R.hi, 8);
+    scoreD = new Digits(R.score, 1);
     // boss
     bossEl.innerHTML = `<div class="bn"><span data-k="bname"></span><span class="ph" data-k="bph"></span><span class="tm" data-k="btm"></span></div>
  <div class="bar"><b class="tr" data-k="btr"></b><b class="hp" data-k="bhp"></b></div><div class="boss-target" data-k="btarget"></div>`;
@@ -223,32 +256,41 @@ export function createUI(): GameUI & PresentationUI {
     }
     // 分数滚动
     const diff = s.score - scoreDisp;
-    if (diff < 0 || diff > 5e9) scoreDisp = s.score;
-    else if (diff > 0) scoreDisp += Math.max(1, Math.ceil(diff * 0.14));
+    if (!wasVis || diff < 0 || diff > 5e9) scoreDisp = s.score;
+    else if (diff > 0) scoreDisp += Math.ceil(diff * (1 - Math.exp(-dt * 14)));
     scoreD.set(scoreDisp);
-    if (prev.hi !== s.hiScore) { prev.hi = s.hiScore; hiD.set(s.hiScore); }
     const m = s.multiplier.toFixed(2);
     if (prev.multv !== m) { prev.multv = m; R.mult.innerHTML = `<small>×</small>${m}`; }
     toggle('mult', R.mult, 'hot', s.multiplier >= 4);
-    setText('graze', fmt(s.graze));
+    const mission = MISSIONS[s.stage];
+    const rescueKey = `${s.stage}/${s.rescued}`;
+    if (prev.rescueKey !== rescueKey) {
+      prev.rescueKey = rescueKey;
+      R.rescue.innerHTML = mission && s.rescued !== undefined ?
+        `<div class="rescue-count">${mission.goal} <b>${s.rescued} / ${mission.max}</b></div>${lanterns(s.rescued, mission.max)}
+        <div class="rescue-effect">${mission.aid}</div>` : '';
+    }
     setText('stageNo', `第${CN[s.stage] ?? s.stage}幕`);
     setText('stageName', s.stageName);
     iconRow('lives', s.lives, ICON_LIFE);
     iconRow('bombs', s.bombs, ICON_BOMB);
-    // 墨槽
+    const rush = Math.max(0, Math.min(1, s.rush ?? 0));
+    const charge = Math.max(0, Math.min(1, s.charge ?? 0));
+    const arc = (100 * (1 - (rush || charge))).toFixed(1);
+    if (arc !== prev.arc) { prev.arc = arc; R.arc.style.strokeDashoffset = arc; }
+    toggle('ink', R.inkrow, 'rushing', rush > 0);
+    toggle('ink', R.inkrow, 'ready', s.inkReady);
     setText('inkValue', `${Math.floor(Math.min(1, Math.max(0, s.ink)) * 100)}%`);
-    setText('inkState', s.brushResult ?? (s.brushActive ? '运笔中' : s.inkReady ? '可执笔' : '回墨中'));
-    const brushHint = device === 'gamepad' ? '按住 RT 运笔' : '按住 C 或鼠标拖画';
-    setText('brushKey', s.brushResult ? '' : s.brushActive ? '松开落笔' : s.inkReady ? brushHint : '擦弹、击破可回墨');
-    const inkY = `translateY(${((1 - Math.min(1, Math.max(0, s.ink))) * 288 + 6).toFixed(1)}px)`;
-    if (prev.ink !== inkY) { prev.ink = inkY; R.fill.style.transform = inkY; }
-    const readyKey = s.brushActive ? 2 : s.inkReady ? 1 : 0;
-    if (prev.inkstate !== readyKey) {
-      prev.inkstate = readyKey;
-      R.ink.classList.toggle('ready', readyKey === 1);
-      R.ink.classList.toggle('brush', readyKey === 2);
-      R.fill.setAttribute('fill', readyKey === 2 ? 'url(#ik-g2)' : readyKey === 1 ? 'url(#ik-g1)' : 'url(#ik-g0)');
-    }
+    setText('inkState', rush ? '返墨' : s.brushResult ?? (s.brushActive ? '运笔中' : s.inkReady ? '墨' : '回墨中'));
+    setText('charge', rush ? `追击 ${(Math.ceil(rush * 50) / 10).toFixed(1)} 秒` : `蓄势 ${Math.round(charge * 12)} / 12`);
+    const brushHint = device === 'gamepad' ? '按住 RT 运笔' : '按住 C 移动或鼠标拖画';
+    const guard = s.activeMoves?.moves.find(m => m.id === 'guard');
+    const guardKey = device === 'gamepad' ? 'L3' : 'E';
+    const hint = s.guardInRange ? guardKey + ' 护身 · 反弹身边敌弹' :
+      guard && guard.cooldown > 0 ? '护身冷却 ' + (Math.ceil(guard.cooldown * 10) / 10).toFixed(1) + ' 秒' :
+      s.inkReady ? brushHint : '擦弹、击破可回墨';
+    setText('brushKey', s.brushActive ? '松开落笔' : hint);
+    setText('riposte', s.ripostes ? `反击 ${fmt(s.ripostes)} 枚` : '');
     // 当前武器与火力
     if (prev.weapon !== s.weapon) {
       const first = prev.weapon === undefined;
@@ -390,7 +432,7 @@ export function createUI(): GameUI & PresentationUI {
     ik.style.setProperty('--speech-x', `${Math.max(2, rect.x - 2)}px`);
     ik.style.setProperty('--speech-y', `${compact ? 92 : viewport.h * .52 + 70}px`);
     if (compact) {
-      const x = rect.x + 222 * u, width = rect.w - 406 * u;
+      const x = rect.x + 222 * u, width = rect.w - 444 * u;
       set(dock, x, rect.y + 6 * u, width, 174 * u);
       // 上方预留给得分和 WebGL 招式题字，下方为 Boss 血条。
       set(movesDock, rect.x + 16 * u, rect.y + 152 * u, 186 * u, 40 * u);
@@ -610,7 +652,8 @@ export function createUI(): GameUI & PresentationUI {
   function setMenu(rs: Row[], horiz = false) {
     rows = rs; horizontal = horiz;
     rs.forEach((r, i) => {
-      r.el.addEventListener('pointerenter', () => focus(i, true));
+      // 面板入场时，静止的指针也会触发 pointerenter，覆盖键盘和手柄的默认选项。
+      r.el.addEventListener('pointermove', () => focus(i, true));
       r.el.addEventListener('click', () => { focus(i, false); activate(); });
     });
     idx = 0; rs[0]?.el.classList.add('on');
@@ -639,8 +682,6 @@ export function createUI(): GameUI & PresentationUI {
     if (k === 'menuX') hint.innerHTML = `<b>↑↓</b> 选择　<b>←→</b> 调整　${ok}　${bk}`;
     if (k === 'menuS') hint.innerHTML = `<b>↑↓</b> 选择　<b>←→</b> 调整　${bk}`;
     if (k === 'menuT') hint.innerHTML = `<b>↑↓</b> 选择　<b>←→</b> 难度　${ok}`;
-    const tk = scr.querySelector('.tkeys');
-    if (tk) tk.innerHTML = KEYS.map(([a, kb, gp]) => `<span>${a} <b>${g ? gp : a === '射击' ? 'Z / 空格' : kb.split(' / ')[0]}</b></span>`).join('');
     const pk = scr.querySelector('.pkeys');
     if (pk) pk.innerHTML = keyRows(g);
     if (k === 'menuH') hint.innerHTML = `<b>←→</b> 选择　${ok}`;
@@ -695,10 +736,9 @@ export function createUI(): GameUI & PresentationUI {
   function buildTitle(noAnim: boolean) {
     scr.classList.add('ttl-bg');
     const w = h('div', 'ttlwrap' + (noAnim ? ' tw na' : ' tw'), '', scr);
-    w.innerHTML = `<div class="ttl${noAnim ? ' na' : ''}"><span class="ch c1">墨</span><span class="ch c2">空</span></div>
+    w.innerHTML = `${titleBridge()}<div class="ttl${noAnim ? ' na' : ''}"><span class="ch c1">墨</span><span class="ch c2">空</span></div>
 <div class="tseal"><div class="inkseal"><span>朱</span><span>雀</span></div></div>
-<div class="tsub"><i></i><span>执笔斩封</span><b>一笔画桥</b><i></i></div>`;
-    // 小印章位置：随标题右下
+<div class="tsub"><span>一笔渡江</span><i></i>三人待渡</div>`;
     const menu = h('div', 'menu title-menu', '', w);
 
     const dEl = h('div', 'mi st', '<i class="mk"></i><span class="ml">难 度</span><span class="tg"></span>');
@@ -713,18 +753,14 @@ export function createUI(): GameUI & PresentationUI {
     };
     const rs: Row[] = [
       item('开 始', () => ev.onStart()),
-      item('测 试', () => show('test')),
       { el: dEl, activate: () => { if (!dStep(1)) { curDiff = DIFF_ORDER[0]; dPaint(); ev.onDifficultyChange(curDiff); } }, adjust: (d) => { if (dStep(d)) ev.onMenuSound('move'); } },
       item('设 置', () => { base = 'title'; baseData = screenData; show('settings'); cur = 'settings'; lockUntil = performance.now() + 150; }),
       item('操作说明', () => { base = 'title'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
+      item('测 试', () => show('test')),
     ];
     rs.forEach((r) => menu.appendChild(r.el));
     setMenu(rs);
     setHint('menu', 'T');
-    const tk = h('div', 'tkeys', '', scr);
-    tk.dataset.k = 'tkeys';
-    renderHint();
-    h('div', 'foot', 'INKSKY · 墨空 · 一笔封天', scr);
   }
 
   // 测试入口复用现有panel/mi/键盘与手柄导航；选项保留在本次页面内。
@@ -800,7 +836,7 @@ export function createUI(): GameUI & PresentationUI {
   // --- 暂停
   function buildPause() {
     scr.classList.add('dim');
-    const p = h('div', 'panel', '<div class="ph1">暂 停</div><div class="pline"></div>', scr);
+    const p = h('div', 'panel pause-panel', `<div class="ph1">暂 停</div><div class="pause-scene">${esc(R.stageNo.textContent ?? '')}　${esc(R.stageName.textContent ?? '')}</div><div class="pline"></div>`, scr);
     const menu = h('div', 'menu', '', p);
     let quit: Row;
     const rs = [
@@ -884,9 +920,13 @@ export function createUI(): GameUI & PresentationUI {
   function buildHowto() {
     scr.classList.add('dim');
     const p = h('div', 'panel wide', '<div class="ph1">操作说明</div><div class="pline"></div>', scr);
-    const T = KEYS.map(([a, k, g]) => [a === '一笔' ? '一笔（按住运笔）' : a === '射击' ? '射击（按住）' : a, k, g]);
-    p.insertAdjacentHTML('beforeend', `<div class="how"><div class="hh">动作</div><div class="hh">键盘</div><div class="hh">手柄 · Xbox式</div>${T.map(([a, k, g]) => `<div class="a">${esc(a)}</div><div class="k">${esc(k)}</div><div class="g">${esc(g)}</div>`).join('')}</div>
-<div class="hnote"><b>首幕画桥</b>　按住 C 移动，或用鼠标拖画。连起两端，松开落印。<br><b>斩击与封印</b>　划线穿过敌人可斩击。画成闭环并圈住目标才能封印，反制成功后仍要圈住目标。<br><b>三色弱点</b>　朱破刀口，青引双波，雷破金印。对色更快，任意色都能推进。<br>伙伴自动协同。连招里的「命中」要求主武器击中，按键顺序请看出招表。</div>`);
+    const core = KEYS.filter(([a]) => ['移动', '射击', '一笔', '护身', '泼墨'].includes(a));
+    p.insertAdjacentHTML('beforeend', `<div class="how"><div class="hh">动作</div><div class="hh">键鼠</div><div class="hh">手柄</div>${core.map(([a, k, g]) => `<div class="a">${a}</div><div class="k">${a === '一笔' ? '鼠标拖画 / 按住 C 移动' : k}</div><div class="g">${g}</div>`).join('')}</div>
+<div class="brush-lessons">
+  <div><b>斩</b><span>划线拦截敌弹，松开落笔。危急时按护身键，反弹身边的普通弹。</span></div>
+  <div><b>返</b><span>画圈收弹反击。拦截或圈住 12 枚敌弹，可回满墨并自动追击 5 秒。近身一枚算两枚。</span></div>
+  <div><b>渡</b><span>吞桥兽来袭时，一笔连起两岸。每护送一人上岸可得一万分，首领战还有援手。</span></div>
+</div>`);
     const menu = h('div', 'menu', '', p);
     const r = item('返 回', () => backToBase());
     menu.appendChild(r.el);
@@ -898,7 +938,7 @@ export function createUI(): GameUI & PresentationUI {
   }
 
   function moveToggle(parent: HTMLElement): Row {
-    const r = item('出招表 · 全部招式', () => {
+    const r = item('进阶出招表', () => {
       const open = !table.hidden;
       table.hidden = open;
       parent.classList.toggle('book-open', !open);
@@ -910,17 +950,17 @@ export function createUI(): GameUI & PresentationUI {
     const table = h('div', 'move-book', '', parent);
     table.hidden = true;
     const moves = screenData.moves ?? COMBO_MOVES.map(m => ({ name: m.name + (m.talent ? ' · 天赋' : ''), input: m.description.split('：')[0], effect: m.description.split('：')[1] ?? m.description, window: m.window, cost: m.cost }));
-    h('div', 'move-legend', '主动招式按方向后按 F / U（手柄 R3）。↑ 为屏幕上方，重复方向须松开再按。被动招式需满足触发条件，同招间隔 3.5 秒，标有天赋的招式需先解锁。', table);
+    h('div', 'move-legend', 'E / L3 随时护身。方向指令后按 F / U（手柄 R3）出招，连续同向需松开再按。被动按条件触发，标有天赋的招式需先解锁。', table);
     const grid = h('div', 'move-grid', '', table);
     for (const m of moves) {
-      const condition = m.window === undefined || m.cost === undefined ? '' : `${m.window} 秒内 · 额外耗墨 ${Math.round(m.cost * 100)}%`;
+      const condition = m.window === undefined || m.cost === undefined ? '' : `${m.window} 秒内 · ${m.cost ? `额外耗墨 ${Math.round(m.cost * 100)}%` : '不耗墨'}`;
       h('div', 'move-entry', `<strong>${esc(m.name)}</strong><span>${esc(m.input.replaceAll('换武', '换色').replaceAll('聚焦', '集中'))}</span>${condition ? `<small class="move-conditions">${esc(condition)}</small>` : ''}<small>${esc(m.effect)}</small>`, grid);
     }
     return r;
   }
 
   function galleryToggle(parent: HTMLElement): Row {
-    const r = item('三垣图鉴', () => { gallery.hidden = !gallery.hidden; parent.classList.toggle('gallery-open', !gallery.hidden); if (!gallery.hidden) { const book = parent.querySelector<HTMLElement>('.move-book'); if (book) book.hidden = true; parent.classList.remove('book-open'); for (const row of parent.querySelectorAll('.mi')) if (row.querySelector('.ml')?.textContent === '出招表 · 全部招式') { row.querySelector('.ms')!.textContent = '展开'; row.setAttribute('aria-expanded', 'false'); } } r.el.querySelector('.ms')!.textContent = gallery.hidden ? '展开' : '收起'; }, '展开');
+    const r = item('三垣图鉴', () => { gallery.hidden = !gallery.hidden; parent.classList.toggle('gallery-open', !gallery.hidden); if (!gallery.hidden) { const book = parent.querySelector<HTMLElement>('.move-book'); if (book) book.hidden = true; parent.classList.remove('book-open'); for (const row of parent.querySelectorAll('.mi')) if (row.querySelector('.ml')?.textContent === '进阶出招表') { row.querySelector('.ms')!.textContent = '展开'; row.setAttribute('aria-expanded', 'false'); } } r.el.querySelector('.ms')!.textContent = gallery.hidden ? '展开' : '收起'; }, '展开');
     const gallery = h('div', 'art-gallery', '<figure><img src="art/direction/three-enclosures-world.png" alt="晓山、灯河、云垣的未来武侠三垣场景"><figcaption>晓山返笔 · 灯河还名 · 云垣断律</figcaption></figure><figure><img src="art/direction/boss-transformations.png" alt="铜雀、蜃与鲲鹏的部件解构和变形分镜"><figcaption>破甲、开壳、鲲化鹏 · 看轮廓预告再寻弱点</figcaption></figure>', parent);
     gallery.hidden = true;
     return r;
@@ -930,11 +970,13 @@ export function createUI(): GameUI & PresentationUI {
     scr.classList.add('dim', 'rest-screen');
     const d = screenData;
     const shop = (d.choices ?? []).some(c => c.cost !== undefined || c.id === 'skip');
-    const p = h('div', 'panel rest-panel', `<div class="rest-topline">${shop ? '行囊补给 / SUPPLY' : '章间休整 / GROWTH'}<span>墨骨 · 铜金</span></div><div class="ph1">${esc(d.choiceTitle ?? '章间休整')}</div><div class="rest-sub">${esc(d.choiceHint ?? '选择一项，继续前行')}</div><div class="pline"></div>`, scr);
+    const p = h('div', 'panel rest-panel', `<div class="rest-topline">${shop ? '行囊补给' : '选择流派'}<span>${shop ? '可保留补给券' : '选取一项'}</span></div><div class="ph1">${esc(d.choiceTitle ?? '章间休整')}</div><div class="rest-sub">${esc(d.choiceHint ?? '选择一项，继续前行')}</div><div class="pline"></div>`, scr);
     const cards = h('div', 'choice-grid', '', p);
     const rs: Row[] = [];
     for (const [i, c] of (d.choices ?? []).entries()) {
-      const el = h('div', `choice-card${c.disabled ? ' unavailable' : ''}${c.id === 'skip' ? ' skip-card' : ''}`, `<div class="choice-head"><span class="choice-no">${c.id === 'skip' ? '行' : CN[i + 1] ?? i + 1}</span><span class="choice-route">${esc(c.detail ?? (shop ? '章间补给' : '天赋成长'))}</span>${c.cost === undefined ? '' : `<span class="choice-cost">${c.cost} 券</span>`}</div><strong>${esc(c.name)}</strong>${c.preview ? passivePreview(c.preview, c.icon ?? '技', motion.reduced) : ''}<p>${esc(c.description)}</p><div class="choice-state">${c.disabled ? `补给不足 · 需 ${c.cost ?? 0} 券` : c.id === 'skip' ? '保留补给券，进入下一段' : shop ? `采购此项 · ${c.cost ?? 0} 券` : '选择后按条件自动生效'}</div>`, cards);
+      const route = c.detail?.split(' · ')[0];
+      const el = h('div', `choice-card${c.disabled ? ' unavailable' : ''}${c.id === 'skip' ? ' skip-card' : ''}`, `<div class="choice-head"><span class="choice-no">${c.id === 'skip' ? '行' : CN[i + 1] ?? i + 1}</span><span class="choice-route">${esc(c.detail ?? (shop ? '章间补给' : '天赋成长'))}</span>${c.cost === undefined ? '' : `<span class="choice-cost">${c.cost} 券</span>`}</div><strong>${esc(c.name)}</strong>${c.preview ? passivePreview(c.preview, c.icon ?? '技', motion.reduced) : ''}<p>${esc(c.description)}</p><div class="choice-state">${c.disabled ? `补给不足 · 需 ${c.cost ?? 0} 券` : c.id === 'skip' ? '保留补给券，进入下一段' : shop ? `采购此项 · ${c.cost ?? 0} 券` : ''}</div>`, cards);
+      if (route) el.dataset.route = route;
       el.setAttribute('role', 'button');
       el.setAttribute('aria-disabled', String(!!c.disabled));
       motion.enter(el, 'float', i * 55);
@@ -1001,8 +1043,17 @@ export function createUI(): GameUI & PresentationUI {
     const r: StageResult = d?.results ?? { stage: 1, stageName: '', score: 0, kills: 0, graze: 0, sealed: 0, maxChain: 0, noMiss: false, bonus: 0 };
     const p = h('div', 'panel res', '', scr);
     p.innerHTML = `<div class="rh"><span class="t">第${CN[r.stage] ?? r.stage}幕</span><span class="n">${esc(r.stageName)}</span><span class="t">完</span></div><div class="pline"></div>`;
+    const mission = MISSIONS[r.stage];
+    if (mission && r.rescued !== undefined) {
+      const saved = r.rescued, full = saved >= mission.max;
+      const title = full ? mission.full : `${mission.goal}　${saved} / ${mission.max}`;
+      const detail = saved > 0 ? `${mission.goal}已得 ${fmt(saved * 10000)} 分` : '本幕未获得支援';
+      const target = full ? '' : ` · 下次目标　${mission.full}`;
+      h('div', 'mission-result' + (full ? ' full' : ''), `${lanterns(saved, mission.max)}<b>${title}</b><p>${detail}${target}</p>`, p);
+    }
     type L = [string, number | null, string?];
-    const lines: L[] = [['击破', r.kills], ['擦弹', r.graze], ['封印', r.sealed], ['最大连锁', r.maxChain], ['无失误', null], ['关卡得分', r.score], ['结算加分', r.bonus, '+']];
+    const lines: L[] = [['击破', r.kills], ['擦弹', r.graze], ['封印', r.sealed], ['最大连锁', r.maxChain], ['无失误', null], ['当前得分', r.score], ['结算加分', r.bonus, '+']];
+    if (r.ripostes !== undefined) lines.splice(3, 0, ['反击弹数', r.ripostes]);
     const els: { row: HTMLElement; v: HTMLElement; val: number | null; pre: string }[] = [];
     for (const [l, val, pre = ''] of lines) {
       const row = h('div', 'rr', `<span class="rl">${l}</span><span class="rv"></span>`, p);
@@ -1014,7 +1065,7 @@ export function createUI(): GameUI & PresentationUI {
     next.addEventListener('click', () => { if (done) ev.onResultsDone(); });
     let done = false;
     const t0 = performance.now();
-    const STEP = 480, COUNT = 650;
+    const STEP = 130, COUNT = 380;
     const finish = () => {
       done = true;
       els.forEach((e) => { e.row.classList.add('on'); e.v.textContent = e.val === null ? '' : e.pre + fmt(e.val); paintNoMiss(e); });

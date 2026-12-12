@@ -1,6 +1,7 @@
 // 渲染总调度：共享 DepthTarget、按需+后台预编译背景、修复边框 sRGB 与玩家三色火力动态光影联动。
 import { ALL_SPRITES } from '../art/index';
 import type { SpriteDef } from '../art/types';
+import { bridgeLandscape, type Retreats } from '../art/rescue-bridge';
 import { BG_HEADER, FRAME_HEADER, type BgDef, type Vec4 } from '../bg/header';
 import { BACKGROUNDS, FRAME_FRAG } from '../bg/index';
 import { PLAY_H, PLAY_W, type Rect, type Settings } from '../types';
@@ -13,6 +14,7 @@ import { LightBuffer } from './lightbuf';
 import { ParticleSystem } from './particles';
 import { Post } from './post';
 import { RibbonBatch, RibbonRenderer } from './ribbons';
+import { River, type RiverFrame } from './river';
 import { GpuTimer, Lights, Scene3D } from './scene3d';
 import { SpriteRenderer, type SpriteLayer } from './sprites';
 import { ThunderSystem } from './thunder';
@@ -82,6 +84,8 @@ export class Renderer {
   private lastReal = 0;
   scene!: Target;
   private bgTarget!: Target;
+  private river?: River;
+  private riverFrame?: RiverFrame;
   private copy!: Program;
   private frameProg!: Program;
   private bgs = new Map<string, BgProgs>();
@@ -185,6 +189,8 @@ export class Renderer {
     let p = this.bgs.get(id);
     if (!p) {
       const def = BACKGROUNDS[id] ?? BACKGROUNDS.title;
+      // 跟随第一关背景预绘山石，避免吞桥兽出场时同步生成整幅山水。
+      if (id === 'stage1') bridgeLandscape();
       p = {
         def,
         bg: def.frag ? new Program(this.gl, FS_TRI_VS, BG_HEADER + def.frag) : null,
@@ -198,6 +204,8 @@ export class Renderer {
   }
 
   setBackground(id: string): void {
+    this.riverFrame = undefined;
+    this.river?.reset();
     this.bgId = id;
     const sun = SUN[id] ?? SUN.stage1;
     this.shadowCfg = sun.shadow;
@@ -271,6 +279,11 @@ export class Renderer {
       .set('uP0', this.bgParams[0]).set('uP1', this.bgParams[1]).set('uP2', this.bgParams[2]).set('uP3', this.bgParams[3]);
   }
 
+  /** 只在当前帧的背景上铺开峡谷，交给后续战斗层和镜头统一处理。 */
+  drawRiver(time: number, progress: number, crossing: number, stroke: readonly number[], reverse: boolean, retreat: Retreats, alpha: number): void {
+    this.riverFrame = { time, progress, crossing, stroke, reverse, retreat, alpha };
+  }
+
   render(time: number, real: number, scroll: number, beat: number, bgFlash: number, fluidDt: number): void {
     const gl = this.gl;
     const P = this.bgProgs(this.bgId);
@@ -310,6 +323,13 @@ export class Renderer {
     this.scene.bind();
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    if (this.riverFrame) {
+      this.river ??= new River(gl);
+      this.river.draw(this.riverFrame);
+      this.riverFrame = undefined;
+    } else {
+      this.river?.reset();
+    }
     const S = this.sprites;
     const sh = this.shadowCfg;
     // 2. 地面 → 3. 各幕太阳匹配投影 → 4. 墨流体 → 5. 低层粒子

@@ -9,7 +9,7 @@ const KEYMAP: Record<string, Action[]> = {
   KeyX: ['bomb', 'back'], KeyK: ['bomb'],
   KeyC: ['brush'], KeyL: ['brush'],
   KeyV: ['weapon'], Tab: ['weapon'],
-  KeyF: ['move'], KeyU: ['move'],
+  KeyE: ['guard'], KeyF: ['move'], KeyU: ['move'],
   ShiftLeft: ['focus'], ShiftRight: ['focus'],
   Escape: ['pause', 'back'], KeyP: ['pause'], Backspace: ['back'],
 };
@@ -18,13 +18,13 @@ const DIRECT_WEAPON: Record<string, WeaponColor> = {
   Digit1: 'red', Digit2: 'blue', Digit3: 'purple',
 };
 
-const ACTIONS: Action[] = ['up', 'down', 'left', 'right', 'shoot', 'bomb', 'brush', 'focus', 'weapon', 'move', 'pause', 'confirm', 'back'];
+const ACTIONS: Action[] = ['up', 'down', 'left', 'right', 'shoot', 'bomb', 'brush', 'focus', 'weapon', 'move', 'guard', 'pause', 'confirm', 'back'];
 
 /** 外提手柄映射表，消除每帧数组分配。 */
 const PAD_MAP: readonly (readonly [number, readonly Action[]])[] = [
   [0, ['shoot', 'confirm']], [1, ['bomb', 'back']], [2, ['brush']], [3, ['weapon']],
   [7, ['brush']], [6, ['focus']], [4, ['focus']], [5, ['brush']],
-  [9, ['pause']], [8, ['back']], [11, ['move']],
+  [9, ['pause']], [8, ['back']], [10, ['guard']], [11, ['move']],
   [12, ['up']], [13, ['down']], [14, ['left']], [15, ['right']],
 ];
 

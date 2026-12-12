@@ -10,6 +10,8 @@ import { SHEETED } from '../art/sprites_ch1_art';
 import { PLAY_H, PLAY_W, type DamageSource, type DialogueActor, type GameAudio, type GameUI, type HudState, type MusicId, type Sfx } from '../types';
 import type { BossOpts, ChallengeOpts, ExplosionPalette, ForceOpts, G, Laser, LaserOpts, PhaseOpts } from './api';
 import { InkTrial, rescueTrial, type Rescue } from './ink-trial';
+import { BridgeRaid } from './bridge-raid';
+import { Riposte } from './riposte';
 import { Brush } from './brush';
 import { Bullet, BulletPool, type BulletStyle } from './bullets';
 import { MASK_CELL } from '../gl/atlas';
@@ -61,6 +63,9 @@ export class World implements G {
   readonly items = new Items();
   readonly player: Player;
   readonly brush: Brush;
+  readonly riposte = new Riposte(this);
+  rescued = 0;
+  bridge: BridgeRaid | null = null;
   trial: InkTrial | null = null;
   readonly progression: Progression;
   readonly companions: CompanionSystem;
@@ -170,6 +175,9 @@ export class World implements G {
     this.noMiss = true;
     this.brush.sealed = 0;
     this.trial = null;
+    this.bridge = null;
+    this.rescued = 0;
+    this.riposte.reset();
     this.challengeState = null;
     this.restLabel = '';
     this.progression.resetStage();
@@ -292,6 +300,7 @@ export class World implements G {
 
     // 协程（关卡脚本 + 敌人 AI）
     this.root.tick();
+    this.bridge?.animate(dt);
 
     // 敌人更新 + 原地压缩
     const shakeDecay = Math.exp(-18 * realDt);
@@ -332,6 +341,8 @@ export class World implements G {
     this.bullets.tick(dt);
     this.updateLasers(dt);
     this.moves.interceptCounter();
+    if (!this.trial) this.riposte.update(dt);
+    this.bridge?.tick(dt);
     if (!this.trial) this.collide();
 
     this.items.tick(dt, p.x, p.y, p.alive, p.alive && p.y < 330, (it) => this.pickup(it));
@@ -364,7 +375,7 @@ export class World implements G {
   }
 
   targetable(e: Enemy, includeShield = false): boolean {
-    if (e.dead || (e.invulnerable && !includeShield)) return false;
+    if (e.dead || e.data.decorative || (e.invulnerable && !includeShield)) return false;
     const ext = this.extent(e);
     return e.y > -ext && e.y < PLAY_H + ext && e.x > -ext && e.x < PLAY_W + ext;
   }
@@ -464,7 +475,7 @@ export class World implements G {
     const enemies = this.enemies;
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
-      if (e.dead) continue;
+      if (e.dead || e.data.decorative) continue;
       const ext = this.extent(e);
       if (e.x + ext < minX || e.x - ext > maxX || e.y + ext < minY || e.y - ext > maxY) continue;
       if (e.y <= -ext || e.y >= PLAY_H + ext || e.x <= -ext || e.x >= PLAY_W + ext) continue;
@@ -574,7 +585,7 @@ export class World implements G {
     if (primary && !quiet) this.combos.record('shoot', source);
     const big = !!(e.def.boss || e.parent || e.radius > 60);
     // 受击闪白 + 微颤 + 弹性挤压
-    e.flash = Math.max(e.flash, big ? 0.28 : armor < 1 ? 0.4 : 0.6);
+    e.flash = Math.max(e.flash, big ? 0.14 : armor < 1 ? 0.4 : 0.6);
     e.hitShake = Math.min(big ? 3.2 : 5.0, e.hitShake + (big ? 1.4 : 2.6));
     e.squash = Math.min(big ? 0.055 : 0.16, e.squash + (big ? 0.02 : 0.095));
     const dx = e.x - x, dy = e.y - y, dl = Math.hypot(dx, dy);
@@ -820,6 +831,8 @@ export class World implements G {
         if (this.frameNo % 2 === 0) r.partHigh.emitRaw(l.x, l.y, 0, 0, 0.1, wdt * 3, wdt, 0, 0, 0, 0, c[0], c[1], c[2], 0.8, c[0], c[1], c[2], PK.Dot);
       }
     }
+    this.bridge?.draw();
+    this.riposte.draw(r);
     this.brush.draw(r, this.real);
     for (let fi = 0; fi < this.forces.length; fi++) {
       const f = this.forces[fi];
@@ -840,6 +853,8 @@ export class World implements G {
     const b = this.trial ? null : this.bossE;
     const finished = this.trial && this.trial.resolved >= 0 ? this.trial : null;
     return {
+      rescued: this.rescued, ripostes: this.riposte.count,
+      rush: this.riposte.rush / 5, charge: this.riposte.charge / 12,
       brushResult: finished ? finished.kind === 'bridge' ? '护送过桥' : '已落笔' : undefined,
       score: this.score, hiScore: this.hiScore, lives: Math.max(0, p.lives), bombs: p.bombs,
       ink: p.ink, inkReady: !finished && p.ink >= this.progression.brushMods.minInk, power: p.power, weapon: p.weapon, missile: p.missile,
@@ -853,7 +868,7 @@ export class World implements G {
         .map((s) => ({ name: s.name, kind: s.kind, role: s.role, active: s.active, count: s.count, level: 1, xp: 0 })),
       passives: this.progression.passiveHud(),
       growth: { brush: this.progression.brushLevel, bomb: this.progression.bombLevel, talents: this.progression.talents.size },
-      activeMoves: this.moves.hud,
+      guardInRange: this.moves.guardInRange, activeMoves: this.moves.hud,
       combo: this.combos.lastTimer > 0 ? this.combos.lastName : '',
     };
   }
@@ -1015,6 +1030,23 @@ export class World implements G {
     yield* until(() => !this.restLabel);
   }
 
+  recordRescue(count = 1): void {
+    this.rescued += count;
+    this.addScore(10000 * count);
+  }
+
+  *bridgeRaid(): Co {
+    this.clearBullets(false);
+    for (const e of this.liveEnemies()) this.remove(e);
+    this.player.ink = 1;
+    const raid = this.bridge = new BridgeRaid(this);
+    try {
+      while (!raid.done) yield;
+    } finally {
+      this.bridge = null;
+    }
+  }
+
   *rescue(kind: Rescue): Generator<unknown, boolean, unknown> {
     for (const e of this.liveEnemies()) this.remove(e);
     return yield* this.playTrial(rescueTrial(kind));
@@ -1031,6 +1063,7 @@ export class World implements G {
     this.brush.cancel();
     this.player.bombT = 0;
     this.player.ink = 1;
+    this.riposte.clearShots();
     this.trial = scene;
     if (scene.kind === 'bridge') this.r.fluid.clear();
     this.contentStats.challenges++;
@@ -1060,6 +1093,8 @@ export class World implements G {
       }
       if (!scene.assisted) {
         this.contentStats.successes++;
+        // 终幕核心免疫伤害，画笔的普通圈封统计会跳过它。
+        if (scene.target) this.brush.sealed++;
         this.addScore(scene.kind === 'bridge' ? 10000 : 2500);
       }
       const duration = scene.kind === 'bridge' ? 7.5 : scene.kind === 'cut' ? 1.55 : 1.35;
@@ -1215,8 +1250,15 @@ export class World implements G {
     const broken = e.hp <= 0;
     this.bossPhases = Math.max(0, this.bossPhases - 1);
     for (const l of this.lasers) if (l.o.follow === e || l.o.follow?.parent === e) l.kill();
-    this.clearBullets(true);
-    if (this.bossPhases > 0) {
+    this.clearBullets(broken);
+    if (broken) {
+      this.player.ink = Math.min(1, this.player.ink + .3);
+      this.addScore(15000);
+      this.ui.popup(e.x, e.y + 88, '击破 +15,000', 'chain');
+    } else {
+      this.ui.popup(e.x, e.y + 88, '敌方变阵', 'info');
+    }
+    if (this.bossPhases > 0 && broken) {
       this.audio.sfx('boss_phase');
       this.fx.explosion(e.x, e.y, 'l');
       this.fx.flash(0.3);

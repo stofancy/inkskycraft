@@ -1,0 +1,216 @@
+import { deckHeight, porterX, type PorterRetreat } from '../art/rescue-bridge';
+import { clamp, lerp } from '../core/math';
+import type { Bullet } from './bullets';
+import type { Enemy } from './enemy';
+import { DECK, rescueTrial } from './ink-trial';
+import type { World } from './world';
+
+const BUILD_TIME = .85, CROSS_TIME = 10;
+const arrival = (i: number) => .74 + .11 * i;
+
+interface Attack {
+  worker: number;
+  source: Enemy;
+  windup: number;
+  flight: number;
+  elapsed: number;
+  x: number;
+  y: number;
+  track?: (b: Bullet) => void;
+}
+
+/** 桥工、火球和玩家共用战斗时钟。护送途中仍然可以自由移动、收笔、开火和放大招。 */
+export class BridgeRaid {
+  readonly plan = rescueTrial('bridge');
+  readonly beast: Enemy;
+  private readonly eyes: Enemy;
+  private readonly jaw: Enemy;
+  private readonly paws: Enemy[] = [];
+  readonly retreat: (PorterRetreat | undefined)[] = [];
+  private landed = 0;
+  private nextFan = 1.9;
+  private nextAttack = 3;
+  private sequence = 0;
+  private leaving = 0;
+  attack?: Attack;
+  done = false;
+
+  constructor(private readonly w: World) {
+    const beast = this.beast = w.spawn({
+      sprite: 'b_devourer', name: '吞桥兽', hp: 840, armor: .76, radius: 125,
+      hits: [[0, 96, 39]], noCollide: true, score: 30000, drops: 'p',
+    }, 450, -215);
+    beast.phaseLock = true;
+    const ornament = (name: string, mirror = false) => {
+      const part = w.attach(beast, { sprite: 'b_devourer_' + name, hp: 1, invulnerable: true,
+        noCollide: true, anim: name === 'whisker' ? 6 : 0 }, name, { mirror });
+      part.data.decorative = true;
+      return part;
+    };
+    this.eyes = ornament('glow');
+    for (const mirror of [false, true]) {
+      this.paws.push(w.attach(beast, { sprite: 'b_devourer_paw', hp: 170, radius: 74,
+        drops: 'ink', score: 4500, noCollide: true }, 'paw', { mirror }));
+      ornament('whisker', mirror);
+    }
+    this.jaw = ornament('jaw');
+    w.sfx('roar');
+  }
+
+  get time() { return this.plan.elapsed; }
+  get construction() { return clamp(this.plan.resolved / BUILD_TIME, 0, 1); }
+  get crossing() { return clamp((this.plan.resolved - BUILD_TIME) / CROSS_TIME, 0, 1); }
+  get alpha() { return clamp(Math.min(this.time * 2, (1.8 - this.leaving) * 2), 0, 1); }
+  get ending() { return this.leaving > 0; }
+
+  tryBuild(pts: number[]) {
+    const s = this.plan;
+    if (s.resolved >= 0 || this.ending) return;
+    s.inspect(this.w, pts);
+    if (!s.ready) {
+      if (s.bank >= 0) {
+        s.hint = '只点亮一岸，试着一笔连过两盏灯';
+        s.errorUntil = this.time + 1.8;
+      }
+      return;
+    }
+    if (s.submit(this.w, pts)) this.w.sfx('plank');
+  }
+
+  animate(dt: number) {
+    const s = this.plan, e = this.beast;
+    s.elapsed += dt;
+    if (s.resolved >= 0) s.resolved += dt;
+    if (e.dead) return;
+    const t = this.time;
+    const a = this.attack, bite = a ? a.elapsed - a.windup : -2;
+    const lift = clamp((bite + .55) / .4, 0, 1) * clamp(-bite / .15, 0, 1);
+    const slam = clamp((bite + .15) / .15, 0, 1) * clamp(1 - bite / .4, 0, 1);
+    e.x = 450 + 59 * Math.sin(t * .87);
+    e.y = 218 - 433 * Math.pow(Math.max(0, 1 - t / 1.55), 3) + 12 * Math.sin(t * 2.4)
+      - Math.pow(this.leaving, 2) * 240;
+    this.eyes.glow = .75 + 1.4 * lift;
+    this.jaw.offY = 126 + 39 * lift - 31 * slam + 34 * Math.max(0, 1 - Math.abs(t - 1) * 3);
+    this.paws.forEach((paw, i) => {
+      const active = a?.source === paw;
+      paw.offY = 69 + Math.sin(t * 4 + i * Math.PI) * 11 + (active ? slam * 116 - lift * 42 : 0);
+      paw.offRot = (i ? 1 : -1) * (active ? .2 * slam : .06 * Math.sin(t * 3));
+    });
+  }
+
+  private aim(a: Attack) {
+    const remaining = a.windup + a.flight - a.elapsed;
+    const u = this.plan.resolved < 0 ? 0 : clamp((this.plan.resolved + remaining - BUILD_TIME) / CROSS_TIME, 0, 1);
+    a.x = porterX(a.worker, u);
+    a.y = deckHeight(this.plan.stroke, a.x) - 28;
+  }
+
+  private warn() {
+    const w = this.w;
+    // 最后一人在左岸掩体内等桥，给迟迟没画通的玩家一次救援机会。
+    if (this.plan.resolved < 0 && this.retreat.filter(Boolean).length >= 2) return;
+    const windup = 1.25 * w.diff.warn, flight = 1.75 * w.diff.warn;
+    const i = [0, 1, 2].find(i => !this.retreat[i] &&
+      this.plan.resolved + windup + flight < BUILD_TIME + arrival(i) * CROSS_TIME);
+    if (i === undefined) return;
+    const paw = this.paws[this.sequence++ % 2];
+    const source = paw.dead ? this.beast : paw;
+    const a = this.attack = { worker: i, source, windup, flight, elapsed: 0, x: 0, y: 0 };
+    this.aim(a);
+    w.fx.charge(source.x, source.y + 86, 90, windup, [2.1, .2, .04]);
+    w.sfx('laser_charge', { vol: .65 });
+  }
+
+  private attackStep(dt: number, a: Attack) {
+    const w = this.w;
+    a.elapsed += dt;
+    this.aim(a);
+    if (a.source.dead) {
+      w.ui.popup(clamp(a.source.x, 110, 790), a.source.y + 45, '断爪 · 解围', 'chain');
+    } else if (!a.track) {
+      if (a.elapsed < a.windup) return;
+      const x = a.source.x, y = a.source.y + 86;
+      // 以更新函数标识这次攻击，绝不跨帧持有池内可复用的弹体。
+      a.track = b => {
+        const u = Math.min(1, b.age / a.flight);
+        b.x = lerp(x, a.x, u);
+        b.y = lerp(y, a.y, u);
+      };
+      w.shoot(x, y, Math.atan2(a.y - y, a.x - x), 0,
+        { shape: 'big', color: 'red', size: 28, update: a.track });
+      w.sfx('laser_fire', { pitch: .75, vol: .7 });
+      w.fx.impulse(0, 5);
+      return;
+    } else {
+      const ball = w.bullets.list.find(b => !b.dead && b.update === a.track);
+      if (ball && ball.age < a.flight) return;
+      if (ball) {
+        ball.dead = true;
+        this.retreat[a.worker] = { time: this.time, crossing: this.crossing };
+        w.fx.explosion(a.x, a.y, 'm', 'fire');
+        w.sfx('counter_fail');
+        w.ui.popup(clamp(a.x, 135, 765), a.y - 100, '桥工退回左岸', 'info');
+      } else {
+        w.ui.popup(clamp(a.x, 100, 800), a.y - 100, '拦下了！', 'chain');
+      }
+    }
+    if (a.track) for (const b of w.bullets.list) if (b.update === a.track) b.dead = true;
+    this.attack = undefined;
+    this.nextAttack = this.time + .48;
+  }
+
+  tick(dt: number) {
+    const w = this.w, s = this.plan, e = this.beast;
+    if (this.ending) {
+      this.leaving += dt;
+      if (this.leaving >= 1.8) { w.remove(e); this.done = true; }
+      return;
+    }
+    if (s.resolved < 0) {
+      w.player.ink = Math.min(1, w.player.ink + dt * .08);
+      if (w.brush.active) s.inspect(w, w.brush.pts);
+      if (this.time > 30 || (w.debugAuto && this.time > 1.75)) {
+        s.assisted = true;
+        s.begin();
+        this.tryBuild([235, DECK, 450, DECK - 42, 665, DECK]);
+        w.ui.popup(450, 646, '伙伴接桥', 'info');
+      }
+    }
+    if (!e.dead && e.hp <= 0) {
+      for (const c of e.children) w.remove(c);
+      w.kill(e);
+      w.clearBullets(true);
+      this.attack = undefined;
+    }
+    if (!e.dead) {
+      if (this.time >= this.nextFan) {
+        w.fan(e.x, e.y + 96, Math.PI / 2 + Math.sin(this.time) * .15, 15, 1.55, 205, { color: 'violet', shape: 'petal', size: 11 });
+        this.nextFan += 2.45 / w.diff.aggression;
+      }
+      if (this.attack) this.attackStep(dt, this.attack);
+      else if (this.time >= this.nextAttack) this.warn();
+    }
+    for (let i = 0; i < 3; i++) {
+      if (this.retreat[i] || (this.landed & (1 << i)) || this.crossing < arrival(i)) continue;
+      this.landed |= 1 << i;
+      w.recordRescue();
+      w.sfx('safe', { pitch: [1, 1.125, 1.5][w.rescued - 1], pan: .6 });
+      const x = porterX(i, 1);
+      w.fx.burst(x, DECK - 40, 21, 136, [2, 1.5, .46]);
+      w.ui.popup(Math.min(x, 764), DECK - 119, '上岸 +10,000', 'chain');
+    }
+    if (this.crossing >= 1 || this.retreat.filter(Boolean).length === 3) {
+      this.leaving = dt;
+      this.attack = undefined;
+      e.invulnerable = true;
+      for (const c of e.children) c.invulnerable = true;
+      w.clearBullets(false);
+    }
+  }
+
+  draw() {
+    const s = this.plan;
+    this.w.r.drawRiver(this.time, this.construction, this.crossing,
+      s.stroke, s.reverse, this.retreat, this.alpha);
+  }
+}

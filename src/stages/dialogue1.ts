@@ -18,9 +18,8 @@ for (const id of Object.keys(NAMES)) {
 // 台词 ID -> [说话人, 表情, 台词, 时长]
 type Line = [string, Expr, string, number];
 const LINES: Record<string, Line> = {
-  'M1-0-00': ['xiaoman', 'alarmed', '桥塌了！还有三个人困在对面，先压住这两门炮！', 4],
-  'M1-SAFE': ['laodun', 'calm', '一、二、三……都接到了！', 2.2],
-  'M1-0-01': ['xiaoman', 'calm', '师父，我是小满。桥工都上岸了，你听得见吗？', 3.5],
+  'M1-0-00': ['xiaoman', 'alarmed', '桥塌了！炮台后面还困着三个人！', 4],
+  'M1-0-01': ['xiaoman', 'calm', '师父，断桥上有三个桥工！为什么没人来接？', 3.5],
   'M1-0-02': ['zhangmen', 'calm', '小满，纸龙刚报过平安。桥上早就没人了。', 3.5],
   'M1-0-03': ['moyuan', 'alarmed', '我拍到了断桥。广播里那座桥，连栏杆都没坏。', 3.5],
   'M1-0-05': ['chiyan', 'calm', '看两门炮之间的紫线。打掉供墨盘，两边就哑火。', 4],
@@ -39,10 +38,12 @@ const LINES: Record<string, Line> = {
   'M1-3-02': ['laodun', 'calm', '铜雀封住了通往灯河的路。它还在等掌门的令。', 3.5],
   'M1-3-04': ['chiyan', 'calm', '铜雀那对翅膀是我装的。先拆翼根，能少挨几炮。', 3.5],
   'M1-3-05': ['xiaoman', 'calm', '师父教过我，守桥是为了让人过去。', 3],
-  'M1-PD-IN': ['zhilong', 'calm', '巡桥记录已封存。无关机体，立即返航。', 3],
-  'M1-TQ-IN': ['tongque', 'calm', '掌门有令。封锁铜道，谁也不准去灯河。', 3],
-  'M1-TQ-STRIP': ['chiyan', 'alarmed', '尾羽展开了！看准剑柄，打断它！', 3],
-  'M1-TQ-SHY': ['tongque', 'alarmed', '赤燕？你还记得我胸口的那枚齿轮吗？', 3],
+  'M1-PD-IN': ['zhilong', 'calm', '桥没修好，修桥的人禁止通行。', 3],
+  'M1-PD-ROLL': ['xiaoman', 'alarmed', '把桥工都拦住了，谁来修桥？', 3],
+  'M1-TQ-IN': ['tongque', 'calm', '封桥令还在。连我也不能放你过去。', 3],
+  'M1-TQ-DIVE': ['chiyan', 'alarmed', '对准青桩，等红线一亮就往旁边闪！', 3],
+  'M1-TQ-STRIP': ['chiyan', 'alarmed', '尾羽成剑了！打断剑柄！', 3],
+  'M1-TQ-SHY': ['tongque', 'calm', '赤燕，帮我把胸前这两道锁解开。', 3],
   'M1-TQ-RETRY': ['moyuan', 'calm', '绕齿轮画一圈，接回起点再松手。', 2],
   'M1-END': ['xiaoman', 'calm', '铜道开了！去灯河，把镇上的电池追回来。', 3],
 };

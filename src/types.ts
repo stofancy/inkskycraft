@@ -12,7 +12,7 @@ export type MoveId = 'guard' | 'cut' | 'dash' | 'assist' | 'counter';
 
 export type Action =
   | 'up' | 'down' | 'left' | 'right'
-  | 'shoot' | 'bomb' | 'brush' | 'focus' | 'weapon' | 'move'
+  | 'shoot' | 'bomb' | 'brush' | 'focus' | 'weapon' | 'move' | 'guard'
   | 'pause' | 'confirm' | 'back';
 
 export interface InputState {
@@ -68,6 +68,10 @@ export interface BossHud {
 }
 
 export interface HudState {
+  rescued?: number;
+  ripostes?: number;
+  rush?: number;
+  charge?: number;
   score: number;
   hiScore: number;
   lives: number;
@@ -76,6 +80,7 @@ export interface HudState {
   ink: number;
   /** 墨量是否足够发动一笔。 */
   inkReady: boolean;
+  guardInRange?: boolean;
   /** 主武器等级 1..8。 */
   power: number;
   weapon: WeaponColor;
@@ -103,6 +108,8 @@ export interface HudState {
 }
 
 export interface StageResult {
+  rescued?: number;
+  ripostes?: number;
   stage: number;
   stageName: string;
   score: number;
@@ -193,6 +200,7 @@ export type Sfx =
   | 'graze' | 'item' | 'item_bomb' | 'item_ink' | 'powerup' | 'weapon_change' | 'medal'
   | 'bomb' | 'bomb_red' | 'bomb_blue' | 'bomb_purple'
   | 'brush_start' | 'brush_release' | 'bullet_time' | 'slash' | 'seal'
+  | 'roar' | 'ricochet' | 'rush' | 'plank' | 'safe'
   | 'counter_success' | 'counter_fail' | 'skill_unlock'
   | 'player_die' | 'extend' | 'warning'
   | 'menu_move' | 'menu_ok' | 'menu_back'

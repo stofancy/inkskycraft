@@ -119,6 +119,7 @@ export class Brush {
 
   private start(x = this.w.player.x, y = this.w.player.y): void {
     this.w.trial?.begin();
+    this.w.bridge?.plan.begin();
     this.active = true;
     this.t = 0;
     this.pts = [x, y];
@@ -147,6 +148,7 @@ export class Brush {
     const trial = this.w.trial;
     if (trial && !trial.submit(this.w, pts)) return;
     if (pts.length < 8) return;
+    this.w.bridge?.tryBuild(pts);
     this.released = pts;
     this.strokes.push({ pts, spds, t: 0, dur: 0.9 });
     if (trial?.kind === 'bridge' || trial?.kind === 'cut') return;
@@ -188,7 +190,7 @@ export class Brush {
       const rr = pad * pad;
       for (let i = 0; i < n - 1; i++) {
         if (segDist2(b.x, b.y, pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2], pts[i * 2 + 3]) < rr) {
-          w.bulletToGold(b);
+          w.riposte.catch(b);
           erased++;
           break;
         }
@@ -224,7 +226,7 @@ export class Brush {
         if (b.dead || b.hard) continue;
         if (b.x < lbb.minX || b.x > lbb.maxX || b.y < lbb.minY || b.y > lbb.maxY) continue;
         if (!pointInPoly(b.x, b.y, poly)) continue;
-        w.bulletToGold(b);
+        w.riposte.catch(b, true);
         sealedBullets++;
       }
 
@@ -281,8 +283,9 @@ export class Brush {
       w.addScore(sealedEnemies * 3000 + sealedBullets * 200);
     }
     if (slashed) w.ui.popup(pts[(n - 1) * 2], pts[(n - 1) * 2 + 1] - 30, `斩 ×${slashed}`, 'chain');
-    w.progression.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies);
-    w.shop.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies);
+    if (!loops.length && !w.trial) w.riposte.wall(pts, bb);
+    w.progression.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies, loops);
+    w.shop.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies, loops);
     w.combos.record('brushRelease');
     if (sealedEnemies || sealedBullets) w.combos.record('seal');
   }

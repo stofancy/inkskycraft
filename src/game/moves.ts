@@ -7,8 +7,10 @@ import type { World } from './world';
 
 export interface ActiveMove extends Command { id: MoveId; name: string; input: string; effect: string; cost: number; cooldown: number }
 
+const GUARD: ActiveMove = { id: 'guard', name: '回墨护身', sequence: [2, 2, 8, 8], input: '↓ ↓ ↑ ↑', window: 1.4, cost: 0.18, cooldown: 6, effect: '反弹身边普通敌弹，硬弹与激光仍需躲避' };
+
 export const ACTIVE_MOVES: readonly ActiveMove[] = [
-  { id: 'guard', name: '回墨护身', sequence: [2, 2, 8, 8], input: '↓ ↓ ↑ ↑', window: 1.4, cost: 0.18, cooldown: 6, effect: '立即清掉身边普通敌弹，硬弹与激光仍需躲避' },
+  GUARD,
   { id: 'cut', name: '一笔破阵', sequence: [2, 3, 6], input: '↓ ↘ →', window: 1.2, cost: 0.12, cooldown: 4, effect: '前方笔锋造成 55 点墨伤害，清开一条弹路' },
   { id: 'dash', name: '飞身追击', sequence: [8, 6], input: '↑ →', window: 1.2, cost: 0.15, cooldown: 5, effect: '向前突进 160，短暂接触保护，保持移动与切色' },
   { id: 'assist', name: '伙伴合击', sequence: [4, 2, 6], input: '← ↓ →', window: 1.2, cost: 0.25, cooldown: 10, effect: '伙伴锁定同一目标，各执行一次追击、护送或牵制' },
@@ -30,6 +32,7 @@ interface Visual {
 interface Dash { left: number; traveled: number; visual: Visual }
 interface Counter { left: number; angle: number }
 
+const GUARD_RADIUS = 155;
 const arcScratch = new Float32Array(33 * 2);
 
 export class MoveSystem {
@@ -138,20 +141,17 @@ export class MoveSystem {
     if (!p.alive || p.entering > 0 || this.w.brush.active || this.w.challengeState || this.w.trial) {
       this.resetInput();
       this.counter = null;
-      if (input.pressed('move')) this.say('出招暂不可用');
+      if (input.pressed('move') || input.pressed('guard')) this.say('出招暂不可用');
       return;
     }
     this.buffer.sample(directionFromAxes(input.axisX, input.axisY), this.time);
-    if (!input.pressed('move')) return;
-
-    let move: ActiveMove | undefined;
-    for (let i = 0; i < SORTED_MOVES.length; i++) {
-      if (this.buffer.matches(SORTED_MOVES[i], this.time)) { move = SORTED_MOVES[i]; break; }
-    }
-    if (!move) {
-      this.resetInput();
-      this.say('指令未完成 · 按箭头再试');
-      return;
+    // E / L3 始终护身。闪避时刚好经过出招方向也不会误触突进。
+    let move = GUARD;
+    if (!input.pressed('guard')) {
+      if (!input.pressed('move')) return;
+      for (const candidate of SORTED_MOVES) {
+        if (this.buffer.matches(candidate, this.time)) { move = candidate; break; }
+      }
     }
     const cd = this.remaining(move);
     if (cd > 0) { this.say(`${move.name} · 冷却 ${cd.toFixed(1)} 秒`); return; }
@@ -183,6 +183,16 @@ export class MoveSystem {
       if (w.targetable(e) && w.companions.isMarked(e)) return e;
     }
     return w.nearestEnemy(w.player.x, w.player.y, PLAY_H);
+  }
+
+  get guardInRange(): boolean {
+    const { player: p, bullets, brush, trial, challengeState } = this.w;
+    if (trial || challengeState || brush.active || !p.alive || p.entering > 0 ||
+        p.ink < GUARD.cost || this.remaining(GUARD) > 0) return false;
+    for (const b of bullets.list) {
+      if (!b.dead && !b.hard && (b.x - p.x) ** 2 + (b.y - p.y) ** 2 < (GUARD_RADIUS + b.radius) ** 2) return true;
+    }
+    return false;
   }
 
   get hud() {
@@ -227,9 +237,13 @@ export class MoveSystem {
         const b = bl[i];
         if (b.dead || b.hard) continue;
         const hit = isGuard
-          ? (b.x - x) ** 2 + (b.y - y) ** 2 < (155 + b.radius) ** 2
+          ? (b.x - x) ** 2 + (b.y - y) ** 2 < (GUARD_RADIUS + b.radius) ** 2
           : segDist2(b.x, b.y, x, y - 25, x, y - 430) < (34 + b.radius) ** 2;
-        if (hit) { b.dead = true; this.lastCleared++; w.fx.gold(b.x, b.y); }
+        if (hit) {
+          if (isGuard) w.riposte.catch(b);
+          else { b.dead = true; w.fx.gold(b.x, b.y); }
+          this.lastCleared++;
+        }
       }
       if (!isGuard) {
         const snap = w.enemies.slice();

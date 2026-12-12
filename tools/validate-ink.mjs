@@ -3,8 +3,9 @@ import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 
-const out = process.argv[3] ?? '.shots/ink';
-mkdirSync(out, {recursive:true});
+// 软件渲染环境可用 --no-shots 代替截图目录，仍执行全部输入和状态断言。
+const out = process.argv[3] === '--no-shots' ? null : process.argv[3] ?? '.shots/ink';
+if (out) mkdirSync(out, {recursive:true});
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', headless:true, pipe:true,
   args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'],
@@ -25,20 +26,32 @@ try {
     window.tick = (frames=1) => {
       for(let i=0;i<frames;i++){g.input.poll();g.update(1/60);}
     };
-    g.toTitle();g.onStart();
   });
   const tick = frames => page.evaluate(n=>window.tick(n),frames);
+  const startAt = (chapter,checkpoint,bossPhase=1) => page.evaluate(({chapter,checkpoint,bossPhase})=>{
+    const g=window.__game;
+    const practice=checkpoint==='BRUSH'||checkpoint==='BRIDGE';
+    g.toTitle();g.onTestStart({chapter,checkpoint,bossPhase,god:!practice,fullInk:!practice,fullBombs:false,
+      brushPower:1,brushMethods:[],bombGrowth:{},companions:[],passives:[]});
+    tick();
+    if (g.world.currentCheckpoint!==checkpoint) throw new Error('未进入检查点 '+checkpoint);
+  },{chapter,checkpoint,bossPhase});
+  const move=async (key,frames)=>{
+    await page.keyboard.down(key);await tick(frames);await page.keyboard.up(key);
+  };
   const state = () => page.evaluate(() => {
     const g=window.__game,w=g.world,s=w.trial;
     return {scene:s?.kind,attempts:s?.attempts,done:s?.resolved>=0,assisted:s?.assisted,
       x:s?.x,y:s?.y,reverse:s?.reverse,active:w.brush.active,ready:s?.ready,
       ink:w.player.ink,bombs:w.player.bombs,phase:g.state,successes:w.contentStats.successes,
       failures:w.contentStats.failures,points:s?.stroke.length,minY:s?.stroke.filter((_,i)=>i%2).reduce((a,b)=>Math.min(a,b),1200),
-      sealed:w.brush.sealed,bullets:w.bullets.list.filter(b=>!b.dead).length};
+      rescued:w.rescued,sealed:w.brush.sealed,bullets:w.bullets.list.filter(b=>!b.dead).length};
   });
   async function shot(name) {
-    await page.evaluate(()=>window.__game.render());
-    await page.screenshot({path:out+'/'+name+'.png'});
+    if (out) {
+      await page.evaluate(()=>window.__game.render());
+      await page.screenshot({path:out+'/'+name+'.png'});
+    }
     console.log(name);
   }
   const pointer = async (x,y) => {
@@ -51,6 +64,7 @@ try {
     if(!hold) await page.mouse.up();
   };
   const ring = (x,y,r=118) => Array.from({length:33},(_,i)=>[x+Math.sin(i*Math.PI/16)*r,y+Math.cos(i*Math.PI/16)*r]);
+  await startAt(1,'BRUSH');
   await page.keyboard.down('z');
   await tick(720);
   await shot('01-lock');
@@ -100,11 +114,8 @@ try {
   await tick(240); assert.equal((await state()).phase,'growth');
 
   await page.setViewport({width:1024,height:768});
-  await page.evaluate(()=>{
-    const g=window.__game;g.toTitle();g.onStart();
-    const w=g.world;w.resetStage();w.player.reset(false);w.player.entering=0;w.player.x=235;w.player.y=760;
-    w.root.run(w.rescue('bridge'));tick(80);
-  });
+  await startAt(1,'BRIDGE');
+  await move('ArrowLeft',31);await move('ArrowUp',42);
   await shot('11-small');
   await stroke([[235,760],[400,700]],true);
   await page.keyboard.press('Escape');await tick(2);await page.mouse.up();
@@ -118,12 +129,9 @@ try {
   assert.ok(keyboard.done && !keyboard.reverse && !keyboard.assisted,'键盘横向渡桥');
   await tick(200);await shot('12-keyboard');
 
-  // 纯键盘从普通开局连续解锁和封弹，不直接改战机坐标。
-  await page.evaluate(()=>{const g=window.__game;g.toTitle();g.onStart();});
+  // 从斩封桥练习入口开始，纯键盘连续解锁和封弹。
+  await startAt(1,'BRUSH');
   await page.keyboard.down('z');await tick(720);await page.keyboard.up('z');
-  const move=async (key,frames)=>{
-    await page.keyboard.down(key);await tick(frames);await page.keyboard.up(key);
-  };
   await page.keyboard.down('c');await tick(2);
   await move('ArrowUp',80);
   await page.keyboard.up('c');await tick(2);
@@ -147,13 +155,11 @@ try {
   assert.equal(help.bombs,stock,'代笔既不消耗泼墨，也不能拿到亲自搭桥的补给');
 
   for(const [chapter,checkpoint,bossPhase] of [[1,'SPARROW',6],[2,'MIRAGE',6],[3,'PENG',3]]) {
-    await page.evaluate(({chapter,checkpoint,bossPhase})=>{
-      const g=window.__game;
-      g.toTitle();g.onTestStart({chapter,checkpoint,bossPhase,god:true,fullInk:true,fullBombs:false,
-        brushPower:1,brushMethods:[],bombGrowth:{},companions:[],passives:[]});
-      for(let i=0;i<2400 && !g.world.trial;i++)tick();
+    await startAt(chapter,checkpoint,bossPhase);
+    await page.evaluate(()=>{
+      for(let i=0;i<2400 && !window.__game.world.trial;i++)tick();
       tick(30);
-    },{chapter,checkpoint,bossPhase});
+    });
     await shot('13-'+checkpoint);
     const core=await state();
     assert.equal(core.scene,'boss');
@@ -167,21 +173,17 @@ try {
     assert.equal((await state()).done,true);
     await tick(120);
     assert.equal((await state()).scene,undefined);
+    assert.equal((await state()).sealed,core.sealed+1,'终章封住免疫伤害的核心，也应恰好计一次封印');
   }
   // 两帧之间划过缆绳也应救出真船。引雷必须进线、撤出、雷击。
-  const seek = (chapter,checkpoint) => page.evaluate(({chapter,checkpoint})=>{
-    const g=window.__game;
-    g.toTitle();g.onTestStart({chapter,checkpoint,bossPhase:1,god:true,fullInk:true,fullBombs:false,
-      brushPower:1,brushMethods:[],bombGrowth:{},companions:[],passives:[]});
-    tick(70);
-  },{chapter,checkpoint});
-  await seek(2,'W07');
+  await startAt(2,'W07');await tick(69);
   await shot('14-boat');
   await stroke([[260,620],[260,740]]);
   await tick(10);
   assert.equal(await page.evaluate(()=>window.__game.world.enemies.find(e=>e.def.sprite==='s2_rescueboat')?.vy),315);
+  assert.equal((await state()).rescued,1);
   await shot('15-cast-off');
-  await seek(3,'W11');
+  await startAt(3,'W11');await tick(69);
   await shot('16-lightning');
   await page.keyboard.down('ArrowRight');await tick(20);
   assert.equal(await page.evaluate(()=>window.__game.world.enemies.find(e=>e.def.sprite==='s3_pillar')?.data.weakWeapon),'blue');
@@ -194,6 +196,7 @@ try {
     for(let i=0;i<140 && w.enemies.some(e=>e.def.sprite==='s3_pillar' && !e.dead);i++) tick();
   });
   assert.ok(await page.evaluate(()=>window.__game.world.items.list.some(i=>i.kind==='ink')));
+  assert.equal((await state()).rescued,1);
   await shot('18-discharged');
   assert.deepEqual(errors,[]);
   console.log('斩锁、圈弹、断桥、求助、键鼠、暂停、三首领重试、救舟、引雷通过');

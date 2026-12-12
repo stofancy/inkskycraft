@@ -140,6 +140,15 @@ export class Game implements UIEvents {
   private openMilestone(label: string): void {
     const w = this.world;
     if (!label.startsWith('成长 ')) {
+      if (w.contentStats.milestones % 2) {
+        w.player.ink = 1;
+        w.player.power = Math.min(8, w.player.power + 1);
+        w.player.triggerFlare();
+        w.sfx('powerup');
+        w.ui.popup(w.player.x, w.player.y - 60, '补给 · 满墨', 'info');
+        w.restLabel = '';
+        return;
+      }
       const goods = w.shop.offerChapter(Math.min(4, w.contentStats.milestones));
       if (this.debug.bot) {
         const affordable = goods.find((g) => g.cost <= w.shop.credits);
@@ -162,10 +171,9 @@ export class Game implements UIEvents {
     if (this.debug.bot) { if (talents[0]) w.progression.choose(talents[0].id); w.restLabel = ''; return; }
     this.restMode = 'talent';
     this.state = 'growth';
-    if (w.progression.talents.size === 0) w.say('算盘', '平静', '三项挑一项，照着示意行动就会生效。', 3);
     this.ui.screen('growth', {
       choiceTitle: label,
-      choiceHint: '先看效果示意，选一项；之后按条件自动生效',
+      choiceHint: '选一招，带到通关',
       choices: talents.map((t) => ({ id: t.id, name: t.name, description: t.description, detail: t.route, preview: t.preview, icon: t.icon })),
       moves: this.moveCards(),
     });
@@ -245,6 +253,7 @@ export class Game implements UIEvents {
     const bonus = (w.noMiss ? 200000 : 0) + w.player.bombs * 20000 + w.maxChain * 500 + w.brush.sealed * 100;
     const res: StageResult = {
       stage: def.index, stageName: def.name, score: w.score, kills: w.kills, graze: w.graze,
+      rescued: w.rescued, ripostes: w.riposte.count,
       sealed: w.brush.sealed, maxChain: w.maxChain, noMiss: w.noMiss, bonus,
     };
     w.addScore(bonus);

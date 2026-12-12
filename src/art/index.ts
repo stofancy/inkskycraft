@@ -2,6 +2,7 @@ import type { SpriteDef } from './types';
 import { PLAYER_SPRITES } from './sprites_player';
 import { COMMON_SPRITES } from './sprites_common';
 import { STAGE1_SPRITES } from './sprites_stage1';
+import { DEVOURER_SPRITES } from './sprites_devourer';
 import { STAGE2_SPRITES } from './sprites_stage2';
 import { STAGE3_SPRITES } from './sprites_stage3';
 import { companionSprites } from './sprites_companions';
@@ -15,6 +16,7 @@ export const ALL_SPRITES: SpriteDef[] = [
   ...PLAYER_SPRITES,
   ...COMMON_SPRITES,
   ...STAGE1_SPRITES,
+  ...DEVOURER_SPRITES,
   ...STAGE2_SPRITES,
   ...STAGE3_SPRITES,
   ...companionSprites,

@@ -554,7 +554,7 @@ export class Player {
     }
     const visRot = this.bank * 0.085;
     const visSx = 1 - Math.abs(this.bank) * 0.08;
-    const alpha = this.invuln > 0 ? 0.58 + 0.42 * Math.cos(time * 28) : 1;
+    const alpha = this.invuln > 0 ? 0.8 + 0.2 * Math.cos(time * 24) : 1;
     r.shadows.push(this.sprite, this.x, this.y, visRot, visSx, 1, frame, 0, 0, 1, 1, 1, alpha);
     r.player.push(this.sprite, this.x, this.y, visRot, visSx, 1, frame, this.armorFlare * 0.3, 0.7 + this.power * 0.045 + this.armorFlare * 0.5, 1, 1, 1, alpha);
     r.impact.armor(this.x, this.y, this.power, this.weapon, this.bank, alpha, this.armorFlare);

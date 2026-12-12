@@ -55,10 +55,13 @@ try {
  const tap=async(key,ms=65)=>{await page.keyboard.down(key);await held(ms);await page.keyboard.up(key);await held(50);};
  const guard=async()=>{for(const k of ['ArrowDown','ArrowDown','ArrowUp','ArrowUp'])await tap(k);};
  const quarter=async()=>{await page.keyboard.down('ArrowDown');await held(65);await page.keyboard.down('ArrowRight');await held(65);await page.keyboard.up('ArrowDown');await held(65);await page.keyboard.up('ArrowRight');};
- const prepare=()=>page.evaluate(()=>{const w=window.__game.world;w.moves.resetStage();w.player.ink=1;w.player.x=450;w.player.y=850;w.root.cancel();w.enemies=[];w.bullets.clear();});
+ const prepare=()=>page.evaluate(()=>{const w=window.__game.world;w.moves.resetStage();w.riposte.reset();w.player.ink=1;w.player.x=450;w.player.y=850;w.root.cancel();w.enemies=[];w.bullets.clear();});
  await prepare();const before=await state();await page.keyboard.down('KeyZ');await guard();
+ const ripostes=await page.evaluate(()=>window.__game.world.riposte.count);
  await page.evaluate(()=>{const w=window.__game.world;for(const dx of [-60,0,60])w.shoot(w.player.x+dx,w.player.y-100,0,0);w.shoot(w.player.x,w.player.y-100,0,0,{hard:true});});
- await tap('KeyF',30);const g=await state();assert.equal(g.id,'guard',JSON.stringify(g));assert.equal(g.total,before.total+1);assert.equal(g.cleared,3);assert.equal(g.passive,before.passive);assert.equal(g.bombs,before.bombs);assert.equal(g.firing,true);assert.equal(g.ordinary,0);assert.equal(g.hard,1);assert.ok(g.ink>=.82&&g.ink<.85);await page.keyboard.up('KeyZ');checks.push('keyboard guard / clear ordinary bullets / preserve hard bullet and passive history');
+ await tap('KeyF',30);const g=await state();assert.equal(g.id,'guard',JSON.stringify(g));assert.equal(g.total,before.total+1);assert.equal(g.cleared,3);assert.equal(g.passive,before.passive);assert.equal(g.bombs,before.bombs);assert.equal(g.firing,true);assert.equal(g.ordinary,0);assert.equal(g.hard,1);assert.ok(g.ink>=.82&&g.ink<.85);await page.keyboard.up('KeyZ');
+ assert.equal(await page.evaluate(()=>window.__game.world.riposte.count), ripostes + 3, '护身反弹三枚普通敌弹');
+ checks.push('keyboard guard / reflect ordinary bullets / preserve hard bullet and passive history');
  const checkFeedback = async (expected) => {
   const layout = await page.evaluate(() => {
    const feedback = document.querySelector('.move-feedback-card');
@@ -108,17 +111,26 @@ try {
  await prepare();await quarter();await page.evaluate(()=>{const w=window.__game.world;w.spawn({sprite:'e_hornet',hp:200,score:0},w.player.x,w.player.y-220);w.shoot(w.player.x,w.player.y-120,0,0);});
  await tap('KeyU',30);const cut=await state();assert.equal(cut.id,'cut');assert.equal(cut.hits,1);assert.equal(cut.cleared,1);assert.equal(cut.total,g.total+1);checks.push('keyboard diagonal + U / cut hits target and clears corridor');await page.screenshot({path:`${out}/03-cut.png`});
  await prepare();await page.evaluate(()=>window.__game.world.player.ink=0);await quarter();await tap('KeyF');assert.match((await state()).feedback,/墨不足/);assert.equal((await state()).total,cut.total);checks.push('insufficient ink');
- await prepare();await guard();await checkPause();
+ await prepare();await quarter();await checkPause();
  await delay(250);await tap('Escape');
  await page.waitForFunction(() => window.__game.state === 'playing' && !document.querySelector('.scr .move-book'));
  checks.push('wide pause move book and keyboard resume');
- await tap('KeyF');assert.equal((await state()).total,cut.total);checks.push('pause clears direction history');
- await prepare();await guard();await page.evaluate(()=>window.dispatchEvent(new Event('blur')));await delay(60);await tap('KeyF');assert.equal((await state()).total,cut.total);checks.push('blur clears direction history');
- await prepare();await guard();await page.evaluate(()=>{window.__game.world.challengeState={action:'focus',title:'验收窗口',hint:'集中',duration:5,remaining:5,result:null,elapsed:0};});await tap('KeyF');assert.equal((await state()).total,cut.total);assert.match((await state()).feedback,/暂不可用/);await page.evaluate(()=>window.__game.world.challengeState=null);checks.push('Boss challenge blocks active move');
+ await tap('KeyF');
+ const resumed = await state();
+ assert.equal(resumed.id, 'guard');assert.equal(resumed.total,cut.total+1);checks.push('pause clears cut input / bare F guards');
+ await prepare();await quarter();await page.evaluate(()=>window.dispatchEvent(new Event('blur')));await held(65);await tap('KeyU');
+ const blurred = await state();
+ assert.equal(blurred.id,'guard');assert.equal(blurred.total,resumed.total+1);checks.push('blur clears cut input / bare U guards');
+ await prepare();await guard();await page.evaluate(()=>{window.__game.world.challengeState={action:'focus',title:'验收窗口',hint:'集中',duration:5,remaining:5,result:null,elapsed:0};});await tap('KeyF');assert.equal((await state()).total,blurred.total);assert.match((await state()).feedback,/暂不可用/);await page.evaluate(()=>window.__game.world.challengeState=null);checks.push('Boss challenge blocks active move');
  // 模拟标准手柄；保持由 Input.poll 读取，避免直接喂给匹配器。
  await prepare();await page.evaluate(()=>{window.testPad={id:'P0-05 standard pad',index:0,connected:true,mapping:'standard',axes:[0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[window.testPad]});});
  const pad=async(x,y,key=false)=>{await page.evaluate(([x,y,key])=>{window.testPad.axes=[x,y];window.testPad.buttons[11]={pressed:key,value:key?1:0};},[x,y,key]);await held(65);};
- await pad(0,1);await pad(0,0);await pad(0,1);await pad(0,-1);await pad(0,0);await pad(0,-1);await pad(0,-1,true);const pg=await state();assert.equal(pg.total,cut.total+1);assert.equal(pg.id,'guard');checks.push('standard gamepad stick + R3');await page.screenshot({path:`${out}/04-gamepad.png`});await pad(0,0);
+ await pad(0,0,true);
+ const bare = await state();
+ assert.equal(bare.id, 'guard'); assert.equal(bare.total, blurred.total+1);
+ checks.push('standard gamepad bare R3 guards');
+ await pad(0,0);await prepare();
+ await pad(0,1);await pad(0,0);await pad(0,1);await pad(0,-1);await pad(0,0);await pad(0,-1);await pad(0,-1,true);const pg=await state();assert.equal(pg.total,bare.total+1);assert.equal(pg.id,'guard');checks.push('standard gamepad stick + R3');await page.screenshot({path:`${out}/04-gamepad.png`});await pad(0,0);
  await prepare();const moveStart=await state();await page.evaluate(()=>{window.testPad.buttons[13]={pressed:true,value:1};});await held(65);await page.evaluate(()=>{window.testPad.buttons[15]={pressed:true,value:1};});await held(65);await page.evaluate(()=>{window.testPad.buttons[13]={pressed:false,value:0};});await held(65);await pad(0,0,true);const pc=await state();assert.equal(pc.id,'cut');assert.equal(pc.total,pg.total+1);assert.ok(pc.x>moveStart.x);checks.push('standard gamepad D-pad diagonal + R3 / movement preserved');
  await page.setViewport({width:900,height:1200});await delay(200);
  await checkFeedback(pc.feedback);
