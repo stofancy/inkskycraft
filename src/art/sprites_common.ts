@@ -351,4 +351,37 @@ const hornet: SpriteDef = {
   },
 };
 
-export const COMMON_SPRITES: SpriteDef[] = [...ITEMS, medal, inkDrop, seal, turret, hornet];
+// 笔尖就是判定点。细金圈在深色背景上可见，外侧墨边压住亮处。
+const brushTip: SpriteDef = {
+  id: 'fx_brush_tip', w: 64, h: 116, pivot: [0, 39],
+  draw(c) {
+    c.translate(0, 39);
+    c.lineJoin = c.lineCap = 'round';
+    c.beginPath(); c.arc(0, 0, 12, 0, Math.PI * 2);
+    c.strokeStyle = '#152525'; c.lineWidth = 7; c.stroke();
+    c.strokeStyle = '#ffe190'; c.lineWidth = 3.5; c.stroke();
+    const gold = c.createLinearGradient(-8, 0, 8, 0);
+    gold.addColorStop(0, '#7d4a21'); gold.addColorStop(.32, '#fff5c1');
+    gold.addColorStop(.58, '#edb254'); gold.addColorStop(1, '#8d491a');
+    const hair = c.createLinearGradient(0, -36, 0, -5);
+    hair.addColorStop(0, '#ac8b51'); hair.addColorStop(.35, '#fffbda');
+    hair.addColorStop(.6, '#ffca91'); hair.addColorStop(.7, '#da431d'); hair.addColorStop(1, '#8e1d13');
+    const part = (d: string, color: string | CanvasGradient, width = 3) => {
+      const path = new Path2D(d);
+      c.lineWidth = width; c.strokeStyle = '#191e1c'; c.stroke(path);
+      c.fillStyle = color; c.fill(path);
+    };
+    part('M3 -81 Q29 -82 19 -57 Q15 -48 29 -38 Q9 -43 13 -63 Q16 -75 3 -72Z', '#ed5233');
+    part('M-5 -35 L-4 -92 L4 -92 L5 -35Z', '#254e49', 5);
+    c.fillStyle = '#9bcabc'; c.fillRect(-3, -87, 2, 38);
+    part('M-7 -37 C-15 -17 1 -17 0 0 C9 -10 12 -23 7 -37Z', hair, 4);
+    c.strokeStyle = '#fff3d5'; c.lineWidth = 1.8;
+    c.beginPath(); c.moveTo(-5, -31); c.quadraticCurveTo(-6, -23, -1, -17); c.stroke();
+    part('M-8 -46H8V-33H-8Z', gold);
+    part('M-6 -94H6V-86H-6Z', gold);
+    c.fillStyle = '#672b18'; c.fillRect(-8, -41, 16, 3);
+    c.fillStyle = '#fff8d5'; c.beginPath(); c.arc(0, 0, 3, 0, Math.PI * 2); c.fill();
+  },
+};
+
+export const COMMON_SPRITES: SpriteDef[] = [...ITEMS, medal, inkDrop, seal, turret, hornet, brushTip];

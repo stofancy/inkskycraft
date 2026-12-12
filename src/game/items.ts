@@ -12,7 +12,6 @@ export class Item {
   constructor(readonly kind: ItemType) {}
 }
 
-const WEAPON_CYCLE: WeaponColor[] = ['red', 'blue', 'purple'];
 const SPRITE: Record<ItemType, string> = {
   p: 'item_p', weapon: 'item_red', bomb: 'item_bomb', missile: 'item_missile', medal: 'item_medal', ink: 'item_ink', '1up': 'item_1up', gold: 'item_medal',
 };
@@ -42,13 +41,8 @@ export class Items {
     return it;
   }
 
-  /** 武器水晶当前颜色。 */
-  static weaponColor(it: Item): WeaponColor {
-    return WEAPON_CYCLE[Math.floor(it.age / 1.6) % 3];
-  }
-
-  static sprite(it: Item): string {
-    if (it.kind === 'weapon') return 'item_' + Items.weaponColor(it);
+  static sprite(it: Item, weapon: WeaponColor): string {
+    if (it.kind === 'weapon') return 'item_' + weapon;
     return SPRITE[it.kind];
   }
 

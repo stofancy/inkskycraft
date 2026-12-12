@@ -111,8 +111,8 @@ function demonstration(c: Ctx, s: InkTrial, active: boolean) {
   const t = s.elapsed, u = Math.min(1, (t % 2.55) / 2);
   const at = (k: number) => {
     if (bridge) return [BANKS[0] + 430 * k, DECK - 36 * Math.sin(Math.PI * k)];
-    if (cut) return [270 + 360 * k, 830 - 360 * k];
-    const a = (k + .25) * TAU;
+    if (cut) return [s.x, s.y + 175 - 350 * k];
+    const a = (k - .25) * TAU;
     return [s.x + 135 * Math.cos(a), s.y + 135 * Math.sin(a)];
   };
   c.save();
@@ -157,8 +157,8 @@ function cursor(c: Ctx, w: World, s: InkTrial) {
     c.lineWidth = 6; c.strokeStyle = color; c.stroke();
     if (s.kind === 'boss' || s.kind === 'seal') circle(c, pts[0], pts[1], 24, white, 4);
   }
-  const x = active ? pts[pts.length - 2] : w.player.x;
-  const y = active ? pts[pts.length - 1] : w.player.y;
+  if (!active) return;
+  const x = pts[pts.length - 2], y = pts[pts.length - 1];
   circle(c, x, y, 12, ink);
   circle(c, x, y, 9, color, 4);
   circle(c, x, y, 3, white);
@@ -232,7 +232,7 @@ function drawRaid(c: Ctx, w: World) {
   }
   const built = s.resolved >= 0, active = w.brush.active;
   if (!built && !raid.ending) demonstration(c, s, active);
-  const guide = w.input.device === 'gamepad' ? '按住 RT 移动' : '鼠标拖画或按住 C 移动';
+  const guide = w.input.device === 'gamepad' ? '按住 RT 向右推摇杆' : '鼠标拖画或按住 C 向右画';
   let hint = '';
   if (raid.ending) hint = w.rescued ? w.rescued + ' 人上岸 · 将回援铜雀战' : '桥工退守左岸';
   else if (!built && ((active && s.bank >= 0) || s.errorUntil > raid.time)) hint = s.hint;

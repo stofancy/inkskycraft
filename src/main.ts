@@ -90,7 +90,8 @@ async function boot(): Promise<void> {
   canvas.addEventListener('pointermove', drag);
   canvas.addEventListener('pointerup', drag);
   canvas.addEventListener('lostpointercapture', e => brush.cancelPointer(e.pointerId));
-  window.addEventListener('blur', () => brush.cancelPointer());
+  canvas.addEventListener('pointercancel', e => brush.cancelPointer(e.pointerId));
+  window.addEventListener('blur', () => brush.interrupt());
 
   if (debug.stage !== undefined) {
     game.world.newGame();

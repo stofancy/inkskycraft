@@ -683,16 +683,18 @@ export class World implements G {
         }
         return;
       case 'p':
-        if (p.power < 8) { p.power++; p.triggerFlare(); a.sfx('powerup', { pan }); this.ui.popup(it.x, it.y, p.power === 8 ? '力 · 满' : '力 +1', 'info'); }
-        else { this.addScore(10000); this.ui.popup(it.x, it.y, '10,000', 'score'); a.sfx('item', { pan }); }
-        break;
       case 'weapon': {
-        const c = Items.weaponColor(it);
-        if (c !== p.weapon) a.sfx('weapon_change', { pan });
-        else a.sfx('powerup', { pan });
-        p.setWeapon(c, false);
-        if (p.power < 8) p.power++;
-        this.ui.popup(it.x, it.y, { red: '朱', blue: '青', purple: '雷' }[c], 'info');
+        if (p.power < 8) {
+          p.power++;
+          p.triggerFlare();
+          a.sfx('powerup', { pan });
+          const name = it.kind === 'p' ? '' : { red: '朱 · ', blue: '青 · ', purple: '雷 · ' }[p.weapon];
+          this.ui.popup(it.x, it.y, name + (p.power === 8 ? '力满' : '力 +1'), 'info');
+        } else {
+          this.addScore(10000);
+          this.ui.popup(it.x, it.y, '10,000', 'score');
+          a.sfx('item', { pan });
+        }
         break;
       }
       case 'bomb': p.bombs = Math.min(7, p.bombs + 1); a.sfx('item_bomb', { pan }); this.ui.popup(it.x, it.y, '墨 +1', 'info'); break;
@@ -786,7 +788,7 @@ export class World implements G {
       const it = items[i];
       const gold = it.kind === 'gold';
       const s = gold ? 0.42 : 1 + 0.06 * Math.sin(it.age * 8);
-      r.items.push(r.atlas.get(Items.sprite(it)), it.x, it.y, gold ? it.age * 6 : 0, s, s, 0, 0, 1.2 + 0.4 * Math.sin(it.age * 10), 1, 1, 1, 1);
+      r.items.push(r.atlas.get(Items.sprite(it, this.player.weapon)), it.x, it.y, gold ? it.age * 6 : 0, s, s, 0, 0, 1.2 + 0.4 * Math.sin(it.age * 10), 1, 1, 1, 1);
     }
     // 原地写入 shotLight 避免每帧建数组
     const sl = r.shotLight;
@@ -1165,7 +1167,10 @@ export class World implements G {
     yield* until(() => e.dead || done);
     if (!e.dead) {
       if (opts.transition) { this.remove(e); this.forces.length = 0; for (const l of this.lasers) l.kill(); }
-      else yield* this.bossDefeat(e);
+      else {
+        if (opts.music !== false) this.audio.music(null, 1);
+        yield* this.bossDefeat(e);
+      }
     }
     this.bossE = null;
   }
@@ -1176,7 +1181,6 @@ export class World implements G {
     e.invulnerable = true;
     this.clearBullets(true);
     for (const l of this.lasers) l.kill();
-    this.audio.music(null, 1);
     e.scope.cancel();
     for (const c of e.children) if (!c.dead) this.kill(c);
     // 连环爆炸：仅视觉抖动（不偏移逻辑位置），终爆前叠加短暂戏剧慢放

@@ -47,7 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
   renderScale: 1,
   quality: 'ultra',
   screenShake: true,
-  autoFire: false,
+  autoFire: true,
   masterVol: 0.8,
   musicVol: 0.7,
   sfxVol: 0.8,

@@ -299,7 +299,7 @@ export class Game implements UIEvents {
         if (inp.pressed('pause')) {
           this.state = 'paused';
           w.moves.resetInput();
-          w.brush.cancelPointer();
+          w.brush.interrupt();
           this.audio.setBrushLoop?.(false);
           this.ui.screen('pause', { settings: this.settings, moves: this.moveCards() });
           this.audio.sfx('menu_ok');

@@ -1,4 +1,4 @@
-// 「一笔」：按住画笔键 → 子弹时间，战机拖出墨迹；松开 → 笔画「斩」，闭环「封」。
+// 「一笔」：执笔后方向输入控制笔尖，鼠标可独立拖画。松开时划线为斩，闭环为封。
 import { clamp, dist2, extractLoops, pointInPoly, polyArea, polyBounds, segDist2 } from '../core/math';
 import { CURVES } from '../ui/motion';
 import { PK } from '../gl/particles';
@@ -6,6 +6,8 @@ import type { Renderer } from '../gl/renderer';
 import { RS } from '../gl/ribbons';
 import type { Enemy } from './enemy';
 import type { World } from './world';
+import { BANKS, DECK } from './ink-trial';
+import { PLAY_H, PLAY_W } from '../types';
 
 const INK_PER_UNIT = 1 / 2600;
 const STEP = 7;
@@ -23,6 +25,10 @@ export class Brush {
   private spds: number[] = [];
   private t = 0;
   private pointer: number | null = null;
+  private nibX = 0;
+  private nibY = 0;
+  private startInk = 0;
+  private quietIn = 0;
   private strokes: Stroke[] = [];
   stamps: Stamp[] = [];
   private wdScratch = new Float32Array(1280);
@@ -32,20 +38,62 @@ export class Brush {
 
   constructor(readonly w: World) {}
 
+  /** 玩家移动先于笔迹更新，按下的首帧也要把方向交给画笔。 */
+  get steering(): boolean {
+    return this.pointer === null && (this.active || (this.requested() && this.canStart()));
+  }
+
+  private requested(): boolean {
+    const inp = this.w.input;
+    return inp.pressed('brush') || !!(inp.buffered?.('brush', 110) && inp.down('brush'));
+  }
+
+  // 只放置起笔点。连接两岸、切断绳索、围住目标均走与鼠标相同的笔迹判定。
+  private startPen(): void {
+    const { trial, bridge, player, input, enemies } = this.w;
+    const left = input.axisX < 0;
+    if (trial?.kind === 'bridge' || (bridge && bridge.plan.resolved < 0)) {
+      return this.start(BANKS[left ? 1 : 0], DECK);
+    }
+    if (trial) return this.start(trial.x, trial.y + (trial.kind === 'cut' ? 175 : -135));
+    const a = bridge?.attack;
+    if (a) {
+      const x = (a.source.x + a.x) / 2 + (left ? 155 : -155);
+      return this.start(clamp(x, 20, PLAY_W - 20), (a.source.y + 86 + a.y) / 2);
+    }
+    for (const e of enemies) {
+      if (e.dead) continue;
+      const d = e.data;
+      if (d.cue === 'rope') return this.start((e.x + d.boatX) / 2, e.y + (input.axisY > 0 ? -135 : 135));
+      if (d.cue === 'riverSeal') return this.start(e.x, e.y - 110);
+      if (d.cue !== 'lightning' || d.progress > 0) continue;
+      if (d.storm === 'link') return this.start(d.lines[left ? 1 : 0], e.y);
+      if (d.storm === 'seal') return this.start(e.x, e.y - 115);
+    }
+    this.start(player.x, player.y);
+  }
+
   update(realDt: number): void {
     const w = this.w, p = w.player, inp = w.input;
     if (!this.active) {
-      if (inp.pressed('brush') || (inp.buffered?.('brush', 110) && inp.down('brush'))) {
+      if (this.requested()) {
         if (this.canStart()) {
           inp.consume?.('brush');
-          this.start();
+          this.startPen();
         } else if (p.alive && inp.pressed('brush')) {
           w.audio.sfx('menu_back', { vol: 0.5 });
         }
       }
-    } else {
+    }
+    if (this.active) {
       this.t += realDt;
-      if (this.pointer === null) this.append(p.x, p.y, realDt);
+      if (this.pointer === null && inp.down('brush')) {
+        const step = (inp.down('focus') ? 260 : 700) * realDt;
+        this.nibX = clamp(this.nibX + inp.axisX * step, 8, PLAY_W - 8);
+        this.nibY = clamp(this.nibY + inp.axisY * step, 8, PLAY_H - 8);
+        this.append(this.nibX, this.nibY, realDt);
+      }
+      if (this.quietIn > 0 && (this.quietIn -= realDt) <= 0) w.audio.setBrushLoop?.(true, 0);
       const maxTime = w.trial ? 8 : w.progression.brushMods.maxTime;
       if ((this.pointer === null && !inp.down('brush')) || this.t > maxTime || !p.alive) this.release();
     }
@@ -85,11 +133,14 @@ export class Brush {
     if (end && this.active) this.release();
   }
 
-  cancelPointer(id?: number): void {
-    if (this.pointer !== null && (id === undefined || id === this.pointer)) {
-      if (this.w.trial) this.w.player.ink = 1;
-      this.cancel();
-    }
+  cancelPointer(id: number): void {
+    if (id === this.pointer) this.interrupt();
+  }
+
+  interrupt(): void {
+    if (!this.active) return;
+    this.w.player.ink = Math.max(this.startInk, this.w.player.ink);
+    this.cancel();
   }
 
   private append(x: number, y: number, dt: number): void {
@@ -98,8 +149,9 @@ export class Brush {
     const lx = this.pts[n - 2], ly = this.pts[n - 1];
     const d = Math.hypot(x - lx, y - ly);
     const speed = dt > 1e-4 ? d / dt : 0;
-    w.audio.setBrushLoop?.(true, speed);
     if (d < STEP) return;
+    this.quietIn = .08;
+    w.audio.setBrushLoop?.(true, speed);
     // 快速拖画可能只有首尾两个事件，按距离补齐中间的判定点。
     const cost = INK_PER_UNIT * w.progression.brushMods.costScale;
     const reach = Math.min(d, p.ink / cost);
@@ -117,11 +169,15 @@ export class Brush {
     if (p.ink <= 0 || this.pts.length > 1200) this.release();
   }
 
-  private start(x = this.w.player.x, y = this.w.player.y): void {
+  private start(x: number, y: number): void {
     this.w.trial?.begin();
     this.w.bridge?.plan.begin();
     this.active = true;
     this.t = 0;
+    this.nibX = x;
+    this.nibY = y;
+    this.startInk = this.w.player.ink;
+    this.quietIn = 0;
     this.pts = [x, y];
     this.spds = [0];
     this.w.audio.sfx('brush_start');
@@ -130,6 +186,7 @@ export class Brush {
   }
 
   cancel(): void {
+    this.quietIn = 0;
     this.pointer = null;
     this.active = false;
     this.pts = [];
@@ -139,6 +196,7 @@ export class Brush {
 
   private release(): void {
     if (!this.active) return;
+    this.quietIn = 0;
     this.pointer = null;
     this.active = false;
     this.w.audio.setBrushLoop?.(false);
@@ -340,6 +398,12 @@ export class Brush {
         x: s.x, y: s.y, rot: s.rot, sx: scale, sy: scale, alpha: a * 0.92, glow: 1.5,
         flash: s.reduced ? 0 : Math.max(0, 1 - s.t * 8),
       });
+    }
+    if (this.active) {
+      const n = this.pts.length;
+      const x = this.pts[n - 2], y = this.pts[n - 1];
+      const scale = this.pointer === null ? 1 : .78;
+      r.top.add('fx_brush_tip', { x, y, rot: x > PLAY_W - 55 ? -.5 : .5, sx: scale, sy: scale });
     }
   }
 

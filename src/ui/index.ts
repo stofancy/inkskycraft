@@ -284,7 +284,7 @@ export function createUI(): GameUI & PresentationUI {
     setText('inkValue', `${Math.floor(Math.min(1, Math.max(0, s.ink)) * 100)}%`);
     setText('inkState', rush ? '返墨' : s.brushResult ?? (s.brushActive ? '运笔中' : s.inkReady ? '墨' : '回墨中'));
     setText('charge', rush ? `追击 ${(Math.ceil(rush * 50) / 10).toFixed(1)} 秒` : `蓄势 ${Math.round(charge * 12)} / 12`);
-    const brushHint = device === 'gamepad' ? '按住 RT 运笔' : '按住 C 移动或鼠标拖画';
+    const brushHint = device === 'gamepad' ? '按住 RT 用摇杆运笔' : '鼠标拖画或 C + 方向键';
     const guard = s.activeMoves?.moves.find(m => m.id === 'guard');
     const guardKey = device === 'gamepad' ? 'L3' : 'E';
     const hint = s.guardInRange ? guardKey + ' 护身 · 反弹身边敌弹' :
@@ -941,10 +941,10 @@ export function createUI(): GameUI & PresentationUI {
   function buildHowto() {
     scr.classList.add('dim');
     const p = h('div', 'panel wide', '<div class="ph1">操作说明</div><div class="pline"></div>', scr);
-    const core = KEYS.filter(([a]) => ['移动', '射击', '一笔', '护身', '泼墨'].includes(a));
-    p.insertAdjacentHTML('beforeend', `<div class="how"><div class="hh">动作</div><div class="hh">键鼠</div><div class="hh">手柄</div>${core.map(([a, k, g]) => `<div class="a">${a}</div><div class="k">${a === '一笔' ? '鼠标拖画 / 按住 C 移动' : k}</div><div class="g">${g}</div>`).join('')}</div>
+    const core = KEYS.filter(([a]) => a !== '暂停');
+    p.insertAdjacentHTML('beforeend', `<div class="how"><div class="hh">动作</div><div class="hh">键鼠</div><div class="hh">手柄</div>${core.map(([a, k, g]) => `<div class="a">${a}</div><div class="k">${a === '一笔' ? '鼠标拖画 / C + 方向' : k}</div><div class="g">${a === '一笔' ? 'RT + 摇杆' : g}</div>`).join('')}</div>
 <div class="brush-lessons">
-  <div><b>斩</b><span>划线拦截敌弹，松开落笔。危急时按护身键，反弹身边的普通弹。</span></div>
+  <div><b>斩</b><span>按住执笔键，方向控制笔尖。松开留下墨墙拦弹。按住集中可细画。</span></div>
   <div><b>返</b><span>画圈收弹反击。拦截或圈住 12 枚敌弹，可回满墨并自动追击 5 秒。近身一枚算两枚。</span></div>
   <div><b>渡</b><span>吞桥兽来袭时，一笔连起两岸。每护送一人上岸可得一万分，首领战还有援手。</span></div>
 </div>`);

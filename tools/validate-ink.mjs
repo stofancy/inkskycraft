@@ -1,4 +1,4 @@
-// 真实鼠标和键盘输入，固定 60 Hz 逻辑步进。无自动射击、无代画。
+// 真实鼠标和键盘输入，固定 60 Hz 逻辑步进。无代画。
 import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
