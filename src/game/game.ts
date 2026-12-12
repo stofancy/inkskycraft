@@ -15,7 +15,7 @@ import { World } from './world';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
 import { FINAL_TEST_STAGE } from '../stages/stage3';
 import { TALENTS } from './progression';
-import type { TestRunOptions } from './test-options';
+import { lossPractice, type TestRunOptions } from './test-options';
 import { ACTIVE_MOVES } from './moves';
 import { COMPANION_UPGRADES } from './companion';
 
@@ -49,6 +49,7 @@ export class Game implements UIEvents {
   private inkGuide = new InkGuide();
   fps = 60;
   testRun: TestRunOptions | null = null;
+  private drill?: { gear: Journey['start']; rescued: number };
 
   constructor(
     readonly r: Renderer, readonly audio: GameAudio, readonly ui: GameUI, readonly input: Input,
@@ -342,6 +343,7 @@ export class Game implements UIEvents {
     this.world.resetStage();
     if (this.testRun) {
       this.testRun = null;
+      this.drill = undefined;
       this.world.newGame();
     }
     this.r.setBackground('title');
@@ -365,10 +367,16 @@ export class Game implements UIEvents {
       w.testOptions = test;
       w.checkpointTarget = test.checkpoint === 'start' ? null : test.checkpoint;
       w.scroll = TEST_CHECKPOINTS[test.chapter].find((p) => p.id === test.checkpoint)!.scroll;
-      w.companions.setTestSelection(test.companions);
-      w.progression.brushLevel = test.brushPower;
-      w.progression.bombLevel = test.bombLevel;
-      for (const id of test.passives) w.progression.talents.set(id, 1);
+      if (this.drill) {
+        // 从失手处起练，保留火力、招式、行囊和救援带来的援手。命与泼墨取本难度初始值。
+        w.restoreStageStart(this.drill.gear);
+        w.rescued = this.drill.rescued;
+      } else {
+        w.companions.setTestSelection(test.companions);
+        w.progression.brushLevel = test.brushPower;
+        w.progression.bombLevel = test.bombLevel;
+        for (const id of test.passives) w.progression.talents.set(id, 1);
+      }
       this.applyDebug();
     }
     this.r.setBackground(def.bg);
@@ -449,11 +457,23 @@ export class Game implements UIEvents {
     frame.width = 360;
     frame.height = 480;
     this.captureLoss = true;
-    this.loss = {
+    const point = lossPractice(w.stageIndex, w.currentCheckpoint, w.activeBossPhase);
+    const loss: NonNullable<ScreenData['loss']> = {
       stage: w.stageIndex, stageName: w.stageName, x: w.player.x, y: w.player.y, rescued: w.rescued,
-      boss: w.hud(this.fps).boss?.name, frame,
+      encounter: point?.name ?? w.hud(this.fps).boss?.name, frame,
     };
-    this.ui.screen('continue', { countdown: 10, loss: this.loss, impact: w.lastImpact, finalScore: w.score });
+    if (point && !this.testRun && w.ranked) {
+      const gear = w.captureStageStart();
+      Object.assign(gear, { score: 0, extendIdx: 0, medalIdx: 0, lives: w.diff.lives, bombs: w.diff.bombs, ink: 1 });
+      loss.practice = () => {
+        if (this.state !== 'gameover' || this.loss !== loss) return;
+        this.drill = { gear, rescued: loss.rescued };
+        this.testRun = point.options;
+        this.beginPractice(point.options);
+      };
+    }
+    this.loss = loss;
+    this.ui.screen('continue', { countdown: 10, loss, impact: w.lastImpact, finalScore: w.score });
   }
 
   private toGameOver(): void {

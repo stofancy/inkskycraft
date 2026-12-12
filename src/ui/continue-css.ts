@@ -57,7 +57,7 @@ export const CONTINUE_CSS = /* css */ `
 .cnt .rb{stroke:#fff1be26}
 .cnt .cn{position:absolute;inset:0;display:grid;place-items:center;font-size:1.7em;font-weight:700}
 .loss-time:has(.low){color:#ff9b80}
-.loss-terms{line-height:1.65;letter-spacing:.04em}
+.loss-terms{line-height:1.65;letter-spacing:.04em;text-wrap:balance}
 .loss-terms strong{color:#ffad91;white-space:nowrap}
 .loss-terms p+p{color:#ffd998}
 .loss-terms svg{width:1.2em;vertical-align:-.2em;margin-left:.2em}
@@ -65,6 +65,9 @@ export const CONTINUE_CSS = /* css */ `
 .loss-sheet .menu.h .mi{flex:1;min-height:46px;justify-content:center;gap:0;letter-spacing:.1em;font-size:1.14em;
   padding:.65em .2em;color:var(--paper);border:1px solid #d7b56d94;background:#100c0aa6;touch-action:manipulation}
 .loss-menu .mi .ml{flex:none}
+.loss-sheet .menu.h:has([data-action="drill"]){gap:.48em}
+.loss-sheet .menu.h:has([data-action="drill"]) .mi{font-size:1.03em;letter-spacing:.035em}
+.loss-sheet .menu.h:has([data-action="drill"]) .mi.on .mk{display:none}
 .loss-menu .mi .mk,.loss-hint:empty{display:none}
 .loss-sheet .menu.h .mi.on{background:linear-gradient(110deg,#a43827,#6c2217);border-color:#eac583;color:#fff4d9}
 .loss-sheet .menu.h .mi.on .mk{display:block;position:absolute;left:1em;width:.35em;height:.35em;background:#ffdb93;box-shadow:none}

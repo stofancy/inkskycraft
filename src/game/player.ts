@@ -658,10 +658,11 @@ export class Player {
     w.fx.aberration(1);
     w.audio.sfx('player_die');
     w.brush.cancel();
+    // 演武取中弹前的火力。正式续战仍会掉级、散落补给。
+    if (this.lives < 0) w.onGameOver();
     this.dropPower();
     this.missile = Math.max(0, this.missile - 1);
     w.clearBullets(false);
-    if (this.lives < 0) w.onGameOver();
   }
 
   private dropPower(): void {

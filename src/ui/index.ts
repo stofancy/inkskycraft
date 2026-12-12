@@ -1557,7 +1557,7 @@ export function createUI(): GameUI & PresentationUI {
     const portrait = publicURL('art/portraits/xiaoman/' + (over ? 'calm' : 'alarmed') + '.png');
     const head = h('header', 'loss-head', `<img src="${portrait}" alt="" draggable="false">
       <p class="loss-stage">${stage}</p><div class="loss-title"><h1>${over ? '墨尽' : '再起一笔'}</h1></div>
-      <p class="loss-progress">${progress}${loss?.boss ? `<span>${esc(loss.boss)}</span>` : ''}</p>`, sheet);
+      <p class="loss-progress">${progress}${loss?.encounter ? `<span>${esc(loss.encounter)}</span>` : ''}</p>`, sheet);
     if (over && d.newRecord && !d.retryPractice) {
       const s = h('span', 'inkseal rec', '新纪录', head.querySelector('.loss-title')!);
       motion.stamp(s);
@@ -1609,8 +1609,11 @@ export function createUI(): GameUI & PresentationUI {
     } else {
       h('div', 'loss-hi', `最高纪录<b>${fmt(d.hiScore ?? 0)}</b>`, marks);
       if (d.retryStage) {
-        h('div', 'loss-terms', '用本幕开场时的装备和得分重试。', body);
+        h('div', 'loss-terms', d.loss?.practice
+          ? '演武保留装备，从这里练起，不计纪录。'
+          : '用本幕开场时的装备和得分重试。', body);
         actions.push(['retry-stage', '重试本幕', d.retryStage]);
+        if (d.loss?.practice) actions.push(['drill', '就地演武', d.loss.practice]);
       }
     }
     actions.push(['title', '返回标题', () => ev.onQuitToTitle()]);

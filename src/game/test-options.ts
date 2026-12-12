@@ -1,6 +1,6 @@
 // 演武沿用关卡检查点和本局成长。招式 ID 与正式选牌共用。
 import type { CompanionKind } from './companion';
-import { waveCheckpoint } from '../stages/checkpoints';
+import { TEST_CHECKPOINTS, waveCheckpoint } from '../stages/checkpoints';
 import { STAGE1_ENCOUNTERS } from '../stages/stage1';
 import { Chariot, Crane, Gunship } from '../stages/stage1_enemies';
 import { LanternFox, ShieldKite, SwordShuttle } from '../stages/stage1_extra';
@@ -46,6 +46,20 @@ const riverLeaders: Record<keyof typeof STAGE2_ENEMIES, string> = {
 };
 
 // index 是去掉别名后的遭遇序号。直达时没有上一波留下的滚石、桥工或灯舟。
+/** 失手时按关卡实际报出的检查点定位。第一幕的旧 E 编号不等于波次序号。 */
+export function lossPractice(chapter: number, checkpoint: string, phase: number) {
+  const entries = TEST_CHECKPOINTS[chapter];
+  const point = entries?.find(p => p.id === checkpoint && !p.alias);
+  if (!point) return;
+  const bossPhase = Math.max(1, Math.min(point.phases ?? 1, phase));
+  const options = { ...defaultTestOptions(), chapter, checkpoint, bossPhase };
+  if (point.phases) return { options, name: point.label.split(' · ')[0] + ' 第' + bossPhase + '阶段' };
+  if (checkpoint === 'RAID') return { options, name: '吞桥兽' };
+  const waves = entries.filter(p => !p.alias && /^[WE]\d+$/.test(p.id));
+  const name = practiceWaveName(chapter, waves.indexOf(point));
+  if (name) return { options, name };
+}
+
 export function practiceWaveName(chapter: number, index: number): string {
   if (chapter === 1) {
     const wave = STAGE1_ENCOUNTERS[index];

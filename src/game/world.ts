@@ -135,6 +135,7 @@ export class World implements G {
 
   // Boss 显示
   private bossE: Enemy | null = null;
+  get activeBossPhase(): number { return this.bossE?.data.phase ?? 1; }
   get transforming(): boolean { return !!this.bossE?.data.metamorph; }
   private bossPhases = 0;
   private bossPhaseT = 0;

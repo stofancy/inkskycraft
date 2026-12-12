@@ -157,7 +157,10 @@ export interface ScreenData {
   retryPractice?: () => void;
   retryStage?: () => void;
   impact?: import('./game/impact').Impact;
-  loss?: { stage: number; stageName: string; x: number; y: number; boss?: string; rescued: number; frame?: HTMLCanvasElement };
+  loss?: {
+    stage: number; stageName: string; x: number; y: number; rescued: number;
+    encounter?: string; practice?: () => void; frame?: HTMLCanvasElement;
+  };
   newRecord?: boolean;
   results?: StageResult;
   journeySaved?: boolean;
