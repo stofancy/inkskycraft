@@ -48,6 +48,7 @@ try {
     await page.evaluate(() => { tick(); tick(); });
     for (const key of keys) await page.keyboard.up('Arrow' + key);
   }
+  await page.evaluate(() => { const w=__game.world; w.shoot(w.player.x,w.player.y-86,0,0); });
   await page.keyboard.press('KeyF');
   assert.equal(await page.evaluate(() => { tick(); return __game.world.moves.lastId; }), 'guard');
 

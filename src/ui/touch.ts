@@ -1,10 +1,37 @@
 import type { Input } from '../core/input';
-import type { Action } from '../types';
+import type { Action, HudState } from '../types';
 
 const BUTTONS = [
   ['shoot', '射击'], ['weapon', '换色'], ['focus', '集中'], ['pause', '暂停'],
   ['move', '招式'], ['guard', '护身'], ['bomb', '泼墨'],
 ] as const;
+
+/** 触屏战斗区很窄，直接在按键上显示招式与能否使用。 */
+export function bindTouchMoves(root: HTMLElement) {
+  const move = root.querySelector<HTMLButtonElement>('[data-touch=move]');
+  const guard = root.querySelector<HTMLButtonElement>('[data-touch=guard]');
+  if (!move || !guard) return;
+  type Move = NonNullable<HudState['activeMoves']>['moves'][number];
+  function paint(key: HTMLButtonElement, label: string, hint: string, state: string) {
+    if (key.firstElementChild!.textContent !== label) key.firstElementChild!.textContent = label;
+    if (key.lastElementChild!.textContent !== hint) key.lastElementChild!.textContent = hint;
+    if (key.dataset.state !== state) key.dataset.state = state;
+  }
+  return (hud: HudState, picked?: Move, shield?: Move) => {
+    function show(key: HTMLButtonElement, m: Move, label: string) {
+      if (m.cooldown > 0) return paint(key, label, (Math.ceil(m.cooldown * 10) / 10).toFixed(1) + '秒', 'cool');
+      if (!m.available) return paint(key, label, '未就绪', 'off');
+      if (hud.ink < m.cost) return paint(key, label, '墨不足', 'off');
+      if (m.id !== 'guard') return paint(key, label, '墨' + Math.round(m.cost * 100) + '%', 'ready');
+      if (hud.activeMoves?.guardPending) return paint(key, label, '接弹中', 'ready');
+      if (hud.guardInRange) return paint(key, label, '可反击', 'near');
+      paint(key, label, '等来弹', 'wait');
+    }
+    if (picked) show(move, picked, picked.name.slice(-2));
+    else paint(move, '招式', '按指令', 'wait');
+    if (shield) show(guard, shield, '护身');
+  };
+}
 
 /** 左手从落指处起算摇杆，其他手指各自持有一个控件。战场上的落笔由画布接管。 */
 export class TouchControls {
@@ -28,7 +55,7 @@ export class TouchControls {
         <div class="touch-rose"><i></i></div><span>滑动飞行</span>
       </div>
       <div class="touch-keys">${BUTTONS.map(([id, label]) =>
-        `<button type="button" data-touch="${id}">${label}</button>`).join('')}</div>`;
+        `<button type="button" data-touch="${id}">${id === 'move' || id === 'guard' ? `<b>${label}</b><small></small>` : label}</button>`).join('')}</div>`;
     root.append(style, this.deck);
     this.stick = this.deck.querySelector('.touch-steer')!;
     this.deck.addEventListener('pointerdown', this.press);
@@ -192,7 +219,14 @@ const CSS = /* css */ `
 .touch-keys button{font:inherit;color:var(--paper);touch-action:none;border:1px solid #c2ab7659;border-radius:3px;
   background:linear-gradient(#c5ac7426,#a6884f0a);letter-spacing:.04em;-webkit-tap-highlight-color:transparent}
 .touch-keys button[data-touch=bomb]{background:#842b22;color:#ffe6b6;border-color:#c8614b}
-.touch-keys button[data-touch=guard]{color:#ffe1a7;border-color:var(--gold2)}
+.touch-keys button[data-state]{padding:0;line-height:1.1;white-space:nowrap}
+.touch-keys button[data-state] small{display:block;margin-top:2px;font-size:clamp(10px,3vw,13px);letter-spacing:0;color:#d9c9a6}
+.touch-keys button[data-state=ready]{color:#ffe1a7;border-color:var(--gold2);background:linear-gradient(#a570393d,#a6884f12)}
+.touch-keys button[data-state=near]{background:#155745;color:#e0fff2;border-color:#8cfad0;box-shadow:inset 0 0 9px #77f0b33b}
+.touch-keys button[data-state=near] small{color:#9fffe0}
+.touch-keys button:is([data-state=off],[data-state=cool]){color:#aaa897;background:#121a1d}
+.touch-keys button[data-state=cool] small{font-variant-numeric:tabular-nums;color:#ffd697}
+.touch-keys button[data-state].held small{color:inherit}
 .touch-keys button[data-touch=pause]{color:var(--paper2);font-size:.88em}
 .touch-keys button.held{color:#261208;background:#edcd8a;border-color:var(--paper)}
 .touch-keys [data-touch=shoot]{display:none}
@@ -202,6 +236,7 @@ const CSS = /* css */ `
 .touch-wings .touch-deck{background:none;border:0;max-width:none;font-size:clamp(13px,2vw,19px)}
 .touch-wings .touch-steer,.touch-wings .touch-keys{width:min(320px,var(--wing));padding:4px;gap:3px}
 .touch-wings .touch-keys{background:#0e1516cd}
+@media(max-width:660px){.touch-wings .touch-keys button[data-state] small{font-size:11px}}
 @media(max-height:600px){
   .touch-wings .host{padding-top:10px}
   .touch-wings .quick-status{font-size:11px;line-height:1.15}

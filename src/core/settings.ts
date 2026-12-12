@@ -6,7 +6,8 @@ const HI_KEY = 'inksky.hiscore.v1';
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    // 旧版关闭单键后 JSON 会省略 quickMove。已有设置按原选择读取，新玩家才随设备切换。
+    if (raw) return { ...DEFAULT_SETTINGS, quickMove: undefined, ...JSON.parse(raw) };
   } catch { /* 隐私模式等 */ }
   return { ...DEFAULT_SETTINGS };
 }

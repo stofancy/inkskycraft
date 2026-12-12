@@ -43,14 +43,16 @@ try {
   };
   const state = () => page.evaluate(() => {
     const g=window.__game, w=g.world;
-    return {scene:g.state,quick:g.settings.quickMove, last:w.moves.lastId, total:w.moves.total,
+    return {scene:g.state,quick:g.settings.quickMove, selected:w.moves.hud.quickId, last:w.moves.lastId, total:w.moves.total,
+      guard:w.moves.hud.moves.find(m=>m.id==='guard').cooldown, armed:w.moves.hud.guardPending,
+      stop:w.moves.hitstopRemaining, returned:w.riposte.count, invuln:w.player.invuln,
       label:document.querySelector('.scr:not([aria-hidden]) .quick-row .ms')?.textContent,
       feedback:w.moves.feedback, ink:w.player.ink};
   });
   const row = '.scr:not([aria-hidden]) .quick-row';
   await page.setViewport({width:1440,height:900});
   await enter();
-  await page.click('.title-menu .mi:nth-child(3)');
+  await page.click('.title-menu ::-p-text(设 置)');
   await wait(480);
   assert.equal((await state()).label,'关');
   await page.click(row);
@@ -66,7 +68,42 @@ try {
   await tap('KeyU');
   assert.match((await state()).feedback,/冷却/);
   await shot('cooldown');
+  await page.evaluate(()=>{
+    const w=window.__game.world;
+    w.clearBullets(false);
+    w.shoot(w.player.x,w.player.y-86,0,0,{hard:true});
+  });
+  const before=await state();
+  await page.keyboard.down('KeyE');
+  await tick(1);
+  const pending=await state();
+  assert.equal(pending.armed,true,'只有硬弹时只显示预判圈');
+  assert.equal(pending.stop,0,'空护身不能触发顿帧');
+  assert.ok(pending.ink>=before.ink && pending.invuln<=before.invuln);
+  await page.keyboard.up('KeyE');
+  await tick(18);
+  const missed=await state();
+  assert.equal(missed.armed,false);
+  assert.ok(missed.ink>=before.ink && missed.invuln<=before.invuln);
+  assert.equal(missed.guard,0);
+  assert.equal(missed.stop,0);
+  assert.equal(missed.returned,before.returned);
+  assert.equal(missed.total,before.total);
+  assert.match(missed.feedback,/不耗墨/);
+  const incoming=()=>page.evaluate(()=>{
+    const w=window.__game.world;
+    w.shoot(w.player.x,w.player.y-86,0,0);
+  });
   await tap('KeyE');
+  await page.evaluate(()=>{window.__game.world.player.ink=.1;});
+  await incoming();await tick(15);
+  assert.equal((await state()).total,before.total,'预判期间墨量下降，不得透支反弹');
+  await page.evaluate(()=>{const w=window.__game.world;w.clearBullets(false);w.player.ink=1;});
+  await tap('KeyE');
+  await incoming();await tick(1);
+  assert.equal((await state()).returned,before.returned+1);
+  assert.equal((await state()).guard,6);
+  assert.ok(Math.abs((await state()).ink-.82)<.001);
   assert.equal((await state()).last,'guard','护身独立于单键设置');
   await tap('Escape');await wait(440);
   assert.equal((await state()).scene,'paused');
@@ -109,6 +146,33 @@ try {
   await tap('Escape');
   await tap('ArrowDown');await tap('ArrowLeft');await tap('KeyF');
   assert.equal((await state()).last,'counter','关闭单键后方向指令恢复');
+
+  // 旧存档关单键后不写 quickMove 字段。即使此时切换触屏也必须保留方向指令。
+  await page.setViewport({width:390,height:844,hasTouch:true,isMobile:true});
+  await enter();
+  assert.equal(await page.evaluate(()=>window.__game.input.device),'touch');
+  assert.equal((await state()).selected,undefined);
+  await page.evaluate(()=>localStorage.removeItem('inksky.settings.v1'));
+  await enter();
+  assert.equal((await state()).selected,'cut','无存档首次触控应默认破阵');
+  await page.evaluate(()=>{const g=window.__game;g.onSettingsChange({...g.settings,masterVol:.54});});
+  await enter();
+  assert.equal((await state()).selected,'cut','仅改音量仍按设备给出默认招式');
+  await tap('ArrowDown');
+  assert.equal((await state()).selected,undefined,'切回键盘默认方向指令');
+  await page.evaluate(()=>{
+    const pad={connected:true,mapping:'standard',axes:[.8,0],buttons:[]};
+    Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[pad]});
+    window.tick(1);
+    delete navigator.getGamepads;
+  });
+  assert.equal(await page.evaluate(()=>window.__game.input.device),'gamepad');
+  assert.equal((await state()).selected,undefined,'标准手柄默认方向指令');
+  await page.touchscreen.tap(2,2);await tick(1);
+  assert.equal((await state()).selected,'cut');
+  await page.evaluate(()=>{const g=window.__game;g.onSettingsChange({...g.settings,quickMove:'dash'});});
+  await enter();
+  assert.equal((await state()).selected,'dash','已有单键选择刷新后仍优先于触屏默认值');
   assert.deepEqual(errors,[]);
-  console.log('已验证存档、按键优先级、冷却、墨量、护身、暂停换招、标准手柄 R3、关闭后方向指令和三种宽度');
+  console.log('已验证新旧存档、触屏与键盘手柄切换、按键优先级、冷却、墨量、护身预判、暂停换招、标准手柄 R3、关闭后方向指令和三种宽度');
 } finally { await browser.close(); }

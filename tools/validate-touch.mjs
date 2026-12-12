@@ -75,7 +75,7 @@ try {
 
   await viewport(390,844);
   if (process.env.SHOT_NOVK) await page.evaluateOnNewDocument(()=>{
-    if (location.protocol.startsWith('http')) localStorage.setItem('inksky.settings.v1',JSON.stringify({renderScale:.5,quality:'high'}));
+    if (location.protocol.startsWith('http')) localStorage.setItem('inksky.settings.v1',JSON.stringify({renderScale:.5,quality:'high',quickMove:'auto'}));
   });
   await page.goto(base+'?stage=1&god=1&skip=10',{waitUntil:'load'});
   await page.waitForSelector('.touch-deck:not([hidden])',{timeout:90000});
@@ -139,18 +139,25 @@ try {
   await foreground.close();
   report.checks.push('切到后台并返回，飞行与画笔均停止');
 
+  assert.equal(await page.$eval('[data-touch=move] b',el=>el.textContent),'破阵','首次触屏默认单键破阵');
   await page.evaluate(()=>{
-    const g=window.__game;
-    g.world.player.ink=1;
-    g.onSettingsChange({...g.settings,quickMove:'cut'});
+    const w=window.__game.world;
+    w.player.ink=1;
+    w.shoot(w.player.x,w.player.y-86,0,0);
   });
+  await frame();
+  assert.equal(await page.$eval('[data-touch=guard] small',el=>el.textContent),'可反击');
+  await shot('guard-ready');
   await tap('guard');
   assert.equal(await page.evaluate(()=>window.__game.world.moves.lastId),'guard');
+  assert.equal(await page.$eval('[data-touch=guard]',el=>el.dataset.state),'cool');
   await dispatch('touchStart',await center('move'));
   await frame();
   assert.ok(await page.evaluate(()=>window.__game.input.down('move') && window.__game.world.moves.lastId==='cut'));
   await dispatch('touchEnd');
   await clear();
+  assert.equal(await page.$eval('[data-touch=move]',el=>el.dataset.state),'cool');
+  await shot('move-cooldown');
   const bombs=await page.evaluate(()=>window.__game.world.player.bombs);
   await tap('bomb');
   assert.equal(await page.evaluate(()=>window.__game.world.player.bombs),bombs-1);
@@ -204,7 +211,7 @@ try {
       const previous = await page.evaluate(()=>window.__game.settings.quickMove);
       await row('单键出招');
       assert.notEqual(await page.evaluate(()=>window.__game.settings.quickMove),previous);
-      assert.match(await page.$eval(panel+' .quick-info',el=>el.innerText),/点「招式」.*耗墨/);
+      assert.match(await page.$eval(panel+' .quick-info',el=>el.innerText),/点「追击」.*耗墨/);
     }
     await row('设置');
     await checkPage('settings',width,'.settings-panel');
@@ -224,7 +231,7 @@ try {
     await row('操作说明');
     assert.match(await checkPage('how',width,'.wide .how'),/按住「射击」/);
     await row('进阶出招表');
-    assert.match(await checkPage('advanced',width,'.book-open'),/「招式」已固定/);
+    assert.match(await checkPage('advanced',width,'.book-open'),/点「追击」使出飞身追击/);
     await swipe({x:width/2,y:height-70},0,-150);
     assert.ok(await page.$eval(panel,e=>e.scrollTop>0));
     await back();

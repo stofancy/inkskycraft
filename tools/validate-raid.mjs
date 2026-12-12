@@ -228,6 +228,7 @@ try {
   const pad=await page.evaluate(()=>{
     const g=window.__game,w=g.world;
     const buttons=Array.from({length:16},(_,i)=>({value:i===10?1:0,pressed:i===10}));
+    w.shoot(w.player.x,w.player.y-86,0,0);
     Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[{connected:true,buttons,axes:[0,0]}]});
     const before=w.moves.total;
     tick();

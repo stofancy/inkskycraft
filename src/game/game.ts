@@ -67,7 +67,7 @@ export class Game implements UIEvents {
     this.world.fx.shakeEnabled = s.screenShake;
     this.world.fx.density = s.quality === 'ultra' ? 2 : 1;
     this.world.player.autoFire = !!s.autoFire;
-    this.world.moves.quickMove = ACTIVE_MOVES.find(m => m.id === s.quickMove);
+    this.world.moves.quickChoice = s.quickMove;
     this.r.setQuality(s.quality);
     if (Math.abs(this.r.renderScale - s.renderScale) > 1e-3) this.r.setRenderScale(s.renderScale);
   }

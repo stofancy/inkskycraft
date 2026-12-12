@@ -37,8 +37,8 @@ export interface Settings {
   screenShake: boolean;
   /** 出现敌人时自动连射。 */
   autoFire?: boolean;
-  /** 未指定时保留方向指令。护身始终有独立按键。 */
-  quickMove?: Exclude<MoveId, 'guard'>;
+  /** auto 随输入设备切换。未指定表示沿用方向指令。护身始终有独立按键。 */
+  quickMove?: Exclude<MoveId, 'guard'> | 'auto';
   masterVol: number; // 0..1
   musicVol: number;  // 0..1
   sfxVol: number;    // 0..1
@@ -50,6 +50,7 @@ export const DEFAULT_SETTINGS: Settings = {
   quality: 'ultra',
   screenShake: true,
   autoFire: true,
+  quickMove: 'auto',
   masterVol: 0.8,
   musicVol: 0.7,
   sfxVol: 0.8,
@@ -109,7 +110,7 @@ export interface HudState {
   passives?: { id:string; name:string; icon:string; timer:number; triggers:number }[];
   growth?: { brush: number; bomb: number; talents: number };
   combo?: string;
-  activeMoves?: { feedback: string; history: string; moves: { id: string; name: string; input: string; cost: number; cooldown: number; available: boolean }[] };
+  activeMoves?: { feedback: string; history: string; quickId?: string; guardPending?: boolean; moves: { id: string; name: string; input: string; cost: number; cooldown: number; available: boolean }[] };
   challenge?: { title: string; hint: string; action: 'bomb' | 'focus'; remaining: number; duration: number } | null;
 }
 

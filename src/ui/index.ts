@@ -14,7 +14,8 @@ import { TALENTS } from '../game/progression';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
 import { defaultTestOptions, PRACTICE_MISSIONS } from '../game/test-options';
 import { COMBO_MOVES } from '../game/combos';
-import { ACTIVE_MOVES } from '../game/moves';
+import { ACTIVE_MOVES, quickMoveFor } from '../game/moves';
+import { bindTouchMoves } from './touch';
 
 const CN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -153,6 +154,8 @@ export function createUI(): GameUI & PresentationUI {
   let compact = false;
   let u = 1;
   let device: InputState['device'] = 'keyboard';
+  let touchMoves: ReturnType<typeof bindTouchMoves>;
+  const selectedMove = () => quickMoveFor(settings.quickMove, device);
   let curDiff: Difficulty = 'normal';
   let screenData: ScreenData = {};
   let baseData: ScreenData = {};
@@ -292,7 +295,7 @@ export function createUI(): GameUI & PresentationUI {
     const brushHint = device === 'touch' ? '滑动左侧摇杆，在战场画墨' : device === 'gamepad' ? '按住 RT 用摇杆运笔' : '鼠标拖画或 C + 方向键';
     const guard = s.activeMoves?.moves.find(m => m.id === 'guard');
     const guardKey = device === 'touch' ? '点按' : device === 'gamepad' ? 'L3' : 'E';
-    const hint = s.guardInRange ? guardKey + ' 护身 · 反弹身边敌弹' :
+    const hint = s.activeMoves?.guardPending ? '护身 · 等待普通弹' : s.guardInRange ? guardKey + ' 护身 · 反弹身边敌弹' :
       guard && guard.cooldown > 0 ? '护身冷却 ' + (Math.ceil(guard.cooldown * 10) / 10).toFixed(1) + ' 秒' :
       s.inkReady ? brushHint : '擦弹、击破可回墨';
     setText('brushKey', s.brushActive ? '松开落笔' : hint);
@@ -335,7 +338,8 @@ export function createUI(): GameUI & PresentationUI {
 
     // 出招表保留在暂停页，实战只提示本次结果。
     const active = s.activeMoves;
-    const quick = active?.moves.find(m => m.id === settings.quickMove);
+    const quick = active?.moves.find(m => m.id === active.quickId);
+    if (device === 'touch') (touchMoves ??= bindTouchMoves(ik))?.(s, quick, guard);
     const key = device === 'gamepad' ? 'R3' : device === 'touch' ? '招' : 'F';
     const wait = quick && quick.cooldown > 0 ? ` · ${Math.ceil(quick.cooldown)}秒` : '';
     setText('quick', quick ? `${key}　${quick.name}${wait}` : '');
@@ -1011,10 +1015,10 @@ export function createUI(): GameUI & PresentationUI {
   }
 
   function quickHelp(): string {
-    const m = ACTIVE_MOVES.find(m => m.id === settings.quickMove);
+    const m = selectedMove();
     if (device === 'touch') return m
-      ? `点「招式」使出${m.name}。耗墨 ${Math.round(m.cost * 100)}%，冷却 ${m.cooldown} 秒。再点本行换招。`
-      : '点这里选招，战斗中点「招式」。';
+      ? `点「${m.name.slice(-2)}」，${m.effect}。耗墨 ${Math.round(m.cost * 100)}%，冷却 ${m.cooldown} 秒。点此换招。`
+      : '摇杆输入方向后点「招式」。点本行可改成单键出招。';
     const key = device === 'gamepad' ? 'R3' : 'F / U';
     return m
       ? `${key} · ${m.effect} · ${Math.round(m.cost * 100)}% 墨 · ${m.cooldown} 秒`
@@ -1039,6 +1043,8 @@ export function createUI(): GameUI & PresentationUI {
     } else if (!touch) back?.remove();
     const info = p.querySelector('.quick-info');
     if (info) info.textContent = quickHelp();
+    const current = p.querySelector('.quick-row .ms');
+    if (current) current.textContent = selectedMove()?.name ?? '关';
     const legend = p.querySelector('.move-legend');
     if (legend) legend.textContent = moveLegend();
     for (const el of p.querySelectorAll<HTMLElement>('[data-command]')) {
@@ -1049,8 +1055,8 @@ export function createUI(): GameUI & PresentationUI {
       const fire = settings.autoFire ? '有敌人时自动射击' : '按住「射击」连续开火';
       const guide = [
         ['飞行', '左下滑动，松手停下'], ['射击', fire], ['一笔', '右手在战场拖画，松手落笔'],
-        ['集中', '按住慢飞，松手恢复'], ['护身', '反弹身边普通弹'], ['换色', '切换武器'],
-        ['泼墨', '消耗一次泼墨，清除敌弹'], ['招式', '在暂停页选好招式，轻点使出'],
+        ['集中', '按住慢飞，松手恢复'], ['护身', '亮绿后反弹普通弹，接到才耗墨'], ['换色', '切换武器'],
+        ['泼墨', '消耗一次泼墨，清除敌弹'], [selectedMove()?.name.slice(-2) ?? '招式', selectedMove() ? '轻点出招，在暂停页换招' : '按方向指令后点按出招'],
       ];
       how.innerHTML = touch
         ? guide.map(([a, k]) => `<div class="a">${a}</div><div class="k">${k}</div>`).join('')
@@ -1074,13 +1080,13 @@ export function createUI(): GameUI & PresentationUI {
     const value = row.el.querySelector<HTMLElement>('.ms')!;
     const info = h('small', 'quick-info', '', row.el);
     const paint = () => {
-      const m = ACTIVE_MOVES.find(m => m.id === settings.quickMove);
-      value.textContent = m?.name ?? '关';
+      value.textContent = selectedMove()?.name ?? '关';
       info.textContent = quickHelp();
     };
     const cycle = (delta: number) => {
       const count = choices.length + 1;
-      const i = settings.quickMove ? choices.indexOf(settings.quickMove) : -1;
+      const current = selectedMove()?.id;
+      const i = choices.findIndex(id => id === current);
       settings.quickMove = choices[(i + delta + count) % count];
       paint();
       const legend = scr.querySelector('.move-legend');
@@ -1220,9 +1226,9 @@ export function createUI(): GameUI & PresentationUI {
   }
 
   function moveLegend() {
-    const quick = ACTIVE_MOVES.find(m => m.id === settings.quickMove);
+    const quick = selectedMove();
     if (device === 'touch') return (quick
-      ? `「招式」已固定为${quick.name}。关闭单键出招后可用下方指令。`
+      ? `点「${quick.name.slice(-2)}」使出${quick.name}。关闭单键出招后可用下方指令。`
       : '用摇杆依次推向箭头方向，再点「招式」。连续同向先松手，也可在暂停页固定一招。') +
       '「护身」可直接点按。被动满足条件时自动触发。';
     return 'E / L3 随时护身。' + (quick

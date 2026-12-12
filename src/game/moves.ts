@@ -1,13 +1,13 @@
 import { DirectionBuffer, directionFromAxes, type Command } from '../core/commands';
 import { clamp, segDist2 } from '../core/math';
 import { RS } from '../gl/ribbons';
-import { PLAY_H, PLAY_W, type MoveId, type WeaponColor } from '../types';
+import { PLAY_H, PLAY_W, type InputState, type MoveId, type Settings, type WeaponColor } from '../types';
 import type { Enemy } from './enemy';
 import type { World } from './world';
 
 export interface ActiveMove extends Command { id: MoveId; name: string; input: string; effect: string; cost: number; cooldown: number }
 
-const GUARD: ActiveMove = { id: 'guard', name: '回墨护身', sequence: [2, 2, 8, 8], input: '↓ ↓ ↑ ↑', window: 1.4, cost: 0.18, cooldown: 6, effect: '反弹身边普通敌弹，硬弹与激光仍需躲避' };
+const GUARD: ActiveMove = { id: 'guard', name: '回墨护身', sequence: [2, 2, 8, 8], input: '↓ ↓ ↑ ↑', window: 1.4, cost: 0.18, cooldown: 6, effect: '反弹身边普通弹，最多提前 0.3 秒按。接到才耗墨，硬弹与激光仍需躲避' };
 
 export const ACTIVE_MOVES: readonly ActiveMove[] = [
   GUARD,
@@ -16,6 +16,11 @@ export const ACTIVE_MOVES: readonly ActiveMove[] = [
   { id: 'assist', name: '伙伴合击', sequence: [4, 2, 6], input: '← ↓ →', window: 1.2, cost: 0.25, cooldown: 10, effect: '伙伴锁定同一目标，各执行一次追击、护送或牵制' },
   { id: 'counter', name: '回身反击', sequence: [2, 4], input: '↓ ←', window: 1.2, cost: 0.10, cooldown: 5, effect: '0.4 秒内拦一发普通敌弹，返出 45 点墨锋；硬弹与激光穿过' },
 ];
+
+export function quickMoveFor(choice: Settings['quickMove'], device: InputState['device']) {
+  const id = choice === 'auto' ? (device === 'touch' ? 'cut' : undefined) : choice;
+  return id && ACTIVE_MOVES.find(m => m.id === id);
+}
 
 /** 按序列长度降序排列；同长度下三正交向跨度的 assist 优先于后缀重叠的 cut，消除 ←↙↓↘→ 歧义。 */
 const SORTED_MOVES: readonly ActiveMove[] = [...ACTIVE_MOVES].sort((a, b) =>
@@ -33,11 +38,13 @@ interface Dash { left: number; traveled: number; visual: Visual }
 interface Counter { left: number; angle: number }
 
 const GUARD_RADIUS = 155;
+const GUARD_LEAD = .3;
 const arcScratch = new Float32Array(33 * 2);
 
 export class MoveSystem {
   readonly buffer = new DirectionBuffer();
-  quickMove?: ActiveMove;
+  quickChoice: Settings['quickMove'] = 'auto';
+  private guardLead = 0;
   private time = 0;
   private readonly readyAt = new Map<string, number>();
   private visuals: Visual[] = [];
@@ -56,7 +63,7 @@ export class MoveSystem {
 
   constructor(readonly w: World) {}
 
-  resetInput(): void { this.buffer.clear(); }
+  resetInput(): void { this.buffer.clear(); this.guardLead = 0; }
 
   resetStage(): void {
     this.resetInput();
@@ -147,25 +154,47 @@ export class MoveSystem {
       return;
     }
     this.buffer.sample(directionFromAxes(input.axisX, input.axisY), this.time);
+    // 护身可以略早按。等弹期间只有范围提示，反弹、耗墨、顿帧和冷却都在接到时结算。
+    if (this.guardLead > 0 && !input.pressed('move')) {
+      if (this.guardInRange) {
+        this.cast(GUARD);
+        return;
+      }
+      this.guardLead -= realDt;
+      if (this.guardLead < 1e-6) {
+        this.guardLead = 0;
+        this.say('未接到普通弹 · 不耗墨', true);
+      }
+      return;
+    }
     // E / L3 始终护身。闪避时刚好经过出招方向也不会误触突进。
     let move = GUARD;
     if (!input.pressed('guard')) {
       if (!input.pressed('move')) return;
       // 选定单键出招后，躲弹时的方向变化不参与匹配。消耗、冷却与护身优先级共用。
-      move = this.quickMove ?? SORTED_MOVES.find(m => this.buffer.matches(m, this.time)) ?? GUARD;
+      move = quickMoveFor(this.quickChoice, input.device) ?? SORTED_MOVES.find(m => this.buffer.matches(m, this.time)) ?? GUARD;
     }
     const cd = this.remaining(move);
     if (cd > 0) { this.say(`${move.name} · 冷却 ${cd.toFixed(1)} 秒`); return; }
     if (move.id === 'assist' && !this.hasActiveCompanion()) { this.say('没有出战伙伴'); return; }
     if (p.ink < move.cost) { this.say(`墨不足 · 需要 ${Math.round(move.cost * 100)}%`); return; }
+    if (move.id === 'guard' && !this.guardInRange) {
+      this.resetInput();
+      this.guardLead = GUARD_LEAD;
+      return;
+    }
     // 招式扣墨前先确认至少一位能出手。满墨时算盘也不能单靠本次扣墨触发回墨。
     if (move.id === 'assist' && !this.w.companions.supply(1)) {
       this.say('伙伴未出手 · 靠近敌人再试');
       return;
     }
 
+    this.cast(move);
+  }
+
+  private cast(move: ActiveMove): void {
     this.resetInput();
-    p.ink -= move.cost;
+    this.w.player.ink -= move.cost;
     this.readyAt.set(move.id, this.time + move.cooldown);
     this.execute(move);
     this.total++;
@@ -208,6 +237,8 @@ export class MoveSystem {
     return {
       feedback: this.feedback,
       history: this.buffer.icons,
+      quickId: quickMoveFor(this.quickChoice, this.w.input.device)?.id,
+      guardPending: this.guardLead > 0,
       moves: ACTIVE_MOVES.map((m) => ({
         id: m.id, name: m.name, input: m.input, cost: m.cost, cooldown: this.remaining(m),
         available: baseOk && (m.id !== 'assist' || hasComp),
@@ -362,6 +393,14 @@ export class MoveSystem {
         }
         r.ribbonMid.strip(pts, width, RS.Calligraphy, cr, cg, cb, alpha);
       }
+    }
+    if (this.guardLead > 0) {
+      for (let i = 0; i <= 32; i++) {
+        const a = i * Math.PI / 16;
+        arcScratch[i * 2] = p.x + Math.cos(a) * GUARD_RADIUS;
+        arcScratch[i * 2 + 1] = p.y + Math.sin(a) * GUARD_RADIUS;
+      }
+      r.ribbonTop.strip(arcScratch, 4, RS.Wall, .18, 1.4, 1.2, .75);
     }
     if (this.counter) {
       for (let i = 0; i <= 32; i++) {
