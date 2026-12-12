@@ -221,27 +221,34 @@ export class World implements G {
   }
 
   /** 只留本幕开局时能从上一幕带来的东西。敌弹、行动和计时由 resetStage 清空。 */
-  captureStageStart(): () => void {
+  captureStageStart() {
     const { score, extendIdx, medalIdx } = this;
     const { lives, bombs, power, weapon, missile, ink } = this.player;
     const { total, lastId } = this.moves;
-    const combos = this.combos.total;
     const team = this.companions.team.map(({level, xp, effective}) => ({level, xp, effective}));
-    const stats = { ...this.companions.stats };
-    const restoreGrowth = this.progression.captureGrowth();
-    const restoreBag = this.shop.captureBag();
-    return () => {
-      this.score = score;
-      this.extendIdx = extendIdx;
-      this.medalIdx = medalIdx;
-      Object.assign(this.player, { lives, bombs, power, weapon, missile, ink });
-      Object.assign(this.moves, { total, lastId });
-      this.combos.total = combos;
-      this.companions.team.forEach((member, i) => Object.assign(member, team[i]));
-      Object.assign(this.companions.stats, stats);
-      restoreGrowth();
-      restoreBag();
+    return {
+      score, extendIdx, medalIdx, lives, bombs, power, weapon, missile, ink,
+      total, lastId, combos:this.combos.total, team, stats:{ ...this.companions.stats },
+      growth:this.progression.captureGrowth(), bag:this.shop.captureBag(),
     };
+  }
+
+  restoreStageStart(data: ReturnType<World['captureStageStart']>) {
+    this.score = data.score;
+    this.extendIdx = data.extendIdx;
+    this.medalIdx = data.medalIdx;
+    const { lives, bombs, power, weapon, missile, ink, total, lastId } = data;
+    Object.assign(this.player, { lives, bombs, power, weapon, missile, ink });
+    Object.assign(this.moves, { total, lastId });
+    this.combos.total = data.combos;
+    this.companions.team.forEach((member, i) => {
+      const {level,xp,effective} = data.team[i];
+      Object.assign(member, { level, xp, effective });
+    });
+    const {damage, blocked, bound} = data.stats;
+    Object.assign(this.companions.stats, { damage, blocked, bound, ink:data.stats.ink });
+    this.progression.restoreGrowth(data.growth);
+    this.shop.restoreBag(data.bag);
   }
 
   // ================================================================ 每帧

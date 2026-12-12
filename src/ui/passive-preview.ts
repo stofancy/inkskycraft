@@ -177,13 +177,14 @@ function feathers(s: Scene, pierce: boolean): string {
 }
 
 function beam(s: Scene, ward: boolean): string {
-  let art = s.break(91, 37, 19, sky) + s.break(165, 38, 49, sky);
-  const lance = path('M0 109V9', '#288483', 12) + path('M0 109V9', jade, 7) + s.show(path('M0 109V9', paper, 3.5), 19, 80);
+  let art = s.break(91, 37, 19, sky) + s.break(165, 38, 34, gold);
+  const lance = path('M0 109V9', '#288483', 13) + path('M0 109V9', jade, 9)
+    + s.show(path('M0 109V9', gold, 5) + path('M0 109V9', paper, 1.5), 16, 49);
   const tilt = s.still ? 'transform="rotate(10 0 109)"' : '';
-  const laser = `<g ${tilt}>${s.track('rotate', [[22, '0 0 109'], [26, '10 0 109'], [55, '10 0 109'], [60, '0 0 109']])}${lance}</g>`;
-  art += s.move(s.show(laser, 0, 80) + at(0, 122, ship),
-    [[0, 91, 0], [22, 91, 0], [44, 143, 0], [49, 153, 0], [75, 153, 0], [100, 91, 0]], 3);
-  if (s.still) art += path('M48 122h63l-9-6m9 6-9 6', sky, 3) + path('M91 108V51', '#91ddf369', 4);
+  const laser = `<g ${tilt}>${s.track('rotate', [[20, '0 0 109'], [24, '10 0 109'], [35, '10 0 109'], [40, '0 0 109']])}${lance}</g>`;
+  art += s.move(s.show(laser, 0, 55) + at(0, 122, ship),
+    [[0, 91, 0], [20, 91, 0], [30, 138, 0], [34, 153, 0], [75, 153, 0], [100, 91, 0]], 3);
+  if (s.still) art += path('M48 122h63l-9-6m9 6-9 6', sky, 3) + path('M91 108V51', '#ffd57899', 4);
   if (ward) {
     art += s.show('<ellipse cx="91" cy="119" rx="46" ry="25" fill="#286a7759" stroke="#91ddf3" stroke-width="3"/>', 19, 46);
     art += pellets(s, [64, 90, 112], 95, 33, 3);
@@ -202,21 +203,15 @@ function lightning(s: Scene, chain: boolean): string {
     art += bolt('M55 29L86 21 103 35 139 26 135 37 181 42', 42, 77, 4);
     if (!s.still) art += s.flare(181, 42, 50, violet, 1.6);
   } else {
-    art += at(82, 90, bird(violet), .85);
-    art += s.break(174, 70, 76, violet);
-    art += s.break(82, 35, 68, violet);
-    art += s.show(s.trace('M82 87Q50 55 82 35', violet, 2.5, 10, 24), 10, 39);
-    art += s.show(at(82, 35, target), 22, 74);
-    const head = 'M120 109L93 83 104 75 71 57 82 35';
-    art += bolt(head, 31, 73, 3);
-    if (!s.still) {
-      // 集中时首道雷更粗。松开后，两道雷均分火力。
-      const fork = 'M120 109L153 86 148 80 174 70';
-      art += s.show(path(head, paper, 5), 36, 55);
-      art += s.show(s.trace(fork, violet, 2, 37, 41), 37, 59);
-      art += bolt(fork, 52, 79, 3);
-    }
-    if (!s.still) art += s.flare(82, 35, 37, violet);
+    // 首雷锁住远敌，墨鸢缚住同一架，重击从上方劈下。
+    art += s.move(at(0, 0, kite, .85), [[0, 180, 21], [35, 180, 37], [53, 174, 74], [80, 180, 50], [100, 180, 21]], 2)
+      + s.break(85, 45, 53, violet);
+    art += bolt('M120 109L94 86 106 78 78 59 85 45', 6, 59, 3);
+    art += s.move(at(0, 0, bird(violet), .85), [[15, 78, 105], [28, 63, 85], [62, 63, 85], [80, 78, 105]]);
+    art += s.show(s.trace('M63 82Q41 51 85 45', violet, 2.5, 23, 36), 22, 56);
+    art += s.show(at(85, 45, target), 35, 60);
+    const strike = 'M108 4L82 23 97 20 85 45';
+    art += bolt(strike, 48, 65, 6) + s.show(s.trace(strike, gold, 3, 48, 52), 48, 65);
   }
   return art;
 }

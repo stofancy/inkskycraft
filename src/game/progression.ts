@@ -10,8 +10,8 @@ export interface Talent { id: string; name: string; route: string; description: 
 
 export const TALENTS: Talent[] = [
   { id: 'R1', name: '双路火羽', route: '朱 · 扫射', description: '双翼齐射。按住集中收拢火羽，一轮三羽同中一敌，炸出金花追加伤害。', preview: 'split', icon: '羽', max: 1 },
-  { id: 'B1', name: '偏转光束', route: '青 · 贯穿', description: '集中时横移斜扫，停下自动回正。照住同一目标，光芯亮起时增伤两成。', preview: 'beam', icon: '光', max: 1 },
-  { id: 'T1', name: '定点落雷', route: '雷 · 追猎', description: '墨鸢缚敌，首雷追击标记并重击一次。按住集中猛攻，松开分雷清场。', preview: 'mark', icon: '雷', max: 1 },
+  { id: 'B1', name: '偏转光束', route: '青 · 贯穿', description: '按住集中，横移斜扫。0.6 秒内换靶保留蓄力，金芯亮起时增伤两成。', preview: 'beam', icon: '光', max: 1 },
+  { id: 'T1', name: '定点落雷', route: '雷 · 追猎', description: '墨鸢沿首道雷弧缚住远敌。首雷优先追击标记，落雷追加一次重击。', preview: 'mark', icon: '雷', max: 1 },
   { id: 'W1', name: '回笔再斩', route: '执笔 · 斩', description: '划线穿过敌群。收笔后，金锋沿原路倒斩一遍。与留圈封敌二选一。', preview: 'echo', icon: '笔', exclusive: 'W2', max: 1 },
   { id: 'W2', name: '留圈封敌', route: '执笔 · 封', description: '画圈设伏 4 秒。困住入圈的杂兵，每半秒灼伤圈内所有敌人。与回笔再斩二选一。', preview: 'seal', icon: '圈', exclusive: 'W1', max: 1 },
   { id: 'I1', name: '随行墨池', route: '泼墨 · 突进', description: '泼墨后，墨池跟随你 6 秒，灼伤靠近的敌人。', preview: 'poolMoving', icon: '池', exclusive: 'I2', max: 1 },
@@ -45,6 +45,7 @@ export class Progression {
   fields: Field[] = [];
   private echoes: Echo[] = [];
   private choicesClaimed = new Set<string>();
+  private pastOffers: { weapon: string; ids: string[] }[] = [];
   private signals = new Map<string, { timer: number; triggers: number }>();
   private circles: Circle[] = [];
   private time = 0;
@@ -74,6 +75,7 @@ export class Progression {
     this.brushXP = this.bombXP = 0;
     this.pendingChoices = 0;
     this.offers = [];
+    this.pastOffers = [];
     this.talents.clear();
     this.choicesClaimed.clear();
     this.signals.clear();
@@ -88,17 +90,24 @@ export class Progression {
   }
 
   captureGrowth() {
-    const { brushLevel, bombLevel, brushXP, bombXP } = this;
-    const talents = [...this.talents];
-    const claimed = new Set(this.choicesClaimed);
-    const signals = structuredClone(this.signals);
-    return () => {
-      this.resetRun();
-      Object.assign(this, { brushLevel, bombLevel, brushXP, bombXP });
-      for (const [id, rank] of talents) this.talents.set(id, rank);
-      this.choicesClaimed = new Set(claimed);
-      this.signals = structuredClone(signals);
+    const { brushLevel, bombLevel, brushXP, bombXP, pendingChoices } = this;
+    return {
+      brushLevel, bombLevel, brushXP, bombXP, pendingChoices,
+      talents: [...this.talents], claimed: [...this.choicesClaimed],
+      offers: this.offers.map(t => t.id), past: structuredClone(this.pastOffers),
+      signals: [...this.signals].map(([id, s]) => ({id, triggers:s.triggers})),
     };
+  }
+
+  restoreGrowth(data: ReturnType<Progression['captureGrowth']>) {
+    this.resetRun();
+    const {brushLevel, bombLevel, brushXP, bombXP, pendingChoices} = data;
+    Object.assign(this, {brushLevel, bombLevel, brushXP, bombXP, pendingChoices});
+    for (const [id, rank] of data.talents) this.talents.set(id, rank);
+    this.offers = data.offers.map(id => this.describe(TALENT_MAP.get(id)!));
+    this.pastOffers = structuredClone(data.past);
+    this.choicesClaimed = new Set(data.claimed);
+    for (const {id,triggers} of data.signals) this.signals.set(id,{timer:0,triggers});
   }
 
   grant(kind: 'combat' | 'brush' | 'bomb' | 'companion', amount = 1): void {
@@ -138,18 +147,41 @@ export class Progression {
   }
 
   offerTalents(): Talent[] {
-    const eligible = TALENTS.filter((t) => this.eligible(t));
+    if (this.pendingChoices && this.offers.length) return this.offers;
+    const eligible = new Map(TALENTS.filter(t => this.eligible(t)).map(t => [t.id, t]));
     const color = this.w.player.weapon === 'red' ? 'R1' : this.w.player.weapon === 'blue' ? 'B1' : 'T1';
-    // 最近选择的流派优先进阶，另留位置给当前武器和其他路径。
-    const upgrades = [...this.talents.keys()].reverse().map((id) => id[0] + '4');
-    const priority = this.talents.size === 0 ? ['W1', 'W2', color]
-      : [...upgrades, color, 'W1', 'W2', this.has('W2') ? 'I2' : 'Q1', 'Q2', 'I1', 'I2', 'W3'];
-    const order = (t: Talent) => {
-      const i = priority.indexOf(t.id);
-      return i < 0 ? priority.length : i;
+    const cards: Talent[] = [];
+    const take = (id: string) => {
+      const t = eligible.get(id);
+      if (t && cards.length < 3) { cards.push(this.describe(t)); eligible.delete(id); }
     };
-    eligible.sort((a, b) => order(a) - order(b));
-    this.offers = eligible.slice(0, 3).map(t => this.describe(t));
+    if (!this.talents.size) {
+      take('W1'); take('W2'); take(color);
+    } else {
+      const past = this.pastOffers;
+      const last = (id: string) => past.findLastIndex(row => row.ids.includes(id));
+      // 不计首轮。连续两次放过的支路让位一轮，刚换的武器仍可立刻入手。
+      const fresh = (id: string) => eligible.has(id) && (
+        past.length < 3 || (id === color && past.at(-1)!.weapon !== this.w.player.weapon) ||
+        !past.at(-1)!.ids.includes(id) || !past.at(-2)!.ids.includes(id)
+      );
+      const oldest = (a: string, b: string) => last(a) - last(b);
+      // 进阶优先照顾新学的一式；错过的进阶仍会回来。
+      const upgrades = [...eligible.keys()].filter(id => id.endsWith('4')).sort(oldest);
+      if (upgrades.length) take(upgrades[0]);
+
+      // 当前武器已成型时，给回斩配追击、给留圈配定点墨池。搭配只占一格。
+      const pairings = this.has('W2') ? ['I2', 'I1', 'Q2', 'Q1'] : ['Q1', 'Q2', 'I1', 'I2'];
+      const match = [color, 'W1', 'W2', ...pairings, 'W3'].find(fresh);
+      if (match) take(match);
+
+      // 最后一格先发没见过的支路，再按上次出现的轮次轮换。还有空位就并排展示互斥选项。
+      const paths = ['Q1', 'Q2', 'I1', 'I2', 'W1', 'W2', 'W3', 'R1', 'B1', 'T1'].filter(fresh).sort(oldest);
+      const other = (match && TALENT_MAP.get(match)?.exclusive) ?? eligible.get(paths[0])?.exclusive;
+      if (cards.length < 2 && other && fresh(other)) take(other);
+      for (const id of [...paths, ...upgrades, ...eligible.keys()]) take(id);
+    }
+    this.offers = cards;
     return this.offers;
   }
 
@@ -166,6 +198,8 @@ export class Progression {
 
   choose(id: string): boolean {
     if (!this.pendingChoices || !this.offers.some((t) => t.id === id)) return false;
+    // 打开成长、看牌和无效点击不消耗轮换；重试按入幕时的记录还原。
+    this.pastOffers.push({ weapon: this.w.player.weapon, ids: this.offers.map(t => t.id) });
     this.talents.set(id, 1);
     this.pendingChoices--;
     this.offers = [];

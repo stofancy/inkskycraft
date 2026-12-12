@@ -16,8 +16,8 @@ try {
     window.requestAnimationFrame = () => 0;
     await last;
     const { world: w, input } = window.__game, p = w.player;
-    let shooting = true;
-    input.down = key => key === 'focus' || (shooting && key === 'shoot');
+    let shooting = true, focus = true;
+    input.down = key => (focus && key === 'focus') || (shooting && key === 'shoot');
     function setup(weapon, power, talents) {
       w.newGame();
       w.resetStage();
@@ -28,7 +28,7 @@ try {
       p.autoFire = false;
       p.y = 1000;
       input.axisX = input.axisY = 0;
-      shooting = true;
+      shooting = focus = true;
     }
     const tank = (distance, x = 450) => w.spawn({ sprite: 'e_chariot', hp: 2000, armor: .9, noCollide: true }, x, p.y - distance);
     function step(frames) {
@@ -63,7 +63,50 @@ try {
     step(20);
     const straight = p.beamTilt, base = damage(far, 8);
     step(36);
-    const locked = damage(far, 8), switched = damage(tank(300), 8);
+    const locked = damage(far, 8), near = tank(300), switched = damage(near, 8);
+    w.remove(far);
+    w.remove(near);
+    step(24);
+    const next = tank(500), resumed = damage(next, 8);
+    w.remove(next);
+    step(42);
+    const lastTarget = tank(500), expired = damage(lastTarget, 8);
+    step(42);
+    focus = false;
+    step(1);
+    focus = true;
+    const released = damage(lastTarget, 8);
+    setup('blue', 3, []);
+    tank(650);
+    step(46);
+    const ordinary = damage(tank(300), 8);
+    const beam = { tilt, straight, base, locked, switched, resumed, expired, released, ordinary };
+
+    // 700 超出墨鸢自主搜索距离，但仍在首雷射程内。分别验证自动落标与主动连招。
+    setup('purple', 1, []);
+    w.companions.setTestSelection(null);
+    const unmarked = damage(tank(700), 125);
+    function markedHit(combo) {
+      setup(combo ? 'blue' : 'purple', 1, ['T1']);
+      w.companions.setTestSelection(null);
+      const enemy = tank(700);
+      if (combo) {
+        const { pressed, weaponPick } = input;
+        input.pressed = key => key === 'focus';
+        input.weaponPick = () => 'purple';
+        step(1);
+        input.pressed = pressed;
+        input.weaponPick = weaponPick;
+      }
+      step(1);
+      const before = w.progression.passiveHud()[0].triggers;
+      step(combo ? 1 : 124);
+      const triggers = w.progression.passiveHud()[0].triggers;
+      const marked = w.companions.isMarked(enemy);
+      p.setWeapon('red', false);
+      return { before, triggers, marked, cleared: !p.thunderLock, damage: enemy.maxHp - enemy.hp };
+    }
+    const marks = { unmarked, auto: markedHit(false), combo: markedHit(true) };
 
     // 只打一轮，区分火羽和连锁附伤，照常走实际扣血逻辑。
     const hits = [], original = w.damage.bind(w);
@@ -141,11 +184,11 @@ try {
     p.setWeapon('purple');
     step(1);
     const changed = draw();
-    return { runs, beam: { tilt, straight, base, locked, switched }, feathers, chain, thunder,
+    return { runs, beam, marks, feathers, chain, thunder,
       shield: { stop, blocked, untouched, through, open, changed } };
   });
 
-  const { runs, beam, feathers, chain } = result;
+  const { runs, beam, marks, feathers, chain } = result;
   for (const [index, { weapon, distance, cards, output }] of runs.entries()) {
     const label = `${weapon} 距离 ${distance}，${cards} 卡`;
     for (const [i, value] of output.entries()) {
@@ -157,7 +200,17 @@ try {
   }
   assert.ok(beam.tilt > 0 && beam.straight === 0 && beam.base > 0, '停移后光束未回正命中');
   assert.ok(Math.abs(beam.locked / beam.base - 1.2) < .001, '持续照射应增伤两成');
-  assert.ok(Math.abs(beam.switched - beam.base) < .001, '换靶应重新聚焦');
+  for (const value of [beam.switched, beam.resumed]) {
+    assert.ok(Math.abs(value - beam.locked) < .001, '偏转光束换靶或短暂扫空后应保持蓄力');
+  }
+  for (const value of [beam.expired, beam.released, beam.ordinary]) {
+    assert.ok(Math.abs(value - beam.base) < .001, '扫空超时、松开集中或未选偏转光束时应重新聚焦');
+  }
+  for (const hit of [marks.auto, marks.combo]) {
+    assert.ok(hit.marked && hit.cleared, '首雷远敌应被墨鸢标记，换色后不得继续锁定');
+    assert.ok(hit.before === 0 && hit.triggers === 1, '标记本身不应抢占落雷重击冷却');
+  }
+  assert.ok(marks.auto.damage > marks.unmarked + 30 && marks.combo.damage > 30, '首雷击中标记应追加重击');
   assert.equal(feathers.length, 6);
   assert.deepEqual(feathers.map(n => n > feathers[0]), [false, false, true, false, false, false], '同轮仅第三羽会心');
   assert.equal(chain.length, 3);
@@ -177,7 +230,7 @@ try {
   assert.ok(shield.open.rays.length && shield.open.rays.every(([, y]) => y < 0), '解锁后光束仍被截断');
   assert.ok(!shield.changed.rays.length && shield.changed.arcs.length, '换紫电首帧仍残留青束或缺少雷弧');
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ samples: runs.length * 8, beam, feathers, chain,
+  console.log(JSON.stringify({ samples: runs.length * 8, beam, marks, feathers, chain,
     contourDamage: thunder.contact, beamStop: shield.stop.y, through: shield.through }));
 } finally {
   await browser.close();

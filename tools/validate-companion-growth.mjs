@@ -43,9 +43,9 @@ try {
       check(dun.count===6 && c.stats.blocked===6*cast,'每次最多六发');
       check(levels(...[[1,1],[2,0],[2,1],[2,2],[3,0]][cast-1]),'升级门槛 '+cast);
       if(cast===3){
-        const restore=w.captureStageStart(); stage();
+        const saved=w.captureStageStart(); stage();
         check(levels(2,1) && c.stats.blocked===18,'跨幕保留');
-        c.resetRun(); restore();
+        c.resetRun(); w.restoreStageStart(saved);
         check(levels(2,1) && dun.effective===18 && c.stats.blocked===18,'开幕快照');
         enemy();
       }

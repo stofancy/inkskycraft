@@ -21,7 +21,7 @@ function setup(talents = ['W1']) {
     power: 3, missile: 1, bombs: 3, lives: 3, weapon: 'purple' };
   const noop = () => {};
   const world = { stageIndex: 1, player, trial: null, brush: { active: false },
-    enemies: [], targetable: e => !e.dead, companions: { supply: () => true },
+    enemies: [], targetable: e => !e.dead && !e.invulnerable, companions: { canPursue: () => true, supply: () => true },
     items: { list: [] }, bullets: { list: [] }, nearestEnemy: () => world.enemies[0],
     damage(e, n) { e.hp -= n; }, audio: { sfx: noop }, sfx: noop, ui: { popup: noop },
     fx: { shockwave: noop, gold: noop, glowSplat: noop, burst: noop } };
@@ -171,7 +171,7 @@ const circle = [370, 410, 530, 410, 530, 590, 370, 590];
   shop.offerChapter(2);
   Object.assign(p, { missile: 4, power: 8, bombs: 7 });
   g.brushLevel = g.bombLevel = 5;
-  w.companions.testSelection = new Set();
+  w.companions.canPursue = () => false;
   assert.equal(shop.purchase('arrow-kit'), false);
   assert.equal(shop.credits, 3);
   shop.skip();
@@ -206,13 +206,38 @@ for (const [stage, chapter, id] of [[1, 2, 'arrow-kit'], [1, 4, 'heart-knot'], [
     assert.equal(shop.state.magnetSeconds, 59.5);
   }
   if (id === 'partner-supply') {
-    w.enemies.push({ x: 450, y: 620 });
+    const close = { x: 450, y: 620, hp: 25, def: {} };
+    const boss = { x: 450, y: 190, hp: 400, def: { boss: {} } };
+    const wing = { x: 280, y: 240, hp: 60, def: {}, parent: boss };
+    const hinge = { x: 280, y: 290, hp: 70, def: {}, parent: wing };
+    w.enemies.push(boss, wing, hinge);
+    const called = [];
+    w.companions.supply = (_, target) => { called.push(target); return false; };
+    shop.update(1);
+    assert.deepEqual(called, [], '远处未命中的首领不能触发');
+    w.lastWeaponTarget = boss;
+    boss.invulnerable = true;
+    shop.update(1);
+    assert.deepEqual(called, [], '无敌阶段保留补给');
+    boss.invulnerable = false;
+    shop.update(1);
+    w.lastWeaponTarget = wing;
+    shop.update(1);
+    p.thunderLock = hinge;
+    shop.update(1);
+    p.thunderLock = undefined;
+    assert.deepEqual(called, [boss, wing, hinge], '命中首领部件时追打对应部件，紫电跟随首雷');
+    assert.equal(shop.state.assistCharges, 1);
+    w.enemies.push(close);
+    w.lastWeaponTarget = null;
     w.companions.supply = () => false;
     shop.update(1);
     assert.equal(shop.state.assistCharges, 1);
-    w.companions.supply = () => true;
+    w.companions.supply = (_, target) => { called.push(target); return true; };
     shop.update(1);
     assert.equal(shop.state.assistCharges, 0);
+    shop.update(1);
+    assert.deepEqual(called, [boss, wing, hinge, close], '空闲伙伴接敌后只消耗一次');
   }
   if (id === 'heart-knot') {
     assert.equal(p.lives, 4);

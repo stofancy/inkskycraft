@@ -1,15 +1,16 @@
 import { polyBounds } from '../core/math';
 import type { World } from './world';
 import type { Progression } from './progression';
+import type { CompanionSystem } from './companion';
 
-export interface ShopCompanions { supply(amount?: number): boolean | void }
+export type ShopCompanions = Pick<CompanionSystem, 'canPursue' | 'supply'>;
 
 export const SHOP_GOODS = [
   { id: 'ink-cache', name: '储墨匣', description: '墨量低于三成时，自动补满一次。', cost: 2, category: '墨术', reason: '留墨救急' },
   { id: 'return-scroll', name: '回锋笺', description: '墨不足七成时，命中或清弹返三成墨。共 3 次。', cost: 2, category: '墨术', reason: '连续运笔' },
   { id: 'seal-pin', name: '定影针', description: '接下来 2 笔画圈，圈心消弹灼敌 4 秒。', cost: 2, category: '墨术', reason: '封住来路' },
   { id: 'arrow-kit', name: '改轨矢', description: '追踪矢升一级，自动追打侧翼。', cost: 2, category: '兵装', reason: '补两翼火力' },
-  { id: 'partner-supply', name: '伙伴补给匣', description: '敌人靠近时，唤来伙伴合击一次。', cost: 2, category: '兵装', reason: '应对突袭' },
+  { id: 'partner-supply', name: '伙伴补给匣', description: '主武器击中首领或敌人贴近时，伙伴自动合击一次。', cost: 2, category: '兵装', reason: '追打首领' },
   { id: 'blank-charm', name: '留白护符', description: '遇险时清除近身普通弹，护体 1 秒。限一次。', cost: 3, category: '守备', reason: '防近身弹' },
   { id: 'magnet-spool', name: '牵星丝', description: '自动吸取全场掉落，持续 60 秒。', cost: 2, category: '守备', reason: '专心躲弹' },
   { id: 'tide-flask', name: '潮生瓶', description: '补 1 发泼墨，可用来全屏消弹。', cost: 2, category: '墨术', reason: '留一发脱险' },
@@ -94,14 +95,14 @@ export class ShopSystem {
   }
 
   captureBag() {
-    const { credits, saved, previous } = this;
-    const state = { ...this.state };
-    return () => {
-      this.credits = credits;
-      this.saved = saved;
-      this.previous = [...previous];
-      Object.assign(this.state, state);
-    };
+    return {credits:this.credits, saved:this.saved, previous:[...this.previous], state:{...this.state}};
+  }
+
+  restoreBag(data: ReturnType<ShopSystem['captureBag']>) {
+    this.credits = data.credits;
+    this.saved = data.saved;
+    this.previous = [...data.previous];
+    for (const key of Object.keys(EMPTY) as (keyof ShopState)[]) this.state[key] = data.state[key];
   }
 
   private available(id: ShopItemId): boolean {
@@ -109,7 +110,7 @@ export class ShopSystem {
     switch (id) {
       case 'arrow-kit': return p.missile < 4;
       case 'forge': return p.power < 8 && p.missile < 4;
-      case 'partner-supply': return !!this.companions && this.world.companions.testSelection?.size !== 0;
+      case 'partner-supply': return !!this.companions?.canPursue();
       case 'tide-flask': return p.bombs < 7;
       case 'bomb-kit': return p.bombs <= 5 && this.progression.bombLevel < 5;
       case 'brush-kit': return this.progression.brushLevel < 5;
@@ -209,11 +210,17 @@ export class ShopSystem {
     if (!Number.isFinite(dt) || dt <= 0) return;
     const w = this.world, p = w.player, s = this.state;
     if (!p.alive || p.entering > 0 || w.trial || w.challengeState) return;
-    if (s.assistCharges > 0 && this.companions) {
-      for (const enemy of w.enemies) {
-        if (!w.targetable(enemy) || (enemy.x - p.x) ** 2 + (enemy.y - p.y) ** 2 > 360 ** 2) continue;
-        if (this.companions.supply(1) !== false) s.assistCharges--;
-        break;
+    if (s.assistCharges > 0 && this.companions?.canPursue()) {
+      // 补给站之后常接远距首领。按主武器的命中点追击，平时保留近身救场。
+      const last = p.thunderLock ?? w.lastWeaponTarget;
+      let root = last;
+      while (root?.parent) root = root.parent; // 铜锁挂在蜃壳上，蜃壳才挂在首领身上。
+      const target = last && root?.def.boss && last.hp > 0 && w.targetable(last)
+        ? last
+        : w.enemies.find(e => e.hp > 0 && w.targetable(e) && (e.x - p.x) ** 2 + (e.y - p.y) ** 2 <= 360 ** 2);
+      if (target && this.companions.supply(1, target)) {
+        s.assistCharges--;
+        w.ui.popup(p.x, p.y - 72, '伙伴补给匣 · 合击', 'chain');
       }
     }
     if (s.inkReserve > 0 && p.ink < .3 && !w.brush.active) {

@@ -70,7 +70,8 @@ export class ComboSystem {
       this.lastName = move.name;
       this.lastTimer = 2.6;
       this.total++;
-      if (move.talent) this.progression.trigger(move.talent);
+      // 标记追雷在首雷真正击中标记时计数，落标本身不抢占重击冷却。
+      if (move.talent && move.id !== 'lance') this.progression.trigger(move.talent);
       this.progression.grant('combat', 2);
       return move.id;
     }
@@ -97,8 +98,8 @@ export class ComboSystem {
     switch (move.id) {
       case 'drawcut': return this.companions.burst('chiyan', 1);
       case 'jade': return this.companions.burst('laodun', 1);
-      case 'prison':
-      case 'lance': return this.companions.burst('moyuan', 1);
+      case 'prison': return this.companions.burst('moyuan', 1);
+      case 'lance': return this.companions.burst('moyuan', 1, this.w.player.thunderLock);
     }
     return false;
   }

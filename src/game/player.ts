@@ -25,6 +25,7 @@ const RED_COUNT = [3, 3, 5, 5, 7, 7, 9, 11];
 const RED_ANGLES = [0, 5, 11, 19, 26, 32].map(deg);
 const WING_ANGLES = [.35, 4.2, 10.5, 13.5, 16.5, 20, 24, 28, 32, 36, 40].map(deg);
 const BEAM_LOCK = .55;
+const BEAM_RELAY = .6;
 const BEAM_TOP = -60;
 const DEATHBOMB_WINDOW = { easy: .6, normal: .5, hard: .4 };
 const THUNDER_N = [1, 1, 2, 2, 3, 3, 4, 5];
@@ -94,6 +95,7 @@ export class Player {
   private thunderRetarget = 0;
   private bolts: ThunderBolt[][] = [];
   private boltT = 0;
+  private lightningStrike?: { bolt: Bolt; at: number };
   private laserOn = 0;
   private beamEndY = BEAM_TOP;
   private beamTilt = 0;
@@ -122,6 +124,13 @@ export class Player {
 
   get sprite(): SpriteInfo {
     return (this.info ??= this.w.r.atlas.get('player'));
+  }
+
+  /** 墨鸢只沿当前仍有效的首雷落点追击，停火和换色时不沿用旧目标。 */
+  get thunderLock(): Enemy | undefined {
+    if (!this.alive || !this.firing || this.weapon !== 'purple') return;
+    const head = this.thunderTargets[0];
+    if (head && head.hp > 0 && this.w.targetable(head)) return head;
   }
 
   gun(name: string): { x: number; y: number } {
@@ -276,6 +285,7 @@ export class Player {
     this.beamTarget = undefined;
     this.beamGrace = this.focusCharge = this.beamTilt = this.steerHold = 0;
     this.thunderRetarget = 0;
+    this.lightningStrike = undefined;
   }
 
   private fire(dt: number): void {
@@ -294,7 +304,6 @@ export class Player {
       if (Math.abs(w.input.axisX) > .1 && !w.brush.steering) {
         this.beamTilt = w.input.axisX * .16;
         this.steerHold = .08;
-        w.progression.trigger('B1');
       } else if ((this.steerHold -= dt) <= 0) {
         this.beamTilt = approach(this.beamTilt, 0, 22, dt);
         if (Math.abs(this.beamTilt) < .006) this.beamTilt = 0;
@@ -442,12 +451,20 @@ export class Player {
         if (w.targetable(e, true) && w.hitSegment(e, g.x, g.y, endX, BEAM_TOP, hw)) hits.push({ e, x: w.hitX, y: w.hitY });
       }
       hits.sort((a, b) => b.y - a.y);
-      // 照住同一处才点亮光芯。短暂横移可续住蓄力，换目标重新聚焦。
+      // 基础光束换靶重蓄。偏转光束可带着已有蓄力横扫，扫空期间只保留、不增蓄。
       const first = hits[0];
+      const relay = w.progression.has('B1');
       if (this.focus && first && !first.e.invulnerable) {
-        if (first.e !== this.beamTarget) this.focusCharge = 0;
+        if (first.e !== this.beamTarget) {
+          if (!relay) this.focusCharge = 0;
+          else if (this.focusCharge > 0 && w.progression.trigger('B1', BEAM_RELAY)) {
+            w.r.partHigh.emitRaw(first.x, first.y, 0, 0, .33, 0, 0, 12, 54, 0, 0,
+              2.1, 1.5, .42, 1, .2, 1.6, 1.28, PK.Ring);
+            w.audio.sfx('ricochet', { vol: .34 });
+          }
+        }
         this.beamTarget = first.e;
-        this.beamGrace = .18;
+        this.beamGrace = relay ? BEAM_RELAY : .18;
         if (this.focusCharge < 1) {
           this.focusCharge = Math.min(1, this.focusCharge + dt / BEAM_LOCK);
           if (this.focusCharge === 1) {
@@ -482,6 +499,8 @@ export class Player {
         // 标记会把首雷从残血杂兵引走，接手那一刻补一记落雷，免得只换了目标。
         const strike = i === 0 && w.companions.isMarked(e) && w.progression.trigger('T1', 3);
         if (strike) {
+          // 目标可能当帧被击破。留住落点，独立于下一帧会换靶的主弧。
+          this.lightningStrike = { bolt: makeBolt(e.x + 22, e.y - 210, e.x, e.y, 13, 3), at: w.real };
           w.fx.hit(e.x, e.y, [1.4, .87, 2.2], 9);
           w.fx.shockwave(e.x, e.y, 64, 2, .2);
           w.audio.sfx('thunder', { vol: .35 });
@@ -733,10 +752,16 @@ export class Player {
         r.impact.feather(g.x + tanTilt * (g.y - yy) + Math.sin(i * 2.7 + time * 4) * hw * 0.18, yy, Math.sin(i + time) * 0.12, size, 'blue', this.laserOn * 0.7);
       }
       const ex = g.x + tanTilt * (g.y - ey);
-      // 墨色托底，近机处留出青弹轮廓。聚焦到位才亮起细白光芯。
+      // 墨色托底，近机处留出青弹轮廓。聚焦到位才亮起光芯。
       r.ribbonMid.line(ex, ey, g.x, g.y, hw, RS.InkTrail, .005, .1, .085, .88);
       r.ribbonMid.line(g.x, g.y, ex, ey, hw * (.52 - .19 * this.focusCharge), RS.Bolt, .03, .62, .36, .8);
-      if (this.focusCharge === 1) r.ribbonMid.line(g.x, g.y, ex, ey, 3.8, RS.Beam, .5, 1, .8, .86);
+      if (this.focusCharge === 1) {
+        // 续光的金芯在换靶空档逐渐变细，提醒玩家趁亮接住下一架。
+        if (w.progression.has('B1')) {
+          const width = 3 + 4 * this.beamGrace / BEAM_RELAY;
+          r.ribbonMid.line(g.x, g.y, ex, ey, width, RS.Beam, 1.85, .98, .12, .78);
+        } else r.ribbonMid.line(g.x, g.y, ex, ey, 3.8, RS.Beam, .5, 1, .8, .86);
+      }
       r.partHigh.emitRaw(g.x, g.y, 0, 0, .06, hw, hw * .55, 0, 0, 0, 0, .1, 1.2, .85, .4, .1, 1.2, .85, PK.Dot);
     }
     // 雷弧
@@ -748,6 +773,17 @@ export class Player {
     const lv = this.power;
     const g = this.gun('gun');
     const locked = this.thunderTargets[0];
+    if (this.lightningStrike) {
+      const { bolt, at } = this.lightningStrike;
+      const flash = 1 - (time - at) / .3;
+      if (flash > 0) {
+        const { pts, w } = bolt.trunk;
+        r.ribbonMid.strip(pts, 18, RS.Glow, .7, .2, 1.4, .58 * flash);
+        r.thunder.path(pts, w, flash, at);
+        for (const br of bolt.branches) r.thunder.path(br.pts, br.w, flash, at, true);
+        r.ribbonMid.strip(pts, 8, RS.Trail, 2.4, 1.65, .45, flash);
+      } else this.lightningStrike = undefined;
+    }
     if (!this.bolts.length || (locked && this.bolts[0][0].to !== locked) || time - this.boltT >= 0.05 || this.boltT > time) {
       this.boltT = time;
       const hw = 5.0 + lv * 0.85;

@@ -38,7 +38,7 @@ export class Game implements UIEvents {
   private stageIdx = 0;
   private savedByStage = [0, 0, 0];
   private continueT = 0;
-  private restoreStage?: () => void;
+  private restoreStage?: ReturnType<World['captureStageStart']>;
   private loss?: ScreenData['loss'];
   private captureLoss = false;
   private previousRecord = 0;
@@ -381,7 +381,7 @@ export class Game implements UIEvents {
         this.previousRecord = w.hiScore;
         this.input.consume('bomb');
         this.input.consume('brush');
-        restore();
+        w.restoreStageStart(restore);
         this.startStage(this.stageIdx);
       } : undefined,
     });

@@ -40,7 +40,7 @@ const SPRING: readonly (readonly [number, number])[] = [
 
 interface Dash {
   target: Enemy; t: number; startX: number; startY: number; endX: number; endY: number;
-  hit: boolean; power: number; redirected?: boolean; returned?: boolean;
+  hit: boolean; power: number; rush?: boolean; redirected?: boolean; returned?: boolean;
 }
 interface Absorb { x: number; y: number; t: number; counter?: { x: number; y: number } }
 interface Beads { t: number; delivered: boolean; extra?: boolean; stroke?: readonly number[] }
@@ -132,13 +132,38 @@ export class CompanionSystem {
     this.notices.push(`${s.name}升到${s.level}级 · ${COMPANION_UPGRADES[s.kind][s.level - 2]}`);
   }
 
-  supply(power = 1): boolean {
-    // 先落标记，赤燕才会追向同一目标。全部伙伴都在行动中时保留补给。
-    const marked = this.burst('moyuan', power);
-    const attack = this.burst('chiyan', power);
-    const shield = this.burst('laodun', power);
-    const ink = this.burst('suanpan', power);
-    return marked || attack || shield || ink;
+  canPursue(idle = false): boolean {
+    return this.team.some(s => (!idle || !s.active) && (s.kind === 'chiyan' || s.kind === 'moyuan')
+      && (!this.testSelection || this.testSelection.has(s.kind)));
+  }
+
+  get assistReady(): boolean { return this.canPursue(true) && !!this.aim(); }
+
+  private aim(): Enemy | undefined {
+    // 合击可以沿主武器的命中点出发。没有射击指引时，只追附近的敌人。
+    const { player: p, lastWeaponTarget: last } = this.w;
+    return p.thunderLock ?? (p.firing && last && this.w.targetable(last) && last.hp > 0
+      ? last : this.target(p));
+  }
+
+  supply(power = 1, delivery?: Enemy): boolean {
+    // 补给匣会反复检查触发条件。等先前的追击和标记结束，避免把一次补给拆在两名敌人身上。
+    if (delivery && (this.dash || this.marked.size)) return false;
+    const target = delivery ?? this.aim();
+    if (!target) return false;
+    const marked = this.burst('moyuan', power, target);
+    const attack = this.burst('chiyan', power, target);
+    // 老盾能随时展开，算盘单独送回的墨也少于招式消耗。至少一位伙伴接敌才算合击。
+    if (!marked && !attack) return false;
+    if (delivery && attack && this.dash) {
+      // 匣中赤燕已待发，贴敌救场时直接加速俯冲。伤害、折返与冷却沿用合击。
+      this.dash.rush = true;
+      this.dash.t = COMPANION_RULES.chiyan.preview;
+    }
+    this.burst('laodun', power);
+    this.burst('suanpan', power);
+    this.w.fx.shockwave(target.x, target.y, target.radius + 28, 3, .24);
+    return true;
   }
 
   isMarked(e: Enemy): boolean { return this.marked.has(e); }
@@ -185,14 +210,15 @@ export class CompanionSystem {
     return actual > 0;
   }
 
-  burst(kind: CompanionKind, power = 0): boolean {
+  burst(kind: CompanionKind, power = 0, preferred?: Enemy): boolean {
     if (this.testSelection !== null && !this.testSelection.has(kind)) return false;
     const idx = this.team.findIndex((c) => c.kind === kind);
     if (idx < 0) return false;
     const p = this.w.player, s = this.team[idx];
     if (!p.alive || p.entering > 0 || s.active > 0) return false;
+    if (preferred && (preferred.hp <= 0 || !this.w.targetable(preferred))) return false;
     if (kind === 'chiyan') {
-      const target = this.target(s);
+      const target = preferred ?? this.target(s);
       if (!target) return false;
       this.dash = {
         target, t: 0, startX: s.x, startY: s.y,
@@ -206,7 +232,7 @@ export class CompanionSystem {
       s.count = 0;
       s.cooldown = COMPANION_RULES.laodun.cooldown;
     } else if (kind === 'moyuan') {
-      const target = this.target(s);
+      const target = preferred ?? this.target(s);
       if (!target) return false;
       s.active = COMPANION_RULES.moyuan.duration;
       s.cooldown = COMPANION_RULES.moyuan.cooldown;
@@ -273,7 +299,8 @@ export class CompanionSystem {
       const [chiyan, shield, moyuan, suanpan] = this.team;
       const test = this.testSelection !== null;
       if (p.firing) {
-        if ((test || front || (p.weapon === 'purple' && this.progression.has('T1'))) && !moyuan.cooldown) this.burst('moyuan');
+        const thunder = p.weapon === 'purple' && this.progression.has('T1');
+        if ((test || front || thunder) && !moyuan.cooldown) this.burst('moyuan', 0, thunder ? p.thunderLock : undefined);
         if ((test || front) && !chiyan.cooldown) this.burst('chiyan');
       }
       if (test || wings) {
@@ -294,7 +321,7 @@ export class CompanionSystem {
 
     if (this.dash) {
       const d = this.dash, s = this.team[0];
-      d.t += dt;
+      d.t += d.rush && !d.hit ? dt * 2 : dt;
       if (!d.hit && (d.target.hp <= 0 || !this.w.targetable(d.target))) {
         const next = s.level >= 2 && !d.redirected && this.target(s);
         if (next) {
@@ -486,7 +513,15 @@ export class CompanionSystem {
     }
     if (this.dash) {
       const d = this.dash, s = this.team[0];
-      if (!d.hit) r.ribbonMid.line(s.x, s.y, d.target.x, d.target.y, 2, RS.Trail, 1.5, 0.9, 0.3, 0.6);
+      if (!d.hit) {
+        r.ribbonMid.line(s.x, s.y, d.target.x, d.target.y, 2, RS.Trail, 1.5, 0.9, 0.3, 0.6);
+        if (d.power && d.t < COMPANION_RULES.chiyan.preview) {
+          // 起飞前沿真实目标送出一枚令羽。中途改追时令羽和赤燕共用落点。
+          const t = d.t / COMPANION_RULES.chiyan.preview;
+          const dx = d.target.x - s.x, dy = d.target.y - s.y;
+          r.impact.feather(s.x + dx * t, s.y + dy * t, Math.atan2(dx, -dy), 21, 'red');
+        }
+      }
       if (d.hit && s.level >= 3) r.ribbonMid.line(d.endX,d.endY,s.x,s.y,5,RS.Calligraphy,1.8,.9,.2,.7);
       else if (d.t > 0.45) r.ribbonMid.line(d.startX, d.startY, s.x, s.y, 4, RS.Calligraphy, 1.8, 0.55, 0.2, 0.6);
     }

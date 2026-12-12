@@ -13,7 +13,7 @@ export const ACTIVE_MOVES: readonly ActiveMove[] = [
   GUARD,
   { id: 'cut', name: '一笔破阵', sequence: [2, 3, 6], input: '↓ ↘ →', window: 1.2, cost: 0.12, cooldown: 4, effect: '前方笔锋造成 55 点墨伤害，清开一条弹路' },
   { id: 'dash', name: '飞身追击', sequence: [8, 6], input: '↑ →', window: 1.2, cost: 0.15, cooldown: 5, effect: '向前突进 160，短暂接触保护，保持移动与切色' },
-  { id: 'assist', name: '伙伴合击', sequence: [4, 2, 6], input: '← ↓ →', window: 1.2, cost: 0.25, cooldown: 10, effect: '伙伴锁定同一目标，各执行一次追击、护送或牵制' },
+  { id: 'assist', name: '伙伴合击', sequence: [4, 2, 6], input: '← ↓ →', window: 1.2, cost: 0.25, cooldown: 10, effect: '伙伴追击主武器命中的敌人，停火时追击近敌。无人接敌不耗墨' },
   { id: 'counter', name: '回身反击', sequence: [2, 4], input: '↓ ←', window: 1.2, cost: 0.10, cooldown: 5, effect: '0.4 秒内拦一发普通敌弹，返出 45 点墨锋；硬弹与激光穿过' },
 ];
 
@@ -31,7 +31,7 @@ interface Afterimage { x: number; y: number; age: number }
 interface Visual {
   id: MoveId; x: number; y: number; age: number; duration: number;
   color: WeaponColor; target: Enemy | null; endX: number; endY: number;
-  angle: number; origins: { x: number; y: number }[];
+  angle: number;
   ghosts?: Afterimage[];
 }
 interface Dash { left: number; traveled: number; visual: Visual }
@@ -89,14 +89,6 @@ export class MoveSystem {
   get hitstopRemaining(): number { return this.stopLeft; }
   hitstop(seconds: number): void { this.stopLeft = Math.max(this.stopLeft, seconds); }
   get counterRemaining(): number { return this.counter?.left ?? 0; }
-
-  private hasActiveCompanion(): boolean {
-    const c = this.w.companions;
-    if (!c.team.length) return false;
-    if (c.testSelection === null) return true;
-    for (let i = 0; i < c.team.length; i++) if (c.testSelection.has(c.team[i].kind)) return true;
-    return false;
-  }
 
   update(realDt: number, dt = realDt): void {
     const { input, player: p } = this.w;
@@ -176,16 +168,16 @@ export class MoveSystem {
     }
     const cd = this.remaining(move);
     if (cd > 0) { this.say(`${move.name} · 冷却 ${cd.toFixed(1)} 秒`); return; }
-    if (move.id === 'assist' && !this.hasActiveCompanion()) { this.say('没有出战伙伴'); return; }
+    if (move.id === 'assist' && !this.w.companions.canPursue()) { this.say('需赤燕或墨鸢出战'); return; }
     if (p.ink < move.cost) { this.say(`墨不足 · 需要 ${Math.round(move.cost * 100)}%`); return; }
     if (move.id === 'guard' && !this.guardInRange) {
       this.resetInput();
       this.guardLead = GUARD_LEAD;
       return;
     }
-    // 招式扣墨前先确认至少一位能出手。满墨时算盘也不能单靠本次扣墨触发回墨。
+    // 由实际出手的伙伴演示追击、缚敌和护送，避免题字先报成功。
     if (move.id === 'assist' && !this.w.companions.supply(1)) {
-      this.say('伙伴未出手 · 靠近敌人再试');
+      this.say('未出手 · 先射中敌人或等伙伴归队');
       return;
     }
 
@@ -210,16 +202,6 @@ export class MoveSystem {
 
   private remaining(m: ActiveMove): number { return Math.max(0, (this.readyAt.get(m.id) ?? 0) - this.time); }
 
-  private target(): Enemy | null {
-    const w = this.w, last = w.lastWeaponTarget;
-    if (last && w.targetable(last)) return last;
-    for (let i = 0; i < w.enemies.length; i++) {
-      const e = w.enemies[i];
-      if (w.targetable(e) && w.companions.isMarked(e)) return e;
-    }
-    return w.nearestEnemy(w.player.x, w.player.y, PLAY_H);
-  }
-
   get guardInRange(): boolean {
     const { player: p, bullets, brush, trial, challengeState } = this.w;
     if (trial || challengeState || brush.active || !p.alive || p.entering > 0 ||
@@ -233,7 +215,6 @@ export class MoveSystem {
   get hud() {
     const p = this.w.player;
     const baseOk = p.alive && p.entering <= 0 && !this.w.brush.active && !this.w.challengeState && !this.w.trial;
-    const hasComp = this.hasActiveCompanion();
     return {
       feedback: this.feedback,
       history: this.buffer.icons,
@@ -241,7 +222,7 @@ export class MoveSystem {
       guardPending: this.guardLead > 0,
       moves: ACTIVE_MOVES.map((m) => ({
         id: m.id, name: m.name, input: m.input, cost: m.cost, cooldown: this.remaining(m),
-        available: baseOk && (m.id !== 'assist' || hasComp),
+        available: baseOk && (m.id !== 'assist' || this.w.companions.assistReady),
       })),
     };
   }
@@ -250,7 +231,6 @@ export class MoveSystem {
     const p = this.w.player;
     const v: Visual = {
       id, x: p.x, y: p.y, age: 0, duration, color: p.weapon, target, endX, endY, angle,
-      origins: this.w.companions.team.map((s) => ({ x: s.x, y: s.y })),
       ghosts: id === 'dash' ? [{ x: p.x, y: p.y, age: 0 }] : undefined,
     };
     this.visuals.push(v);
@@ -301,7 +281,6 @@ export class MoveSystem {
       p.invuln = Math.max(p.invuln, 0.22);
       w.fx.impulse(0, -7);
     }
-    if (move.id === 'assist') this.addVisual('assist', 1.05, this.target());
     if (move.id === 'counter') {
       this.counter = { left: 0.4, angle: -Math.PI * 0.5 };
     }
@@ -360,23 +339,6 @@ export class MoveSystem {
               r.air.push(p.sprite, g.x, g.y, 0, s, s, 0, 0.35, 0.45, 1.5, 1.15, 0.5, ga);
             }
           }
-        }
-      } else if (v.id === 'assist') {
-        const target = v.target && !v.target.dead ? v.target : null, tx = target?.x ?? v.x, ty = target?.y ?? v.y - 110;
-        const u = clamp((v.age - 0.12) / 0.45, 0, 1);
-        const cr = v.color === 'blue' ? 0.12 : v.color === 'purple' ? 1.1 : 1.8;
-        const cg = v.color === 'blue' ? 1.25 : v.color === 'purple' ? 0.3 : 0.35;
-        const cb = v.color === 'blue' ? 0.9 : v.color === 'purple' ? 1.7 : 0.1;
-        for (let i = 0; i < v.origins.length; i++) {
-          const o = v.origins[i];
-          const pts: number[] = [], width: number[] = [];
-          const a = (i - 1) * 1.4, ca = Math.cos(a) * 90, sa = Math.sin(a) * 50;
-          for (let j = 0; j <= 20; j++) {
-            const t = (j / 20) * u, st = Math.sin(t * Math.PI);
-            pts.push(o.x + (tx - o.x) * t + st * ca, o.y + (ty - o.y) * t + st * sa);
-            width.push(4 * Math.sin((j / 20) * Math.PI) + 1);
-          }
-          r.ribbonMid.strip(pts, width, RS.InkTrail, cr, cg, cb, alpha * 0.65);
         }
       } else {
         const target = v.target && !v.target.dead ? v.target : null, tx = target?.x ?? v.endX, ty = target?.y ?? v.endY;

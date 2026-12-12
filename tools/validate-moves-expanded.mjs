@@ -17,7 +17,9 @@ export async function validateExpandedMoves(page,out,checks,tap){
  const state=()=>page.evaluate(()=>({id:window.__game.world.moves.lastId,total:window.__game.world.moves.total}));
  const keyboard=[];
  for(const [id,keys]of [['dash',['ArrowUp','ArrowRight']],['assist',['ArrowLeft','ArrowDown','ArrowRight']],['counter',['ArrowDown','ArrowLeft']]]){
-  await prep();const before=await state();for(const key of keys)await tap(key);await tap('KeyF');const after=await state();
+  await prep();
+  if(id==='assist')await page.evaluate(()=>window.__game.world.spawn({sprite:'e_hornet',hp:500,noCollide:true},450,650).id);
+  const before=await state();for(const key of keys)await tap(key);await tap('KeyF');const after=await state();
   assert.equal(after.id,id);assert.equal(after.total,before.total+1);keyboard.push(id);checks.push(`keyboard ${id}`);
  }
  // 冻结 RAF 更新并替换输入源，避免截图耗时影响帧间隔；固定输入仍走方向识别和 World.tick。
@@ -101,6 +103,45 @@ export async function validateExpandedMoves(page,out,checks,tap){
  assert.equal(await page.evaluate(()=>__game.world.moves.hud.moves.find(m=>m.id==='assist').cooldown),0);
  await page.evaluate(()=>__game.world.companions.setTestSelection(null));
  checks.push('合击无人能出手时不耗墨、不进冷却');
+ // 满编的老盾可随时展开，算盘也可以回墨，均不能代替接敌。开火后立即可追击同一远敌。
+ await page.evaluate(()=>{window.__game.world.player.ink=.4;});
+ await trigger('assist');const refused=await result();
+ assert.equal(refused.total,farBefore.total);assert.equal(refused.ink,.4);
+ assert.ok(refused.companions.every(s=>!s.active));
+ const assistReady=()=>page.evaluate(()=>__game.world.moves.hud.moves.find(m=>m.id==='assist').available);
+ assert.equal(await assistReady(),false);
+ await page.evaluate(()=>{const w=window.__game.world;w.player.setWeapon('blue',false);w.input.held.add('shoot');});
+ await advance(5);
+ assert.equal(await assistReady(),true);
+ await page.evaluate(()=>{const w=window.__game.world;w.spawn({sprite:'e_hornet',hp:500,noCollide:true},570,620);});
+ await trigger('assist');
+ const aimed=await result();
+ assert.equal(aimed.total,refused.total+1);
+ assert.equal(aimed.targets[0].marked,true);assert.equal(aimed.targets[1].marked,false);
+ await page.evaluate(()=>window.__game.world.input.held.clear());
+ await advance(65);
+ const chased=await result();
+ assert.equal(chased.targets[0].source,'companion');assert.equal(chased.targets[1].hp,aimed.targets[1].hp);
+ checks.push('全员空合击不消耗，赤燕和墨鸢优先追击主武器实际命中的远敌');
+ // 赤燕已在执行一次追击。补给留到归队，起飞后不再等一秒预备。
+ await prep();
+ await page.evaluate(()=>{
+  const w=window.__game.world;
+  w.spawn({sprite:'e_hornet',hp:500,noCollide:true},570,620);
+  w.companions.burst('chiyan');
+  w.shop.state.assistCharges=1;
+ });
+ const charges=()=>page.evaluate(()=>__game.world.shop.state.assistCharges);
+ await advance(5);
+ assert.equal(await charges(),1);assert.equal((await result()).targets[0].marked,false);
+ await advance(85);
+ const flying=await result();
+ assert.equal(await charges(),0);assert.equal(flying.targets[0].marked,true);
+ await advance(17);
+ const strike=await result();
+ assert.equal(flying.targets[0].hp-strike.targets[0].hp,22);
+ assert.equal(await charges(),0);
+ checks.push('赤燕执行连招时保留补给匣，归队后立即追击一次');
  for(const [id,cost]of [['guard',.18],['cut',.12],['dash',.15],['assist',.25],['counter',.1]]){
   await fixture(id);
   const once=await result();
