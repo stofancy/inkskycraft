@@ -805,7 +805,7 @@ export class World implements G {
     for (let i = 0; i < bl.length; i++) {
       const b = bl[i];
       const ang = b.shape === 6 ? b.seed * 6.2831853 : b.angle;
-      B.add(b.x, b.y, ang, b.size, b.shape, b.r, b.g, b.b, b.age, 1, b.seed, b.speed);
+      B.add(b.x, b.y, ang, b.size, b.shape, b.r, b.g, b.b, b.age, 1, b.seed, b.speed, b.radius, b.hard);
     }
     for (let i = 0; i < this.lasers.length; i++) {
       const l = this.lasers[i];

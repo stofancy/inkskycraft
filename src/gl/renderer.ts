@@ -391,7 +391,7 @@ export class Renderer {
     this.moveTitles.draw(real);
     S.draw(this.moveTitles.layer);
     this.moveTitles.layer.clear();
-    this.bullets.draw(time);
+    this.bullets.draw(time, this.post);
     this.ribbons.draw(this.ribbonTop, time);
     S.draw(this.top);
     gl.disable(gl.BLEND);
