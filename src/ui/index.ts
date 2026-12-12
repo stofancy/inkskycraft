@@ -177,7 +177,8 @@ export function createUI(): GameUI & PresentationUI {
     hostL.innerHTML = `<div class="hud">
  <div class="stage"><div class="sn"><span data-k="stageNo"></span><span data-k="diff"></span></div><div class="sm" data-k="stageName"></div></div>
  <div class="rescue" data-k="rescue"></div>
- <div class="score"><div class="lbl">得分<span class="mv" data-k="mult"></span></div><div class="digits" data-k="score"></div></div>
+ <div class="score"><div class="lbl"><span data-k="streak">得分</span><span class="mv" data-k="mult"></span></div>
+  <div class="digits" data-k="score"></div><div class="chain-clock" data-k="chainClock" aria-hidden="true"><i></i></div></div>
  <div class="fps" data-k="fps"></div></div>`;
     hostR.innerHTML = `<div class="hud">
  <div class="inkrow" data-k="inkrow">
@@ -254,7 +255,19 @@ export function createUI(): GameUI & PresentationUI {
     scoreD.set(scoreDisp);
     const m = s.multiplier.toFixed(2);
     if (prev.multv !== m) { prev.multv = m; R.mult.innerHTML = `<small>×</small>${m}`; }
-    toggle('mult', R.mult, 'hot', s.multiplier >= 4);
+    const chain = s.chain ?? 0;
+    setText('streak', chain ? `${chain} 连笔` : '得分');
+    toggle('mult', R.mult, 'hot', chain >= 20);
+    if (prev.chain !== chain) {
+      if (chain >= 20 && Math.floor(chain / 20) > Math.floor(Number(prev.chain ?? 0) / 20)) motion.pulse(R.mult);
+      prev.chain = chain;
+      R.chainClock.hidden = !chain;
+    }
+    if (chain) {
+      const left = s.chainLeft ?? 0;
+      R.chainClock.style.setProperty('--left', left.toFixed(3));
+      R.chainClock.classList.toggle('fading', left < .27);
+    }
     const mission = MISSIONS[s.stage];
     const rescueKey = `${s.stage}/${s.rescued}`;
     if (prev.rescueKey !== rescueKey) {
@@ -1043,8 +1056,8 @@ export function createUI(): GameUI & PresentationUI {
         : '<div class="hh">动作</div><div class="hh">键鼠</div><div class="hh">手柄</div>' +
           KEYS.filter(([a]) => a !== '暂停').map(([a, k, g]) => `<div class="a">${a}</div><div class="k">${a === '一笔' ? '鼠标拖画 / C + 方向' : k}</div><div class="g">${a === '一笔' ? 'RT + 摇杆' : g}</div>`).join('');
       p.querySelector('.brush-lessons span')!.textContent = touch
-        ? '划过敌弹，松手留下一道墨墙。左手可以同时操纵战机。'
-        : '按住执笔键，方向控制笔尖。松开留下墨墙拦弹。按住集中可细画。';
+        ? '左手飞行，右手画线。划过补给就能收回，松手留墙拦弹。'
+        : '按住执笔键，方向控制笔尖。划过补给就能收回，松手留墙拦弹。';
     }
     if (touch) {
       const pk = p.querySelector('.pkeys');
@@ -1191,7 +1204,8 @@ export function createUI(): GameUI & PresentationUI {
 <div class="brush-lessons">
   <div><b>斩</b><span></span></div>
   <div><b>返</b><span>画圈收弹反击。拦截或圈住 12 枚敌弹，可回满墨并自动追击 5 秒。近身一枚算两枚。</span></div>
-  <div><b>渡</b><span>吞桥兽来袭时，一笔连起两岸。每护送一人上岸可得一万分，首领战还有援手。</span></div>
+  <div><b>渡</b><span>一笔连起两岸的灯，横划红线拦火球。护送一人过桥得一万分。</span></div>
+  <div><b>连</b><span>击破、擦弹或拦弹可续连笔。接住金印再加五笔，连笔越多得分越高。</span></div>
 </div>`);
     const menu = h('div', 'menu', '', p);
     const r = item('返 回', () => backToBase());
@@ -1455,7 +1469,7 @@ export function createUI(): GameUI & PresentationUI {
       h('p', '', `${mission.goal} ${saved} / ${mission.max}　·　${note}`, result);
     }
     type L = [string, number | null, string?];
-    const lines: L[] = [['击破', r.kills], ['擦弹', r.graze], ['封印', r.sealed], ['最大连锁', r.maxChain], ['无失误', null], ['当前得分', r.score], ['结算加分', r.bonus, '+']];
+    const lines: L[] = [['击破', r.kills], ['擦弹', r.graze], ['封印', r.sealed], ['最高连笔', r.maxChain], ['无失误', null], ['当前得分', r.score], ['结算加分', r.bonus, '+']];
     if (r.ripostes !== undefined) lines.splice(3, 0, ['反击弹数', r.ripostes]);
     const els: { row: HTMLElement; v: HTMLElement; val: number | null; pre: string }[] = [];
     for (const [l, val, pre = ''] of lines) {

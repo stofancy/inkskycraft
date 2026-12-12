@@ -543,6 +543,7 @@ export class Player {
     this.alive = false;
     this.resetAim();
     this.lives--;
+    w.breakChain();
     this.respawnT = 1.4;
     w.noMiss = false;
     // 通用大爆炸自带与 player_die 相同的采样，阵亡只播一次。

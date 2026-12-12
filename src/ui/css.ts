@@ -40,6 +40,12 @@ const RAW = /* css */ `
 .stage .sn span+span{font-size:.88em;color:var(--paper2);border-left:1px solid var(--gold2);padding-left:18h}
 .stage .sm{font-size:39h;letter-spacing:.1em;line-height:1.3;margin-top:8h;color:var(--paper)}
 .score .lbl{margin-bottom:6h;gap:16h;color:var(--paper2)}
+.hud .score{position:relative}
+.chain-clock{position:absolute;left:0;bottom:-.42em;width:min(100%,10em);height:max(2px,.16em);background:#d2ab6230}
+.chain-clock i{display:block;height:100%;transform-origin:left;transform:scaleX(var(--left));background:linear-gradient(90deg,#ad6435,#ffe2a3)}
+.chain-clock.fading i{background:#f76d47}
+.host.c .chain-clock{bottom:-.15em}
+.host.c .score .lbl [data-k=streak]{letter-spacing:0}
 .digits{display:flex;font-size:35h;line-height:1.05;font-weight:700;color:var(--paper);text-shadow:0 1px 3px #000}
 .d{display:inline-block;width:.64em;text-align:center}
 .d.z{opacity:.25}
@@ -281,7 +287,7 @@ const RAW = /* css */ `
 .how .hh{color:var(--gold);letter-spacing:.3em;font-size:17u;border-bottom:1px solid var(--gold2);padding-bottom:6u;margin-bottom:2u}
 .how .k{color:var(--paper);white-space:nowrap}.how .a{color:var(--gold);font-weight:700;letter-spacing:.14em;white-space:nowrap}
 .how .g{color:var(--paper2)}
-.brush-lessons{display:grid;gap:18u;margin:26u 0;padding:22u 0;border-block:1px solid #8d733390}
+.brush-lessons{display:grid;gap:10u;margin:18u 0;padding:16u 0;border-block:1px solid #8d733390}
 .brush-lessons>div{display:flex;align-items:center;gap:20u;color:var(--paper);font-size:22u;line-height:1.6}
 .brush-lessons b{flex:none;font:700 42u/1.25 var(--font-title);width:56u;text-align:center;background:var(--red2);color:var(--paper);filter:url(#ik-seal)}
 .panel.wide{width:760u}

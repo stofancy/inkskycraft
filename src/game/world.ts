@@ -27,6 +27,7 @@ import { MoveSystem } from './moves';
 
 const MEDALS = [100, 200, 500, 1000, 2000, 3000, 5000, 8000, 10000];
 const EXTENDS = [1_000_000, 3_000_000, 6_000_000];
+const CHAIN_WINDOW = 2.6;
 const LASER_COL: Record<NonNullable<LaserOpts['color']>, [number, number, number]> = {
   cyan: [0.3, 1.4, 1.8], magenta: [1.8, 0.3, 1.3], violet: [1.0, 0.45, 2.0], amber: [2.0, 0.9, 0.2], red: [2.0, 0.25, 0.15], gold: [2.0, 1.4, 0.45],
 };
@@ -162,7 +163,7 @@ export class World implements G {
     this.scrollV = 60;
     this.dramaSlow = 0;
     this.bossE = null;
-    this.maxChain = 0;
+    this.maxChain = this.chain = this.chainT = 0;
     this.kills = 0;
     this.graze = 0;
     this.grazeCombo = this.grazeComboT = 0;
@@ -212,7 +213,7 @@ export class World implements G {
 
   /** 只留本幕开局时能从上一幕带来的东西。敌弹、行动和计时由 resetStage 清空。 */
   captureStageStart(): () => void {
-    const { score, chain, chainT, extendIdx, medalIdx } = this;
+    const { score, extendIdx, medalIdx } = this;
     const { lives, bombs, power, weapon, missile, ink } = this.player;
     const { total, lastId } = this.moves;
     const combos = this.combos.total;
@@ -222,8 +223,6 @@ export class World implements G {
     const restoreBag = this.shop.captureBag();
     return () => {
       this.score = score;
-      this.chain = chain;
-      this.chainT = chainT;
       this.extendIdx = extendIdx;
       this.medalIdx = medalIdx;
       Object.assign(this.player, { lives, bombs, power, weapon, missile, ink });
@@ -548,7 +547,7 @@ export class World implements G {
           p.onFatalHit();
           return;
         }
-      } else if (!b.grazed) {
+      } else if (!b.grazed && p.invuln <= 0 && p.bombT <= 0) {
         const gSum = b.radius + gr;
         if (d2 < gSum * gSum) {
           b.grazed = true;
@@ -556,6 +555,7 @@ export class World implements G {
           this.grazeCombo++;
           this.grazeComboT = 0.7;
           p.ink = Math.min(1, p.ink + 0.014);
+          this.addChain(1);
           this.addScore(20 * this.multiplier);
           const mx = (b.x + p.x) * 0.5, my = (b.y + p.y) * 0.5;
           this.r.partHigh.emitRaw(mx, my, dx * 4.5, dy * 4.5, 0.24, 2.4, 0.4, 0, 0, 4, 0, 2.2, 2.0, 1.4, 1, 1.2, 0.6, 0.2, PK.Spark);
@@ -678,10 +678,14 @@ export class World implements G {
   }
 
   addChain(n: number): void {
-    if (n <= 0) return;
+    if (n <= 0 || !this.player.alive) return;
     this.chain += n;
-    this.chainT = 2.6;
+    this.chainT = CHAIN_WINDOW;
     if (this.chain > this.maxChain) this.maxChain = this.chain;
+  }
+
+  breakChain(): void {
+    this.chain = this.chainT = 0;
   }
 
   addScore(n: number): void {
@@ -738,11 +742,12 @@ export class World implements G {
         this.ui.popup(it.x, it.y, '矢', 'info');
         break;
       case 'medal': {
-        const v = MEDALS[this.medalIdx];
+        this.addChain(5);
+        const v = Math.round(MEDALS[this.medalIdx] * this.multiplier);
         this.medalIdx = Math.min(MEDALS.length - 1, this.medalIdx + 1);
         this.addScore(v);
         a.sfx('medal', { pan });
-        this.ui.popup(it.x, it.y, v.toLocaleString(), 'score');
+        this.ui.popup(it.x, it.y, '金印 +' + v.toLocaleString(), 'chain', 'medal');
         break;
       }
       case 'ink': p.ink = Math.min(1, p.ink + 0.25); a.sfx('item_ink', { pan }); break;
@@ -820,6 +825,10 @@ export class World implements G {
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       const gold = it.kind === 'gold';
+      if (it.reeled) {
+        const k = Math.min(.065, 65 / Math.max(1, Math.hypot(it.vx, it.vy)));
+        r.ribbonMid.line(it.x - k * it.vx, it.y - k * it.vy, it.x, it.y, 5, RS.Calligraphy, .38, 1.7, 1.28, .8);
+      }
       const s = gold ? 0.42 : 1 + 0.06 * Math.sin(it.age * 8);
       r.items.push(r.atlas.get(Items.sprite(it, this.player.weapon)), it.x, it.y, gold ? it.age * 6 : 0, s, s, 0, 0, 1.2 + 0.4 * Math.sin(it.age * 10), 1, 1, 1, 1);
     }
@@ -899,6 +908,7 @@ export class World implements G {
       score: this.score, hiScore: this.hiScore, lives: Math.max(0, p.lives), bombs: p.bombs,
       ink: p.ink, inkReady: !finished && p.ink >= this.progression.brushMods.minInk, power: p.power, weapon: p.weapon, missile: p.missile,
       multiplier: this.multiplier, graze: this.graze, medalValue: MEDALS[this.medalIdx],
+      chain: this.chain, chainLeft: Math.max(0, this.chainT / CHAIN_WINDOW),
       stage: this.stageIndex, stageName: this.stageName,
       boss: this.bossHud(),
       brushActive: this.brush.active, fps, difficulty: this.diff.name,

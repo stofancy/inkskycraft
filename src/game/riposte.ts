@@ -63,6 +63,7 @@ export class Riposte {
     w.bulletToGold(b);
     this.count++;
     const close = dist2(b.x, b.y, p.x, p.y) < 120 ** 2;
+    w.addChain(sealed || close ? 2 : 1);
     if (!returned) {
       const beast = w.bridge?.beast;
       const fan = beast && b.data.bridgeFan === beast.id;

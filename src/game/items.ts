@@ -9,6 +9,7 @@ export class Item {
   age = 0;
   dead = false;
   homing = false;
+  reeled = false;
   constructor(readonly kind: ItemType) {}
 }
 

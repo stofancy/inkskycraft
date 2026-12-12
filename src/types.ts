@@ -92,6 +92,8 @@ export interface HudState {
   missile: number;
   /** 连击倍率，1.0 起。 */
   multiplier: number;
+  chain?: number;
+  chainLeft?: number;
   graze: number;
   /** 当前金印奖牌面值。 */
   medalValue: number;

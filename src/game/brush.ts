@@ -275,6 +275,24 @@ export class Brush {
     const bl = w.bullets.list;
     // ---- 封：使用共享 extractLoops（忽略小毛刺，支持首尾与前段磁吸闭合） ----
     const loops = extractLoops(pts, 1500, 120);
+    // 牵回笔下的掉落。现有的「一笔揽星」仍可隔空收走其余道具。
+    if (!w.trial) {
+      let collected = 0;
+      for (const it of w.items.list) {
+        if (it.homing || it.dead || it.kind === 'gold') continue;
+        const pad = bw + 24;
+        if (it.x < bb.minX - pad || it.x > bb.maxX + pad || it.y < bb.minY - pad || it.y > bb.maxY + pad) continue;
+        let hit = loops.some(loop => pointInPoly(it.x, it.y, loop));
+        for (let i = 2; !hit && i < pts.length; i += 2) {
+          hit = segDist2(it.x, it.y, pts[i - 2], pts[i - 1], pts[i], pts[i + 1]) <= pad * pad;
+        }
+        if (!hit) continue;
+        it.homing = it.reeled = true;
+        collected++;
+        w.r.partHigh.emitRaw(it.x, it.y, 0, 0, .32, 0, 0, 54, 16, 0, 0, .36, 1.7, 1.28, .95, .06, .73, .46, PK.Ring);
+      }
+      if (collected) w.ui.popup(pts[0], Math.max(55, pts[1] - 55), '收物 ×' + collected, 'info');
+    }
     let sealedEnemies = 0, sealedBullets = 0;
     for (let li = 0; li < loops.length; li++) {
       const poly = loops[li];
@@ -356,7 +374,8 @@ export class Brush {
     }
     if (slashed) w.audio.sfx('slash');
 
-    const bonus = slashed * 2 + sealedEnemies * 6 + Math.floor(sealedBullets * 0.3) + Math.floor(erased * 0.1);
+    // 拦下的弹已经在 Riposte.catch 按距离与封印计入连笔。
+    const bonus = slashed * 2 + sealedEnemies * 6;
     w.addChain(bonus);
     if (loops.length && (sealedEnemies || sealedBullets)) {
       const lp = loops[0];
