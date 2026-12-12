@@ -1,4 +1,5 @@
 // 百灯竞渡。灯阵用实际游玩时间，每 4.5 秒一组。执笔只会放慢敌机和弹幕。
+import { KOI_SCALE } from '../art/festival';
 import type { Difficulty } from '../core/difficulty';
 import { clamp, dist2, segDist2, TAU } from '../core/math';
 import type { Co } from '../core/tasks';
@@ -15,6 +16,7 @@ export interface RaceResult {
   run: RaceRecord;
   best?: RaceRecord;
   flown: number;
+  caught: number;
   previous: number[];
   finished: boolean;
   ranked: boolean;
@@ -22,6 +24,8 @@ export interface RaceResult {
 
 const key = (diff: Difficulty) => 'inksky.race.v1.' + diff;
 const SECONDS = 4.5, GROUPS = 20;
+export const KOI_BONUS = 8888;
+export const KOI_WINDOW = 3 / SECONDS;
 function readRecord(v: unknown): RaceRecord | undefined {
   const x = v as RaceRecord;
   if (x && Number.isSafeInteger(x.score) && x.score >= 0 && Array.isArray(x.groups) && x.groups.length === GROUPS &&
@@ -57,6 +61,8 @@ export class LanternRace {
   index = -1;
   lit = 0;
   flown = 0;
+  caught = 0;
+  koi?: Point & { start: number; side: number; height: number; u: number };
   lamps: Lamp[] = [];
   private fleet: Enemy[] = [];
   private wake: (Point & { t:number; bloom:boolean })[] = [];
@@ -81,6 +87,7 @@ export class LanternRace {
   private newGroup(index: number) {
     const w = this.w, side = index % 2 ? -1 : 1;
     this.index = index;
+    this.koi = undefined;
     const [spacing,y,curve] = COURSE[index];
     this.lamps = curve.map((level,i) => ({
       x:450, y:-110, taken:-1, tx:450 + (i-2)*spacing + (index%3-1) * (index ? 46 : 0),
@@ -136,6 +143,23 @@ export class LanternRace {
       l.y = -100 + (l.ty+100)*travel + 13*Math.cos(u*TAU+i) + leave*910;
       if (p.alive && dist2(l.x,l.y,p.x,p.y) <= 76**2) this.take(l,true);
     }
+    const fish = this.koi;
+    if (fish && this.elapsed >= fish.start) {
+      // 逆水跃向对岸。三秒内点亮整阵才出鱼，始终给玩家留至少一秒追赶。
+      const u = fish.u = clamp((this.elapsed - fish.start) / ((this.index + 1) * SECONDS - fish.start), 0, 1);
+      fish.x = 450 + fish.side * 640 * (u - .5);
+      fish.y = 835 - 4 * fish.height * u * (1 - u);
+      if (p.alive && p.entering <= 0 && dist2(fish.x, fish.y, p.x, p.y) < 85 ** 2) {
+        this.caught++;
+        this.koi = undefined;
+        const {x, y} = fish;
+        this.w.addScore(KOI_BONUS);
+        this.w.fx.burst(x, y, 18, 210, [2, 1.45, .4], .5);
+        this.w.fx.shockwave(x, y, 200, 4, .36);
+        this.w.audio.sfx('item_ink', {pan: (x-450)/550, vol: .76});
+        this.w.ui.popup(clamp(x, 175, 725), y-94, '锦鲤  +' + KOI_BONUS.toLocaleString('en-US'), 'chain');
+      }
+    }
     while (this.wake.length && this.elapsed-this.wake[0].t > .65) this.wake.shift();
     return this.elapsed >= this.total;
   }
@@ -168,6 +192,10 @@ export class LanternRace {
     this.wake.push({x:l.x,y:l.y,t:this.elapsed,bloom:this.perfect});
     w.fx.burst(l.x,l.y,12,125,[1.75,1.23,.46],.5);
     if (this.perfect) {
+      if (this.progress <= KOI_WINDOW) {
+        const side = w.player.x < 450 ? -1 : 1;
+        this.koi = { start: this.elapsed + .22, side, height: 264 + this.index % 3 * 55, u: 0, x: 450 - side * 320, y: 835 };
+      }
       w.addScore(10000);
       w.clearBullets(true);
       w.bg(2, .18+.82*this.lit/100, .65);
@@ -189,6 +217,24 @@ export class LanternRace {
       r.items.push(r.atlas.get('festival_lamp'), a.x,a.y,.09*Math.sin(this.elapsed*3+i),
         pulse,pulse,(frame+i)%6,0,1.05,1,1,1,1);
     }
+    const fish = this.koi;
+    if (fish && this.elapsed >= fish.start) {
+      const {x,y,u,side,height} = fish;
+      const turn = Math.atan2(4 * height * (2*u-1), 640);
+      const size = KOI_SCALE * (.74 + u * (1-u) * 1.38);
+      const alpha = Math.min(1, u * 18 + .25, (1-u) * 14 + .12);
+      // 水下影子保持在水面。尾迹贴着刚游过的弧线，靠岸时缩回。
+      r.shadows.push(r.atlas.get('festival_koi'),x,835,0,side*size,size,frame%8,0,0,1,1,1,.6*alpha);
+      let px=x, py=y;
+      for (let i=1;i<=9;i++) {
+        const k = Math.max(0,u-i*.022);
+        const qx=450+side*640*(k-.5), qy=835-4*height*k*(1-k);
+        if (qx===px) break;
+        r.ribbonMid.line(px,py,qx,qy,4+2*(10-i),RS.Glow,1.25,.82,.23,alpha*(10-i)*.076);
+        px=qx; py=qy;
+      }
+      r.items.push(r.atlas.get('festival_koi'), x, y, turn*side, side*size, size, frame%8, 0, 1.5, 1, 1, 1, alpha);
+    }
     for (const a of this.wake) {
       const u=clamp((this.elapsed-a.t)/.65,0,1), f=1-(1-u)**2;
       const px=a.x+(this.w.player.x-a.x)*f, py=a.y+(this.w.player.y-a.y)*f-120*Math.sin(f*Math.PI);
@@ -204,6 +250,6 @@ export class LanternRace {
       const improves = !best || run.lit>best.lit || (run.lit===best.lit && run.score>best.score);
       try { localStorage.setItem(key(this.w.diffId),JSON.stringify({last:run,best:improves?run:best})); } catch { /* 隐私模式 */ }
     }
-    return {run,best,flown:this.flown,previous:this.previous,finished:this.left===0,ranked};
+    return {run,best,flown:this.flown,caught:this.caught,previous:this.previous,finished:this.left===0,ranked};
   }
 }

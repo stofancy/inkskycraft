@@ -48,7 +48,10 @@ const result = await record(()=>{
       w.brush.pointerMove(1,pen.x,pen.y,!path.length);
       if(!w.brush.active)pen=undefined;
     }
-    if (pen || !route.length) {
+    if (race.koi && !pen) {
+      const f = race.koi;
+      steer(f.x + f.side*47 - p.x, f.y - p.y);
+    } else if (pen || !route.length) {
       const x=index%2===0?210:690;
       steer(x-p.x,788-p.y);
     } else {
@@ -65,8 +68,9 @@ const result = await record(()=>{
     }
     return false;
   };
-  rec.stats=()=>({lit:race.lit,flown:race.flown,groups:race.groups,score:w.score,lives:p.lives,remaining:race.left});
+  rec.stats=()=>({lit:race.lit,flown:race.flown,caught:race.caught,groups:race.groups,score:w.score,lives:p.lives,remaining:race.left});
 },96);
 assert.equal(result.remaining,0);
 assert.equal(result.lit,100);
 assert.ok(result.flown>=25);
+assert.ok(result.caught>=10);

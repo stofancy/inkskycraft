@@ -137,13 +137,108 @@ function draw(c: Ctx, frame: number, kind: Kind, glow: boolean) {
 }
 
 function sprite(kind: Kind, h: number, radius: number): SpriteDef {
-  return { id: 'festival_' + kind, w: widths[kind], h, radius, frames: 6,
+  return { id: 'festival_' + kind, w: widths[kind], h, radius, frames: 6, softGlow: true,
     draw: (c, f) => draw(c, f, kind, false),
     glow: (c, f) => draw(c, f, kind, true) };
 }
 
+// 图集取 112×60，实战按原笔触大小还原。鱼吻到尾梢约 128，须尖另留 6 像素。
+export const KOI_SCALE = 1.28;
+
+// 锦鲤侧身跃起。尾柄承接腰部的摆动，上下两叶的软鳍再迟半拍舒展。
+function koiTail(c: Ctx, t: number, swing: number, glow: boolean) {
+  c.save();
+  c.translate(-28, swing);
+  c.rotate(-.195 * Math.sin(t - 1.85));
+  c.scale(1, .89);
+  const paint = c.createLinearGradient(0, 0, -33, 0);
+  paint.addColorStop(0, '#99112a'); paint.addColorStop(.46, '#fa3821');
+  paint.addColorStop(.8, '#ffad18'); paint.addColorStop(1, ivory);
+  for (const sign of [-1, 1]) {
+    c.save();
+    c.scale(1, sign);
+    c.rotate(.13 * Math.cos(t - 2.15 + sign * .6));
+    const edge = 'M4 0C-6 -7 -13 -21 -34 -23Q-27 -17 -29 -12Q-25 -13 -24 -8Q-17 0 -7 1Z';
+    if (!glow) {
+      goldTrim(c, fill(c, edge, paint, 3.2), 1.5);
+      stroke(c, 'M-4 -2Q-13 -13 -28 -19M-6 -2Q-17 -10 -25 -11', '#a52020', 1.1);
+      stroke(c, 'M-6 -4Q-15 -16 -31 -21M-7 -2Q-17 -12 -27 -13', gilt, 1.7);
+      brushStroke(c, [[-5, -3], [-17, -6], [-28, -3]], 1.9, .3, gilt);
+    } else {
+      stroke(c, 'M-7 -8Q-16 -19 -32 -22M-14 -6L-27 -13', '#f88919', 2.4);
+      glowDot(c, -29, -20, 4, '#ff9820');
+    }
+    c.restore();
+  }
+  c.restore();
+}
+
+function koi(c: Ctx, frame: number, glow: boolean) {
+  const t = frame * TAU / 8, swing = 6 * Math.sin(t - .6);
+  c.save();
+  c.lineCap = c.lineJoin = 'round';
+  c.scale(1 / KOI_SCALE, 1 / KOI_SCALE);
+  c.transform(1, .035 * Math.sin(t + 1), 0, 1, 0, 0);
+  koiTail(c, t, swing, glow);
+  if (!glow) {
+    const vermilion = enamel(c, -21, 16, '#ffae1a', '#fb3915', '#c3171b', '#84122b');
+    // 背鳍、腹鳍藏在鱼身背面。腰背两条弧线共用尾柄的位移。
+    c.save();
+    c.rotate(-.1 * Math.cos(t));
+    goldTrim(c, fill(c, 'M-20 -9Q-24 -23 -8 -26L-9 -29Q6 -33 21 -18L8 -7Z', vermilion, 3), 1.4);
+    stroke(c, 'M5 -20L-5 -29M-4 -18L-15 -23M-10 -15L-19 -18', gilt, 1.35);
+    c.restore();
+    goldTrim(c, fill(c, 'M1 11Q-8 25 -23 25Q-20 16 -11 8Z', PAL.cinnabar, 3), 1.3);
+    const body = fill(c, `M-33 ${swing-5}C-16 ${swing-6} -15 -21 15 -21C36 -21 53 -13 60 -5L57 0Q60 4 54 7C42 16 28 21 11 20C-9 19 -13 ${swing+7} -33 ${swing+5}Q-29 ${swing} -33 ${swing-5}Z`,
+      enamel(c, -21, 20, '#e08424', '#fff5b9', '#fffbe7', '#ffd683', '#c46829'), 3.6);
+    c.save(); c.clip(body);
+    fill(c, `M-36 ${swing-9}L-18 -15Q-8 -8 -17 -1Q-23 0 -26 ${swing+6}H-36Z`, vermilion);
+    fill(c, 'M-13 -25H19Q23 -16 15 -10C15 1 5 6 -4 3Q-13 -1 -8 -10Z', vermilion);
+    fill(c, 'M21 -24Q32 -14 30 -5Q35 -2 44 -5L56 -14L49 -24Z', '#ea2a10');
+    fill(c, 'M18 -8Q26 -10 26 -1Q21 6 15 2Q11 -3 18 -8Z', '#ee3213');
+    fill(c, 'M-10 6Q0 3 4 11Q5 18 -4 17Q-12 14 -10 6Z', PAL.cinnabar);
+    const scales = new Path2D();
+    for (let row = -2; row <= 2; row++) for (let col = -2; col < 4; col++) {
+      const x = col * 9 + (row % 2 ? 4.5 : 0), y = row * 6 + swing * Math.max(0, -x / 34);
+      scales.moveTo(x, y - 3);
+      scales.quadraticCurveTo(x - 7, y, x, y + 3);
+    }
+    c.globalAlpha = .68; goldTrim(c, scales, 1);
+    c.restore();
+    dryBrush(c, body, [-29, -20, 81, 41], ivory, {count: 65, len: 3, width: .68, alpha: .38});
+    goldTrim(c, body, 1.45);
+    // 鳃盖、丹顶与一对卷须。眼神和须尖随抬头略微上扬。
+    stroke(c, 'M33 -11Q24 5 38 12', '#a64c22', 2.2);
+    stroke(c, 'M35 -11Q26 5 40 11', ivory, 1.9);
+    fill(c, ell(44, -4.3, 6).path, gilt, 1.7);
+    fill(c, ell(45, -4.3, 4.6).path, ink);
+    fill(c, ell(46.5, -6, 1.8).path, '#fffef2');
+    stroke(c, 'M59 -1Q56 2 51 1', '#852124', 1.9);
+    const curl = 3 * Math.sin(t + .5);
+    for (const barb of [`M56 3Q65 3 66 ${12+curl}Q66 ${19+curl} 61 ${16+curl}`,
+      `M55 4C57 15 42 ${20+curl} 48 ${25+curl}`]) {
+      stroke(c, barb, ink, 3.1); stroke(c, barb, gilt, 1.7);
+    }
+    c.save();
+    c.translate(26, 7); c.rotate(.27 * Math.sin(t - 1));
+    c.scale(1, .86 + .2 * Math.cos(t));
+    const fin = fill(c, 'M0 0Q-9 -6 -24 13Q-20 14 -22 19Q-4 22 0 0Z',
+      enamel(c, 0, 21, '#b91917', '#ff5718', '#fdb737', ivory), 2.4);
+    goldTrim(c, fin, 1.2);
+    stroke(c, 'M-3 2L-20 13M-3 3L-15 17M-3 4L-8 15', '#ffdc78', 1.35);
+    c.restore();
+  }
+  // 掠过背鳞的金箔高光。自发光只落在闪点和尾梢，保留白底朱斑的对比。
+  c.translate(5 + 11 * Math.sin(t), -13);
+  if (glow) glowDot(c, 0, 0, 6, '#ffcc45');
+  else fill(c, 'M0 -6Q1 -1 7 0Q1 1 0 6Q-1 1 -7 0Q-1 -1 0 -6Z', ivory);
+  c.restore();
+}
+
 export const FESTIVAL_SPRITES: SpriteDef[] = [
   sprite('lamp', 88, 26), sprite('wisp', 40, 11), sprite('bloom', 110, 45),
+  { id: 'festival_koi', w: 112, h: 60, radius: 25, frames: 8, softGlow: true,
+    draw: (c, f) => koi(c, f, false), glow: (c, f) => koi(c, f, true) },
 ];
 
 /** 菜单以中心定位，宽度按图框缩放，帧号可循环或连续传入。 */

@@ -1,6 +1,6 @@
 import { drawFestivalLamp } from '../art/festival';
 import { DIFFS, type Difficulty } from '../core/difficulty';
-import { raceRecords, type LanternRace, type RaceResult } from '../game/lantern-race';
+import { KOI_BONUS, KOI_WINDOW, raceRecords, type LanternRace, type RaceResult } from '../game/lantern-race';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -34,12 +34,20 @@ export function drawRaceHud(c: Ctx, race: LanternRace) {
   c.fillStyle = race.perfect ? '#6ce1be' : '#ffba59';
   const width = 550 * (1-race.progress);
   c.fillRect(-width*.5,38,width,4);
-  if (race.index===0 && !race.perfect) {
+  // 金线还在时集齐五灯，会跃出一尾锦鲤。
+  if (!race.perfect && race.progress < KOI_WINDOW) {
+    c.fillStyle = '#fff3b8';
+    const span = 550 * (KOI_WINDOW - race.progress);
+    c.fillRect(-span*.5,36,span,8);
+  }
+  const hint = race.koi && !race.caught ? '飞过去接锦鲤  +' + KOI_BONUS.toLocaleString('en-US') :
+    race.index===0 && !race.perfect ? '飞过或划过，收齐五盏灯' : '';
+  if (hint) {
     c.fillStyle = dark;
     c.fillRect(-370,54,740,58);
     c.font = '36px InkskyFangsong, serif';
     c.fillStyle = '#ffebc9';
-    c.fillText('飞过或划过，收齐五盏灯',0,82);
+    c.fillText(hint,0,82);
   }
   c.restore();
 }
@@ -70,9 +78,9 @@ export function racePanel(scr: HTMLElement, diff: Difficulty, result?: RaceResul
   const title = !result ? '百灯竞渡' : !result.finished ? '竞渡中断' : result.run.lit === 100 ? '百灯齐明' : '抵达终点';
   const text = result ?
     '<h3><b>'+result.run.lit+'</b> / 100 盏</h3>'+
-    '<p>飞行接灯 '+result.flown+' 盏　'+result.run.score.toLocaleString()+' 分</p>' :
-    '<p>沿灯河飞过花灯，或用笔划过灯身。<br>一组五盏，收齐就能清屏。</p>'+
-    '<p>飞行接灯双倍得分，还能回墨。<br>先比收灯数，同数再比得分。</p>';
+    '<p>飞接 '+result.flown+' 盏　锦鲤 '+result.caught+' 尾　'+result.run.score.toLocaleString()+' 分</p>' :
+    '<p>飞过花灯，或用笔划过灯身。<br>五盏齐明清屏，飞接双倍得分。</p>'+
+    '<p>三秒内收齐，飞去接锦鲤。<br>先比收灯数，同数再比得分。</p>';
   scr.classList.add('race-panel');
   scr.innerHTML = '<section><small>灯河　·　'+DIFFS[diff].name+'　·　90 秒</small><h2>'+title+'</h2>'+
     text+'<canvas width="740" height="120"></canvas>'+

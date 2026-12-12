@@ -35,6 +35,7 @@ try {
       window.raceState=()=>{
         const {world:w,state}=__game,r=w.race;
         return {state,lit:r?.lit,group:r?.index,flown:r?.flown,lives:w.player.lives,
+          caught:r?.caught,fish:r?.koi && { ...r.koi },x:w.player.x,y:w.player.y,
           high:w.hiScore,left:r?.left,progress:r?.progress,score:w.score,ink:w.player.ink};
       };
     });
@@ -83,7 +84,27 @@ try {
     console.log('首阵',viewport.width,await state());
     assert.equal((await state()).lit,5);
     await shot('perfect');
-    await step(1270);
+    const mark=await state();
+    assert.ok(mark.fish && mark.caught===0);
+    await step(26);
+    await shot('koi');
+    for(let tries=0;tries<34;tries++) {
+      const {fish,x,y}=await state();
+      if(!fish)break;
+      const dx=fish.x-x,dy=fish.y-y;
+      const keys=[];
+      if(Math.abs(dx)>18)keys.push(dx>0?'ArrowRight':'ArrowLeft');
+      if(Math.abs(dy)>18)keys.push(dy>0?'ArrowDown':'ArrowUp');
+      for(const k of keys)await page.keyboard.down(k);
+      await step(4);
+      for(const k of keys)await page.keyboard.up(k);
+    }
+    const landed=await state();
+    assert.equal(landed.caught,1);
+    assert.equal(landed.lit,5);
+    assert.equal(landed.score-mark.score,8888);
+    await shot('catch');
+    await step(1180);
     await shot('mid');
     await step(4600);
     const end=await state();
@@ -99,6 +120,7 @@ try {
     await step(94);
     assert.equal((await state()).group,0);
     assert.equal((await state()).lit,0);
+    assert.equal((await state()).caught,0);
     await key('ArrowUp',18);
     await key('ArrowLeft',32);
     assert.ok((await state()).flown>=2);
