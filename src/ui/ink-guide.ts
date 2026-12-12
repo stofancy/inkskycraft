@@ -190,8 +190,8 @@ function fieldCue(c: Ctx, e: Enemy, w: World) {
 // 红线指向火球落点，铺桥后的引导留出机体和弹道。
 function drawRaid(c: Ctx, w: World) {
   const raid = w.bridge!, s = raid.plan, e = raid.beast, a = raid.attack;
-  // 竖屏上沿留给对话和战况，战机飞到下沿时让开。
-  const compact = w.r.playCss.w > innerWidth * .8;
+  // 上下各有 50px 状态栏和 18px 金边时，对话已在画幅外，血条可留在上沿。
+  const compact = w.r.playCss.w > innerWidth * .8 && w.r.playCss.y < 68;
   const y = compact && w.player.y < 1070 ? 1150 : 52;
   c.save();
   if (!e.dead && !raid.ending) {

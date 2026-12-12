@@ -454,6 +454,87 @@ const RAW = /* css */ `
 .compact .boss.c2{top:192u}
 .compact .qte{top:306u}
 
+/* 手机上方的山影承载状态；有第三行余量时，首领血条接替章名与救援说明。 */
+.banded .host.c,.banded .presentation-dock,.banded .moves-dock{font-size:var(--band-font)}
+.banded .host.c.l::before{display:none}
+.banded .host.c .hud{font-size:inherit;top:0;height:100%;justify-content:center;gap:.36em}
+.banded.boss-room .host.c .hud{padding-bottom:2.4em}
+.banded .host.c.l .hud{left:.85em;right:.85em;align-items:flex-start}
+.banded .host.c .score .lbl{display:flex;gap:1.2em;letter-spacing:.1em;font-size:.84em;margin-bottom:.2em}
+.banded .host.c .mv{font-size:1.15em}
+.banded .host.c .digits{font-size:1.54em}
+.banded .host.c .rescue-count{font-size:.93em;gap:.5em}
+.banded .host.c .rescue-count b{font-size:1.16em}
+.banded .host.c .fps{position:absolute;top:.45em;left:10.2em;font-size:.68em}
+.banded .host.c.r .hud{right:.8em;display:grid;grid-template-columns:6.6em 5.8em;column-gap:.7em;align-content:center;align-items:center}
+.banded .host.c .stock{gap:.1em;width:auto}
+.banded .host.c .stock>div{justify-content:start;gap:.45em;font-size:.86em;line-height:1.45}
+.banded .host.c .icons{gap:0;min-height:0}
+.banded .host.c .icons svg{width:1.15em;height:1.15em}
+.banded .host.c .icons b{font-size:1em}
+.banded .host.c .loadout{position:static;justify-self:start;gap:.6em;margin:0}
+.banded .host.c .loadout>div+div{display:block}
+.banded .host.c .loadout .mis{display:none}
+.banded .host.c .wseal{width:1.45em;height:1.45em;font-size:1.03em}
+.banded .host.c .weapon{font-size:.83em}
+.banded .host.c .lat{margin-top:.25em;gap:.1em}
+.banded .host.c .lat i{width:.35em;height:.2em}
+.banded .host.c .inkrow{grid-area:1/2/3/3;align-items:center;justify-content:center}
+.banded .host.c .ink{width:5.25em;height:5.25em}
+.banded .host.c .ink-value{font-size:1.43em}
+.banded .host.c .charge{font-size:.7em;letter-spacing:0}
+.banded .host.c .riposte{position:static;width:auto;font-size:.8em;line-height:1}
+.boss-room .host.c .inkrow:has(.riposte:not(:empty)) .ink{width:4.85em;height:4.85em}
+.banded:not(.boss-room) .host.c.r .hud:has(.riposte:not(:empty)) .loadout>div+div{display:none}
+.banded:not(.boss-room) .host.c .riposte{position:absolute;inset:auto auto .58em -6.42em;white-space:nowrap}
+.boss-room:not(.bs) .host.c .stage,.boss-room:not(.bs) .host.c .rescue-effect{display:flex;position:absolute;bottom:.6em;align-items:center;height:1.5em;font-size:.85em;color:var(--paper2)}
+.boss-room .host.c .stage .sm{font-size:1.05em;margin:0 0 0 .6em}
+.boss-room .host.c .stage .sn span+span{display:none}
+.boss-room .host.c .rescue-effect{right:0}
+.banded .boss.c2{top:.4em;padding:0 .85em;font-size:var(--band-font);height:auto;display:grid;grid-template-columns:1fr auto;align-items:center;gap:.22em .6em}
+.boss-room .host .boss.c2{position:absolute;top:auto;bottom:.48em}
+.banded .bn{font-size:.9em;letter-spacing:.04em}
+.banded .bn .ph{gap:.3em}
+.banded .bn .ph i{width:.4em;height:.4em}
+.banded .bn .tm{font-size:1.1em}
+.banded .boss .bar{grid-row:2;grid-column:1/-1;margin:0;height:.4em}
+.banded .boss-target{font-size:.88em;letter-spacing:0;background:none;color:#ffda92;padding:0 0 0 .55em;margin:0;text-shadow:0 1px 3px #000}
+.banded .qte{top:3.1em;left:4%;right:4%;font-size:var(--band-font);padding:.55em 1em}
+.boss-room .qte{top:.6em}
+.banded .qte-copy{display:grid;grid-template-columns:auto 1fr;align-items:baseline;column-gap:.85em}
+.banded .qte-title,.banded .qte-hint{font-size:.85em;letter-spacing:.04em}
+.banded .qte-action{font-size:1.07em;margin:0}
+.banded .qte-note{grid-area:2/1;font-size:.76em;margin:0}
+.banded .qte-clock{width:3em;height:3em}
+.banded .qte-clock b{font-size:1.12em}
+
+/* 下幅留给同行者与临时反馈，角色单页不超过 24 字。 */
+.banded .presentation-dock{grid-template-rows:auto minmax(0,1fr) auto;gap:0;text-shadow:0 1px 3px #000}
+.banded .presentation-dock::before{content:"";position:absolute;inset:0 -.85em;background:linear-gradient(#080e13aa,#0c0f10cd);pointer-events:none}
+.banded .card,.banded .warn,.banded .communication{gap:.55em}
+.banded .card,.banded .warn{height:1.7em}
+.banded .chapter-seal,.banded .warning-seal{font-size:.92em;width:1.22em;height:1.38em}
+.banded .chapter-copy,.banded .warning-copy{flex-wrap:nowrap;gap:.55em}
+.banded .c-no,.banded .w-en,.banded .c-s,.banded .w-sub{font-size:.76em;letter-spacing:0}
+.banded .c-t,.banded .w-name{font-size:1em;white-space:nowrap}
+.banded .communication::before{display:none}
+.banded .portrait{height:100%;max-height:6.2em;width:4.8em}.banded .portrait img{object-position:center}
+.banded .speaker{gap:.55em}
+.banded .speaker b{font-size:1em}
+.banded .speaker span{font-size:.8em}
+.banded .dialogue-text{font-size:1em;line-height:1.4;text-wrap:pretty}
+.banded .presentation-dock .noticel{padding-bottom:.24em}
+.banded .battle-notice,.banded .presentation-dock .combo-banner,.banded .move-feedback-card{font-size:.84em;line-height:1.45;padding:0;background:none}
+.banded .presentation-dock .combo-banner{position:static;white-space:normal}
+.banded .combo-banner:not(.on),.banded .noticel:has(.battle-notice) .combo-banner{display:none}
+.banded:has(.move-feedback-card.on) .noticel{width:52%;min-height:1.65em}
+.banded .move-feedback-card{border:0;text-align:right}
+.banded:not(.boss-room) .card,.banded:not(.boss-room) .warn{height:1.35em}
+.banded:not(.boss-room) .speaker{display:inline-flex;margin:0 .55em 0 0}
+.banded:not(.boss-room) .dialogue-text{display:inline;line-height:1.15}
+.banded:not(.boss-room) .portrait{width:3.7em}
+.banded:not(.boss-room) .boss.c2{background:linear-gradient(#121313e8,#121313aa);padding-block:.3em}
+
 .motion-glyph{display:inline-block;white-space:pre;transform-origin:center}
 @media(prefers-reduced-motion:reduce){.ik *{transition:none!important;animation:none!important}}
 

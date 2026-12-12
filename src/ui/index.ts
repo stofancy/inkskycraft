@@ -420,8 +420,22 @@ export function createUI(): GameUI & PresentationUI {
     ik.style.setProperty('--column-width', `${Math.max(0, colWidth)}px`);
     ik.style.setProperty('--column-gutter', `${colInset}px`);
     ik.style.setProperty('--speech-x', `${Math.max(2, rect.x - 2)}px`);
-    ik.style.setProperty('--speech-y', `${compact ? 92 : viewport.h * .52 + 70}px`);
-    if (compact) {
+    // 扣掉金边后，上下各留出至少 50px，就能把状态和对白移出战场。
+    const margin = Math.min(rect.y, viewport.h - rect.y - rect.h) - 18;
+    const banded = compact && margin >= 50;
+    const type = Math.min(22, rect.w / 25, margin / 5.35); // 25 字宽，至少 5.35 行高。
+    const roomForBoss = banded && margin >= type * 8;
+    ik.classList.toggle('banded', banded);
+    ik.classList.toggle('boss-room', roomForBoss);
+    const bossParent = roomForBoss ? hostL : play;
+    if (bossEl.parentElement !== bossParent) bossParent.insertBefore(bossEl, roomForBoss ? null : challengeEl);
+    ik.style.setProperty('--speech-y', `${banded ? viewport.h - margin + 24 : compact ? 92 : viewport.h * .52 + 70}px`);
+    if (banded) {
+      const inset = type * .85;
+      ik.style.setProperty('--band-font', type + 'px');
+      set(dock, rect.x + inset, viewport.h - margin, rect.w - 2 * inset, margin);
+      set(movesDock, rect.x + rect.w * .55, viewport.h - type * 1.65, rect.w * .45 - inset, type * 1.65);
+    } else if (compact) {
       const x = rect.x + 222 * u, width = rect.w - 444 * u;
       set(dock, x, rect.y + 6 * u, width, 174 * u);
       // 上方预留给得分和 WebGL 招式题字，下方为 Boss 血条。
@@ -431,8 +445,9 @@ export function createUI(): GameUI & PresentationUI {
       set(movesDock, rect.x + rect.w + (sideR - colWidth) / 2, viewport.h - 86, colWidth, 64);
     }
     if (compact) {
-      set(hostL, rect.x, rect.y, rect.w, rect.h);
-      set(hostR, rect.x, rect.y, rect.w, rect.h);
+      const top = banded ? 0 : rect.y, height = banded ? margin : rect.h;
+      set(hostL, rect.x, top, rect.w, height);
+      set(hostR, rect.x, top, rect.w, height);
     } else {
       set(hostL, 0, 0, sideL, viewport.h);
       set(hostR, rect.x + rect.w, 0, sideR, viewport.h);
