@@ -39,11 +39,11 @@ try {
           drops: w.items.list.map(i => i.kind), sounds,
         };
       };
-      window.hit = ({ diff='normal', bombs=2, lives=0, x=450, y=900 } = {}) => {
+      window.hit = ({ diff='normal', bombs=2, lives=0, power=4, x=450, y=900 } = {}) => {
         w.resetStage();
         w.setDifficulty(diff);
         p.reset(true);
-        Object.assign(p, { lives, bombs, x, y, invuln: 0, power: 4, weapon: 'blue', missile: 2 });
+        Object.assign(p, { lives, bombs, x, y, invuln: 0, power, weapon: 'blue', missile: 2 });
         sounds.length = 0;
         w.shoot(x, y, 0, 0, { hard: true });
         return tick();
@@ -125,17 +125,28 @@ try {
   const back = await step();
   assert.deepEqual([back.state, back.pending, back.alive, back.bombs], ['playing', 0, true, 0]);
 
+  // 仍在第三幕。四级保住，五级只丢一点，六级掉两件。
+  assert.equal(await page.evaluate(() => window.__game.world.stageIndex), 3);
   const empty = await hit({ lives: 1, bombs: 0 });
   assert.deepEqual([empty.pending, empty.alive, empty.lives, empty.noMiss, empty.sounds], [0, false, 0, false, ['player_die']]);
-  const failed = await hit({ lives: 1 });
+  assert.deepEqual([empty.power, empty.missile, empty.drops], [4, 1, []]);
+  const single = await hit({ lives: 1, bombs: 0, power: 5 });
+  assert.deepEqual([single.power, single.drops], [4, ['p']]);
+  const failed = await hit({ lives: 1, power: 6 });
   assert.deepEqual(failed.drops, []);
   const loss = await step(30);
   assert.deepEqual([loss.pending, loss.alive, loss.lives, loss.power, loss.missile, loss.drops, loss.sounds],
-    [0, false, 0, 2, 1, ['p', 'weapon'], ['player_die']]);
-  assert.deepEqual((await step(85)).sounds, ['player_die']);
+    [0, false, 0, 4, 1, ['p', 'weapon'], ['player_die']]);
+  const revived = await step(85);
+  assert.deepEqual([revived.sounds, revived.alive, revived.power], [['player_die'], true, 4]);
+  await page.keyboard.down('ArrowUp');
+  await step(178);
+  await page.keyboard.up('ArrowUp');
+  const reclaimed = await step(38);
+  assert.deepEqual([reclaimed.power, reclaimed.drops, reclaimed.weapon], [6, [], 'blue'], '捡回两件恢复原级和原色');
 
   // 射击与确认、泼墨与返回共用按钮。超时及其后的连按不能自动选中续关或放弃。
-  await hit();
+  await hit({ power: 2 });
   await step(29);
   await page.keyboard.press('z');
   assert.equal((await step()).state, 'continue');
@@ -144,6 +155,7 @@ try {
   await page.evaluate(() => window.__game.onContinue(true));
   const resumed = await step(65);
   assert.deepEqual([resumed.state, resumed.bombs, resumed.pending, resumed.sounds], ['playing', 3, 0, ['player_die']]);
+  assert.deepEqual([resumed.power, resumed.drops], [2, []], '低级续关不凭空升级');
 
   await page.evaluate(() => {
     window.buttons = [null, { pressed: false }, null, { pressed: true }];

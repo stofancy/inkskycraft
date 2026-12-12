@@ -651,16 +651,21 @@ export class Player {
     w.fx.aberration(1);
     w.audio.sfx('player_die');
     w.brush.cancel();
-    this.dropPower(this.power);
-    this.power = Math.max(1, this.power - 2);
+    this.dropPower();
     this.missile = Math.max(0, this.missile - 1);
     w.clearBullets(false);
     if (this.lives < 0) w.onGameOver();
   }
 
-  private dropPower(power: number): void {
-    if (power > 1) this.w.drop('p', this.x, this.y);
-    if (power > 3) this.w.drop('weapon', this.x, this.y);
+  private dropPower(): void {
+    const w = this.w;
+    // 三幕分别保住已取得的二、三、四级，终战沿用第三幕。竞渡仍按独立起装规则扣级。
+    const floor = w.race ? 1 : Math.min(4, w.stageIndex + 1);
+    // 只掉实际扣去的火力，低于保底也不能靠阵亡和拾回升级。
+    const lost = clamp(this.power - floor, 0, 2);
+    if (lost > 0) w.drop('p', this.x, this.y);
+    if (lost === 2 && this.power > 3) w.drop('weapon', this.x, this.y);
+    this.power -= lost;
   }
 
   respawn(): void {
