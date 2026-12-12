@@ -1,3 +1,4 @@
+import { Ease, lerp } from '../core/math';
 import type { Co, G, PhaseOpts } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { turnTide } from './stage2_tide';
@@ -98,14 +99,39 @@ export function* expose(g:G,body:Enemy,target:Enemy,phase:PhaseOpts,attack:()=>C
         if(armed)g.fork(attack());
       }
     }
-    if(!armed)g.caption('青璃',tower ? '塔心露出来了，继续射击！' : '开火，瞄准双波纹里的实珠！',2.4);
+    const dive=!armed && !tower;
+    const {offX,offY}=target, armor=target.def.armor;
+    const side=Math.sign(offX) || body.data.dock;
+    const start=g.t;
+    if(dive){
+      // 停火只撤虚珠。实珠留在原侧、落到朱火三束能同时打中的高度。
+      for(const ghost of opts.phantoms??[])if(!ghost.dead)g.remove(ghost);
+      body.data.hudHint=side<0 ? '移到左侧射击实珠' : '移到右侧射击实珠';
+      g.caption('青璃','实珠沉下来了，飞到它下方开火！',2.4);
+      target.glow=2.5;
+      target.def.armor=3.4;
+    }else if(!armed)g.caption('青璃','塔心露出来了，继续射击！',2.4);
     while(target.hp>0){
+      if(dive){
+        const k=Ease.outCubic(Math.min(1,(g.t-start)/.52));
+        target.offX=lerp(offX,side*116,k);
+        target.offY=lerp(offY,405,k);
+        target.scaleX=target.scaleY=1+.18*k;
+      }
       body.hp=target.hp;
       yield;
     }
     body.hp=0;
     shield(target);
     body.data.cue=undefined;
+    if(dive){
+      // 后续阶段复用同一颗珠，恢复挂点和正常伤害倍率。
+      target.def.armor=armor;
+      g.fork(target.tween('scaleX',1,.32));
+      g.fork(target.tween('scaleY',1,.32));
+      g.fork(target.tween('offY',offY,.32));
+      yield* target.tween('offX',0,.36);
+    }
   }
   const broken=yield* g.phase(body,phase,function*(){
     target.phaseLock=true;

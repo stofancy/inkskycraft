@@ -43,8 +43,8 @@ function* reflection(g:G,body:Enemy,jewel:Enemy):Co {
       yield* g.wait(1.25/g.difficulty.aggression);
     }
   },{phantoms:ghosts});
-  for(const n of ghosts)g.remove(n);
-  yield* jewel.tween('offX',0,.48);
+  for(const n of ghosts)if(!n.dead)g.remove(n);
+  if(jewel.offX)yield* jewel.tween('offX',0,.48);
 }
 
 function* liftShell(g:G,n:Enemy,side:number):Co {

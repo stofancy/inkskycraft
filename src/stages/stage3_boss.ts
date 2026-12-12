@@ -282,16 +282,23 @@ function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
         yield* g.until(() => g.player.alive && Math.hypot(g.player.x - n.x, g.player.y - n.y) < n.data.openRadius);
       }
       // 停火补救会从尚未击破的这一枚继续，已打开的阵眼无需再解锁、再发动友印。
-      n.data.openHint = recovery ? '' : friendly ? '友印开锁，射击' : '已开，可退后射击';
+      n.data.openHint = recovery ? '移到阵眼下方开火' : friendly ? '友印开锁，射击' : '已开，可退后射击';
+      n.data.openedAt = g.t;
+      n.glow = 2.6;
+      if (recovery && !n.dead) {
+        // 只让当前这枚往下落，另外两枚留在原位。挪近中线，仍需玩家左右换位。
+        n.def.armor = 1.55;
+        n.data.openRadius = 0;
+        g.fork(n.tween('offX', Math.sign(n.offX) * 150, .48));
+        g.fork(n.tween('offY', 388, .48, 'outCubic'));
+      }
       if (n.invulnerable && !n.dead) {
         n.invulnerable = false;
-        n.data.openedAt = g.t;
-        n.glow = 2.6;
         g.sfx('counter_success', { vol: .65 });
         g.fx.shockwave(n.x, n.y, 240, 5, .45);
         activate(g, body, ally);
       }
-      body.data.weakLabel = '射破' + label;
+      body.data.weakLabel = '射破' + label + (recovery ? ' · 剩 ' + (nodes.length - index) + ' 枚' : '');
       // 每枚仍占总血量三分之一，但第一发命中就应看到总血条下降。
       while (!n.dead) {
         body.hp = body.maxHp * (2 - index + n.hpFrac) / 3;
@@ -308,7 +315,7 @@ function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
   if (!broken) {
     // 超时保留击破进度并停止出招，空过整段也要亲手射穿城锁。
     body.invulnerable = true;
-    g.caption('墨鸢', '风停了，远处也能打穿发亮的城锁。', 2.5);
+    g.caption('墨鸢', '风停了。移到亮起的阵眼下方开火！', 2.5);
     yield* expose(true);
   }
   body.data.objective = false;
