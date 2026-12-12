@@ -6,11 +6,12 @@ import { Chariot, Convoy, Crane, Gunship, Hornet, Kite, Turret, Turtle } from '.
 import { ArrayDisc, BellBoat, BridgeBreaker, DartSkater, InkOtter, InkSnail, LanternFox, MountainApe, SealBee, ShieldKite, Swallow, SwordShuttle } from './stage1_extra';
 import { Serpent, Sparrow } from './stage1_boss';
 import { armoredConvoy } from './stage1_convoy';
+import { carryStone, shieldPass } from './stage1_stone';
 import { stage1Checkpoint } from './checkpoints';
 import { resetDialogue, sayEncounter, sayLine } from './dialogue1';
 
 const CHAPTERS = ['断桥救人', '铜道断供', '纸龙证词', '铜雀返光'];
-type Wave = [number, 'gate' | 'relay' | 'rank' | 'cross' | 'tow' | 'fan' | 'pincer' | 'sweep', EnemyDef, EnemyDef, EnemyDef];
+type Wave = [number, 'gate' | 'relay' | 'rank' | 'cross' | 'tow' | 'fan' | 'pincer' | 'sweep' | 'hoist' | 'shield', EnemyDef, EnemyDef, EnemyDef];
 
 // 普通遭遇留出侧翼，重甲只在成排刹停时并肩。增援与领队共用路线，方便提前落笔。
 const waves: Wave[][] = [
@@ -26,8 +27,8 @@ const waves: Wave[][] = [
     [7, 'pincer', Turtle, Hornet, DartSkater],
     [6, 'sweep', InkSnail, InkOtter, Hornet],
     [7, 'sweep', Gunship, DartSkater, Hornet],
-    [6, 'fan', MountainApe, Hornet, Swallow],
-    [8, 'pincer', ShieldKite, Swallow, SwordShuttle],
+    [6, 'hoist', MountainApe, Hornet, Swallow],
+    [8, 'shield', ShieldKite, Swallow, SwordShuttle],
     [7, 'sweep', Chariot, Hornet, DartSkater],
   ],
   [
@@ -260,6 +261,7 @@ export const STAGE1: StageDef = {
       yield* g.wait(.78);
     }
     let index = 0;
+    let stone: Enemy | undefined;
     for (let chapter = 0; chapter < waves.length; chapter++) {
       g.bg(0, [.08, .28, .52, .8][chapter], 5);
       g.bg(1, [.8, .6, .42, .2][chapter], 5);
@@ -267,7 +269,12 @@ export const STAGE1: StageDef = {
       for (let round = 0; round < waves[chapter].length; round++, index++) {
         if (g.checkpoint(stage1Checkpoint(index * 2)) || g.checkpoint(stage1Checkpoint(index * 2 + 1))) {
           sayEncounter(g, chapter, round);
-          yield* encounter(g, index);
+          const wave = STAGE1_ENCOUNTERS[index];
+          if (wave.formation === 'hoist') stone = yield* carryStone(g, index, wave);
+          else if (wave.formation === 'shield') {
+            yield* shieldPass(g, index, wave, stone);
+            stone = undefined;
+          } else yield* encounter(g, index);
         }
         if (index === 0) yield* saveWorkers(g);
         if (g.seekingCheckpoint) continue;

@@ -7,6 +7,7 @@ export function fieldGoal(enemies: readonly Enemy[], now: number): string {
   for (const e of enemies) {
     const d = e.data;
     if (e.dead || d.disabled) continue;
+    if (e.def.sprite === 'e_inkstone') return d.decorative ? '滚石破盾' : d.falling ? '躲开落石' : '碎石补墨';
     switch (d.cue) {
       case 'gate': return '横划破炮';
       case 'convoy': return d.axle ? '横划断车轴' : '';

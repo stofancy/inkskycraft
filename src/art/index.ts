@@ -8,6 +8,7 @@ import { STAGE2_SPRITES } from './sprites_stage2';
 import { STAGE3_SPRITES } from './sprites_stage3';
 import { companionSprites } from './sprites_companions';
 import { stage1ExtraSprites } from './sprites_stage1_extra';
+import { copperGuardSprite, mountainStoneSprite } from './mountain-stone';
 import { stage2ExtraSprites } from './sprites_stage2_extra';
 import { stage3ExtraSprites } from './sprites_stage3_extra';
 import { FX_SPRITES } from './sprites_fx';
@@ -22,6 +23,7 @@ export const ALL_SPRITES: SpriteDef[] = [
   ...STAGE3_SPRITES,
   ...companionSprites,
   ...stage1ExtraSprites,
+  mountainStoneSprite, copperGuardSprite,
   ...stage2ExtraSprites,
   ...stage3ExtraSprites,
   ...FX_SPRITES,

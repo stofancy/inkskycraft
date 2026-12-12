@@ -50,11 +50,8 @@ export const DartSkater=def('dartskater',22,function*(e,g){
 export const BellBoat=def('bellboat',80,function*(e,g){
   yield* e.moveTo(e.x,230,1.6);for(let k=0;k<3;k++){g.fx.charge(e.x,e.y,60,1,[1,.7,.2]);yield* g.wait(1);g.fx.shockwave(e.x,e.y,180,3,.4);for(const n of g.liveEnemies())if(n!==e&&!n.parent&&!n.def.boss&&Math.hypot(n.x-e.x,n.y-e.y)<180){n.vx=(n.x<e.x?-1:1)*70;n.data.fireAt=.15;}g.ring(e.x,e.y,5,95,{color:'amber',shape:'orb'});yield* g.wait(1.7/g.difficulty.aggression);}yield* exit(e,g);
 });
-const Rock:EnemyDef={sprite:'e_sealbee',hp:18,score:100};
-export const MountainApe=def('mountainape',210,function*(e,g){
-  e.data.weakWeapon='red';e.data.weakLabel='刃 · 搬山臂';yield* e.moveTo(e.x,230,2);
-  for(let k=0;k<3;k++){const x=clamp(g.player.x);g.fx.charge(x,600,35,1,[1,.7,.2]);yield* g.wait(1);const rock=g.attach(e,Rock,[x-e.x,30]);rock.data.bodyPhase='rock';rock.run((function*():Co{while(!rock.dead){rock.offY+=150*g.dt;yield;}})());yield* g.wait(2/g.difficulty.aggression);}yield* exit(e,g);
-});
+// 双钩托石的前三帧留给铜道蓄力。搬运动作和下一队的来向由同一场遭遇编排。
+export const MountainApe: EnemyDef = { name:'mountainape', sprite:'e_mountainape', hp:160, score:6300, anim:.76, explosion:'m' };
 export const InkOtter=def('inkotter',18,function*(e,g){
   yield* e.moveTo(e.x,450,1.5);g.drop('ink',e.x<450?300:600,620);yield* g.wait(.9);
   const tx=clamp(g.player.x);g.fx.charge(tx,620,25,.9,[.3,1,1]);yield* g.wait(.9);yield* e.moveTo(tx,620,.65);g.shoot(e.x,e.y,aim(e,g,1),160,{color:'cyan',shape:'rice'});e.vel(PI/2,210);
