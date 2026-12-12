@@ -227,7 +227,7 @@ function* returnHome(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
 
 export const Mirage:EnemyDef={
   sprite:'b_mirage_body',hp:1,score:80000,explosion:'xl',invulnerable:true,noCollide:true,
-  boss:{name:'蜃 · 藏灯',phases:6,music:'mirage'},
+  boss:{name:'蜃 · 藏灯',phases:6,music:'mirage',departure:'dive'},
   *ai(e,g):Co {
     const start=e.data.startPhase??1;
     e.data.decorative=true;

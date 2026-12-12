@@ -69,7 +69,7 @@ const result = await record(() => {
       stroke(f, 772, 32, u => [92+705*u,631+32*Math.sin(Math.PI*u)]);
     }},
     // 另起鹏的第三阶段，绕金心画圈。
-    {chapter: 3, checkpoint: 'PENG', phase: 3, skip: 131, frames: 334, input(f) {
+    {chapter: 3, checkpoint: 'PENG', phase: 3, skip: 131, frames: 506, input(f) {
       stroke(f, 104, 70, u => [450+155*Math.sin(6.283*u),530+138*Math.cos(6.283*u)]);
     }},
   ];
@@ -109,8 +109,9 @@ const result = await record(() => {
   rec.stats = () => ({scenes});
 });
 
-assert.ok(result.duration >= 25 && result.duration <= 40);
+assert.ok(result.duration >= 25 && result.duration <= 43);
 assert.ok(result.scenes.every(s => s.lives === 3));
 assert.deepEqual(result.scenes.slice(0,4).map(s => s.saved), [1,1,0,1]);
 assert.equal(result.scenes[4].checkpoint, 'PENG');
 assert.equal(result.scenes[5].seals, 1);
+assert.equal(result.scenes[5].track, 'clear');

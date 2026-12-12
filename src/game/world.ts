@@ -11,6 +11,7 @@ import { PLAY_H, PLAY_W, type DamageSource, type DialogueActor, type GameAudio, 
 import type { BossOpts, ChallengeOpts, ExplosionPalette, ForceOpts, G, Laser, LaserOpts, PhaseOpts } from './api';
 import { InkTrial, rescueTrial, type Rescue } from './ink-trial';
 import { BridgeRaid } from './bridge-raid';
+import { returnGuardian } from './departure';
 import { Riposte } from './riposte';
 import { Brush } from './brush';
 import { Bullet, BulletPool, type BulletStyle } from './bullets';
@@ -66,6 +67,8 @@ export class World implements G {
   rescued = 0;
   bridge: BridgeRaid | null = null;
   trial: InkTrial | null = null;
+  /** 终幕落印后仍可飞行拾物，不再对已解救的角色发起攻击。 */
+  stageSealed = false;
   readonly progression: Progression;
   readonly companions: CompanionSystem;
   readonly combos: ComboSystem;
@@ -163,6 +166,7 @@ export class World implements G {
     this.scrollV = 60;
     this.dramaSlow = 0;
     this.bossE = null;
+    this.stageSealed = false;
     this.maxChain = this.chain = this.chainT = 0;
     this.kills = 0;
     this.graze = 0;
@@ -320,8 +324,8 @@ export class World implements G {
 
     if (p.weapon !== oldWeapon) this.combos.record('weaponChange', p.weapon);
     this.brush.update(realDt);
-    this.moves.update(realDt, dt);
-    if (!this.trial) this.companions.update(dt);
+    if (!this.stageSealed) this.moves.update(realDt, dt);
+    if (!this.trial && !this.stageSealed) this.companions.update(dt);
     this.combos.update(dt);
     this.rank = clamp((this.stageIndex - 1) * 0.3 + (p.power - 1) / 7 * 0.25, 0, 1) * this.diff.rank;
 
@@ -839,9 +843,9 @@ export class World implements G {
     else { sl[0] = 1.0; sl[1] = 0.42; sl[2] = 0.28; }
 
     this.player.draw(r, this.real);
-    if (!this.trial) this.companions.draw(r, this.real);
+    if (!this.trial && !this.stageSealed) this.companions.draw(r, this.real);
     this.progression.draw(r);
-    this.moves.draw();
+    if (!this.stageSealed) this.moves.draw();
     const B = r.bullets;
     const bl = this.bullets.list;
     for (let i = 0; i < bl.length; i++) {
@@ -1153,7 +1157,9 @@ export class World implements G {
       const duration = scene.kind === 'bridge' ? 7.5 : scene.kind === 'cut' ? 1.55 : 1.35;
       while (scene.resolved < duration) yield;
       this.player.invuln = Math.max(1, this.player.invuln);
-      return !scene.assisted || this.debugAuto;
+      const success = !scene.assisted || this.debugAuto;
+      if (success && scene.kind === 'boss') this.stageSealed = true;
+      return success;
     } finally {
       this.trial = null;
       this.brush.cancel();
@@ -1229,7 +1235,7 @@ export class World implements G {
     if (!e.dead) {
       if (opts.transition) { this.remove(e); this.forces.length = 0; for (const l of this.lasers) l.kill(); }
       else {
-        if (opts.music !== false) this.audio.music(null, 1);
+        if (opts.music !== false) this.audio.music(info.departure ? 'clear' : null, 1);
         yield* this.bossDefeat(e);
       }
     }
@@ -1243,6 +1249,15 @@ export class World implements G {
     this.clearBullets(true);
     for (const l of this.lasers) l.kill();
     e.scope.cancel();
+    const departure = e.def.boss?.departure;
+    if (departure) {
+      // 落印救回的守护者保留原位奖励。尾翎、眼睛等装饰随本体离场，不触发击破连锁。
+      this.forces.length = 0;
+      this.rewardBoss(e);
+      yield* returnGuardian(this, e, departure);
+      this.remove(e);
+      return;
+    }
     for (const c of e.children) if (!c.dead) this.kill(c);
     // 连环爆炸：仅视觉抖动（不偏移逻辑位置），终爆前叠加短暂戏剧慢放
     const n = big ? 14 : 6;
@@ -1271,16 +1286,19 @@ export class World implements G {
       const a = this.rng.next() * 6.2831853, sp = this.rng.range(100, 900);
       this.r.partHigh.emitRaw(e.x, e.y, Math.cos(a) * sp, Math.sin(a) * sp, this.rng.range(1, 2.5), 3.5, 0.7, 0, 10, 1.5, 60, 2.2, 1.5, 0.4, 1, 2.2, 1.5, 0.4, PK.Leaf);
     }
+    this.remove(e);
+    this.rewardBoss(e);
+    try { e.def.onDeath?.(e, this); } catch (err) { console.error(err); }
+    yield* wait(1.5);
+  }
+
+  private rewardBoss(e: Enemy) {
     const pts = Math.floor((e.def.score ?? 100000) * this.multiplier);
     this.addScore(pts);
     this.ui.popup(e.x, e.y, pts.toLocaleString(), 'score');
     this.kills++;
-    e.dead = true;
-    this.enemyById.delete(e.id);
-    try { e.def.onDeath?.(e, this); } catch (err) { console.error(err); }
     const drops = e.def.drops ? (Array.isArray(e.def.drops) ? e.def.drops : [e.def.drops]) : [];
     for (const d of drops) this.drop(d, e.x + this.rng.range(-40, 40), e.y);
-    yield* wait(1.5);
   }
 
   *phase(e: Enemy, opts: PhaseOpts, body: () => Co): Generator<unknown, boolean, unknown> {

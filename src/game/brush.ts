@@ -143,7 +143,7 @@ export class Brush {
 
   private canStart(): boolean {
     const { player: p, progression, trial } = this.w;
-    return !this.active && (!trial || trial.resolved < 0) && p.alive && p.entering <= 0 &&
+    return !this.w.stageSealed && !this.active && (!trial || trial.resolved < 0) && p.alive && p.entering <= 0 &&
       p.deathbombT <= 0 && p.bombT <= 0 && p.ink >= progression.brushMods.minInk;
   }
 

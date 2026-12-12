@@ -43,7 +43,7 @@ export interface EnemyDef {
   /** 不与玩家机体碰撞。 */
   noCollide?: boolean;
   /** Boss 信息：有此项时由 g.boss() 管理阶段血条。 */
-  boss?: { name: string; phases: number; music?: MusicId };
+  boss?: { name: string; phases: number; music?: MusicId; departure?: 'flight' | 'dive' | 'lift' };
   /** 渲染层（默认 ground → 'ground'，其余 'air'）。 */
   layer?: 'ground' | 'air';
   /** 行为协程。 */

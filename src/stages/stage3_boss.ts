@@ -383,15 +383,23 @@ function* bindCity(g: G, body: Enemy, wings: Enemy[]): Co {
   g.fx.burst(core.x, core.y, 58, 235, core.tint);
   g.bg(3, 0, 2.4);
   g.remove(core);
-  for (const w of remnants) g.fork(w.tween('alpha', 0, .85, 'inQuad'));
-  yield* body.moveBy(0, -84, .9, 'outCubic');
-  for (const w of remnants) g.remove(w);
-  body.sealed = 3;
+  // 金心归位，托城的两翼从束缚姿态展开，留到腾空后再一起离场。
+  for (const w of remnants) {
+    const d = w.mirror ? 1 : -1;
+    w.data.weakWeapon = w.data.weakLabel = undefined;
+    w.invulnerable = w.data.decorative = true;
+    g.fork(w.tween('offX', d * 90, .86));
+    g.fork(w.tween('offY', 10, .86));
+    g.fork(w.tween('offRot', -d * .34, .86));
+    g.fork(w.tween('scaleX', 1, .86));
+    g.fork(w.tween('scaleY', 1, .86));
+  }
+  yield* body.moveBy(0, 52, .9, 'outCubic');
 }
 
 export const Peng: EnemyDef = {
   sprite: 'b_peng_body', hp: 1, armor: .8, score: 200000, noCollide: true, hits: [[0, 140, 55]],
-  boss: { name: '衡天 · 鹏', phases: 3, music: 'finalboss' },
+  boss: { name: '衡天 · 鹏', phases: 3, music: 'finalboss', departure: 'lift' },
   *ai(e, g) {
     const start = e.data.startPhase ?? 1;
     const ally = heldSign(g);

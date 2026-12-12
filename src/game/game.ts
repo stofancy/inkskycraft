@@ -296,7 +296,8 @@ export class Game implements UIEvents {
     const game = this;
     w.root.run((function* () {
       yield* def.script(w);
-      yield* wait(2);
+      // 守护者离场后，各幕已留出终场对白和收取道具的时间。
+      if (!w.stageSealed) yield* wait(2);
       game.toResults(def);
     })());
   }

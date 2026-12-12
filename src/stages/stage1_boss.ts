@@ -536,7 +536,7 @@ function* finalVolley(g: G, { body, wings, core }: SparrowParts): Co {
 
 export const Sparrow: EnemyDef = {
   name: '守晨', sprite: 'b_sparrow_body', hp: 1, score: 100000, explosion: 'xl', drops: ['p', 'p'],
-  hits: [[0, 48, 32]], boss: { name: '铜雀 · 守晨', phases: 6 },
+  hits: [[0, 48, 32]], boss: { name: '铜雀 · 守晨', phases: 6, departure: 'flight' },
   *ai(e, g) {
     const start = e.data.startPhase ?? 1;
     const wings = [false, true].map(mirror =>
@@ -642,14 +642,19 @@ export const Sparrow: EnemyDef = {
     g.fx.burst(core.x, core.y, 42, 215, [1.7, 1.1, .35]);
     g.bg(0, 0, 3);
     g.bg(2, 1, 3);
-    for (const w of wings) if (!w.dead) {
-      const side = w.mirror ? 1 : -1;
-      g.fork(w.tween('offX', side * 315, .8, 'outCubic'));
-      g.fork(w.tween('offRot', side * .9, .8));
-      g.fork(w.tween('alpha', 0, .8, 'inQuad'));
-    }
-    g.fork(tail.tween('offY', -285, .8));
-    yield* tail.tween('alpha', 0, .8);
-    for (const w of wings) if (!w.dead) g.remove(w);
+    // 被拆过的翼炮保持缺损，晨光在断口生出一对半透明的光羽。
+    const renewed = wings.map(w => {
+      if (!w.dead) return w;
+      const feather = g.attach(e, Wing, 'wingL', { mirror: w.mirror });
+      feather.invulnerable = feather.data.decorative = true;
+      feather.alpha = 0;
+      feather.scaleX = .18;
+      feather.tint = [1.9, 1.4, .72];
+      feather.glow = 2.2;
+      g.fork(feather.tween('alpha', .76, .6));
+      return feather;
+    });
+    spread(g, renewed, .38, 1.03, .65);
+    yield* g.wait(.65);
   },
 };

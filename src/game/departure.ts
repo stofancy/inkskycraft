@@ -1,0 +1,89 @@
+// 封印完成后，守护者带着原来的骨骼和挂点离场。
+import { clamp, TAU } from '../core/math';
+import type { Co } from '../core/tasks';
+import { PK } from '../gl/particles';
+import type { Enemy, EnemyDef } from './enemy';
+import type { World } from './world';
+
+type Departure = NonNullable<NonNullable<EnemyDef['boss']>['departure']>;
+
+function ease(x: number) {
+  const k = clamp(x, 0, 1);
+  return k * k * (3 - 2 * k);
+}
+
+// 涟漪贴着水面扩开，水线上的白沫稍晚出现，盖住收拢的贝壳。
+function wake(w: World, x: number, y: number) {
+  w.fx.shockwave(x, y, 342, 5, 1.1);
+  for (let i = 0; i < 3; ++i) {
+    const n = Math.round((115 - 20 * i) * w.fx.density);
+    for (let j = 0; j < n; ++j) {
+      const a = TAU * j / n, c = Math.cos(a), s = Math.sin(a);
+      w.r.partHigh.emitRaw(x + c * 50, y + s * 13, c * 395, s * 91, 1.44, 1.05, 0,
+        w.rng.range(3, 7), 1, a, 0, .48, 1.52, 1.56, .91, .2, .6, .88, PK.Dot, .22 * i);
+    }
+  }
+}
+
+export function* returnGuardian(w: World, body: Enemy, kind: Departure): Co {
+  const x = body.x, y = body.y, dive = kind === 'dive', lift = kind === 'lift';
+  const parts = [body, ...body.children.filter(e => !e.dead)].map(e => {
+    e.stop();
+    e.invulnerable = e.data.decorative = true;
+    e.data.weakWeapon = e.data.weakLabel = undefined;
+    e.sealed = e.hitShake = e.flash = 0;
+    return {e, sx: e.scaleX, sy: e.scaleY, alpha: e.alpha, angle: e.offRot, wing: e.def.sprite.endsWith('_wing')};
+  });
+  const duration = lift ? 2.65 : 2.3;
+  let elapsed = 0, release = false, dust = 0;
+  while (elapsed < duration) {
+    const t = elapsed / duration, rise = ease((t - .21) / .79);
+    const bow = Math.sin(Math.PI * ease(t / .58));
+    if (dive) {
+      body.y = y - 26 * bow + 118 * rise;
+    } else if (lift) {
+      body.y = y + 44 * bow - 326 * rise;
+    } else {
+      // 朝下俯冲、侧倾回旋，掉头向右上方飞出画面。
+      const turn = ease(t / .72);
+      body.x = x - 158 * turn + 336 * rise * rise;
+      body.y = y + 183 * Math.sin(Math.PI * turn) - 398 * rise * rise;
+      body.angle = Math.PI * turn + .43 * rise;
+    }
+    const scale = dive ? 1 - .75 * rise : 1 + .05 * bow - (lift ? .94 : .8) * rise;
+    const alpha = 1 - ease((t - (dive ? .32 : .64)) / .34);
+    for (const {e, sx, sy, alpha: base, angle, wing} of parts) {
+      e.scaleX = sx * scale;
+      e.scaleY = sy * scale * (dive ? 1 - .68 * rise : 1);
+      e.alpha = base * alpha;
+      const side = e.mirror ? 1 : -1;
+      if (wing) {
+        const beat = Math.sin(t * TAU * (lift ? 1.65 : 2.4));
+        e.offRot = angle * (1 - rise) + side * .38 * beat;
+        e.scaleX *= 1 - .26 * Math.max(beat, 0);
+      } else if (e.def.sprite.endsWith('_shell')) {
+        e.offRot = angle + side * .68 * ease(t * 2.4);
+        e.alpha += (1 - base) * bow * alpha;
+      }
+    }
+    if (!release && t >= .26) {
+      release = true;
+      w.audio.sfx(dive ? 'item_ink' : 'rush', {vol: dive ? .94 : .62});
+      if (dive) wake(w, x, y + 88);
+      else w.fx.shockwave(body.x, body.y, 480, 5, .92);
+    }
+    if (release && !dive && t < .89) {
+      dust += w.dt * w.fx.density * (lift ? 150 : 90);
+      while (dust >= 1) {
+        dust--;
+        const side = w.rng.range(-1, 1);
+        const px = lift ? x + side * 398 : body.x + side * scale * 216;
+        const py = lift ? w.rng.range(460, 1110) : body.y;
+        w.r.partHigh.emitRaw(px, py, side * (lift ? -104 : 122), lift ? -w.rng.range(320, 675) : 188,
+          1.55, .4, lift ? -34 : 84, 5, 2, side, 5 * side, 1.8, 1.1, .32, .95, 1.2, .56, .11, lift ? PK.Ember : PK.Leaf);
+      }
+    }
+    yield;
+    elapsed += w.dt;
+  }
+}
