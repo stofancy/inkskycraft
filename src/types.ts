@@ -73,6 +73,7 @@ export interface BossHud {
 }
 
 export interface HudState {
+  returnGoal?: string;
   arrival?: { id: 'SPARROW' | 'MIRAGE' | 'KUN'; progress: number };
   race?: { group: number; lit: number; previous?: number };
   rescued?: number;
@@ -155,6 +156,9 @@ export interface ScreenData {
   newRecord?: boolean;
   results?: StageResult;
   journeySaved?: boolean;
+  returnTrip?: { name: string; hint: string; go: () => void };
+  returnNote?: string;
+  stopTrip?: () => void;
   unranked?: boolean;
   /** continue 画面倒计时秒数。 */
   countdown?: number;

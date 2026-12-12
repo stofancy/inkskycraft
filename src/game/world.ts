@@ -11,6 +11,7 @@ import { PLAY_H, PLAY_W, type DamageSource, type DialogueActor, type GameAudio, 
 import type { BossOpts, ChallengeOpts, ExplosionPalette, ForceOpts, G, Laser, LaserOpts, PhaseOpts } from './api';
 import { InkTrial, rescueTrial, type Rescue } from './ink-trial';
 import { BridgeRaid } from './bridge-raid';
+import type { ReturnTrip } from './return-trip';
 import type { LanternRace } from './lantern-race';
 import { returnGuardian } from './departure';
 import { Riposte } from './riposte';
@@ -66,6 +67,8 @@ export class World implements G {
   readonly brush: Brush;
   readonly riposte = new Riposte(this);
   rescued = 0;
+  readonly rescuedAt = new Set<string>();
+  returnTrip?: ReturnTrip;
   bridge: BridgeRaid | null = null;
   trial: InkTrial | null = null;
   /** 终幕落印后仍可飞行拾物，不再对已解救的角色发起攻击。 */
@@ -184,6 +187,8 @@ export class World implements G {
     this.trial = null;
     this.bridge = null;
     this.rescued = 0;
+    this.rescuedAt.clear();
+    this.returnTrip = undefined;
     this.riposte.reset();
     this.challengeState = null;
     this.restLabel = '';
@@ -712,6 +717,7 @@ export class World implements G {
   }
 
   addScore(n: number): void {
+    if (this.returnTrip) return;
     this.score += Math.floor(n);
     if (this.ranked && !this.race && !this.testOptions && this.score > this.hiScore) this.hiScore = this.score;
     while (this.extendIdx < EXTENDS.length && this.score >= EXTENDS[this.extendIdx]) {
@@ -959,6 +965,7 @@ export class World implements G {
       multiplier: this.multiplier, graze: this.graze, medalValue: MEDALS[this.medalIdx],
       chain: this.chain, chainLeft: Math.max(0, this.chainT / CHAIN_WINDOW),
       stage: this.stageIndex, stageName: this.stageName,
+      returnGoal: this.returnTrip?.visit.hint,
       arrival: this.arrival,
       boss: this.bossHud(),
       brushActive: this.brush.active, fps, difficulty: this.diff.name,
@@ -1133,6 +1140,7 @@ export class World implements G {
 
   recordRescue(count = 1): void {
     this.rescued += count;
+    if (count > 0) this.rescuedAt.add(this.currentCheckpoint);
     this.addScore(10000 * count);
   }
 

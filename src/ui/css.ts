@@ -324,6 +324,9 @@ const RAW = /* css */ `
 .rr .none{color:var(--paper2);opacity:.6}
 .rnext{justify-self:center;width:min(100%,14em);min-height:max(48px,2.65em);font:inherit;font-weight:700;letter-spacing:.24em;
   color:var(--gold);cursor:pointer;border:1px solid var(--gold2);background:#dcb75e0d;touch-action:manipulation}
+.report-controls{display:flex;justify-content:center;gap:.54em;flex-wrap:wrap}
+.can-return .rnext{flex:1;letter-spacing:.03em;text-wrap:balance;padding:0 .14em}
+.can-return small{display:block;width:100%;text-align:center;font-size:max(12px,.76em);line-height:1.3;color:#e5d5b9}
 .rnext.on{background:linear-gradient(100deg,#7f271c,#a93523 45%,#7f271c);color:var(--paper);border-color:#e9b863}
 .rnext:hover,.rnext:focus-visible{filter:brightness(1.26)}
 @media(max-height:560px) and (orientation:landscape){

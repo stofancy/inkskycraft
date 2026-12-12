@@ -9,6 +9,7 @@ import { STAGES, TEST_STAGE } from '../stages/index';
 import type { StageDef } from '../stages/types';
 import type { GameAudio, GameUI, Loadout, ScreenData, Settings, StageResult, UIEvents } from '../types';
 import { InkGuide } from '../ui/ink-guide';
+import { missedVisits, ReturnTrip } from './return-trip';
 import { LanternRace } from './lantern-race';
 import { World } from './world';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
@@ -58,7 +59,7 @@ export class Game implements UIEvents {
     this.world.hiScore = loadHiScore(this.world.diffId);
     // 调试器可能在第一帧后清掉开局参数，开局时一次判定。
     this.world.ranked = !(debug.stage !== undefined || debug.god || debug.bot || debug.power || debug.weapon || debug.skip);
-    this.world.onGameOver = () => { if (!this.world.race) this.toContinue(); };
+    this.world.onGameOver = () => { if (!this.world.race && !this.world.returnTrip) this.toContinue(); };
     this.world.debugAuto = !!debug.bot;
     this.world.onMilestone = (label) => this.openMilestone(label);
     this.stages = STAGES.length ? STAGES : [TEST_STAGE];
@@ -351,14 +352,48 @@ export class Game implements UIEvents {
     };
     w.addScore(bonus);
     this.saveRecord();
-    this.state = 'results';
-    this.audio.music('clear', 0.5);
     this.audio.sfx('stage_clear');
+    const missed = !this.testRun && w.ranked && !w.debugAuto ? missedVisits(w) : [];
+    this.report(res, missed);
+  }
+
+  private report(res: StageResult, missed: ReturnType<typeof missedVisits>, returnNote?: string) {
+    const w = this.world;
+    this.state = 'results';
+    this.audio.setSlowmo(0);
+    this.audio.music('clear', .5);
     let journeySaved: boolean | undefined;
-    if (!this.testRun && !w.race && !w.debugAuto && w.ranked && (def.index === 1 || def.index === 2)) {
-      journeySaved = saveJourney(w.diffId, {next:def.index, saved:this.savedByStage, start:w.captureStageStart()});
+    if (!this.testRun && !w.race && !w.debugAuto && w.ranked && (res.stage === 1 || res.stage === 2)) {
+      journeySaved = saveJourney(w.diffId, {next:res.stage, saved:this.savedByStage, start:w.captureStageStart()});
     }
-    this.ui.screen('results', { results: res, journeySaved });
+    const trip = missed[0];
+    this.ui.screen('results', { results:res, journeySaved, returnNote, returnTrip:trip && {
+      name:res.stage === 1 ? '护桥' : trip.title, hint:res.stage === 1 ? '连起两盏灯，横划拦火球' : trip.hint,
+      go:() => { if (this.state === 'results') this.revisit(res, missed); },
+    } });
+  }
+
+  /** 回援只补救援结果。出发前已经结算的分数、行囊、伙伴成长和余命全部保留。 */
+  private revisit(res: StageResult, missed: ReturnType<typeof missedVisits>) {
+    const w = this.world, before = w.captureStageStart(), saved = res.rescued ?? 0;
+    const trip = new ReturnTrip(missed[0], () => {
+      if (w.returnTrip !== trip) return;
+      const gain = Math.max(0, w.rescued - saved);
+      w.resetStage();
+      w.restoreStageStart(before);
+      w.rescued = this.savedByStage[res.stage - 1] = saved + gain;
+      if (gain && (res.stage !== 1 || w.rescued === 3)) missed.shift();
+      const note = gain ? '回援 +' + gain + '　得分不变' : '已保留原来的救援结果';
+      this.report({...res, rescued:w.rescued}, missed, note);
+    });
+    w.resetStage();
+    w.player.reset(false);
+    w.player.ink = 1;
+    w.returnTrip = trip;
+    if (res.stage !== 1) w.rescued = saved;
+    this.audio.music(res.stage === 1 ? 'raid' : this.stages[res.stage - 1].music, .5);
+    w.root.run(trip.run(w));
+    this.resumeBattle();
   }
 
   private toContinue(): void {
@@ -425,6 +460,7 @@ export class Game implements UIEvents {
           this.audio.setBrushLoop?.(false);
           this.ui.screen('pause', {
             settings: this.settings, moves: this.moveCards(), loadout: this.loadout(),
+            stopTrip: w.returnTrip?.finish,
             retryPractice: w.race ? () => this.onRaceStart() : this.testRun ? () => {
               if (this.state === 'paused' && this.testRun) this.beginPractice(this.testRun);
             } : undefined,
@@ -434,6 +470,7 @@ export class Game implements UIEvents {
         }
         this.applyDebug();
         w.tick(dt);
+        if (w.returnTrip && (w.returnTrip.done || w.player.lives < 0)) w.returnTrip.finish();
         if (w.race && (w.player.lives < 0 || (w.dt > 0 && w.race.tick(dt)))) this.endRace(w.race);
         break;
       case 'continue':

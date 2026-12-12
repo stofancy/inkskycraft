@@ -280,16 +280,16 @@ export function createUI(): GameUI & PresentationUI {
       R.chainClock.classList.toggle('fading', left < .27);
     }
     const mission = MISSIONS[s.stage];
-    const rescueKey = s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` : `${s.stage}/${s.rescued}`;
+    const rescueKey = s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` : `${s.stage}/${s.rescued}/${s.returnGoal}`;
     if (prev.rescueKey !== rescueKey) {
       prev.rescueKey = rescueKey;
       R.rescue.innerHTML = s.race ?
         `<div class="rescue-count">花灯 <b>${s.race.lit} / 100</b></div><div class="rescue-effect">第 ${s.race.group} 阵 ${s.race.previous === undefined ? "" : "· 上局 " + s.race.previous + " 盏"}</div>`
         : mission && s.rescued !== undefined ?
         `<div class="rescue-count">${mission.goal} <b>${s.rescued} / ${mission.max}</b></div>${lanterns(s.rescued, mission.max)}
-        <div class="rescue-effect">${mission.aid}</div>` : '';
+        <div class="rescue-effect">${esc(s.returnGoal ?? mission.aid)}</div>` : '';
     }
-    setText('stageNo', s.race ? '竞渡' : `第${CN[s.stage] ?? s.stage}幕`);
+    setText('stageNo', s.returnGoal ? '回援' : s.race ? '竞渡' : `第${CN[s.stage] ?? s.stage}幕`);
     setText('stageName', s.stageName);
     iconRow('lives', s.lives, ICON_LIFE);
     iconRow('bombs', s.bombs, ICON_BOMB);
@@ -1178,6 +1178,11 @@ export function createUI(): GameUI & PresentationUI {
       })),
     ];
     quit.el.dataset.action = 'quit';
+    if (screenData.stopTrip) {
+      const leave = item('结束回援', screenData.stopTrip);
+      leave.el.dataset.action = 'stop-trip';
+      rs.splice(1, 0, leave);
+    }
     if (screenData.retryPractice) {
       const retry = item('重试本段', screenData.retryPractice);
       retry.el.dataset.action = 'retry-practice';
@@ -1556,7 +1561,7 @@ export function createUI(): GameUI & PresentationUI {
     if (mission && r.rescued !== undefined) {
       const saved = r.rescued, full = saved >= mission.max;
       const title = full ? mission.full : saved ? scene.partial(saved === 2 ? '两' : CN[saved]) : scene.waiting;
-      const note = saved ? `已得 ${fmt(saved * 10000)} 分` : scene.hint;
+      const note = d?.returnNote ?? d?.returnTrip?.hint ?? (saved ? `已得 ${fmt(saved * 10000)} 分` : scene.hint);
       const result = h('div', 'mission-result' + (full ? ' full' : ''), '', p);
       scroll = h('div', 'result-scroll', lanterns(saved, mission.max), result);
       scroll.setAttribute('aria-hidden', 'true');
@@ -1575,7 +1580,8 @@ export function createUI(): GameUI & PresentationUI {
     }
     const tot = h('div', 'rr tot', '<span class="rl">总　计</span><span class="rv"></span>', ledger);
     els.push({ row: tot, v: tot.querySelector('.rv') as HTMLElement, val: r.score + r.bonus, pre: '' });
-    const next = h('button', 'rnext', '跳过计分', p);
+    const options = h('div', 'report-controls', '', p);
+    const next = h('button', 'rnext', '跳过计分', options);
     let done = false;
     const t0 = performance.now();
     const STEP = 130, COUNT = 380;
@@ -1583,9 +1589,10 @@ export function createUI(): GameUI & PresentationUI {
       done = true;
       if (scroll) { scroll.classList.add('settled'); motion.clear(scroll); }
       els.forEach((e) => { e.row.classList.add('on'); e.v.textContent = e.val === null ? '' : e.pre + fmt(e.val); paintNoMiss(e); });
-      next.textContent = d?.journeySaved === undefined ? '继　续' :
+      next.textContent = d?.returnTrip && d.journeySaved !== false ? (d.journeySaved ? '已存 · 继续' : '查看尾声') :
+        d?.journeySaved === undefined ? '继　续' :
         d.journeySaved ? '已存进度 · 继续' : '未能存档 · 继续';
-      next.classList.add('on');
+      if (!d?.returnTrip) next.classList.add('on');
     };
     const paintNoMiss = (e: (typeof els)[number]) => {
       if (e.val === null) e.v.innerHTML = r.noMiss ? '<span class="stampx">无失误</span>' : '<span class="none">—</span>';
@@ -1606,10 +1613,19 @@ export function createUI(): GameUI & PresentationUI {
       if (all && t > 350 + els.length * STEP) { finish(); return; }
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    onConfirm = () => { if (done) ev.onResultsDone(); else { cancelAnimationFrame(raf); finish(); } };
-    next.addEventListener('click', onConfirm);
-    onBack = onConfirm;
+    if (d?.returnNote) finish();
+    else raf = requestAnimationFrame(tick);
+    const advance = () => { if (done) ev.onResultsDone(); else { cancelAnimationFrame(raf); finish(); } };
+    if (d?.returnTrip) {
+      options.classList.add('can-return');
+      const again = h('button', 'rnext rejoin', '回援 · ' + esc(d.returnTrip.name), options);
+      h('small', '', r.stage === 1 ? '重新护送三人，保留最好结果。回援不加分。' : '只重试遗漏的救援，保留行囊和得分。', options);
+      setMenu([{el:next, activate:advance}, {el:again, activate:d.returnTrip.go}], true);
+    } else {
+      onConfirm = advance;
+      next.addEventListener('click', advance);
+    }
+    onBack = advance;
   }
 
   // --- 尾声
@@ -1704,7 +1720,7 @@ export function createUI(): GameUI & PresentationUI {
     }
     const n = rows.length;
     if (n) {
-      const both = cur === 'continue' || cur === 'gameover' || cur === 'race' || cur === 'journey';
+      const both = cur === 'continue' || cur === 'gameover' || cur === 'race' || cur === 'journey' || cur === 'results';
       const prevK = horizontal ? lf || (both && up) : cur === 'growth' ? up || lf : up;
       const nextK = horizontal ? rt || (both && dn) : cur === 'growth' ? dn || rt : dn;
       if (prevK) focus((idx + n - 1) % n, true);
