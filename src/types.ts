@@ -153,6 +153,8 @@ export interface ScreenData {
   loss?: { stage: number; stageName: string; x: number; y: number; boss?: string; rescued: number; frame?: HTMLCanvasElement };
   newRecord?: boolean;
   results?: StageResult;
+  journeySaved?: boolean;
+  unranked?: boolean;
   /** continue 画面倒计时秒数。 */
   countdown?: number;
   finalScore?: number;
@@ -174,7 +176,7 @@ export type PopupKind = 'score' | 'seal' | 'extend' | 'graze' | 'info' | 'chain'
 
 /** UI 回调给游戏的事件。 */
 export interface UIEvents {
-  onStart(): void;
+  onStart(resume?: import('./game/journey').Journey): void;
   onRaceStart?(): void;
   onTestStart?(options: import('./game/test-options').TestRunOptions): void;
   onResume(): void;

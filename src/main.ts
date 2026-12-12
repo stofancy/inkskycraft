@@ -4,7 +4,7 @@
 //   diff=easy|normal|hard 覆盖难度（默认读 localStorage，缺省为普通）
 import { createAudio } from './audio/index';
 import { Input } from './core/input';
-import { loadHiScore, loadSettings } from './core/settings';
+import { loadSettings } from './core/settings';
 import { Game, type DebugOpts } from './game/game';
 import { Renderer } from './gl/renderer';
 import { createUI } from './ui/index';
@@ -39,7 +39,7 @@ async function boot(): Promise<void> {
 
   let game: Game | null = null;
   const events = {
-    onStart: () => game?.onStart(),
+    onStart: (resume?: import('./game/journey').Journey) => game?.onStart(resume),
     onRaceStart: () => game?.onRaceStart(),
     onTestStart: (options: import('./game/test-options').TestRunOptions) => game?.onTestStart(options),
     onResume: () => game?.onResume(),
@@ -68,7 +68,7 @@ async function boot(): Promise<void> {
   layout();
   console.info('GPU:', r.gpuName());
 
-  game = new Game(r, audio, ui, input, settings, loadHiScore(), debug);
+  game = new Game(r, audio, ui, input, settings, debug);
   (window as unknown as { __game: Game }).__game = game;
 
   // 指针直接落在画面上，键盘和手柄沿战机轨迹落笔。

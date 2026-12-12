@@ -1,7 +1,8 @@
 // 顶层状态机：标题 → 关卡 → 结算 → 下一关 / 续关 / 结局。
 import type { Input } from '../core/input';
 import { DIFF_ORDER, loadDifficulty, saveDifficulty, type Difficulty } from '../core/difficulty';
-import { saveHiScore, saveSettings } from '../core/settings';
+import { saveJourney, type Journey } from './journey';
+import { loadHiScore, saveHiScore, saveSettings } from '../core/settings';
 import { Clock, wait } from '../core/tasks';
 import type { Renderer } from '../gl/renderer';
 import { STAGES, TEST_STAGE } from '../stages/index';
@@ -50,11 +51,11 @@ export class Game implements UIEvents {
 
   constructor(
     readonly r: Renderer, readonly audio: GameAudio, readonly ui: GameUI, readonly input: Input,
-    public settings: Settings, hiScore: number, readonly debug: DebugOpts = {},
+    public settings: Settings, readonly debug: DebugOpts = {},
   ) {
     this.world = new World(r, audio, ui, input);
-    this.world.hiScore = hiScore;
     this.world.setDifficulty(loadDifficulty(debug.diff));
+    this.world.hiScore = loadHiScore(this.world.diffId);
     // 调试器可能在第一帧后清掉开局参数，开局时一次判定。
     this.world.ranked = !(debug.stage !== undefined || debug.god || debug.bot || debug.power || debug.weapon || debug.skip);
     this.world.onGameOver = () => { if (!this.world.race) this.toContinue(); };
@@ -77,10 +78,17 @@ export class Game implements UIEvents {
 
   // ------------------------------------------------------------ UIEvents
 
-  onStart(): void {
+  onStart(resume?: Journey): void {
     if (this.state !== 'title') return;
-    this.world.newGame();
-    this.startStage(0);
+    const w = this.world;
+    w.newGame();
+    if (!resume || !w.ranked) return this.startStage(0);
+    this.previousRecord = w.hiScore;
+    this.savedByStage = [...resume.saved];
+    this.input.consume('bomb');
+    this.input.consume('brush');
+    w.restoreStageStart(resume.start);
+    this.startStage(resume.next);
   }
 
   onRaceStart(): void {
@@ -130,7 +138,7 @@ export class Game implements UIEvents {
   }
 
   private saveRecord(): void {
-    if (!this.testRun && !this.world.race && this.world.ranked) saveHiScore(this.world.hiScore);
+    if (!this.testRun && !this.world.race && this.world.ranked) saveHiScore(this.world.hiScore, this.world.diffId);
   }
 
   onResume(): void {
@@ -182,6 +190,7 @@ export class Game implements UIEvents {
   onDifficultyChange(d: Difficulty): void {
     if (!DIFF_ORDER.includes(d)) return;
     this.world.setDifficulty(d);
+    this.world.hiScore = loadHiScore(d);
     saveDifficulty(d);
   }
 
@@ -291,7 +300,7 @@ export class Game implements UIEvents {
     }
     this.r.setBackground('title');
     this.audio.music('title', 1.5);
-    this.ui.screen('title', { moves: this.moveCards(), settings: this.settings, hiScore: this.world.hiScore, difficulty: this.world.diffId });
+    this.ui.screen('title', { moves: this.moveCards(), settings: this.settings, hiScore: this.world.hiScore, difficulty: this.world.diffId, unranked: !this.world.ranked });
   }
 
   startStage(i: number, test?: TestRunOptions): void {
@@ -343,7 +352,11 @@ export class Game implements UIEvents {
     this.state = 'results';
     this.audio.music('clear', 0.5);
     this.audio.sfx('stage_clear');
-    this.ui.screen('results', { results: res });
+    let journeySaved: boolean | undefined;
+    if (!this.testRun && !w.race && !w.debugAuto && w.ranked && (def.index === 1 || def.index === 2)) {
+      journeySaved = saveJourney(w.diffId, {next:def.index, saved:this.savedByStage, start:w.captureStageStart()});
+    }
+    this.ui.screen('results', { results: res, journeySaved });
   }
 
   private toContinue(): void {

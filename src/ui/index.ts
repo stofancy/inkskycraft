@@ -7,6 +7,9 @@ import type {
 } from '../types';
 import { Motion, CURVES, MOTION } from './motion';
 import { CSS } from './css';
+import { readJourney, type Journey } from '../game/journey';
+import { loadHiScore } from '../core/settings';
+import { journeyPanel, JOURNEY_CSS } from './journey';
 import { racePanel, RACE_CSS } from './lantern-race';
 import { RESULT_SCENES, revealResults } from './results-art';
 import { relic } from './relics';
@@ -662,7 +665,7 @@ export function createUI(): GameUI & PresentationUI {
   }
 
   // ------------------------------------------------ 菜单与画面
-  let cur: ScreenName | 'howto' = 'none';
+  let cur: ScreenName | 'howto' | 'journey' = 'none';
   let base: ScreenName = 'none'; // settings / howto 的返回目标
   let rows: Row[] = [];
   let idx = 0;
@@ -843,7 +846,24 @@ export function createUI(): GameUI & PresentationUI {
 
     const dEl = h('div', 'mi st', '<i class="mk"></i><span class="ml">难 度</span><span class="tg"></span>');
     const dTg = dEl.querySelector('.tg') as HTMLElement;
-    const dPaint = () => { dTg.textContent = DIFFS[curDiff].name; dTg.dataset.d = curDiff; };
+    let checkpoint: Journey | undefined;
+    const start = item('开 始', () => checkpoint ? buildJourney(checkpoint) : ev.onStart());
+    const stamp = h('span', 'resume-stamp', '', start.el);
+    const best = h('span', 'local-best', '');
+    const subtitle = w.querySelector<HTMLElement>('.tsub')!;
+    const motto = h('span', 'motto', subtitle.textContent!);
+    subtitle.replaceChildren(motto);
+    const dPaint = () => {
+      dTg.textContent = DIFFS[curDiff].name;
+      dTg.dataset.d = curDiff;
+      checkpoint = screenData.unranked ? undefined : readJourney(curDiff);
+      start.el.querySelector('.ml')!.textContent = checkpoint ? '继 续' : '开 始';
+      stamp.textContent = checkpoint ? '第' + CN[checkpoint.next + 1] + '幕' : '';
+      const score = loadHiScore(curDiff);
+      best.textContent = score > 0 ? '最高　' + fmt(score) : '';
+      subtitle.classList.toggle('with-record', score > 0);
+      subtitle.dataset.record = best.textContent;
+    };
     dPaint();
     const dStep = (d: number) => {
       const i = DIFF_ORDER.indexOf(curDiff) + d;
@@ -852,7 +872,7 @@ export function createUI(): GameUI & PresentationUI {
       return true;
     };
     const rs: Row[] = [
-      item('开 始', () => ev.onStart()),
+      start,
       { el: dEl, activate: () => { if (!dStep(1)) { curDiff = DIFF_ORDER[0]; dPaint(); ev.onDifficultyChange(curDiff); } }, adjust: (d) => { if (dStep(d)) ev.onMenuSound('move'); } },
       item('设 置', () => { base = 'title'; baseData = screenData; show('settings'); cur = 'settings'; lockUntil = performance.now() + 150; }),
       item('操作说明', () => { base = 'title'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
@@ -863,8 +883,21 @@ export function createUI(): GameUI & PresentationUI {
       r.el.setAttribute('role', 'button');
       menu.appendChild(r.el);
     });
+    start.el.appendChild(best);
     setMenu(rs);
     setHint('menu', 'T');
+  }
+
+  function buildJourney(checkpoint: Journey) {
+    clearScreen();
+    cur = 'journey';
+    ik.append(scr);
+    scr.classList.add('on');
+    const [resume, fresh, back] = journeyPanel(scr, curDiff, checkpoint);
+    onBack = () => show('title', screenData, true);
+    setMenu([{el:resume,activate:() => ev.onStart(checkpoint)}, {el:fresh,activate:() => ev.onStart()},
+      {el:back,activate:onBack}], true);
+    motion.enter(scr.querySelector('.journey-sheet')!);
   }
 
   // 三幕中的实际遭遇可直接开练，行装只在本页的演武中保留。
@@ -1546,7 +1579,8 @@ export function createUI(): GameUI & PresentationUI {
       done = true;
       if (scroll) { scroll.classList.add('settled'); motion.clear(scroll); }
       els.forEach((e) => { e.row.classList.add('on'); e.v.textContent = e.val === null ? '' : e.pre + fmt(e.val); paintNoMiss(e); });
-      next.textContent = '继　续';
+      next.textContent = d?.journeySaved === undefined ? '继　续' :
+        d.journeySaved ? '已存进度 · 继续' : '未能存档 · 继续';
       next.classList.add('on');
     };
     const paintNoMiss = (e: (typeof els)[number]) => {
@@ -1666,7 +1700,7 @@ export function createUI(): GameUI & PresentationUI {
     }
     const n = rows.length;
     if (n) {
-      const both = cur === 'continue' || cur === 'gameover' || cur === 'race';
+      const both = cur === 'continue' || cur === 'gameover' || cur === 'race' || cur === 'journey';
       const prevK = horizontal ? lf || (both && up) : cur === 'growth' ? up || lf : up;
       const nextK = horizontal ? rt || (both && dn) : cur === 'growth' ? dn || rt : dn;
       if (prevK) focus((idx + n - 1) % n, true);
@@ -1686,7 +1720,7 @@ export function createUI(): GameUI & PresentationUI {
     ev = events;
     const st = document.createElement('style');
     // 保留指向内联滤镜的 url(#...)。字体和图案与游戏图集共用同一资源入口。
-    st.textContent = (CSS + RACE_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
+    st.textContent = (CSS + RACE_CSS + JOURNEY_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
       (_, path) => `url("${publicURL(path)}")`);
     root.appendChild(st);
     ik = h('div', 'ik', DEFS, root);

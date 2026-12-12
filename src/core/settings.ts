@@ -1,3 +1,4 @@
+import type { Difficulty } from './difficulty';
 import { DEFAULT_SETTINGS, type Settings } from '../types';
 
 const KEY = 'inksky.settings.v1';
@@ -16,10 +17,20 @@ export function saveSettings(s: Settings): void {
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* 忽略 */ }
 }
 
-export function loadHiScore(): number {
-  try { return Number(localStorage.getItem(HI_KEY)) || 0; } catch { return 0; }
+const recordKey = (d?: Difficulty) => d ? HI_KEY + '.' + d : HI_KEY;
+
+export function loadHiScore(d?: Difficulty): number {
+  try {
+    const v = Number(localStorage.getItem(recordKey(d)));
+    return Number.isSafeInteger(v) && v > 0 ? v : 0;
+  } catch { return 0; }
 }
 
-export function saveHiScore(v: number): void {
-  try { localStorage.setItem(HI_KEY, String(Math.floor(v))); } catch { /* 忽略 */ }
+export function saveHiScore(v: number, difficulty: Difficulty): void {
+  // 保留旧版的全难度最高分，未知难度的旧成绩不塞进任一新榜。
+  try {
+    for (const d of [difficulty, undefined]) {
+      if (v > loadHiScore(d)) localStorage.setItem(recordKey(d), String(Math.floor(v)));
+    }
+  } catch { /* 本局仍可继续 */ }
 }
