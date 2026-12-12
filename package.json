@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "npm run fonts:subset && tsc --noEmit -p . && vite build",
+    "offline": "node tools/pack-offline.mjs",
     "typecheck": "tsc --noEmit -p .",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "shot": "node tools/shot.mjs",

@@ -61,7 +61,7 @@ async function boot(): Promise<void> {
   input.onFirstGesture = unlock;
   if (q.has('stage')) unlock();
 
-  const extraSprites = q.get('pipeline') === '1' ? (await import('./art/sprites_pipeline')).PIPELINE_SPRITES : undefined;
+  const extraSprites = import.meta.env.MODE !== 'offline' && q.get('pipeline') === '1' ? (await import('./art/sprites_pipeline')).PIPELINE_SPRITES : undefined;
   await r.init(settings, (p) => ui.screen('loading', { progress: p }), extraSprites);
   layout();
   console.info('GPU:', r.gpuName());

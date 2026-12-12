@@ -21,7 +21,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 // 已有绘制图标的天赋。其余使用天赋定义中的印字。
 const PASSIVE_IMG_IDS = new Set(['R1', 'R4', 'B1', 'B4', 'T1', 'T4', 'W1', 'W2', 'W4', 'I1', 'I2', 'I4', 'Q1', 'Q2', 'Q4']);
 const passiveIcon = (id: string, label: string) =>
-  PASSIVE_IMG_IDS.has(id) ? `<img src="art/icons/passives/${esc(id)}.png" alt="${esc(label)}">` : esc(label);
+  PASSIVE_IMG_IDS.has(id) ? `<img src="${publicURL('art/icons/passives/' + id + '.png')}" alt="${esc(label)}">` : esc(label);
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 
 function h(tag: string, cls = '', html = '', parent?: Element): HTMLElement {
@@ -540,7 +540,8 @@ export function createUI(): GameUI & PresentationUI {
     const a = typeof actor === 'string' ? { name: actor } : actor;
     const actorId = actorIds[a.name];
     const still = portraits[a.name];
-    const portrait = a.expressions?.[expression] ?? a.portrait ?? (still ? `art/portraits/${still}/calm.webp` : actorId ? `art/portraits/${actorId}/${expressions[expression] ?? 'calm'}.png` : undefined);
+    const path = a.expressions?.[expression] ?? a.portrait ?? (still ? `art/portraits/${still}/calm.webp` : actorId ? `art/portraits/${actorId}/${expressions[expression] ?? 'calm'}.png` : undefined);
+    const portrait = path && publicURL(path);
     const signal = h('i', 'speech-signal', '', ik); motion.life(signal, .9, 'float', () => motion.remove(signal));
     let d = capL.querySelector<HTMLElement>('.communication');
     const sameActor = d?.dataset.actor === a.name;
@@ -1229,7 +1230,7 @@ export function createUI(): GameUI & PresentationUI {
 
   function galleryToggle(parent: HTMLElement): Row {
     const r = item('三垣图鉴', () => { gallery.hidden = !gallery.hidden; r.el.setAttribute('aria-expanded', String(!gallery.hidden)); if (device === 'touch') parent.scrollTop = 0; parent.classList.toggle('gallery-open', !gallery.hidden); if (!gallery.hidden) { const book = parent.querySelector<HTMLElement>('.move-book'); if (book) book.hidden = true; parent.classList.remove('book-open'); for (const row of parent.querySelectorAll('.mi')) if (row.querySelector('.ml')?.textContent === '进阶出招表') { row.querySelector('.ms')!.textContent = '展开'; row.setAttribute('aria-expanded', 'false'); } } r.el.querySelector('.ms')!.textContent = gallery.hidden ? '展开' : '收起'; }, '展开');
-    const gallery = h('div', 'art-gallery', '<figure><img src="art/direction/three-enclosures-world.png" alt="晓山、灯河、云垣的未来武侠三垣场景"><figcaption>晓山返笔 · 灯河还名 · 云垣断律</figcaption></figure><figure><img src="art/direction/boss-transformations.png" alt="铜雀、蜃与鲲鹏的部件解构和变形分镜"><figcaption>破甲、开壳、鲲化鹏 · 看轮廓预告再寻弱点</figcaption></figure>', parent);
+    const gallery = h('div', 'art-gallery', `<figure><img src="${publicURL('art/direction/three-enclosures-world.png')}" alt="晓山、灯河、云垣的未来武侠三垣场景"><figcaption>晓山返笔 · 灯河还名 · 云垣断律</figcaption></figure><figure><img src="${publicURL('art/direction/boss-transformations.png')}" alt="铜雀、蜃与鲲鹏的部件解构和变形分镜"><figcaption>破甲、开壳、鲲化鹏 · 看轮廓预告再寻弱点</figcaption></figure>`, parent);
     gallery.hidden = true;
     return r;
   }
@@ -1546,7 +1547,9 @@ export function createUI(): GameUI & PresentationUI {
   function mount(root: HTMLElement, events: UIEvents) {
     ev = events;
     const st = document.createElement('style');
-    st.textContent = CSS;
+    // 保留指向内联滤镜的 url(#...)。字体和图案与游戏图集共用同一资源入口。
+    st.textContent = CSS.replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
+      (_, path) => `url("${publicURL(path)}")`);
     root.appendChild(st);
     ik = h('div', 'ik', DEFS, root);
     play = h('div', 'play', '', ik);
