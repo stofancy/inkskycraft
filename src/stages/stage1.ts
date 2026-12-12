@@ -64,6 +64,7 @@ function* convoy(g: G, index: number, count: number): Co {
         e.data.contentRole = 'normal';
         e.data.encounter = index;
         e.data.weakWeapon = 'red';
+        e.data.cue = 'firstArt';
         e.data.rear = rear;
         if (rear) {
           e.hp = e.maxHp = 36;

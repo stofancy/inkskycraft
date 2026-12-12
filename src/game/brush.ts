@@ -1,6 +1,7 @@
 // 「一笔」：执笔后方向输入控制笔尖，鼠标可独立拖画。松开时划线为斩，闭环为封。
 import { clamp, dist2, extractLoops, pointInPoly, polyArea, polyBounds, segDist2 } from '../core/math';
 import { CURVES } from '../ui/motion';
+import { firstArtOrigin } from '../art/first-art';
 import { PK } from '../gl/particles';
 import type { Renderer } from '../gl/renderer';
 import { RS } from '../gl/ribbons';
@@ -72,6 +73,7 @@ export class Brush {
     for (const e of enemies) {
       if (e.dead) continue;
       const d = e.data;
+      if (d.cue === 'firstArt') return firstArtOrigin(this.w, left);
       if (d.cue === 'convoy' && d.axle) return [left ? d.axle.right : d.axle.left, d.axle.y];
       if (d.cue === 'gate') {
         const other = enemies.find(n => !n.dead && n !== e && n.data.cue === 'gate');

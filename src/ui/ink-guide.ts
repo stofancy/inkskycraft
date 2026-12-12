@@ -2,6 +2,7 @@
 import { deckHeight, drawBridgeAnchor, drawRescueBridge, porterX } from '../art/rescue-bridge';
 import { drawRaceHud } from './lantern-race';
 import { drawConvoy } from '../art/convoy';
+import { drawFirstArt } from '../art/first-art';
 import { drawFeatherRain, drawSwordSweep } from '../art/sword-sweep';
 import { drawCommand } from '../art/command';
 import { drawRiverEncounter } from '../art/river-boss';
@@ -212,6 +213,7 @@ function fieldCue(c: Ctx, e: Enemy, w: World) {
   }
   if (e.data.cue === 'swordSweep') return drawSwordSweep(c, w, e);
   if (e.data.cue === 'convoy') return drawConvoy(c, w, e);
+  if (e.data.cue === 'firstArt') return drawFirstArt(c, w);
   if (e.data.cue === 'gate') return drawGate(c, w, e);
   const label = (x: number, y: number, message: string, color: string) => {
     c.save();
