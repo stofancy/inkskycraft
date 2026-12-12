@@ -95,6 +95,17 @@ function ferry(c: Ctx, e: Enemy, w: World, label: Marker, arrow: Arrow) {
     if (active) label(x,445,inside ? '保持位置' : '回到光圈',color);
   }
   if (!e.data.side) label(x,445,'飞进光圈停稳',silk);
+  // 选道圈叠在 WebGL 上方。让开同一镜头下的判定点，过界时也能看清机心。
+  const p = w.player, post = w.r.post, zoom = post.zoom + post.inkMode * .028;
+  const px = x + (p.x - x - post.shake[0]) * zoom, py = 600 + (p.y - 600 - post.shake[1]) * zoom;
+  const fade = c.createRadialGradient(px, py, 22 * zoom, px, py, 58 * zoom);
+  fade.addColorStop(0, ink);
+  fade.addColorStop(1, ink + '00');
+  c.save();
+  c.globalCompositeOperation = 'destination-out';
+  c.fillStyle = fade;
+  c.fill(hoop(px, py, 58 * zoom));
+  c.restore();
 }
 
 function seal(c: Ctx, e: Enemy, w: World, label: Marker, arrow: Arrow) {

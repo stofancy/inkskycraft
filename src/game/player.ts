@@ -48,20 +48,14 @@ const ringScratch = new Float32Array(26 * 2);
 // 小满的四排分镜中，第 2、4 排已经倾转过。扣除原画的机头角度后再施加实际转向。
 const NOSE_ANGLE = [0,0,0,0, -.367,-.434,-.44,-.434, 0,0,0,0, .43,.42,.439,.44];
 
-/** 复用原图集的机身区域，尾焰单独随火力着色。倾转时保留低侧翼尖。 */
-function flightHull(sprite: SpriteInfo): SpriteInfo[][] {
-  return sprite.frames.map((fr, i) => {
-    if (!sprite.sheet || sprite.frames.length !== 16) return [sprite];
-    const crop = (left: number, right: number, bottom: number): SpriteInfo => ({
-      ...sprite, w: sprite.w * (right - left), h: sprite.h * bottom,
-      pivot: [sprite.w * (1 - left - right) / 2, sprite.h * (1 - bottom) / 2],
-      frames: [{ ...fr, u0: fr.u0 + (fr.u1 - fr.u0) * left, u1: fr.u0 + (fr.u1 - fr.u0) * right,
-        v1: fr.v0 + (fr.v1 - fr.v0) * bottom }],
-    });
-    if (NOSE_ANGLE[i] < 0) return [crop(0, .48, .765), crop(.48, 1, .648)];
-    if (NOSE_ANGLE[i] > 0) return [crop(0, .52, .648), crop(.52, 1, .765)];
-    return [crop(0, 1, .667)];
-  });
+/** 保留原分镜的瓷白机首，铜轴以下的尾翼、喷口和尾焰独立随动。 */
+function flightHull(sprite: SpriteInfo): SpriteInfo {
+  if (!sprite.sheet || sprite.frames.length !== 16) return sprite;
+  const bottom = .48;
+  return {
+    ...sprite, h: sprite.h * bottom, pivot: [0, sprite.h * (1 - bottom) / 2],
+    frames: sprite.frames.map(fr => ({ ...fr, v1: fr.v0 + (fr.v1 - fr.v0) * bottom })),
+  };
 }
 
 export class Player {
@@ -116,7 +110,7 @@ export class Player {
   private trailR = new Float32Array(TRAIL_N * 2);
   private trailInit = false;
   private info?: SpriteInfo;
-  private hull?: SpriteInfo[][];
+  private hull?: SpriteInfo;
 
   private get yaw(): number {
     return this.bank * (.19 - this.focusVis * .09);
@@ -281,7 +275,7 @@ export class Player {
     this.trailInit = true;
     if (w.frameNo % 2 === 0 && realDt > 0) {
       w.fx.push(cx, cy + 12, -sn * speed, speed, 13);
-      const k = realDt * 60 * .075;
+      const k = realDt * 60 * (.051 - .018 * this.focusVis);
       w.fx.glowSplat(cx, cy + 10, 9, [c[0] * k, c[1] * k, c[2] * k]);
     }
   }
@@ -691,6 +685,34 @@ export class Player {
 
   // ------------------------------------------------------------ 绘制
 
+  private drawWings(r: Renderer, time: number, pulse: number, alpha: number) {
+    const yaw = this.yaw, sn = Math.sin(yaw), cs = Math.cos(yaw);
+    const quill = r.atlas.get('player_quill'), shoulder = r.atlas.get('player_shoulder');
+    const color = WEAPON_CYCLE.indexOf(this.weapon);
+    const count = 2 + Math.ceil(this.power / 2);
+    const charge = this.focusCharge, fold = this.focusVis;
+    const spread = this.armorFlare * .15 + pulse * (this.weapon === 'red' ? .06 : this.weapon === 'purple' ? .12 : 0);
+    for (let side = -1; side <= 1; side += 2) {
+      // 转弯时内侧收翅，外侧承风。每根飞羽前后错开，避免低速时叠成同一条线。
+      const roll = side * this.bank;
+      const span = 1 - .19 * Math.max(0, roll) - .09 * roll;
+      const tilt = .13 * roll + fold * .44 + charge * .14 - spread;
+      for (let i = count - 1; i >= 0; i--) {
+        const t = i / (count - 1);
+        const flutter = .044 * Math.sin(time * 6 - i * .65) * (1 - fold * .75);
+        const angle = yaw + side * (tilt * (1 - .84 * t) + t * .91 + flutter);
+        const sx = side * span * (.91 + .026 * this.power - .16 * t * t - .09 * fold);
+        const sy = 1 - .1 * fold + .04 * Math.sin(time * 4 - i);
+        const x = (16 - 2 * t) * side, y = -16 + 21 * t;
+        const px = this.x + x * cs - y * sn, py = this.y + x * sn + y * cs;
+        r.shadows.push(quill, px, py, angle, sx, sy, color, 0, 0, 1, 1, 1, .6 * alpha);
+        r.player.push(quill, px, py, angle, sx, sy, color, this.armorFlare * .16, 0, 1, 1, 1, alpha);
+      }
+      const x = this.x + 14 * side * cs + 15 * sn, y = this.y + 14 * side * sn - 15 * cs;
+      r.player.push(shoulder, x, y, yaw + side * tilt * .72, side * span, 1, color, .1 * pulse, 0, 1, 1, 1, alpha);
+    }
+  }
+
   draw(r: Renderer, time: number): void {
     const w = this.w;
     const shots = this.shots;
@@ -720,7 +742,7 @@ export class Player {
         const t = side < 0 ? this.trailL : this.trailR;
         const len = 28 - this.focusVis * 9 + 3 * Math.sin(time * 31 + side);
         r.ribbonMid.strip(t, TRAIL_W, RS.Trail, c[0], c[1], c[2], .94);
-        r.ribbonMid.line(t[last] - sn * len, t[last + 1] + cs * len, t[last], t[last + 1], 4.2, RS.Trail, 1.75, 1.55, 1.15, .9);
+        r.ribbonMid.line(t[last] - sn * len, t[last + 1] + cs * len, t[last], t[last + 1], 3.5, RS.Trail, 1.75, 1.55, 1.15, .9);
       }
     }
 
@@ -747,12 +769,21 @@ export class Player {
       }
     }
     const alpha = this.invuln > 0 ? .87 + .13 * Math.cos(time * 24) : 1;
-    const hull = (this.hull ??= flightHull(this.sprite))[frame];
-    for (const part of hull) {
-      r.shadows.push(part, this.x, this.y, visRot, sx, sy, frame, 0, 0, 1, 1, 1, alpha);
-      r.player.push(part, this.x, this.y, visRot, sx, sy, frame, this.armorFlare * .14, 1, 1, 1, 1, alpha);
+    const hull = this.hull ??= flightHull(this.sprite);
+    r.shadows.push(r.atlas.get('player_shadow'), this.x, this.y, yaw, sx, sy, 0, 0, 0, 1, 1, 1, alpha);
+    r.player.push(hull, this.x, this.y, visRot, sx, sy, frame, this.armorFlare * .14, 1, 1, 1, 1, alpha);
+    this.drawWings(r, time, pulse, alpha);
+    r.player.push(r.atlas.get('player_keel'), this.x, this.y, yaw, sx, 1, 0, 0, 0, 1, 1, 1, alpha);
+    if (this.weapon === 'blue') {
+      // 引光片随实际蓄力向前合拢，换靶续光时与光束芯线一起变暗。
+      const k = this.focusCharge, full = k === 1;
+      const glow = full ? .65 + Math.min(1, this.beamGrace / BEAM_RELAY) * .64 : .32 * k;
+      for (let side = -1; side <= 1; side += 2) {
+        const x = side * (16 - k * 3), y = -17 - k * 6;
+        r.player.push(r.atlas.get('player_guide'), this.x + x * cs - y * sn, this.y + x * sn + y * cs,
+          yaw + side * (.32 - k * .65), side, .72 + k * .34, 0, full ? .23 : 0, glow, 1, 1, 1, alpha);
+      }
     }
-    r.impact.armor(this.x, this.y, this.power, this.weapon, yaw, alpha, this.armorFlare, pulse);
 
     // 无敌柔光护罩环
     if (this.invuln > 0) {

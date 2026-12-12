@@ -1,4 +1,5 @@
 import type { SpriteDef } from './types';
+import { ZHUQUE_PARTS } from './zhuque';
 import { PAL, brushStroke, inkOutline, goldTrim, glowDot, symmetric, pathFrom } from './style';
 import type { Pt } from './style';
 import { plate, line, groove, dots, feather, ellipsePath, bevel, litFill, bboxOf } from './b1_helpers';
@@ -201,4 +202,4 @@ const focus: SpriteDef = {
   },
 };
 
-export const PLAYER_SPRITES: SpriteDef[] = [player, missile, focus];
+export const PLAYER_SPRITES: SpriteDef[] = [player, missile, focus, ...ZHUQUE_PARTS];

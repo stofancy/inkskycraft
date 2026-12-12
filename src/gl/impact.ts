@@ -1,4 +1,4 @@
-// 局部毁伤、羽刃与武器装甲：预分配 Float32Array 零 GC 标量直写，复用 VBO bufferSubData。
+// 局部毁伤、羽刃：预分配 Float32Array 零 GC 标量直写，复用 VBO bufferSubData。
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL, type Target } from './util';
 
@@ -89,30 +89,12 @@ export class ImpactSystem {
     const lX = x - size * 0.21 * cs - size * 0.08 * sn, lY = y - size * 0.21 * sn + size * 0.08 * cs;
     const rX = x + size * 0.21 * cs - size * 0.08 * sn, rY = y + size * 0.21 * sn + size * 0.08 * cs;
     const ridgeX = x + size * 0.05 * sn, ridgeY = y - size * 0.05 * cs;
-    const hX = x - size * 0.035 * cs - size * 0.04 * sn, hY = y - size * 0.035 * sn + size * 0.04 * cs;
+    const hX = x - size * 0.082 * cs - size * 0.04 * sn, hY = y - size * 0.082 * sn + size * 0.04 * cs;
     this.tri(tipX, tipY, 0, lX, lY, 0, ridgeX, ridgeY, -4, cr, cg, cb, alpha);
     this.tri(lX, lY, 0, tailX, tailY, 0, ridgeX, ridgeY, -4, cr * 0.58, cg * 0.58, cb * 0.58, alpha);
     this.tri(tipX, tipY, 0, ridgeX, ridgeY, -4, rX, rY, 0, cr * 1.3, cg * 1.3, cb * 1.3, alpha);
     this.tri(ridgeX, ridgeY, -4, tailX, tailY, 0, rX, rY, 0, 0.58, 0.27, 0.055, alpha);
-    this.tri(tipX, tipY, 0, hX, hY, -4.2, ridgeX, ridgeY, -4, 1.15, 0.51, 0.12, alpha);
-  }
-
-  armor(x: number, y: number, power: number, palette: 'red' | 'blue' | 'purple', yaw: number, alpha = 1, flare = 0, pulse = 0): void {
-    const pairs = Math.ceil(power / 2);
-    // 火羽随齐射张开，光束收拢，雷弧振翅。甲片绕机心随动。
-    const sn = Math.sin(yaw), cs = Math.cos(yaw);
-    const open = flare + pulse * (palette === 'blue' ? -.52 : palette === 'red' ? 1 : .66);
-    for (let i = 0; i < pairs; i++) {
-      const spread = 19 + i * 3.5 + open * 3;
-      const sz = (12 + i * 1.5) * (1 + flare * .16 + pulse * .1);
-      const a = Math.PI - (.38 + i * .14 + open * .32);
-      const back = 9 + i * 2 + pulse * 2;
-      const cx = x - sn * back, cy = y + cs * back;
-      this.feather(cx - spread * cs, cy - spread * sn, yaw - a, sz, palette, alpha);
-      this.feather(cx + spread * cs, cy + spread * sn, yaw + a, sz, palette, alpha);
-    }
-    const front = 23 + flare * 3 - pulse * 3;
-    this.feather(x + sn * front, y - cs * front, yaw, 10 + power * .55 + pulse * 2, palette, alpha);
+    this.tri(tipX, tipY, 0, hX, hY, -4.2, ridgeX, ridgeY, -4, 1.44, .77, .18, alpha);
   }
 
   scar(x: number, y: number, angle: number, size: number, palette: 'red' | 'blue' | 'purple' | 'ink' | 'companion' | 'neutral', heat: number, alpha: number): void {
