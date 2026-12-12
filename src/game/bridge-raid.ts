@@ -7,7 +7,12 @@ import { DECK, rescueTrial } from './ink-trial';
 import type { World } from './world';
 
 const BUILD_TIME = .85, CROSS_TIME = 10;
+const WINDUP = 1.25, FLIGHT = 1.75;
 const arrival = (i: number) => .74 + .11 * i;
+const beastX = (t: number) => 450 + 59 * Math.sin(t * .87);
+const beastY = (t: number) => 218 + 12 * Math.sin(t * 2.4);
+const pawY = (t: number, i: number) => 69 + Math.sin(t * 4 + i * Math.PI) * 11;
+const SLAM = 116;
 
 interface Attack {
   worker: number;
@@ -15,9 +20,21 @@ interface Attack {
   windup: number;
   flight: number;
   elapsed: number;
+  launchX: number;
+  launchY: number;
   x: number;
   y: number;
   track?: (b: Bullet) => void;
+}
+
+/** 蓄力和飞行共用同一条弹道。时间均为从当前帧起算的战斗秒数。 */
+export interface FirePath {
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  delay: number;
+  flight: number;
 }
 
 /** 桥工、火球和玩家共用战斗时钟。护送途中仍然可以自由移动、收笔、开火和放大招。 */
@@ -36,6 +53,7 @@ export class BridgeRaid {
   private rebound?: BridgeReturn;
   private exposedUntil = 0;
   private recoil = 0;
+  canSealFan = false;
   attack?: Attack;
   done = false;
 
@@ -71,6 +89,35 @@ export class BridgeRaid {
   get waiting() { return !this.ending && this.plan.resolved < 0; }
   get returning() { return !!this.rebound; }
   get exposed() { return !this.beast.dead && !this.ending && this.time < this.exposedUntil; }
+  get awaitingAttack() { return !this.beast.dead && Number.isFinite(this.nextAttack); }
+
+  get firePath(): FirePath | undefined {
+    const a = this.attack;
+    if (!a) return;
+    const ball = a.track && this.w.bullets.list.find(b => !b.dead && b.update === a.track);
+    if (a.track && !ball) return;
+    return {
+      x0: ball?.x ?? a.launchX, y0: ball?.y ?? a.launchY, x: a.x, y: a.y,
+      delay: Math.max(0, a.windup - a.elapsed), flight: a.flight - (ball?.age ?? 0),
+    };
+  }
+
+  private sealWindow() {
+    const w = this.w;
+    if (this.awaitingAttack || this.plan.resolved < 0 || this.beast.dead || this.exposed || w.riposte.hasWalls) return false;
+    // 只在扇弹和护送都还剩至少一秒半时开始提示，之后保留到目标消失。
+    const lead = this.canSealFan ? 0 : 1.5;
+    if (BUILD_TIME + CROSS_TIME - this.plan.resolved < lead || (!w.brush.active && w.player.ink < w.progression.brushMods.minInk)) return false;
+    let count = 0;
+    for (const b of w.bullets.list) {
+      if (b.dead || b.data.bridgeFan !== this.beast.id) continue;
+      // 等上一排穿过题签，避免刚出现的文字被紫弹挖空。
+      if (lead && Math.abs(b.x - 450) < 190 && b.y > 780 && b.y < 912) return false;
+      const x = b.x + b.dx * b.speed * lead, y = b.y + b.dy * b.speed * lead;
+      if (x > 45 && x < 855 && y < 805) count++;
+    }
+    return count >= 3;
+  }
 
   tryBuild(pts: number[]) {
     const s = this.plan;
@@ -107,11 +154,11 @@ export class BridgeRaid {
     const a = this.attack, bite = a ? a.elapsed - a.windup : -2;
     const lift = clamp((bite + .55) / .4, 0, 1) * clamp(-bite / .15, 0, 1);
     const slam = clamp((bite + .15) / .15, 0, 1) * clamp(1 - bite / .4, 0, 1);
-    e.x = 450 + 59 * Math.sin(t * .87);
+    e.x = beastX(t);
     this.recoil = Math.max(0, this.recoil - dt);
     const recoil = Math.sin(Math.min(1, (.61 - this.recoil) / .18) * Math.PI / 2) * this.recoil / .61;
     const emerge = clamp(s.resolved / 1.12, 0, 1);
-    e.y = 218 - 153 * Math.max(0, 1 - t) ** 2 - 280 * (1 - emerge) ** 3 + 12 * Math.sin(t * 2.4) - 72 * recoil
+    e.y = beastY(t) - 153 * Math.max(0, 1 - t) ** 2 - 280 * (1 - emerge) ** 3 - 72 * recoil
       - Math.pow(this.leaving, 2) * 240;
     e.alpha = .52 + .48 * emerge;
     for (const part of e.children) part.alpha = e.alpha;
@@ -122,7 +169,7 @@ export class BridgeRaid {
       + 60 * open + 14 * recoil;
     this.paws.forEach((paw, i) => {
       const active = a?.source === paw;
-      paw.offY = 69 + Math.sin(t * 4 + i * Math.PI) * 11 + (active ? slam * 116 - lift * 42 : 0);
+      paw.offY = pawY(t, i) + (active ? slam * SLAM - lift * 42 : 0);
       paw.offRot = (i ? 1 : -1) * (active ? .2 * slam : .06 * Math.sin(t * 3));
     });
   }
@@ -184,26 +231,33 @@ export class BridgeRaid {
       this.nextFan = Math.max(this.nextFan, this.time + 1.24);
     }
     this.rebound = undefined;
-    this.nextAttack = this.time + .56;
+    this.scheduleNext(.56);
   }
 
-  private aim(a: Attack) {
-    const remaining = a.windup + a.flight - a.elapsed;
-    const u = clamp((this.plan.resolved + remaining - BUILD_TIME) / CROSS_TIME, 0, 1);
-    a.x = porterX(a.worker, u);
-    a.y = deckHeight(this.plan.stroke, a.x) - 28;
+  // 只在下一球仍能追上桥工时提示等待。预警当帧按实际经过的帧长复核一次。
+  private target(delay: number) {
+    const arrivalTime = this.plan.resolved + delay + (WINDUP + FLIGHT) * this.w.diff.warn;
+    return [0, 1, 2].find(i => !this.retreat[i] && arrivalTime < BUILD_TIME + arrival(i) * CROSS_TIME);
+  }
+
+  private scheduleNext(delay: number) {
+    this.nextAttack = this.target(delay) === undefined ? Infinity : this.time + delay;
   }
 
   private warn() {
     const w = this.w;
-    const windup = 1.25 * w.diff.warn, flight = 1.75 * w.diff.warn;
-    const i = [0, 1, 2].find(i => !this.retreat[i] &&
-      this.plan.resolved + windup + flight < BUILD_TIME + arrival(i) * CROSS_TIME);
-    if (i === undefined) return;
+    const windup = WINDUP * w.diff.warn, flight = FLIGHT * w.diff.warn;
+    const i = this.target(0);
+    if (i === undefined) { this.nextAttack = Infinity; return; }
     const turn = [this.paws[0], this.beast, this.paws[1]][this.sequence++ % 3];
     const source = turn.dead ? this.beast : turn;
-    const a = this.attack = { worker: i, source, windup, flight, elapsed: 0, x: 0, y: 0 };
-    this.aim(a);
+    // 红线预告下砸到位时的爪尖，抬爪与横移不再把已画好的交点带走。
+    const at = this.time + windup;
+    const launchX = beastX(at) + source.offX;
+    const launchY = beastY(at) + 86 + (source === this.beast ? 0 : pawY(at, this.paws.indexOf(source)) + SLAM);
+    const x = porterX(i, clamp((this.plan.resolved + windup + flight - BUILD_TIME) / CROSS_TIME, 0, 1));
+    const y = deckHeight(this.plan.stroke, x) - 28;
+    this.attack = { worker: i, source, windup, flight, elapsed: 0, launchX, launchY, x, y };
     w.fx.charge(source.x, source.y + 86, 90, windup, [2.1, .2, .04]);
     w.sfx('laser_charge', { vol: 1.06, pan: (source.x - 450) / 575 });
   }
@@ -211,14 +265,13 @@ export class BridgeRaid {
   private attackStep(dt: number, a: Attack) {
     const w = this.w;
     a.elapsed += dt;
-    this.aim(a);
     if (!this.canHit(a.source)) {
       if (a.source !== this.beast && a.source.hp <= 0) {
         w.ui.popup(clamp(a.source.x, 110, 790), a.source.y + 45, '断爪 · 解围', 'chain');
       }
     } else if (!a.track) {
       if (a.elapsed < a.windup) return;
-      const x = a.source.x, y = a.source.y + 86;
+      const x = a.launchX, y = a.launchY;
       // 以更新函数标识这次攻击，绝不跨帧持有池内可复用的弹体。
       a.track = b => {
         const u = Math.min(1, b.age / a.flight);
@@ -243,7 +296,7 @@ export class BridgeRaid {
     }
     if (a.track) for (const b of w.bullets.list) if (b.update === a.track) b.dead = true;
     this.attack = undefined;
-    this.nextAttack = this.time + .48;
+    this.scheduleNext(.48);
   }
 
   tick(dt: number) {
@@ -285,6 +338,7 @@ export class BridgeRaid {
     }
     if (this.attack) this.attackStep(dt, this.attack);
     else if (!e.dead && !this.returning && this.time >= this.nextAttack) this.warn();
+    this.canSealFan = this.sealWindow();
     for (let i = 0; i < 3; i++) {
       if (this.retreat[i] || (this.landed & (1 << i)) || this.crossing < arrival(i)) continue;
       this.landed |= 1 << i;

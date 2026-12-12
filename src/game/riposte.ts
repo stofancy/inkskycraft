@@ -1,9 +1,10 @@
-import { dist2, segDist2, segIntersect, type polyBounds } from '../core/math';
+import { dist2, extractLoops, polyBounds, segDist2, segIntersect } from '../core/math';
 import type { Renderer } from '../gl/renderer';
 import { PK } from '../gl/particles';
 import { RS } from '../gl/ribbons';
 import { PLAY_H } from '../types';
 import type { Bullet } from './bullets';
+import type { FirePath } from './bridge-raid';
 import type { Enemy } from './enemy';
 import type { World } from './world';
 
@@ -13,14 +14,23 @@ interface Dart {
   core: boolean;
 }
 
+const WALL_LIFE = 2.8;
+const longEnough = (box: Wall['box']) => Math.hypot(box.maxX - box.minX, box.maxY - box.minY) >= 60;
+
 /** 笔迹与剩余弹道的第一个交点，只用于绘制预告。 */
-export function strokeCrossing(pts: readonly number[], x0: number, y0: number, x: number, y: number) {
+function strokeCrossing(pts: readonly number[], { x0, y0, x, y }: FirePath) {
   let first = Infinity;
   for (let j = 2; j < pts.length; j += 2) {
     const u = segIntersect(x0, y0, x, y, pts[j - 2], pts[j - 1], pts[j], pts[j + 1]);
     if (u >= 0 && u < first) first = u;
   }
   return first;
+}
+
+function reaches(path: FirePath, u: number, left: number) {
+  // 真正挡弹时球心距笔迹约 34px。预告只借其中 24px，留出发射和碰撞跨帧的误差。
+  const distance = Math.max(1, Math.hypot(path.x - path.x0, path.y - path.y0));
+  return path.delay + Math.max(0, u - 24 / distance) * path.flight + .04 < left;
 }
 
 /** 留笔挡弹。反射物只取敌弹坐标，原弹回池后仍可追敌。 */
@@ -44,12 +54,12 @@ export class Riposte {
   }
 
   wall(pts: number[], box: Wall['box']) {
-    if (Math.hypot(box.maxX - box.minX, box.maxY - box.minY) < 60) return false;
+    if (!longEnough(box)) return false;
     if (this.walls.length === 2) this.walls.shift();
     // 预警出现时立刻横划，墨墙要能等到最慢难度的火球飞到红线中点。
     const raid = this.w.bridge;
     // 搭桥这一笔还要等吞桥兽现身。让横跨桥面的墨墙接住第一排紫弹，在第一颗火球之前消退。
-    const life = !raid ? 1.6 : raid.plan.resolved === 0 ? 3.65 : 2.8;
+    const life = !raid ? 1.6 : raid.plan.resolved === 0 ? 3.65 : WALL_LIFE;
     // 搭桥的描金沿桥板下缘走。实际接弹仍用原笔迹和包围盒。
     const sill = raid?.plan.resolved === 0 ? raid.plan.stroke.map((v, i) => i % 2 ? v + 23 : v) : undefined;
     this.walls.push({ pts, box, left: life, sill });
@@ -149,20 +159,30 @@ export class Riposte {
     this.darts.length = keep;
   }
 
-  // 火球离爪后路线才固定。只给到时仍有墨的交点打标记，命中由 update 的接触判定负责。
-  wallCrossing(ball: Bullet, x: number, y: number, flight: number) {
+  get hasWalls() { return this.walls.length > 0; }
+
+  // 与收笔一致，短笔、闭环不能留墙。划得太靠近桥面时，可继续按住等火球靠近。
+  previewWall(pts: readonly number[], path: FirePath) {
+    const u = strokeCrossing(pts, path);
+    if (!Number.isFinite(u)) return;
+    if (pts.length < 8 || !longEnough(polyBounds(pts))) return 'short';
+    if (extractLoops(pts).length) return 'loop';
+    return { u, ready: reaches(path, u, WALL_LIFE) };
+  }
+
+  // 只给到时仍有墨的交点打标记，命中由 update 的接触判定负责。
+  wallCrossing(path: FirePath) {
     let first = Infinity;
     for (const { pts, left, sill } of this.walls) {
       if (sill) continue;
-      const u = strokeCrossing(pts, ball.x, ball.y, x, y);
-      if (u < first && u * (flight - ball.age) < left) first = u;
+      const u = strokeCrossing(pts, path);
+      if (u < first && reaches(path, u, left)) first = u;
     }
     return first;
   }
 
   draw(r: Renderer) {
-    const raid = this.w.bridge, attack = raid?.attack;
-    const ball = attack?.track && this.w.bullets.list.find(b => !b.dead && b.update === attack.track);
+    const raid = this.w.bridge, path = raid?.firePath;
     for (const { pts, left, sill } of this.walls) {
       let a = Math.min(1, left * (raid ? 1.25 : 3));
       if (sill) {
@@ -170,11 +190,9 @@ export class Riposte {
         continue;
       }
       // 旧墨等不到下一球到达，预警时就淡成细痕。紫弹仍能触发余下的墨。
-      if (attack) {
-        const u = strokeCrossing(pts, ball?.x ?? attack.source.x, ball?.y ?? attack.source.y + 86, attack.x, attack.y);
-        const launch = Math.max(0, attack.windup - attack.elapsed);
-        const flight = attack.flight - (ball?.age ?? 0);
-        if (left <= launch || (u <= 1 && left <= launch + u * flight)) a *= Math.max(.12, 1 - attack.elapsed * 3);
+      if (path && raid?.attack) {
+        const u = strokeCrossing(pts, path);
+        if (left <= path.delay || (u <= 1 && !reaches(path, u, left))) a *= Math.max(.12, 1 - raid.attack.elapsed * 3);
       }
       r.ribbonTop.strip(pts, raid ? 5 + 13 * a : 12 + 6 * a, RS.Wall, .018, .49, .36, a);
     }

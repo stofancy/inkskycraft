@@ -38,6 +38,16 @@ try {
     const w=window.__game.world;
     for(let i=0;i<2700 && w.bridge && w.bridge.time<t;i++)tick();
   },t);
+  // 读取实际画到题签上的文字，避免只验证墙在场、遗漏松手后仍在催玩家重画的问题。
+  const hint = () => page.evaluate(() => {
+    const g = window.__game;
+    const ctx = document.getElementById('ink-guide').getContext('2d');
+    const fill = ctx.fillText;
+    let label = '';
+    ctx.fillText = (s,x,y) => { if (x === 450 && y >= 866) label = s; };
+    try { g.inkGuide.render(g.world, true); } finally { ctx.fillText = fill; }
+    return label;
+  });
   const state = () => page.evaluate(()=>{
     const g=window.__game, w=g.world, b=w.bridge;
     return {phase:g.state, t:b?.time.toFixed(2), training:!!w.trial, hp:b?.beast.hp.toFixed(1),
@@ -64,6 +74,10 @@ try {
     }
     await page.mouse.up();
   };
+  const move = async (x,y) => {
+    const r=await page.evaluate(()=>window.__game.r.playCss);
+    await page.mouse.move(r.x+x*r.w/900, r.y+y*r.h/1200);
+  };
   assert.equal((await state()).training,false);
   await page.keyboard.down('z');
   await go(1.6); await shot('01-raid');
@@ -84,12 +98,22 @@ try {
   await go(5.8); await shot('04-wall');
   assert.equal(await page.evaluate(()=>firingPaw.dead),true,'必须击破发射火球的那只爪');
   assert.equal((await state()).saved,0,'到岸以前不计分');
-  await go(7.5);
-  await draw([[190,520],[788,520]]);
+  assert.match(await hint(),/等.*红线/,'断爪后不能催玩家圈即将被旧墙接住的紫弹');
+  await go(6.6);
+  assert.match(await hint(),/横划红线/,'第一球的旧墙来不及挡第二球');
+  await move(788,520); await page.mouse.down();
+  await move(190,520);
+  assert.match(await hint(),/松手/,'反向划过也能提示松手');
+  await page.mouse.up();
+  assert.match(await hint(),/已就位/,'蓄力时落笔应立即确认墨墙');
+  await shot('04b-ready');
+  await go(7.5); assert.match(await hint(),/已就位/);
+  await go(7.95); assert.match(await hint(),/已就位/,'发射过渡不应重复提示横划');
   await go(8.75); await shot('05-return');
   assert.equal((await state()).returning,true,'第二发火球应飞回兽口');
   await go(9.4);
   assert.equal((await state()).exposed,true,'火球击中兽口后应破甲');
+  assert.match(await hint(),/破甲/,'不再有火球时应立即指向已暴露的兽口');
   await draw([[330,635],[865,635]]);
   await go(12.6); await shot('06-safe');
   await go(15);
@@ -103,6 +127,10 @@ try {
   await page.keyboard.down('z');
   await go(1.6); await bridge();
   await go(10.6); await shot('07-retreat');
+  await go(10.95);
+  assert.match(await hint(),/圈住紫弹/,'最后一轮火球结束后还有成簇的扇弹可圈');
+  await go(12.26);
+  assert.match(await hint(),/圈住紫弹/,'不能只闪现半秒就换目标');
   await go(15); await page.keyboard.up('z');
   const unguarded = await state();
   console.log('unguarded',unguarded);
@@ -144,10 +172,15 @@ try {
   assert.equal((await state()).built,true,'方向键应能从左至右搭桥');
   await go(3.55); await shot('08-keyboard');
   const [x,y]=await page.evaluate(()=>{
-    const a=window.__game.world.bridge.attack;
-    return [(a.source.x+a.x)/2,(a.source.y+86+a.y)/2];
+    const a=window.__game.world.bridge.firePath;
+    return [(a.x0+a.x)/2,(a.y0+a.y)/2];
   });
+  await move(x-24,y); await page.mouse.down(); await move(x+24,y);
+  assert.match(await hint(),/再往前划/,'划得太短应提示继续运笔');
+  await page.mouse.up();
+  assert.match(await hint(),/横划红线/,'短笔不成墙');
   await draw([[x-140,y],[x+140,y]]);
+  assert.match(await hint(),/已就位/,'简单难度按箭头位置提前留墙也应立即确认');
   await go(7.15); assert.equal((await state()).lost,0,'按箭头位置提前留墙也能救人');
 
   // 单独圈住扇弹，确认金色追击直接打入口心。泼墨清火球只解围，不能凭空触发回敬。

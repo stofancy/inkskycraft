@@ -8,7 +8,6 @@ import { drawRiverEncounter } from '../art/river-boss';
 import { drawInkLock } from '../art/ink-lock';
 import { drawStormCue, drawWingSeal } from '../art/storm';
 import { clamp, TAU } from '../core/math';
-import { strokeCrossing } from '../game/riposte';
 import { BANKS, DECK, type InkTrial } from '../game/ink-trial';
 import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
@@ -251,16 +250,23 @@ function drawRaid(c: Ctx, w: World) {
     c.fillStyle = '#ff8861';
     c.fillRect(370, y - 5, 280 * e.hpFrac, 10);
   }
-  let covered = false, crossed = false;
-  if (a) {
-    const ball = a.track && w.bullets.list.find(b => !b.dead && b.update === a.track);
-    const x0 = ball ? ball.x : a.source.x, y0 = ball ? ball.y : a.source.y + 86;
+  const path = raid.firePath;
+  let covered = false, previewHint = '';
+  if (a && path) {
+    const { x0, y0 } = path;
     const dx = a.x - x0, dy = a.y - y0;
     const k = clamp(a.elapsed / (a.windup + a.flight), 0, 1);
     c.save();
     // 运笔时镜头会推近，准星和横划引导跟随同一条弹道。
     const post = w.r.post, zoom = post.zoom + post.inkMode * .028;
     c.translate(450, 600); c.scale(zoom, zoom); c.translate(-450 - post.shake[0], -600 - post.shake[1]);
+    if (!a.track) {
+      // 收爪时的光晕牵到出手点。只有下方的红虚线可拦截。
+      c.beginPath(); c.moveTo(a.source.x, a.source.y + 86); c.lineTo(x0, y0);
+      c.lineWidth = 6; c.strokeStyle = '#ff6b3444'; c.stroke();
+      circle(c, x0, y0, 10 + 3 * Math.sin(raid.time * 12), '#ff743dcc');
+      circle(c, x0, y0, 5, '#ffecad');
+    }
     c.beginPath();
     c.moveTo(x0, y0); c.lineTo(a.x, a.y);
     c.setLineDash([17, 13]); c.lineDashOffset = -raid.time * 80;
@@ -268,15 +274,18 @@ function drawRaid(c: Ctx, w: World) {
     c.lineWidth = 5; c.strokeStyle = '#ff7645'; c.stroke();
     c.setLineDash([]);
 
-    let meet = ball ? w.riposte.wallCrossing(ball, a.x, a.y, a.flight) : Infinity;
+    let meet = w.riposte.wallCrossing(path);
     covered = Number.isFinite(meet);
-    // 手中这一笔真正划过红线后，箭头在交点收成金环。松手成墙、确认能接上球时才变青。
-    const pts = w.brush.pts;
-    if (!covered && w.brush.active && pts.length >= 8 && Math.hypot(pts.at(-2)! - pts[0], pts.at(-1)! - pts[1]) >= 60) {
-      meet = strokeCrossing(pts, x0, y0, a.x, a.y);
-      crossed = Number.isFinite(meet);
+    if (!covered && w.brush.active) {
+      const preview = w.riposte.previewWall(w.brush.pts, path);
+      if (preview === 'short') previewHint = '再往前划一点';
+      else if (preview === 'loop') previewHint = '画圈不留墙，横划红线';
+      else if (preview) {
+        meet = preview.u;
+        previewHint = preview.ready ? '划过了，松手留下墨墙' : '先按住，等火球靠近';
+      }
     }
-    if (covered || crossed) {
+    if (Number.isFinite(meet)) {
       const x = x0 + dx * meet, y = y0 + dy * meet;
       const r = 17 + Math.sin(w.real * 8) * 3;
       circle(c, x, y, r, ink, 9);
@@ -284,7 +293,8 @@ function drawRaid(c: Ctx, w: World) {
     } else {
       // 与 Brush.penOrigin 一样，始终在剩余红线的中点横切。虚线示范区别于已经成形的实线墨墙。
       const x = x0 + dx / 2, y = y0 + dy / 2;
-      const from = Math.max(20, x - 155), to = Math.min(880, x + 155);
+      const dir = w.brush.active && w.brush.pts[0] > x ? -1 : 1;
+      const from = clamp(x - dir * 155, 20, 880), to = clamp(x + dir * 155, 20, 880);
       c.save();
       c.globalAlpha = w.brush.active ? .38 : 1;
       c.beginPath(); c.moveTo(from, y); c.lineTo(to, y);
@@ -292,7 +302,7 @@ function drawRaid(c: Ctx, w: World) {
       c.strokeStyle = '#122f2b'; c.lineWidth = 11; c.stroke();
       c.strokeStyle = jade; c.lineWidth = 5; c.stroke();
       c.setLineDash([]);
-      c.beginPath(); c.moveTo(to - 25, y - 16); c.lineTo(to, y); c.lineTo(to - 25, y + 16);
+      c.beginPath(); c.moveTo(to - dir * 25, y - 16); c.lineTo(to, y); c.lineTo(to - dir * 25, y + 16);
       c.strokeStyle = '#122f2b'; c.lineWidth = 13; c.stroke();
       c.strokeStyle = jade; c.lineWidth = 6; c.stroke();
       c.restore();
@@ -307,7 +317,7 @@ function drawRaid(c: Ctx, w: World) {
     circle(c, a.x, a.y, 53 - k * 22, '#000');
     circle(c, w.player.x, w.player.y, 32, '#000');
     c.globalCompositeOperation = 'source-over';
-    if (ball) circle(c, x0, y0, 34, white, 3);
+    if (a.track) circle(c, x0, y0, 34, white, 3);
     circle(c, a.x, a.y, 53 - k * 22, '#61190e', 8);
     circle(c, a.x, a.y, 53 - k * 22, '#ff7246', 4);
     c.beginPath();
@@ -323,17 +333,19 @@ function drawRaid(c: Ctx, w: World) {
   else if (!built && ((active && s.bank >= 0) || s.errorUntil > raid.time)) hint = s.hint;
   else if (raid.returning) hint = '拦住了！火球正飞回去';
   else if (covered) hint = '墨墙已就位，等火球撞上来';
-  else if (crossed) hint = '划过了，松手拦截！';
-  else if (a) hint = active ? '划过红线，松开留下墨墙' : '横划红线，把火球打回去';
+  else if (previewHint) hint = previewHint;
+  else if (path) hint = active ? '划过红线，松开留下墨墙' : '横划红线，把火球打回去';
   else if (!built) hint = guide + '，一笔连两灯';
   else if (raid.construction < 1) hint = '木板正在沿笔迹铺开';
   else if (s.resolved < 2.5) hint = '桥通了！护送桥工到右岸';
+  else if (raid.awaitingAttack) hint = '等下一条红线，再横划';
   else if (raid.exposed) hint = '兽口已破甲，瞄准金环！';
-  else if (!e.dead) hint = '圈住紫弹，打破兽口护甲';
+  else if (raid.canSealFan) hint = '圈住紫弹，打破兽口护甲';
+  else if (!e.dead) hint = '护送桥工到右岸';
   if (hint) {
     const h = Math.abs(w.player.y - 866) < 90 ? 1050 : 866;
     wash(c, h, 53, Math.min(880, hint.length * 34 + 168));
-    text(c, hint, 450, h, 32, a ? white : gold, true);
+    text(c, hint, 450, h, 32, covered ? jade : a ? white : gold, true);
     if (raid.waiting && !active && s.canAssist) {
       const ask = w.input.device === 'touch' ? '点泼墨' : w.input.device === 'gamepad' ? '按 B' : '按 X';
       const time = s.idle >= 20 ? ` · ${Math.ceil(30 - s.idle)} 秒后撤离` : ' · 你来护送';
