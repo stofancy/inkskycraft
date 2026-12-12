@@ -94,6 +94,7 @@ try {
      events.push({action,checkpoint:w.currentCheckpoint,t:w.t,...detail});
    };
    let startLoadout=null,frames=0,lastCircle=-1,laidWall=false,bridgeRipostes=0;
+   let pursuit;
    const stroke=points=>{
      if(!w.brush.pointerDown(1,...points[0]))return false;
      for(let i=1;i<points.length;i++)w.brush.pointerMove(1,...points[i],i===points.length-1);
@@ -145,10 +146,14 @@ try {
          if(ring(cue.x,cue.y,100))mark(cue,'riverSeal');
        }else if(cue?.data.cue==='pursuit'){
          const {chasers,boarding}=cue.data;
+         if(!pursuit){
+           const startDistance=Math.hypot(w.player.x-cue.x,w.player.y-cue.y);
+           if(startDistance<=135)throw new Error('灯舟出场已覆盖战机，自动清网会直接获救');
+           pursuit={boat:cue,rescued:w.rescued,startDistance};
+         }
          const live=chasers.find(n=>!n.dead);
          if(boarding){
            if(chasers.length!==2 || live)throw new Error('追兵尚未击破就进入了接应');
-           mark(cue,'pursuit');
            steer(cue.x,cue.y);
          }else if(live){
            steer(live.x,850);
@@ -178,6 +183,17 @@ try {
        }
      }
      g.update(1/60);if(frames===0)startLoadout={difficulty:w.diffId,power:w.player.power,weapon:w.player.weapon};frames++;
+     // 提前靠船时，清网、接应和离岸可能在同一个逻辑帧完成。用起航前的船位核对接应。
+     if(pursuit && w.rescued!==pursuit.rescued){
+       const {boat,rescued,startDistance}=pursuit;
+       const {chasers,boarding,savedX,savedY}=boat.data;
+       const distance=Math.hypot(w.player.x-savedX,w.player.y-savedY);
+       if(w.rescued!==rescued+1 || boat.data.cue!=='castOff' || !boarding || chasers.length!==2 ||
+          chasers.some(n=>!n.dead) || !w.player.alive || !(distance<=135))
+         throw new Error('未击破两名追兵或未抵达灯舟便记入救援');
+       mark(boat,'pursuit',{startDistance,distance});
+       pursuit=null;
+     }
     }
     if(frames%1024===0 || g.state!=='playing')g.render();await new Promise(r=>setTimeout(r,0));
    }

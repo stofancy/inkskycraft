@@ -193,6 +193,11 @@ export function* rescue(g:G,mission:Mission):Generator<unknown,Escort|undefined,
   const boat=mission==='rope' ? spawnBoat(g,195,680) :
     mission==='ferry' ? spawnBoat(g,450,560) :
     mission==='riverSeal' ? spawnBoat(g,705,670) : spawnBoat(g,450,760);
+  // 接应圈不能刷在战机脚下，否则自动射击清网就会原地获救。
+  // 只在出场时选上游或下游，玩家在清网前主动靠船仍算接应。
+  if(mission==='pursuit' && Math.hypot(g.player.x-boat.x,g.player.y-boat.y)<=BOARD_RADIUS){
+    boat.y+=g.player.y<boat.y ? 180 : -180;
+  }
   let side=boat.x>450 ? 1 : -1;
   let saved:boolean;
   switch(mission){
