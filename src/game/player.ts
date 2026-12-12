@@ -25,8 +25,12 @@ const RED_COUNT = [3, 3, 5, 5, 7, 7, 9, 11];
 const RED_ANGLES = [0, 5, 11, 19, 26, 32].map(deg);
 const WING_ANGLES = [.35, 4.2, 10.5, 13.5, 16.5, 20, 24, 28, 32, 36, 40].map(deg);
 const BEAM_LOCK = .55;
+const BEAM_TOP = -60;
 const DEATHBOMB_WINDOW = { easy: .6, normal: .5, hard: .4 };
 const THUNDER_N = [1, 1, 2, 2, 3, 3, 4, 5];
+const THUNDER_RANGE = 760;
+// 未锁定时三束短雷的相对落点，判定与绘制共用。
+const THUNDER_FAN = [[-70, -280], [0, -280], [70, -280]] as const;
 const WEAPON_CYCLE: readonly WeaponColor[] = ['red', 'blue', 'purple'];
 const WEAPON_COL: Record<WeaponColor, [number, number, number]> = {
   red: [2.2, 0.72, 0.16],
@@ -71,6 +75,7 @@ export class Player {
   private bolts: ThunderBolt[][] = [];
   private boltT = 0;
   private laserOn = 0;
+  private beamEndY = BEAM_TOP;
   private beamTilt = 0;
   private steerHold = 0;
   private beamTarget?: Enemy;
@@ -107,6 +112,8 @@ export class Player {
     if (this.weapon === next) return;
     this.weapon = next;
     this.resetAim();
+    this.laserOn = 0;
+    this.bolts.length = 0;
     this.thunderTargets.length = 0;
     this.armorFlare = 1;
     const c = WEAPON_COL[next];
@@ -297,7 +304,15 @@ export class Player {
           const e = w.enemies[i];
           if (!w.targetable(e) || e.y >= this.y + 60) continue;
           const dx = e.x - this.x, dy = e.y - this.y;
-          if (dx * dx + dy * dy < 577600) cands.push(e);
+          const d2 = dx * dx + dy * dy;
+          if (d2 > THUNDER_RANGE ** 2) {
+            // 只补偿首领、首领部件和大型目标，普通战车的挂炮也要飞入射程。
+            if (!e.def.boss && !e.parent?.def.boss && e.radius <= 60) continue;
+            // 只沿瞄准方向探到射程边缘，避免把横向翼宽当成整圈射程加成。
+            const u = THUNDER_RANGE / Math.sqrt(d2);
+            if (!w.hitSegment(e, this.x, this.y, this.x + dx * u, this.y + dy * u, 0)) continue;
+          }
+          cands.push(e);
         }
         cands.sort((a, b) =>
           (hasT1 ? Number(w.companions.isMarked(b)) - Number(w.companions.isMarked(a)) : 0)
@@ -389,11 +404,12 @@ export class Player {
       const g = this.gun('gun');
       const hw = (7 + lv * 2.2) * this.laserOn;
       const dps = (24 + (lv - 1) * 40 / 7) * (this.focus ? 1 : .82);
-      const endX = g.x + Math.tan(this.beamTilt) * (g.y + 60);
+      this.beamEndY = BEAM_TOP;
+      const endX = g.x + Math.tan(this.beamTilt) * (g.y - BEAM_TOP);
       const hits: { e: Enemy; x: number; y: number }[] = [];
       for (let i = 0; i < w.enemies.length; i++) {
         const e = w.enemies[i];
-        if (w.targetable(e, true) && w.hitSegment(e, g.x, g.y, endX, -60, hw)) hits.push({ e, x: w.hitX, y: w.hitY });
+        if (w.targetable(e, true) && w.hitSegment(e, g.x, g.y, endX, BEAM_TOP, hw)) hits.push({ e, x: w.hitX, y: w.hitY });
       }
       hits.sort((a, b) => b.y - a.y);
       // 照住同一处才点亮光芯。短暂横移可续住蓄力，换目标重新聚焦。
@@ -418,7 +434,10 @@ export class Player {
         const h = hits[i];
         const scale = i === 0 && this.focusCharge === 1 ? 1.2 : Math.pow(.66, i);
         w.damage(h.e, dps * dt * this.laserOn * scale, h.x, h.y, false, 'blue');
-        if (h.e.invulnerable) break;
+        if (h.e.invulnerable) {
+          this.beamEndY = h.y;
+          break;
+        }
       }
     }
     // 雷弧
@@ -442,8 +461,8 @@ export class Player {
       if (!this.thunderTargets.length) {
         const g = this.gun('gun');
         const struck = new Set<Enemy>();
-        for (let side = -1; side <= 1; side += 2) {
-          const ex = g.x + side * 70, ey = g.y - 280;
+        for (const [dx, dy] of THUNDER_FAN) {
+          const ex = g.x + dx, ey = g.y + dy;
           for (let i = 0; i < w.enemies.length; i++) {
             const e = w.enemies[i];
             if (!struck.has(e) && w.targetable(e, true) && w.hitSegment(e, g.x, g.y, ex, ey, 18)) {
@@ -658,16 +677,18 @@ export class Player {
     if (this.laserOn > 0) {
       const g = this.gun('gun');
       const hw = (7 + this.power * 2.2) * this.laserOn;
-      const tanTilt = Math.tan(this.beamTilt);
+      const tanTilt = Math.tan(this.beamTilt), ey = this.beamEndY;
+      const size = 9 + this.power * .5;
       for (let i = 0; i < 9; i++) {
         const yy = g.y - ((time * 460 + i * 97) % Math.max(1, g.y + 50));
-        r.impact.feather(g.x + tanTilt * (g.y - yy) + Math.sin(i * 2.7 + time * 4) * hw * 0.18, yy, Math.sin(i + time) * 0.12, 9 + this.power * 0.5, 'blue', this.laserOn * 0.7);
+        if (yy - size < ey) continue;
+        r.impact.feather(g.x + tanTilt * (g.y - yy) + Math.sin(i * 2.7 + time * 4) * hw * 0.18, yy, Math.sin(i + time) * 0.12, size, 'blue', this.laserOn * 0.7);
       }
-      const ex = g.x + tanTilt * (g.y + 40);
+      const ex = g.x + tanTilt * (g.y - ey);
       // 墨色托底，近机处留出青弹轮廓。聚焦到位才亮起细白光芯。
-      r.ribbonMid.line(ex, -40, g.x, g.y, hw, RS.InkTrail, .005, .1, .085, .88);
-      r.ribbonMid.line(g.x, g.y, ex, -40, hw * (.52 - .19 * this.focusCharge), RS.Bolt, .03, .62, .36, .8);
-      if (this.focusCharge === 1) r.ribbonMid.line(g.x, g.y, ex, -40, 3.8, RS.Beam, .5, 1, .8, .86);
+      r.ribbonMid.line(ex, ey, g.x, g.y, hw, RS.InkTrail, .005, .1, .085, .88);
+      r.ribbonMid.line(g.x, g.y, ex, ey, hw * (.52 - .19 * this.focusCharge), RS.Bolt, .03, .62, .36, .8);
+      if (this.focusCharge === 1) r.ribbonMid.line(g.x, g.y, ex, ey, 3.8, RS.Beam, .5, 1, .8, .86);
       r.partHigh.emitRaw(g.x, g.y, 0, 0, .06, hw, hw * .55, 0, 0, 0, 0, .1, 1.2, .85, .4, .1, 1.2, .85, PK.Dot);
     }
     // 雷弧
@@ -678,7 +699,8 @@ export class Player {
   private drawThunder(r: Renderer, time: number): void {
     const lv = this.power;
     const g = this.gun('gun');
-    if (time - this.boltT >= 0.05 || this.boltT > time) {
+    const locked = this.thunderTargets[0];
+    if (!this.bolts.length || (locked && this.bolts[0][0].to !== locked) || time - this.boltT >= 0.05 || this.boltT > time) {
       this.boltT = time;
       const hw = 5.0 + lv * 0.85;
       const set: ThunderBolt[] = [];
@@ -695,11 +717,8 @@ export class Player {
         }
         r.lights.pulse(g.x, g.y - 30, 150, 0.6, 0.35, 1.1, 0.1);
       } else {
-        const k = 2 + (lv >> 2);
-        for (let i = 0; i < k; i++) {
-          const a = -Math.PI * 0.5 + (Math.random() - 0.5) * 1.1;
-          const l = 90 + Math.random() * 130;
-          set.push({ ...makeBolt(g.x, g.y - 6, g.x + Math.cos(a) * l, g.y + Math.sin(a) * l, hw * 0.7, Math.random() < 0.5 ? 1 : 0), from: null, to: null });
+        for (const [dx, dy] of THUNDER_FAN) {
+          set.push({ ...makeBolt(g.x, g.y, g.x + dx, g.y + dy, hw * .7, 1), from: null, to: null });
         }
       }
       this.bolts.unshift(set);

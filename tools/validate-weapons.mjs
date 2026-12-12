@@ -68,7 +68,7 @@ try {
     // 只打一轮，区分火羽和连锁附伤，照常走实际扣血逻辑。
     const hits = [], original = w.damage.bind(w);
     w.damage = (target, amount, x, y, quiet, source) => {
-      hits.push({ amount, source });
+      hits.push({ amount, source, x, y });
       original(target, amount, x, y, quiet, source);
     };
     function volley(source) {
@@ -86,7 +86,63 @@ try {
     tank(510, 230);
     tank(710, 570);
     const chain = volley('ink');
-    return { runs, beam: { tilt, straight, base, locked, switched }, feathers, chain };
+
+    // 从实际送绘的主干、光带和羽光读取端点，避免只测内部标志位。
+    function draw() {
+      const rays = [], tips = [], arcs = [], gun = p.gun('gun');
+      const r = Object.create(w.r);
+      r.ribbonMid = Object.create(w.r.ribbonMid);
+      r.impact = Object.create(w.r.impact);
+      r.thunder = Object.create(w.r.thunder);
+      r.ribbonMid.line = (ax, ay, bx, by) => {
+        if (Math.min(ay, by) < gun.y - 100) rays.push(ay < by ? [ax, ay] : [bx, by]);
+      };
+      r.impact.feather = (_, y, angle, size, color) => {
+        if (color === 'blue' && y < gun.y) tips.push(y - size * Math.cos(angle));
+      };
+      r.thunder.path = (pts, _w, _a, _t, branch) => {
+        if (!branch) arcs.push([pts[0], pts[1], ...pts.slice(-2)]);
+      };
+      p.draw(r, w.real);
+      return { rays, tips, arcs };
+    }
+    // 战车中心尚未入射程。铜雀横向拉宽时，横宽也不应算入纵向锁定距离。
+    setup('purple', 1, []);
+    const small = tank(780), probes = [];
+    const boss = w.spawn({ sprite: 'b_sparrow_body', hp: 2000, noCollide: true,
+      boss: { name: '铜雀', phases: 1 } }, 450, p.y - 940);
+    boss.scaleX = 1.6;
+    const segment = w.hitSegment.bind(w);
+    w.hitSegment = (e, ...args) => {
+      if (e === small && args[0] === p.gun('gun').x && args[1] === p.gun('gun').y) probes.push(args.slice(0, 4));
+      return segment(e, ...args);
+    };
+    step(1);
+    const miss = small.maxHp - small.hp + boss.maxHp - boss.hp, fan = draw().arcs;
+    w.hitSegment = segment;
+    w.remove(small);
+    boss.scaleX = 1;
+    boss.y = p.y - 825;
+    const contact = damage(boss, 30), arc = draw().arcs[0], impact = hits.at(-1);
+    const thunder = { miss, probes, fan, contact, arc, impact };
+
+    // 斜扫时照住前车，光芯与羽光应停在第二辆的盾前。盾消后立刻穿透至第三辆。
+    setup('blue', 3, ['B1']);
+    tank(230);
+    const shield = tank(450, 515), behind = tank(650, 550);
+    shield.invulnerable = true;
+    step(42);
+    input.axisX = 1;
+    step(1);
+    input.axisX = 0;
+    const stop = hits.at(-1), blocked = draw(), untouched = behind.hp === behind.maxHp;
+    shield.invulnerable = false;
+    const through = damage(behind, 1), open = draw();
+    p.setWeapon('purple');
+    step(1);
+    const changed = draw();
+    return { runs, beam: { tilt, straight, base, locked, switched }, feathers, chain, thunder,
+      shield: { stop, blocked, untouched, through, open, changed } };
   });
 
   const { runs, beam, feathers, chain } = result;
@@ -106,8 +162,23 @@ try {
   assert.deepEqual(feathers.map(n => n > feathers[0]), [false, false, true, false, false, false], '同轮仅第三羽会心');
   assert.equal(chain.length, 3);
   assert.ok(chain[0] > 0 && chain[1] > chain[0] && chain[2] > chain[0], '连锁后两跳应强于首击');
+  const { thunder, shield } = result;
+  assert.equal(thunder.miss, 0, '射程外的战车和横向展翼的铜雀不应受到伤害');
+  assert.equal(thunder.fan.length, 3);
+  assert.deepEqual(thunder.fan, thunder.probes, '短雷的绘制和命中线不一致');
+  assert.ok(thunder.contact > 0, '铜雀的机首进入射程后未被锁定');
+  assert.deepEqual(thunder.arc.slice(-2), [thunder.impact.x, thunder.impact.y], '锁定落点应与命中点一致');
+  assert.ok(shield.untouched && shield.through > 0, '护盾开启时挡住伤害，解除后恢复贯穿');
+  assert.ok(shield.blocked.rays.length >= 2 && shield.blocked.tips.length && shield.stop.y > 500);
+  for (const [x, y] of shield.blocked.rays) {
+    assert.ok(Math.hypot(x - shield.stop.x, y - shield.stop.y) < 1e-5, '斜射光带应止于护盾命中点');
+  }
+  assert.ok(shield.blocked.tips.every(y => y >= shield.stop.y), '羽光穿盾');
+  assert.ok(shield.open.rays.length && shield.open.rays.every(([, y]) => y < 0), '解锁后光束仍被截断');
+  assert.ok(!shield.changed.rays.length && shield.changed.arcs.length, '换紫电首帧仍残留青束或缺少雷弧');
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ samples: runs.length * 8, beam, feathers, chain }));
+  console.log(JSON.stringify({ samples: runs.length * 8, beam, feathers, chain,
+    contourDamage: thunder.contact, beamStop: shield.stop.y, through: shield.through }));
 } finally {
   await browser.close();
 }
