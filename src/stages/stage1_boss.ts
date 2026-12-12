@@ -662,5 +662,6 @@ export const Sparrow: EnemyDef = {
     });
     spread(g, renewed, .38, 1.03, .65);
     yield* g.wait(.65);
+    sayLine(g, 'M1-END');
   },
 };

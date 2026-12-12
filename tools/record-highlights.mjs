@@ -37,7 +37,7 @@ const result = await record(() => {
       hold(f, right, 163, 185);
     }},
     // 切紫电拆楼锁，再画墙拦截弹幕。
-    {chapter: 2, checkpoint: 'MIRAGE', phase: 3, skip: 325, frames: 346, input(f) {
+    {chapter: 2, checkpoint: 'MIRAGE', phase: 3, skip: 133, frames: 346, input(f) {
       hold(f, 'Digit3', 12);
       hold(f, left, 37, 72);
       hold(f, focus, 83, 121);
@@ -53,7 +53,7 @@ const result = await record(() => {
       hold(f, left, 216, 248);
     }},
     // 鲲的最后一阶段连续拍到化鹏，包含躲避吸口、泼墨、切回火羽和拦弹。
-    {chapter: 3, checkpoint: 'KUN', phase: 4, skip: 278, frames: 940, input(f) {
+    {chapter: 3, checkpoint: 'KUN', phase: 4, skip: 86, frames: 940, input(f) {
       hold(f, 'Digit2', 5);
       hold(f, focus, 17, 145);
       hold(f, left, 155, 195);

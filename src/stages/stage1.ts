@@ -284,10 +284,7 @@ export const STAGE1: StageDef = {
       g.scrollSpeed(30, 3);
       yield* g.boss(Sparrow, 450, -230, { subtitle: '守晨 · 解甲返光', startPhase: g.testBossPhase('SPARROW') });
     }
-    sayLine(g, 'M1-END');
-    g.bg(0, 0, 3);
-    g.bg(2, 1, 3);
-    g.scrollSpeed(60, 3);
-    yield* g.wait(3);
+    g.scrollSpeed(60, .72);
+    yield* g.wait(.72);
   },
 };

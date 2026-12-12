@@ -73,6 +73,7 @@ export interface BossHud {
 }
 
 export interface HudState {
+  arrival?: { id: 'SPARROW' | 'MIRAGE' | 'KUN'; progress: number };
   race?: { group: number; lit: number; previous?: number };
   rescued?: number;
   ripostes?: number;

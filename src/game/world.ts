@@ -70,6 +70,7 @@ export class World implements G {
   trial: InkTrial | null = null;
   /** 终幕落印后仍可飞行拾物，不再对已解救的角色发起攻击。 */
   stageSealed = false;
+  private arrival?: HudState['arrival'];
   readonly progression: Progression;
   readonly companions: CompanionSystem;
   readonly combos: ComboSystem;
@@ -170,6 +171,7 @@ export class World implements G {
     this.dramaSlow = 0;
     this.bossE = null;
     this.stageSealed = false;
+    this.arrival = undefined;
     this.race = null;
     this.timeScale = 1;
     this.maxChain = this.chain = this.chainT = 0;
@@ -286,6 +288,7 @@ export class World implements G {
     this.dt = dt;
     Clock.dt = dt;
     this.t += dt;
+    if (this.arrival && (this.arrival.progress += dt / 1.94) >= 1) this.arrival = undefined;
     this.time += dt;
     this.real += realDt;
 
@@ -956,6 +959,7 @@ export class World implements G {
       multiplier: this.multiplier, graze: this.graze, medalValue: MEDALS[this.medalIdx],
       chain: this.chain, chainLeft: Math.max(0, this.chainT / CHAIN_WINDOW),
       stage: this.stageIndex, stageName: this.stageName,
+      arrival: this.arrival,
       boss: this.bossHud(),
       brushActive: this.brush.active, fps, difficulty: this.diff.name,
       challenge: this.challengeState,
@@ -1252,12 +1256,18 @@ export class World implements G {
 
   *boss(def: EnemyDef, x: number, y: number, opts: BossOpts = {}): Co {
     const info = def.boss ?? { name: def.name ?? '???', phases: 1 };
-    if (opts.warning !== false) {
-      if (opts.music !== false) this.audio.music(null, 1.5);
-      this.ui.warning(info.name, opts.subtitle ?? '');
+    // 指定后半招式的演武直接入阵，避免每次重练都重复首招提示。
+    if (opts.warning !== false && (opts.startPhase ?? 1) === 1) {
+      if (opts.music !== false) this.audio.music(null, 1);
+      const id = this.currentCheckpoint;
+      if (id === 'SPARROW' || id === 'MIRAGE' || id === 'KUN') {
+        this.clearBullets(false);
+        this.arrival = {id, progress:0};
+      } else this.ui.warning(info.name, opts.subtitle ?? '');
       this.audio.sfx('warning');
-      if (info.name.startsWith('铜雀')) this.audio.sfx('boss:tongque');
-      yield* wait(3.2);
+      if (id === 'SPARROW') this.audio.sfx('boss:tongque');
+      // 首领下降的前半秒和收卷重合，抵达战位前能看清部件。
+      yield* wait(this.arrival ? 1.14 : 2.4);
     }
     if (opts.music !== false) this.audio.music(info.music ?? 'boss', 0.5);
     const e = this.spawn({ ...def, ai: undefined }, x, y);
@@ -1387,7 +1397,7 @@ export class World implements G {
       this.fx.flash(0.3);
       this.fx.impulse(0, 10);
       e.invulnerable = true;
-      yield* wait(1.2);
+      yield* wait(e.def.boss?.departure ? .62 : 1.2);
       e.invulnerable = false;
     }
     return broken;

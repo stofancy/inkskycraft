@@ -9,6 +9,7 @@ import { Motion, CURVES, MOTION } from './motion';
 import { CSS } from './css';
 import { readJourney, type Journey } from '../game/journey';
 import { loadHiScore } from '../core/settings';
+import { GUARDIAN_CSS, showGuardian } from './guardian';
 import { journeyPanel, JOURNEY_CSS } from './journey';
 import { racePanel, RACE_CSS } from './lantern-race';
 import { RESULT_SCENES, revealResults } from './results-art';
@@ -150,6 +151,7 @@ export function createUI(): GameUI & PresentationUI {
   let challengeEl: HTMLElement, comboEl: HTMLElement;
   let dock: HTMLElement, noticeL: HTMLElement;
   let movesDock: HTMLElement, moveFeedbackEl: HTMLElement;
+  let guardians: HTMLElement;
   let fx: HTMLElement, cardL: HTMLElement, warnL: HTMLElement, capL: HTMLElement, bossEl: HTMLElement, scr: HTMLElement;
   let hint: HTMLElement | null = null;
   let settings: Settings = { ...DEFAULT_SETTINGS };
@@ -235,6 +237,7 @@ export function createUI(): GameUI & PresentationUI {
     hostR.classList.toggle('off', !visible);
     movesDock.classList.toggle('off', !visible);
     if (!visible) {
+      showGuardian(guardians, undefined);
       motion.clear(challengeEl); motion.clear(comboEl); motion.clear(bossEl); motion.clear(moveFeedbackEl);
       prev.moveFeedback = null; prev.challengeOn = false; prev.comboOn = false; prev.boss = false;
       ik.classList.remove('challenging', 'bs');
@@ -250,6 +253,7 @@ export function createUI(): GameUI & PresentationUI {
     const dt = lastHudAt > 0 ? Math.min(0.1, (nowMs - lastHudAt) / 1000) : 1 / 60;
     lastHudAt = nowMs;
 
+    showGuardian(guardians, s.arrival);
     setText('diff', s.difficulty);
     if (prev.inkReady !== s.inkReady) {
       prev.inkReady = s.inkReady;
@@ -1720,7 +1724,7 @@ export function createUI(): GameUI & PresentationUI {
     ev = events;
     const st = document.createElement('style');
     // 保留指向内联滤镜的 url(#...)。字体和图案与游戏图集共用同一资源入口。
-    st.textContent = (CSS + RACE_CSS + JOURNEY_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
+    st.textContent = (CSS + RACE_CSS + JOURNEY_CSS + GUARDIAN_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
       (_, path) => `url("${publicURL(path)}")`);
     root.appendChild(st);
     ik = h('div', 'ik', DEFS, root);
@@ -1729,6 +1733,7 @@ export function createUI(): GameUI & PresentationUI {
     bossEl = h('div', 'boss', '', play);
     challengeEl = h('div', 'qte', '', play);
     dock = h('div', 'presentation-dock', '', ik);
+    guardians = h('div', 'guardian-reveal', '', ik);
     cardL = h('div', 'cardl', '', dock);
     warnL = h('div', 'warnl', '', dock);
     capL = h('div', 'capl', '', dock);
