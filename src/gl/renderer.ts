@@ -106,6 +106,8 @@ export class Renderer {
   playCss: Rect = { x: 0, y: 0, w: 1, h: 1 };
   renderScale = 1;
   onResize: (() => void) | null = null;
+  /** 触控时缩进画幅，逻辑坐标、指针与渲染仍共用 playCss。 */
+  playInsets?: (w: number, h: number) => { bottom: number; margin: number };
 
   constructor(readonly canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', {
@@ -283,9 +285,11 @@ export class Renderer {
       this.canvas.width = cw;
       this.canvas.height = ch;
     }
-    let ph = cssH, pw = ph * 0.75;
+    const inset = this.playInsets?.(cssW, cssH);
+    const available = cssH - (inset?.bottom ?? 0);
+    let ph = available - 2 * (inset?.margin ?? 0), pw = ph * 0.75;
     if (pw > cssW) { pw = cssW; ph = pw / 0.75; }
-    this.playCss = { x: (cssW - pw) / 2, y: (cssH - ph) / 2, w: pw, h: ph };
+    this.playCss = { x: (cssW - pw) / 2, y: (available - ph) / 2, w: pw, h: ph };
     this.playPx = {
       x: Math.round(this.playCss.x * dpr), y: Math.round(this.playCss.y * dpr),
       w: Math.round(pw * dpr), h: Math.round(ph * dpr),

@@ -37,6 +37,7 @@ const arcScratch = new Float32Array(33 * 2);
 
 export class MoveSystem {
   readonly buffer = new DirectionBuffer();
+  quickMove?: ActiveMove;
   private time = 0;
   private readonly readyAt = new Map<string, number>();
   private visuals: Visual[] = [];
@@ -150,9 +151,8 @@ export class MoveSystem {
     let move = GUARD;
     if (!input.pressed('guard')) {
       if (!input.pressed('move')) return;
-      for (const candidate of SORTED_MOVES) {
-        if (this.buffer.matches(candidate, this.time)) { move = candidate; break; }
-      }
+      // 选定单键出招后，躲弹时的方向变化不参与匹配。消耗、冷却与护身优先级共用。
+      move = this.quickMove ?? SORTED_MOVES.find(m => this.buffer.matches(m, this.time)) ?? GUARD;
     }
     const cd = this.remaining(move);
     if (cd > 0) { this.say(`${move.name} · 冷却 ${cd.toFixed(1)} 秒`); return; }

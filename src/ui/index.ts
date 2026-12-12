@@ -13,6 +13,7 @@ import { TALENTS } from '../game/progression';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
 import { defaultTestOptions, TEST_CAPABILITIES } from '../game/test-options';
 import { COMBO_MOVES } from '../game/combos';
+import { ACTIVE_MOVES } from '../game/moves';
 
 const CN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -150,7 +151,7 @@ export function createUI(): GameUI & PresentationUI {
   let pr: Rect = { x: 0, y: 0, w: 900, h: 1200 };
   let compact = false;
   let u = 1;
-  let device: 'keyboard' | 'gamepad' = 'keyboard';
+  let device: InputState['device'] = 'keyboard';
   let curDiff: Difficulty = 'normal';
   let screenData: ScreenData = {};
   let baseData: ScreenData = {};
@@ -191,6 +192,7 @@ export function createUI(): GameUI & PresentationUI {
   <div><div class="weapon" data-k="weaponName"></div><div class="lat" role="img" data-k="lat">${'<i></i>'.repeat(8)}</div>
    <div class="mis" data-k="mis">追踪弹 <b data-k="missiles"></b></div></div></div>
  <div class="partners" data-k="partners"></div>
+ <div class="quick-status" data-k="quick"></div>
  <div class="passive-dock" data-k="passiveDock"></div></div>`;
     for (const e of ik.querySelectorAll<HTMLElement>('[data-k]')) R[e.dataset.k!] = e;
     movesDock = h('div', 'moves-dock off', '', ik);
@@ -273,9 +275,9 @@ export function createUI(): GameUI & PresentationUI {
     setText('inkValue', `${Math.floor(Math.min(1, Math.max(0, s.ink)) * 100)}%`);
     setText('inkState', rush ? '返墨' : s.brushResult ?? (s.brushActive ? '运笔中' : s.inkReady ? '墨' : '回墨中'));
     setText('charge', rush ? `追击 ${(Math.ceil(rush * 50) / 10).toFixed(1)} 秒` : `蓄势 ${Math.round(charge * 12)} / 12`);
-    const brushHint = device === 'gamepad' ? '按住 RT 用摇杆运笔' : '鼠标拖画或 C + 方向键';
+    const brushHint = device === 'touch' ? '滑动左侧摇杆，在战场画墨' : device === 'gamepad' ? '按住 RT 用摇杆运笔' : '鼠标拖画或 C + 方向键';
     const guard = s.activeMoves?.moves.find(m => m.id === 'guard');
-    const guardKey = device === 'gamepad' ? 'L3' : 'E';
+    const guardKey = device === 'touch' ? '点按' : device === 'gamepad' ? 'L3' : 'E';
     const hint = s.guardInRange ? guardKey + ' 护身 · 反弹身边敌弹' :
       guard && guard.cooldown > 0 ? '护身冷却 ' + (Math.ceil(guard.cooldown * 10) / 10).toFixed(1) + ' 秒' :
       s.inkReady ? brushHint : '擦弹、击破可回墨';
@@ -319,6 +321,11 @@ export function createUI(): GameUI & PresentationUI {
 
     // 出招表保留在暂停页，实战只提示本次结果。
     const active = s.activeMoves;
+    const quick = active?.moves.find(m => m.id === settings.quickMove);
+    const key = device === 'gamepad' ? 'R3' : device === 'touch' ? '招' : 'F';
+    const wait = quick && quick.cooldown > 0 ? ` · ${Math.ceil(quick.cooldown)}秒` : '';
+    setText('quick', quick ? `${key}　${quick.name}${wait}` : '');
+    toggle('quickReady', R.quick, 'ready', !!quick && quick.available && !wait && s.ink >= quick.cost);
     movesDock.hidden = !active;
     const feedback = active?.feedback ?? '';
     if (prev.moveFeedback !== feedback) {
@@ -384,7 +391,7 @@ export function createUI(): GameUI & PresentationUI {
     if (!c) return;
     const g = device === 'gamepad';
     const key = c.action === 'focus' ? (g ? 'LT' : 'Shift') : (g ? 'B（东）' : 'X');
-    const action = `松开再按 ${key} ${c.action === 'focus' ? '集中' : '反制'}`;
+    const action = device === 'touch' ? `松开再按${c.action === 'focus' ? '集中' : '泼墨'}` : `松开再按 ${key} ${c.action === 'focus' ? '集中' : '反制'}`;
     const note = c.action === 'bomb' ? '本次不耗泼墨' : '保持移动与射击';
     const markup = `${esc(c.title)}|${action}|${esc(c.hint)}|${note}`;
     if (prev.challengeMarkup !== markup) {
@@ -441,8 +448,11 @@ export function createUI(): GameUI & PresentationUI {
       // 上方预留给得分和 WebGL 招式题字，下方为 Boss 血条。
       set(movesDock, rect.x + 16 * u, rect.y + 152 * u, 186 * u, 40 * u);
     } else {
-      set(dock, colInset, viewport.h * .52, colWidth, 294);
-      set(movesDock, rect.x + rect.w + (sideR - colWidth) / 2, viewport.h - 86, colWidth, 64);
+      const wings = ik.classList.contains('touch-wings');
+      const dockHeight = wings && viewport.h <= 600 ? 144 : 294;
+      const bottom = wings ? 116 : 0;
+      set(dock, colInset, wings ? viewport.h - bottom - dockHeight : viewport.h * .52, colWidth, dockHeight);
+      set(movesDock, rect.x + rect.w + (sideR - colWidth) / 2, viewport.h - bottom - (wings ? 36 : 86), colWidth, wings ? 36 : 64);
     }
     if (compact) {
       const top = banded ? 0 : rect.y, height = banded ? margin : rect.h;
@@ -695,13 +705,13 @@ export function createUI(): GameUI & PresentationUI {
       hint.textContent = g ? '← → 选择　A 确认　B 返回标题' : '← → 选择　Z / Enter 确认　Esc 返回标题';
       return;
     }
-    const move = g ? '<b>↑↓</b> 选择' : '<b>↑↓</b> 选择';
+    const move = '<b>↑↓</b> 选择';
     const ok = g ? '<b>A（南）</b> 确认' : '<b>Z / Enter</b> 确认';
     const bk = g ? '<b>B（东）</b> 返回' : '<b>X / Esc</b> 返回';
     hint.innerHTML = k.startsWith('menu') ? `${move}　${ok}${k === 'menuB' ? '　' + bk : ''}` : k === 'skip' ? ok : ok;
     if (k === 'menuX') hint.innerHTML = `<b>↑↓</b> 选择　<b>←→</b> 调整　${ok}　${bk}`;
     if (k === 'menuS') hint.innerHTML = `<b>↑↓</b> 选择　<b>←→</b> 调整　${bk}`;
-    if (k === 'menuT') hint.innerHTML = `<b>↑↓</b> 选择　<b>←→</b> 难度　${ok}`;
+    if (k === 'menuT') hint.innerHTML = device === 'touch' ? '左下滑动飞行　战场拖画落墨' : `<b>↑↓</b> 选择　<b>←→</b> 难度　${ok}`;
     const pk = scr.querySelector('.pkeys');
     if (pk) pk.innerHTML = keyRows(g);
     if (k === 'menuH') hint.innerHTML = `<b>←→</b> 选择　${ok}`;
@@ -872,6 +882,35 @@ export function createUI(): GameUI & PresentationUI {
     lockUntil = performance.now() + 150;
   }
 
+  function quickMoveRow(): Row {
+    const choices = ACTIVE_MOVES.flatMap(m => m.id === 'guard' ? [] : [m.id]);
+    const row = item('单键出招', undefined, '方向指令');
+    row.el.classList.add('quick-row');
+    const value = row.el.querySelector<HTMLElement>('.ms')!;
+    const info = h('small', 'quick-info', '', row.el);
+    const paint = () => {
+      const m = ACTIVE_MOVES.find(m => m.id === settings.quickMove);
+      value.textContent = m?.name ?? '关';
+      const key = device === 'gamepad' ? 'R3' : device === 'touch' ? '招' : 'F / U';
+      info.textContent = m
+        ? `${key} · ${m.effect} · ${Math.round(m.cost * 100)}% 墨 · ${m.cooldown} 秒`
+        : `方向指令后按 ${key}。左右切换可固定一招，移动时也能直接使出。`;
+    };
+    const cycle = (delta: number) => {
+      const count = choices.length + 1;
+      const i = settings.quickMove ? choices.indexOf(settings.quickMove) : -1;
+      settings.quickMove = choices[(i + delta + count) % count];
+      paint();
+      const legend = scr.querySelector('.move-legend');
+      if (legend) legend.textContent = moveLegend();
+      ev.onSettingsChange({ ...settings });
+    };
+    row.adjust = cycle;
+    row.activate = () => cycle(1);
+    paint();
+    return row;
+  }
+
   // --- 暂停
   function buildPause() {
     let pauseArm = 0;
@@ -883,6 +922,7 @@ export function createUI(): GameUI & PresentationUI {
       item('继 续', () => ev.onResume()),
       item('设 置', () => { base = 'pause'; baseData = screenData; show('settings'); cur = 'settings'; lockUntil = performance.now() + 150; }),
       moveToggle(p),
+      quickMoveRow(),
       inventoryToggle(p),
       item('操作说明', () => { base = 'pause'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
       (quit = item('回到标题', () => {
@@ -945,6 +985,7 @@ export function createUI(): GameUI & PresentationUI {
       slider('渲染精度', 'renderScale', 0.5, 1.5, 0.05, (v) => `×${v.toFixed(2)}`),
       tog('特效品质', () => settings.quality === 'ultra', (v) => { settings.quality = v ? 'ultra' : 'high'; }, '极致', '高'),
       tog('自动射击', () => !!settings.autoFire, (v) => { settings.autoFire = v; }, '开', '关'),
+      quickMoveRow(),
       tog('屏幕震动', () => settings.screenShake, (v) => { settings.screenShake = v; }, '开', '关'),
       slider('主音量', 'masterVol', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'),
       slider('音乐', 'musicVol', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'),
@@ -979,6 +1020,13 @@ export function createUI(): GameUI & PresentationUI {
     onBack = backToBase;
   }
 
+  function moveLegend() {
+    const quick = ACTIVE_MOVES.find(m => m.id === settings.quickMove);
+    return 'E / L3 随时护身。' + (quick
+      ? `F / U（手柄 R3）已固定为「${quick.name}」。关闭单键出招后可用下方指令。`
+      : '方向指令后按 F / U（手柄 R3）出招。连续同向需松开再按，也可在设置中固定一招。') + '被动按条件触发。';
+  }
+
   function moveToggle(parent: HTMLElement): Row {
     const r = item('进阶出招表', () => {
       const open = !table.hidden;
@@ -992,7 +1040,7 @@ export function createUI(): GameUI & PresentationUI {
     const table = h('div', 'move-book', '', parent);
     table.hidden = true;
     const moves = screenData.moves ?? COMBO_MOVES.map(m => ({ name: m.name + (m.talent ? ' · 天赋' : ''), input: m.description.split('：')[0], effect: m.description.split('：')[1] ?? m.description, window: m.window, cost: m.cost }));
-    h('div', 'move-legend', 'E / L3 随时护身。方向指令后按 F / U（手柄 R3）出招，连续同向需松开再按。被动按条件触发，标有天赋的招式需先解锁。', table);
+    h('div', 'move-legend', moveLegend(), table);
     const grid = h('div', 'move-grid', '', table);
     for (const m of moves) {
       const condition = m.window === undefined || m.cost === undefined ? '' : `${m.window} 秒内 · ${m.cost ? `额外耗墨 ${Math.round(m.cost * 100)}%` : '不耗墨'}`;

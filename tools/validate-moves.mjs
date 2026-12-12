@@ -17,6 +17,9 @@ const errors=[],checks=[];
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 try {
  const page=await browser.newPage();await page.setViewport({width:1600,height:900,deviceScaleFactor:1});
+ await page.setRequestInterception(true);
+ page.on('request',req=>new URL(req.url()).pathname.endsWith('/@vite/client')
+   ? req.respond({contentType:'text/javascript',body:'export {};'}) : req.continue());
  page.on('pageerror',e=>errors.push(e.message));
  // 软件渲染使用游戏内的高画质和半分辨率选项，DOM 和视口尺寸保持不变。
  if (process.env.SHOT_NOVK) await page.evaluateOnNewDocument(() => {
@@ -52,7 +55,15 @@ try {
    const check = () => window.__game.world.real - start >= ms / 1000 - 1e-6 ? resolve() : requestAnimationFrame(check);
    requestAnimationFrame(check);
  }), ms);
- const tap=async(key,ms=65)=>{await page.keyboard.down(key);await held(ms);await page.keyboard.up(key);await held(50);};
+ const tap=async(key,ms=65)=>{
+   // 暂停后世界时钟不走。菜单按钮由 Input.tapped 缓冲，等 UI 轮询完成即可。
+   if (key==='Escape') {
+     await page.keyboard.press(key);
+     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+     return;
+   }
+   await page.keyboard.down(key);await held(ms);await page.keyboard.up(key);await held(50);
+ };
  const guard=async()=>{for(const k of ['ArrowDown','ArrowDown','ArrowUp','ArrowUp'])await tap(k);};
  const quarter=async()=>{await page.keyboard.down('ArrowDown');await held(65);await page.keyboard.down('ArrowRight');await held(65);await page.keyboard.up('ArrowDown');await held(65);await page.keyboard.up('ArrowRight');};
  const prepare=()=>page.evaluate(()=>{const w=window.__game.world;w.moves.resetStage();w.riposte.reset();w.player.ink=1;w.player.x=450;w.player.y=850;w.root.cancel();w.enemies=[];w.bullets.clear();});

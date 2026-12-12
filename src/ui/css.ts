@@ -215,6 +215,15 @@ const RAW = /* css */ `
 .pline{height:2px;background:linear-gradient(90deg,#0000,var(--gold),#0000);margin:12u 0 20u}
 .panel .menu{min-width:0;margin-top:0}
 .panel .mi{font-size:34u}
+.quick-status{color:var(--paper2);font-size:.96em;line-height:1.55;text-wrap:balance}
+.quick-status.ready{color:var(--gold)}
+.quick-status:empty,.host.c .quick-status{display:none}
+.quick-row{display:grid;grid-template-columns:auto 1fr auto;row-gap:4u}
+.quick-row .ms{font-size:.76em;letter-spacing:.06em;color:var(--gold);opacity:1}
+.quick-row .ms::before{content:'‹ ';color:var(--paper2)}
+.quick-row .ms::after{content:' ›';color:var(--paper2)}
+.quick-info{grid-column:2/-1;min-height:2.8em;font-size:19u;line-height:1.4;letter-spacing:.025em;color:var(--paper2)}
+.book-open .quick-info{display:none}
 .title-menu{width:13.4em;position:absolute;top:43%;left:var(--side);min-width:0;margin:0;gap:.3em}
 .title-menu .mi{height:2.65em;padding:0 1.2em 0 1.6em;gap:.86em;font:500 1em/1.4 var(--font-body);letter-spacing:.22em;color:#dfd4bf;isolation:isolate}
 .title-menu .mi .mk{width:.42em;height:.42em;background:#ffe1a3;box-shadow:none;transition:transform .2s ease-out}

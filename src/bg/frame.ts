@@ -17,11 +17,13 @@ void main() {
 #endif
   float u = uPlay.w / 1200.0;
   vec2 lp = px / max(u, 1e-3);
-  bool vertical = xl < 1.0;
+  // 触控画幅可能四边都有留白，中间列继续绘制山水和上下金边。
+  bool vertical = xl < 1.0 || (uPlay.y > 1.0 && px.x >= xl && px.x <= xr);
   float dEdge = vertical ? max(uPlay.y - px.y, px.y - uPlay.y - uPlay.w)
                          : max(xl - px.x, px.x - xr);
   float du = dEdge / max(u, 1e-3);
-  float panelW = max(vertical ? uPlay.y : xl, 1.0);
+  float height = px.y < uPlay.y ? uPlay.y : uRes.y - uPlay.y - uPlay.w;
+  float panelW = max(vertical ? height : xl, 1.0);
   float s = clamp(dEdge / panelW, 0.0, 1.0);
 
   vec3 col = mix(hexc(0x100e10), hexc(0x070607), smoothstep(0.0, 1.0, s));

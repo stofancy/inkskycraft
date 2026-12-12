@@ -24,7 +24,7 @@ export interface InputState {
   readonly axisX: number;
   readonly axisY: number;
   /** 最近一次使用的设备，用于 UI 显示按键提示。 */
-  readonly device: 'keyboard' | 'gamepad';
+  readonly device: 'keyboard' | 'gamepad' | 'touch';
 }
 
 // ---------------------------------------------------------------- 设置
@@ -37,6 +37,8 @@ export interface Settings {
   screenShake: boolean;
   /** 出现敌人时自动连射。 */
   autoFire?: boolean;
+  /** 未指定时保留方向指令。护身始终有独立按键。 */
+  quickMove?: Exclude<MoveId, 'guard'>;
   masterVol: number; // 0..1
   musicVol: number;  // 0..1
   sfxVol: number;    // 0..1

@@ -8,6 +8,7 @@ import { loadHiScore, loadSettings } from './core/settings';
 import { Game, type DebugOpts } from './game/game';
 import { Renderer } from './gl/renderer';
 import { createUI } from './ui/index';
+import { TouchControls } from './ui/touch';
 
 const q = new URLSearchParams(location.search);
 const debug: DebugOpts = {
@@ -51,7 +52,9 @@ async function boot(): Promise<void> {
   };
   ui.mount(uiRoot, events);
   ui.screen('loading', { progress: 0 });
-  const layout = () => ui.layout(r.playCss, { w: window.innerWidth, h: window.innerHeight });
+  const touch = navigator.maxTouchPoints > 0 ? new TouchControls(uiRoot.querySelector('.ik')!, input) : null;
+  if (touch) r.playInsets = (w, h) => touch.layout(w, h);
+  const layout = () => ui.layout(r.playCss, { w: window.innerWidth, h: window.innerHeight - (touch?.bottom ?? 0) });
   r.onResize = layout;
 
   const unlock = () => { audio.init().catch((e) => console.warn('音频初始化失败', e)); };
@@ -91,7 +94,11 @@ async function boot(): Promise<void> {
   canvas.addEventListener('pointerup', drag);
   canvas.addEventListener('lostpointercapture', e => brush.cancelPointer(e.pointerId));
   canvas.addEventListener('pointercancel', e => brush.cancelPointer(e.pointerId));
-  window.addEventListener('blur', () => brush.interrupt());
+  const release = () => { touch?.clear(); brush.interrupt(); };
+  window.addEventListener('blur', release);
+  window.addEventListener('pagehide', release);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+  if (touch) window.addEventListener('resize', release);
 
   if (debug.stage !== undefined) {
     game.world.newGame();
@@ -148,6 +155,12 @@ async function boot(): Promise<void> {
       n++;
     }
     if (n === 4) acc = 0;
+    // 落笔途中切换输入设备，等收笔后再调整画幅，保持指尖和墨线对齐。
+    const playing = game!.state === 'playing';
+    if ((!playing || !brush.active) && touch?.sync(playing, !!game!.settings.autoFire)) {
+      if (!playing) brush.interrupt();
+      r.resize();
+    }
     game!.render();
     requestAnimationFrame(frame);
   };

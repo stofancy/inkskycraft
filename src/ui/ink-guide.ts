@@ -78,7 +78,7 @@ function heading(c: Ctx, s: InkTrial, w: World) {
 
   const held = w.brush.active, pad = w.input.device === 'gamepad';
   const error = s.errorUntil > s.elapsed;
-  const controls = pad ? '按住 RT，摇杆运笔，画完松开' : '鼠标拖画，或按住 C 用方向键运笔';
+  const controls = w.input.device === 'touch' ? '在战场上拖画，松手落笔' : pad ? '按住 RT，摇杆运笔，画完松开' : '鼠标拖画，或按住 C 用方向键运笔';
   const feedback = held || error ? s.hint : controls;
   const low = final && compact ? 1145 : s.target || s.kind === 'cut' ? 962 : 937;
   wash(c, low, 62, 812);
@@ -86,7 +86,7 @@ function heading(c: Ctx, s: InkTrial, w: World) {
     held && s.ready ? jade : error ? '#ffb498' : white, true);
   if (!held && s.canAssist) {
     wash(c, low + 68, 40, 540);
-    text(c, (pad ? '按 B' : '按 X') + ' 请老盾代笔 · 无奖励', 450, low + 68, 23, gold);
+    text(c, (w.input.device === 'touch' ? '点泼墨' : pad ? '按 B' : '按 X') + ' 请老盾代笔 · 无奖励', 450, low + 68, 23, gold);
   }
 }
 
@@ -232,7 +232,7 @@ function drawRaid(c: Ctx, w: World) {
   }
   const built = s.resolved >= 0, active = w.brush.active;
   if (!built && !raid.ending) demonstration(c, s, active);
-  const guide = w.input.device === 'gamepad' ? '按住 RT 向右推摇杆' : '鼠标拖画或按住 C 向右画';
+  const guide = w.input.device === 'touch' ? '手指在战场向右画' : w.input.device === 'gamepad' ? '按住 RT 向右推摇杆' : '鼠标拖画或按住 C 向右画';
   let hint = '';
   if (raid.ending) hint = w.rescued ? w.rescued + ' 人上岸 · 将回援铜雀战' : '桥工退守左岸';
   else if (!built && ((active && s.bank >= 0) || s.errorUntil > raid.time)) hint = s.hint;

@@ -9,6 +9,8 @@ export async function validateExpandedMoves(page,out,checks,tap){
  await page.setViewport({width:1600,height:900});await wait(100);
  const prep=()=>page.evaluate(()=>{
   const g=window.__game,w=g.world,p=w.player;g.debug.god=false;w.root.cancel();w.enemies=[];w.bullets.clear();w.lasers=[];
+  // 这里核算的是单一招式的伤害。关闭默认连射以隔离火羽，保留真实的伙伴与护身结算。
+  p.autoFire=false;
   w.challengeState=null;w.lastWeaponTarget=null;w.moves.resetStage();w.riposte.reset();w.fx.clear();w.fx.trauma=w.fx.flashAmt=w.fx.caAmt=0;w.r.partLow.reset();w.r.partHigh.reset();w.r.fluid.clear();w.r.impact.clear();w.items.clear();p.reset(false);p.x=450;p.y=900;p.ink=1;p.invuln=0;p.weapon='red';
   w.companions.resetStage();w.combos.resetStage();w.progression.resetStage();for(const s of w.companions.team){s.level=1;s.cooldown=99;}w.timeScale=1;
  });

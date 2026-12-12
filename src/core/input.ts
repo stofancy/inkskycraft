@@ -47,11 +47,16 @@ export class Input implements InputState {
   resetSerial = 0;
   axisX = 0;
   axisY = 0;
-  device: 'keyboard' | 'gamepad' = 'keyboard';
+  device: InputState['device'] = 'keyboard';
+  private touchHeld = new Set<Action>();
+  private touchTaps = new Set<Action>();
+  private touchX = 0;
+  private touchY = 0;
   /** 任意按键的首次回调（用于解锁音频）。 */
   onFirstGesture: (() => void) | null = null;
 
   constructor(target: Window = window) {
+    if (target.navigator?.maxTouchPoints && target.matchMedia('(pointer: coarse)').matches) this.device = 'touch';
     target.addEventListener('keydown', (e) => {
       // 忽略浏览器快捷键组合（Ctrl/Alt/Meta），避免阻断刷新/截图等系统操作
       if (e.ctrlKey || e.altKey || e.metaKey) return;
@@ -87,7 +92,33 @@ export class Input implements InputState {
       this.queuedWeapon = null;
       this.resetSerial++;
     });
-    target.addEventListener('pointerdown', () => this.gesture());
+    target.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch') this.device = 'touch';
+      this.gesture();
+    });
+  }
+
+  steerTouch(x: number, y: number) {
+    this.touchX = x; this.touchY = y;
+  }
+
+  touchButton(action: Action, held: boolean, cancel = false) {
+    if (held) {
+      this.touchHeld.add(action);
+      this.touchTaps.add(action);
+    } else {
+      this.touchHeld.delete(action);
+      if (cancel) { this.touchTaps.delete(action); this.consume(action); }
+    }
+  }
+
+  clearTouch() {
+    for (const a of this.touchHeld) { this.cur.delete(a); this.consume(a); }
+    this.touchHeld.clear();
+    this.touchTaps.clear();
+    if (this.touchX || this.touchY) this.axisX = this.axisY = 0;
+    this.steerTouch(0, 0);
+    this.resetSerial++;
   }
 
   private gesture(): void {
@@ -112,6 +143,11 @@ export class Input implements InputState {
     const U = this.cur.has('up'), D = this.cur.has('down');
     let ax = L && R ? this.lastH : R ? 1 : L ? -1 : 0;
     let ay = U && D ? this.lastV : D ? 1 : U ? -1 : 0;
+
+    if (this.touchX || this.touchY) { ax = this.touchX; ay = this.touchY; }
+    for (const a of this.touchHeld) this.cur.add(a);
+    for (const a of this.touchTaps) this.tapped.add(a);
+    this.touchTaps.clear();
 
     const pads = navigator.getGamepads ? navigator.getGamepads() : null;
     if (pads) {
