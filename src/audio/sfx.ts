@@ -30,7 +30,7 @@ const cues: Record<Clip, Cue> = {
   warning: { gap: .7, gain: .8, foreground: true, focus: [.75, .32] },
   bomb: { gap: .6, gain: .79, foreground: true, focus: [.65, .28] },
   graze: { gap: .36, rest: .19, gain: .54 },
-  medal: pickups, item: pickups, water: pickups,
+  medal: { ...pickups, gain: .32 }, item: pickups, water: pickups,
   counter_success: { gap: .44, gain: .62, foreground: true, focus: [.23, .58] },
   counter_fail: { gap: .45, gain: .59, foreground: true, focus: [.25, .47] },
   extend: { gap: .55, gain: .6, foreground: true },
@@ -48,6 +48,7 @@ const cues: Record<Clip, Cue> = {
 
 // 共享录音也需区分危险预警与背景动作，避免敌方的密集攻击压掉玩家反馈。
 const overrides: Partial<Record<Effect, Cue>> = {
+  powerup: { group: 'powerup', gap: .75, gain: .45, foreground: true },
   enemy_shot: { group: 'enemy', gap: .5, rest: .35, gain: .14 },
   enemy_shot_big: { group: 'enemy', gap: .5, rest: .35, gain: .28 },
   missile: { group: 'missile', gap: 1.08, rest: .74, gain: .32 },
