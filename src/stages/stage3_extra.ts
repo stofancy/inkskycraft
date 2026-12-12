@@ -1,4 +1,5 @@
-import type { EnemyDef } from '../game/enemy';
+import type { G } from '../game/api';
+import type { Enemy, EnemyDef } from '../game/enemy';
 import { ordinary, aim, leave, PI, clamp } from './stage3_enemies';
 export const CloudSail=ordinary('cloudsail','e_cloudsail',75,function*(e,g){e.data.weakWeapon='blue';yield* e.moveTo(e.x,280,1.5);for(let k=0;k<3;k++){g.fx.push(e.x,e.y,120*(e.x<450?1:-1),0,240);for(const n of g.liveEnemies())if(n!==e&&n.data.contentRole==='normal'&&Math.abs(n.x-e.x)<210){n.vx+=(e.x<450?1:-1)*60;n.data.windSide=e.x<450?1:-1;}g.shoot(e.x,e.y,PI/2,90,{color:'cyan',shape:'petal'});yield* e.moveBy(e.x<450?90:-90,30,1.5/g.difficulty.aggression);}yield* leave(e,g);});
 export const SwordCrane=ordinary('swordcrane','e_swordcrane',20,function*(e,g){e.data.weakWeapon='red';yield* e.moveTo(e.x,170,1);for(let k=0;k<2;k++){const x=clamp(k?900-g.player.x:g.player.x);g.fx.charge(x,440+k*130,25,1,[1,.3,.2]);yield* g.wait(1);yield* e.moveTo(x,440+k*130,.7);}e.vel(PI/2,230);});
@@ -12,4 +13,40 @@ export const Balance=ordinary('balance','e_balance',200,function*(e,g){e.data.we
 export const Lawblade=ordinary('lawblade','e_lawblade',22,function*(e,g){e.data.weakWeapon='purple';yield* e.moveTo(e.x,230,1);for(let k=0;k<2;k++){const old=clamp(g.player.x);g.fx.charge(old,570,35,1,[1,.3,.3]);yield* g.wait(1);yield* e.moveTo(old,570,.7);g.ring(e.x,e.y,4,70,{color:'magenta',shape:'orb'});yield* e.moveTo(clamp(old+180*(k?1:-1)),280,.8);}yield* leave(e,g);});
 export const Sunwheel=ordinary('sunwheel','e_sunwheel',90,function*(e,g){e.data.weakWeapon='blue';yield* e.moveTo(e.x<450?110:790,300,1.5);for(let k=0;k<3;k++){e.data.bodyPhase='停轮核心';g.fx.charge(e.x,e.y,45,1,[1,.8,.2]);yield* g.wait(1);e.data.bodyPhase='滚轮';g.laser(e.x,e.y,PI/2+(e.x<450?-.18:.18),{warn:1,duration:.6,width:7,color:'amber',follow:e});yield* e.moveBy(0,65,1.3/g.difficulty.aggression);}yield* leave(e,g);});
 export const STAGE3_EXTRA=[CloudSail,SwordCrane,ThunderRay,MagnetRing,CloudSpider,WhaleCalf,JadeShuttle,Balance,Lawblade,Sunwheel];
-export const LightningPillar:EnemyDef={name:'引雷柱',sprite:'s3_pillar',hp:75,noCollide:true,score:400,drops:'ink',*ai(e,g){e.data.contentRole='prop';e.data.weakWeapon='blue';e.data.weakLabel='流 · 靠近引雷后离开';for(let k=0;k<4;k++){yield* g.wait(1);if(Math.abs(g.player.x-e.x)<100){g.fx.charge(e.x,e.y,65,1,[.2,1,1]);yield* g.wait(1);if(e.dead)return;g.laser(e.x,0,PI/2,{warn:1,duration:.2,width:14,color:'cyan'});for(const n of g.liveEnemies())if(n.data.bodyPhase==='fin'&&Math.abs(n.x-e.x)<160)g.damage(n,180,n.x,n.y,false,'ink');yield* g.wait(2/g.difficulty.aggression);}}g.remove(e);}};
+
+// 道中与首领共用进线、变红、撤离的时序。雷柱提前消失时同步撤销预警。
+export function* chargePillar(e: Enemy, g: G, timeout: number, warn: number): Generator<unknown, boolean, unknown> {
+  e.data.weakWeapon='blue';
+  e.data.cue='lightning';
+  const aligned=()=>g.player.alive && Math.abs(g.player.x-e.x)<32;
+  yield* g.until(aligned,timeout);
+  if(!aligned() || e.dead) return false;
+  e.data.weakWeapon='red';
+  g.fx.charge(e.x,e.y,94,warn*g.difficulty.warn,[2,.4,.2]);
+  g.caption('墨鸢','快离开红线！',2);
+  const laser=g.laser(e.x,0,PI/2,{warn,duration:.25,width:18,color:'red'});
+  try {
+    yield* g.wait(warn*g.difficulty.warn);
+  } finally {
+    if(e.dead) laser.kill();
+  }
+  if(e.dead) return false;
+  g.sfx('thunder');
+  g.fx.shockwave(e.x,e.y,270,3,.5);
+  g.fx.burst(e.x,e.y,32,180,[.2,1.8,2]);
+  return true;
+}
+
+export const LightningPillar:EnemyDef={
+  name:'引雷柱',sprite:'s3_pillar',hp:75,noCollide:true,score:400,drops:'ink',
+  *ai(e,g){
+    e.data.contentRole='prop';
+    e.data.weakLabel='靠近引雷后离开';
+    if(yield* chargePillar(e,g,4,1)){
+      for(const n of g.liveEnemies()){
+        if(n.data.bodyPhase==='fin' && Math.abs(n.x-e.x)<160) g.damage(n,180,n.x,n.y,false,'ink');
+      }
+    }
+    g.remove(e);
+  },
+};

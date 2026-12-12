@@ -1,6 +1,6 @@
-// 晓山返笔：旧12波各扩成教学/交叉/互动/组合，四章各12段。
+// 晓山返笔。每段旧检查点两两合并，分四章，各六场。
 import type { Co, G } from '../game/api';
-import type { EnemyDef } from '../game/enemy';
+import type { Enemy, EnemyDef } from '../game/enemy';
 import type { StageDef } from './types';
 import { Chariot, Crane, Hornet, Kite, Turret, Turtle } from './stage1_enemies';
 import { ArrayDisc, BellBoat, BridgeBreaker, DartSkater, InkOtter, InkSnail, LanternFox, MountainApe, SealBee, ShieldKite, Swallow, SwordShuttle } from './stage1_extra';
@@ -8,66 +8,176 @@ import { Serpent, Sparrow } from './stage1_boss';
 import { stage1Checkpoint } from './checkpoints';
 import { resetDialogue, sayEncounter, sayLine } from './dialogue1';
 
-const CHAPTERS=['归笔','铜道断供','纸龙证词','铜雀返光'];
-const ROSTERS: EnemyDef[][]=[
-  [Crane,Hornet,Swallow,ShieldKite,SealBee,Kite],
-  [InkSnail,Turtle,MountainApe,DartSkater,InkOtter,Turret],
-  [SwordShuttle,ArrayDisc,Swallow,LanternFox,Crane,SealBee],
-  [Chariot,BellBoat,BridgeBreaker,ShieldKite,DartSkater,Hornet],
+const CHAPTERS = ['断桥救人', '铜道断供', '纸龙证词', '铜雀返光'];
+type Wave = [number, 'gate' | 'relay' | 'fan' | 'pincer' | 'sweep', EnemyDef, EnemyDef, EnemyDef];
+
+// 一场只保留一个主目标。重甲、指挥机和阵盘只占领队位，增援分两批进场。
+const waves: Wave[][] = [
+  [
+    [6, 'gate', Turret, Hornet, Hornet],
+    [10, 'fan', SealBee, Hornet, Crane],
+    [10, 'pincer', ShieldKite, Swallow, Hornet],
+    [10, 'sweep', Kite, Hornet, DartSkater],
+    [10, 'fan', InkSnail, InkOtter, Swallow],
+    [10, 'relay', Turret, Hornet, Crane],
+  ],
+  [
+    [11, 'pincer', Turtle, Hornet, DartSkater],
+    [11, 'sweep', InkSnail, InkOtter, Hornet],
+    [11, 'relay', Turret, DartSkater, Hornet],
+    [11, 'fan', MountainApe, Hornet, Swallow],
+    [11, 'pincer', ShieldKite, Swallow, SwordShuttle],
+    [12, 'sweep', Chariot, Hornet, DartSkater],
+  ],
+  [
+    [11, 'fan', ArrayDisc, Hornet, Swallow],
+    [11, 'sweep', LanternFox, DartSkater, Hornet],
+    [11, 'pincer', Kite, SwordShuttle, Hornet],
+    [11, 'fan', SealBee, Swallow, Crane],
+    [12, 'relay', Turret, Hornet, SwordShuttle],
+    [12, 'pincer', ArrayDisc, DartSkater, Hornet],
+  ],
+  [
+    [11, 'sweep', BellBoat, Hornet, Swallow],
+    [12, 'pincer', ShieldKite, SwordShuttle, Hornet],
+    [12, 'fan', BridgeBreaker, DartSkater, Hornet],
+    [12, 'relay', Turret, Swallow, SwordShuttle],
+    [12, 'sweep', Chariot, Hornet, Crane],
+    [12, 'pincer', BridgeBreaker, Swallow, Hornet],
+  ],
 ];
-const Supply:EnemyDef={sprite:'e_arraydisc',hp:55,score:500,noCollide:true,drops:'ink'};
-function* encounter(g:G,chapter:number,round:number):Co {
-  const kind=round%4, roster=ROSTERS[chapter];
-  const budget=chapter<2||round<10?11:10;
-  const n=Math.max(1,Math.round(budget*g.difficulty.enemyCount));
-  sayEncounter(g,chapter,round);
-  // Interaction rounds have a visible supply node; deleting it stops linked side artillery.
-  let supply:ReturnType<G['spawn']>|undefined;
-  if(kind===2&&chapter>0){supply=g.spawn(Supply,round%2?220:680,240,e=>{e.data.contentRole='prop';e.data.weakWeapon='purple';e.data.weakLabel='印 · 断供停火';e.data.bodyPhase='supply';});}
-  const start=g.t;
-  for(let i=0;i<n;i++){
-    // Heavy hulls are escorts at the end; teaching rounds stay on one independent mechanic.
-    let def=roster[(Math.floor(round/4)*2+(kind===0?0:i%3))%roster.length];
-    if(def.hp>=200&&i<n-1)def=roster[(roster.indexOf(def)+1)%roster.length];
-    const lane=kind===0?150+(i%5)*150:kind===1?(i%2?760:140)+(i%3-1)*30:kind===2?220+(i%4)*150:110+(i%6)*136;
-    const side=i%2===0?1:-1;
-    const entry=def===Kite?(side===1?-60:960):kind===1?(side===1?-40:940):lane;
-    const enemy=g.spawn(def,entry,def===Kite?220+(i%3)*80:-70-(i%2)*25,e=>{
-      e.data.contentRole='normal';e.data.slot=[lane,170+(i%3)*65];e.data.dir=side;e.data.angle=Math.PI/2-side*(kind===1?.42:.12);
-      e.data.turn=side;e.data.fireAt=.85;e.data.volleys=1;e.data.hold=6;e.data.ty=210;
-      e.data.weakWeapon=def===Crane?'purple':def===Turtle||def===Chariot?'red':'blue';
-      e.data.weakLabel=def===Chariot?'刃 · 腹舱':def===Crane?'印 · 团阵':'流 · 导流';
-      if(supply)e.data.linkTo=supply.id;
-    });
-    if(supply&&def===Turret){const node=supply;enemy.run((function*():Co{yield* g.until(()=>node.dead,10);if(node.dead){enemy.data.disabled=true;g.fx.burst(enemy.x,enemy.y,8,70,[.2,1,1]);}})());}
-    yield* g.wait(kind===0?.3:kind===1?.36:kind===2?.42:.28);
-  }
-  if(kind===2)g.drop('ink',round%2?350:550,500);
-  yield* g.wait(Math.max(.5,8.2-(g.t-start)));
-  if(supply&&!supply.dead)g.remove(supply);
-}
-export const STAGE1:StageDef={
-  index:1,title:'第一幕 · 晓山返笔',subtitle:'RETURN TO DAWN',name:'晓山返笔',bg:'stage1',music:'stage1',
-  content:{baselineBodies:131,normalBodies:524,baselineTypes:6,enemyTypes:['hornet','crane','kite','turtle','turret','chariot','swallow','swordshuttle','shieldkite','sealbee','inksnail','arraydisc','dartskater','bellboat','mountainape','inkotter','lanternfox','bridgebreaker'],encounters:48,chapters:CHAPTERS},
-  *script(g:G){
-    if(!g.seekingCheckpoint){g.card(this.title,this.subtitle);g.bg(2,.45,3);yield* g.wait(3);}
-    let growthSlot=0;
-    resetDialogue();
-    for(let chapter=0;chapter<4;chapter++){
-      g.bg(0,[.08,.28,.52,.8][chapter],5);g.bg(1,[.8,.6,.42,.2][chapter],5);g.bg(2,[.45,.55,.65,.95][chapter],5);
-      for(let round=0;round<12;round++){
-        // Old wave i maps to exercises i×4..i×4+3 in EXERCISES.
-        if(!g.checkpoint(stage1Checkpoint(chapter*12+round)))continue;
-        yield* encounter(g,chapter,round);
-        if(growthSlot<3&&g.t>=[60,180,300][growthSlot])yield* g.growthChoice(++growthSlot);
-        if(round===3||round===7||round===11)g.drop('missile',round===7?600:300,500);
-        if(round===5)g.drop('weapon',450,520);
+export const STAGE1_ENCOUNTERS = waves.flatMap((chapterWaves, chapter) =>
+  chapterWaves.map(([bodies, formation, leader, main, escort]) => ({ chapter, bodies, formation, leader, main, escort })));
+const enemyTypes = [...new Set(STAGE1_ENCOUNTERS.flatMap(w =>
+  [w.leader, w.main, w.escort].map(def => def.name ?? def.sprite.replace(/^e_/, ''))))];
+
+// 击破供墨盘，连到它的两门炮当场熄火。计时结束移走供墨盘没有击破奖励。
+function supplyNode(g: G, guns: Enemy[]): Enemy {
+  return g.spawn({
+    sprite: 'e_arraydisc', hp: 55, score: 500, noCollide: true, drops: 'ink',
+    onDeath(node) {
+      g.fx.shockwave(node.x, node.y, 340, 7, .5);
+      for (const gun of guns) if (!gun.dead) {
+        gun.data.disabled = true;
+        gun.data.weakWeapon = gun.data.weakLabel = undefined;
+        gun.alpha = .45;
+        g.fx.burst(gun.x, gun.y, 14, 100, [.25, 1, 1.4]);
       }
-      if(!g.seekingCheckpoint){yield* g.waitClear(4);g.clearBullets();g.drop('p',450,480);g.player.ink=Math.max(g.player.ink,.75);}
-      if(chapter===2 && g.checkpoint('SERPENT')){yield* g.boss(Serpent,450,-100,{warning:false,music:false,startPhase: g.testBossPhase('SERPENT')});}
-      if(!g.seekingCheckpoint)yield* g.milestone(chapter===2?'纸龙证词':CHAPTERS[chapter]);
+    },
+  }, 450, 285, n => {
+    n.data.contentRole = 'prop';
+    n.data.weakWeapon = 'purple';
+    n.data.weakLabel = '供墨盘 · 断供停火';
+    n.glow = 2;
+  });
+}
+
+function* encounter(g: G, index: number): Co {
+  const { bodies, formation, leader, main, escort } = STAGE1_ENCOUNTERS[index];
+  const count = Math.round(bodies * g.difficulty.enemyCount);
+  const start = g.t;
+  const gate = formation === 'gate';
+  const guns: Enemy[] = [];
+  const supply = formation === 'relay' ? supplyNode(g, guns) : undefined;
+  const front = leader === Turret ? 2 : 1;
+  for (let i = 0; i < count; i++) {
+    const j = i - front;
+    const def = j < 0 ? leader : j % 3 === 1 ? escort : main;
+    const side = (j < 0 ? i : j) % 2 ? -1 : 1;
+    const row = Math.floor(j / 2) % 4;
+    let x = 450;
+    if (def === Turret) x -= side * (gate ? 175 : 265);
+    else if (j >= 0) {
+      if (formation === 'sweep') x = 120 + ((index % 2 ? j : 6 - j % 7) % 7) * 110;
+      else if (formation === 'pincer') x -= side * (315 - row * 65);
+      else x -= side * (90 + row * 72);
     }
-    if(g.checkpoint('SPARROW')){g.scrollSpeed(30,3);if(!g.testBossPhase('SPARROW'))yield* g.wait(7);yield* g.boss(Sparrow,450,-230,{subtitle:'守晨 · 解甲返光',startPhase: g.testBossPhase('SPARROW')});}
-    sayLine(g,'M1-END');g.bg(0,0,3);g.bg(2,1,3);g.scrollSpeed(60,3);yield* g.wait(3);
+    const entryX = def === Kite ? (index % 2 ? -60 : 960) : x;
+    const y = def === Kite ? 245 : def === Turret ? 100 : -55;
+    const enemy = g.spawn(def, entryX, y, e => {
+      e.data.contentRole = 'normal';
+      e.data.encounter = index;
+      e.data.slot = [x, 190 + Math.abs(x - 450) * .4];
+      e.data.dir = index % 2 ? 1 : -1;
+      e.data.angle = Math.PI / 2 - side * (formation === 'pincer' ? .5 : .14);
+      e.data.turn = side;
+      e.data.fireAt = .85;
+      e.data.volleys = 1;
+      e.data.hold = 5;
+      e.data.weakWeapon = def === Crane || def === Kite ? 'purple' : def === Turtle || def === Chariot || def === Turret ? 'red' : 'blue';
+      if (def === Turret && supply) e.data.linkTo = supply.id;
+    });
+    if (def === Turret) guns.push(enemy);
+    if (i + 1 < front) continue;
+    const regroup = j === Math.floor((count - front) / 2) - 1;
+    yield* g.wait(regroup ? 1.15 : gate ? .72 : formation === 'sweep' ? .33 : .4);
+  }
+  yield* g.wait(Math.max(0, (gate ? 7 : 8.5) - (g.t - start)));
+  if (supply && !supply.dead) g.remove(supply);
+  for (const gun of guns) if (!gun.dead) gun.data.disabled = true;
+}
+
+function* saveWorkers(g: G): Co {
+  // 伙伴代笔也会完整演出，等三位桥工都踏上对岸才打开成长选择。
+  if (!g.seekingCheckpoint) {
+    yield* g.rescue('cut');
+    yield* g.rescue('seal');
+  }
+  if (!g.checkpoint('BRIDGE')) return;
+  yield* g.rescue('bridge');
+  sayLine(g, 'M1-SAFE');
+  yield* g.wait(2.2);
+  yield* g.growthChoice(1);
+}
+
+export const STAGE1: StageDef = {
+  index: 1, title: '第一幕 · 晓山返笔', subtitle: 'RETURN TO DAWN', name: '晓山返笔', bg: 'stage1', music: 'stage1',
+  content: { baselineBodies: 131, normalBodies: STAGE1_ENCOUNTERS.reduce((sum, w) => sum + w.bodies, 0),
+    baselineTypes: 6, enemyTypes, encounters: STAGE1_ENCOUNTERS.length, chapters: CHAPTERS },
+  *script(g: G) {
+    resetDialogue();
+    if (!g.seekingCheckpoint) {
+      g.card(this.title, this.subtitle);
+      g.bg(2, .45, 3);
+      yield* g.wait(3);
+    }
+    let index = 0;
+    for (let chapter = 0; chapter < waves.length; chapter++) {
+      g.bg(0, [.08, .28, .52, .8][chapter], 5);
+      g.bg(1, [.8, .6, .42, .2][chapter], 5);
+      g.bg(2, [.45, .55, .65, .95][chapter], 5);
+      for (let round = 0; round < waves[chapter].length; round++, index++) {
+        if (g.checkpoint(stage1Checkpoint(index * 2)) || g.checkpoint(stage1Checkpoint(index * 2 + 1))) {
+          sayEncounter(g, chapter, round);
+          yield* encounter(g, index);
+        }
+        if (index === 0) yield* saveWorkers(g);
+        if (g.seekingCheckpoint) continue;
+        if (round === 2 && (chapter === 1 || chapter === 2)) yield* g.growthChoice(chapter + 1);
+        if (round === 1 || round === 3) g.drop('missile', round === 1 ? 300 : 600, 500);
+        if (round === 2) g.drop('weapon', 450, 520);
+      }
+      if (!g.seekingCheckpoint) {
+        yield* g.waitClear(4);
+        // 仍在盘旋的残兵随本段退场，避免休整后或纸龙开场时从背后开火。
+        for (const e of g.liveEnemies()) if (!e.parent && e.data.contentRole === 'normal') g.remove(e);
+        g.clearBullets();
+        g.drop('p', 450, 480);
+        g.player.ink = Math.max(g.player.ink, .75);
+      }
+      if (chapter === 2 && g.checkpoint('SERPENT')) {
+        yield* g.boss(Serpent, 450, -100, { warning: false, music: false, startPhase: g.testBossPhase('SERPENT') });
+      }
+      if (!g.seekingCheckpoint) yield* g.milestone(CHAPTERS[chapter]);
+    }
+    if (g.checkpoint('SPARROW')) {
+      g.scrollSpeed(30, 3);
+      yield* g.boss(Sparrow, 450, -230, { subtitle: '守晨 · 解甲返光', startPhase: g.testBossPhase('SPARROW') });
+    }
+    sayLine(g, 'M1-END');
+    g.bg(0, 0, 3);
+    g.bg(2, 1, 3);
+    g.scrollSpeed(60, 3);
+    yield* g.wait(3);
   },
 };

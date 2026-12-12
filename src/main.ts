@@ -66,13 +66,41 @@ async function boot(): Promise<void> {
   game = new Game(r, audio, ui, input, settings, loadHiScore(), debug);
   (window as unknown as { __game: Game }).__game = game;
 
+  // 指针直接落在画面上，键盘和手柄沿战机轨迹落笔。
+  const brush = game.world.brush;
+  canvas.style.touchAction = 'none';
+  const point = (e: PointerEvent): [number, number] => {
+    const { x, y, w, h } = r.playCss;
+    return [(e.clientX - x) * 900 / w, (e.clientY - y) * 1200 / h];
+  };
+  canvas.addEventListener('pointerdown', e => {
+    if (game?.state !== 'playing' || e.button !== 0) return;
+    const [x, y] = point(e);
+    if (x >= 0 && x <= 900 && y >= 0 && y <= 1200 && brush.pointerDown(e.pointerId, x, y)) {
+      canvas.setPointerCapture(e.pointerId);
+      unlock();
+    }
+  });
+  const drag = (e: PointerEvent) => {
+    if (game?.state !== 'playing') return brush.cancelPointer(e.pointerId);
+    if (!brush.active) return;
+    const [x, y] = point(e);
+    brush.pointerMove(e.pointerId, Math.max(0, Math.min(900, x)), Math.max(0, Math.min(1200, y)), e.type === 'pointerup');
+  };
+  canvas.addEventListener('pointermove', drag);
+  canvas.addEventListener('pointerup', drag);
+  canvas.addEventListener('lostpointercapture', e => brush.cancelPointer(e.pointerId));
+  window.addEventListener('blur', () => brush.cancelPointer());
+
   if (debug.stage !== undefined) {
     game.world.newGame();
     game.startStage(Math.max(0, debug.stage - 1));
     if (debug.skip) {
       const w = game.world;
       w.player.invuln = debug.skip + 3;
-      for (let i = 0; i < debug.skip * 60; i++) w.tick(1 / 60);
+      w.debugAuto = true;
+      for (let i = 0; i < debug.skip * 60 && game.state === 'playing'; i++) w.tick(1 / 60);
+      w.debugAuto = !!debug.bot;
     }
   } else {
     game.toTitle();

@@ -17,9 +17,12 @@ interface Stamp { x: number; y: number; scale: number; t: number; rot: number; r
 export class Brush {
   active = false;
   pts: number[] = [];
+  /** 保留最近一笔，供两次逻辑帧间完成拖画时读取。 */
+  released: readonly number[] = [];
   /** 与 pts 逐点对应的运笔速率（px/s），用于速度压感：快细飞白、慢粗浓墨。 */
   private spds: number[] = [];
   private t = 0;
+  private pointer: number | null = null;
   private strokes: Stroke[] = [];
   stamps: Stamp[] = [];
   private wdScratch = new Float32Array(1280);
@@ -33,7 +36,7 @@ export class Brush {
     const w = this.w, p = w.player, inp = w.input;
     if (!this.active) {
       if (inp.pressed('brush') || (inp.buffered?.('brush', 110) && inp.down('brush'))) {
-        if (p.alive && p.entering <= 0 && p.bombT <= 0 && p.ink >= w.progression.brushMods.minInk) {
+        if (this.canStart()) {
           inp.consume?.('brush');
           this.start();
         } else if (p.alive && inp.pressed('brush')) {
@@ -42,21 +45,9 @@ export class Brush {
       }
     } else {
       this.t += realDt;
-      const n = this.pts.length;
-      const lx = this.pts[n - 2], ly = this.pts[n - 1];
-      const d = Math.hypot(p.x - lx, p.y - ly);
-      const speed = realDt > 1e-4 ? d / realDt : 0;
-      w.audio.setBrushLoop?.(true, speed);
-      if (d >= STEP) {
-        this.pts.push(p.x, p.y);
-        this.spds.push(speed);
-        p.ink = Math.max(0, p.ink - d * INK_PER_UNIT * w.progression.brushMods.costScale);
-        if (this.pts.length % 6 === 0) {
-          w.r.fluid.splat({ x: p.x, y: p.y, r: 9, glow: [0.9, 0.12, 0.04] });
-          w.r.partHigh.emitRaw(p.x, p.y, (Math.random() - 0.5) * 60, (Math.random() - 0.5) * 60, 0.5, 2.5, 0.5, 0, 0, 0, 0, 2.4, 0.4, 0.12, 1, 2.4, 0.4, 0.12, PK.Ember);
-        }
-      }
-      if (!inp.down('brush') || p.ink <= 0 || this.t > w.progression.brushMods.maxTime || this.pts.length > 1200 || !p.alive) this.release();
+      if (this.pointer === null) this.append(p.x, p.y, realDt);
+      const maxTime = w.trial ? 8 : w.progression.brushMods.maxTime;
+      if ((this.pointer === null && !inp.down('brush')) || this.t > maxTime || !p.alive) this.release();
     }
     let sw = 0;
     for (let i = 0; i < this.strokes.length; i++) {
@@ -75,11 +66,62 @@ export class Brush {
     this.stamps.length = stw;
   }
 
-  private start(): void {
-    const p = this.w.player;
+  private canStart(): boolean {
+    const { player: p, progression, trial } = this.w;
+    return !this.active && (!trial || trial.resolved < 0) && p.alive && p.entering <= 0 &&
+      p.bombT <= 0 && p.ink >= progression.brushMods.minInk;
+  }
+
+  pointerDown(id: number, x: number, y: number): boolean {
+    if (!this.canStart()) return false;
+    this.pointer = id;
+    this.start(x, y);
+    return true;
+  }
+
+  pointerMove(id: number, x: number, y: number, end = false): void {
+    if (this.pointer !== id) return;
+    this.append(x, y, 1 / 60);
+    if (end && this.active) this.release();
+  }
+
+  cancelPointer(id?: number): void {
+    if (this.pointer !== null && (id === undefined || id === this.pointer)) {
+      if (this.w.trial) this.w.player.ink = 1;
+      this.cancel();
+    }
+  }
+
+  private append(x: number, y: number, dt: number): void {
+    const w = this.w, p = w.player;
+    const n = this.pts.length;
+    const lx = this.pts[n - 2], ly = this.pts[n - 1];
+    const d = Math.hypot(x - lx, y - ly);
+    const speed = dt > 1e-4 ? d / dt : 0;
+    w.audio.setBrushLoop?.(true, speed);
+    if (d < STEP) return;
+    // 快速拖画可能只有首尾两个事件，按距离补齐中间的判定点。
+    const cost = INK_PER_UNIT * w.progression.brushMods.costScale;
+    const reach = Math.min(d, p.ink / cost);
+    const count = Math.ceil(reach / 16);
+    for (let i = 1; i <= count; i++) {
+      const f = i / count * reach / d;
+      this.pts.push(lx + (x - lx) * f, ly + (y - ly) * f);
+      this.spds.push(speed);
+    }
+    p.ink = Math.max(0, p.ink - d * cost);
+    if (this.pts.length % 6 === 0) {
+      w.r.fluid.splat({ x, y, r: 9, glow: [0.9, 0.12, 0.04] });
+      w.r.partHigh.emitRaw(x, y, (Math.random() - 0.5) * 60, (Math.random() - 0.5) * 60, 0.5, 2.5, 0.5, 0, 0, 0, 0, 2.4, 0.4, 0.12, 1, 2.4, 0.4, 0.12, PK.Ember);
+    }
+    if (p.ink <= 0 || this.pts.length > 1200) this.release();
+  }
+
+  private start(x = this.w.player.x, y = this.w.player.y): void {
+    this.w.trial?.begin();
     this.active = true;
     this.t = 0;
-    this.pts = [p.x, p.y];
+    this.pts = [x, y];
     this.spds = [0];
     this.w.audio.sfx('brush_start');
     this.w.audio.sfx('bullet_time', { vol: 0.45 });
@@ -87,6 +129,7 @@ export class Brush {
   }
 
   cancel(): void {
+    this.pointer = null;
     this.active = false;
     this.pts = [];
     this.spds = [];
@@ -94,14 +137,21 @@ export class Brush {
   }
 
   private release(): void {
+    if (!this.active) return;
+    this.pointer = null;
     this.active = false;
     this.w.audio.setBrushLoop?.(false);
     const pts = this.pts, spds = this.spds;
     this.pts = [];
     this.spds = [];
+    const trial = this.w.trial;
+    if (trial && !trial.submit(this.w, pts)) return;
     if (pts.length < 8) return;
+    this.released = pts;
     this.strokes.push({ pts, spds, t: 0, dur: 0.9 });
+    if (trial?.kind === 'bridge' || trial?.kind === 'cut') return;
     this.resolve(pts);
+    if (trial?.kind === 'seal') this.w.clearBullets(true);
   }
 
   private resolve(pts: number[]): void {
@@ -291,9 +341,11 @@ export class Brush {
   }
 
   clear(): void {
+    this.pointer = null;
     this.active = false;
     this.pts = [];
     this.spds = [];
+    this.released = [];
     this.strokes.length = 0;
     this.stamps.length = 0;
     this.w.audio.setBrushLoop?.(false);

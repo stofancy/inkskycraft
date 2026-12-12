@@ -66,8 +66,7 @@ export const Mirage:EnemyDef={sprite:'b_mirage_body',hp:1,score:80000,explosion:
  g.clearBullets();g.player.ink=1;while(towers.some(n=>!finished(n))){release();yield* g.wait(0.2);}release();
     }
  // 四：新按集中稳住倒影；失败潮墙预告后缓推向先破壳渡口，玩家可逆流横移。
- for(let round=0;round<2;round++){
- if(start>4+round)continue;
+ if(start<=4){
  g.clearBullets();open(false);const success=yield* g.challenge({action:'focus',title:'潮声反制',hint:'新按集中稳住倒影；失手沿破壳侧绕潮',duration:2.4});
  if(!success){
   g.caption('青璃',shellExit<0?'潮流将推向左侧渡口。':'潮流将推向右侧渡口。',2.5);
@@ -85,16 +84,44 @@ export const Mirage:EnemyDef={sprite:'b_mirage_body',hp:1,score:80000,explosion:
  g.fork(left.tween('offRot',-0.55,0.75,'outBack'));g.fork(right.tween('offRot',0.55,0.75,'outBack'));g.fx.shake(0.18);yield* g.wait(0.8);
  g.fork(pearl.tween('offY',240,0.75,'outCubic'));g.fx.shockwave(pearl.x,pearl.y,240,10,0.55);g.fx.burst(pearl.x,pearl.y,28,140,[0.5,1.3,1.8]);yield* g.wait(0.8);
  const rescue=g.spawn({sprite:'s2_rescueboat',hp:1,invulnerable:true,noCollide:true},450+dock*220,640,n=>{n.data.contentRole='prop';});yield* g.wait(0.8);
+ if(start<=5){
  const saved=yield* g.challenge({action:'bomb',title:'断镜救舟',hint:'新按爆发破镜；失手射断两座镜架',duration:2.2});
  if(!saved){const braces=[part(g,e,-230,285,'red','左镜架',90),part(g,e,230,285,'red','右镜架',90)];g.laser(450,410,PI/2,{warn:1.2,duration:0.45,width:12,color:'red'});yield* g.wait(1.8);yield* resolve(g,braces,'射断镜架，救舟航线仍可打开。');}else{g.drop('ink',rescue.x,rescue.y);e.data.rescueBoost=true;}
- rescue.vy=-70;e.data.rescueSide=dock;open(true);
+ // 船驶入渡口候灯。保留在画面内，慢慢画圈也能看到它接回姓名珠。
+ g.fx.shockwave(rescue.x,rescue.y,180,7,.55);
+ g.fork(rescue.moveBy(dock*65,-95,1.8));
+ e.data.rescueSide=dock;open(true);
  yield* g.phase(e,{hp:600,time:14,name:'灯舟开路'},function*():Co{for(;;){g.fan(450-dock*220,400,PI/2,3,0.7,140,{shape:'rice',color:'cyan'});yield* g.wait(3/g.difficulty.aggression);}});
- // 六：输入与可见封阵都完成后才退出。失败清三眼补墨重试，时限不能结算。
- open(false);for(;;){g.clearBullets();g.player.ink=1;
- const success=yield* g.challenge({action:'brush',title:'还名一笔',hint:'有效落笔后圈封姓名珠；失手清三眼回墨重试',duration:3});
- if(success){const name=part(g,e,0,280,'purple','姓名圆阵 · 圈封',95);yield* resolve(g,[name],'圈住姓名圆阵，把名字归还本人。');break;}
- const retry=[part(g,e,-240,285,'purple','姓名阵眼',60),part(g,e,0,320,'purple','姓名阵眼',60),part(g,e,240,285,'purple','姓名阵眼',60)];
- g.laser(450-dock*200,410,PI/2,{warn:1.2,duration:0.4,width:8,color:'violet'});yield* g.wait(1.7);yield* resolve(g,retry,'三眼可射可封，清除后再落笔。');
+ }else{
+   // 从第六阶段进入时直接还原候灯的船，跳过镜架和反制。
+   rescue.x+=dock*65;rescue.y-=95;open(true);
  }
- erase(g,pearl);erase(g,rescue);g.clearBullets();g.caption('藏灯','让他们自己选归处。',2.4);g.fx.burst(e.x,e.y,70,200,[0.4,1.5,1.7]);
+ // 六：从刚才射击的实珠上解下名字，送回玩家打开的渡口。
+ e.invulnerable=true;
+ pearl.invulnerable=true;
+ pearl.data.weakWeapon='purple';pearl.data.weakLabel='姓名珠';
+ pearl.glow=2.4;
+ g.fx.charge(pearl.x,e.y+330,110,.7,[.4,1.2,1.4]);
+ yield* pearl.tween('offY',330,.7,'outCubic');
+ while(!(yield* g.sealTarget(pearl,'还名一笔','圈住姓名珠，把名字送回灯舟'))){
+   g.caption('青璃','沿珠子外缘画一圈，收笔时接回起点。',2);
+   g.fx.charge(pearl.x,pearl.y,100,1,[.4,1.2,1.4]);
+   yield* g.wait(1);
+ }
+
+ pearl.data.weakWeapon=pearl.data.weakLabel=undefined;
+ pearl.tint=[1.6,1.1,.5];
+ g.fork(pearl.tween('offX',rescue.x-e.x,1.05));
+ g.fork(pearl.tween('scaleX',.42,1.05));
+ g.fork(pearl.tween('scaleY',.42,1.05));
+ yield* pearl.tween('offY',rescue.y-e.y-110,.5,'outCubic');
+ yield* pearl.tween('offY',rescue.y-e.y,.55,'inQuad');
+ erase(g,pearl);
+ rescue.glow=2.8;rescue.tint=[1.6,1.25,.85];
+ g.fx.shockwave(rescue.x,rescue.y,260,9,.75);
+ g.fx.burst(rescue.x,rescue.y,34,130,[1.7,1.25,.45]);
+ g.caption('藏灯','让他们自己选归处。',2.4);
+ yield* rescue.moveBy(dock*225,-235,1.5,'inQuad');
+ erase(g,rescue);
+ g.fx.burst(e.x,e.y,70,200,[.4,1.5,1.7]);
  }};

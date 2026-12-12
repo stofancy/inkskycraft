@@ -90,6 +90,7 @@ export interface HudState {
   stageName: string;
   boss: BossHud | null;
   brushActive: boolean;
+  brushResult?: string;
   fps: number;
   /** 当前难度名（简单/普通/困难）。 */
   difficulty: string;
@@ -98,7 +99,7 @@ export interface HudState {
   growth?: { brush: number; bomb: number; talents: number };
   combo?: string;
   activeMoves?: { feedback: string; history: string; moves: { id: string; name: string; input: string; cost: number; cooldown: number; available: boolean }[] };
-  challenge?: { title: string; hint: string; action: 'brush' | 'bomb' | 'focus'; remaining: number; duration: number } | null;
+  challenge?: { title: string; hint: string; action: 'bomb' | 'focus'; remaining: number; duration: number } | null;
 }
 
 export interface StageResult {

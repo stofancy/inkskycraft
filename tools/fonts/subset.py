@@ -11,7 +11,8 @@ try:
 except ImportError:
     sys.exit(78)
 
-payload = json.load(sys.stdin)
+# 一次只传一行 JSON。部分 Node 环境会让管道保持打开，不能等待 EOF。
+payload = json.loads(sys.stdin.readline())
 config, corpus = payload['config'], payload['corpus']
 source = Path(config['source'])
 output = Path('public/fonts')
@@ -55,12 +56,12 @@ for label, family, chars, filename in [
                               'source': str(role_source),
                               'sourceSha256': hashlib.sha256(role_source.read_bytes()).hexdigest(),
                               'bytes': target.stat().st_size, 'characters': len(chars & role_cmap.keys())})
-    css.append(f'@font-face{{font-family:"{family}";src:url("/fonts/{filename}") format("woff2");font-style:normal;font-weight:400;font-display:swap}}')
+    css.append(f'@font-face{{font-family:"{family}";src:url("fonts/{filename}") format("woff2");font-style:normal;font-weight:400;font-display:swap}}')
 # 标题和正文暂用同一占位家族，G-1 后在同一配置内替换。
 if config['roles']['title'] != config['roles']['body']:
-    css.append(f'@font-face{{font-family:"{config["roles"]["title"]}";src:url("/fonts/ui-text.woff2") format("woff2");font-style:normal;font-weight:400;font-display:swap}}')
+    css.append(f'@font-face{{font-family:"{config["roles"]["title"]}";src:url("fonts/ui-text.woff2") format("woff2");font-style:normal;font-weight:400;font-display:swap}}')
 css.append('.ik{--font-title:"' + config['roles']['title'] + '",serif;--font-body:"' + config['roles']['body'] + '",serif;--font-number:"' + config['roles']['numbers'] + '",monospace}')
-Path('src/ui/fonts.ts').write_text('// 由 npm run fonts:subset 生成；修改 tools/fonts/config.json。\nexport const FONT_CSS = ' + json.dumps('\n'.join(css), ensure_ascii=False) + ';\n')
+Path('src/ui/fonts.ts').write_text('// 由 npm run fonts:subset 生成；使用相对路径兼容 base: \'./\' 部署。\nexport const FONT_CSS = ' + json.dumps('\n'.join(css), ensure_ascii=False) + ';\n')
 shutil.copyfile(config['license'], output / 'OFL.txt')
 shutil.copyfile(config['numericLicense'], output / 'Noto-OFL.txt')
 Path('assets/fonts/subset-report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')

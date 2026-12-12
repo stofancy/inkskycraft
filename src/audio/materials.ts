@@ -1,18 +1,18 @@
 // 音乐、配音与分层音效素材目录。全部采用相对路径以兼容 base: './' 部署。
 import type { MusicId } from '../types';
 
-export interface MusicSpec { file: string; rate: number; loop: boolean }
+export interface MusicSpec { file: string; rate: number; loop: boolean; score?: boolean }
 
 export const MUSIC_FILES = { title: 'title', stage1: 'stage1', boss: 'boss' } as const;
 
-/** 全 9 首 MusicId 到实体音轨的映射（消灭第 2/3 幕与结算静音）。 */
+/** score 曲目按需演奏原创曲谱，仅在曲谱加载失败时使用对应的流式音轨。 */
 export const MUSIC_MAP: Record<MusicId, MusicSpec> = {
   title: { file: 'title', rate: 1.0, loop: true },
   stage1: { file: 'stage1', rate: 1.0, loop: true },
-  stage2: { file: 'stage1', rate: 0.92, loop: true },
-  stage3: { file: 'boss', rate: 0.95, loop: true },
+  stage2: { score: true, file: 'stage1', rate: 0.92, loop: true },
+  stage3: { score: true, file: 'boss', rate: 0.95, loop: true },
   boss: { file: 'boss', rate: 1.0, loop: true },
-  finalboss: { file: 'boss', rate: 1.04, loop: true },
+  finalboss: { score: true, file: 'boss', rate: 1.04, loop: true },
   clear: { file: 'title', rate: 1.06, loop: false },
   gameover: { file: 'title', rate: 0.84, loop: false },
   ending: { file: 'title', rate: 1.0, loop: true },

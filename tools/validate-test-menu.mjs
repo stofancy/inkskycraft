@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 const url=process.argv[2]??'http://127.0.0.1:5181/';
 const out=resolve(process.argv[3]??'.shots/p3-01');mkdirSync(out,{recursive:true});
 const errors=[];const report={url,build:'production preview',cases:[],checks:[],errors};
-const browser=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,protocolTimeout:120000,args:['--use-angle=vulkan','--enable-features=Vulkan','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required','--no-first-run']});
+const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH ?? '/usr/bin/google-chrome',pipe:true,headless:true,protocolTimeout:120000,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required','--no-first-run']});
 try{
  const page=await browser.newPage();await page.setViewport({width:1600,height:900});
  page.on('pageerror',e=>errors.push(e.message));
@@ -36,12 +36,17 @@ try{
  await cycle('起点','E08');
  await new Promise(r=>setTimeout(r,600));await page.screenshot({path:`${out}/test-menu.png`});
  await click('进入测试');await ticks(2);
- let s=await state();assert.equal(s.chapter,1);assert.equal(s.checkpoint,'E08');assert.equal(s.bodyCount,7,'E08应直接生成当前段的7机，不生成前面36段');assert.equal(s.score,0,'跳过前段不产生击杀分');
+ let s=await state();assert.equal(s.chapter,1);assert.equal(s.checkpoint,'E08');assert.equal(s.bodyCount,6,'E08 开场两秒只生成本轮前六机');assert.equal(s.score,0,'跳过前段不产生击杀分');
  assert.deepEqual(s.companions,['chiyan','laodun']);assert.deepEqual(s.passives,['R1','T4']);
  await page.evaluate(()=>{const p=window.__game.world.player;p.ink=.1;p.bombs=0;p.invuln=0;});await ticks(1/60);
  s=await state();assert(s.ink>.99&&s.bombs===7&&s.invuln>.9);report.checks.push('资源/无敌开关生效；伙伴最多2名，任选被动技能生效');
  await new Promise(r=>setTimeout(r,800));
  await page.screenshot({path:`${out}/ch1-e08.png`});report.cases.push({name:'第一章E08（旧段映射）',...s});
+ await page.evaluate(()=>window.__game.toTitle());await click('测 试');
+ await cycle('起点','断桥救人');await click('进入测试');await ticks(1);
+ assert.equal(await page.evaluate(()=>window.__game.world.trial?.kind),'bridge');
+ assert.equal((await state()).bodyCount,0);
+ report.checks.push('断桥入口直达运笔教学');
  for(const c of [{chapter:1,entry:'纸龙',phase:1,seconds:6,file:'ch1-serpent'},{chapter:1,entry:'铜雀',phase:3,seconds:11,file:'ch1-sparrow-p3'},{chapter:2,entry:'蜃',phase:1,seconds:6,file:'ch2-mirage'}]){
   await page.evaluate(()=>window.__game.toTitle());await click('测 试');
   await cycle('章节',c.chapter===1?'第一章':'第二章');await cycle('起点',c.entry);

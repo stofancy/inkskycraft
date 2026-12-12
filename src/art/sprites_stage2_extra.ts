@@ -1,4 +1,5 @@
 import type { SpriteDef } from './types';
+import { mooring, rescueBoat } from './sprites_mechanisms';
 import {body,poly,ell,TONE,seamLine,rivetRing,orb,neon} from './b2_helpers';
 type C = CanvasRenderingContext2D;
 const plate=(c:C,p:[number,number][],paper=false)=>body(c,poly(p,true),paper?TONE.paper:TONE.bronze,{line:2,bev:2,blots:2,seed:67});
@@ -12,7 +13,6 @@ const sprites: [string,number,number,(c:C)=>void][] = [
  ['e_tideshuttle',58,110,c=>{plate(c,[[0,-50],[-20,-8],[-12,30],[-23,42],[0,29],[23,42],[12,30],[20,-8]]);seamLine(c,[[0,-42],[0,27]],2);core(c,0,-3);}],
  ['e_belleel',66,154,c=>{plate(c,[[0,-64],[-19,-46],[-23,-15],[-9,5],[-15,34],[-5,68],[8,42],[5,8],[21,-15],[16,-46]]);for(let y=0;y<50;y+=12)seamLine(c,[[-8,y],[8,y+4]],2);plate(c,[[-26,-55],[26,-55],[20,-22],[-20,-22]]);core(c,0,-39);}],
  ['e_umbrellaguest',100,120,c=>{plate(c,[[-8,2],[8,2],[15,42],[6,52],[0,28],[-6,52],[-15,42]]);body(c,ell(0,-20,43,32),TONE.paper,{line:2,bev:3});for(let i=0;i<8;i++){const a=i*Math.PI/4;seamLine(c,[[0,-20],[Math.cos(a)*42,-20+Math.sin(a)*31]],1.5);}core(c,0,-20);}],
- ['s2_node',68,68,c=>{plate(c,[[0,-29],[-26,-14],[-26,14],[0,29],[26,14],[26,-14]]);core(c);}],
- ['s2_rescueboat',90,120,c=>{plate(c,[[-33,-45],[-25,35],[0,52],[25,35],[33,-45]],true);plate(c,[[-6,-32],[6,-32],[6,21],[-6,21]]);core(c,0,26);}],
 ];
 export const stage2ExtraSprites: SpriteDef[] = sprites.map(([id,w,h,draw])=>({id,w,h,radius:id==='e_paperray'?25:18,draw,glow(c){orb(c,0,id==='e_belleel'?-39:0,8,'#69ded6',0.7);}}));
+stage2ExtraSprites.push(mooring, rescueBoat);

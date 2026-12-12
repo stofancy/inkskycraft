@@ -1,4 +1,4 @@
-// 离线工具专用乐器调度（仅供 tools/audio-preview.ts 使用，不会被打包进主游戏）。
+// 实时演奏和离线试听共用乐器与分步调度。
 import { mtof, kick, taiko, tom, snare, clap, hat, wood, cymb, gong, bass, pad, lead, pluck, koto, type Graph, type Out, type LeadKind } from './engine';
 import type { Ev, Song } from './songs';
 

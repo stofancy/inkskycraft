@@ -1,4 +1,3 @@
-import type { Co } from '../game/api';
 import type { Enemy,EnemyDef } from '../game/enemy';
 import { extractLoops, pointInPoly } from '../core/math';
 import { PI } from './stage3_enemies';
@@ -11,7 +10,7 @@ const Fin:EnemyDef={
   deform:{sway:.04,breath:.016,speed:2.1,weight:[.15,1]},
 };
 function mark(n:Enemy,root:Enemy,weapon:string,label:string,phase:string){n.data.contentRole='part';n.data.weakWeapon=weapon;n.data.weakLabel=label;n.data.bodyPhase=phase;n.data.linkTo=root.id;}
-export const Kun:EnemyDef={sprite:'b_kun_body',hp:1,armor:.85,score:60000,noCollide:true,boss:{name:'衡天 · 鲲',phases:4,music:'finalboss'},hits:[[0,250,65]],*ai(e,g){
+export const Kun:EnemyDef={sprite:'b_kun_body',hp:1,armor:.85,score:60000,noCollide:true,boss:{name:'衡天 · 鲲',phases:4,music:'boss'},hits:[[0,250,65]],*ai(e,g){
  const start=e.data.startPhase??1;
  e.invulnerable=true;yield* e.moveTo(450,80,2);e.data.weakWeapon='blue';e.data.bodyPhase='负城';
     if(start <= 1){
@@ -62,16 +61,43 @@ export const Peng:EnemyDef={sprite:'b_peng_body',hp:1,score:200000,noCollide:tru
  g.clearBullets();const blast=yield* g.challenge({action:'bomb',title:'同舟九万里',hint:'爆发卸去审判甲；失手可射协同点',duration:2.4});
  const ns=[220,680,450].map(x=>g.attach(e,Node,[x-e.x,245]));ns.forEach((n,i)=>{mark(n,e,['red','blue','purple'][i],['曜雀 · 近点拆甲','青璃 · 守回墨区','墨鸢 · 定阵眼'][i],'ally');if(blast)n.hp*=.5;});
  yield* g.phase(e,{hp:900,time:38,name:'同舟协同 · 近发光节点射击'},function*(){e.invulnerable=true;let next=0;for(;;){for(let i=0;i<3;i++)ns[i].invulnerable=i!==next||Math.hypot(g.player.x-ns[i].x,g.player.y-ns[i].y)>360;if(ns[next]?.dead){g.player.ink=Math.min(1,g.player.ink+.35);g.drop('ink',ns[next].x,660);next++;g.clearBullets();if(next===3){e.hp=0;return;}g.caption(['曜雀','青璃','墨鸢'][next],['','回墨区已守住。','最后的阵眼交给我。'][next],2);}const side=next===1?0:1;if(!broken[side]){const x=side?730:170;g.fx.charge(x,530,55,1,[1,.4,.2]);yield* g.wait(1);g.force({x,y:660,radius:300,strength:50,duration:1.2,mode:'wind',vx:side?-1:1,vy:0});g.laser(x,440,PI/2,{warn:1,duration:.4,width:8,color:'amber'});}yield* g.wait(2.5/g.difficulty.aggression);}});
- for(const n of [...ns,...wings])if(!n.dead)g.remove(n);
+ for(const n of ns)if(!n.dead)g.remove(n);
     }
- for(const wing of wings)if(!wing.dead)g.remove(wing);
- // 终局在无时限的Boss作用域：输入及圈住可见核心共同完成才结束。
- e.data.phase=3;e.invulnerable=true;e.data.bodyPhase='seal';e.data.weakWeapon='purple';e.y=210;const core=g.attach(e,{...Node,hp:1,invulnerable:true},[0,250]);mark(core,e,'purple','印 · 一笔封天闭环','final');
- for(;;){g.clearBullets();g.player.ink=1;let last:number[]=[];let was=false,enclosed=false,watching=true;
- g.fork((function*():Co{while(watching){if(g.brush.active){last=g.brush.pts.slice();was=true;}else if(was){enclosed ||=strokeEncloses(last,core.x,core.y);was=false;}yield;}})());
- const pressed=yield* g.challenge({action:'brush',title:'一笔封天',hint:'落笔圈住墨金核心；失手后射三阵眼再试',duration:3});
- if(pressed&&g.brush.active){yield* g.until(()=>!g.brush.active,5);yield;}watching=false;
- if(pressed&&enclosed){g.remove(core);e.sealed=3;g.fx.shockwave(450,460,650,15,.8);g.caption('朱雀','一笔封天，山河归人。',3);g.bg(3,0,3);return;}
- g.caption('墨鸢','拆掉三眼，再续此笔。',2);const retry=[210,450,690].map(x=>g.attach(e,Node,[x-e.x,340]));retry.forEach(n=>mark(n,e,'purple','印 · 射或圈封后重试','retry'));g.player.ink=1;let k=0;while(retry.some(n=>!n.dead)){if(k++%120===0)for(const n of retry.filter(n=>!n.dead))g.shoot(n.x,n.y,PI/2,65,{color:'magenta',shape:'orb'});yield;}g.player.ink=1;
+ // 核心从鹏胸显形。停火重画时保留残翼，直到封印落下才松脱。
+ e.data.phase=3;e.invulnerable=true;e.data.bodyPhase='seal';
+ e.data.weakWeapon=e.data.weakLabel=undefined;
+ for(const wing of wings)wing.data.weakWeapon=wing.data.weakLabel=undefined;
+ const core=g.attach(e,{...Node,invulnerable:true},[0,140]);
+ mark(core,e,'purple','墨金核心','final');
+ core.glow=2.5;
+ core.tint=[1.65,1.15,.5];
+ g.fx.charge(e.x,510,125,.85,[1.5,1,.3]);
+ g.fork(e.moveTo(450,210,.85));
+ g.fork(core.tween('scaleX',1.85,.85,'outBack'));
+ g.fork(core.tween('scaleY',1.85,.85,'outBack'));
+ yield* core.tween('offY',300,.85,'outCubic');
+ while(!(yield* g.sealTarget(core,'一笔封天','圈住墨金核心，截断鹏翼的风'))){
+   g.caption('墨鸢','绕着金心画一圈，回到起点再松手。',2);
+   g.fx.charge(core.x,core.y,100,1,[1.5,1,.3]);
+   yield* g.wait(1);
  }
+
+ core.data.weakWeapon=core.data.weakLabel=undefined;
+ g.fork(core.tween('offRot',2*PI,.55,'inQuad'));
+ yield* core.tween('offY',140,.55,'inQuad');
+ g.fx.shockwave(core.x,core.y,650,15,.8);
+ g.fx.burst(core.x,core.y,60,260,[1.7,1.15,.35]);
+ g.remove(core);
+ g.caption('朱雀','一笔封天，山河归人。',3);
+ g.bg(3,0,3);
+ for(const wing of wings)if(!wing.dead){
+   const side=wing.mirror?1:-1;
+   g.fork(wing.tween('offX',side*420,.95,'outCubic'));
+   g.fork(wing.tween('offY',360,.95,'inQuad'));
+   g.fork(wing.tween('offRot',side*1.2,.95));
+   g.fork(wing.tween('alpha',0,.95,'inQuad'));
+ }
+ yield* e.moveBy(0,105,.95,'inQuad');
+ for(const wing of wings)if(!wing.dead)g.remove(wing);
+ e.sealed=3;
 }};

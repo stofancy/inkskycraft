@@ -135,7 +135,7 @@ export class MoveSystem {
       this.resetInput();
       this.resetSerial = input.resetSerial;
     }
-    if (!p.alive || p.entering > 0 || this.w.brush.active || this.w.challengeState) {
+    if (!p.alive || p.entering > 0 || this.w.brush.active || this.w.challengeState || this.w.trial) {
       this.resetInput();
       this.counter = null;
       if (input.pressed('move')) this.say('出招暂不可用');
@@ -187,7 +187,7 @@ export class MoveSystem {
 
   get hud() {
     const p = this.w.player;
-    const baseOk = p.alive && p.entering <= 0 && !this.w.brush.active && !this.w.challengeState;
+    const baseOk = p.alive && p.entering <= 0 && !this.w.brush.active && !this.w.challengeState && !this.w.trial;
     const hasComp = this.hasActiveCompanion();
     return {
       feedback: this.feedback,

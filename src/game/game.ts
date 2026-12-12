@@ -7,6 +7,7 @@ import type { Renderer } from '../gl/renderer';
 import { STAGES, TEST_STAGE } from '../stages/index';
 import type { StageDef } from '../stages/types';
 import type { GameAudio, GameUI, Settings, StageResult, UIEvents } from '../types';
+import { InkGuide } from '../ui/ink-guide';
 import { World } from './world';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
 import { FINAL_TEST_STAGE } from '../stages/stage3';
@@ -36,6 +37,7 @@ export class Game implements UIEvents {
   private continueT = 0;
   private restMode: 'talent' | 'shop' = 'talent';
   private hudVisible = false;
+  private inkGuide = new InkGuide();
   fps = 60;
   testRun: TestRunOptions | null = null;
 
@@ -207,7 +209,7 @@ export class Game implements UIEvents {
     this.world.resetStage();
     this.r.setBackground('title');
     this.audio.music('title', 1.5);
-    this.ui.screen('title', { settings: this.settings, hiScore: this.world.hiScore, difficulty: this.world.diffId });
+    this.ui.screen('title', { moves: this.moveCards(), settings: this.settings, hiScore: this.world.hiScore, difficulty: this.world.diffId });
   }
 
   startStage(i: number, test?: TestRunOptions): void {
@@ -285,6 +287,7 @@ export class Game implements UIEvents {
         if (inp.pressed('pause')) {
           this.state = 'paused';
           w.moves.resetInput();
+          w.brush.cancelPointer();
           this.audio.setBrushLoop?.(false);
           this.ui.screen('pause', { settings: this.settings, moves: this.moveCards() });
           this.audio.sfx('menu_ok');
@@ -339,6 +342,7 @@ export class Game implements UIEvents {
     if (playing) w.draw();
     const beat = this.audio.beat();
     this.r.render(w.time, w.real, w.scroll, beat.phase, w.bgFlashValue, this.state === 'playing' ? w.dt : this.state === 'paused' || this.state === 'growth' ? 0 : 1 / 60);
+    this.inkGuide.render(w, this.state === 'playing');
     const showHud = this.state === 'playing' || this.state === 'continue';
     if (showHud || this.hudVisible) {
       this.hudVisible = showHud;

@@ -12,7 +12,7 @@ const audio = createAudio();
 (window as unknown as Record<string,unknown>).audioPreview = audio;
 const $ = (id: string) => document.getElementById(id)!;
 const btn = (host: string, label: string, fn: () => void) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { void audio.init().then(fn); }; $(host).appendChild(b); };
-const musicNames: Partial<Record<MusicId,string>> = { title:'标题 · 群山初晴', stage1:'第一章道中 · 晨山飞行', boss:'铜雀战 · 铜翼封桥' };
+const musicNames: Partial<Record<MusicId,string>> = { title:'标题 · 群山初晴', stage1:'第一章道中 · 晨山飞行', stage2:'灯河还名', stage3:'云垣断律', boss:'铜雀战 · 铜翼封桥', finalboss:'鹏断律' };
 for (const id of MUSIC_IDS) btn('music', musicNames[id] ?? `${id}（${MUSIC_MAP[id].file}）`, () => audio.music(id, 0.5));
 btn('music', '■ stop', () => audio.music(null, 0.5));
 for (const id of [...new Set([...SFX_IDS, ...SFX_FILES])]) btn('sfx', id, () => audio.sfx(id, { pan: 0 }));

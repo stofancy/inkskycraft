@@ -273,23 +273,41 @@ export const Sparrow:EnemyDef={
     yield* g.phase(e,{hp:350,time:12,name:'归晨一笔 · 蚀核显形'},function*():Co{
       for(;;){g.ring(e.x,e.y+48,6,70,{color:'magenta',shape:'orb',life:4});yield* g.wait(3);}
     });
-    // The boss stays phase-locked during this explicit input + geometry gate. HP depletion
-    // helps clear the exposed node; it cannot complete the ending without a fresh successful input.
-    let complete=false;
-    while(!complete){
-      e.hp=e.maxHp=180;e.invulnerable=false;g.clearBullets();g.player.ink=1;
-      const seal=mark(g.attach(e,Calibration,[0,180]),'purple','印 · 圈住返光核',e);seal.hp=seal.maxHp=50;seal.glow=3;
-      const ok=yield* g.challenge({action:'brush',title:'归晨一笔',hint:'落笔后圈住蚀核；也可射破核后重试',duration:3});
-      yield* clearNodes(g,[seal],ok?5:2);
-      complete=ok&&seal.dead;
-      if(!complete){
-        sayLine(g,'M1-TQ-RETRY',{repeat:true});g.ring(e.x,e.y+48,6,65,{color:'magenta',shape:'orb',life:4});
-        const recovery=[-75,0,75].map(dx=>mark(g.attach(e,Calibration,[dx,120]),'purple','印 · 恢复阵眼',e));
-        yield* clearNodes(g,recovery,8);for(const n of recovery)if(!n.dead)g.remove(n);
-        if(!seal.dead)g.remove(seal);g.drop('ink',safeX(),650);yield* g.wait(1);
-      }
+    // 将胸口原有的齿轮拉出。重画时保留同一枚齿轮，射击无法代替闭环。
+    e.invulnerable=true;
+    e.data.weakWeapon=e.data.weakLabel=undefined;
+    for(const w of wings){
+      w.invulnerable=true;
+      w.data.weakWeapon=w.data.weakLabel=undefined;
     }
+    const chest=core.offY;
+    mark(core,'purple','返光核',e);
+    core.glow=2.4;
+    g.fork(core.tween('offRot',PI,.8,'outCubic'));
+    g.fx.charge(core.x,e.y+225,100,.8,[.35,1.2,1.4]);
+    yield* core.tween('offY',225,.8,'outCubic');
+    while(!(yield* g.sealTarget(core,'归晨一笔','圈住返光核，让晨光回到铜雀胸口'))){
+      sayLine(g,'M1-TQ-RETRY',{repeat:true});
+      g.fx.charge(core.x,core.y,90,1,[.35,1.2,1.4]);
+      yield* g.wait(1);
+    }
+
+    core.data.weakWeapon=core.data.weakLabel=undefined;
+    core.tint=[1.6,1.1,.45];
+    g.fork(core.tween('offRot',2*PI,.5,'inQuad'));
+    yield* core.tween('offY',chest,.5,'inQuad');
+    e.data.bodyPhase='dawn';
+    g.fx.shockwave(core.x,core.y,430,12,.7);
+    g.fx.burst(core.x,core.y,42,215,[1.7,1.1,.35]);
+    g.bg(0,0,3);g.bg(2,1,3);
+    for(const w of wings)if(!w.dead){
+      const side=w.mirror?1:-1;
+      g.fork(w.tween('offX',side*315,.8,'outCubic'));
+      g.fork(w.tween('offRot',side*.9,.8));
+      g.fork(w.tween('alpha',0,.8,'inQuad'));
+    }
+    g.fork(tail.tween('offY',-285,.8));
+    yield* tail.tween('alpha',0,.8);
     for(const w of wings)if(!w.dead)g.remove(w);
-    e.data.bodyPhase='dawn';tail.alpha=.5;g.clearBullets();g.bg(0,0,3);g.bg(2,1,3);
   },
 };

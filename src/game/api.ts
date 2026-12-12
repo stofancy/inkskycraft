@@ -9,7 +9,7 @@ import type { Enemy, EnemyDef, ExplosionSize, ItemKind } from './enemy';
 
 export type { Co };
 export type ExplosionPalette = 'neon' | 'fire' | 'ink' | 'cyan' | 'violet';
-export interface ChallengeOpts { action: 'brush' | 'bomb' | 'focus'; title: string; hint: string; duration: number }
+export interface ChallengeOpts { action: 'bomb' | 'focus'; title: string; hint: string; duration: number }
 export interface ForceOpts { x: number; y: number; radius: number; strength: number; duration: number; mode: 'attract' | 'repel' | 'wind'; vx?: number; vy?: number }
 
 /** 敌方激光。 */
@@ -100,7 +100,7 @@ export interface G {
   /** ink 为墨量 0..1，可写（如终幕自动补满）。 */
   readonly player: { readonly x: number; readonly y: number; readonly alive: boolean; ink: number };
   /** 一笔状态：active 为正在落笔（子弹时间中）；pts 为本笔点列 [x0,y0,x1,y1,…]，末两项是笔尖。 */
-  readonly brush: { readonly active: boolean; readonly pts: readonly number[] };
+  readonly brush: { readonly active: boolean; readonly pts: readonly number[]; readonly released: readonly number[] };
   readonly rng: Rng;
   /** 难度等级 0..1，随关卡推进与玩家火力略升，可用于调节弹量/弹速。 */
   readonly rank: number;
@@ -175,6 +175,8 @@ export interface G {
   /** 遭遇结束后的安全成长窗口，与商店访问独立。 */
   growthChoice(slot:number): Co;
   /** 限时反制，新按下生效；不会消耗常规泼墨库存。 */
+  rescue(kind: 'cut' | 'seal' | 'bridge'): Generator<unknown, boolean, unknown>;
+  sealTarget(target: Enemy, title: string, hint: string): Generator<unknown, boolean, unknown>;
   challenge(opts: ChallengeOpts): Generator<unknown, boolean, unknown>;
   /** 已预告的风/潮/吸力场，仅改变移动，不直接造成伤害。 */
   force(opts: ForceOpts): void;

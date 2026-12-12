@@ -9,6 +9,7 @@ import type { Renderer } from '../gl/renderer';
 import { SHEETED } from '../art/sprites_ch1_art';
 import { PLAY_H, PLAY_W, type DamageSource, type DialogueActor, type GameAudio, type GameUI, type HudState, type MusicId, type Sfx } from '../types';
 import type { BossOpts, ChallengeOpts, ExplosionPalette, ForceOpts, G, Laser, LaserOpts, PhaseOpts } from './api';
+import { InkTrial, rescueTrial, type Rescue } from './ink-trial';
 import { Brush } from './brush';
 import { Bullet, BulletPool, type BulletStyle } from './bullets';
 import { MASK_CELL } from '../gl/atlas';
@@ -60,6 +61,7 @@ export class World implements G {
   readonly items = new Items();
   readonly player: Player;
   readonly brush: Brush;
+  trial: InkTrial | null = null;
   readonly progression: Progression;
   readonly companions: CompanionSystem;
   readonly combos: ComboSystem;
@@ -167,6 +169,7 @@ export class World implements G {
     this.hitSfxT = this.goldSfxT = this.grazeSfxT = 0;
     this.noMiss = true;
     this.brush.sealed = 0;
+    this.trial = null;
     this.challengeState = null;
     this.restLabel = '';
     this.progression.resetStage();
@@ -249,10 +252,11 @@ export class World implements G {
     this.r.fluid.drift = this.scrollV * 0.9;
     if (this.bgFlashAmt > 0) this.bgFlashAmt = Math.max(0, this.bgFlashAmt - realDt * 2.5);
 
+    this.trial?.tick(this, realDt);
     this.updateChallenge(realDt);
     this.progression.update(dt);
     this.shop.update(realDt);
-    if (this.input.pressed('focus') && !this.challengeState) this.combos.record('focus');
+    if (this.input.pressed('focus') && !this.challengeState && !this.trial) this.combos.record('focus');
 
     const oldWeapon = p.weapon;
     p.update(realDt, dt);
@@ -282,7 +286,7 @@ export class World implements G {
     if (p.weapon !== oldWeapon) this.combos.record('weaponChange', p.weapon);
     this.brush.update(realDt);
     this.moves.update(realDt, dt);
-    this.companions.update(dt);
+    if (!this.trial) this.companions.update(dt);
     this.combos.update(dt);
     this.rank = clamp((this.stageIndex - 1) * 0.3 + (p.power - 1) / 7 * 0.25, 0, 1) * this.diff.rank;
 
@@ -328,7 +332,7 @@ export class World implements G {
     this.bullets.tick(dt);
     this.updateLasers(dt);
     this.moves.interceptCounter();
-    this.collide();
+    if (!this.trial) this.collide();
 
     this.items.tick(dt, p.x, p.y, p.alive, p.alive && p.y < 330, (it) => this.pickup(it));
 
@@ -790,7 +794,7 @@ export class World implements G {
     else { sl[0] = 1.0; sl[1] = 0.42; sl[2] = 0.28; }
 
     this.player.draw(r, this.real);
-    this.companions.draw(r, this.real);
+    if (!this.trial) this.companions.draw(r, this.real);
     this.progression.draw(r);
     this.moves.draw();
     const B = r.bullets;
@@ -833,10 +837,12 @@ export class World implements G {
 
   hud(fps: number): HudState {
     const p = this.player;
-    const b = this.bossE;
+    const b = this.trial ? null : this.bossE;
+    const finished = this.trial && this.trial.resolved >= 0 ? this.trial : null;
     return {
+      brushResult: finished ? finished.kind === 'bridge' ? '护送过桥' : '已落笔' : undefined,
       score: this.score, hiScore: this.hiScore, lives: Math.max(0, p.lives), bombs: p.bombs,
-      ink: p.ink, inkReady: p.ink >= this.progression.brushMods.minInk, power: p.power, weapon: p.weapon, missile: p.missile,
+      ink: p.ink, inkReady: !finished && p.ink >= this.progression.brushMods.minInk, power: p.power, weapon: p.weapon, missile: p.missile,
       multiplier: this.multiplier, graze: this.graze, medalValue: MEDALS[this.medalIdx],
       stage: this.stageIndex, stageName: this.stageName,
       boss: b && !b.dead ? { name: b.def.boss?.name ?? b.def.name ?? '', hp: b.hpFrac, phasesLeft: this.bossPhases, timer: Math.max(0, this.bossPhaseLimit - this.bossPhaseT), hint: b.data.weakLabel ?? b.data.bodyPhase } : null,
@@ -1009,12 +1015,68 @@ export class World implements G {
     yield* until(() => !this.restLabel);
   }
 
+  *rescue(kind: Rescue): Generator<unknown, boolean, unknown> {
+    for (const e of this.liveEnemies()) this.remove(e);
+    return yield* this.playTrial(rescueTrial(kind));
+  }
+
+  *sealTarget(target: Enemy, title: string, hint: string): Generator<unknown, boolean, unknown> {
+    return yield* this.playTrial(new InkTrial('boss', title, hint, target));
+  }
+
+  private *playTrial(scene: InkTrial): Generator<unknown, boolean, unknown> {
+    this.clearBullets(false);
+    this.forces.length = 0;
+    for (const l of this.lasers) l.kill();
+    this.brush.cancel();
+    this.player.bombT = 0;
+    this.player.ink = 1;
+    this.trial = scene;
+    if (scene.kind === 'bridge') this.r.fluid.clear();
+    this.contentStats.challenges++;
+    if (scene.kind === 'seal') {
+      this.shoot(scene.x, scene.y, 0, 0, { color: 'magenta', shape: 'big', size: 28 });
+      for (let i = 0; i < 10; i++) {
+        const a = i * Math.PI / 5;
+        this.shoot(scene.x, scene.y, a, 0, {
+          color: 'violet', shape: 'big', size: 16,
+          update(b) {
+            const angle = a + scene.elapsed * .55;
+            const radius = 68 + Math.max(0, 1 - scene.elapsed) ** 2 * 275;
+            b.x = scene.x + Math.cos(angle) * radius;
+            b.y = scene.y + Math.sin(angle) * radius;
+          },
+        });
+      }
+    }
+    try {
+      while (scene.resolved < 0) {
+        if (scene.target && scene.idle >= 15 && !this.brush.active) {
+          this.contentStats.failures++;
+          this.sfx('counter_fail');
+          return false;
+        }
+        yield;
+      }
+      if (!scene.assisted) {
+        this.contentStats.successes++;
+        this.addScore(scene.kind === 'bridge' ? 10000 : 2500);
+      }
+      const duration = scene.kind === 'bridge' ? 7.5 : scene.kind === 'cut' ? 1.55 : 1.35;
+      while (scene.resolved < duration) yield;
+      this.player.invuln = Math.max(1, this.player.invuln);
+      return !scene.assisted || this.debugAuto;
+    } finally {
+      this.trial = null;
+      this.brush.cancel();
+    }
+  }
+
   *challenge(opts: ChallengeOpts): Generator<unknown, boolean, unknown> {
     if (this.challengeState) return false;
     this.clearBullets(false);
     this.forces.length = 0;
     for (const l of this.lasers) l.kill();
-    if (opts.action === 'brush') this.player.ink = Math.max(this.player.ink, 0.6);
     const state = { ...opts, remaining: opts.duration, result: null as boolean | null, elapsed: 0 };
     this.challengeState = state;
     this.contentStats.challenges++;
@@ -1041,7 +1103,7 @@ export class World implements G {
     s.elapsed += realDt;
     s.remaining = Math.max(0, s.duration - s.elapsed);
     if (this.input.pressed(s.action) || (this.debugAuto && s.elapsed > 0.6)) {
-      if (s.action !== 'brush') this.input.consume(s.action);
+      this.input.consume(s.action);
       s.result = true;
     } else if (s.remaining <= 0) s.result = false;
   }

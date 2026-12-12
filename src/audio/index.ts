@@ -1,5 +1,4 @@
-// 素材音频入口：流式 BGM + 全套高保真 SFX/语音 + 双总线子弹时间混音。
-// 离线合成工具（playEv/scheduleSteps/makeSongOut）独立导出，Vite 自动 Tree-Shake 出主游戏包。
+// 音频入口：流式音轨、按需演奏的曲谱、音效与语音共用子弹时间混音。
 import type { BeatInfo, GameAudio, MusicId, Sfx } from '../types';
 import { buildGraph, type Graph } from './engine';
 import { playSfx, SFX_LIMITS } from './sfx';
@@ -7,7 +6,7 @@ import { SampleAudio } from './samples';
 
 export { playEv, scheduleSteps, makeSongOut } from './offline';
 
-/** 轻量曲目 BPM 常量表，避免主游戏打包 354 行离线曲谱 songs.ts。 */
+/** 流式音轨的节拍，实时演奏由曲谱提供时钟。 */
 const SONG_BPM: Record<MusicId, number> = {
   title: 72,
   stage1: 110,
@@ -56,7 +55,7 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
     diagnostics: () => samples,
     init() {
       if (initP) {
-        if (ctx?.state === 'suspended') void ctx.resume();
+        if (!document.hidden && ctx?.state === 'suspended') void ctx.resume();
         samples?.resumeMusic();
         return initP;
       }
@@ -66,11 +65,20 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
         G = buildGraph(ctx);
         samples = new SampleAudio(G);
         applyVols();
-        if (ctx.state === 'suspended') { try { await ctx.resume(); } catch { /* 需要用户手势 */ } }
-        document.addEventListener('visibilitychange', () => {
-          if (!document.hidden && ctx?.state === 'suspended') void ctx.resume();
-        });
-        // BGM 为流式播放，首曲零等待立刻启动
+        const pause = () => {
+          samples?.pauseMusic();
+          if (ctx && ctx.state !== 'closed') void ctx.suspend();
+        };
+        const resume = () => {
+          if (document.hidden) return;
+          if (ctx && ctx.state !== 'closed') void ctx.resume();
+          samples?.resumeMusic();
+        };
+        document.addEventListener('visibilitychange', () => document.hidden ? pause() : resume());
+        window.addEventListener('pagehide', pause);
+        window.addEventListener('pageshow', resume);
+        if (document.hidden) pause();
+        else if (ctx.state === 'suspended') { try { await ctx.resume(); } catch { /* 需要用户手势 */ } }
         if (pending) { startMusic(pending.id, pending.fade); pending = null; }
         else if (wanted) startMusic(wanted, 0.6);
         await samples.load();
@@ -78,7 +86,7 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
       return initP;
     },
     sfx(id: Sfx, opts) {
-      if (!G || !ctx) return;
+      if (!G || !ctx || document.hidden) return;
       if (ctx.state === 'suspended') void ctx.resume();
       const now = ctx.currentTime;
 
@@ -88,7 +96,7 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
       globalLive.length = gw;
 
       const lim = SFX_LIMITS[id];
-      const priority = id === 'player_die' || id === 'warning' || id === 'seal' || id === 'extend' || id.startsWith('bomb') || id.startsWith('menu_') || id.startsWith('move:');
+      const priority = id === 'player_die' || id === 'warning' || id === 'seal' || id === 'extend' || id.startsWith('counter_') || id.startsWith('bomb') || id.startsWith('menu_') || id.startsWith('move:');
       if (!priority && globalLive.length >= MAX_GLOBAL_VOICES) return;
 
       if (lim) {
@@ -127,7 +135,7 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
     music(id, fadeSec = 1) {
       wanted = id;
       if (!G) { pending = { id, fade: fadeSec }; return; }
-      if (id && samples?.playing?.id === id) return;
+      pending = null;
       startMusic(id, fadeSec);
     },
     setSlowmo(a) {
@@ -149,8 +157,10 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
     setVolumes(m, mu, s) { vols = { master: m, music: mu, sfx: s }; applyVols(); },
     beat(): BeatInfo {
       if (G && ctx && samples?.playing) {
-        const track = samples.playing, bpm = SONG_BPM[track.id] ?? 110;
-        const beat = ((ctx.currentTime - track.started) * bpm) / 60 % 4;
+        const track = samples.playing;
+        if ('beat' in track) return track.beat();
+        const bpm = SONG_BPM[track.id] ?? 110;
+        const beat = (track.deck.el.currentTime * bpm) / 60 % 4;
         return { beat, phase: beat % 1, bpm };
       }
       return { beat: 0, phase: 0, bpm: 100 };

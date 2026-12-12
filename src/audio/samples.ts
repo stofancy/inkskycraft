@@ -1,6 +1,7 @@
 import { MUSIC_MAP, MUSIC_MATERIALS, SFX_MATERIALS, VOICE_EVENTS } from './materials';
 import { focusCue, type Graph } from './engine';
 import type { MusicId } from '../types';
+import type { playScore } from './live';
 import { publicURL } from '../core/assets';
 
 /** 英雄/清冽通道音效：子弹时间绕过低通滤波，保持破空明晰质感。 */
@@ -38,6 +39,8 @@ export class SampleAudio {
   private musicBus: GainNode;
   private voiceBus: GainNode;
   private track: { deck: StreamDeck; id: MusicId; baseRate: number; started: number } | null = null;
+  private score: ReturnType<typeof playScore> | null = null;
+  private pendingScore: { id: MusicId } | null = null;
   private voice: AudioBufferSourceNode | null = null;
   private brushLoop: { src: AudioBufferSourceNode; bp: BiquadFilterNode; gain: GainNode } | null = null;
   private sequence: Record<string, number> = {};
@@ -109,6 +112,7 @@ export class SampleAudio {
   /** 子弹时间平滑压低 BGM 速度与音高（1.0 -> 0.82）。 */
   setSlowmo(amount: number): void {
     this.slowmo = amount;
+    this.score?.setSlowmo(amount);
     if (!this.track) return;
     const targetRate = this.track.baseRate * (1 - 0.18 * amount);
     if (Math.abs(this.track.deck.el.playbackRate - targetRate) > 0.004) {
@@ -173,10 +177,14 @@ export class SampleAudio {
   }
 
   stopMusic(fade: number): void {
+    const duration = Math.max(0.04, fade);
+    this.pendingScore = null;
+    this.score?.stop(duration);
+    this.score = null;
     const old = this.track;
     if (!old) return;
     this.track = null;
-    const t = this.G.ctx.currentTime, duration = Math.max(0.04, fade);
+    const t = this.G.ctx.currentTime;
     const { deck } = old;
     if (deck.stopTimer) clearTimeout(deck.stopTimer);
     deck.gain.gain.cancelAndHoldAtTime(t);
@@ -188,6 +196,25 @@ export class SampleAudio {
   }
 
   music(id: MusicId, fade: number): boolean {
+    if (this.playing?.id === id || this.pendingScore?.id === id) return true;
+    if (!MUSIC_MAP[id]?.score) return this.stream(id, fade);
+    this.stopMusic(fade);
+    const request = { id };
+    this.pendingScore = request;
+    void import('./live').then(({ playScore }) => {
+      if (this.pendingScore !== request) return;
+      this.score = playScore(this.G, id, fade, this.slowmo);
+      this.pendingScore = null;
+      this.record(`music:${id}`, `score:${id}`);
+    }).catch(() => {
+      if (this.pendingScore !== request) return;
+      this.pendingScore = null;
+      if (!this.stream(id, fade)) this.silence(`music:${id}`);
+    });
+    return true;
+  }
+
+  private stream(id: MusicId, fade: number): boolean {
     const spec = MUSIC_MAP[id];
     if (!spec) return false;
     if (this.track?.id === id) return true;
@@ -201,7 +228,7 @@ export class SampleAudio {
     deck.el.loop = spec.loop;
     deck.el.playbackRate = spec.rate * (1 - 0.18 * this.slowmo);
     if (!sameDeck) deck.el.currentTime = 0;
-    void deck.el.play().catch(() => { /* 等待首次用户手势后再播 */ });
+    if (!document.hidden) void deck.el.play().catch(() => { /* 等待首次用户手势后再播 */ });
     deck.gain.gain.cancelAndHoldAtTime(t);
     if (!sameDeck) deck.gain.gain.setValueAtTime(fade > 0.04 ? 0 : 1, t);
     deck.gain.gain.linearRampToValueAtTime(1, t + dur);
@@ -210,13 +237,17 @@ export class SampleAudio {
     return true;
   }
 
-  /** 首次用户手势后若当前流式 BGM 被浏览器策略拦截暂停，自动续播。 */
-  resumeMusic(): void {
-    const cur = this.track;
-    if (cur && cur.deck.el.paused) void cur.deck.el.play().catch(() => {});
+  pauseMusic(): void {
+    for (const deck of this.decks.values()) deck.el.pause();
   }
 
-  get playing() { return this.track; }
+  /** 页面恢复或首次用户手势后，仅续播当前曲目。 */
+  resumeMusic(): void {
+    const cur = this.track;
+    if (!document.hidden && cur && cur.deck.el.paused) void cur.deck.el.play().catch(() => {});
+  }
+
+  get playing() { return this.score ?? this.track; }
 
   sfx(id: string, opts?: { vol?: number; pan?: number; pitch?: number }): boolean {
     const voiceIds = VOICE_EVENTS[id];
@@ -273,6 +304,9 @@ export class SampleAudio {
     }
 
     if (id === 'warning') this.duck(Math.min(2.0, b.duration), 0.3);
+    else if (vol > 0 && (id === 'counter_success' || id === 'counter_fail' || id === 'extend')) {
+      this.duck(id === 'counter_fail' ? 0.17 : 0.35, 0.48);
+    }
     else if (id === 'bomb' || id === 'bomb_red' || id === 'bomb_blue' || id === 'bomb_purple' || id === 'seal' || id === 'boss_phase') {
       this.duck(0.65, 0.62);
     }

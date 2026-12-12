@@ -39,9 +39,12 @@ function useCommittedSubset() {
   process.exit(0);
 }
 const result = spawnSync(join(root, '.venv/bin/python'), [join(import.meta.dirname, 'subset.py')], {
-  cwd: root, env: { ...process.env, PYTHONHASHSEED: '0' }, input: JSON.stringify({ config, corpus }), encoding: 'utf8',
+  cwd: root, env: { ...process.env, PYTHONHASHSEED: '0' }, input: JSON.stringify({ config, corpus }) + '\n', encoding: 'utf8',
 });
-if (result.error || result.status === 78) useCommittedSubset();
+if (result.error?.code === "ENOENT" || result.status === 78) useCommittedSubset();
 if (result.stderr) process.stderr.write(result.stderr);
-if (result.status !== 0) process.exit(result.status ?? 1);
+if (result.status !== 0) {
+  if (result.error) throw result.error;
+  process.exit(result.status ?? 1);
+}
 process.stdout.write(result.stdout);

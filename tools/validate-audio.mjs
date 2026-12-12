@@ -39,6 +39,13 @@ try {
   });
   assert.ok(peaks.muted < 1e-5 && peaks.audible > 0.01, JSON.stringify(peaks));
 
+  for (const id of ['stage2', 'stage3', 'finalboss']) {
+    await page.evaluate(id => window.audioPreview.music(id, .08), id);
+    await page.waitForFunction(id => {
+      const song = window.audioPreview.diagnostics().playing;
+      return song?.id === id && typeof song.beat === 'function' && song.beat().phase > 0;
+    }, {}, id);
+  }
   await page.setRequestInterception(true);
   page.on('request', r => r.url().endsWith('/audio/music/boss.ogg') ? r.abort() : r.continue());
   await page.evaluate(() => window.audioPreview.music('boss'));

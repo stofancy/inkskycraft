@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-export async function validateExpandedMoves(page,out,checks){
+export async function validateExpandedMoves(page,out,checks,tap){
  const wait=ms=>new Promise(r=>setTimeout(r,ms));
  await page.evaluate(()=>{window.__game.onResume();window.testPad.buttons.forEach(b=>{b.pressed=false;b.value=0;});window.testPad.axes=[0,0];});
  await page.setViewport({width:1600,height:900});await wait(100);
@@ -12,7 +12,6 @@ export async function validateExpandedMoves(page,out,checks){
   w.challengeState=null;w.lastWeaponTarget=null;w.moves.resetStage();w.fx.clear();w.fx.trauma=w.fx.flashAmt=w.fx.caAmt=0;w.r.partLow.reset();w.r.partHigh.reset();w.r.fluid.clear();w.r.impact.clear();w.items.clear();p.reset(false);p.x=450;p.y=900;p.ink=1;p.invuln=0;p.weapon='red';
   w.companions.resetStage();w.combos.resetStage();w.progression.resetStage();for(const s of w.companions.team){s.level=1;s.cooldown=99;}w.timeScale=1;
  });
- const tap=async key=>{await page.keyboard.down(key);await wait(65);await page.keyboard.up(key);await wait(55);};
  const state=()=>page.evaluate(()=>({id:window.__game.world.moves.lastId,total:window.__game.world.moves.total}));
  const keyboard=[];
  for(const [id,keys]of [['dash',['ArrowUp','ArrowRight']],['assist',['ArrowLeft','ArrowDown','ArrowRight']],['counter',['ArrowDown','ArrowLeft']]]){

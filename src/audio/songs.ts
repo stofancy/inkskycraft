@@ -74,6 +74,7 @@ const DEFS: Record<MusicId, Def> = {
     bpm: 96, root: 55, mode: 'yu', sw: 0.16,
     chords: { a: '0:m7 -4:M7 -2:M 5:m7', b: '5:m7 0:m7 -4:M7 -2:s4', c: '-4:M7 -2:M 0:m7 0:m7/7:s4' },
     ph: {
+      H: '. . 3 . . 4 5 . | . 3 . 1 0 . . .', I: '4 . 7 . . (97) 4 . | 2 . 3 . 6 5 . .',
       A: '6 - . 5 6 - 8 - | 7 - 6 - 5 - . .', B: '6 - . 5 6 - 8 - | 9 - 8 - 6 - 5 -', C: '5 . 6 . 7 - 6 5 | 3 - 5 - 4 - . .',
       D: '8 - 7 - 6 - 5 . | 6 - 5 - 3 - 2 -', E: '9 - 8 6 7 - 6 - | 5 - 3 - 2 - 0 -',
       F: '(56) 7 (65) 3 (56) 7 (89) 8 | (76) 5 (43) 2 3 - . .', G: '3 . 5 . 6 - 5 - | 3 - 2 - 3 - . .',
@@ -84,7 +85,7 @@ const DEFS: Record<MusicId, Def> = {
       main: { k: 'X.......X..x....', w: '....x.......x...', h: 'gxgxgxgxgxgxgxgx', o: '..............x.', t: '........X.......' },
     },
     secs: [
-      { n: 4, p: 'a', pad: 0.7, rain: 0.12, cr: 'gong', intro: true, name: 'intro' },
+      { n: 4, p: 'a', m: ['H', 'I'], mi: 'koto', mv: 0.85, pad: 0.7, rain: 0.12, cr: 'gong', intro: true, name: 'intro' },
       { n: 8, p: 'a', m: ['A', 'B', 'A', 'E'], mi: 'erhu', mv: 0.85, pad: 0.9, bass: 'sub', rain: 0.1, dr: 'lite', name: 'A' },
       { n: 8, p: 'b', m: ['C', 'D', 'C', 'E'], mi: 'flute', pad: 0.8, bass: 'walk', arp: '0..2..4.0..2..3.', ai: 'bell', dr: 'main', rain: 0.06, name: 'B' },
       { n: 8, p: 'c', m: ['F', 'F+1', 'G', 'G-1'], mi: 'koto', mv: 0.9, pad: 1, bass: 'sub', rain: 0.18, dr: 'lite', cr: 'gong', name: 'bridge' },
@@ -102,11 +103,12 @@ const DEFS: Record<MusicId, Def> = {
     },
     bass: { gallop: 'r.rr.rr.r.rr.rr.', drive: 'rrrrrrrrrrrrrrrr', oct: 'r.o.r.o.r.o.r.f.' },
     dr: {
+      ride: { k: 'X..x..X.X..x..X.', t: 'X.....x.X.....x.', w: '..x..x....x..x..', h: 'x.g.x.g.x.g.x.g.' },
       main: { k: 'X..x..X.X..x..X.', s: '....X.......X...', h: 'xgxgxgxgxgxgxgxg', t: 'X.......X.......', o: '..............x.' },
       hard: { k: 'X.xxX.x.X.xxX.xx', s: '....X..g....X.gx', h: 'xxxxxxxxxxxxxxxx', t: 'X..x..X.X..x..X.', c: '....X.......X...' },
     },
     secs: [
-      { n: 4, p: 'a', pad: 0.5, bass: 'drive', arp: '0123432101234321', ai: 'pluck', dr: 'main', cr: 'cymb', intro: true, name: 'intro' },
+      { n: 4, p: 'a', pad: 0.5, bass: 'gallop', arp: '0.13..2.0.13..4.', ai: 'pluck', dr: 'ride', cr: 'cymb', intro: true, name: 'intro' },
       { n: 8, p: 'a', m: ['A', 'B', 'A', 'C'], mi: 'saw', mv: 0.85, pad: 0.6, bass: 'gallop', arp: '0.1.2.3.4.3.2.1.', ai: 'pluck', dr: 'main', cr: 'cymb', name: 'A' },
       { n: 8, p: 'b', m: ['D', 'E', 'D', 'E'], mi: 'erhu', dbl: { i: 'saw', o: 0, v: 0.5 }, pad: 0.7, bass: 'oct', arp: '01230123.1.2.3.4', ai: 'pluck', dr: 'main', name: 'B' },
       { n: 8, p: 'c', m: ['G', 'G+1', 'G+2', 'G+3'], mi: 'saw', mv: 0.7, pad: 0.9, bass: 'drive', arp: '0123456701234567', ai: 'pluck', dr: 'hard', koto: 'S...............', name: 'storm' },
@@ -141,6 +143,7 @@ const DEFS: Record<MusicId, Def> = {
     bpm: 150, root: 50, mode: 'shang',
     chords: { a: '0:m 8:M 10:M 7:m', b: '8:M 10:M 0:m 7:m/10:M', c: '0:m 3:M 8:M 10:s4' },
     ph: {
+      H: '0 - . 3 - - 2 3 | 4 - - - 3 - . .',
       A: '5 - 7 - 8 - 7 6 | 5 - 4 - 5 - . .', B: '5 - 7 - 8 - A 9 | 8 - 7 - 6 - . .', C: 'A - 9 - 8 - 7 6 | 7 - 8 - 9 - - -',
       D: '9 - A 9 8 - 6 7 | 8 - 7 6 5 - - -', E: 'A A - 9 8 - 9 A | B - A - 8 - - -',
       F: '(56) (78) 9 - (A9) (87) 6 - | (56) (78) A - (98) (76) 5 -', G: '0 - - - 2 - - - | 3 - 4 - 5 - - -',
@@ -152,7 +155,7 @@ const DEFS: Record<MusicId, Def> = {
       hard: { k: 'X.xxX.xxX.xxX.xx', s: '....X..g....X.gx', h: 'xxxxxxxxxxxxxxxx', t: 'XX.xX.XxXX.xX.Xx', c: '....X.......X...', o: '..x...x...x...x.' },
     },
     secs: [
-      { n: 4, p: 'c', pad: 1, bass: 'half', dr: 'half', cr: 'gong', intro: true, name: 'intro' },
+      { n: 4, p: 'c', m: ['H', 'H+5'], mi: 'erhu', mv: 0.72, pad: 1, bass: 'half', dr: 'half', cr: 'gong', intro: true, name: 'intro' },
       { n: 8, p: 'a', m: ['A', 'B', 'A', 'D'], mi: 'erhu', mv: 0.9, dbl: { i: 'saw', o: 0, v: 0.35 }, pad: 1, bass: 'epic', arp: '0.1.2.3.4.3.2.1.', ai: 'pluck', dr: 'main', cr: 'cymb', name: 'A' },
       { n: 8, p: 'b', m: ['C', 'D', 'C', 'E'], mi: 'saw', mv: 0.8, dbl: { i: 'erhu', o: 0, v: 0.6 }, pad: 1, bass: 'oct', arp: '01230123.1.2.3.4', ai: 'pluck', koto: 'S.......S.......', dr: 'main', name: 'B' },
       { n: 8, p: 'c', m: ['F', 'F+1', 'G', 'G+3'], mi: 'koto', mv: 0.95, pad: 1, bass: 'half', arp: '0123456701234567', ai: 'bell', dr: 'half', cr: 'gong', name: 'break' },
@@ -219,7 +222,7 @@ function parsePhrase(s: string): PN[] {
   return out;
 }
 function phraseNotes(ph: Record<string, string>, spec: string): PN[] {
-  const m = /^([A-H])([+-]\d+)?(i)?$/.exec(spec);
+  const m = /^([A-Z])([+-]\d+)?(i)?$/.exec(spec);
   if (!m) return [];
   const notes = parsePhrase(ph[m[1]]);
   const sh = m[2] ? +m[2] : 0;
