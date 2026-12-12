@@ -8,6 +8,7 @@ import type { SpriteInfo } from '../gl/atlas';
 import { PLAY_H, PLAY_W, type WeaponColor } from '../types';
 import type { Enemy } from './enemy';
 import type { World } from './world';
+import type { ImpactHistory } from './impact';
 
 interface Shot {
   x: number; y: number; vx: number; vy: number;
@@ -109,6 +110,7 @@ export class Player {
   private armorFlare = 0;
   /** 待救时战场定格，生命、火力、无伤和掉落均未结算。 */
   deathbombT = 0;
+  private pendingImpact?: ImpactHistory;
   get deathbombWindow(): number { return DEATHBOMB_WINDOW[this.w.diffId]; }
   private trailL = new Float32Array(TRAIL_N * 2);
   private trailR = new Float32Array(TRAIL_N * 2);
@@ -172,6 +174,7 @@ export class Player {
     this.focusVis = 0;
     this.armorFlare = 0;
     this.deathbombT = 0;
+    this.pendingImpact = undefined;
     this.respawnT = 0;
     this.laserOn = 0;
     this.fireCd = 0;
@@ -604,8 +607,9 @@ export class Player {
   // ------------------------------------------------------------ 死亡与重生
 
   /** 敌弹、激光、撞机共用一次判定。最后一架也能泼墨自救。 */
-  onFatalHit(): void {
+  onFatalHit(trace?: ImpactHistory): void {
     if (!this.alive || this.invuln > 0 || this.bombT > 0 || this.deathbombT > 0) return;
+    this.pendingImpact = trace;
     if (this.bombs <= 0) return this.die();
     const w = this.w;
     w.brush.interrupt();
@@ -624,6 +628,8 @@ export class Player {
   }
 
   private endDeathbomb(): void {
+    this.pendingImpact?.reset();
+    this.pendingImpact = undefined;
     this.deathbombT = 0;
     this.w.audio.setSlowmo(0);
     // X / B 同时映射返回，射击也映射确认。清掉本帧菜单边沿和战斗缓冲。
@@ -635,8 +641,9 @@ export class Player {
   die(): void {
     const w = this.w;
     if (!this.alive || this.invuln > 0 || this.bombT > 0) return;
-    this.endDeathbomb();
     this.alive = false;
+    w.lastImpact = this.pendingImpact?.finish();
+    this.endDeathbomb();
     this.resetAim();
     this.lives--;
     w.breakChain();

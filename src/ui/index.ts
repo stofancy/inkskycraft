@@ -7,6 +7,7 @@ import type {
 } from '../types';
 import { Motion, CURVES, MOTION } from './motion';
 import { CSS } from './css';
+import { impactMap } from './impact-map';
 import { GOALS, readJourney, unfinishedStage, type Journey } from '../game/journey';
 import { loadHiScore } from '../core/settings';
 import { GUARDIAN_CSS, showGuardian } from './guardian';
@@ -698,6 +699,7 @@ export function createUI(): GameUI & PresentationUI {
   let lockUntil = 0;
   let timers: number[] = [];
   let raf = 0;
+  let playImpact: ReturnType<typeof impactMap> | undefined;
   let cdMax = 0;
   const holdT: Record<string, number> = {};
 
@@ -712,6 +714,7 @@ export function createUI(): GameUI & PresentationUI {
     }
     timers.forEach(clearTimeout); timers = [];
     cancelAnimationFrame(raf);
+    playImpact = undefined;
     motion.clear(scr);
     scr.textContent = '';
     scr.className = 'scr';
@@ -1219,6 +1222,29 @@ export function createUI(): GameUI & PresentationUI {
       })),
     ];
     quit.el.dataset.action = 'quit';
+    const hit = screenData.impact;
+    if (hit) {
+      const replay = item('失手回看', () => {
+        const saved = idx;
+        clearScreen();
+        ik.append(scr);
+        scr.classList.add('on','dim','impact-screen');
+        const map = h('div','impact-closeup','',scr);
+        playImpact = impactMap(map,hit,motion.reduced);
+        const back = item('返回暂停', () => {
+          show('pause',screenData,true);
+          focus(saved,false);
+          lockUntil = performance.now() + 150;
+        });
+        back.el.setAttribute('role','button');
+        back.el.dataset.action = 'impact-back';
+        h('div','menu h','',scr).append(back.el);
+        setMenu([back]);
+        onBack = back.activate!;
+      });
+      replay.el.dataset.action = 'impact';
+      rs.splice(rs.length-1,0,replay);
+    }
     if (screenData.stopTrip) {
       const leave = item('结束回援', screenData.stopTrip);
       leave.el.dataset.action = 'stop-trip';
@@ -1519,8 +1545,9 @@ export function createUI(): GameUI & PresentationUI {
         [Math.min(2, Math.floor(y * 3))][Math.min(2, Math.floor(x * 3))];
       field.style.setProperty('--hit-x', x * 100 + '%');
       field.style.setProperty('--hit-y', y * 100 + '%');
-      h('i', 'loss-point', '', field).setAttribute('aria-hidden', 'true');
-      h('figcaption', '', `失手位置 <b>${place}</b>`, map);
+      if (d.impact) playImpact = impactMap(field,d.impact,motion.reduced);
+      else h('i', 'loss-point', '', field).setAttribute('aria-hidden', 'true');
+      h('figcaption', '', `${d.impact ? '失手回看' : '失手位置'} <b>${place}</b>`, map);
     } else h('figcaption', '', '战场回望', map);
 
     const mission = loss && MISSIONS[loss.stage];
@@ -1754,6 +1781,7 @@ export function createUI(): GameUI & PresentationUI {
     if (inp.device !== device) { device = inp.device; renderHint(); renderChallenge(); }
     if (cur === 'none' || cur === 'loading') return;
     const now = performance.now();
+    playImpact?.(now);
     if (now < lockUntil) return;
     const conf = inp.pressed('confirm'), back = inp.pressed('back') || (cur === 'pause' && inp.pressed('pause'));
     const up = rep(inp, 'up', now), dn = rep(inp, 'down', now), lf = rep(inp, 'left', now), rt = rep(inp, 'right', now);

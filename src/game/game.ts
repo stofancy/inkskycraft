@@ -152,7 +152,7 @@ export class Game implements UIEvents {
     this.audio.setBrushLoop?.(false);
     this.ui.screen('pause', {
       settings: this.settings, moves: this.moveCards(), loadout: this.loadout(),
-      stopTrip: w.returnTrip?.finish,
+      impact: w.lastImpact, stopTrip: w.returnTrip?.finish,
       retryPractice: w.race ? () => this.onRaceStart() : this.testRun ? () => {
         if (this.state === 'paused' && this.testRun) this.beginPractice(this.testRun);
       } : undefined,
@@ -446,7 +446,7 @@ export class Game implements UIEvents {
       stage: w.stageIndex, stageName: w.stageName, x: w.player.x, y: w.player.y, rescued: w.rescued,
       boss: w.hud(this.fps).boss?.name, frame,
     };
-    this.ui.screen('continue', { countdown: 10, loss: this.loss, finalScore: w.score });
+    this.ui.screen('continue', { countdown: 10, loss: this.loss, impact: w.lastImpact, finalScore: w.score });
   }
 
   private toGameOver(): void {
@@ -457,7 +457,7 @@ export class Game implements UIEvents {
     const practice = this.testRun;
     const restore = this.restoreStage;
     this.ui.screen('gameover', {
-      finalScore: w.score, hiScore: w.hiScore, loss: this.loss,
+      finalScore: w.score, hiScore: w.hiScore, loss: this.loss, impact: w.lastImpact,
       newRecord: w.ranked && !practice && w.score > this.previousRecord && w.score >= w.hiScore,
       retryPractice: practice ? () => {
         if (this.state === 'gameover' && this.testRun === practice) this.beginPractice(practice);

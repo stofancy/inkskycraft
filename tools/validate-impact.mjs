@@ -1,0 +1,146 @@
+// node tools/validate-impact.mjs。走正式 World.tick、碰撞与决死结算，只隔离显示和声音。
+import assert from 'node:assert/strict';
+import { build } from 'vite';
+
+const [{ output }] = await build({
+  configFile: false, logLevel: 'error', define: {'import.meta.url': JSON.stringify(import.meta.url)},
+  build: { write: false, lib: { entry: 'src/game/world.ts', formats: ['es'], fileName: 'world' } },
+});
+globalThis.WebGL2RenderingContext = {};
+globalThis.matchMedia = () => ({matches:false});
+const { World } = await import('data:text/javascript;base64,' + Buffer.from(output[0].code).toString('base64'));
+const quiet = new Proxy({}, {get: () => () => {}});
+const renderer = new Proxy({
+  atlas: {get: id => ({id, frames:[{}], anchors:{}, maskR:0})},
+  post: {shake:[0,0], waves:[]},
+}, {get: (obj, key) => obj[key] ?? quiet});
+const pressed = new Set();
+const input = {axisX:0, axisY:0, pressed: key => pressed.has(key), down: () => false, consume: key => pressed.delete(key)};
+const w = new World(renderer, quiet, quiet, input);
+const p = w.player;
+const tick = (frames = 1) => { for (let i = 0; i < frames; i++) w.tick(1/60); };
+const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≠ ${b}`);
+
+function start(bombs = 0) {
+  w.newGame();
+  assert.equal(w.lastImpact, undefined);
+  w.resetStage();
+  input.axisX = input.axisY = p.invuln = 0;
+  p.bombs = bombs;
+  for (const member of w.companions.team) member.cooldown = 99;
+}
+
+function impact(kind) {
+  assert.equal(p.alive, false);
+  assert.equal(w.lastImpact?.kind, kind);
+  const { points } = w.lastImpact;
+  assert.ok(points.length >= 1 && points.length <= 17);
+  assert.equal(points.at(-1).t, 0);
+  assert.ok(points[0].t >= -.800001);
+  assert.ok(points.every((q,i) => (!i || q.t > points[i-1].t) && q.pr === p.hitR));
+  close(points.at(-1).px, p.x);
+  close(points.at(-1).py, p.y);
+  return points;
+}
+
+// 近处的致命弹最后出膛，周围弹量超过采样容量。整段拐弯和机心移动须来自实际帧。
+start();
+for (let i = 0; i < 72; i++) w.bullets.spawn(p.x + 300 + i, p.y, 0, 0);
+input.axisX = .25;
+const path = [];
+const curved = w.bullets.spawn(p.x, p.y - 300, Math.PI/2, 240, {
+  update(b) {
+    b.x = p.x + 20 * Math.sin(2*Math.PI*b.age/1.25);
+    path.push([b.x,b.y,p.x,p.y]);
+  },
+});
+for (let i = 0; i < 90 && p.alive; i++) tick();
+const flight = impact('bullet');
+assert.ok(flight[0].t <= -.75);
+for (const q of flight) {
+  assert.deepEqual([q.x,q.y,q.px,q.py], path.at(-1 + Math.round(q.t*60)));
+  close(q.r, curved.radius);
+}
+w.resetStage();
+assert.equal(w.lastImpact, undefined);
+
+// 复用同一枚弹体，上一轮的普通弹不能接到本轮硬弹上。
+start();
+const old = w.bullets.spawn(p.x + 60, p.y, 0, 0);
+tick(40);
+w.bullets.clear();
+const hard = w.bullets.spawn(p.x, p.y - 48, Math.PI/2, 240, {hard:true});
+assert.equal(hard, old);
+tick(12);
+const reused = impact('hard');
+assert.ok(reused.length >= 3 && reused[0].t > -.2);
+assert.ok(reused.every(q => q.x === p.x));
+
+// 低帧率下也保留约 20 Hz 的机身轨迹，最后一帧不必恰好是采样帧。
+start();
+const hull = w.spawn({sprite:'e_hornet',hp:100,radius:10}, p.x, p.y - 135);
+hull.vy = 120;
+for (let i = 0; i < 35 && p.alive; i++) w.tick(1/30);
+const center = impact('body');
+assert.ok(center.length >= 16);
+for (const q of center) {
+  close(q.r, 10*.55);
+  close(q.y, hull.y + 120*q.t);
+}
+
+// 旋转、镜像和不等比缩放同时生效，撞到的是第二个附加判定圈。
+start();
+const body = w.spawn({sprite:'e_hornet',hp:100,radius:9,hits:[[80,0,12],[-60,20,16]]}, p.x + 10, p.y - 210);
+Object.assign(body, {scaleX:1.5, scaleY:.5, mirror:true, angle:Math.PI/2, vy:120});
+for (let i = 0; i < 65 && p.alive; i++) tick();
+const wing = impact('body');
+assert.ok(wing.length >= 14);
+for (const q of wing) {
+  close(q.x, body.x - 10);
+  close(q.y, body.y + 90 + 120*q.t);
+  close(q.r, 16*1.5*.55);
+}
+
+// 穿过机心的预警线无伤害。开火后按真实扫角和渐宽的判定半径回放。
+start();
+const laser = w.laser(p.x - 300, p.y, -.03, {length:540,width:30,sweep:.12,warn:.5});
+tick(29);
+assert.ok(p.alive && !w.lastImpact);
+for (let i = 0; i < 15 && p.alive; i++) tick();
+const sweep = impact('laser');
+assert.ok(sweep.some(q => q.warning) && !sweep.at(-1).warning);
+assert.ok(sweep.at(-1).r > 0 && sweep.at(-1).r < 30*.6);
+for (const q of sweep) {
+  close(q.ex, q.x + Math.cos(laser.angle + .12*q.t)*540);
+  close(q.ey, q.y + Math.sin(laser.angle + .12*q.t)*540);
+  close(q.r, q.warning ? 0 : 30*.6*Math.min(1,(laser.t+q.t-laser.o.warn)/.12));
+}
+
+// 决死自救成功与最后一架失手。等待期间没有发布，超时结算在 onGameOver 之前。
+start(1);
+w.bullets.spawn(p.x, p.y, 0, 0);
+tick(6);
+assert.ok(p.alive && p.deathbombT > 0 && !w.lastImpact);
+pressed.add('bomb');
+tick();
+assert.ok(p.alive && p.bombs === 0 && p.deathbombT === 0 && !w.lastImpact);
+
+start(1);
+p.lives = 0;
+let over;
+w.onGameOver = () => { over = w.lastImpact; };
+const b = w.bullets.spawn(p.x, p.y - 300, Math.PI/2, 240);
+for (let i = 0; i < 80 && !p.deathbombT; i++) tick();
+assert.ok(p.deathbombT > 0);
+tick(29);
+assert.ok(p.alive && !w.lastImpact && !over);
+tick();
+const points = impact('bullet');
+assert.equal(over, w.lastImpact);
+assert.ok(points[0].t <= -.75);
+for (const q of points) {
+  close(q.x, b.x);
+  close(q.y, b.y + 240*q.t);
+  close(q.r, b.radius);
+}
+console.log('失手回看通过。近身弹群、弹池复用、附加圈、激光预警、泼墨自救和最后一架均已覆盖。');

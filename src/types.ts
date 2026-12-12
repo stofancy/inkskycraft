@@ -154,6 +154,7 @@ export interface ScreenData {
   race?: import('./game/lantern-race').RaceResult;
   retryPractice?: () => void;
   retryStage?: () => void;
+  impact?: import('./game/impact').Impact;
   loss?: { stage: number; stageName: string; x: number; y: number; boss?: string; rescued: number; frame?: HTMLCanvasElement };
   newRecord?: boolean;
   results?: StageResult;

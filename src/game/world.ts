@@ -23,6 +23,7 @@ import { Enemy, type EnemyDef, type ItemKind } from './enemy';
 import { FxSystem } from './fx';
 import { Item, Items } from './items';
 import { Player } from './player';
+import { ImpactHistory, type Impact } from './impact';
 import { Progression } from './progression';
 import { CompanionSystem } from './companion';
 import { ComboSystem } from './combos';
@@ -38,6 +39,8 @@ const LASER_COL: Record<NonNullable<LaserOpts['color']>, [number, number, number
 };
 
 class EnemyLaser implements Laser {
+  private static nextId = 1;
+  readonly id = EnemyLaser.nextId++;
   t = 0;
   dead = false;
   firedSfx = false;
@@ -64,6 +67,8 @@ export class World implements G {
   readonly rng = new Rng(20260930);
   readonly fx: FxSystem;
   readonly bullets = new BulletPool();
+  private readonly impacts = new ImpactHistory();
+  lastImpact?: Impact;
   readonly items = new Items();
   readonly player: Player;
   readonly brush: Brush;
@@ -156,6 +161,8 @@ export class World implements G {
 
   /** 新关卡开始前重置场景（保留玩家状态与分数）。 */
   resetStage(): void {
+    this.impacts.reset();
+    this.lastImpact = undefined;
     this.testOptions = null;
     this.checkpointTarget = null;
     this.currentCheckpoint = '';
@@ -215,6 +222,8 @@ export class World implements G {
   get difficulty(): DiffCfg { return this.diff; }
 
   newGame(): void {
+    this.impacts.reset();
+    this.lastImpact = undefined;
     this.resetScore();
     this.player.startLives = this.diff.lives;
     this.player.startBombs = this.diff.bombs;
@@ -403,7 +412,7 @@ export class World implements G {
     this.moves.interceptCounter();
     if (!this.trial) this.riposte.update(dt);
     this.bridge?.tick(dt);
-    if (!this.trial) this.collide();
+    if (!this.trial) this.collide(realDt);
     if (p.deathbombT > 0) return;
 
     this.items.tick(dt, p.x, p.y, p.alive, p.alive && p.y < 330, (it) => this.pickup(it));
@@ -440,11 +449,17 @@ export class World implements G {
   }
 
   /** 零闭包碰撞圆检测。 */
-  private hitCircles(e: Enemy, x: number, y: number, r: number, crScale = 1): boolean {
+  private hitCircles(e: Enemy, x: number, y: number, r: number, crScale = 1, trace?: ImpactHistory): boolean {
     const asx = Math.abs(e.scaleX), asy = Math.abs(e.scaleY);
-    const cr = e.radius * (asx > asy ? asx : asy) * crScale + r;
+    const radius = e.radius * (asx > asy ? asx : asy) * crScale;
+    const cr = radius + r;
     const dx = e.x - x, dy = e.y - y;
-    if (dx * dx + dy * dy < cr * cr) return true;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < cr * cr) {
+      trace?.mark('body', e.id, e.x, e.y, radius);
+      return true;
+    }
+    trace?.frame?.bodies.add(d2, e.id, e.x, e.y, radius);
     const hits = e.def.hits;
     if (hits) {
       const sx = e.scaleX * (e.mirror ? -1 : 1), sy = e.scaleY;
@@ -452,10 +467,14 @@ export class World implements G {
       for (let i = 0; i < hits.length; i++) {
         const h = hits[i];
         const px = h[0] * sx, py = h[1] * sy;
-        const hx = e.x + px * c - py * s - x;
-        const hy = e.y + px * s + py * c - y;
-        const hr = h[2] * asx * crScale + r;
-        if (hx * hx + hy * hy < hr * hr) return true;
+        const cx = e.x + px * c - py * s, cy = e.y + px * s + py * c;
+        const hx = cx - x, hy = cy - y, hd2 = hx * hx + hy * hy;
+        const partR = h[2] * asx * crScale, hr = partR + r;
+        if (hd2 < hr * hr) {
+          trace?.mark('body', e.id, cx, cy, partR, i + 1);
+          return true;
+        }
+        trace?.frame?.bodies.add(hd2, e.id, cx, cy, partR, i + 1);
       }
     }
     return false;
@@ -563,9 +582,12 @@ export class World implements G {
     return best;
   }
 
-  private collide(): void {
+  private collide(realDt: number): void {
     const p = this.player;
     if (!p.alive || p.entering > 0) return;
+    const trace = this.impacts;
+    trace.step(realDt, p);
+    const frame = trace.frame;
     const hr = p.hitR, gr = p.grazeR;
     const bl = this.bullets.list;
     for (let i = 0; i < bl.length; i++) {
@@ -574,10 +596,12 @@ export class World implements G {
       const dx = b.x - p.x, dy = b.y - p.y;
       const d2 = dx * dx + dy * dy;
       const hSum = b.radius + hr;
+      frame?.bullets.add(d2, b.flightId, b.x, b.y, b.radius);
       if (d2 < hSum * hSum) {
         if (p.invuln <= 0 && p.bombT <= 0) {
           b.dead = true;
-          p.onFatalHit();
+          trace.mark(b.hard ? 'hard' : 'bullet', b.flightId, b.x, b.y, b.radius);
+          p.onFatalHit(trace);
           return;
         }
       } else if (!b.grazed && p.invuln <= 0 && p.bombT <= 0) {
@@ -608,8 +632,8 @@ export class World implements G {
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       if (e.dead || e.def.ground || e.def.noCollide || e.sealed > 0 || !this.targetable(e)) continue;
-      if (this.hitCircles(e, p.x, p.y, hr, 0.55)) {
-        p.onFatalHit();
+      if (this.hitCircles(e, p.x, p.y, hr, 0.55, trace)) {
+        p.onFatalHit(trace);
         return;
       }
     }
@@ -617,12 +641,17 @@ export class World implements G {
     const lasers = this.lasers;
     for (let i = 0; i < lasers.length; i++) {
       const l = lasers[i];
-      if (l.dead || l.t < l.o.warn || l.t > l.o.warn + l.o.duration) continue;
+      if (l.dead || l.t > l.o.warn + l.o.duration) continue;
+      const warning = l.t < l.o.warn;
+      if (warning && !frame) continue;
       const ex = l.x + Math.cos(l.angle) * l.o.length, ey = l.y + Math.sin(l.angle) * l.o.length;
       const ramp = Math.min(1, (l.t - l.o.warn) / 0.12);
-      const rr = l.o.width * 0.6 * ramp + hr;
-      if (segDist2(p.x, p.y, l.x, l.y, ex, ey) < rr * rr) {
-        p.onFatalHit();
+      const radius = l.o.width * 0.6 * ramp, rr = radius + hr;
+      const d2 = segDist2(p.x, p.y, l.x, l.y, ex, ey);
+      frame?.lasers.add(d2, l.id, l.x, l.y, warning ? -1 : radius, ex, ey);
+      if (!warning && d2 < rr * rr) {
+        trace.mark('laser', l.id, l.x, l.y, radius, ex, ey);
+        p.onFatalHit(trace);
         return;
       }
     }

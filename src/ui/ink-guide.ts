@@ -1,5 +1,6 @@
 // 演出层直接用战场坐标，示范、玩家笔迹和实际判定点始终对齐。
 import { deckHeight, drawBridgeAnchor, drawRescueBridge, porterX } from '../art/rescue-bridge';
+import { hitMark } from './impact-map';
 import { drawRaceHud } from './lantern-race';
 import { drawConvoy } from '../art/convoy';
 import { drawFirstArt, firstArtLesson } from '../art/first-art';
@@ -457,10 +458,11 @@ export class InkGuide {
     const cue = playing && !rescue && !s && !w.bridge ? w.enemies.find(e => !e.dead && (e.data.cue || e.data.bodyPhase === 'revoke') &&
       (e.data.cue !== 'castOff' || e.data.escortTarget || w.t-e.data.savedAt < 1.3)) : undefined;
     // 两排车共用一次示范。出招成功就收起整层，后排入场时不能重新挂出空画布。
+    const mark = !w.player.alive && w.player.respawnT>.2 && w.player.respawnT<1.35 && w.lastImpact;
     const teaching = cue?.data.cue === 'firstArt';
     const lesson = teaching ? firstArtLesson(w) : undefined;
     const hasCue = teaching ? !!lesson : !!cue;
-    if (!playing || (!rescue && !s && !hasCue && !w.bridge && !w.race)) {
+    if (!playing || (!mark && !rescue && !s && !hasCue && !w.bridge && !w.race)) {
       if (this.ctx) this.ctx.canvas.hidden = true;
       return;
     }
@@ -494,6 +496,10 @@ export class InkGuide {
     c.clearRect(0, 0, 900, 1200);
     c.textBaseline = 'middle'; c.textAlign = 'center'; c.lineCap = c.lineJoin = 'round';
     if (rescue) return drawDeathbomb(c, w);
+    if (mark) {
+      if (w.race) drawRaceHud(c,w.race);
+      return hitMark(c,mark,w.player.respawnT);
+    }
     if (w.race) return drawRaceHud(c, w.race);
     if (w.bridge) return drawRaid(c, w);
     if (lesson) return drawFirstArt(c, w, lesson);

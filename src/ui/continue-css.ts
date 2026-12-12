@@ -20,6 +20,22 @@ export const CONTINUE_CSS = /* css */ `
 .loss-map figcaption{display:flex;justify-content:space-between;margin-top:1.2em;font-size:.88em;letter-spacing:.14em;
   color:#e6dcc8}
 .loss-map figcaption b{font-weight:700;color:#ffdd97}
+.scr.impact-screen{position:absolute;z-index:20;gap:2vh;padding:2vh 0}
+.impact-closeup{position:relative;aspect-ratio:3/4;width:min(76vw,54vh,540px);background:var(--black,#111a20);
+  box-shadow:0 0 0 1px var(--gold),0 0 0 5px #151412,0 0 0 6px #dcb75e73}
+.impact-screen .menu.h{margin:0;font-size:clamp(18px,2.7vh,32px)}
+.impact-screen .menu .mi{font-size:inherit;color:var(--paper);letter-spacing:.18em;min-height:44px;cursor:pointer}
+.impact-screen .menu .mi.on::after{display:none}
+.impact-map{position:absolute;inset:0;container-type:inline-size;isolation:isolate;
+  background:radial-gradient(ellipse,#102026b5,#031018f7 93%);color:#fff1ce}
+.impact-map canvas{display:block;width:100%;height:100%}
+.impact-legend,.impact-tip{position:absolute;inset-inline:0;text-align:center;font:600 max(13px,6.2cqw)/1.2 var(--font-title)}
+.impact-legend{top:5.2%;display:flex;justify-content:space-evenly;letter-spacing:.15em}
+.impact-legend span::before{display:inline-block;content:"";width:.7em;height:.7em;background:#ff7659;
+  margin-right:.5em;transform:rotate(45deg);box-shadow:0 0 12px #ff765978}
+.impact-legend span:first-child::before{background:#8effed;border-radius:50%;box-shadow:0 0 12px #87ffe978}
+.impact-tip{bottom:4.2%;font-size:clamp(12px,7.1cqw,30px);letter-spacing:.03em}
+@container (max-width:128px){.impact-tip{bottom:3%;font-size:10px}}
 .loss-head{position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:.62em}
 .loss-head img{position:absolute;right:-1em;bottom:-.9em;z-index:-1;width:11.5em;
   mask-image:linear-gradient(#000 70%,transparent);filter:drop-shadow(0 .4em .7em #0005)}

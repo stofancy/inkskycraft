@@ -53,6 +53,8 @@ export interface BulletStyle {
 }
 
 export class Bullet {
+  /** 同一个池对象再次出膛时属于另一条轨迹。 */
+  flightId = 0;
   x = 0; y = 0;
   speed = 0;
   private _angle = 0;
@@ -97,9 +99,11 @@ export class Bullet {
 export class BulletPool {
   list: Bullet[] = [];
   private free: Bullet[] = [];
+  private nextFlight = 1;
 
   spawn(x: number, y: number, angle: number, speed: number, st: BulletStyle = {}): Bullet {
     const b = this.free.pop() ?? new Bullet();
+    b.flightId = this.nextFlight++;
     const shape = st.shape ?? 'orb';
     b.x = x; b.y = y; b.angle = angle; b.speed = speed;
     b.accel = st.accel ?? 0; b.minSpeed = st.minSpeed ?? 0; b.maxSpeed = st.maxSpeed ?? 1e9;
