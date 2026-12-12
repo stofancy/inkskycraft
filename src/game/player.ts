@@ -38,9 +38,29 @@ const WEAPON_COL: Record<WeaponColor, [number, number, number]> = {
   purple: [1.25, 0.3, 1.75],
 };
 
-// 推进尾焰历史缓冲（双发连续光带）
-const TRAIL_N = 6;
+// RS.Trail 从第一点淡入，最后一点始终贴住喷口。
+const TRAIL_W = [.4, 1.1, 2, 3, 4, 5, 6, 7.5, 7, 5.5];
+const TRAIL_N = TRAIL_W.length;
 const ringScratch = new Float32Array(26 * 2);
+
+// 小满的四排分镜中，第 2、4 排已经倾转过。扣除原画的机头角度后再施加实际转向。
+const NOSE_ANGLE = [0,0,0,0, -.367,-.434,-.44,-.434, 0,0,0,0, .43,.42,.439,.44];
+
+/** 复用原图集的机身区域，尾焰单独随火力着色。倾转时保留低侧翼尖。 */
+function flightHull(sprite: SpriteInfo): SpriteInfo[][] {
+  return sprite.frames.map((fr, i) => {
+    if (!sprite.sheet || sprite.frames.length !== 16) return [sprite];
+    const crop = (left: number, right: number, bottom: number): SpriteInfo => ({
+      ...sprite, w: sprite.w * (right - left), h: sprite.h * bottom,
+      pivot: [sprite.w * (1 - left - right) / 2, sprite.h * (1 - bottom) / 2],
+      frames: [{ ...fr, u0: fr.u0 + (fr.u1 - fr.u0) * left, u1: fr.u0 + (fr.u1 - fr.u0) * right,
+        v1: fr.v0 + (fr.v1 - fr.v0) * bottom }],
+    });
+    if (NOSE_ANGLE[i] < 0) return [crop(0, .48, .765), crop(.48, 1, .648)];
+    if (NOSE_ANGLE[i] > 0) return [crop(0, .52, .648), crop(.52, 1, .765)];
+    return [crop(0, 1, .667)];
+  });
+}
 
 export class Player {
   x = PLAY_W / 2;
@@ -92,6 +112,11 @@ export class Player {
   private trailR = new Float32Array(TRAIL_N * 2);
   private trailInit = false;
   private info?: SpriteInfo;
+  private hull?: SpriteInfo[][];
+
+  private get yaw(): number {
+    return this.bank * (.19 - this.focusVis * .09);
+  }
 
   constructor(readonly w: World) {}
 
@@ -123,6 +148,8 @@ export class Player {
 
   reset(full: boolean): void {
     this.info = undefined; // 画廊可能已在重置前更换图集
+    this.hull = undefined;
+    this.bank = 0;
     this.x = PLAY_W / 2;
     this.y = PLAY_H - 150;
     this.alive = true;
@@ -208,35 +235,38 @@ export class Player {
   private engineFx(realDt: number): void {
     const w = this.w;
     const c = WEAPON_COL[this.weapon];
-    const pL = this.gun('engineL'), pR = this.gun('engineR');
-    if (!this.trailInit) {
-      for (let i = 0; i < TRAIL_N; i++) {
-        this.trailL[i * 2] = pL.x; this.trailL[i * 2 + 1] = pL.y + i * 7;
-        this.trailR[i * 2] = pR.x; this.trailR[i * 2 + 1] = pR.y + i * 7;
+    const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw);
+    const cx = this.x - sn * 22, cy = this.y + cs * 22;
+    const speed = 510 - this.focusVis * 220;
+    const last = (TRAIL_N - 1) * 2;
+    // 后退时避免机身追上尾焰。大位移招式直接重接，防止拖尾横穿战场。
+    const dx = cx - (this.trailL[last] + this.trailR[last]) * .5;
+    const dy = cy - (this.trailL[last + 1] + this.trailR[last + 1]) * .5;
+    if (dx * dx + dy * dy > 64 * 64) this.trailInit = false;
+    const drift = speed * realDt + dy * .55;
+    for (let side = -1; side <= 1; side += 2) {
+      const trail = side < 0 ? this.trailL : this.trailR;
+      const x = cx + cs * side * 8, y = cy + sn * side * 8;
+      if (!this.trailInit) {
+        for (let j = 0; j < last; j += 2) {
+          trail[j] = x;
+          trail[j + 1] = y + (last - j) * 3;
+        }
+      } else if (realDt > 0) {
+        for (let j = 0; j < last; j += 2) {
+          trail[j] = trail[j + 2] - sn * drift * .45;
+          trail[j + 1] = trail[j + 3] + drift;
+        }
       }
-      this.trailInit = true;
-    } else if (realDt > 0) {
-      const drift = (this.focus ? 280 : 440) * realDt;
-      for (let i = TRAIL_N - 1; i > 0; i--) {
-        this.trailL[i * 2] = this.trailL[(i - 1) * 2];
-        this.trailL[i * 2 + 1] = this.trailL[(i - 1) * 2 + 1] + drift;
-        this.trailR[i * 2] = this.trailR[(i - 1) * 2];
-        this.trailR[i * 2 + 1] = this.trailR[(i - 1) * 2 + 1] + drift;
-      }
-      this.trailL[0] = pL.x; this.trailL[1] = pL.y + 3;
-      this.trailR[0] = pR.x; this.trailR[1] = pR.y + 3;
+      trail[last] = x; trail[last + 1] = y;
+      if (realDt > 0) w.r.partHigh.emitRaw(x, y + 3, -sn * speed + (Math.random() - .5) * 42, speed * (.72 + Math.random() * .28),
+        .065 + Math.random() * .05, 4.4 - this.focusVis, 1, 0, 0, 0, 0, c[0], c[1], c[2], .9, c[0] * .3, c[1] * .3, c[2] * .3, PK.Dot);
     }
-    const ph = w.r.partHigh;
-    const sz = this.focus ? 3.8 : 5.6;
-    for (let s = 0; s < 2; s++) {
-      const p = s === 0 ? pL : pR;
-      ph.emitRaw(p.x + (Math.random() - 0.5) * 3, p.y + 2, (Math.random() - 0.5) * 35, 260 + Math.random() * 190,
-        0.09 + Math.random() * 0.05, sz, 1.4, 0, 0, 0, 0, c[0], c[1], c[2], 1, c[0] * 0.3, c[1] * 0.3, c[2] * 0.3, PK.Dot);
-    }
+    this.trailInit = true;
     if (w.frameNo % 2 === 0 && realDt > 0) {
-      w.fx.push(this.x, this.y + 40, 0, 520, 16);
-      const k = realDt * 60 * 0.14;
-      w.fx.glowSplat(this.x, this.y + 36, 11, [c[0] * k, c[1] * k, c[2] * k]);
+      w.fx.push(cx, cy + 12, -sn * speed, speed, 13);
+      const k = realDt * 60 * .075;
+      w.fx.glowSplat(cx, cy + 10, 9, [c[0] * k, c[1] * k, c[2] * k]);
     }
   }
 
@@ -622,31 +652,48 @@ export class Player {
     }
     if (!this.alive) return;
 
-    // 连续双发推进尾焰光带（颜色随当前三色武器联动）
+    const yaw = this.yaw, sn = Math.sin(yaw), cs = Math.cos(yaw);
+    const c = WEAPON_COL[this.weapon];
+    // 双发尾流随转向弯曲，喷口留一截随节拍伸缩的高温焰芯。
     if (this.trailInit) {
-      const c = WEAPON_COL[this.weapon];
-      const wTrail = this.focus ? 3.2 : 4.8;
-      r.ribbonMid.strip(this.trailL, wTrail, RS.Trail, c[0] * 0.9, c[1] * 0.9, c[2] * 0.9, 0.65);
-      r.ribbonMid.strip(this.trailR, wTrail, RS.Trail, c[0] * 0.9, c[1] * 0.9, c[2] * 0.9, 0.65);
-    }
-
-    // 取消倾转 [-0.35, 0.35] 僵尸死区，叠加丝滑滚转透视
-    let frame = clamp(Math.round((this.bank + 1) * 2), 0, 4);
-    if (this.sprite.frames.length === 16) {
-      const ab = Math.abs(this.bank);
-      if (ab > 0.14) {
-        const idx = Math.min(3, Math.floor((ab - 0.14) * 5.2));
-        frame = this.bank < 0 ? 4 + idx : 12 + idx;
-      } else {
-        frame = Math.floor(time * 10) % 4;
+      const last = (TRAIL_N - 1) * 2;
+      for (let side = -1; side <= 1; side += 2) {
+        const t = side < 0 ? this.trailL : this.trailR;
+        const len = 28 - this.focusVis * 9 + 3 * Math.sin(time * 31 + side);
+        r.ribbonMid.strip(t, TRAIL_W, RS.Trail, c[0], c[1], c[2], .94);
+        r.ribbonMid.line(t[last] - sn * len, t[last + 1] + cs * len, t[last], t[last + 1], 4.2, RS.Trail, 1.75, 1.55, 1.15, .9);
       }
     }
-    const visRot = this.bank * 0.085;
-    const visSx = 1 - Math.abs(this.bank) * 0.08;
-    const alpha = this.invuln > 0 ? 0.8 + 0.2 * Math.cos(time * 24) : 1;
-    r.shadows.push(this.sprite, this.x, this.y, visRot, visSx, 1, frame, 0, 0, 1, 1, 1, alpha);
-    r.player.push(this.sprite, this.x, this.y, visRot, visSx, 1, frame, this.armorFlare * 0.3, 0.7 + this.power * 0.045 + this.armorFlare * 0.5, 1, 1, 1, alpha);
-    r.impact.armor(this.x, this.y, this.power, this.weapon, this.bank, alpha, this.armorFlare);
+
+    // 转向由平滑倾角连续控制。各姿态分别循环，不随横移速度定格。
+    let frame = clamp(Math.round((this.bank + 1) * 2), 0, 4);
+    let visRot = yaw;
+    if (this.sprite.frames.length === 16) {
+      const beat = Math.floor(time * 10);
+      const row = Math.abs(this.bank) > .48 ? (this.bank < 0 ? 4 : 12) : (beat & 4) * 2;
+      frame = row + (beat & 3);
+      visRot -= NOSE_ANGLE[frame];
+    }
+    const pulse = !this.firing ? 0 : this.weapon === 'red' ? clamp(this.fireCd * 10, 0, 1) ** 2
+      : this.weapon === 'blue' ? this.laserOn : .62 + .38 * Math.cos(time * 42);
+    const sx = 1 - Math.abs(this.bank) * .036, sy = 1 - pulse * .038;
+    if (pulse > .02) {
+      const tip = 62 * sy;
+      const x = this.x + sn * tip, y = this.y - cs * tip;
+      // 机尖火光接入原发射轴，不改弹道或伤害判定。
+      const axis = this.x + (this.weapon === 'blue' ? Math.tan(this.beamTilt) * 34 : 0);
+      r.ribbonMid.line(axis, this.y - 76, x, y, 8, RS.Trail, c[0], c[1], c[2], pulse);
+      for (let side = -1; side <= 1; side += 2) {
+        r.ribbonMid.line(x + side * 13, y + side * 13 * sn, x, y, 3.2, RS.Trail, 1.8, 1.65, 1.25, pulse);
+      }
+    }
+    const alpha = this.invuln > 0 ? .87 + .13 * Math.cos(time * 24) : 1;
+    const hull = (this.hull ??= flightHull(this.sprite))[frame];
+    for (const part of hull) {
+      r.shadows.push(part, this.x, this.y, visRot, sx, sy, frame, 0, 0, 1, 1, 1, alpha);
+      r.player.push(part, this.x, this.y, visRot, sx, sy, frame, this.armorFlare * .14, 1, 1, 1, 1, alpha);
+    }
+    r.impact.armor(this.x, this.y, this.power, this.weapon, yaw, alpha, this.armorFlare, pulse);
 
     // 无敌柔光护罩环
     if (this.invuln > 0) {
@@ -660,17 +707,18 @@ export class Player {
       r.ribbonTop.strip(ringScratch.subarray(0, 50), 2.4, RS.InkHalo, 1.5, 1.35, 0.75, fade * (0.4 + 0.25 * Math.sin(time * 18)));
     }
 
-    // Focus 集中模式丝滑判定点 + 旋转符阵 + 擦弹感应圈
+    // 受击点始终对准碰撞中心，绘制顺序在敌弹和激光之后。
     if (this.focusVis > 0.02) {
       const fv = this.focusVis;
-      r.bullets.add(this.x, this.y, time * 2.4, 4.4 * (0.7 + 0.3 * fv), 0, 1.8, 0.28, 0.16, 1, fv, 0.5);
-      const gRad = this.grazeR * (0.85 + 0.15 * fv);
+      const point = r.atlas.get('player_focus'), scale = this.hitR / point.radius;
+      r.top.push(point, this.x, this.y, 0, scale, scale, 0, 0, 0, 2, 2, 2, this.focus ? 1 : fv);
+      const gRad = this.grazeR;
       for (let i = 0; i <= 24; i++) {
         const a = (i / 24) * 6.2831853 - time * 1.8;
         ringScratch[i * 2] = this.x + Math.cos(a) * gRad;
         ringScratch[i * 2 + 1] = this.y + Math.sin(a) * gRad;
       }
-      r.ribbonTop.strip(ringScratch.subarray(0, 50), 1.6, RS.InkHalo, 1.7, 0.45, 0.22, fv * 0.45);
+      r.ribbonTop.strip(ringScratch.subarray(0, 50), 1.4, RS.InkHalo, .35, 1.4, 1.1, fv * (this.invuln > 0 ? .14 : .38));
     }
 
     // 青光束

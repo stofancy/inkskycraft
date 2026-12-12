@@ -97,16 +97,22 @@ export class ImpactSystem {
     this.tri(tipX, tipY, 0, hX, hY, -4.2, ridgeX, ridgeY, -4, 1.15, 0.51, 0.12, alpha);
   }
 
-  armor(x: number, y: number, power: number, palette: 'red' | 'blue' | 'purple', bank: number, alpha = 1, flare = 0): void {
+  armor(x: number, y: number, power: number, palette: 'red' | 'blue' | 'purple', yaw: number, alpha = 1, flare = 0, pulse = 0): void {
     const pairs = Math.ceil(power / 2);
+    // 火羽随齐射张开，光束收拢，雷弧振翅。甲片绕机心随动。
+    const sn = Math.sin(yaw), cs = Math.cos(yaw);
+    const open = flare + pulse * (palette === 'blue' ? -.52 : palette === 'red' ? 1 : .66);
     for (let i = 0; i < pairs; i++) {
-      const spread = (13 + i * 4) + flare * (5 + i * 2);
-      const sz = (8 + i * 1.2) * (1 + flare * 0.22);
-      const baseA = 0.38 + i * 0.1 + flare * 0.18;
-      this.feather(x - spread, y + 12 + i * 5, -baseA + bank * 0.15, sz, palette, alpha);
-      this.feather(x + spread, y + 12 + i * 5, baseA + bank * 0.15, sz, palette, alpha);
+      const spread = 19 + i * 3.5 + open * 3;
+      const sz = (12 + i * 1.5) * (1 + flare * .16 + pulse * .1);
+      const a = Math.PI - (.38 + i * .14 + open * .32);
+      const back = 9 + i * 2 + pulse * 2;
+      const cx = x - sn * back, cy = y + cs * back;
+      this.feather(cx - spread * cs, cy - spread * sn, yaw - a, sz, palette, alpha);
+      this.feather(cx + spread * cs, cy + spread * sn, yaw + a, sz, palette, alpha);
     }
-    this.feather(x, y - 9 - flare * 3, bank * 0.08, (10 + power * 0.55) * (1 + flare * 0.18), palette, alpha);
+    const front = 23 + flare * 3 - pulse * 3;
+    this.feather(x + sn * front, y - cs * front, yaw, 10 + power * .55 + pulse * 2, palette, alpha);
   }
 
   scar(x: number, y: number, angle: number, size: number, palette: 'red' | 'blue' | 'purple' | 'ink' | 'companion' | 'neutral', heat: number, alpha: number): void {

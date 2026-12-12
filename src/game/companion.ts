@@ -442,8 +442,10 @@ export class CompanionSystem {
   }
 
   draw(r: Renderer, time: number): void {
-    if (!this.w.player.alive) return;
-    let visible = 0;
+    const p = this.w.player;
+    if (!p.alive) return;
+    const offsets = this.formation === 'Q1' ? FRONT_OFFSETS : this.formation === 'Q2' ? WINGS_OFFSETS : OFFSETS;
+    let visible = 0, beadX = this.team[3].x, beadY = this.team[3].y;
     for (let i = 0; i < this.team.length && visible < 2; i++) {
       const s = this.team[i];
       if (this.testSelection !== null) {
@@ -456,9 +458,31 @@ export class CompanionSystem {
       if (s.kind === 'chiyan' && this.dash && this.dash.t >= 0.45 && this.dash.t < 1.0) {
         rot = Math.atan2(this.dash.endY - this.dash.startY, this.dash.endX - this.dash.startX) + Math.PI * 0.5;
       }
-      const bob = Math.sin(time * 3.4 + i * 1.7) * 2.4;
-      const alpha = this.testSelection === null ? Math.min(0.86, s.active * 6) : 0.86;
-      r.air.push(info, s.x, s.y + bob, rot, 0.56, 0.56, frame, 0, 0.62, 1, 1, 1, alpha);
+      let x = s.x, y = s.y;
+      let alpha = this.testSelection === null ? Math.min(.93, s.active * 6) : .93;
+      // 急转时跟飞惯性会把伙伴压进机翼。只偏移伴飞外观，冲刺与挡弹贴合实际位置。
+      if (!(s.kind === 'chiyan' && this.dash) && !(s.kind === 'laodun' && s.active > 0)) {
+        const [ox, oy] = offsets[i];
+        const dx = x - p.x, dy = y - p.y;
+        const side = Math.sign(ox || oy);
+        if (ox) {
+          const gap = 64 * clamp((96 - Math.abs(dy)) / 44, 0, 1);
+          x = clamp(x + side * Math.max(0, gap - dx * side), 22, 878);
+          // 贴边时换到机头前方。顶角没有空间时转入机后，换位处压低亮度。
+          const bend = clamp((64 - (side < 0 ? p.x - 22 : 878 - p.x)) / 24, 0, 1);
+          y += bend * (p.y + (p.y < 128 ? 94 : -100) - y);
+          alpha *= 1 - .55 * bend * Math.max(0, 1 - Math.abs(p.y - 128) / 26);
+        } else {
+          const gap = 92 * clamp((64 - Math.abs(dx)) / 34, 0, 1);
+          y = clamp(y + side * Math.max(0, gap - dy * side), 22, 1178);
+          const bend = clamp((92 - (side < 0 ? p.y - 22 : 1178 - p.y)) / 34, 0, 1);
+          x += bend * (p.x + (p.x < 760 ? 74 : -74) - x);
+          alpha *= 1 - .55 * bend * Math.max(0, 1 - Math.abs(p.x - 760) / 26);
+        }
+        y += Math.sin(time * 3.4 + i * 1.7) * 2.4;
+      }
+      if (s.kind === 'suanpan') { beadX = x; beadY = y; }
+      r.air.push(info, x, y, rot, .62, .62, frame, 0, .62, 1, 1, 1, alpha);
     }
     if (this.dash) {
       const d = this.dash, s = this.team[0];
@@ -492,12 +516,12 @@ export class CompanionSystem {
       }
     }
     if (this.beads) {
-      const b = this.beads, p = this.w.player, s = this.team[3];
+      const b = this.beads;
       if (!b.delivered || b.extra) {
         for (let i = 0; i < (b.extra ? 1 : 3); i++) {
           const k = clamp(b.t / COMPANION_RULES.suanpan.travel - (b.extra ? 1 : i * .12), 0, 1);
           const ck = CURVES.cubic(k);
-          r.bullets.add(s.x + (p.x - s.x) * ck + (i - 1) * 8, s.y + (p.y - s.y) * ck, 0, 7, 3, 1.3, 1, 0.35, 0.95, 1, 0.1);
+          r.bullets.add(beadX + (p.x - beadX) * ck + (i - 1) * 8, beadY + (p.y - beadY) * ck, 0, 7, 3, 1.3, 1, 0.35, 0.95, 1, 0.1);
         }
       }
       if (b.stroke) r.bullets.add(p.x+26*Math.cos(4*time),p.y+32+5*Math.sin(4*time),0,5,3,1.3,1,.35,.9,1,.1);
