@@ -187,14 +187,18 @@ export class Brush {
     const count = Math.ceil(reach / 16);
     for (let i = 1; i <= count; i++) {
       const f = i / count * reach / d;
-      this.pts.push(lx + (x - lx) * f, ly + (y - ly) * f);
+      const px = lx + (x - lx) * f, py = ly + (y - ly) * f;
+      this.pts.push(px, py);
       this.spds.push(speed);
+      // 粒子层在笔迹下方。沿重采样后的笔路向两侧甩出朱砂，快划也能越过笔锋。
+      if (this.pts.length % 6 === 0) {
+        const spray = (this.pts.length % 12 ? 1 : -1) * (100 + Math.random() * 75) / d;
+        w.r.partHigh.emitRaw(px, py, (ly - y) * spray, (x - lx) * spray, .48, 3.2, 85, 4.6, .7, 0, 0,
+          2.8, .65, .16, 1, 1.6, .24, .08, PK.Ember);
+      }
     }
     p.ink = Math.max(0, p.ink - d * cost);
     if (w.race && count) w.race.sweep(lx, ly, this.pts[this.pts.length-2], this.pts[this.pts.length-1]);
-    if (this.pts.length % 6 === 0) {
-      w.r.partHigh.emitRaw(x, y, (Math.random() - 0.5) * 60, (Math.random() - 0.5) * 60, 0.5, 2.5, 0.5, 0, 0, 0, 0, 2.4, 0.4, 0.12, 1, 2.4, 0.4, 0.12, PK.Ember);
-    }
     if (p.ink <= 0 || this.pts.length > 1200) this.release();
   }
 
@@ -338,7 +342,10 @@ export class Brush {
       w.fx.shake(0.45);
       w.fx.impulse(0, 8);
       w.fx.flash(0.18, [1.0, 0.25, 0.12]);
-      w.r.partHigh.emitRaw(cx, cy, 0, 0, 0.42, size * 0.35, size * 0.95, 0, 0, 0, 0, 2.2, 0.45, 0.12, 0.85, 1.4, 0.18, 0.05, PK.Ring);
+      // 光圈留在闭环原位，按最大印章的尺寸封顶，避免红光漫过整屏。
+      const ringSize = Math.min(size, 320);
+      w.r.partHigh.emitRaw(cx, cy, 0, 0, 0.42, 0, 0, ringSize * 0.35, ringSize * 0.95, 0, 0,
+        2.2, 0.45, 0.12, 0.68, 1.4, 0.18, 0.05, PK.Ring);
       w.r.fluid.splat({ x: cx, y: cy, r: size * 0.35, radial: true, vx: 520, ink: [0.75, 0.06, 0.03, 0.55], glow: [1.4, 0.2, 0.06] });
       const pl = w.r.partLow, ph = w.r.partHigh;
       const cnt = Math.round(90 * w.fx.density);
@@ -346,8 +353,11 @@ export class Brush {
       for (let k = 0; k < cnt; k++) {
         const x = lbb.minX + Math.random() * spanX, y = lbb.minY + Math.random() * spanY;
         if (!pointInPoly(x, y, poly)) continue;
-        pl.emitRaw(x, y, (Math.random() - 0.5) * 120, -80 - Math.random() * 120, 1.6, 5, 1, Math.random() * 6, 5, 1.2, 90, 0.8, 0.08, 0.05, 0.95, 0.8, 0.08, 0.05, PK.Petal);
-        ph.emitRaw(x, y, (Math.random() - 0.5) * 200, -150 - Math.random() * 200, 1.1, 3, 0.6, 0, 9, 2, 0, 2.2, 1.5, 0.4, 1, 2.2, 1.5, 0.4, PK.Leaf);
+        pl.emitRaw(x, y, (Math.random() - 0.5) * 120, -80 - Math.random() * 120,
+          1.6, 1.2, 90, 5, 1, Math.random() * 6, 5,
+          0.8, 0.08, 0.05, 0.95, 0.8, 0.08, 0.05, PK.Petal);
+        ph.emitRaw(x, y, (Math.random() - 0.5) * 200, -150 - Math.random() * 200, 1.1, 2, 0, 3, 0.6, 0, 9,
+          2.2, 1.5, 0.4, 1, 2.2, 1.5, 0.4, PK.Leaf);
       }
       w.audio.sfx('seal');
     }

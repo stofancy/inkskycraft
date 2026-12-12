@@ -151,7 +151,8 @@ export class Player {
     this.thunderTargets.length = 0;
     this.armorFlare = 1;
     const c = WEAPON_COL[next];
-    this.w.r.partHigh.emitRaw(this.x, this.y, 0, 0, 0.24, 18, 56, 0, 0, 0, 0, c[0], c[1], c[2], 0.85, c[0] * 0.3, c[1] * 0.3, c[2] * 0.3, PK.Ring);
+    this.w.r.partHigh.emitRaw(this.x, this.y, 0, 0, 0.24, 0, 0, 26, 68, 0, 0,
+      c[0], c[1], c[2], 0.85, c[0] * 0.3, c[1] * 0.3, c[2] * 0.3, PK.Ring);
     if (playSfx) this.w.audio.sfx('weapon_change');
   }
 
@@ -269,7 +270,8 @@ export class Player {
       }
       trail[last] = x; trail[last + 1] = y;
       if (realDt > 0) w.r.partHigh.emitRaw(x, y + 3, -sn * speed + (Math.random() - .5) * 42, speed * (.72 + Math.random() * .28),
-        .065 + Math.random() * .05, 4.4 - this.focusVis, 1, 0, 0, 0, 0, c[0], c[1], c[2], .9, c[0] * .3, c[1] * .3, c[2] * .3, PK.Dot);
+        .065 + Math.random() * .05, 0, 0, 4.4 - this.focusVis, 1, 0, 0,
+        c[0], c[1], c[2], .9, c[0] * .3, c[1] * .3, c[2] * .3, PK.Dot);
     }
     this.trailInit = true;
     if (w.frameNo % 2 === 0 && realDt > 0) {
@@ -404,9 +406,11 @@ export class Player {
         }
         s.vx = Math.cos(a) * sp;
         s.vy = Math.sin(a) * sp;
-        if ((w.frameNo & 1) === 0) {
-          w.r.partLow.emitRaw(s.x, s.y, -s.vx * 0.05, -s.vy * 0.05, 0.5, 3.2, 1, 0, 0, 2, 0, 0.02, 0.02, 0.02, 0.7, 0.02, 0.02, 0.02, PK.Ink);
-          w.r.partHigh.emitRaw(s.x, s.y, 0, 0, 0.12, 5, 2, 0, 0, 0, 0, 2.0, 0.5, 0.15, 1, 2.0, 0.5, 0.15, PK.Dot);
+        if (dt > 0 && (w.frameNo & 1) === 0) {
+          w.r.partLow.emitRaw(s.x, s.y, -s.vx * 0.05, -s.vy * 0.05, 0.5, 2, 0, 3.2, 1, 0, 0,
+            0.02, 0.02, 0.02, 0.7, 0.02, 0.02, 0.02, PK.Ink);
+          w.r.partHigh.emitRaw(s.x, s.y, 0, 0, 0.12, 0, 0, 5, 2, 0, 0,
+            2.0, 0.5, 0.15, 1, 2.0, 0.5, 0.15, PK.Dot);
         }
       }
       const px0 = s.x, py0 = s.y;
@@ -424,7 +428,8 @@ export class Player {
             if (count === 3) {
               s.dmg += 1.5;
               w.fx.hit(s.x, s.y, [2.3, 1.3, .26], 6);
-              w.r.partHigh.emitRaw(s.x, s.y, 0, 0, .14, 6, 25, 0, 0, 0, 0, 2, .9, .12, .85, 1, .18, .03, PK.Ring);
+              w.r.partHigh.emitRaw(s.x, s.y, 0, 0, .14, 0, 0, 6, 25, 0, 0,
+                2, .9, .12, .85, 1, .18, .03, PK.Ring);
               w.progression.trigger('R1', .36);
             }
           }
@@ -557,12 +562,18 @@ export class Player {
         w.r.fluid.splat({ x, y: waveY, r: 55, vx: (Math.random() - 0.5) * 300, vy: -1100, ink: [0.012, 0.01, 0.01, 0.6] });
       }
       const pl = w.r.partLow, ph = w.r.partHigh;
-      const cnt = Math.round(14 * w.fx.density);
+      // 每组同时喷出墨滴、金箔和花瓣，给主墨浪留出空隙。
+      const cnt = dt > 0 ? Math.round(6 * w.fx.density) : 0;
       for (let i = 0; i < cnt; i++) {
         const x = Math.random() * PLAY_W;
-        pl.emitRaw(x, waveY + Math.random() * 60, (Math.random() - 0.5) * 200, -500 - Math.random() * 600, 1.2, 4 + Math.random() * 7, 2, 0, 0, 2, 300, 0.02, 0.02, 0.02, 0.9, 0.02, 0.02, 0.02, PK.Ink);
-        ph.emitRaw(x, waveY, (Math.random() - 0.5) * 300, -700 - Math.random() * 500, 0.8, 3, 0.6, 0, 10, 2.5, 0, 2.2, 1.4, 0.35, 1, 2.2, 1.4, 0.35, PK.Leaf);
-        pl.emitRaw(x, waveY, (Math.random() - 0.5) * 200, -300 - Math.random() * 400, 1.8, 5, 1, Math.random() * 6, 4, 1.2, 60, 0.75, 0.08, 0.05, 0.9, 0.75, 0.08, 0.05, PK.Petal);
+        pl.emitRaw(x, waveY + Math.random() * 60, (Math.random() - 0.5) * 200, -500 - Math.random() * 600,
+          1.2, 2, 300, 4 + Math.random() * 7, 2, 0, 0,
+          0.02, 0.02, 0.02, 0.9, 0.02, 0.02, 0.02, PK.Ink);
+        ph.emitRaw(x, waveY, (Math.random() - 0.5) * 300, -700 - Math.random() * 500, 0.8, 2.5, 0, 3, 0.6, 0, 10,
+          2.2, 1.4, 0.35, 1, 2.2, 1.4, 0.35, PK.Leaf);
+        pl.emitRaw(x, waveY, (Math.random() - 0.5) * 200, -300 - Math.random() * 400,
+          1.8, 1.2, 60, 5, 1, Math.random() * 6, 4,
+          0.75, 0.08, 0.05, 0.9, 0.75, 0.08, 0.05, PK.Petal);
       }
     }
     const dmg = dt * w.progression.bombMods.damageScale;
@@ -762,7 +773,10 @@ export class Player {
           r.ribbonMid.line(g.x, g.y, ex, ey, width, RS.Beam, 1.85, .98, .12, .78);
         } else r.ribbonMid.line(g.x, g.y, ex, ey, 3.8, RS.Beam, .5, 1, .8, .86);
       }
-      r.partHigh.emitRaw(g.x, g.y, 0, 0, .06, hw, hw * .55, 0, 0, 0, 0, .1, 1.2, .85, .4, .1, 1.2, .85, PK.Dot);
+      if (r.partHigh.time !== w.time) {
+        r.partHigh.emitRaw(g.x, g.y, 0, 0, .06, 0, 0, hw, hw * .55, 0, 0,
+          .1, 1.2, .85, .4, .1, 1.2, .85, PK.Dot);
+      }
     }
     // 雷弧
     if (this.weapon === 'purple' && this.firing) this.drawThunder(r, time);

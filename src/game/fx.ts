@@ -86,9 +86,9 @@ export class FxSystem implements Fx {
       const sz = size * (1 - sizeJ + 2 * sizeJ * rng.next());
       sys.emitRaw(
         x + ca * j, y + sa * j, ca * sp, sa * sp,
-        life * (0.7 + 0.6 * rng.next()),
+        life * (0.7 + 0.6 * rng.next()), drag, grav,
         sz, sizeEndScale >= 0 ? sz * sizeEndScale : sz * 0.2,
-        rng.next() * 6.2831853, spin, drag, grav,
+        rng.next() * 6.2831853, spin,
         r, g, b, a, r1, g1, b1, kind,
       );
     }
@@ -111,7 +111,8 @@ export class FxSystem implements Fx {
         this.inkDrops.push({ t: dur * this.rr(0.42, 0.6), x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, r: R * 0.3, d: 0.5 });
       }
     }
-    this.high.emitRaw(x, y, 0, 0, 0.10 + 0.008 * k, 12 * sk, 30 * sk, 0, 0, 0, 0, color[0], color[1], color[2], 0.65, color[0], color[1], color[2], PK.Dot);
+    this.high.emitRaw(x, y, 0, 0, 0.10 + 0.008 * k, 0, 0, 12 * sk, 30 * sk, 0, 0,
+      color[0], color[1], color[2], 0.65, color[0], color[1], color[2], PK.Dot);
     if (cold || electric) {
       this.radialRaw(x, y, this.n(18 * k), 180 * sk, 650 * sk, cold ? 0.6 : 0.35, 2.8, 0, cold ? 4 : 2.4, -1, cold ? 8 : 0,
         color[0], color[1], color[2], 1, color[0] * 0.18, color[1] * 0.18, color[2] * 0.18, cold ? PK.Shard : PK.Spark);
@@ -126,7 +127,8 @@ export class FxSystem implements Fx {
       for (let i = 0; i < cnt; i++) {
         const c = this.rng.pick(NEON);
         const a = this.rng.next() * 6.2831853, sp = this.rr(300, 1000) * sk;
-        this.high.emitRaw(x, y, Math.cos(a) * sp, Math.sin(a) * sp, this.rr(0.4, 0.9), 3, 0.6, 0, 0, 2.5, 0, c[0], c[1], c[2], 1, c[0] * 0.3, c[1] * 0.3, c[2] * 0.3, PK.Spark);
+        this.high.emitRaw(x, y, Math.cos(a) * sp, Math.sin(a) * sp, this.rr(0.4, 0.9), 2.5, 0, 3, 0.6, 0, 0,
+          c[0], c[1], c[2], 1, c[0] * 0.3, c[1] * 0.3, c[2] * 0.3, PK.Spark);
       }
     }
     this.r.debris.spawn(this.high.time, x, y, sk, this.n((ink ? 3 : 7) * k), this.rng.next(), chapterInk ? 'ink' : palette);
@@ -158,7 +160,8 @@ export class FxSystem implements Fx {
     if (!blocked) {
       this.radialRaw(x, y, this.n(source === 'blue' ? 3 : 2), 75, 190, source === 'blue' ? 0.24 : 0.15, 5, 0, source === 'blue' ? 3 : 1.6, -1, source === 'blue' ? 9 : 0,
         c[0], c[1], c[2], 1, c[0], c[1], c[2], source === 'blue' ? PK.Shard : PK.Spark);
-      this.high.emitRaw(x, y, 0, 0, 0.045, 4, 7, 0, 0, 0, 0, c[0], c[1], c[2], 0.4, c[0], c[1], c[2], PK.Dot);
+      this.high.emitRaw(x, y, 0, 0, 0.045, 0, 0, 4, 7, 0, 0,
+        c[0], c[1], c[2], 0.4, c[0], c[1], c[2], PK.Dot);
     }
     const cs = enemy.cosA, sn = enemy.sinA, dx = x - enemy.x, dy = y - enemy.y;
     const lx = (dx * cs + dy * sn) / (enemy.scaleX || 1), ly = (-dx * sn + dy * cs) / (enemy.scaleY || 1);
@@ -235,7 +238,8 @@ export class FxSystem implements Fx {
   burst(x: number, y: number, count: number, speed: number, color: RGB, life = 0.7): void {
     this.r.lights.pulse(x, y, 130, color[0] * 0.5, color[1] * 0.5, color[2] * 0.5, 0.35);
     this.radialRaw(x, y, this.n(count), speed * 0.3, speed, life, 2.5, 0, 2.8, -1, 0, color[0], color[1], color[2], 1, color[0] * 0.2, color[1] * 0.2, color[2] * 0.2, PK.Spark);
-    this.high.emitRaw(x, y, 0, 0, 0.3, 20, 60, 0, 0, 0, 0, color[0], color[1], color[2], 0.8, color[0], color[1], color[2], PK.Dot);
+    this.high.emitRaw(x, y, 0, 0, 0.3, 0, 0, 17, 48, 0, 0,
+      color[0], color[1], color[2], 0.6, color[0], color[1], color[2], PK.Dot);
   }
 
   charge(x: number, y: number, radius: number, sec: number, color: RGB): void {
@@ -248,16 +252,20 @@ export class FxSystem implements Fx {
     for (let i = 0; i < n; i++) {
       const a = -1.5707963 + (rng.next() * 2.6 - 1.3);
       const sp = 150 + rng.next() * 350;
-      this.high.emitRaw(x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.12 + rng.next() * 0.18, 2, 0.4, 0, 0, 6, 0, c[0], c[1], c[2], 1, c[0], c[1], c[2], PK.Spark);
+      this.high.emitRaw(x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.12 + rng.next() * 0.18, 6, 0, 2, 0.4, 0, 0,
+        c[0], c[1], c[2], 1, c[0], c[1], c[2], PK.Spark);
     }
-    this.high.emitRaw(x, y, 0, 0, 0.08, 9, 16, 0, 0, 0, 0, c[0] * 0.6, c[1] * 0.6, c[2] * 0.6, 0.8, c[0] * 0.6, c[1] * 0.6, c[2] * 0.6, PK.Dot);
+    this.high.emitRaw(x, y, 0, 0, 0.08, 0, 0, 9, 16, 0, 0,
+      c[0] * 0.6, c[1] * 0.6, c[2] * 0.6, 0.8, c[0] * 0.6, c[1] * 0.6, c[2] * 0.6, PK.Dot);
   }
 
   /** 子弹化金的闪光（零对象分配）。 */
   gold(x: number, y: number): void {
-    this.high.emitRaw(x, y, 0, 0, 0.35, 5, 16, 0, 0, 0, 0, 2.2, 1.6, 0.5, 0.8, 2.2, 1.6, 0.5, PK.Ring);
+    this.high.emitRaw(x, y, 0, 0, 0.35, 0, 0, 5, 16, 0, 0,
+      2.2, 1.6, 0.5, 0.8, 2.2, 1.6, 0.5, PK.Ring);
     const a = this.rng.next() * 6.2831853;
-    this.high.emitRaw(x, y, Math.cos(a) * 60, Math.sin(a) * 60 - 40, 0.9, 3, 0.6, 0, 8, 1.5, 0, 2.0, 1.4, 0.4, 1, 2.0, 1.4, 0.4, PK.Leaf);
+    this.high.emitRaw(x, y, Math.cos(a) * 60, Math.sin(a) * 60 - 40, 0.9, 1.5, 0, 3, 0.6, 0, 8,
+      2.0, 1.4, 0.4, 1, 2.0, 1.4, 0.4, PK.Leaf);
   }
 
   /** 每帧更新（dt 为游戏时间，realDt 为真实时间），并零分配写入后处理参数。 */
@@ -294,10 +302,13 @@ export class FxSystem implements Fx {
           const a = this.rng.next() * 6.2831853, d = c.r * (0.6 + this.rng.next() * 0.6);
           const ca = Math.cos(a), sa = Math.sin(a);
           const life = 0.45;
-          this.high.emitRaw(c.x + ca * d, c.y + sa * d, -ca * d / life * 1.1, -sa * d / life * 1.1, life, 2.4, 0.5, 0, 0, 0, 0, c.c[0], c.c[1], c.c[2], 1, c.c[0], c.c[1], c.c[2], PK.Spark);
+          this.high.emitRaw(c.x + ca * d, c.y + sa * d, -ca * d / life * 1.1, -sa * d / life * 1.1,
+            life, 0, 0, 3.9, 0.7, 0, 0,
+            c.c[0], c.c[1], c.c[2], 1, c.c[0], c.c[1], c.c[2], PK.Spark);
         }
         if (this.rng.next() < dt * 20) {
-          this.high.emitRaw(c.x, c.y, 0, 0, 0.2, 10 + 30 * cu, 4, 0, 0, 0, 0, c.c[0], c.c[1], c.c[2], 0.7, c.c[0], c.c[1], c.c[2], PK.Dot);
+          this.high.emitRaw(c.x, c.y, 0, 0, 0.2, 0, 0, 10 + 22 * cu, 4, 0, 0,
+            c.c[0], c.c[1], c.c[2], 0.62, c.c[0], c.c[1], c.c[2], PK.Dot);
         }
         this.chargers[cw++] = c;
       }

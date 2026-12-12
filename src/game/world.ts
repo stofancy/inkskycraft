@@ -574,8 +574,10 @@ export class World implements G {
           this.addChain(1);
           this.addScore(20 * this.multiplier);
           const mx = (b.x + p.x) * 0.5, my = (b.y + p.y) * 0.5;
-          this.r.partHigh.emitRaw(mx, my, dx * 4.5, dy * 4.5, 0.24, 2.4, 0.4, 0, 0, 4, 0, 2.2, 2.0, 1.4, 1, 1.2, 0.6, 0.2, PK.Spark);
-          this.r.partLow.emitRaw(mx, my, -dx * 5, -dy * 5, 0.26, 3.6, 1.0, 0, 0, 2, 0, 0.03, 0.025, 0.02, 0.85, 0.02, 0.02, 0.02, PK.Ink);
+          this.r.partHigh.emitRaw(mx, my, dx * 4.5, dy * 4.5, 0.24, 4, 0, 3.4, 0.4, 0, 0,
+            2.2, 2.0, 1.4, 1, 1.2, 0.6, 0.2, PK.Spark);
+          this.r.partLow.emitRaw(mx, my, -dx * 5, -dy * 5, 0.26, 2, 0, 3.6, 1.0, 0, 0,
+            0.03, 0.025, 0.02, 0.85, 0.02, 0.02, 0.02, PK.Ink);
           if (this.grazeCombo % 5 === 0) this.ui.popup(p.x, p.y - 34, `擦 ×${this.grazeCombo}`, 'graze', 'graze:combo');
           if (this.grazeSfxT <= 0) {
             this.audio.sfx('graze', { vol: 0.42, pan: clamp((p.x / PLAY_W) * 2 - 1, -0.7, 0.7) });
@@ -668,7 +670,9 @@ export class World implements G {
     if (close && p.alive) {
       // 贴脸击破回墨的视觉飞墨反馈
       for (let i = 0; i < 4; i++) {
-        this.r.partHigh.emitRaw(e.x, e.y, dx * 2.4 + this.rng.range(-50, 50), dy * 2.4 + this.rng.range(-50, 50), 0.32, 3.2, 1.0, 0, 0, 1.2, 0, 1.9, 0.5, 0.2, 0.9, 0.9, 0.15, 0.05, PK.Dot);
+        this.r.partHigh.emitRaw(e.x, e.y, dx * 2.4 + this.rng.range(-50, 50), dy * 2.4 + this.rng.range(-50, 50),
+          0.32, 1.2, 0, 3.2, 1.0, 0, 0,
+          1.9, 0.5, 0.2, 0.9, 0.9, 0.15, 0.05, PK.Dot);
       }
     }
     const drops = e.def.drops ? (Array.isArray(e.def.drops) ? e.def.drops : [e.def.drops]) : [];
@@ -800,6 +804,8 @@ export class World implements G {
 
   draw(): void {
     const r = this.r;
+    // 粒子时钟在 render 提交时更新。暂停、顿帧或高刷重复绘制同一刻，避免持续叠光。
+    const emitParticles = r.partHigh.time !== this.time;
     const enemies = this.enemies;
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
@@ -833,8 +839,10 @@ export class World implements G {
         const link = typeof e.data.linkTo === 'number' ? this.enemyById.get(e.data.linkTo) : e.data.linkTo as Enemy | undefined;
         if (link && !link.dead) r.ribbonMid.line(e.x, e.y, link.x, link.y, 2, RS.Warn, cr0, cg0, cb0, 0.6);
       }
-      if (sealed && this.frameNo % 3 === 0) {
-        r.partHigh.emitRaw(e.x + this.rng.range(-e.radius, e.radius), e.y + this.rng.range(-e.radius, e.radius), 0, -40, 0.6, 2.5, 0.5, 0, 0, 0, 0, 2.2, 0.3, 0.1, 1, 2.2, 0.3, 0.1, PK.Ember);
+      if (sealed && emitParticles && this.frameNo % 3 === 0) {
+        r.partHigh.emitRaw(e.x + this.rng.range(-e.radius, e.radius), e.y + this.rng.range(-e.radius, e.radius), 0, -40,
+          0.6, 0, 0, 2.5, 0.5, 0, 0,
+          2.2, 0.3, 0.1, 1, 2.2, 0.3, 0.1, PK.Ember);
       }
     }
     const items = this.items.list;
@@ -878,7 +886,11 @@ export class World implements G {
         const wdt = l.o.width * ramp;
         r.ribbonTop.line(l.x, l.y, ex, ey, wdt * 2.2, RS.Beam, c[0], c[1], c[2], 0.9);
         r.ribbonTop.line(l.x, l.y, ex, ey, wdt * 0.8, RS.Beam, 1.5, 1.5, 1.5, 1);
-        if (this.frameNo % 2 === 0) r.partHigh.emitRaw(l.x, l.y, 0, 0, 0.1, wdt * 3, wdt, 0, 0, 0, 0, c[0], c[1], c[2], 0.8, c[0], c[1], c[2], PK.Dot);
+        if (emitParticles && wdt > 0 && this.frameNo % 2 === 0) {
+          const flare = Math.min(36, wdt * 2);
+          r.partHigh.emitRaw(l.x, l.y, 0, 0, 0.1, 0, 0, flare, flare * .48, 0, 0,
+            c[0], c[1], c[2], 0.55, c[0], c[1], c[2], PK.Dot);
+        }
       }
     }
     this.race?.draw();
@@ -1062,7 +1074,8 @@ export class World implements G {
       if (toGold) this.bulletToGold(b);
       else {
         b.dead = true;
-        this.r.partHigh.emitRaw(b.x, b.y, 0, 0, 0.25, b.size, b.size * 2.5, 0, 0, 0, 0, b.r, b.g, b.b, 0.7, b.r, b.g, b.b, PK.Ring);
+        this.r.partHigh.emitRaw(b.x, b.y, 0, 0, 0.25, 0, 0, b.size, b.size * 2.5, 0, 0,
+          b.r, b.g, b.b, 0.7, b.r, b.g, b.b, PK.Ring);
       }
     }
   }
@@ -1314,7 +1327,9 @@ export class World implements G {
     const leafCnt = Math.round(200 * this.fx.density);
     for (let i = 0; i < leafCnt; i++) {
       const a = this.rng.next() * 6.2831853, sp = this.rng.range(100, 900);
-      this.r.partHigh.emitRaw(e.x, e.y, Math.cos(a) * sp, Math.sin(a) * sp, this.rng.range(1, 2.5), 3.5, 0.7, 0, 10, 1.5, 60, 2.2, 1.5, 0.4, 1, 2.2, 1.5, 0.4, PK.Leaf);
+      this.r.partHigh.emitRaw(e.x, e.y, Math.cos(a) * sp, Math.sin(a) * sp,
+        this.rng.range(1, 2.5), 1.5, 60, 3.5, 0.7, 0, 10,
+        2.2, 1.5, 0.4, 1, 2.2, 1.5, 0.4, PK.Leaf);
     }
     this.remove(e);
     this.rewardBoss(e);
