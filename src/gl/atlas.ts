@@ -1,7 +1,7 @@
 // 把 SpriteDef 烘焙进两张独立装箱的 TEXTURE_2D_ARRAY（albedo + 紧凑 glow）：
 // 同源分镜共享 UV，PNG 不超源分辨率放大。只回读需要碰撞遮罩的帧，同列相邻帧合并上传。
 import type { SpriteDef } from '../art/types';
-import { drawSprite, loadSpriteImages, spriteFrames } from '../art/images';
+import { drawSprite, loadSpriteImages, spriteFrames, type SpriteImages } from '../art/images';
 import type { GL } from './util';
 import { ATLAS_LOD, ATLAS_PAD as PAD, packAtlas, type AtlasRect } from './atlas-pack';
 
@@ -84,6 +84,7 @@ const MISSING: SpriteDef = {
 interface PackJob extends AtlasRect {
   def: SpriteDef; frame: number; kind: 'albedo' | 'masked' | 'glow';
   drawW: number; drawH: number;
+  glow?: GlowRect;
 }
 
 export class Atlas {
@@ -91,12 +92,15 @@ export class Atlas {
   albedo!: WebGLTexture;
   glow!: WebGLTexture;
   private warned = new Set<string>();
+  private glowFrames: PackJob[] = [];
+  private glowScale = 0;
+  private requestedScale = 0;
+  private changingGlow?: Promise<void>;
 
   // 独立图集默认保留所有遮罩。主游戏可按碰撞需求筛选，避免无用的像素回读。
   constructor(readonly gl: GL, private readonly needsMask: (id: string) => boolean = () => true) {}
 
-  async build(defs: SpriteDef[], scale: number, onProgress?: (p: number) => void): Promise<void> {
-    const gl = this.gl;
+  async build(defs: SpriteDef[], scale: number, onProgress?: (p: number) => void, glowScale = scale): Promise<void> {
     const list = [...defs.filter((d) => !d.id.startsWith('preview_')), MISSING];
     const images = await loadSpriteImages(list);
 
@@ -117,7 +121,7 @@ export class Atlas {
 
     const masks = new Set(list.filter(d => this.needsMask(d.id)).map(d => d.id));
     const albJobs: PackJob[] = [];
-    const glowJobs: PackJob[] = [];
+    this.glowFrames = [];
     for (const def of uniqueDefs) {
       const n = spriteFrames(def);
       if (!Number.isInteger(n) || n < 1) throw new Error(`精灵 ${def.id} 帧数无效`);
@@ -138,33 +142,12 @@ export class Atlas {
       for (let f = 0; f < n; f++) {
         const mask = masks.has(def.id) && (n < 8 || f % 4 === 0);
         albJobs.push({ def, frame: f, kind: mask ? 'masked' : 'albedo', pw, ph, drawW: targetW, drawH: targetH, x: 0, y: 0, layer: 0 });
-        if (def.glow) glowJobs.push({ def, frame: f, kind: 'glow', pw, ph, drawW: targetW, drawH: targetH, x: 0, y: 0, layer: 0 });
+        if (def.glow) this.glowFrames.push({ def, frame: f, kind: 'glow', pw, ph, drawW: targetW, drawH: targetH, x: 0, y: 0, layer: 0 });
       }
     }
 
-    const maxTex = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, 4096);
-    const maxLayers = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number;
     // 稳定排序使同尺寸的抽样帧相邻，合批时无需回读未抽样帧。
     albJobs.sort((a, b) => Number(b.kind === 'masked') - Number(a.kind === 'masked'));
-    const albPack = packAtlas(albJobs, maxTex, maxLayers);
-    const glowPack = packAtlas(glowJobs, maxTex, maxLayers);
-
-    const mk = ({ width, height, layers }: typeof albPack) => {
-      const t = gl.createTexture()!;
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
-      // 再向下采样会把相邻精灵混到同一纹素。显式投影 LOD 也必须遵守此边界。
-      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, ATLAS_LOD + 1, gl.SRGB8_ALPHA8, width, height, layers);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, ATLAS_LOD);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
-      if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
-      return t;
-    };
-    this.albedo = mk(albPack);
-    this.glow = mk(glowPack);
 
     // 预建全部 SpriteInfo（含独立条目）
     for (const def of uniqueDefs) {
@@ -178,21 +161,106 @@ export class Atlas {
       });
     }
 
+    const total = albJobs.length + this.glowFrames.length;
+    this.albedo = await this.upload(albJobs, images, n => onProgress?.(n / total));
+    this.requestedScale = glowScale;
+    await this.updateGlow(n => onProgress?.((albJobs.length + n) / total));
+
+    // 绑定同族别名（共享已烘焙 UV，按各自逻辑尺寸快速映射碰撞遮罩）
+    for (const { def, canonical } of aliases) {
+      const src = this.map.get(canonical.id)!;
+      const masked = masks.has(def.id);
+      const mw = masked ? Math.ceil(def.w / MASK_CELL) : 0;
+      const mh = masked ? Math.ceil(def.h / MASK_CELL) : 0;
+      const info: SpriteInfo = {
+        id: def.id, w: def.w, h: def.h, pivot: def.pivot ?? [0, 0], frames: src.frames, anchors: def.anchors ?? {},
+        radius: def.radius ?? Math.min(def.w, def.h) * 0.4, glow: false, sheet: def.sheet,
+        mask: new Uint8Array(mw * mh), maskW: mw, maskH: mh, maskR: 0,
+      };
+      if (mw > 0 && src.maskW > 0) remapMask(info, src);
+      this.map.set(def.id, info);
+    }
+
+    onProgress?.(1);
+  }
+
+  /** 只重绘程序化的发光层。主体纹理、碰撞遮罩和场上实体缓存的 SpriteInfo 保持不变。 */
+  setGlowScale(scale: number): Promise<void> {
+    this.requestedScale = scale;
+    if (this.changingGlow) return this.changingGlow;
+    if (scale === this.glowScale) return Promise.resolve();
+    return this.changingGlow = this.refreshGlow();
+  }
+
+  private async refreshGlow(): Promise<void> {
+    try {
+      while (this.requestedScale !== this.glowScale) await this.updateGlow();
+    } finally {
+      this.changingGlow = undefined;
+    }
+  }
+
+  private async updateGlow(progress?: (n: number) => void): Promise<void> {
+    const scale = this.requestedScale;
+    const jobs = this.glowFrames.map(j => {
+      const drawW = Math.min(j.drawW, Math.ceil(j.def.w * scale));
+      const drawH = Math.min(j.drawH, Math.ceil(j.def.h * scale));
+      return { ...j, drawW, drawH, pw: drawW + PAD * 2, ph: drawH + PAD * 2 };
+    });
+    const tex = await this.upload(jobs, new Map(), progress);
+    // 连续切档只保留最后一次请求，整张纹理和 UV 一起换，避免半幅串图。
+    if (scale !== this.requestedScale) {
+      this.gl.deleteTexture(tex);
+      return;
+    }
+    for (const j of jobs) this.map.get(j.def.id)!.frames[j.frame].glow = j.glow;
+    if (this.glow) this.gl.deleteTexture(this.glow);
+    this.glow = tex;
+    this.glowScale = scale;
+  }
+
+  private allocate(jobs: PackJob[]) {
+    const gl = this.gl;
+    const maxTex = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, 4096);
+    const maxLayers = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number;
+    const layout = packAtlas(jobs, maxTex, maxLayers);
+    const { width, height, layers } = layout;
+    const t = gl.createTexture();
+    if (!t) throw new Error('无法分配精灵图集');
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+    // 再向下采样会把相邻精灵混到同一纹素。显式投影 LOD 也必须遵守此边界。
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, ATLAS_LOD + 1, gl.SRGB8_ALPHA8, width, height, layers);
+    // 切档时新旧图集短暂共存。分配失败时保留旧图，避免把空纹理换上来。
+    if (this.glow && !gl.getTexParameter(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_IMMUTABLE_FORMAT)) {
+      gl.deleteTexture(t);
+      throw new Error('无法分配发光图集');
+    }
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, ATLAS_LOD);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    return { ...layout, tex: t };
+  }
+
+  private async upload(jobs: PackJob[], images: SpriteImages, progress?: (n: number) => void): Promise<WebGLTexture> {
+    const gl = this.gl;
+    const { width, height, tex } = this.allocate(jobs);
     // 暂存画布的面积不超过最大单帧所需的宽和高，不分配一整层的 CPU 副本。
     const canvas = document.createElement('canvas');
     let maxW = 0, maxH = 0;
-    for (const j of albJobs) { maxW = Math.max(maxW, j.pw); maxH = Math.max(maxH, j.ph); }
+    for (const j of jobs) { maxW = Math.max(maxW, j.pw); maxH = Math.max(maxH, j.ph); }
     canvas.width = maxW;
     canvas.height = maxH;
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
 
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    const totalJobs = albJobs.length + glowJobs.length;
-    let done = 0;
     let last = performance.now();
 
-    const runBatch = async (jobs: PackJob[], tex: WebGLTexture, { width, height }: typeof albPack) => {
+    try {
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
       jobs.sort((a, b) => b.pw - a.pw || a.layer - b.layer || a.x - b.x || a.y - b.y);
       for (let i = 0; i < jobs.length;) {
@@ -234,8 +302,7 @@ export class Atlas {
           const u1 = (j.x + PAD + j.drawW) / width, v1 = (j.y + PAD + j.drawH) / height;
           const frame = { layer: j.layer, u0, v0, u1, v1 };
           if (j.kind !== 'glow') info.frames[j.frame] = frame;
-          else info.frames[j.frame].glow = frame;
-          done++;
+          else j.glow = frame;
         }
         // 同批遮罩共享一次回读，并将同一份像素直接交给 WebGL。
         const image = first.kind === 'masked' ? ctx.getImageData(0, 0, first.pw, rows) : null;
@@ -246,40 +313,24 @@ export class Atlas {
           }
         }
         gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, first.x, first.y, first.layer, first.pw, rows, 1, gl.RGBA, gl.UNSIGNED_BYTE, image ?? canvas);
-        if (performance.now() - last > 28) {
-          onProgress?.(done / totalJobs);
+        if (performance.now() - last > (progress ? 28 : 6)) {
+          progress?.(i);
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
           await new Promise((r) => setTimeout(r, 0));
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
           // 让出期间旧图集可能被渲染器绑定，先恢复当前上传目标。
           gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
           last = performance.now();
         }
       }
-    };
-
-    await runBatch(albJobs, this.albedo, albPack);
-    await runBatch(glowJobs, this.glow, glowPack);
-
-    // 绑定同族别名（共享已烘焙 UV，按各自逻辑尺寸快速映射碰撞遮罩）
-    for (const { def, canonical } of aliases) {
-      const src = this.map.get(canonical.id)!;
-      const masked = masks.has(def.id);
-      const mw = masked ? Math.ceil(def.w / MASK_CELL) : 0;
-      const mh = masked ? Math.ceil(def.h / MASK_CELL) : 0;
-      const info: SpriteInfo = {
-        id: def.id, w: def.w, h: def.h, pivot: def.pivot ?? [0, 0], frames: src.frames, anchors: def.anchors ?? {},
-        radius: def.radius ?? Math.min(def.w, def.h) * 0.4, glow: false, sheet: def.sheet,
-        mask: new Uint8Array(mw * mh), maskW: mw, maskH: mh, maskR: 0,
-      };
-      if (mw > 0 && src.maskW > 0) remapMask(info, src);
-      this.map.set(def.id, info);
-    }
-
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    for (const t of [this.albedo, this.glow]) {
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
       gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      return tex;
+    } catch (error) {
+      gl.deleteTexture(tex);
+      throw error;
+    } finally {
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     }
-    onProgress?.(1);
   }
 
   get(id: string): SpriteInfo {

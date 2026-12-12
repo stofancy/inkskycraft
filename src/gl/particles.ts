@@ -152,7 +152,6 @@ export class ParticleSystem {
   private staging: Float32Array;
   private stagingEnd: Float32Array;
   private bucketEnd: Float32Array;
-  private readonly numBuckets: number;
   private pending = 0;
   private head = 0;
   time = 0;
@@ -160,11 +159,10 @@ export class ParticleSystem {
   sunCol: [number, number, number] = [1, 0.98, 0.92];
   amb: [number, number, number] = [0.62, 0.64, 0.68];
 
-  constructor(readonly gl: GL, readonly capacity = 65536) {
+  constructor(readonly gl: GL, public capacity = 65536) {
     // 对齐到 BUCKET 整数倍
     this.capacity = Math.max(BUCKET, Math.ceil(capacity / BUCKET) * BUCKET);
-    this.numBuckets = this.capacity / BUCKET;
-    this.bucketEnd = new Float32Array(this.numBuckets);
+    this.bucketEnd = new Float32Array(this.capacity / BUCKET);
     this.bucketEnd.fill(-1);
     this.prog = new Program(gl, VS, FS);
     this.vao = gl.createVertexArray()!;
@@ -180,6 +178,40 @@ export class ParticleSystem {
       gl.vertexAttribDivisor(i, 1);
     }
     gl.bindVertexArray(null);
+  }
+
+  setCapacity(capacity: number): void {
+    const gl = this.gl;
+    const n = Math.max(1, Math.ceil(capacity / BUCKET));
+    const old = this.bucketEnd;
+    if (n === old.length) return;
+    const next = gl.createBuffer()!;
+    gl.bindBuffer(gl.COPY_READ_BUFFER, this.vbo);
+    gl.bindBuffer(gl.COPY_WRITE_BUFFER, next);
+    gl.bufferData(gl.COPY_WRITE_BUFFER, n * BUCKET * STRIDE, gl.DYNAMIC_DRAW);
+    // 从环形写指针向前，保留最近仍存活的桶。粒子留在显存里，不回读。
+    this.bucketEnd = new Float32Array(n).fill(-1);
+    const end = Math.ceil(this.head / BUCKET), bytes = BUCKET * STRIDE;
+    for (let i = 1; i <= Math.min(old.length, n); i++) {
+      const src = (end - i + old.length) % old.length;
+      if (old[src] < this.time) continue;
+      const dst = (end - i + n) % n;
+      gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, src * bytes, dst * bytes, bytes);
+      this.bucketEnd[dst] = old[src];
+    }
+    gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+    gl.bindBuffer(gl.COPY_WRITE_BUFFER, null);
+    gl.bindVertexArray(this.vao);
+    gl.deleteBuffer(this.vbo);
+    gl.bindVertexArray(null);
+    this.vbo = next;
+    this.capacity = n * BUCKET;
+    this.head %= this.capacity;
+    if (this.stagingEnd.length > this.capacity) {
+      this.staging = this.staging.slice(0, this.capacity * FLOATS);
+      this.stagingEnd = this.stagingEnd.slice(0, this.capacity);
+      this.pending = Math.min(this.pending, this.capacity);
+    }
   }
 
   emit(p: ParticleSpec): void {
@@ -248,7 +280,7 @@ export class ParticleSystem {
 
   draw(): void {
     this.upload();
-    const B = this.bucketEnd, nb = this.numBuckets, now = this.time;
+    const B = this.bucketEnd, nb = B.length, now = this.time;
     // 快速检查是否有任何存活桶
     let first = -1;
     for (let b = 0; b < nb; b++) {

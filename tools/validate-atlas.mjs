@@ -59,13 +59,16 @@ globalThis.document = { createElement() {
   return { getContext: () => ctx };
 } };
 
-async function validate(scale, limit) {
-  let tex, uploads = 0, bytes = 0;
+async function validate(scale, limit, glowScale = scale) {
+  let tex, uploads = 0, bytes = 0, failAllocation = false;
+  const live = new Set();
   const gl = {
     MAX_TEXTURE_SIZE: 1, MAX_ARRAY_TEXTURE_LAYERS: 2, TEXTURE_MAX_LEVEL: 3,
     getParameter: key => key === 1 ? limit : 256,
-    createTexture: () => ({}), getExtension: () => null, pixelStorei: noop,
+    createTexture: () => { const t = {}; live.add(t); return t; },
+    deleteTexture: t => assert.ok(live.delete(t)), getExtension: () => null, pixelStorei: noop,
     bindTexture: (_, t) => { tex = t; },
+    getTexParameter: () => !failAllocation,
     texStorage3D(_, levels, format, w, h, layers) {
       assert.ok(w <= limit && h <= limit && layers <= 256);
       assert.equal(w % ATLAS_CELL + h % ATLAS_CELL, 0);
@@ -97,7 +100,7 @@ async function validate(scale, limit) {
     },
   };
   const atlas = new Atlas(gl, masked);
-  await atlas.build(defs, scale);
+  await atlas.build(defs, scale, undefined, glowScale);
   const { albedo, glow } = atlas;
   for (const def of defs) {
     const info = atlas.get(def.id);
@@ -119,8 +122,8 @@ async function validate(scale, limit) {
         assert.ok(slot, 'UV 未指向实际上传的帧');
         // 同源别名沿用主帧的规格。
         if (!def.sheet || def.id === defs.find(d => d.sheet?.image === def.sheet.image).id) {
-          assert.equal(w, dw);
-          assert.equal(h, dh);
+          assert.equal(w, t === glow ? Math.min(dw, Math.ceil(def.w * glowScale)) : dw);
+          assert.equal(h, t === glow ? Math.min(dh, Math.ceil(def.h * glowScale)) : dh);
         }
         // 模拟 GPU 的单精度 UV，验证每一级的双线性采样范围均在本图块内。
         for (const [a, b, size, start, end] of [[uv.u0, uv.u1, t.w, slot[0], slot[2]], [uv.v0, uv.v1, t.h, slot[1], slot[3]]]) {
@@ -133,12 +136,49 @@ async function validate(scale, limit) {
     }
   }
   if (limit === 4096) {
-    if (scale === 1.25) assert.ok(glow.w * glow.h * glow.layers <= 2048 ** 2);
-    if (scale === 1.5) assert.equal(albedo.layers, 1);
-    if (scale === 2.5) assert.ok(albedo.layers <= 2);
+    const area = t => t.w * t.h * t.layers;
+    // 救舟、竞渡和雷城守卫增加动画后，含留白的图块净面积已达 4597760 / 33967872。
+    // 按实际纹素计费。1.5 倍的两层矩形总面积仍须小于单层 4096²。
+    if (scale === 1.25) assert.ok(area(glow) <= 4_800_000);
+    if (scale === 1.5) assert.ok(area(albedo) <= 4096 ** 2);
+    if (scale === 2.5) assert.ok(area(albedo) <= 35_500_000);
+    if (glowScale === 1) assert.ok(area(glow) <= 2048 ** 2);
+    for (const t of [albedo, glow]) assert.ok(area(t) < t.used.size * ATLAS_CELL ** 2 * 1.08, '图集空隙超预算');
+    assert.ok(uploads <= 190, '图集上传批次超预算');
   }
   const dims = t => `${t.w}×${t.h}×${t.layers}`;
-  console.log(limit, scale, dims(albedo), dims(glow), `${(bytes / 2 ** 20).toFixed(1)} MiB`, `${uploads} 次上传`);
+  console.log(limit, scale, glowScale, dims(albedo), dims(glow), `${(bytes / 2 ** 20).toFixed(1)} MiB`, `${uploads} 次上传`);
+  if (glowScale === 1) {
+    const cached = atlas.get('e_rotor'), mask = cached.mask;
+    const check = () => {
+      assert.equal(live.size, 2);
+      assert.ok(live.has(albedo) && live.has(atlas.glow));
+      assert.equal(atlas.albedo, albedo);
+      assert.equal(atlas.get('e_rotor'), cached);
+      assert.equal(cached.mask, mask);
+      assert.ok(cached.frames.every(f => f.glow));
+    };
+    const frame = cached.frames[0].glow;
+    failAllocation = true;
+    await assert.rejects(atlas.setGlowScale(scale), /无法分配发光图集/);
+    check();
+    assert.equal(atlas.glow, glow);
+    assert.equal(cached.frames[0].glow, frame);
+    failAllocation = false;
+    await atlas.setGlowScale(scale);
+    check();
+    assert.notEqual(atlas.glow, glow);
+    assert.notEqual(cached.frames[0].glow, frame);
+    const burst = [1, scale, 1].map(s => atlas.setGlowScale(s));
+    assert.equal(burst[2], burst[0]);
+    await burst[2];
+    check();
+    assert.deepEqual(cached.frames[0].glow, frame);
+    assert.equal(dims(atlas.glow), dims(glow));
+  }
 }
 
-for (const limit of [4096, 2048]) for (const scale of [1.25, 1.5, 1.75, 2, 2.25, 2.5]) await validate(scale, limit);
+for (const limit of [4096, 2048]) {
+  for (const scale of [1.25, 1.5, 1.75, 2, 2.25, 2.5]) await validate(scale, limit);
+  await validate(2.25, limit, 1);
+}

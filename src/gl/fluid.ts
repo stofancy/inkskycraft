@@ -215,11 +215,15 @@ export class Fluid {
   velDamp = 0.6;
   opacity = 1;
 
-  constructor(readonly gl: GL, quality: 'high' | 'ultra') {
+  private grid(quality: 'high' | 'ultra'): void {
     const [sw, dw] = quality === 'ultra' ? [192, 675] : [128, 450];
     this.iterations = quality === 'ultra' ? 14 : 10;
     this.simW = sw; this.simH = Math.round(sw * 4 / 3);
     this.dyeW = dw; this.dyeH = Math.round(dw * 4 / 3);
+  }
+
+  constructor(readonly gl: GL, quality: 'high' | 'ultra') {
+    this.grid(quality);
     const L = gl.LINEAR;
     this.vel = new DoubleTarget(gl, this.simW, this.simH, 'rg16f', L);
     this.pres = new DoubleTarget(gl, this.simW, this.simH, 'r16f', gl.NEAREST);
@@ -249,6 +253,27 @@ export class Fluid {
     }
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  setQuality(quality: 'high' | 'ultra'): void {
+    const gl = this.gl;
+    this.grid(quality);
+    if (this.simW === this.vel.read.w) return;
+    // 暂停中改档也保留当前墨迹。先用空闲的一侧接收缩放结果，再调整另一侧。
+    const resize = (t: DoubleTarget, w: number, h: number) => {
+      t.write.resize(w, h);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.read.fbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.write.fbo);
+      gl.blitFramebuffer(0, 0, t.read.w, t.read.h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, t.read.filter);
+      t.swap();
+      t.write.resize(w, h);
+    };
+    resize(this.vel, this.simW, this.simH);
+    resize(this.pres, this.simW, this.simH);
+    this.div.resize(this.simW, this.simH);
+    this.curl.resize(this.simW, this.simH);
+    resize(this.ink, this.dyeW, this.dyeH);
+    resize(this.glow, this.dyeW, this.dyeH);
   }
 
   splat(s: Splat): void {

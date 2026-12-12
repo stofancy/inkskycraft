@@ -28,6 +28,7 @@ import { DepthTarget, FS_TRI_VS, Program, Target, fullscreen, type GL } from './
 const PANORAMAS: Record<string, string> = {
   stage1: 'stage1-dawn', stage2: 'stage2-river', stage3: 'stage3-storm',
 };
+const PARTICLES = { high: 32768, ultra: 65536 };
 
 const SUN: Record<string, { dir: [number, number, number]; col: [number, number, number]; amb: [number, number, number]; shadow: [number, number, number, number] }> = {
   stage1: { dir: norm3(-0.78, 0.12, 0.48), col: [1.0, 0.98, 0.92], amb: [0.62, 0.64, 0.68], shadow: [26, 40, 0.42, 3.5] },
@@ -86,6 +87,8 @@ export class Renderer {
     return this.timer;
   }
   quality: 'high' | 'ultra' = 'ultra';
+  private texScale = 1;
+  private compactGlow = false;
   private lastReal = 0;
   private lastTime = 0;
   scene!: Target;
@@ -146,18 +149,19 @@ export class Renderer {
     this.renderScale = settings.renderScale;
     this.quality = settings.quality;
     const pxPerUnit = (window.innerHeight * (window.devicePixelRatio || 1)) / PLAY_H;
-    const texScale = Math.min(2.5, Math.max(1.25, Math.ceil(pxPerUnit * 4) / 4));
+    this.texScale = Math.min(2.5, Math.max(1.25, Math.ceil(pxPerUnit * 4) / 4));
+    // 高像素密度触屏的柔光以战场逻辑分辨率绘制；机体、题字和碰撞仍用原精度。
+    this.compactGlow = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches && devicePixelRatio >= 2;
     const defs = extraSprites?.length ? [...ALL_SPRITES, ...extraSprites] : ALL_SPRITES;
-    await this.atlas.build(defs, texScale, (p) => onProgress(p * 0.85));
+    await this.atlas.build(defs, this.texScale, (p) => onProgress(p * 0.85), this.glowScale());
     this.sprites = new SpriteRenderer(gl, this.atlas);
     this.bullets = new BulletRenderer(gl);
     this.ribbons = new RibbonRenderer(gl);
     const ultra = settings.quality === 'ultra';
     this.fluid = new Fluid(gl, settings.quality);
     this.post = new Post(gl);
-    // 分块活跃裁剪下 65k/131k 远超任何实战峰值，同时立省 47 MB VRAM
-    this.partLow = new ParticleSystem(gl, ultra ? 65536 : 32768);
-    this.partHigh = new ParticleSystem(gl, ultra ? 131072 : 65536);
+    this.partLow = new ParticleSystem(gl, PARTICLES[this.quality]);
+    this.partHigh = new ParticleSystem(gl, PARTICLES[this.quality] * 2);
     this.fireballs = new FireballSystem(gl);
     const sharedDepth = new DepthTarget(gl);
     this.debris = new DebrisSystem(gl, sharedDepth);
@@ -215,13 +219,15 @@ export class Renderer {
         s3: def.scene3d ? new Scene3D(this.gl, def.scene3d, this.quality) : null,
       };
       this.bgs.set(id, p);
-      if (this.playPx.w > 1) p.s3?.resize(this.playPx.w, this.playPx.h);
+      // 高档只预热其他幕着色器，等入场再分配大幅的颜色、法线与深度缓冲。
+      if (this.quality === 'ultra' && this.playPx.w > 1) p.s3?.resize(this.playPx.w, this.playPx.h);
     }
     return p;
   }
 
   setBackground(id: string): void {
     if (id !== this.bgId) {
+      if (this.quality === 'high') this.bgs.get(this.bgId)?.s3?.resize(8, 8);
       // 三幕共用一张纹理，切关时丢弃旧请求。加载中和离线时保留纸墨底。
       this.panoramaReady = false;
       this.landscape = undefined;
@@ -263,13 +269,24 @@ export class Renderer {
     this.resizeBg();
   }
 
+  private glowScale(): number {
+    return this.compactGlow && this.quality === 'high' ? 1 : this.texScale;
+  }
+
   setQuality(q: 'high' | 'ultra'): void {
     if (q === this.quality) return;
     this.quality = q;
+    this.fluid.setQuality(q);
+    this.partLow.setCapacity(PARTICLES[q]);
+    this.partHigh.setCapacity(PARTICLES[q] * 2);
+    if (this.compactGlow) this.atlas.setGlowScale(this.glowScale()).catch(e => console.warn('发光图集保留原精度', e));
     this.fireballs.quality = q === 'ultra' ? 1 : 0.75;
     this.fireballs.scale = 0.5;
     this.fireballs.resize(this.playPx.w, this.playPx.h);
-    for (const p of this.bgs.values()) p.s3?.setQuality(q);
+    for (const [id, p] of this.bgs) {
+      if (q === 'high' && id !== this.bgId) p.s3?.resize(8, 8);
+      p.s3?.setQuality(q);
+    }
     this.resizeBg();
   }
 
@@ -306,9 +323,13 @@ export class Renderer {
   private resizeBg(): void {
     if (!this.bgTarget) return;
     const P = this.bgProgs(this.bgId);
+    // 3D 场景直接合成到 scene；临时背景纹理只用于需要放大的平面背景。
+    if (P.s3) {
+      P.s3.resize(this.playPx.w, this.playPx.h);
+      return;
+    }
     const s = P.def.scale ?? 1;
     this.bgTarget.resize(this.playPx.w * s, this.playPx.h * s);
-    P.s3?.resize(this.playPx.w, this.playPx.h);
   }
 
   private setBgUniforms(p: Program, w: number, h: number, time: number, scroll: number, beat: number, flash: number): void {
