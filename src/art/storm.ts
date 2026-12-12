@@ -131,9 +131,21 @@ function drawLanes(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
   arc(c, w.player.x, w.player.y, 6, armed ? (safe ? jade : red) : '#fffbe4');
 }
 
-function drawArrayEye(c: Ctx, eye: Enemy, w: World, arrow: Arrow) {
+function drawArrayEye(c: Ctx, eye: Enemy, w: World, label: Label, arrow: Arrow) {
   const { x, y } = eye;
   const radius = eye.data.openRadius ?? 0;
+  const shot = eye.data.wingAim;
+  if (shot) {
+    const t = Math.min(1, (w.t - shot.start) / shot.warn);
+    c.save();
+    c.translate(shot.x, shot.y); c.rotate(shot.aim);
+    c.globalAlpha = .54 + .46 * t;
+    arc(c, 0, 0, 44 - 26 * t, gold);
+    c.setLineDash([15, 16]); c.lineDashOffset = -t * 93;
+    c.beginPath(); c.moveTo(48, 0); c.lineTo(1330, 0);
+    outline(c, '#ff7852', 3);
+    c.restore();
+  }
   if (eye.invulnerable) {
     // 金圈的位置与机心判定一致。只强调朝向战机的一段，箭头始终指向圈内。
     const dx = w.player.x - x, dy = w.player.y - y;
@@ -158,6 +170,9 @@ function drawArrayEye(c: Ctx, eye: Enemy, w: World, arrow: Arrow) {
     c.fillStyle = '#473222'; c.fill(); outline(c, gold, 4);
     c.beginPath(); c.moveTo(x, y - 55); c.lineTo(x, y - 49);
     c.strokeStyle = gold; c.lineWidth = 5; c.stroke();
+    if (eye.data.inRing || w.brush.active || eye.data.recovery) {
+      label(x, y + 123, w.brush.active ? '圈住阵眼' : eye.data.inRing ? '挪一步开锁' : '靠近或画圈开锁', gold);
+    }
     return;
   }
 
@@ -236,7 +251,7 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
   } else if (e.data.cue === 'cloudWeb') {
     drawCloudWeb(c, e, w, label, arrow);
   } else if (e.data.cue === 'arrayEye') {
-    drawArrayEye(c, e, w, arrow);
+    drawArrayEye(c, e, w, label, arrow);
   } else if (e.data.cue === 'stormAid') {
     drawAid(c, e, w, label, arrow);
   } else if ((e.data.storm === 'link' || e.data.storm === 'seal') && e.data.weakWeapon !== 'red') {

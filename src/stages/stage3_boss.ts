@@ -237,18 +237,49 @@ function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
 
 function* arrayPressure(g: G, node: Enemy, wing?: Enemy): Co {
   for (;;) {
-    yield* g.until(() => node.dead, 1.42 / g.difficulty.aggression);
+    const interval = 1.42 / g.difficulty.aggression;
+    const warn = .74 * g.difficulty.warn;
+    yield* g.until(() => node.dead, wing && !wing.dead ? interval - warn : interval);
     if (node.dead) return;
     if (wing && !wing.dead) {
       const p = wing.anchor('gun2');
-      g.fan(p.x, p.y, g.aim(p.x, p.y), 5, 1, 142, { shape: 'rice', color: 'amber' });
+      // 先锁旧机位。难度只增减两侧的陪射，瞄准的那一发始终打向预警线。
+      const aim = g.aim(p.x, p.y);
+      node.data.wingAim = { ...p, aim, start: g.t, warn };
+      try {
+        g.fx.charge(p.x, p.y, 42, warn, [1.5, .78, .26]);
+        yield* g.until(() => node.dead, warn);
+        if (node.dead) return;
+        const pairs = Math.round(2 * g.difficulty.count);
+        for (let i = -pairs; i <= pairs; i++) {
+          g.shoot(p.x, p.y, aim + i * .5 / pairs, 142, { shape: 'rice', color: 'amber' });
+        }
+      } finally {
+        node.data.wingAim = undefined;
+      }
     }
     yield* cast(g, node);
     if (node.dead) return;
   }
 }
 
-// 贴近一次就能永久打开该阵眼，随后可以退到下方射击。携带的印不再攻击，不需冒险靠近。
+// 入圈即开锁。上一枚破解时战机已经在圈里，也要挪一步或重新画圈。
+function* unlockEye(g: G, n: Enemy): Co {
+  const { x, y } = g.player;
+  const pending = g.brush.active ? g.brush.pts : undefined;
+  let seen = g.brush.released;
+  for (;;) {
+    const p = g.player, stroke = g.brush.released;
+    const fresh = stroke !== seen && stroke !== pending;
+    seen = stroke;
+    n.data.inRing = p.alive && Math.hypot(p.x - n.x, p.y - n.y) < n.data.openRadius;
+    if (n.data.inRing && Math.hypot(p.x - x, p.y - y) >= 18) return;
+    if (p.alive && fresh && strokeEncloses(stroke, n.x, n.y)) return;
+    yield;
+  }
+}
+
+// 贴近或圈住一次就能永久打开该阵眼，随后可以退到下方射击。携带的印不再攻击。
 function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
   const places = ['左', '右', '中'];
   const nodes = [-235, 235, 0].map((x, i) => {
@@ -273,26 +304,26 @@ function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
       n.data.cue = 'arrayEye';
       // 封闭的阵眼也接子弹，命中时走现有的挡弹火花。其余两枚仍让子弹穿过。
       n.data.decorative = false;
-      if (!recovery && !friendly) {
+      if (recovery) {
+        // 靠近战机但不自动开锁。机心飞到阵眼下方即可同时解锁和开火。
+        n.data.recovery = true;
+        n.def.armor = 1.55;
+        g.fork(n.tween('offX', Math.sign(n.offX) * 190, .48));
+        g.fork(n.tween('offY', 388, .48, 'outCubic'));
+      }
+      if (!friendly && n.invulnerable) {
         body.data.weakLabel = '靠近' + label;
         n.glow = 1.6;
         g.fx.charge(n.x, n.y, 90, .9, n.tint);
-        g.fork(arrayPressure(g, n, wing));
-        n.data.openRadius = wing?.dead ? 440 : 335;
-        yield* g.until(() => g.player.alive && Math.hypot(g.player.x - n.x, g.player.y - n.y) < n.data.openRadius);
+        if (!recovery) g.fork(arrayPressure(g, n, wing));
+        n.data.openRadius = recovery ? 310 : wing?.dead ? 440 : 335;
+        yield* unlockEye(g, n);
       }
       // 停火补救会从尚未击破的这一枚继续，已打开的阵眼无需再解锁、再发动友印。
-      n.data.openHint = recovery ? '移到阵眼下方开火' : friendly ? '友印开锁，射击' : '已开，可退后射击';
-      n.data.openedAt = g.t;
-      n.glow = 2.6;
-      if (recovery && !n.dead) {
-        // 只让当前这枚往下落，另外两枚留在原位。挪近中线，仍需玩家左右换位。
-        n.def.armor = 1.55;
-        n.data.openRadius = 0;
-        g.fork(n.tween('offX', Math.sign(n.offX) * 150, .48));
-        g.fork(n.tween('offY', 388, .48, 'outCubic'));
-      }
       if (n.invulnerable && !n.dead) {
+        n.data.openHint = friendly ? '友印开锁，射击' : '已开，可退后射击';
+        n.data.openedAt = g.t;
+        n.glow = 2.6;
         n.invulnerable = false;
         g.sfx('counter_success', { vol: .65 });
         g.fx.shockwave(n.x, n.y, 240, 5, .45);
@@ -315,7 +346,7 @@ function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
   if (!broken) {
     // 超时保留击破进度并停止出招，空过整段也要亲手射穿城锁。
     body.invulnerable = true;
-    g.caption('墨鸢', '风停了。移到亮起的阵眼下方开火！', 2.5);
+    g.caption('墨鸢', '风停了。飞进金圈或圈住阵眼，再开火！', 3);
     yield* expose(true);
   }
   body.data.objective = false;

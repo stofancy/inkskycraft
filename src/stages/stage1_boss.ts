@@ -1,5 +1,5 @@
 // 第一幕 · 晓山返笔：中 Boss「纸龙」与 Boss「铜雀」。
-import type { Co, G } from '../game/api';
+import type { Co, G, PhaseOpts } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { sayLine } from './dialogue1';
 
@@ -227,6 +227,38 @@ function spread(g: G, wings: Enemy[], angle: number, scale: number, seconds: num
   for (const w of wings) if (!w.dead) {
     g.fork(w.tween('offRot', w.mirror ? -angle : angle, seconds));
     g.fork(w.tween('scaleX', scale, seconds));
+  }
+}
+
+// 绕背穿弹和贴边换位都留有空当。久留时抖落三根金羽，只追旧机位，横移或画墙都能避开。
+function* guardBack(g: G, tail: Enemy): Co {
+  const warn = 1.1 * g.difficulty.warn;
+  try {
+    for (;;) {
+      for (let held = 0; held < 1; ) {
+        const p = g.player;
+        // 俯冲只扫到距岸 95 的位置，两岸的狭缝给足两秒调整。
+        const dwell = p.y < 380 ? .8 : Math.abs(p.x - 450) > 355 ? 2.2 : 0;
+        held = p.alive && dwell ? held + g.dt / dwell : 0;
+        yield;
+      }
+      const { x, y } = g.player;
+      tail.glow = 2.6;
+      tail.data.cue = 'featherRain';
+      tail.data.rain = { x, y, start: g.t, warn };
+      g.sfx('laser_charge', { pan: (x - 450) / 500 });
+      yield* g.wait(warn);
+      tail.data.cue = undefined;
+      tail.glow = 1;
+      g.sfx('enemy_shot_big');
+      for (const dx of [0, -20, 20]) {
+        g.shoot(x + dx, dx ? -45 : -18, PI / 2, 415, { shape: 'petal', color: 'amber', size: 16 });
+      }
+      yield* g.wait(1.25 / g.difficulty.aggression);
+    }
+  } finally {
+    tail.data.cue = undefined;
+    tail.glow = 1;
   }
 }
 
@@ -555,6 +587,11 @@ export const Sparrow: EnemyDef = {
     // 胸核与尾羽只负责演出，雷弧和贯穿光束瞄准可受伤的部位。
     core.data.decorative = tail.data.decorative = true;
     const parts = { body: e, wings, tail, core };
+    const phase = (opts: PhaseOpts, attack: (g: G, parts: SparrowParts) => Co) =>
+      g.phase(e, opts, function* () {
+        g.fork(guardBack(g, tail));
+        yield* attack(g, parts);
+      });
     const tailRoot = tail.offY;
     e.invulnerable = true;
     for (const wing of wings) {
@@ -571,7 +608,7 @@ export const Sparrow: EnemyDef = {
     if (start === 1) {
       sayLine(g, 'M1-TQ-IN');
       e.data.weakWeapon = 'red';
-      yield* g.phase(e, { hp: 570, time: 16, name: '铜翼开屏' }, () => wingVolley(g, parts));
+      yield* phase({ hp: 570, time: 16, name: '铜翼开屏' }, wingVolley);
     }
     if (start <= 2) {
       heart(core, 0);
@@ -582,11 +619,11 @@ export const Sparrow: EnemyDef = {
       yield* e.moveTo(450, 225, .55);
       e.data.weakWeapon = 'purple';
       e.data.weakLabel = '断桩停火';
-      yield* g.phase(e, { hp: 590, time: 14, name: '三桩封渡' }, () => cutSupply(g, parts));
+      yield* phase({ hp: 590, time: 14, name: '三桩封渡' }, cutSupply);
     }
     if (start <= 3) {
       e.data.weakWeapon = 'blue';
-      yield* g.phase(e, { hp: 630, time: 18, name: '俯冲' }, () => baitDive(g, parts));
+      yield* phase({ hp: 630, time: 18, name: '俯冲' }, baitDive);
     }
     if (start <= 4) {
       sayLine(g, 'M1-TQ-STRIP', { spaced: true });
@@ -599,7 +636,7 @@ export const Sparrow: EnemyDef = {
       yield* e.moveTo(450, 235, .76);
       e.data.weakWeapon = 'red';
       e.data.weakLabel = '断柄停刀';
-      yield* g.phase(e, { hp: 610, time: 15, name: '尾剑横江' }, () => swordSweep(g, parts));
+      yield* phase({ hp: 610, time: 15, name: '尾剑横江' }, swordSweep);
     }
     if (start <= 5) {
       sayLine(g, 'M1-TQ-SHY', { spaced: true });
@@ -612,11 +649,11 @@ export const Sparrow: EnemyDef = {
       yield* e.moveTo(450, 245, .58);
       e.data.weakWeapon = 'purple';
       e.data.weakLabel = '双扣合拢时画圈';
-      yield* g.phase(e, { hp: 570, time: 14, name: '旧友解甲' }, () => pairedLocks(g, parts));
+      yield* phase({ hp: 570, time: 14, name: '旧友解甲' }, pairedLocks);
     }
     e.data.weakWeapon = 'purple';
     e.data.weakLabel = '圈住紫弹反击';
-    yield* g.phase(e, { hp: 390, time: 11, name: '返光' }, () => finalVolley(g, parts));
+    yield* phase({ hp: 390, time: 11, name: '返光' }, finalVolley);
 
     // 胸核从原挂点脱出。重画时保留同一枚齿轮，射击无法代替闭环。
     e.invulnerable = true;

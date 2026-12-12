@@ -2,7 +2,7 @@
 import { deckHeight, drawBridgeAnchor, drawRescueBridge, porterX } from '../art/rescue-bridge';
 import { drawRaceHud } from './lantern-race';
 import { drawConvoy } from '../art/convoy';
-import { drawSwordSweep } from '../art/sword-sweep';
+import { drawFeatherRain, drawSwordSweep } from '../art/sword-sweep';
 import { drawCommand } from '../art/command';
 import { drawRiverEncounter } from '../art/river-boss';
 import { drawInkLock } from '../art/ink-lock';
@@ -206,6 +206,11 @@ function drawGate(c: Ctx, w: World, gate: Enemy) {
 
 // 实战提示贴在缆绳和雷柱上，只占用目标附近的空间，战机和敌弹保持可见。
 function fieldCue(c: Ctx, e: Enemy, w: World) {
+  if (e.data.cue === 'featherRain') {
+    const hilt = w.enemies.find(n => !n.dead && n.data.cue === 'swordSweep');
+    if (hilt) drawSwordSweep(c, w, hilt);
+    return drawFeatherRain(c, w, e, hilt);
+  }
   if (e.data.cue === 'swordSweep') return drawSwordSweep(c, w, e);
   if (e.data.cue === 'convoy') return drawConvoy(c, w, e);
   if (e.data.cue === 'gate') return drawGate(c, w, e);

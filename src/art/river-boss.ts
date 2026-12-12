@@ -21,6 +21,27 @@ function ring(c: Ctx, x: number, y: number, radius: number, color: string, fract
   rim(c, color);
 }
 
+// 扇骨预示每发弹的初始方向。紫环收紧时仍可拆锁，弹丸离膛后撤去扇骨。
+function lockVolley(c: Ctx, n: Enemy, w: World) {
+  const { start, warn, angle, count, spread } = n.data.volley;
+  const t = Math.min(1, (w.t - start) / warn);
+  const rays = Math.round(count * w.difficulty.count);
+  c.save();
+  c.translate(n.x, n.y);
+  const color = t > .72 ? '#fff1d2' : '#ffa2ff';
+  ring(c, 0, 0, 86 - t * 44, color);
+  c.setLineDash([8, 7]);
+  c.lineDashOffset = -t * 42;
+  c.beginPath();
+  for (let i = 0; i < rays; i++) {
+    const a = angle + (i / (rays - 1) - .5) * spread;
+    c.moveTo(Math.cos(a) * 64, Math.sin(a) * 64);
+    c.lineTo(Math.cos(a) * 150, Math.sin(a) * 150);
+  }
+  rim(c, '#ec8dff', 3);
+  c.restore();
+}
+
 // 隔环侧立。塔檐下沉或壳铰外翻时铜链跟随两端，断锁时一起撤走。
 function chain(c: Ctx, n: Enemy, body: Enemy) {
   const anchor: Enemy = n.data.tier || body;
@@ -62,6 +83,7 @@ function objectives(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
     if (n.dead || n.sealed > 0) continue;
     if (n.data.tier || partType === 'heart') chain(c, n, e);
     if (partType === 'phantom') continue;
+    if (n.data.volley) lockVolley(c, n, w);
     const color = partType === 'heart' ? jade : gold;
     if (n.hpFrac < .99) ring(c, n.x, n.y, 54, color, n.hpFrac);
     else {
@@ -175,6 +197,10 @@ export function drawRiverEncounter(c: Ctx, e: Enemy, w: World, marker: Label, ar
   c.fillStyle = ink; c.beginPath();
   for (const b of w.bullets.list) if (!b.dead) {
     c.moveTo(b.x + b.size + 7, b.y); c.arc(b.x, b.y, b.size + 7, 0, TAU);
+  }
+  if (e.data.partType === 'lock') {
+    c.moveTo(w.player.x + 29, w.player.y);
+    c.ellipse(w.player.x, w.player.y, 29, 40, 0, 0, TAU);
   }
   if (cue === 'lanternRun') {
     // 追灯时机身会穿过灯瓣。敌灯从上游切进来，不能被莲灯或题签盖住。

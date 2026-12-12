@@ -100,13 +100,26 @@ function* releaseNames(g:G,body:Enemy):Co {
   yield* dismantle(g,body,locks,'lock',{hp:435,time:20,name:'解开三楼名册'},function*(){
     const far=g.player.x<450 ? locks[2] : locks[0];
     sendBoats(g,[locks[1],far].slice(0,Math.max(0,g.rescued-2)),'楼锁');
-    for(let k=0;;k++){
-      // 两侧的弹群向外分，中间那一锁一断，就有回旋余地。
-      for(const [i,n] of locks.entries())if(!finished(n)){
-        g.fan(n.x,n.y,DOWN-(i-1)*.28,5,.88,132,
-          {shape:'orb',color:'violet',delay:.32,angVel:(k%2?1:-1)*.05});
+    // 弹体一生成就有碰撞。先让锁芯蓄紫光，开火前被击破的那一路直接空出来。
+    const warn=.68*g.difficulty.warn;
+    try{
+      for(let k=0;;k++){
+        for(const [i,n] of locks.entries())if(!finished(n)){
+          n.glow=2.5;
+          n.data.volley={start:g.t,warn,angle:DOWN-(i-1)*.28,spread:.88,count:5};
+        }
+        yield* g.wait(warn);
+        if(locks.some(n=>!finished(n)))g.sfx('enemy_shot_big');
+        for(const n of locks)if(!finished(n)){
+          const {angle,count,spread}=n.data.volley;
+          n.glow=1;
+          n.data.volley=undefined;
+          g.fan(n.x,n.y,angle,count,spread,132,{shape:'orb',color:'violet',angVel:(k%2?1:-1)*.05});
+        }
+        yield* g.wait(2.45/g.difficulty.aggression-warn);
       }
-      yield* g.wait(2.45/g.difficulty.aggression);
+    }finally{
+      for(const n of locks){n.glow=1;n.data.volley=undefined;}
     }
   },(n,i)=>{
     if(!chosen && !n.data.byBoat){
