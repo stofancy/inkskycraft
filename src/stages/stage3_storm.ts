@@ -207,12 +207,12 @@ export function* stormEncounter(g:G,kind:Storm,guards:EnemyDef[],index:number):C
 }
 
 // 支援沿玩家选择的一侧落下。五条街全亮后，余电会传给另一侧仍在活动的部件。
-export function* stormSupport(g:G,parts:Enemy[],label:string):Co {
+export function* stormSupport(g:G,parts:Enemy[],label:string,interrupt?:(part:Enemy)=>void):Co {
   if(!g.rescued)return;
   const p=pillar(g,450,710);
   p.data.cue='stormAid';p.data.parts=parts;p.data.label=label;
   p.tint=[1.8,1.25,.4];p.glow=2;
-  g.caption('墨鸢',`飞到想劈的${label}那一侧！`,1.8);
+  g.caption('墨鸢',interrupt ? `飞向一侧，援雷打断那边的${label}！` : `飞到想劈的${label}那一侧！`,1.8);
   try {
     const start=g.t;
     for(;;){
@@ -225,6 +225,8 @@ export function* stormSupport(g:G,parts:Enemy[],label:string):Co {
         g.sfx('thunder');
         g.fx.shockwave(p.x,p.y,210,3,.4);
         g.fx.burst(target.x,target.y,26,210,[1.8,1.25,.35]);
+        // 正击必定截招。五街连锁只追加伤害，另一侧要靠玩家击破或画圈拦下。
+        interrupt?.(target);
         g.damage(target,50*g.rescued,target.x,target.y,true,'ink');
         g.clearBullets(true);
         const other=parts.find(n=>n!==target&&!n.dead);

@@ -8,7 +8,7 @@ import { activate, cast, chooseSign, enemyTurn, heldSign, mark, Node, sign } fro
 
 const Eye: EnemyDef = { sprite: 'b_kun_eye', hp: 165, score: 2500, noCollide: true, drops: 'ink' };
 const Fin: EnemyDef = {
-  sprite: 'b_kun_fin', hp: 185, score: 3000, noCollide: true, drops: 'ink',
+  sprite: 'b_kun_fin', hp: 310, score: 3000, noCollide: true, drops: 'ink',
   deform: { sway: 5, breath: .016, speed: 2.1, weight: [.15, 1] },
 };
 const Wing: EnemyDef = {
@@ -70,15 +70,77 @@ function* gaze(g: G, body: Enemy): Co {
   });
   body.data.mouthSide = eyes[0].dead === eyes[1].dead ? 0 : eyes[0].dead ? 1 : -1;
   for (const n of eyes) if (!n.dead) g.remove(n);
-  g.fork(body.tween('angle', 0, .55));
-  yield* body.moveTo(450, 177, .58);
+  // 收眼、沉肩再抬头。让破眼那一轮泼墨随沉肩收势，避免余伤瞬间抹掉两鳍。
+  const turn = Math.max(.58, g.player.bombT);
+  g.fork(body.tween('angle', 0, turn));
+  yield* body.moveTo(450, 142, turn * .55);
+  yield* body.moveTo(450, 177, turn * .45, 'inOutQuad');
+}
+
+// 两侧同时起势。金环沿用机位选边，落雷打断一侧；可以提前圈住另一侧，让它也哑火。
+function* opening(g: G, body: Enemy, parts: Enemy[], kind: '鳍' | '翼'): Co {
+  const wing = kind === '翼', start = g.t;
+  const warn = g.rescued ? 2.05 : 1.48;
+  const charge = warn * g.difficulty.warn;
+  const firstWave = .8 * g.difficulty.warn;
+  body.data.weakLabel = '圈住或射断' + kind + (wing ? '，避开金线' : '，中间避浪');
+  const attacks = parts.map(n => {
+    n.glow = 2.4;
+    const beams = wing ? ['gun1', 'gun3'].map(anchor => {
+      const p = n.anchor(anchor);
+      return g.laser(p.x, p.y, PI / 2, { warn, duration: .42, width: 13, color: 'amber', follow: n, anchor });
+    }) : [];
+    if (!wing) g.fx.charge(n.x, n.y, 78, firstWave, [.28, 1.45, 2]);
+    return { n, beams, stopped: false };
+  });
+  raise(g, parts, wing ? .17 : .25, .57);
+  function stop(part: Enemy) {
+    const a = attacks.find(a => a.n === part);
+    if (!a || a.stopped) return;
+    a.stopped = true;
+    for (const beam of a.beams) beam.kill();
+    part.glow = 1;
+    g.fork(part.tween('offRot', part.mirror ? .19 : -.19, Math.max(.26, start + .58 - g.t)));
+    g.fx.shockwave(part.x, part.y, 215, 7, .45);
+    g.sfx('counter_success');
+    body.data.weakLabel = (part.mirror ? '右' : '左') + kind + '已打断';
+  }
+  g.fork(stormSupport(g, parts, wing ? '鹏翼' : '鱼鳍', stop));
+  let wake = false;
+  while (g.t - start < charge + (wing ? .46 : 0)) {
+    for (const { n, stopped } of attacks) {
+      if (!stopped && !n.dead && n.data.lastSealedAt >= start) stop(n);
+    }
+    // 两股先行的小浪把中路让出来。援雷落下会清掉小浪，未被拦下的鳍才拍第二轮。
+    if (!wing && !wake && g.t - start >= firstWave) {
+      wake = true;
+      for (const { n, stopped } of attacks) if (!stopped && !n.dead) {
+        g.fan(n.x, n.y, PI / 2, 5, .53, 176, { shape: 'petal', color: 'cyan' });
+        g.fx.charge(n.x, n.y, 94, charge - (g.t - start), [.28, 1.45, 2]);
+      }
+    }
+    yield;
+  }
+  for (const { n, beams, stopped } of attacks) if (!stopped && !n.dead) {
+    n.glow = 1;
+    const d = n.mirror ? 1 : -1;
+    g.fork(n.tween('offRot', d * .2, .23, 'inQuad'));
+    g.fx.impulse?.(0, 5);
+    // 尾羽沿预告的两条金线落下。站在两线之间或中路的玩家，直到屏底仍有空隙。
+    if (wing) {
+      for (const beam of beams) g.fan(beam.x, beam.y, PI / 2, 4, .14, 222, { shape: 'petal', color: 'amber' });
+    } else g.fan(n.x, n.y, PI / 2, 8, .54, 222, { shape: 'petal', color: 'cyan' });
+  }
+  yield* g.wait(.28);
+  raise(g, parts, 0, .38);
+  yield* g.wait(.4);
 }
 
 function* fins(g: G, body: Enemy): Co {
   const fins = pair(g, body, Fin, 'finL', 'blue', '引雷卸鳍', 'fin');
-  body.data.weakLabel = '引雷，或射断鱼鳍';
   yield* g.phase(body, { hp: 850, time: 24, name: '双鳍掀潮' }, function* () {
-    yield* stormSupport(g, fins, '鱼鳍');
+    yield* opening(g, body, fins, '鳍');
+    body.data.weakLabel = '引雷，或射断鱼鳍';
     for (let i = 0; ; i++) {
       const n = fins[i % 2];
       if (n.dead) {
@@ -191,11 +253,11 @@ export function strokeEncloses(pts: readonly number[], px: number, py: number): 
 
 // 鹏翼扇出的风把人推向中路。风刃与印诀错拍，折翼后对应一拍变为进攻窗口。
 function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
-  body.data.weakLabel = '断翼，打开一侧风路';
   body.data.weakWeapon = 'red';
-  yield* stormSupport(g, wings, '鹏翼');
   body.invulnerable = false;
-  // 鲲先用一印，化鹏后先使另一印。即便迅速拆翼，也看得到选择留下的两种招式。
+  yield* opening(g, body, wings, '翼');
+  body.data.weakLabel = '断翼，打开一侧风路';
+  // 鲲先用一印，化鹏后先使另一印。
   yield* enemyTurn(g, body, ally, 1, 174);
   for (let k = 0; ; k++) {
     const w = wings[k % 2];
