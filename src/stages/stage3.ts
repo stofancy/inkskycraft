@@ -12,7 +12,7 @@ import { Leigong } from './stage3_leigong';
 import { stormEncounter, type Storm } from './stage3_storm';
 
 const CHAPTERS=['上天阶','雷公审判','鲲吞天','鹏断律'];
-type Flight='pair'|'stairs'|'vanguard'|'pincer';
+type Flight='pair'|'stairs'|'vanguard'|'pincer'|'scales';
 interface Group {
   bodies:number;
   formation:Flight;
@@ -50,7 +50,7 @@ const clouds:(Group|Trial)[][]=[
     wing(7,'pair',MagnetRing,Hornet,Lawblade), wing(5,'vanguard',Wingfort,JadeShuttle,Hornet),
   ],
   [
-    wing(6,'stairs',Sunwheel,Lawblade,Hornet), wing(5,'vanguard',Balance,SwordCrane,Lancer),
+    wing(6,'stairs',Sunwheel,Lawblade,Hornet), wing(5,'scales',Balance,SwordCrane,Lancer),
     wing(7,'pincer',ThunderRay,JadeShuttle,Hornet), wing(6,'pair',Sunwheel,Hornet,Lawblade),
     trial('seal',Balance), wing(3,'pair',Drum,Lawblade,JadeShuttle),
   ],
@@ -63,6 +63,8 @@ function position(formation:Flight,i:number,count:number,side:number){
   const flank=i%2 ? -side : side;
   const rank=Math.floor((i-1)/2);
   switch(formation){
+    // 两架剑鹤先压外侧，第二排枪骑稍后才锁定躲过双光的落点。
+    case 'scales':return {x:450+flank*(305-rank*95),gap:i%2 ? .08 : 1.45};
     // 成对俯冲时中路保持通畅；合围则从外圈向内收。
     case 'pair':return {x:450+flank*(145+rank%3*68),gap:i%2 ? .09 : .85};
     case 'pincer':return {x:450+flank*(300-rank%4*65),gap:.48};
@@ -79,7 +81,8 @@ function* flight(g:G,w:Group,index:number):Co {
   const formation:Enemy[]=[];
   for(let i=0;i<count;i++){
     const first=i===0;
-    const type=first ? w.leader : w.wings[(i-1)%2];
+    const rank=w.formation==='scales' ? Math.floor((i-1)/2) : i-1;
+    const type=first ? w.leader : w.wings[rank%2];
     const pos=first
       ? {x:w.formation==='stairs'?450-side*185:450,gap:w.formation==='vanguard'?1.1:.62}
       : position(w.formation,i,count,side);
@@ -91,7 +94,7 @@ function* flight(g:G,w:Group,index:number):Co {
     formation.push(n);
     if(i+1<count)yield* g.wait(pos.gap);
   }
-  const span=w.formation==='vanguard'?7.5:w.formation==='pair'?5.2:6.2;
+  const span=w.formation==='vanguard'||w.formation==='scales'?7.5:w.formation==='pair'?5.2:6.2;
   yield* g.until(()=>formation.every(n=>n.dead)||g.t>=start+span,span);
 }
 
