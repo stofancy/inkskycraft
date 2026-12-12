@@ -113,5 +113,6 @@ assert.ok(result.duration >= 25 && result.duration <= 43);
 assert.ok(result.scenes.every(s => s.lives === 3));
 assert.deepEqual(result.scenes.slice(0,4).map(s => s.saved), [1,1,0,1]);
 assert.equal(result.scenes[4].checkpoint, 'PENG');
+assert.equal(result.events.filter(e => e.id === 'line:city').length, 1);
 assert.equal(result.scenes[5].seals, 1);
 assert.equal(result.scenes[5].track, 'clear');

@@ -20,7 +20,8 @@ export function* dive(g: G, body: Enemy, fin: EnemyDef): Co {
   body.data.weakLabel = body.data.weakWeapon = undefined;
   body.data.bodyPhase = 'transform';
   body.invulnerable = body.data.decorative = true;
-  g.caption('衡天', '我一松手，整座城都会掉下去。', 2.2);
+  g.sfx('line:city');
+  g.caption('衡天', '我一松手，整座城都会掉下去！', 3);
   // 鲲的战斗实体由 g.boss 自动收走。独立的甲壳和鳍留给下一段，始终画在鹏身后面。
   const shell = g.spawn({ sprite: body.def.sprite, hp: 1, invulnerable: true, noCollide: true }, body.x, body.y);
   shell.data.contentRole = 'prop';

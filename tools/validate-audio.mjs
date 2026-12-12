@@ -178,6 +178,36 @@ try {
   assert.equal(report.split('\n').length, tracks.length + short.length + 1);
   assert.match(report.split('\n').at(-1), /PROBLEMS: none/);
 
+  // 关配音应立刻截住台词，后续调节音量仍保持静音。音乐和实录音效继续。
+  const voice = await page.evaluate(async () => {
+    const audio = window.audioPreview, samples = audio.diagnostics();
+    const { VOICE_EVENTS } = await import('../src/audio/materials.ts');
+    const { el } = samples.playing.deck;
+    const from = el.currentTime;
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    audio.sfx('line:bridge');
+    await wait(90);
+    let stopped = false;
+    samples.voice.addEventListener('ended', () => { stopped = true; });
+    audio.setVolumes(.8, .7, .8, false);
+    audio.setVolumes(.8, .7, .6);
+    const start = samples.log.length;
+    for (const id of Object.keys(VOICE_EVENTS)) audio.sfx(id);
+    audio.sfx('menu_ok');
+    // 菜单声走前景。再让战场声实际通过混音器，避免读取空闲节点上次的增益。
+    audio.sfx('explode_l');
+    await wait(160);
+    const events = samples.log.slice(start).map(e => e.event);
+    const restored = [samples.G.musicFocus, samples.G.combatFocus].every(bus => bus.gain.value > .98);
+    audio.setVolumes(.8, .7, .8, true);
+    audio.sfx('boss:tongque');
+    const resumed = !!samples.voice;
+    audio.music('title');
+    await wait(60);
+    return { stopped, events, restored, resumed, titleSilent: !samples.voice, music: el.currentTime > from };
+  });
+  assert.deepEqual(voice, { stopped: true, events: ['menu_ok', 'explode_l'], restored: true, resumed: true, titleSilent: true, music: true });
+
   // 竞渡暂停进度与标签页可见性相互独立。重开回到第一阵，曲终后切回页面也不能抢结算重播。
   await page.evaluate(() => window.audioPreview.music('race', .08));
   await page.waitForFunction(() => window.audioPreview.diagnostics().playing.deck.el.currentTime > .4);

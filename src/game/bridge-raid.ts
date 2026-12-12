@@ -147,6 +147,10 @@ export class BridgeRaid {
     s.elapsed += dt;
     if (s.resolved >= 0) {
       if (s.resolved < .38 && s.resolved + dt >= .38) this.w.sfx('roar');
+      if (s.resolved < BUILD_TIME && s.resolved + dt >= BUILD_TIME) {
+        this.w.sfx('line:cross');
+        this.w.say('小满', '着急', '快过桥！我来挡！', 1.9);
+      }
       s.resolved += dt;
     }
     if (e.dead) return;

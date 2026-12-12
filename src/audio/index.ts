@@ -1,7 +1,7 @@
 import type { GameAudio, MusicId } from '../types';
 import { DEFAULT_SETTINGS } from '../types';
 import { buildGraph, focusCue, type Graph } from './engine';
-import { MUSIC_MAP } from './materials';
+import { MUSIC_MAP, VOICE_EVENTS } from './materials';
 import { SampleAudio } from './samples';
 
 export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null } {
@@ -11,7 +11,7 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
   let loading: Promise<void> | undefined;
   let pending: { id: MusicId | null; fade: number } | null = null;
   let musicPaused = false;
-  let { masterVol, musicVol, sfxVol } = DEFAULT_SETTINGS;
+  let { masterVol, musicVol, sfxVol, voiceEnabled } = DEFAULT_SETTINGS;
   let slow = 0;
 
   function applyVolumes() {
@@ -63,6 +63,7 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
     },
     sfx(id, opts) {
       if (!samples || document.hidden || sfxVol <= 0 || (opts?.vol ?? 1) <= 0) return;
+      if (!voiceEnabled && VOICE_EVENTS[id]) return;
       if (ctx?.state === 'suspended') resume();
       samples.sfx(id, opts);
     },
@@ -89,10 +90,12 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
     setBrushLoop(active, speed = 0) {
       samples?.setBrushLoop(active, speed);
     },
-    setVolumes(m, mu, s) {
+    setVolumes(m, mu, s, voices = voiceEnabled) {
       masterVol = m;
       musicVol = mu;
       sfxVol = s;
+      if (voiceEnabled && !voices) samples?.stopVoice();
+      voiceEnabled = voices;
       applyVolumes();
     },
     beat() {

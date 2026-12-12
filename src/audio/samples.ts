@@ -15,7 +15,7 @@ interface Track { deck: Deck; id: MusicId }
 type State = 'idle' | 'loading' | 'ready' | 'failed';
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
 
-/** 配乐原速流式播放。所有短音取自录音，暂未加载的声音直接跳过。 */
+/** 配乐原速流式播放。音效和配音只播放音频文件，暂未加载的声音直接跳过。 */
 export class SampleAudio {
   readonly status: Record<string, State> = {};
   readonly log: { event: string; material: string; time: number }[] = [];
@@ -24,7 +24,9 @@ export class SampleAudio {
   private decks = new Map<MusicId, Deck>();
   private track: Track | null = null;
   private pending?: Track & { fade: number };
+  private readonly actionBus: GainNode;
   private voice?: AudioBufferSourceNode;
+  private voiceGain?: GainNode;
   private brush?: { src: AudioBufferSourceNode; gain: GainNode };
   private oars?: { src: AudioBufferSourceNode; gain: GainNode };
   private sequence: Record<string, number> = {};
@@ -33,6 +35,8 @@ export class SampleAudio {
   private backgroundCount = 0;
 
   constructor(private G: Graph) {
+    this.actionBus = G.ctx.createGain();
+    this.actionBus.connect(G.heroBus);
     for (const m of MUSIC_MATERIALS) this.status[m.id] = 'idle';
   }
 
@@ -40,6 +44,8 @@ export class SampleAudio {
     // 开头的交互先就绪，避免几十个请求同时和第一首长曲抢带宽。
     const queue = SFX_MATERIALS.slice().sort((a, b) => priority(b.id) - priority(a.id));
     function priority(key: string) {
+      if (key === 'xiaoman-bridge') return 3;
+      if (key === 'xiaoman-cross') return 2;
       if (key === 'ending_oars_1') return -1;
       return /^(menu_|roar_|brush_|shot_red_)/.test(key) ? 2 : key.endsWith('_1') ? 1 : 0;
     }
@@ -95,6 +101,7 @@ export class SampleAudio {
   get playing() { return this.track; }
 
   music(id: MusicId | null, fade: number) {
+    if (id === 'title') this.stopVoice();
     // 提前离开「循声寻舟」时收住水声，即使尾声配乐还没加载完。
     if (this.oars && id !== 'ending') {
       const t = this.G.ctx.currentTime;
@@ -168,7 +175,7 @@ export class SampleAudio {
 
   /** 笔停时纸面安静。只有实际移动才逐渐带出摩擦声。 */
   setBrushLoop(active: boolean, speed: number) {
-    const { ctx, heroBus } = this.G;
+    const { ctx } = this.G;
     const t = ctx.currentTime;
     if (!active) {
       if (!this.brush) return;
@@ -185,7 +192,7 @@ export class SampleAudio {
       src.buffer = b;
       src.loop = true;
       gain.gain.value = 0;
-      src.connect(gain).connect(heroBus);
+      src.connect(gain).connect(this.actionBus);
       src.onended = () => { src.disconnect(); gain.disconnect(); };
       src.start();
       this.brush = { src, gain };
@@ -195,13 +202,33 @@ export class SampleAudio {
     this.brush.gain.gain.setTargetAtTime(level * clamp(speed / 670, 0, 1), t, .025);
   }
 
+  stopVoice() {
+    if (!this.voice) return;
+    const t = this.G.ctx.currentTime;
+    this.voiceGain?.gain.setTargetAtTime(0, t, .004);
+    this.voice.stop(t + .025);
+    this.voice = undefined;
+    this.voiceGain = undefined;
+    this.actionBus.gain.cancelScheduledValues(t);
+    this.actionBus.gain.setTargetAtTime(1, t, .025);
+    // 关配音或离开战场后，别让被打断的台词继续压低配乐和战场音。
+    if (t < this.G.mixUntil) {
+      this.G.mixUntil = t;
+      for (const bus of [this.G.musicFocus, this.G.combatFocus]) {
+        bus.gain.cancelScheduledValues(t);
+        bus.gain.setTargetAtTime(1, t, .025);
+      }
+    }
+  }
+
   private speak(id: string, variants: string[], level: number) {
     const { ctx, heroBus } = this.G;
     const t = ctx.currentTime;
     const companion = id.startsWith('companion:');
+    const line = id.startsWith('line:');
     if (companion) {
       if (this.voice || t < this.G.mixUntil || t - this.lastCompanion < 10 || t - this.lastVoice < 4) return;
-    } else if (!id.startsWith('boss:') && t - this.lastCompanion > .05 && (this.voice || t - this.lastVoice < 2)) return;
+    } else if (!line && !id.startsWith('boss:') && t - this.lastCompanion > .05 && (this.voice || t - this.lastVoice < 4)) return;
     const n = this.sequence[id] ?? 0;
     const key = variants[n % variants.length];
     const b = this.buffers.get(key);
@@ -209,19 +236,31 @@ export class SampleAudio {
     this.sequence[id] = n + 1;
     this.lastVoice = t;
     if (companion) this.lastCompanion = t;
-    this.voice?.stop();
+    // 剧情台词跟随场上事件，遇到还未念完的短口令时先淡出旧声。
+    if (this.voice) this.stopVoice();
     const src = ctx.createBufferSource(), gain = ctx.createGain();
     src.buffer = b;
-    gain.gain.value = level * (companion ? .74 : .88);
+    gain.gain.value = level * (companion ? .74 : line ? 1 : .88);
+    // 只给整句对白留空间。过桥时兽吼仍在，鲲说完最后一个字再放开入水声。
+    if (line) {
+      const p = this.actionBus.gain;
+      p.cancelScheduledValues(t);
+      p.setTargetAtTime(.53, t, .038);
+      p.setTargetAtTime(1, t + Math.max(.1, b.duration - .2), .1);
+    }
     src.connect(gain).connect(heroBus);
     this.voice = src;
+    this.voiceGain = gain;
     src.onended = () => {
       src.disconnect();
       gain.disconnect();
-      if (this.voice === src) this.voice = undefined;
+      if (this.voice === src) {
+        this.voice = undefined;
+        this.voiceGain = undefined;
+      }
     };
     src.start();
-    focusCue(this.G, Math.min(1.8, b.duration), .38);
+    focusCue(this.G, Math.min(line ? 3 : 1.8, b.duration), line ? .27 : .38);
     this.record(id, key);
   }
 
@@ -256,7 +295,7 @@ export class SampleAudio {
       src.buffer = b;
       gain.gain.value = level * cue.gain;
       src.connect(gain);
-      const dest = cue.foreground ? this.G.heroBus : this.G.combatFocus;
+      const dest = cue.foreground ? this.actionBus : this.G.combatFocus;
       const pan = opts.pan && Number.isFinite(opts.pan) ? ctx.createStereoPanner() : null;
       if (pan) {
         pan.pan.value = clamp(opts.pan!, -.85, .85);

@@ -18,9 +18,9 @@ for (const id of Object.keys(NAMES)) {
 // 台词 ID -> [说话人, 表情, 台词, 时长]
 type Line = [string, Expr, string, number];
 const LINES: Record<string, Line> = {
-  'M1-0-00': ['xiaoman', 'alarmed', '桥塌了！炮台后面还困着三个人！', 4],
-  'M1-CLEAR': ['xiaoman', 'smug', '三个人都上岸了！我来拦车。', 2.5],
-  'M1-BACK': ['xiaoman', 'alarmed', '左岸还有人！我把车队引开。', 2.5],
+  'M1-0-00': ['xiaoman', 'alarmed', '桥塌了！左岸还有三个人！', 4],
+  'M1-CLEAR': ['xiaoman', 'smug', '都过去了！车队交给我！', 2.5],
+  'M1-BACK': ['xiaoman', 'alarmed', '左岸还有人！我把车队引开！', 2.5],
   'M1-0-02': ['zhangmen', 'calm', '纸龙刚报过平安。桥上今天没人。', 3],
   'M1-0-03': ['moyuan', 'alarmed', '可我拍到了他们举灯求救！', 2.8],
   'M1-0-05': ['chiyan', 'calm', '紫线连着供墨盘。盘一碎，两门炮都哑火。', 3.5],
@@ -56,6 +56,9 @@ export function sayLine(g: G, id: string, opts: { spaced?: boolean; after?: stri
   if (opts.after && !played.has(opts.after)) return false;
   if (opts.spaced && g.t - lastAt < 4.5) return false;
   played.add(id); lastAt = g.t;
+  if (id === 'M1-0-00') g.sfx('line:bridge');
+  if (id === 'M1-CLEAR') g.sfx('line:clear');
+  if (id === 'M1-BACK') g.sfx('line:return');
   g.say(actors[l[0]], LABEL[l[1]], l[2], l[3]);
   return true;
 }
@@ -63,7 +66,8 @@ export function sayLine(g: G, id: string, opts: { spaced?: boolean; after?: stri
 /** 普通遭遇对白：encounter 开始时按 chapter/round 查表。 */
 export function sayEncounter(g: G, chapter: number, round: number): void {
   if (chapter === 0 && round === 5 && g.rescued) {
-    g.say('工头', '得意', '刚才多亏你！左炮我来拖，你打紫线那头的供墨盘！', 3.8);
+    g.sfx('line:tow');
+    g.say('工头', '得意', '小满！左炮我来拖，你去打供墨盘！', 3.8);
     return;
   }
   if (chapter === 0 && round === 1) {

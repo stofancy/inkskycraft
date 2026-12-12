@@ -89,6 +89,7 @@ node tools/validate-expansion.mjs http://127.0.0.1:5173/
 
 - 配乐选用 Musopen 的管弦乐录音，含 Czech National Symphony Orchestra 的演奏。古琴、琴箫和京剧锣鼓录音来自 RafaelCaro 与 xserra。原曲、剪辑说明及许可见[配乐与音效署名](public/audio/credits.html)，游戏尾声也可打开试听。
 - 战场拟音取自 Freesound 和 Versilian Studios 的 Versilian Community Sample Library，详见[录音来源与用途](docs/audio/foley.md)。
+- 小满、工头、衡天的 15 段中文配音使用 MiniMax Speech 2.8 HD 生成，另保留项目已有的 9 段配音。可在设置里单独关闭[配音](docs/audio/dialogue.md)。
 - 字体许可见[朱雀仿宋](assets/fonts/Zhuque-OFL.txt)和 [Noto Serif CJK](assets/fonts/Noto-OFL.txt)。
 
 项目整体尚未声明授权。转载、分发或商用前请联系作者，第三方素材遵循各自许可。

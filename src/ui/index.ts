@@ -1322,6 +1322,7 @@ export function createUI(): GameUI & PresentationUI {
       slider('主音量', 'masterVol', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'),
       slider('音乐', 'musicVol', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'),
       slider('音效', 'sfxVol', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'),
+      tog('配音', () => settings.voiceEnabled, (v) => { settings.voiceEnabled = v; }, '开', '关'),
       tog('显示帧率', () => settings.showFps, (v) => { settings.showFps = v; }, '开', '关'),
       item('返 回', () => backToBase()),
     ];

@@ -86,6 +86,8 @@ const result = await record(() => {
 
 assert.equal(result.marks[0][2], 2, '开局应斩断双炮并接到火力');
 assert.equal(result.saved, 3);
+assert.deepEqual(result.events.filter(e => e.id.startsWith('line:')).map(e => e.id),
+  ['line:bridge', 'line:cross', 'line:clear']);
 assert.equal(result.lives, 3);
 assert.equal(result.state, 'playing');
 assert.ok(result.marks.at(-1)[2] >= 1, '刚学会的第一招应能斩断车阵');

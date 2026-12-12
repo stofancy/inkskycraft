@@ -19,11 +19,17 @@ export const MUSIC_MAP: Record<MusicId, Track> = {
 };
 
 export const VOICE_EVENTS: Record<string, string[]> = {
-  'move:guard': ['xiaoman-guard'],
-  'move:cut': ['xiaoman-cut'],
-  'move:dash': ['xiaoman-dash'],
+  'line:bridge': ['xiaoman-bridge'],
+  'line:cross': ['xiaoman-cross'],
+  'line:clear': ['xiaoman-clear'],
+  'line:return': ['xiaoman-return'],
+  'line:tow': ['worker-tow'],
+  'line:city': ['kun-city'],
+  'move:guard': ['xiaoman-guard', 'xiaoman-guard-2'],
+  'move:cut': ['xiaoman-cut', 'xiaoman-cut-2'],
+  'move:dash': ['xiaoman-dash', 'xiaoman-dash-2'],
   'move:assist': ['xiaoman-assist'],
-  'move:counter': ['xiaoman-counter'],
+  'move:counter': ['xiaoman-counter', 'xiaoman-counter-2'],
   'companion:chiyan': ['chiyan-attack', 'chiyan-hit'],
   'companion:laodun': ['laodun-shield', 'laodun-block'],
   'companion:moyuan': ['moyuan-bind', 'moyuan-hit'],
@@ -42,7 +48,7 @@ export const TAKES = {
 } as const;
 
 export type Clip = keyof typeof TAKES;
-export type Effect = Exclude<Sfx, `move:${string}` | `companion:${string}` | `boss:${string}`>;
+export type Effect = Exclude<Sfx, `move:${string}` | `companion:${string}` | `boss:${string}` | `line:${string}`>;
 export const EFFECTS: Record<Effect, Clip> = {
   shot_red: 'shot_red', shot_blue: 'shot_blue', shot_purple: 'shot_purple', missile: 'shot_purple',
   hit: 'hit', hit_red: 'hit', hit_blue: 'hit', hit_purple: 'hit', hit_armor: 'hit_armor',

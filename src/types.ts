@@ -42,6 +42,7 @@ export interface Settings {
   masterVol: number; // 0..1
   musicVol: number;  // 0..1
   sfxVol: number;    // 0..1
+  voiceEnabled: boolean;
   showFps: boolean;
 }
 
@@ -54,6 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   masterVol: 0.8,
   musicVol: 0.7,
   sfxVol: 0.8,
+  voiceEnabled: true,
   showFps: false,
 };
 
@@ -240,6 +242,7 @@ export type Sfx =
   | 'brush_start' | 'brush_release' | 'bullet_time' | 'slash' | 'seal'
   | 'roar' | 'ricochet' | 'rush' | 'plank' | 'safe' | 'lamp' | 'festival'
   | 'metamorph_dive' | 'metamorph_wings' | 'ending_oars'
+  | `line:${'bridge' | 'cross' | 'clear' | 'return' | 'tow' | 'city'}`
   | 'counter_success' | 'counter_fail' | 'skill_unlock'
   | 'player_die' | 'extend' | 'warning'
   | 'menu_move' | 'menu_ok' | 'menu_back'
@@ -273,6 +276,6 @@ export interface GameAudio {
   setSlowmo(amount: number): void;
   /** 执笔循环音效：active=false 停止，speed 为笔尖速率（像素/秒）。 */
   setBrushLoop?(active: boolean, speed?: number): void;
-  setVolumes(master: number, music: number, sfx: number): void;
+  setVolumes(master: number, music: number, sfx: number, voiceEnabled?: boolean): void;
   beat(): BeatInfo;
 }
