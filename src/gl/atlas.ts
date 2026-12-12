@@ -1,9 +1,9 @@
 // 把 SpriteDef 烘焙进两张独立装箱的 TEXTURE_2D_ARRAY（albedo + 紧凑 glow）：
-// 1. 同 sheet.image 家族共享图集 UV（立省 112 帧）；2. PNG 帧不超原图分辨率放大；
-// 3. glow 独立紧凑装箱（VRAM 降 70%+）；4. 仅敌机按需抽帧 bakeMask，其余直传 canvas 零 getImageData 回读。
+// 同源分镜共享 UV，PNG 不超源分辨率放大。只回读需要碰撞遮罩的帧，同列相邻帧合并上传。
 import type { SpriteDef } from '../art/types';
 import { drawSprite, loadSpriteImages, spriteFrames } from '../art/images';
 import type { GL } from './util';
+import { ATLAS_LOD, ATLAS_PAD as PAD, packAtlas, type AtlasRect } from './atlas-pack';
 
 interface GlowRect { layer: number; u0: number; v0: number; u1: number; v1: number }
 interface SpriteFrame { layer: number; u0: number; v0: number; u1: number; v1: number; glow?: GlowRect }
@@ -26,28 +26,33 @@ export interface SpriteInfo {
 export const MASK_CELL = 4;
 const MASK_ALPHA = 90;
 
-function bakeMask(info: SpriteInfo, data: Uint8ClampedArray, pw: number, ph: number, sx: number, sy: number): void {
+function bakeMask(info: SpriteInfo, image: ImageData, job: PackJob, offsetY: number): void {
+  const { drawW: pw, drawH: ph } = job;
+  const { data, width } = image;
+  const sx = pw / info.w, sy = ph / info.h;
   const { maskW, maskH, w, h, mask } = info;
+  let r2 = info.maskR ** 2;
   for (let cj = 0; cj < maskH; cj++) {
     const y0 = Math.max(0, Math.round(ph / 2 + (-h / 2 + cj * MASK_CELL) * sy));
     const y1 = Math.min(ph, Math.max(y0 + 1, Math.round(ph / 2 + (-h / 2 + (cj + 1) * MASK_CELL) * sy)));
+    const fy = Math.max(Math.abs(-h / 2 + cj * MASK_CELL - info.pivot[1]), Math.abs(-h / 2 + (cj + 1) * MASK_CELL - info.pivot[1]));
     for (let ci = 0; ci < maskW; ci++) {
       if (mask[cj * maskW + ci]) continue;
       const x0 = Math.max(0, Math.round(pw / 2 + (-w / 2 + ci * MASK_CELL) * sx));
       const x1 = Math.min(pw, Math.max(x0 + 1, Math.round(pw / 2 + (-w / 2 + (ci + 1) * MASK_CELL) * sx)));
       let solid = false;
       for (let y = y0; y < y1 && !solid; y++) {
-        for (let x = x0, k = (y * pw + x0) * 4 + 3; x < x1; x++, k += 4) {
+        for (let x = x0, k = ((y + offsetY + PAD) * width + x0 + PAD) * 4 + 3; x < x1; x++, k += 4) {
           if (data[k] >= MASK_ALPHA) { solid = true; break; }
         }
       }
       if (!solid) continue;
       mask[cj * maskW + ci] = 1;
       const fx = Math.max(Math.abs(-w / 2 + ci * MASK_CELL - info.pivot[0]), Math.abs(-w / 2 + (ci + 1) * MASK_CELL - info.pivot[0]));
-      const fy = Math.max(Math.abs(-h / 2 + cj * MASK_CELL - info.pivot[1]), Math.abs(-h / 2 + (cj + 1) * MASK_CELL - info.pivot[1]));
-      info.maskR = Math.max(info.maskR, Math.hypot(fx, fy));
+      r2 = Math.max(r2, fx * fx + fy * fy);
     }
   }
+  info.maskR = Math.sqrt(r2);
 }
 
 /** 按比例重采样共享同源分镜的碰撞遮罩（免去重复绘制和像素回读）。 */
@@ -76,31 +81,9 @@ const MISSING: SpriteDef = {
   },
 };
 
-interface PackJob {
-  def: SpriteDef; frame: number; kind: 'albedo' | 'glow';
-  pw: number; ph: number; drawW: number; drawH: number;
-  x: number; y: number; layer: number;
-}
-
-function packJobs(jobs: PackJob[], maxTex: number): { texSize: number; layers: number } {
-  if (!jobs.length) return { texSize: 16, layers: 1 };
-  jobs.sort((a, b) => b.ph - a.ph);
-  let maxDim = 0, area = 0;
-  for (const j of jobs) { maxDim = Math.max(maxDim, j.pw, j.ph); area += j.pw * j.ph; }
-  // 根据实际所需面积选择最小 2 次幂贴图边长，避免 glow 少量贴图白占 4096²
-  let texSize = 512;
-  while (texSize < maxTex && (texSize < maxDim || texSize * texSize < area * 1.35)) texSize <<= 1;
-  texSize = Math.min(texSize, maxTex);
-  let layer = 0, x = 0, y = 0, rowH = 0;
-  for (const j of jobs) {
-    if (j.pw > texSize || j.ph > texSize) throw new Error(`精灵 ${j.def.id} 超出图集尺寸`);
-    if (x + j.pw > texSize) { x = 0; y += rowH; rowH = 0; }
-    if (y + j.ph > texSize) { layer++; x = 0; y = 0; rowH = 0; }
-    j.x = x; j.y = y; j.layer = layer;
-    x += j.pw;
-    rowH = Math.max(rowH, j.ph);
-  }
-  return { texSize, layers: layer + 1 };
+interface PackJob extends AtlasRect {
+  def: SpriteDef; frame: number; kind: 'albedo' | 'masked' | 'glow';
+  drawW: number; drawH: number;
 }
 
 export class Atlas {
@@ -114,7 +97,6 @@ export class Atlas {
 
   async build(defs: SpriteDef[], scale: number, onProgress?: (p: number) => void): Promise<void> {
     const gl = this.gl;
-    const PAD = 8;
     const list = [...defs.filter((d) => !d.id.startsWith('preview_')), MISSING];
     const images = await loadSpriteImages(list);
 
@@ -133,6 +115,7 @@ export class Atlas {
       uniqueDefs.push(def);
     }
 
+    const masks = new Set(list.filter(d => this.needsMask(d.id)).map(d => d.id));
     const albJobs: PackJob[] = [];
     const glowJobs: PackJob[] = [];
     for (const def of uniqueDefs) {
@@ -153,20 +136,25 @@ export class Atlas {
       }
       const pw = targetW + PAD * 2, ph = targetH + PAD * 2;
       for (let f = 0; f < n; f++) {
-        albJobs.push({ def, frame: f, kind: 'albedo', pw, ph, drawW: targetW, drawH: targetH, x: 0, y: 0, layer: 0 });
+        const mask = masks.has(def.id) && (n < 8 || f % 4 === 0);
+        albJobs.push({ def, frame: f, kind: mask ? 'masked' : 'albedo', pw, ph, drawW: targetW, drawH: targetH, x: 0, y: 0, layer: 0 });
         if (def.glow) glowJobs.push({ def, frame: f, kind: 'glow', pw, ph, drawW: targetW, drawH: targetH, x: 0, y: 0, layer: 0 });
       }
     }
 
     const maxTex = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, 4096);
-    const albPack = packJobs(albJobs, maxTex);
-    const glowPack = packJobs(glowJobs, maxTex);
+    const maxLayers = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number;
+    // 稳定排序使同尺寸的抽样帧相邻，合批时无需回读未抽样帧。
+    albJobs.sort((a, b) => Number(b.kind === 'masked') - Number(a.kind === 'masked'));
+    const albPack = packAtlas(albJobs, maxTex, maxLayers);
+    const glowPack = packAtlas(glowJobs, maxTex, maxLayers);
 
-    const mk = (size: number, layers: number) => {
+    const mk = ({ width, height, layers }: typeof albPack) => {
       const t = gl.createTexture()!;
-      const levels = Math.floor(Math.log2(size)) + 1;
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
-      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.SRGB8_ALPHA8, size, size, layers);
+      // 再向下采样会把相邻精灵混到同一纹素。显式投影 LOD 也必须遵守此边界。
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, ATLAS_LOD + 1, gl.SRGB8_ALPHA8, width, height, layers);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, ATLAS_LOD);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -175,12 +163,12 @@ export class Atlas {
       if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
       return t;
     };
-    this.albedo = mk(albPack.texSize, albPack.layers);
-    this.glow = mk(glowPack.texSize, glowPack.layers);
+    this.albedo = mk(albPack);
+    this.glow = mk(glowPack);
 
     // 预建全部 SpriteInfo（含独立条目）
     for (const def of uniqueDefs) {
-      const masked = this.needsMask(def.id);
+      const masked = masks.has(def.id);
       const mw = masked ? Math.ceil(def.w / MASK_CELL) : 0;
       const mh = masked ? Math.ceil(def.h / MASK_CELL) : 0;
       this.map.set(def.id, {
@@ -190,11 +178,12 @@ export class Atlas {
       });
     }
 
+    // 暂存画布的面积不超过最大单帧所需的宽和高，不分配一整层的 CPU 副本。
     const canvas = document.createElement('canvas');
-    // 已按高度降序排好，直接以最大尺寸初始化画布，全程零重建
-    let maxW = 16, maxH = 16;
-    for (const j of albJobs) { if (j.pw > maxW) maxW = j.pw; if (j.ph > maxH) maxH = j.ph; }
-    canvas.width = maxW; canvas.height = maxH;
+    let maxW = 0, maxH = 0;
+    for (const j of albJobs) { maxW = Math.max(maxW, j.pw); maxH = Math.max(maxH, j.ph); }
+    canvas.width = maxW;
+    canvas.height = maxH;
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
 
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
@@ -203,49 +192,60 @@ export class Atlas {
     let done = 0;
     let last = performance.now();
 
-    const runBatch = async (jobs: PackJob[], tex: WebGLTexture, texSize: number) => {
+    const runBatch = async (jobs: PackJob[], tex: WebGLTexture, { width, height }: typeof albPack) => {
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-      for (let i = 0; i < jobs.length; i++) {
-        const j = jobs[i];
-        const info = this.map.get(j.def.id)!;
-        const sx = j.drawW / j.def.w, sy = j.drawH / j.def.h;
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalAlpha = 1;
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.filter = 'none';
-        ctx.clearRect(0, 0, j.pw, j.ph);
-        if (j.kind === 'glow') { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, j.pw, j.ph); }
-        ctx.save();
-        ctx.setTransform(sx, 0, 0, sy, j.pw / 2, j.ph / 2);
-        ctx.beginPath();
-        ctx.rect(-j.def.w / 2, -j.def.h / 2, j.def.w, j.def.h);
-        ctx.clip();
-        try {
-          if (j.kind === 'albedo') drawSprite(ctx, j.def, j.frame, images);
-          else j.def.glow!.call(j.def, ctx, j.frame);
-        } catch (e) {
-          console.error(`精灵 ${j.def.id} 绘制失败`, e);
+      jobs.sort((a, b) => b.pw - a.pw || a.layer - b.layer || a.x - b.x || a.y - b.y);
+      for (let i = 0; i < jobs.length;) {
+        const start = i, first = jobs[i];
+        // 按宽度递减分批，宽度减半才缩一次画布，避免为小图反复提交最大画布。
+        if (first.pw > canvas.width || first.pw * 2 <= canvas.width) canvas.width = first.pw;
+        let end = i + 1, rows = first.ph;
+        while (end < jobs.length) {
+          const next = jobs[end];
+          if (next.kind !== first.kind || next.layer !== first.layer || next.x !== first.x || next.pw !== first.pw
+            || next.y !== first.y + rows || rows + next.ph > maxH) break;
+          rows += next.ph;
+          end++;
         }
-        ctx.restore();
+        if (first.kind === 'glow') {
+          ctx.fillStyle = '#000';
+          ctx.fillRect(0, 0, first.pw, rows);
+        } else ctx.clearRect(0, 0, first.pw, rows);
 
-        // 按需回读做碰撞遮罩（16 帧分镜每 4 帧抽样 1 次并集），其余直传 canvas 零回读
-        const doMask = j.kind === 'albedo' && info.maskW > 0 && (j.def.frames && j.def.frames >= 8 ? j.frame % 4 === 0 : true);
-        if (doMask) {
-          const img = ctx.getImageData(0, 0, j.pw, j.ph);
-          gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, j.x, j.y, j.layer, j.pw, j.ph, 1, gl.RGBA, gl.UNSIGNED_BYTE, img);
-          bakeMask(info, img.data, j.pw, j.ph, sx, sy);
-        } else {
-          gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, j.x, j.y, j.layer, j.pw, j.ph, 1, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-        }
+        for (; i < end; i++) {
+          const j = jobs[i], y = j.y - first.y;
+          const info = this.map.get(j.def.id)!;
+          const sx = j.drawW / j.def.w, sy = j.drawH / j.def.h;
+          // 网格取整多出的空间只放在右侧和底部，原图中心与像素边界保持不变。
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(PAD, y + PAD, j.drawW, j.drawH);
+          ctx.clip();
+          ctx.setTransform(sx, 0, 0, sy, PAD + j.drawW / 2, y + PAD + j.drawH / 2);
+          try {
+            if (j.kind !== 'glow') drawSprite(ctx, j.def, j.frame, images);
+            else j.def.glow!.call(j.def, ctx, j.frame);
+          } catch (e) {
+            console.error(`精灵 ${j.def.id} 绘制失败`, e);
+          }
+          ctx.restore();
 
-        const u0 = (j.x + PAD) / texSize, v0 = (j.y + PAD) / texSize;
-        const u1 = (j.x + j.pw - PAD) / texSize, v1 = (j.y + j.ph - PAD) / texSize;
-        if (j.kind === 'albedo') {
-          info.frames[j.frame] = { layer: j.layer, u0, v0, u1, v1 };
-        } else {
-          info.frames[j.frame].glow = { layer: j.layer, u0, v0, u1, v1 };
+          const u0 = (j.x + PAD) / width, v0 = (j.y + PAD) / height;
+          const u1 = (j.x + PAD + j.drawW) / width, v1 = (j.y + PAD + j.drawH) / height;
+          const frame = { layer: j.layer, u0, v0, u1, v1 };
+          if (j.kind !== 'glow') info.frames[j.frame] = frame;
+          else info.frames[j.frame].glow = frame;
+          done++;
         }
-        done++;
+        // 同批遮罩共享一次回读，并将同一份像素直接交给 WebGL。
+        const image = first.kind === 'masked' ? ctx.getImageData(0, 0, first.pw, rows) : null;
+        if (image) {
+          for (let k = start; k < end; k++) {
+            const j = jobs[k];
+            bakeMask(this.map.get(j.def.id)!, image, j, j.y - first.y);
+          }
+        }
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, first.x, first.y, first.layer, first.pw, rows, 1, gl.RGBA, gl.UNSIGNED_BYTE, image ?? canvas);
         if (performance.now() - last > 28) {
           onProgress?.(done / totalJobs);
           await new Promise((r) => setTimeout(r, 0));
@@ -256,13 +256,13 @@ export class Atlas {
       }
     };
 
-    await runBatch(albJobs, this.albedo, albPack.texSize);
-    await runBatch(glowJobs, this.glow, glowPack.texSize);
+    await runBatch(albJobs, this.albedo, albPack);
+    await runBatch(glowJobs, this.glow, glowPack);
 
     // 绑定同族别名（共享已烘焙 UV，按各自逻辑尺寸快速映射碰撞遮罩）
     for (const { def, canonical } of aliases) {
       const src = this.map.get(canonical.id)!;
-      const masked = this.needsMask(def.id);
+      const masked = masks.has(def.id);
       const mw = masked ? Math.ceil(def.w / MASK_CELL) : 0;
       const mh = masked ? Math.ceil(def.h / MASK_CELL) : 0;
       const info: SpriteInfo = {
