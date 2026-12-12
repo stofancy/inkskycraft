@@ -2,12 +2,14 @@ import type { BgDef } from './header';
 import type { Bg3D } from '../gl/scene3d';
 
 /**
- * 第三幕 · 云海雷（纯体积快路径：跳过无用高度图/地形光栅/墨线，用预烘焙 3D Worley 纹理替代 8 邻格循环，移除全部死计算）。
+ * 第三幕 · 云海雷。P0 控制风暴、云量、城市显现和雷光。
+ * P1 控制风速、引雷点亮的街数 (0…5)、坠落和停坠进度。
+ * 浮城复用云海的合成通道，位于体积云之前、敌机和弹幕之后。
  */
 const GLSL = `
 vec3 sunDir() { return normalize(vec3(-0.55, -0.45, 0.75)); }
-vec3 paperTone() { return mix(hexc(0xf6e2bc), hexc(0xb4b2bc), uP0.x); }
-vec3 inkTone() { return mix(hexc(0x4a3f60), hexc(0x24242c), uP0.x) / vec3(0.86); }
+vec3 paperTone() { return mix(hexc(0xf6e2bc), hexc(0x9195b4), uP0.x * (1.0 - uP1.w)); }
+vec3 inkTone() { return mix(hexc(0x4a3f60), hexc(0x182549), uP0.x * (1.0 - uP1.w)) / vec3(0.86); }
 
 float cloudCover() { return mix(0.30, 0.64, uP0.y) + 0.07 * uP0.x; }
 float spd() { return uP1.x * (1.0 + 0.5 * uP0.w); }
@@ -41,7 +43,7 @@ const float B_TOP = 470.0, B_BOT = -330.0;
 vec2 boltState() {
   float t8 = floor(uTime * 0.9), ph = fract(uTime * 0.9);
   float r8 = hash21(vec2(t8, 3.0));
-  float autoF = step(0.30, r8) * smoothstep(0.05, 0.4, uP0.x) * uP1.y * exp(-ph * 7.0) * (0.6 + 0.4 * sin(ph * 60.0));
+  float autoF = step(0.30, r8) * smoothstep(0.05, 0.4, uP0.x) * 0.40 * (1.0 - uP1.w) * exp(-ph * 7.0) * (0.6 + 0.4 * sin(ph * 60.0));
   float f = max(uFlash, autoF);
   return vec2(f, uFlash > autoF ? floor(uTime * 4.0) : t8);
 }
@@ -163,7 +165,7 @@ void main() {
   vec3 c = absorb(paper, inkT, D * mix(1.5, 1.35, storm));
   float lit = clamp(Ldir / max(cov, 1e-3) - 0.5, 0.0, 1.0);
   c *= mix(vec3(1.0), vec3(1.10, 0.98, 0.82), lit * (1.0 - storm));
-  c *= 1.0 + storm * 1.6 * (1.0 - D);
+  c *= 1.0 + storm * 0.48 * (1.0 - D);
   c += hexc(0xd0c4ff) * Eavg * 0.5;
   c += hexc(0xc08cff) * uP0.w * 0.10 * (1.0 - uBeat) * cov;
   o = vec4(c * cov, T);
@@ -172,23 +174,111 @@ void main() {
 const HOOK = `
 float segD(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0)); }
 
-float palaceTower(vec2 uv, float cx, float base, float ht, float wid) {
-  vec2 p = uv - vec2(cx, base);
-  float island = (1.0 - smoothstep(0.0, 0.002, abs(p.x) - wid * 1.9 * clamp(1.0 + p.y * 14.0, 0.0, 1.0)))
-    * smoothstep(-0.04, -0.036, p.y) * (1.0 - smoothstep(0.0, 0.002, p.y));
-  float body = (1.0 - smoothstep(0.0, 0.002, abs(p.x) - wid))
-    * (1.0 - smoothstep(0.0, 0.002, -p.y)) * (1.0 - smoothstep(ht * 0.8, ht * 0.8 + 0.002, p.y));
-  float roof = 0.0;
-  for (int i = 0; i < 3; i++) {
-    float yy = ht * (0.36 + 0.23 * float(i));
-    float w = wid * (1.7 - 0.22 * float(i));
-    float eave = (1.0 - smoothstep(0.0, 0.002, abs(p.x) - w * (1.0 - clamp((p.y - yy) * 35.0, 0.0, 0.4))))
-      * (1.0 - smoothstep(0.0, 0.002, yy - p.y)) * (1.0 - smoothstep(yy + 0.012, yy + 0.014, p.y));
-    roof = max(roof, eave);
+// 每片元只落在一条街上。五街的灯数、坠城深度和停坠进度由关卡传入。
+// 已经引下的雷托起对应的街区，余下街区继续下坠、倾斜、剥落。
+float streetHeight(float i) {
+  float held = sat1(uP1.y - i);
+  float fall = uP1.z * (1.0 - held * 0.72);
+  return 468.0 - abs(i - 2.0) * 18.0 - 149.0 * fall + 28.0 * uP1.w
+    + (3.0 + fall * 7.0) * sin(1.3 * uTime + 2.0 * i);
+}
+
+vec3 floatingCity(vec3 sky, vec2 fp) {
+  if (fp.y > 696.0) return sky;
+  float i = floor(fp.x / 180.0);
+  float held = sat1(uP1.y - i), peace = uP1.w;
+  // 停坠后余晖会照亮全城，只有送到的雷才能点亮整条街的灯。
+  float danger = uP1.z * (1.0 - held), lit = held * (0.80 + 0.20 * peace);
+  float base = streetHeight(i);
+  float x = fp.x - 180.0 * i - 90.0, a = abs(x);
+  float slope = sign(i - 2.3) * danger * 0.14;
+  float y = fp.y - base + slope * x;
+  float distanceToCenter = abs(i - 2.0);
+  float levels = 4.0 - distanceToCenter;
+  float gleam = 0.95 + 0.05 * sin(3.0 * uTime + i);
+  vec3 ink = hexc(0x211d34), stone = hexc(0x624357), gold = hexc(0xffac4a);
+  vec3 amber = mix(hexc(0xb58464), hexc(0xffde78) * 1.40, lit * gleam);
+  float approach = max(max(uP0.z, uP1.z), peace);
+  float opacity = 0.68 + 0.18 * approach + 0.13 * lit;
+  vec3 c = sky;
+  // 云光在屋脊后散开，托举的金丝从下城沿岩根上行。
+  vec2 glow = vec2(x, y - 21.0) / vec2(88.0, 94.0);
+  float light = exp(-dot(glow,glow)) * (1.0 - smoothstep(55.0,90.0,a));
+  float ignite = 4.0 * held * (1.0 - held);
+  c += (gold * (0.14 + 0.41 * lit + ignite) + hexc(0xff7046) * 0.42 * danger) * light;
+  if (y < 0.0) {
+    float depth = -y, fade = 1.0 - smoothstep(65.0, 286.0, depth);
+    if (held > 0.0) {
+      float pulse = fract(depth * 0.0065 + uTime * 0.85);
+      float phase = depth * 0.032 + uTime * 1.4 + i;
+      float center = x - (4.0 + depth * 0.075) * sin(phase);
+      float strand = abs(center) - (3.0 + depth * 0.065) * (1.0 + sin(phase * 1.45));
+      float beam = 0.28 * exp(-abs(center) * 0.05) + exp(-abs(strand) * 0.56) * (0.5 + pulse);
+      c += mix(hexc(0x89fff0), gold, 0.62 + 0.38 * peace)
+         * beam * fade * held * (0.65 + 0.70 * uP1.z + ignite);
+    }
+    if (danger > 0.0) {
+      float col = floor(x / 19.0);
+      float seed = hash21(vec2(i, col));
+      float fall = fract(uTime * (0.58 + 0.30 * seed) + seed);
+      vec2 flake = vec2(mod(x, 19.0) - 6.0 - 6.0 * seed, depth - 20.0 - fall * fall * 225.0);
+      float chip = 1.0 - smoothstep(2.0, 3.5, abs(flake.x) + abs(flake.y) * 0.52);
+      c = mix(c, mix(ink, gold, seed), chip * danger * (1.0 - fall) * 0.8);
+    }
+    if (depth > 134.0) return c;
+    // 峭壁以干笔和竖向皴纹破边。
+    float grain = vnoise(vec2(x * 0.16, y * 0.034 + 41.0 * i));
+    float edge = 125.0 - a * 1.44 - 42.0 * grain + 22.0 * sin(x * 0.11 + i);
+    vec3 rock = mix(ink, stone, grain * 0.75 + x * 0.003);
+    rock += gold * lit * (smoothstep(0.72, 0.98, grain) * 0.35 + 0.16 * exp(-depth * 0.07));
+    c = mix(c, rock, opacity * smoothstep(0.0, 2.0, min(edge+y, 74.0-a)) * (1.0 - smoothstep(32.0,128.0,depth)));
   }
-  float spire = (1.0 - smoothstep(0.0, 0.002, abs(p.x) - 0.002))
-    * (1.0 - smoothstep(0.0, 0.002, ht * 0.80 - p.y)) * (1.0 - smoothstep(ht * 1.08, ht * 1.1, p.y));
-  return max(max(island, body), max(roof, spire));
+
+  // 相邻街区共用悬索端点，哪一街先被雷托起，索桥就朝哪一边抬高。
+  if (a > 50.0 && abs(i + sign(x) - 2.0) <= 2.0) {
+    float u = (a - 50.0) / 80.0;
+    float next = i + sign(x);
+    float slopeB = sign(next - 2.3) * uP1.z * (1.0 - sat1(uP1.y - next)) * 0.18;
+    float bridge = mix(base - sign(x) * slope * 50.0, streetHeight(next) + sign(x) * slopeB * 50.0, u);
+    float dy = fp.y - bridge + u * (1.0 - u) * 67.0;
+    if (abs(dy) < 2.0 || abs(dy - 9.0) < 0.8 ||
+        (dy > 0.0 && dy < 9.0 && mod(a, 8.0) < 1.3)) c = mix(c, ink, opacity);
+  }
+  if (a < 72.0 && abs(y + 4.0) < 8.0) {
+    bool slit = mod(a + 2.0, 10.0) < 3.7 && abs(y + 6.0) < 2.5;
+    c = mix(c, abs(y) < 1.2 || (slit && held > 0.5) ? amber : ink, opacity);
+  }
+  if (y < 0.0 || y > 148.0) return c;
+
+  // 近檐压住上层立柱，两边偏殿共用飞檐、格窗与灯笼的笔法。
+  float tower = abs(x - y * slope);
+  bool side = tower > 33.0 && y < 31.0;
+  float tier = side ? 0.0 : min(levels - 1.0, floor(y / 27.0));
+  float width = side ? 20.0 : 45.0 - 4.5 * tier;
+  float local = side ? abs(tower - 53.0) : tower;
+  float t = local / width, h = y - 27.0 * tier;
+  float lip = 15.0 + 6.5 * t*t*t*t;
+  float ridge = lip + 3.5 + (side ? 7.5 : 15.0) * (1.0 - t) * (1.0 - t);
+  if (t < 0.67 && h < lip) {
+    bool pane = h > 2.0 && h < 12.0 && mod(local + 2.0, 8.0) > 3.0;
+    vec3 frame = t > 0.57 ? hexc(0x87392d) : ink;
+    c = mix(c, pane ? mix(stone, amber, lit) : frame, opacity);
+  } else if (t <= 1.0 && h >= lip && h <= ridge) {
+    float tile = mod(local * 1.1, 5.0);
+    vec3 roof = mix(ink, hexc(0x508083), tile < 1.4 ? 0.67 : 0.21);
+    c = mix(c, h - lip < 1.5 ? amber : roof, opacity);
+  }
+  float top = y - levels * 27.0;
+  if (tower < 1.5 && top > 0.0 && top < 25.0)
+    c = mix(c, ink, opacity);
+  if (tower + abs(top - 14.0) * 0.75 < 5.0)
+    c = mix(c, amber, opacity);
+  float lamp = length(vec2(local - width * 0.82, (h - 12.0) * 0.68));
+  if (lamp < 8.0) {
+    c = mix(c, mix(hexc(0x87312e), gold, lit), opacity * (1.0 - smoothstep(2.0, 3.1, lamp)));
+    c += gold * lit * exp(-lamp * 0.38);
+  }
+  return c;
 }
 
 vec3 abyss(vec2 uv) {
@@ -203,16 +293,6 @@ vec3 abyss(vec2 uv) {
   c += hexc(0xffb868) * g * 0.42 * (1.0 - storm) * (0.6 + uP0.z * 0.4);
   c += hexc(0xffd795) * (1.0 - smoothstep(0.037, 0.044, length((uv - sun) * vec2(0.75, 1.0)))) * 0.5 * (1.0 - storm);
   c += hexc(0x9a78ff) * (1.0 - uv.y) * 0.05 * storm;
-  if (uP0.z > 0.01 && uv.y > 0.55) {
-    float rise = smoothstep(0.0, 1.0, uP0.z);
-    float base = 0.69 + rise * 0.08;
-    float sway = 0.012 * sin(uScroll * 0.0002);
-    float pal = palaceTower(uv, 0.31 + sway, base, 0.082, 0.019);
-    pal = max(pal, palaceTower(uv, 0.52 + sway, base + 0.012, 0.13, 0.028));
-    pal = max(pal, palaceTower(uv, 0.72 + sway, base - 0.014, 0.095, 0.021));
-    vec3 palCol = mix(hexc(0x4c3855), hexc(0x241a3d), storm);
-    c = mix(c, palCol, pal * rise * 0.82);
-  }
   return c;
 }
 
@@ -270,7 +350,15 @@ vec3 compHook(vec3 col, vec4 F, vec2 uv) {
       c = mix(c, hexc(0xfff8ff) * 1.6, sat1(core) * I * vis);
     }
   }
-  return c;
+  // 落印时风暴散开，一轮红日从城墙后升起。日轮和云影都留在弹幕下层。
+  if (uP1.w > 0.0) {
+    vec2 sun = fp - vec2(450.0, 384.0 + 279.0 * uP1.w);
+    float r = length(sun);
+    float mist = smoothstep(-111.0, 8.0, sun.y + 27.0 * vnoise(sun * vec2(0.01, 0.07)));
+    c = mix(c, hexc(0xff7246), uP1.w * mist * (1.0 - smoothstep(124.0, 127.0, r)) * 0.85);
+    c += hexc(0xffac56) * exp(-0.006 * r) * uP1.w * 0.45;
+  }
+  return floatingCity(c, fp);
 }`;
 
 const SCENE: Bg3D = { glsl: GLSL, fogFS: FOG, compHook: HOOK, fogTop: 560, fogDiv: 3, volumetricOnly: true };
@@ -278,6 +366,6 @@ const SCENE: Bg3D = { glsl: GLSL, fogFS: FOG, compHook: HOOK, fogTop: 560, fogDi
 export const BG_STAGE3: BgDef = {
   id: 'stage3',
   tint: 0x5a3c8c,
-  params: { p0: [0, 0.55, 0, 0], p1: [1, 1, 0, 0] },
+  params: { p0: [0, 0.55, 0, 0], p1: [1, 0, 0, 0] },
   scene3d: SCENE,
 };

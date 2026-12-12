@@ -1,0 +1,189 @@
+// 第三幕的雷线、援雷与封翼。操作区一律共用关卡坐标，外圈只演示落笔方向。
+import { clamp, lerp, TAU } from '../core/math';
+import type { Enemy } from '../game/enemy';
+import type { InkTrial } from '../game/ink-trial';
+import type { World } from '../game/world';
+import { STORM } from '../stages/stage3_storm';
+
+type Ctx = CanvasRenderingContext2D;
+type Label = (x: number, y: number, text: string, color: string) => void;
+type Arrow = (x: number, y: number, angle: number, color: string) => void;
+const ice = '#76faff', gold = '#ffdc83', red = '#ff9072', jade = '#8cffbc';
+
+function outline(c: Ctx, color: string, width = 4) {
+  c.strokeStyle = '#182433dc'; c.lineWidth = width + 5; c.stroke();
+  c.strokeStyle = color; c.lineWidth = width; c.stroke();
+}
+
+function arc(c: Ctx, x: number, y: number, r: number, color: string, part = 1) {
+  c.beginPath();
+  c.arc(x, y, r, -TAU / 4, TAU * (part - .25));
+  outline(c, color);
+}
+
+function clock(remaining: number) {
+  return remaining < 3 ? ' ' + Math.ceil(remaining) + '秒' : '';
+}
+
+function drawAid(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
+  const { parts, target, progress } = e.data;
+  if (!target) return;
+  for (const side of parts as Enemy[]) {
+    if (side.dead) continue;
+    if (side !== target) {
+      arrow(side.x, side.y + 94, -TAU / 4, w.rescued === 5 ? gold : '#dde4f0');
+      continue;
+    }
+    // 金线将玩家所选的雷柱连到实际受击部件。
+    c.setLineDash([14, 12]); c.lineDashOffset = -w.real * 85;
+    c.beginPath(); c.moveTo(e.x, e.y - 60); c.lineTo(target.x, target.y + 76);
+    outline(c, gold, 3);
+    c.setLineDash([]);
+    arc(c, target.x, target.y, 72, gold, progress);
+    arrow(target.x, target.y + 68, -TAU / 4, gold);
+    if (progress < 1) {
+      const sideName = target.x < 450 ? '左' : '右';
+      label(clamp(e.x, 150, 750), e.y - 117, sideName + e.data.label + (w.rescued === 5 ? ' · 连锁' : ' · 援雷'), gold);
+    }
+  }
+}
+
+function drawLink(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
+  const { lines, storm, ready, linked } = e.data;
+  const color = ready ? jade : gold;
+  const y = e.y, link = storm === 'link', active = w.brush.active;
+  const t = w.real % 1.6 / 1.6;
+  if (link) {
+    for (let i = 0; i < 2; i++) {
+      arc(c, lines[i], y, STORM.linkRadius, linked & 1 << i ? jade : ice);
+    }
+    if (!active) {
+      const start = lines[0] + STORM.linkRadius, end = lines[1] - STORM.linkRadius;
+      c.setLineDash([10, 15]);
+      c.beginPath(); c.moveTo(start, y); c.lineTo(end, y);
+      outline(c, gold, 3); c.setLineDash([]);
+      arrow(lerp(start, end, t), y, 0, gold);
+    }
+  } else {
+    const a = (t - .25) * TAU;
+    if (!active) c.setLineDash([10, 14]);
+    arc(c, e.x, y, STORM.sealRadius, color);
+    c.setLineDash([]);
+    if (!active) arrow(e.x + Math.cos(a) * STORM.sealRadius, y + Math.sin(a) * STORM.sealRadius, a + TAU / 4, color);
+  }
+  if (active) {
+    const p = w.brush.pts;
+    c.beginPath();
+    for (let i = 0; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]);
+    outline(c, color, 5);
+    if (!link && p.length > 1) arc(c, p[0], p[1], 15, '#fffbe4');
+  }
+  const hint = ready ? '松手引雷' : link ? '一笔连两柱' : '一笔圈住金芯';
+  label(450, y - 149, hint + clock(e.data.remaining), color);
+}
+
+function drawLanes(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
+  const { storm, progress, step, remaining } = e.data;
+  const lines: number[] = e.data.lines;
+  const armed = e.data.weakWeapon === 'red';
+  const safe = lines.every(x => Math.abs(w.player.x - x) > STORM.half);
+  const color = armed ? red : ice;
+  for (const x of lines) {
+    // 边线向内收，外缘与进入、退出、落雷伤害判定共用同一半宽。
+    const left = x - STORM.half, right = x + STORM.half;
+    c.fillStyle = armed ? '#ee190d50' : '#009fba38';
+    c.fillRect(left, -60, right - left, 1320);
+    for (const d of [-1, 1]) {
+      const edge = d < 0 ? left : right - 4;
+      c.fillStyle = armed ? '#7a170dea' : '#0a466cee';
+      c.fillRect(edge, -60, 4, 1320);
+      c.fillStyle = color;
+      c.fillRect(edge + 1, -60, 2, 1320);
+      if (!armed || !safe) {
+        const shift = w.real % .72 * 74;
+        arrow(x + d * (armed ? 48 + shift : 112 - shift), clamp(w.player.y - 112, 730, 984),
+          (armed ? d : -d) > 0 ? 0 : Math.PI, color);
+      }
+    }
+    if (armed) arc(c, x, e.y, 65, red, progress);
+    if (storm === 'fork' && !armed)
+      label(x, e.y - 116, (x < 450 ? '左 · 火力' : '右 · 泼墨') + clock(remaining), ice);
+  }
+  if (armed) {
+    const x = lines.length === 2 ? 450 : e.x;
+    label(x, e.y - 116, safe ? '已避开 · 等雷落' : '横移出红线', safe ? jade : red);
+  } else if (storm !== 'fork') {
+    const hint = storm === 'relay' ? (step === 1 ? '先引左雷' : '再接右雷') : '飞入青线';
+    label(e.x, e.y - 116, hint + clock(remaining), ice);
+  }
+  // 以机心判断穿线；机翼仍在红区时也能看到安全反馈。
+  arc(c, w.player.x, w.player.y, 6, armed ? (safe ? jade : red) : '#fffbe4');
+}
+
+export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow: Arrow) {
+  c.save();
+  const label: Label = (x, y, message, color) => {
+    const overPlayer = Math.abs(w.player.y - y) < 82 && Math.abs(w.player.x - x) < 190;
+    drawLabel(x, overPlayer ? y - 166 : y, message, color);
+  };
+  // 对齐战场的镜头缩放和震屏，避免执笔慢放时线条向屏幕中心漂移。
+  const post = w.r.post, zoom = post.zoom + post.inkMode * .028;
+  c.translate(450, 600); c.scale(zoom, zoom); c.translate(-450 - post.shake[0], -600 - post.shake[1]);
+  if (e.data.bodyPhase === 'revoke') {
+    for (const n of w.enemies) {
+      if (n.dead || n.data.bodyPhase !== 'revoke' || !n.data.weakLabel) continue;
+      const i = n.data.sign;
+      label(n.x, n.y + 95, n.data.weakLabel + [' · 增伤', ' · 续笔', ' · 清弹'][i], [red, ice, '#f4adff'][i]);
+    }
+  } else if (e.data.cue === 'stormAid') {
+    drawAid(c, e, w, label, arrow);
+  } else if ((e.data.storm === 'link' || e.data.storm === 'seal') && e.data.weakWeapon !== 'red') {
+    drawLink(c, e, w, label, arrow);
+  } else if (e.data.cue === 'lightning') {
+    drawLanes(c, e, w, label, arrow);
+  }
+  // 提示覆盖目标附近的敌弹时，为弹体留出空隙。
+  c.globalCompositeOperation = 'destination-out';
+  c.fillStyle = '#000';
+  c.beginPath();
+  for (const b of w.bullets.list) if (!b.dead) {
+    c.moveTo(b.x + b.size + 6, b.y);
+    c.arc(b.x, b.y, b.size + 6, 0, TAU);
+  }
+  c.fill();
+  c.restore();
+}
+
+// 金缚从玩家实际闭环上最靠近两翼的笔触长出，拉紧后收束到翼根。
+export function drawWingSeal(c: Ctx, s: InkTrial, pts: readonly number[]) {
+  const wings: Enemy[] = s.target?.data.wings;
+  if (!wings?.length || pts.length < 6) return;
+  const t = s.resolved, reach = clamp(t / .31, 0, 1), wind = clamp((t - .29) / .58, 0, 1);
+  c.save();
+  c.globalAlpha = clamp((1.35 - t) * 5, 0, 1);
+  c.beginPath();
+  for (let j = 0; j < pts.length; j += 2) c.lineTo(pts[j], pts[j + 1]);
+  outline(c, gold, 6);
+  for (const wing of wings) {
+    const x = wing.x, y = wing.y, side = x < s.x ? -1 : 1;
+    let distance = Infinity, start = 0;
+    for (let j = 0; j < pts.length; j += 2) {
+      const d = (x - pts[j]) ** 2 + (y - pts[j + 1]) ** 2;
+      if (d < distance) { distance = d; start = j; }
+    }
+    c.beginPath(); c.moveTo(pts[start], pts[start + 1]);
+    for (let j = 1; j <= 24; j++) {
+      const u = j / 24 * reach;
+      const curl = Math.sin(Math.PI * u) * (1 - wind) * 48;
+      c.lineTo(lerp(pts[start], x, u) + side * curl, lerp(pts[start + 1], y, u) + curl);
+    }
+    outline(c, gold, 6);
+    if (wind <= 0) continue;
+    for (const d of [-1, 1]) {
+      c.beginPath();
+      c.ellipse(x + 11*d, y + side*8*d, 115 - 39 * wind, 57 - 35 * wind, -side * .93 + d * .18, 0, wind * TAU);
+      outline(c, d < 0 ? gold : '#fff4bf', 5);
+    }
+  }
+  c.restore();
+}

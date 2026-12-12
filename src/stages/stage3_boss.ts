@@ -1,203 +1,424 @@
-import type { Laser } from '../game/api';
-import type { Enemy,EnemyDef } from '../game/enemy';
+// 第三幕 · 鲲鹏。双眼决定吸口，双鳍决定风力，首破的一印一直随玩家飞到天城。
+import type { Co, G } from '../game/api';
+import type { Enemy, EnemyDef } from '../game/enemy';
 import { extractLoops, pointInPoly } from '../core/math';
 import { PI } from './stage3_enemies';
 import { stormSupport, strikePart } from './stage3_extra';
-const Node:EnemyDef={sprite:'s3_node',hp:80,score:1000,noCollide:true,drops:'ink'};
-const Eye:EnemyDef={sprite:'b_kun_eye',hp:140,score:2500,noCollide:true,drops:'ink'};
-const Fin:EnemyDef={
-  sprite:'b_kun_fin',hp:180,score:3000,noCollide:true,drops:'ink',
-  bone:{rot:{amplitude:.095,period:2.8,ease:'inOutSine'}},
-  deform:{sway:.04,breath:.016,speed:2.1,weight:[.15,1]},
+import { activate, cast, chooseSign, enemyTurn, heldSign, mark, Node, sign } from './stage3_seals';
+
+const Eye: EnemyDef = { sprite: 'b_kun_eye', hp: 165, score: 2500, noCollide: true, drops: 'ink' };
+const Fin: EnemyDef = {
+  sprite: 'b_kun_fin', hp: 185, score: 3000, noCollide: true, drops: 'ink',
+  deform: { sway: 5, breath: .016, speed: 2.1, weight: [.15, 1] },
 };
-function mark(n:Enemy,root:Enemy,weapon:string,label:string,phase:string){n.data.contentRole='part';n.data.weakWeapon=weapon;n.data.weakLabel=label;n.data.bodyPhase=phase;n.data.linkTo=root.id;}
-export const Kun:EnemyDef={sprite:'b_kun_body',hp:1,armor:.85,score:60000,noCollide:true,boss:{name:'衡天 · 鲲',phases:4,music:'kun'},hits:[[0,250,65]],*ai(e,g){
- const start=e.data.startPhase??1;
- e.invulnerable=true;yield* e.moveTo(450,80,2);e.data.weakWeapon='blue';e.data.bodyPhase='负城';
-    if(start <= 1){
- const eyes=[g.attach(e,Eye,[-205,335]),g.attach(e,Eye,[205,335])];eyes.forEach(n=>mark(n,e,'red','刃 · 独立眼裂','eye'));
- yield* g.phase(e,{hp:1000,time:32,name:'北冥负城 · 破眼改变吸口'},function*(){e.invulnerable=false;for(let k=0;;k++){const side=eyes[0].dead?-1:eyes[1].dead?1:k%2?1:-1;e.data.mouthSide=-side;if(eyes.every(n=>n.dead)){e.hp=0;return;}for(let i=0;i<2;i++)if(!eyes[i].dead)g.shoot(eyes[i].x,eyes[i].y,g.aim(eyes[i].x,eyes[i].y),170,{color:'cyan',shape:'rice'});g.fx.charge(450+e.data.mouthSide*160,440,65,1,[.2,1,1]);yield* g.wait(1);g.force({x:450+e.data.mouthSide*160,y:440,radius:540,strength:85,duration:1.4,mode:'attract'});g.laser(450+e.data.mouthSide*160,430,PI/2,{warn:1,duration:.4,width:10,color:'cyan'});yield* g.wait(1.4/g.difficulty.aggression);}});
- e.data.eyeBreaks=eyes.map(n=>n.dead);if(eyes.every(n=>n.dead))e.data.mouthSide=0;for(const n of eyes)if(!n.dead)g.remove(n);
-    }
-    if(start <= 2){
- const fins=[g.attach(e,Fin,[-245,370]),g.attach(e,Fin,[-245,370],{mirror:true})];fins.forEach(n=>mark(n,e,'blue','流 · 射鳍或引雷','fin'));
- yield* g.phase(e,{hp:1000,time:32,name:'引雷卸鳍 · 飞入青线再撤离'},function*(){
-   e.invulnerable=true;
-   yield* stormSupport(g,fins,'鱼鳍');
-   for(let k=0;!fins.every(n=>n.dead);k++){
-     const target=fins[k%2].dead ? fins[1-k%2] : fins[k%2];
-     for(const n of fins) if(!n.dead) g.shoot(n.x,n.y,PI/2,100,{color:'cyan',shape:'big'});
-     yield* strikePart(g,target);
-     if(fins.every(n=>n.dead)) break;
-     const x=450+(e.data.mouthSide??0)*140;
-     g.fx.charge(x,440,80,1,[.2,1,1]);
-     yield* g.until(()=>fins.every(n=>n.dead),1);
-     if(fins.every(n=>n.dead)) break;
-     g.force({x,y:440,radius:520,strength:95-fins.filter(n=>n.dead).length*20,duration:1.5,mode:'attract'});
-     yield* g.until(()=>fins.every(n=>n.dead),1/g.difficulty.aggression);
-   }
-   e.hp=0;
- });
- e.data.finBreaks=fins.filter(n=>n.dead).length;for(const n of fins)if(!n.dead)g.remove(n);
-    }
-    if(start <= 3){
- const sigs=[220,450,680].map(x=>g.attach(e,Node,[x-e.x,415]));const labels=['曜雀 · 先拆甲','青璃 · 先回墨','墨鸢 · 先压阵'];sigs.forEach((n,i)=>mark(n,e,'purple',labels[i],'revoke'));let first=-1;
- yield* g.phase(e,{hp:900,time:35,name:'三垣撤签 · 顺序决定资源'},function*(){e.invulnerable=true;const rewarded=new Set<number>();for(;;){for(let i=0;i<3;i++)if(sigs[i].dead&&!rewarded.has(i)){rewarded.add(i);if(first<0){first=i;e.data.firstNode=i;}if(i===0){e.data.armorBroken=true;g.drop('weapon',220,620);}if(i===1){g.player.ink=1;g.drop('ink',450,620);}if(i===2){e.data.suppressed=true;g.clearBullets(true);g.drop('ink',680,620);}g.caption(['曜雀','青璃','墨鸢'][i],['城骨护甲已卸。','共同供墨已经接通。','撤签阵路已经稳住。'][i],2);}if(rewarded.size===3){e.hp=0;return;}for(const n of sigs.filter(n=>!n.dead))g.shoot(n.x,n.y,PI/2,85,{color:'magenta',shape:'orb'});yield* g.wait(e.data.suppressed?3:2);}});for(const n of sigs)if(!n.dead)g.remove(n);
-    }
- // 吞天：锁定当前横坐标，逆着吸力横移。没能脱身仍可直接攻击口心。
- g.clearBullets();
- e.invulnerable=true;
- const mouth=Math.max(110,Math.min(790,g.player.x));
- g.caption('朱雀','它要把你吸进红线！逆着风往两边飞。',2.4);
- g.fx.charge(mouth,460,120,2,[.95,.35,.2]);
- g.laser(mouth,430,PI/2,{warn:2,duration:.35,width:56,color:'red'});
- g.force({x:mouth,y:650,radius:750,strength:95,duration:2,mode:'attract'});
- yield* g.wait(2*g.difficulty.warn);
- const escaped=g.player.alive && Math.abs(g.player.x-mouth)>100;
- if(escaped){g.sfx('counter_success');g.fx.shockwave(mouth,460,250,4,.4);}
- yield* g.phase(e,{hp:escaped?650:900,time:28,name:escaped?'逆风脱身 · 吸力削弱':'绕开吸口 · 射击口心'},function*(){
-   e.invulnerable=false;e.data.weakWeapon='blue';e.data.bodyPhase='mouth';
-   for(;;){
-     const x=450+(e.data.mouthSide??0)*120;
-     g.fx.charge(x,430,80,1,[.2,1,1]);
-     yield* g.wait(1);
-     g.force({x,y:430,radius:480,strength:(90-(e.data.finBreaks??0)*20)*(escaped?.3:1),duration:1.5,mode:'attract'});
-     if(!escaped)g.laser(x,440,PI/2,{warn:1,duration:.4,width:e.data.finBreaks?8:15,color:'cyan'});
-     g.fan(x,440,PI/2,3,.65,110,{color:'cyan',shape:'orb'});
-     yield* g.wait(3/g.difficulty.aggression);
-   }
- });
- // 三拍平滑化鲲为鹏演出合计 2.1 秒；阶段外停火，部件已撤。
- g.clearBullets();e.invulnerable=true;e.data.bodyPhase='transform';g.caption('衡天','城骨卸下，鹏翼承审。',2);
- g.fx.charge(e.x,400,200,.7,[.3,1,1]);g.fx.shake(.2);yield* g.wait(.7);
- g.fork(e.tween('scaleX',.65,.65,'inOutCubic'));g.fork(e.tween('scaleY',.6,.65,'inOutCubic'));
- g.fx.shockwave(450,360,380,14,.65);g.fx.burst(450,360,32,140,[.3,1,1]);g.fx.shake(.35);g.sfx('boss_phase');yield* g.wait(.7);
- g.fork(e.tween('alpha',.1,.65,'inQuad'));g.fx.flash(.35,[.5,1,1]);yield* g.wait(.7);
-}};
-/** 一笔（点列）是否围成面积 ≥1500 的闭环且圈住 (px,py)。复用 core/math 共享提取函数。 */
-export function strokeEncloses(pts: readonly number[], px: number, py: number): boolean {
-  const loops = extractLoops(pts, 1500, 120);
-  for (let i = 0; i < loops.length; i++) if (pointInPoly(px, py, loops[i])) return true;
-  return false;
+const Wing: EnemyDef = {
+  sprite: 'b_peng_wing', hp: 235, armor: .8, score: 5000, noCollide: true, drops: 'ink',
+  deform: { sway: 6, breath: .02, speed: 2.6, weight: [.15, 1] },
+};
+
+function pair(g: G, body: Enemy, def: EnemyDef, socket: string, color: string, label: string, phase: string) {
+  const parts: Enemy[] = [];
+  const part: EnemyDef = {
+    ...def,
+    onDeath(n) {
+      g.fx.shockwave(n.x, n.y, 315, 9, .55);
+      g.clearBullets();
+      if (parts.every(p => p.dead)) body.hp = 0;
+      else body.hp = Math.max(0, body.hp - body.maxHp * .42);
+    },
+  };
+  for (const mirror of [false, true]) {
+    const n = mark(g.attach(body, part, socket, { mirror }), color, label, phase);
+    n.data.armorBroken = body.data.armorBroken;
+    parts.push(n);
+  }
+  return parts;
 }
 
-const Wing:EnemyDef={
-  sprite:'b_peng_wing',hp:220,score:5000,noCollide:true,drops:'ink',
-  bone:{rot:{amplitude:.11,period:2.0,ease:'inOutSine'}},
-  deform:{sway:.045,breath:.02,speed:2.6,weight:[.15,1]},
-};
-export const Peng:EnemyDef={sprite:'b_peng_body',hp:1,score:200000,noCollide:true,hits:[[0,140,55]],boss:{name:'衡天 · 鹏',phases:3,music:'finalboss'},*ai(e,g){
- const start=e.data.startPhase??1;
- e.invulnerable=true;e.x=450;e.y=250;const wings=[g.attach(e,Wing,[-225,140]),g.attach(e,Wing,[-225,140],{mirror:true})];wings.forEach(n=>mark(n,e,'red','刃 · 断翼永久削风','wing'));
- // 化鹏初展翼：从收拢态以 outBack 磅礴舒展 + 冲击波闪光
- e.scaleX=.75;e.scaleY=.75;g.fork(e.tween('scaleX',1,.65,'outBack'));g.fork(e.tween('scaleY',1,.65,'outBack'));
- for(const w of wings){w.offRot=w.mirror?-.42:.42;g.fork(w.tween('offRot',0,.75,'outBack'));}
- g.fx.shockwave(450,260,520,16,.8);g.fx.flash(.3,[1,.85,.4]);g.fx.shake(.3);g.caption('衡天','你要如何承担坠城？',2);
- if(start<=1)yield* g.phase(e,{hp:1700,time:38,name:'鹏断律 · 断翼选择风路'},function*(){yield* stormSupport(g,wings,'鹏翼');e.invulnerable=false;e.data.weakWeapon='red';for(let k=0;;k++){const n=wings[k%2];if(!n.dead){g.fx.charge(n.x,n.y,60,1,[1,.4,.2]);yield* g.wait(1);g.force({x:n.x,y:660,radius:300,strength:60,duration:1.2,mode:'wind',vx:k%2?-1:1,vy:0});g.laser(n.x,n.y,PI/2+(k%2?.2:-.2),{warn:1,duration:.7,width:14,color:'amber',follow:n});}else{g.fx.burst(n.x,n.y,4,30,[.2,1,1]);yield* g.wait(1);}if(wings.every(n=>n.dead)){e.hp=0;return;}yield* g.wait(1.4/g.difficulty.aggression);}});
- const broken=wings.map(n=>n.dead);
- e.data.brokenWings=broken;
- e.data.weakWeapon=undefined;
- for(const wing of wings){
-   wing.invulnerable=true;
-   wing.data.decorative=true;
-   wing.data.weakWeapon=wing.data.weakLabel=undefined;
- }
-    if(start <= 2){
- g.clearBullets();e.invulnerable=true;
- // 翼风按独立节拍工作，阵眼的距离、受击判定与下一处指引逐帧更新。
- const ns=[220,680,450].map(x=>g.attach(e,Node,[x-e.x,245]));
- const locations=['左','右','中央'];
- const colors=['red','blue','purple'];
- ns.forEach((n,i)=>{
-   mark(n,e,colors[i],locations[i]+'阵眼','ally');
-   n.invulnerable=true;n.alpha=.32;
-   n.data.weakLabel=n.data.weakWeapon=undefined;
- });
- let next=0;
- function updateNodes(recovery:boolean){
-   if(ns[next]?.dead){
-     g.player.ink=Math.min(1,g.player.ink+.35);
-     g.drop('ink',ns[next].x,660);
-     g.clearBullets(true);
-     next++;
-   }
-   if(next===ns.length){
-     e.data.weakLabel=undefined;
-     return true;
-   }
-   const n=ns[next];
-   const near=Math.hypot(g.player.x-n.x,g.player.y-n.y)<=360;
-   if(!n.data.weakLabel)g.fx.charge(n.x,n.y,78,.8,[1.6,1.2,.5]);
-   n.invulnerable=!recovery && !near;
-   n.glow=n.invulnerable ? 1 : 2.5;
-   n.alpha=1;
-   n.data.weakWeapon=colors[next];
-   n.data.weakLabel=locations[next]+'阵眼';
-   e.data.weakLabel=(n.invulnerable ? '靠近' : '射击')+n.data.weakLabel;
-   return false;
- }
- let pressure:Laser|undefined;
- yield* g.phase(e,{hp:900,time:38,name:'靠近发光阵眼，依次射破'},function*(){
-   let gust=g.t+1.6;
-   while(!updateNodes(false)){
-     if(g.t>=gust){
-       const side=next===1 ? 0 : 1;
-       if(!broken[side]){
-         const x=side ? 730 : 170;
-         g.fx.charge(x,530,55,1,[1,.4,.2]);
-         pressure=g.laser(x,440,PI/2,{warn:1,duration:.4,width:8,color:'amber'});
-         g.fork((function*(){
-           yield* g.wait(1);
-           g.force({x,y:660,radius:300,strength:50,duration:1.2,mode:'wind',vx:side?-1:1,vy:0});
-         })());
-       }
-       gust=g.t+1+2.5/g.difficulty.aggression;
-     }
-     yield;
-   }
-   e.hp=0;
- });
- pressure?.kill();
- if(next<ns.length){
-   e.invulnerable=true;
-   g.caption('墨鸢','风停了，远处也能射破发光阵眼。',3);
-   while(!updateNodes(true)) yield;
- }
-    }
- // 核心从鹏胸显形。停火重画时保留残翼，直到封印落下才松脱。
- e.data.phase=3;e.invulnerable=true;e.data.bodyPhase='seal';
- e.data.weakWeapon=e.data.weakLabel=undefined;
- const core=g.attach(e,{...Node,invulnerable:true},[0,140]);
- mark(core,e,'purple','墨金核心','final');
- core.glow=2.5;
- core.tint=[1.65,1.15,.5];
- g.fx.charge(e.x,510,125,.85,[1.5,1,.3]);
- g.fork(e.moveTo(450,210,.85));
- g.fork(core.tween('scaleX',1.85,.85,'outBack'));
- g.fork(core.tween('scaleY',1.85,.85,'outBack'));
- yield* core.tween('offY',300,.85,'outCubic');
- while(!(yield* g.sealTarget(core,'一笔封天','圈住墨金核心，截断鹏翼的风'))){
-   g.caption('墨鸢','绕着金心画一圈，回到起点再松手。',2);
-   g.fx.charge(core.x,core.y,100,1,[1.5,1,.3]);
-   yield* g.wait(1);
- }
+function raise(g: G, parts: Enemy[], angle: number, sec: number) {
+  for (const n of parts) if (!n.dead) g.fork(n.tween('offRot', n.mirror ? -angle : angle, sec));
+}
 
- core.data.weakWeapon=core.data.weakLabel=undefined;
- g.fork(core.tween('offRot',2*PI,.55,'inQuad'));
- yield* core.tween('offY',140,.55,'inQuad');
- g.fx.shockwave(core.x,core.y,650,15,.8);
- g.fx.burst(core.x,core.y,60,260,[1.7,1.15,.35]);
- g.remove(core);
- g.caption('朱雀','一笔封天，山河归人。',3);
- g.bg(3,0,3);
- for(const wing of wings)if(!wing.dead){
-   const side=wing.mirror?1:-1;
-   g.fork(wing.tween('offX',side*420,.95,'outCubic'));
-   g.fork(wing.tween('offY',360,.95,'inQuad'));
-   g.fork(wing.tween('offRot',side*1.2,.95));
-   g.fork(wing.tween('alpha',0,.95,'inQuad'));
- }
- yield* e.moveBy(0,105,.95,'inQuad');
- for(const wing of wings)if(!wing.dead)g.remove(wing);
- e.sealed=3;
-}};
+// 每只眼负责一边。先看见瞳孔收紧，再有吸力和光柱，破眼可即时打断光柱。
+function* gaze(g: G, body: Enemy): Co {
+  const eyes = pair(g, body, Eye, 'eyeL', 'red', '断眼停光', 'eye');
+  body.invulnerable = false;
+  body.data.weakLabel = '破眼，留一侧空路';
+  yield* g.phase(body, { hp: 1050, time: 23, name: '北冥开眼' }, function* () {
+    for (let i = 0; ; i++) {
+      const eye = eyes[i % 2];
+      if (eye.dead) {
+        yield* g.wait(.75);
+        continue;
+      }
+      eye.glow = 3;
+      const d = eye.mirror ? 1 : -1;
+      g.fork(body.tween('angle', -d * .115, .62));
+      yield* body.moveTo(450 + d * 44, 177, .66);
+      if (eye.dead) continue;
+      g.fx.charge(eye.x, eye.y, 88, g.difficulty.warn, [.25, 1.55, 2]);
+      g.laser(eye.x, eye.y, PI / 2, { warn: 1.2, duration: .55, width: 24, color: 'cyan', follow: eye });
+      g.force({ x: eye.x, y: 745, radius: 520, strength: 83, duration: 1.2, mode: 'attract' });
+      yield* g.until(() => eye.dead, 1.2 * g.difficulty.warn);
+      if (!eye.dead) {
+        g.fan(eye.x, eye.y, PI / 2 + d * .45, 8, .59, 174, { color: 'cyan', shape: 'rice' });
+        eye.glow = 1;
+        yield* g.wait(.6);
+      }
+      yield* g.wait(.84 / g.difficulty.aggression);
+    }
+  });
+  body.data.mouthSide = eyes[0].dead === eyes[1].dead ? 0 : eyes[0].dead ? 1 : -1;
+  for (const n of eyes) if (!n.dead) g.remove(n);
+  g.fork(body.tween('angle', 0, .55));
+  yield* body.moveTo(450, 177, .58);
+}
+
+function* fins(g: G, body: Enemy): Co {
+  const fins = pair(g, body, Fin, 'finL', 'blue', '引雷卸鳍', 'fin');
+  body.data.weakLabel = '引雷，或射断鱼鳍';
+  yield* g.phase(body, { hp: 850, time: 24, name: '双鳍掀潮' }, function* () {
+    yield* stormSupport(g, fins, '鱼鳍');
+    for (let i = 0; ; i++) {
+      const n = fins[i % 2];
+      if (n.dead) {
+        yield* g.wait(.6);
+        continue;
+      }
+      // 掀起的那一鳍拍出三排浪。雷柱出现时浪头已经分开，沿鳍下方留出引雷通道。
+      n.glow = 2.4;
+      const d = n.mirror ? 1 : -1;
+      yield* n.tween('offRot', -d * .25, .65);
+      yield* n.tween('offRot', d * .16, .25, 'inQuad');
+      if (n.dead) continue;
+      g.fx.impulse?.(0, 5);
+      for (let j = 0; j < 3 && !n.dead; j++) {
+        g.fan(n.x, n.y, PI / 2 + d * .7, 6, .83, 165 + 25 * j, { shape: 'petal', color: 'cyan' });
+        yield* g.wait(.22);
+      }
+      if (n.dead) continue;
+      n.glow = 1;
+      yield* n.tween('offRot', 0, .35);
+      if (!n.dead) yield* strikePart(g, n);
+      yield* g.wait(.74 / g.difficulty.aggression);
+    }
+  });
+  body.data.finBreaks = fins.filter(n => n.dead).length;
+  for (const n of fins) if (!n.dead) g.remove(n);
+}
+
+// 吸口跟随玩家一次，抬头时锁死。第一次没走脱，下一口仍有机会逆风破招。
+function* swallow(g: G, body: Enemy, ally?: Enemy): Co {
+  const fins = body.data.finBreaks ?? 0;
+  const side = body.data.mouthSide ?? 0;
+  for (let i = 0; ; i++) {
+    yield* enemyTurn(g, body, ally, i, 290);
+    const x = Math.max(126, Math.min(774, g.player.x));
+    body.data.weakLabel = '逆风横移，挣脱红线';
+    const warn = 1.55 * g.difficulty.warn;
+    const beam = g.laser(x, 455, PI / 2, { warn: 1.55, duration: .42, width: 46, color: 'red' });
+    try {
+      g.fx.charge(x, 455, 110, warn, [1.9, .54, .21]);
+      if (!body.data.suppressed) {
+        const power = (132 - fins * 34) * (body.data.escaped ? .45 : 1);
+        g.force({ x, y: 680, radius: 810, strength: power, duration: warn, mode: 'attract' });
+      }
+      const tilt = side * .16;
+      const jaw = body.info.anchors.mouth[1];
+      g.fork(body.tween('angle', tilt, .65));
+      yield* body.moveTo(x + jaw * Math.sin(tilt), 455 - jaw * Math.cos(tilt), warn);
+      if (g.player.alive && Math.abs(g.player.x - x) > 115) {
+        body.data.escaped = true;
+        body.data.weakLabel = '吸口反噬';
+        g.sfx('counter_success');
+        g.fx.shockwave(x, 455, 275, 9, .55);
+        g.damage(body, body.maxHp * .22, x, 455, false, 'ink');
+        g.clearBullets();
+      } else {
+        body.data.weakLabel = '再躲一次';
+        g.fan(x, 455, PI / 2, 9, 1.64, 158, { color: 'amber', shape: 'crystal' });
+      }
+      g.fork(body.tween('angle', 0, .54));
+      yield* body.moveTo(450, 139, .61);
+    } finally {
+      beam.kill();
+    }
+    yield* g.wait(1.05 / g.difficulty.aggression);
+  }
+}
+
+export const Kun: EnemyDef = {
+  sprite: 'b_kun_body', hp: 1, armor: .85, score: 60000, noCollide: true, hits: [[0, 288, 65]],
+  boss: { name: '衡天 · 鲲', phases: 4, music: 'kun' },
+  *ai(e, g) {
+    const start = e.data.startPhase ?? 1;
+    e.invulnerable = true;
+    yield* e.moveTo(450, 150, 1.72);
+    if (start <= 1) yield* gaze(g, e);
+    // 部件露出时让子弹穿过背后的鲸身，避免光束和追踪弹被无敌外壳吸走。
+    e.invulnerable = e.data.decorative = true;
+    if (start <= 2) yield* fins(g, e);
+    if (start <= 3) yield* chooseSign(g, e);
+    const ally = heldSign(g);
+    activate(g, e, ally);
+    e.invulnerable = e.data.decorative = false;
+    e.data.weakWeapon = 'blue';
+    e.data.bodyPhase = 'mouth';
+    e.data.weakLabel = '守住空隙，击破吸口';
+    yield* g.phase(e, { hp: 1010, time: 25, name: '吞天' }, () => swallow(g, e, ally));
+
+    e.invulnerable = e.data.decorative = true;
+    e.data.weakWeapon = undefined;
+    e.data.weakLabel = '鲲化鹏';
+    e.data.bodyPhase = 'transform';
+    g.caption('衡天', '我一松手，整座城都会掉下去。', 2.2);
+    g.fx.charge(e.x, 390, 218, .86, [.3, 1, 1]);
+    g.fork(e.tween('angle', 0, .55));
+    g.fork(e.tween('scaleX', .5, .82));
+    g.fork(e.tween('scaleY', .56, .82));
+    yield* e.moveTo(450, 318, .85);
+    g.fx.shockwave(450, 378, 380, 14, .65);
+    g.fx.burst(450, 378, 32, 140, [.3, 1, 1]);
+    g.sfx('boss_phase');
+    yield* e.tween('alpha', 0, .42, 'inQuad');
+  },
+};
+
+/** 一笔是否圈住给定点。与实战圈封共用闭环提取。 */
+export function strokeEncloses(pts: readonly number[], px: number, py: number): boolean {
+  return extractLoops(pts, 1500, 120).some(poly => pointInPoly(px, py, poly));
+}
+
+// 鹏翼扇出的风把人推向中路。风刃与印诀错拍，折翼后对应一拍变为进攻窗口。
+function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
+  body.data.weakLabel = '断翼，打开一侧风路';
+  body.data.weakWeapon = 'red';
+  yield* stormSupport(g, wings, '鹏翼');
+  body.invulnerable = false;
+  // 鲲先用一印，化鹏后先使另一印。即便迅速拆翼，也看得到选择留下的两种招式。
+  yield* enemyTurn(g, body, ally, 1, 174);
+  for (let k = 0; ; k++) {
+    const w = wings[k % 2];
+    if (!w.dead) {
+      const d = w.mirror ? 1 : -1;
+      w.glow = 2.25;
+      g.fork(body.tween('angle', d * .07, .63));
+      raise(g, [w], .21, .65);
+      yield* body.moveTo(450 + d * 30, 330, .68);
+      if (!w.dead) {
+        // 羽根和羽尖各划出一道直线，中间能站一架战机。击毁部件会同时斩断两道预警。
+        for (const at of ['gun1', 'gun3']) {
+          const p = w.anchor(at);
+          g.laser(p.x, p.y, PI / 2, { warn: 1.12, duration: .38, width: 14, color: 'amber', follow: w, anchor: at });
+        }
+        if (!body.data.suppressed) {
+          g.force({ x: w.x, y: 745, radius: 425, mode: 'wind', vx: -d, strength: 87, duration: 1.1 });
+        }
+        yield* g.until(() => w.dead, 1.12 * g.difficulty.warn + .44);
+        if (!w.dead) {
+          w.glow = 1;
+          raise(g, [w], -.17, .23);
+          const p = w.anchor('gun2');
+          g.fan(p.x, p.y, PI / 2 + d * .36, 8, .95, 171, { shape: 'petal', color: 'amber' });
+          g.fx.impulse?.(0, 5);
+        }
+      }
+    } else {
+      body.data.weakLabel = '断翼侧无风';
+      yield* g.wait(1.1);
+    }
+    raise(g, wings, 0, .48);
+    g.fork(body.tween('angle', 0, .48));
+    yield* body.moveTo(450, 303, .5);
+    yield* enemyTurn(g, body, ally, k, 174);
+    yield* g.wait(.83 / g.difficulty.aggression);
+  }
+}
+
+function* arrayPressure(g: G, node: Enemy, wing?: Enemy): Co {
+  for (;;) {
+    yield* g.until(() => node.dead, 1.42 / g.difficulty.aggression);
+    if (node.dead) return;
+    if (wing && !wing.dead) {
+      const p = wing.anchor('gun2');
+      g.fan(p.x, p.y, g.aim(p.x, p.y), 5, 1, 142, { shape: 'rice', color: 'amber' });
+    }
+    yield* cast(g, node);
+    if (node.dead) return;
+  }
+}
+
+// 贴近一次就能永久打开该阵眼，随后可以退到下方射击。携带的印不再攻击，不需冒险靠近。
+function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
+  const places = ['左', '右', '中'];
+  const nodes = [-235, 235, 0].map((x, i) => {
+    const n = sign(g.attach(body, { ...Node, hp: 145, armor: .82 }, [x, 252]), i);
+    n.data.bodyPhase = 'ally';
+    n.data.armorBroken = body.data.armorBroken;
+    n.data.weakLabel = n.data.weakWeapon = undefined;
+    n.alpha = .3;
+    n.invulnerable = n.data.decorative = true;
+    return n;
+  });
+  let index = 0;
+  function* expose(recovery: boolean): Co {
+    for (; index < nodes.length; index++) {
+      const n = nodes[index];
+      const friendly = index === body.data.firstNode;
+      const wing = wings[index];
+      const label = places[index] + '阵眼';
+      n.alpha = 1;
+      n.data.weakLabel = label;
+      n.data.weakWeapon = ['red', 'blue', 'purple'][index];
+      n.glow = 1.6;
+      g.fx.charge(n.x, n.y, 90, .9, n.tint);
+      if (!recovery && !friendly) {
+        body.data.weakLabel = '靠近' + label;
+        g.fork(arrayPressure(g, n, wing));
+        const range = wing?.dead ? 440 : 335;
+        yield* g.until(() => g.player.alive && Math.hypot(g.player.x - n.x, g.player.y - n.y) < range);
+      }
+      g.sfx('counter_success', { vol: .65 });
+      g.fx.shockwave(n.x, n.y, 240, 5, .45);
+      activate(g, body, ally);
+      n.invulnerable = n.data.decorative = false;
+      n.glow = 2.6;
+      body.data.weakLabel = '射破' + label;
+      yield* g.until(() => n.dead);
+      body.hp = body.maxHp * (2 - index) / 3;
+      g.player.ink = Math.min(1, g.player.ink + .32);
+      g.clearBullets();
+      g.fx.shockwave(n.x, n.y, 380, 9, .55);
+    }
+  }
+  const broken = yield* g.phase(body, { hp: 900, time: 28, name: '三垣逆转' }, () => expose(false));
+  if (!broken) {
+    // 超时保留击破进度并停止出招，空过整段也要亲手射穿城锁。
+    body.invulnerable = true;
+    g.caption('墨鸢', '风停了，远处也能打穿发亮的城锁。', 2.5);
+    yield* expose(true);
+  }
+}
+
+function* bindCity(g: G, body: Enemy, wings: Enemy[]): Co {
+  body.data.phase = 3;
+  body.data.bodyPhase = 'seal';
+  body.data.weakWeapon = undefined;
+  body.data.weakLabel = '圈住金心';
+  // 折断的翅膀留下焦黑翼根，也会被这一笔拽住，避免双翼已破时落印无物可缚。
+  const remnants = wings.map(w => {
+    if (!w.dead) return w;
+    const stub = g.attach(body, { ...Wing, invulnerable: true }, 'wingL', { mirror: w.mirror });
+    stub.data.decorative = true;
+    stub.scaleX = .46;
+    stub.scaleY = .7;
+    stub.tint = [.47, .4, .44];
+    stub.glow = .55;
+    return stub;
+  });
+  const core = mark(g.attach(body, { ...Node, invulnerable: true }, 'core'), 'purple', '墨金核心', 'final');
+  const chest = core.offY;
+  core.data.decorative = true;
+  core.data.wings = remnants;
+  core.glow = 2.6;
+  core.tint = [1.9, 1.34, .41];
+  g.fx.charge(450, 530, 132, .87, core.tint);
+  raise(g, remnants, .18, .8);
+  g.fork(body.moveTo(450, 250, .84));
+  g.fork(core.tween('scaleX', 2, .87, 'outBack'));
+  g.fork(core.tween('scaleY', 2, .87, 'outBack'));
+  yield* core.tween('offY', 280, .87);
+
+  // sealTarget 在落印后保留画面 1.35 秒。有效笔迹提交的当帧收紧双翼，与画面上的墨线同步。
+  let bound = false;
+  function bind() {
+    bound = true;
+    body.hp = 0;
+    body.data.weakLabel = '天城停坠';
+    g.bg(7, 1, 1.15);
+    g.bg(6, 0, 1.15);
+    g.scrollSpeed(0, 1.15);
+    g.fx.shockwave(core.x, core.y, 615, 13, .82);
+    for (const w of remnants) {
+      const d = w.mirror ? 1 : -1;
+      g.fork(w.tween('offX', d * 79, .98, 'inOutCubic'));
+      g.fork(w.tween('offY', 92, .98, 'inOutCubic'));
+      g.fork(w.tween('offRot', d * .73, .98));
+      w.tint = [1.5, 1.13, .54];
+    }
+  }
+  for (;;) {
+    const previous = g.brush.released;
+    let pending = true;
+    g.fork((function* (): Co {
+      yield* g.until(() => !pending || g.brush.released !== previous);
+      if (pending) bind();
+    })());
+    const sealed = yield* g.sealTarget(core, '一笔封天', '圈住金心，缚住鹏翼，托住天城');
+    pending = false;
+    if (sealed) break;
+    g.caption('墨鸢', '把金心围在圈里，回到起笔处松手。', 2);
+    g.fx.charge(core.x, core.y, 100, .88, core.tint);
+    yield* g.wait(.9);
+  }
+  if (!bound) bind();
+  core.data.weakWeapon = core.data.weakLabel = undefined;
+  g.fork(core.tween('offRot', 2 * PI, .54, 'inQuad'));
+  yield* core.tween('offY', chest, .54, 'inQuad');
+  g.fx.impulse?.(0, -9);
+  g.fx.burst(core.x, core.y, 58, 235, core.tint);
+  g.bg(3, 0, 2.4);
+  g.remove(core);
+  for (const w of remnants) g.fork(w.tween('alpha', 0, .85, 'inQuad'));
+  yield* body.moveBy(0, -84, .9, 'outCubic');
+  for (const w of remnants) g.remove(w);
+  body.sealed = 3;
+}
+
+export const Peng: EnemyDef = {
+  sprite: 'b_peng_body', hp: 1, armor: .8, score: 200000, noCollide: true, hits: [[0, 140, 55]],
+  boss: { name: '衡天 · 鹏', phases: 3, music: 'finalboss' },
+  *ai(e, g) {
+    const start = e.data.startPhase ?? 1;
+    const ally = heldSign(g);
+    activate(g, e, ally);
+    e.invulnerable = true;
+    e.x = 450;
+    e.y = 316;
+    const wings = pair(g, e, Wing, 'wingL', 'red', '断翼削风', 'wing');
+    for (const w of wings) {
+      w.invulnerable = true;
+      w.scaleX = .48;
+      w.offRot = w.mirror ? -.22 : .22;
+      g.fork(w.tween('scaleX', 1, .82, 'outBack'));
+    }
+    // 每道援雷点亮一条街，空缺处保持黑暗。无援时最后一笔仍能止住下坠。
+    g.bg(7, 0);
+    g.bg(6, 1, 1.5);
+    g.bg(5, g.rescued, 1.5);
+    g.caption('朱雀', g.rescued ? `看，下面有 ${g.rescued} 条街在托着天城！` : '天城在往下掉！', 2.1);
+    g.fx.shockwave(450, 362, 505, 14, .8);
+    e.scaleY = .78;
+    yield* e.tween('scaleY', 1, .86, 'outBack');
+    raise(g, wings, 0, .6);
+    yield* e.moveTo(450, 303, .65);
+    if (start <= 1) {
+      for (const w of wings) w.invulnerable = false;
+      yield* g.phase(e, { hp: 1380, time: 29, name: '鹏断律' }, () => wingbeat(g, e, wings, ally));
+    }
+    e.data.brokenWings = wings.map(w => w.dead);
+    e.invulnerable = e.data.decorative = true;
+    e.data.weakWeapon = undefined;
+    for (const w of wings) {
+      w.invulnerable = w.data.decorative = true;
+      w.data.weakLabel = w.data.weakWeapon = undefined;
+      w.glow = 1;
+    }
+    raise(g, wings, 0, .46);
+    g.fork(e.tween('angle', 0, .46));
+    yield* e.moveTo(450, 303, .5);
+    if (start <= 2) yield* openArray(g, e, wings, ally);
+    if (ally) g.remove(ally);
+    yield* bindCity(g, e, wings);
+  },
+};

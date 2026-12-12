@@ -2,6 +2,7 @@
 import { drawRescueBridge } from '../art/rescue-bridge';
 import { drawRiverFleet } from '../art/river-fleet';
 import { drawInkLock } from '../art/ink-lock';
+import { drawStormCue, drawWingSeal } from '../art/storm';
 import { clamp, TAU } from '../core/math';
 import { BANKS, DECK, type InkTrial } from '../game/ink-trial';
 import type { Enemy } from '../game/enemy';
@@ -48,9 +49,11 @@ function wash(c: Ctx, y: number, h: number, w: number) {
 
 function heading(c: Ctx, s: InkTrial, w: World) {
   const done = s.resolved >= 0, arrived = s.crossing >= 1;
-  const title = !done ? s.title : arrived ? '三人平安上岸' :
+  const final = s.target?.data.bodyPhase === 'final';
+  const title = !done ? s.title : final ? '双翼缚定' : arrived ? '三人平安上岸' :
     s.kind === 'bridge' && s.construction < 1 ? '墨迹成桥' : success[s.kind];
-  const y = s.target ? (w.r.playCss.w > innerWidth * .8 ? 790 : 90) : 255;
+  const compact = w.r.playCss.w > innerWidth * .8;
+  const y = s.target ? (compact ? (final ? 952 : 790) : 90) : 255;
   wash(c, y, 137, 820);
   const glyph = s.kind === 'cut' ? '斩' : s.kind === 'bridge' ? '渡' : '封';
   const x = 450 - title.length * 23 - 35;
@@ -63,7 +66,8 @@ function heading(c: Ctx, s: InkTrial, w: World) {
   text(c, title, 483, y - 25, 45, gold, true);
   let line = s.instruction;
   if (done) {
-    if (s.assisted) line = '老盾代笔 · ' + (arrived ? '大家都回来了' : '这次我来，你看着桥工');
+    if (final) line = w.rescued ? '天城停坠 · 下城亮起 ' + w.rescued + ' 条街的灯火' : '天城停住了，云海重见天光';
+    else if (s.assisted) line = '老盾代笔 · ' + (arrived ? '大家都回来了' : '这次我来，你看着桥工');
     else if (arrived) line = '桥工送来补给  ·  泼墨 ' + w.player.bombs + ' / 7';
     else if (s.kind === 'bridge') line = s.construction < 1 ? '木板沿着你的笔迹铺开' : '桥工正在过桥';
     else line = s.kind === 'cut' ? '锁链松了，前面就是断桥' :
@@ -74,9 +78,9 @@ function heading(c: Ctx, s: InkTrial, w: World) {
 
   const held = w.brush.active, pad = w.input.device === 'gamepad';
   const error = s.errorUntil > s.elapsed;
-  const controls = pad ? '按住 RT 移动摇杆，画完松开' : '按住鼠标拖画   或   按住 C 移动，画完松开';
+  const controls = pad ? '按住 RT，摇杆运笔，画完松开' : '鼠标拖画，或按住 C 用方向键运笔';
   const feedback = held || error ? s.hint : controls;
-  const low = s.target || s.kind === 'cut' ? 962 : 937;
+  const low = final && compact ? 1145 : s.target || s.kind === 'cut' ? 962 : 937;
   wash(c, low, 62, 812);
   text(c, feedback, 450, low + 1, held || error ? 32 : 28,
     held && s.ready ? jade : error ? '#ffb498' : white, true);
@@ -165,7 +169,7 @@ function fieldCue(c: Ctx, e: Enemy, w: World) {
   const label = (x: number, y: number, message: string, color: string) => {
     c.save();
     c.translate(x - 450, 0);
-    wash(c, y, 46, 292);
+    wash(c, y, 46, w.stageIndex >= 3 ? 74 + message.length * 28 : 292);
     text(c, message, 450, y, 27, color, true);
     c.restore();
   };
@@ -177,22 +181,9 @@ function fieldCue(c: Ctx, e: Enemy, w: World) {
     c.restore();
   };
   if (w.stageIndex === 2) {
-    drawRiverFleet(c,e,w,label,arrow);
+    drawRiverFleet(c, e, w, label, arrow);
   } else {
-    const armed = e.data.weakWeapon === 'red', color = armed ? '#ff7957' : '#6bf9ff';
-    c.fillStyle = armed ? '#d7231844' : '#1ca4bb22';
-    c.fillRect(e.x - 18, 0, 36, 1200);
-    c.fillStyle = armed ? '#a81813ad' : '#014e6eb8';
-    for (const d of [-1,1]) c.fillRect(e.x + d * 18 - 1, 0, 2, 1200);
-    const safe = Math.abs(w.player.x - e.x) > 55;
-    if (!armed || !safe) {
-      for (const d of [-1,1]) {
-        const shift = w.real % .8 * 65;
-        arrow(e.x + d * (armed ? 50 + shift : 106 - shift), 810,
-          (armed ? d : -d) > 0 ? 0 : Math.PI, color);
-      }
-    }
-    label(e.x, e.y - 108, !armed ? '飞入青线' : safe ? '等雷落下' : '横移避雷', color);
+    drawStormCue(c, e, w, label, arrow);
   }
 }
 
@@ -268,7 +259,7 @@ export class InkGuide {
 
   render(w: World, playing: boolean) {
     const s = w.trial;
-    const cue = playing && !s && w.stageIndex > 1 ? w.enemies.find(e => !e.dead && e.data.cue &&
+    const cue = playing && !s && w.stageIndex > 1 ? w.enemies.find(e => !e.dead && (e.data.cue || e.data.bodyPhase === 'revoke') &&
       (e.data.cue !== 'castOff' || e.data.escortTarget || w.t-e.data.savedAt < 1.3)) : undefined;
     if (!playing || (!s && !cue && !w.bridge)) {
       if (this.ctx) this.ctx.canvas.hidden = true;
@@ -301,6 +292,8 @@ export class InkGuide {
     if (s.kind === 'cut') drawInkLock(c, s.elapsed, s.resolved);
     if (s.resolved < 0) {
       demonstration(c, s, w.brush.active);
+    } else if (s.target?.data.bodyPhase === 'final') {
+      drawWingSeal(c, s, w.brush.released);
     }
     heading(c, s, w);
     if (s.resolved < 0) cursor(c, w, s);
