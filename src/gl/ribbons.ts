@@ -1,18 +1,17 @@
-// 动态光带：激光、雷弧、一笔墨迹、拖尾、敌方激光预警线。CPU 每帧生成三角形。
+// 动态光带：零分配直线段、复用长度缓冲、快速 Beam 光源记录，删除死风格 RS.Lightning。
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL } from './util';
 
 export enum RS {
-  Beam = 0,      // 激光（加色）
-  Lightning = 1, // 雷弧（加色）
-  Brush = 2,     // 墨迹（混合 + 朱砂边光）
-  Trail = 3,     // 拖尾（加色，沿 u 渐隐）
-  Warn = 4,      // 预警虚线（加色）
-  InkTrail = 5,  // 墨色拖尾（混合）
-  Bolt = 6,      // 雷主干：飞白干笔断续（加色）
-  Glow = 7,      // 纯软辉光（加色）
+  Beam = 0,        // 激光（加色）
+  Brush = 2,       // 墨迹（混合 + 朱砂边光）
+  Trail = 3,       // 拖尾（加色，沿 u 渐隐）
+  Warn = 4,        // 预警虚线（加色）
+  InkTrail = 5,    // 墨色拖尾（混合）
+  Bolt = 6,        // 雷主干：飞白干笔断续（加色）
+  Glow = 7,        // 纯软辉光（加色）
   Calligraphy = 8, // 朱墨笔锋：沿程飞白，实色混合
-  InkHalo = 9,   // 湿墨环：纤维边与向外渗化
+  InkHalo = 9,     // 湿墨环：纤维边与向外渗化
 }
 
 const VS = `#version 300 es
@@ -44,8 +43,8 @@ float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y); }
 void main() {
-  float v = vUV.y;         // -1..1 横向
-  float u = vUV.x;         // 沿长度（单位：游戏区单位）
+  float v = vUV.y;
+  float u = vUV.x;
   int s = int(vStyle + 0.5);
   vec3 c = vCol.rgb;
   float A = vCol.a;
@@ -55,12 +54,7 @@ void main() {
     float body = exp(-v * v * 3.0) * (0.6 + 0.6 * n);
     vec3 col = c * body * 1.6 + vec3(1.0, 1.0, 0.95) * core * 2.2;
     o = vec4(col * A, 0.0);
-  } else if (s == 1) {
-    float core = exp(-v * v * 30.0);
-    float glow = exp(-v * v * 2.5);
-    o = vec4((c * glow * 1.4 + vec3(1.0) * core * 2.5) * A, 0.0);
   } else if (s == 2) {
-    // 毛笔墨迹：边缘被噪声侵蚀、飞白条纹、朱砂边光
     float av = abs(v);
     float edge = 0.78 + 0.22 * noise(vec2(u * 0.12, v * 0.5 + 3.0)) - 0.15 * noise(vec2(u * 0.5, 7.0));
     float ink = smoothstep(edge, edge - 0.1, av);
@@ -79,7 +73,6 @@ void main() {
     float body = 1.0 - smoothstep(edge - 0.13, edge + 0.06, av);
     float bleed = smoothstep(edge - 0.12, edge, av) * (1.0 - smoothstep(edge, 1.0, av)) * 0.20;
     if (s == 8) {
-      // 长向纤维的空白贯穿笔腹，落笔保留浓墨，收笔露出干锋。
       float dry = smoothstep(0.12, 0.75, along);
       body *= mix(1.0, smoothstep(0.37, 0.55, fibers), dry * 0.98);
       body *= 0.85 + grain * 0.15;
@@ -101,7 +94,6 @@ void main() {
     float a = exp(-v * v * 8.0) * (0.35 + 0.65 * dash);
     o = vec4(c * a * A, 0.0);
   } else if (s == 6) {
-    // 飞白：沿长度拉长的纤维噪声 + 随时间闪动的断续，边缘被侵蚀
     float av = abs(v);
     float fq = floor(uTime * 24.0);
     float fib = noise(vec2(u * 0.05 + fq * 3.1, v * 7.0 + fq));
@@ -120,112 +112,143 @@ void main() {
 }`;
 
 const FLOATS = 10;
+const BEAM_FLOATS = 8; // ax, ay, bx, by, r, g, b, a
+let scratchLens = new Float32Array(1024);
+const scratchMovePts = new Float32Array(97 * 2);
+const scratchMoveW = new Float32Array(97);
+const scratchMoveW2 = new Float32Array(97);
 
 export class RibbonBatch {
   data = new Float32Array(6 * 4096 * FLOATS);
   count = 0; // 顶点数
-  private grow(): void {
-    const n = new Float32Array(this.data.length * 2);
+  /** 记录本帧发射的发光光带（Beam / Bolt），供 3D 场景直接采集动态光而无需扫全量顶点。 */
+  beams = new Float32Array(256 * BEAM_FLOATS);
+  beamCount = 0;
+
+  private ensure(extraVerts: number): void {
+    const need = (this.count + extraVerts) * FLOATS;
+    if (need <= this.data.length) return;
+    let cap = this.data.length;
+    while (cap < need) cap *= 2;
+    const n = new Float32Array(cap);
     n.set(this.data);
     this.data = n;
   }
-  private v(x: number, y: number, u: number, vv: number, r: number, g: number, b: number, a: number, style: number, len: number): void {
-    if ((this.count + 1) * FLOATS > this.data.length) this.grow();
-    const o = this.count++ * FLOATS, D = this.data;
-    D[o] = x; D[o + 1] = y; D[o + 2] = u; D[o + 3] = vv;
-    D[o + 4] = r; D[o + 5] = g; D[o + 6] = b; D[o + 7] = a;
-    D[o + 8] = style; D[o + 9] = len;
+
+  private addBeam(ax: number, ay: number, bx: number, by: number, r: number, g: number, b: number, a: number): void {
+    if (a < 0.3) return;
+    const need = (this.beamCount + 1) * BEAM_FLOATS;
+    if (need > this.beams.length) {
+      const n = new Float32Array(this.beams.length * 2);
+      n.set(this.beams);
+      this.beams = n;
+    }
+    const o = this.beamCount++ * BEAM_FLOATS, B = this.beams;
+    B[o] = ax; B[o + 1] = ay; B[o + 2] = bx; B[o + 3] = by;
+    B[o + 4] = r; B[o + 5] = g; B[o + 6] = b; B[o + 7] = a;
   }
 
-  /**
-   * 折线光带。pts 为扁平 [x0,y0,x1,y1,...]；width 为半宽（数字或逐点数组）。
-   * color 为线性 HDR 颜色，alpha 为整体透明度。u 坐标 = 累计长度（Trail 风格下 0 在尾端）。
-   */
-  strip(pts: ArrayLike<number>, width: number | ArrayLike<number>, style: RS, r: number, g: number, b: number, a = 1): void {
-    const n = pts.length / 2;
+  private quad(
+    pLx: number, pLy: number, pRx: number, pRy: number, pU: number,
+    Lx: number, Ly: number, Rx: number, Ry: number, U: number,
+    r: number, g: number, b: number, a: number, style: number, total: number,
+  ): void {
+    const D = this.data;
+    let o = this.count * FLOATS;
+    D[o] = pLx; D[o + 1] = pLy; D[o + 2] = pU; D[o + 3] = -1; D[o + 4] = r; D[o + 5] = g; D[o + 6] = b; D[o + 7] = a; D[o + 8] = style; D[o + 9] = total; o += 10;
+    D[o] = pRx; D[o + 1] = pRy; D[o + 2] = pU; D[o + 3] = 1;  D[o + 4] = r; D[o + 5] = g; D[o + 6] = b; D[o + 7] = a; D[o + 8] = style; D[o + 9] = total; o += 10;
+    D[o] = Lx;  D[o + 1] = Ly;  D[o + 2] = U;  D[o + 3] = -1; D[o + 4] = r; D[o + 5] = g; D[o + 6] = b; D[o + 7] = a; D[o + 8] = style; D[o + 9] = total; o += 10;
+    D[o] = pRx; D[o + 1] = pRy; D[o + 2] = pU; D[o + 3] = 1;  D[o + 4] = r; D[o + 5] = g; D[o + 6] = b; D[o + 7] = a; D[o + 8] = style; D[o + 9] = total; o += 10;
+    D[o] = Rx;  D[o + 1] = Ry;  D[o + 2] = U;  D[o + 3] = 1;  D[o + 4] = r; D[o + 5] = g; D[o + 6] = b; D[o + 7] = a; D[o + 8] = style; D[o + 9] = total; o += 10;
+    D[o] = Lx;  D[o + 1] = Ly;  D[o + 2] = U;  D[o + 3] = -1; D[o + 4] = r; D[o + 5] = g; D[o + 6] = b; D[o + 7] = a; D[o + 8] = style; D[o + 9] = total;
+    this.count += 6;
+  }
+
+  /** 折线光带（零分配复用 scratchLens）。 */
+  strip(pts: ArrayLike<number>, width: number | ArrayLike<number>, style: RS, r: number, g: number, b: number, a = 1, pointCount = pts.length >> 1): void {
+    const n = pointCount;
     if (n < 2) return;
-    // 累计长度
+    if (n > scratchLens.length) scratchLens = new Float32Array(n * 2);
+    this.ensure((n - 1) * 6);
     let total = 0;
-    const lens = new Float32Array(n);
+    scratchLens[0] = 0;
     for (let i = 1; i < n; i++) {
       total += Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]);
-      lens[i] = total;
+      scratchLens[i] = total;
     }
+    const isNumW = typeof width === 'number';
+    const trackBeam = style === RS.Beam || style === RS.Bolt;
     let pLx = 0, pLy = 0, pRx = 0, pRy = 0, pU = 0;
     for (let i = 0; i < n; i++) {
-      const i0 = Math.max(0, i - 1), i1 = Math.min(n - 1, i + 1);
+      const i0 = i > 0 ? i - 1 : 0, i1 = i < n - 1 ? i + 1 : n - 1;
       let dx = pts[i1 * 2] - pts[i0 * 2], dy = pts[i1 * 2 + 1] - pts[i0 * 2 + 1];
       const d = Math.hypot(dx, dy) || 1;
       dx /= d; dy /= d;
-      const w = typeof width === 'number' ? width : width[i];
+      const w = isNumW ? (width as number) : (width as ArrayLike<number>)[i];
       const x = pts[i * 2], y = pts[i * 2 + 1];
       const Lx = x - dy * w, Ly = y + dx * w, Rx = x + dy * w, Ry = y - dx * w;
-      const U = lens[i];
+      const U = scratchLens[i];
       if (i > 0) {
-        this.v(pLx, pLy, pU, -1, r, g, b, a, style, total);
-        this.v(pRx, pRy, pU, 1, r, g, b, a, style, total);
-        this.v(Lx, Ly, U, -1, r, g, b, a, style, total);
-        this.v(pRx, pRy, pU, 1, r, g, b, a, style, total);
-        this.v(Rx, Ry, U, 1, r, g, b, a, style, total);
-        this.v(Lx, Ly, U, -1, r, g, b, a, style, total);
+        this.quad(pLx, pLy, pRx, pRy, pU, Lx, Ly, Rx, Ry, U, r, g, b, a, style, total);
+        if (trackBeam) this.addBeam(pts[(i - 1) * 2], pts[(i - 1) * 2 + 1], x, y, r, g, b, a);
       }
       pLx = Lx; pLy = Ly; pRx = Rx; pRy = Ry; pU = U;
     }
   }
 
-  /** 直线段光带。 */
+  /** 零分配直线段光带：直接写入 6 顶点。 */
   line(x0: number, y0: number, x1: number, y1: number, width: number, style: RS, r: number, g: number, b: number, a = 1): void {
-    this.strip([x0, y0, x1, y1], width, style, r, g, b, a);
+    const dx = x1 - x0, dy = y1 - y0;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-4) return;
+    this.ensure(6);
+    const nx = (-dy / len) * width, ny = (dx / len) * width;
+    this.quad(x0 + nx, y0 + ny, x0 - nx, y0 - ny, 0, x1 + nx, y1 + ny, x1 - nx, y1 - ny, len, r, g, b, a, style, len);
+    if (style === RS.Beam || style === RS.Bolt) this.addBeam(x0, y0, x1, y1, r, g, b, a);
   }
 
-  /** 主动招式的笔触。age 为出招秒数；几何与纹理均使用连续沿程坐标。 */
+  /** 主动招式的笔触（零分配复用 scratch 缓冲）。 */
   move(id: 'cut' | 'guard', x: number, y: number, age: number): void {
     const alpha = Math.min(1, Math.max(0, (0.65 - age) / 0.22));
-    const pts: number[] = [], widths: number[] = [];
     if (id === 'cut') {
       const travel = Math.min(1, age / 0.11);
+      const ageK = Math.min(1, age / 0.025);
       for (let i = 0; i <= 40; i++) {
         const t = i / 40, u = t * travel;
-        pts.push(x + 12 * Math.sin(u * Math.PI) - 6 * u, y - 14 - 416 * u);
-        // 落笔圆腹 → 提腕笔腹 → 零宽尖锋；宽度沿实际已写部分计算。
-        widths.push((i === 40 ? 0 : (28 + 25 * Math.exp(-u * 10)) * Math.pow(1 - t, 0.58)) * Math.sqrt(Math.min(1,t/.07)) * Math.min(1, age / .025));
+        scratchMovePts[i * 2] = x + 12 * Math.sin(u * Math.PI) - 6 * u;
+        scratchMovePts[i * 2 + 1] = y - 14 - 416 * u;
+        scratchMoveW[i] = (i === 40 ? 0 : (28 + 25 * Math.exp(-u * 10)) * Math.pow(1 - t, 0.58)) * Math.sqrt(Math.min(1, t / 0.07)) * ageK;
       }
-      this.strip(pts, widths, RS.Calligraphy, .92, .11, .035, alpha);
+      this.strip(scratchMovePts, scratchMoveW, RS.Calligraphy, 0.92, 0.11, 0.035, alpha, 41);
     } else {
-      const radius = 80 + 75 * Math.min(1, age / .2), wet = Math.min(1, age / .4);
+      const radius = 80 + 75 * Math.min(1, age / 0.2), wet = Math.min(1, age / 0.4);
+      const extMul = 1.5 + wet;
       for (let i = 0; i <= 96; i++) {
         const a = i * Math.PI / 48;
         const r = radius + 2.8 * Math.sin(a * 7) + 1.8 * Math.sin(a * 13);
-        pts.push(x + Math.cos(a) * r, y + Math.sin(a) * r);
-        widths.push((5 + wet * 7) * (1 + .24 * Math.sin(a * 5) + .15 * Math.cos(a * 9)));
+        scratchMovePts[i * 2] = x + Math.cos(a) * r;
+        scratchMovePts[i * 2 + 1] = y + Math.sin(a) * r;
+        const w = (5 + wet * 7) * (1 + 0.24 * Math.sin(a * 5) + 0.15 * Math.cos(a * 9));
+        scratchMoveW[i] = w;
+        scratchMoveW2[i] = w * extMul;
       }
-      this.strip(pts, widths, RS.InkHalo, .045, .16, .14, alpha);
-      // 外缘逐渐出现稀淡渗圈，主体与边缘共享同一圆心。
-      if (wet > .25) this.strip(pts, widths.map(w => w * (1.5 + wet)), RS.InkHalo, .02, .035, .03, alpha * .18);
+      this.strip(scratchMovePts, scratchMoveW, RS.InkHalo, 0.045, 0.16, 0.14, alpha, 97);
+      if (wet > 0.25) this.strip(scratchMovePts, scratchMoveW2, RS.InkHalo, 0.02, 0.035, 0.03, alpha * 0.18, 97);
     }
   }
 
-  /**
-   * 遍历指定风格的光带线段（每 6 个顶点 = 一段），回调线段两端（取最远的一对顶点）与顶点 0 的颜色。
-   * 供 3D 背景把激光等当作动态光源使用。
-   */
-  scanSegments(style: RS, fn: (ax: number, ay: number, bx: number, by: number, r: number, g: number, b: number, a: number) => void): void {
-    const D = this.data;
-    for (let q = 0; q + 6 <= this.count; q += 6) {
-      const o = q * FLOATS;
-      if (D[o + 8] !== style) continue;
-      let best = -1, ia = 0, ib = 1;
-      for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) {
-        const dx = D[o + i * FLOATS] - D[o + j * FLOATS], dy = D[o + i * FLOATS + 1] - D[o + j * FLOATS + 1];
-        const d = dx * dx + dy * dy;
-        if (d > best) { best = d; ia = i; ib = j; }
-      }
-      fn(D[o + ia * FLOATS], D[o + ia * FLOATS + 1], D[o + ib * FLOATS], D[o + ib * FLOATS + 1], D[o + 4], D[o + 5], D[o + 6], D[o + 7]);
+  /** 遍历已记录的发光光带线段（O(beamCount) 直读，替代全量顶点扫描）。 */
+  forEachBeam(fn: (ax: number, ay: number, bx: number, by: number, r: number, g: number, b: number, a: number) => void): void {
+    const B = this.beams;
+    for (let i = 0; i < this.beamCount; i++) {
+      const o = i * BEAM_FLOATS;
+      fn(B[o], B[o + 1], B[o + 2], B[o + 3], B[o + 4], B[o + 5], B[o + 6], B[o + 7]);
     }
   }
 
   clear(): void {
     this.count = 0;
+    this.beamCount = 0;
   }
 }
 
@@ -241,12 +264,9 @@ export class RibbonRenderer {
     this.vbo = gl.createBuffer()!;
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, FLOATS * 4, 0);
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, FLOATS * 4, 16);
-    gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, FLOATS * 4, 32);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, FLOATS * 4, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, FLOATS * 4, 16);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, FLOATS * 4, 32);
     gl.bindVertexArray(null);
   }
 

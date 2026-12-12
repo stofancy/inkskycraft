@@ -49,6 +49,8 @@ export interface Fx {
   flash(amount: number, color?: [number, number, number]): void;
   /** 震屏，amount 约 0..1（1 为极强）。 */
   shake(amount: number): void;
+  /** 定向冲击震屏（像素偏移，自然阻尼回弹）。 */
+  impulse?(dx: number, dy: number): void;
   /** 在墨流体中泼一团墨（带颜色可选）。 */
   ink(x: number, y: number, radius: number, density?: number, color?: [number, number, number]): void;
   /** 在墨流体中注入速度（吹动墨）。 */
@@ -107,13 +109,10 @@ export interface G {
 
   // ---------- 协程 ----------
   wait(sec: number): Co;
-  frames(n: number): Co;
   /** 等待条件成立或超时。 */
   until(cond: () => boolean, timeout?: number): Co;
   /** 在当前作用域并行启动协程（作用域结束时自动取消）。 */
   fork(co: Co): Co;
-  /** 并行运行，全部结束后返回。 */
-  all(...cos: Co[]): Co;
 
   // ---------- 敌人 ----------
   /** 生成敌人并启动其 ai。init 在 ai 启动前调用（可设置速度、data 等）。 */

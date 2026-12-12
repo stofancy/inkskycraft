@@ -5,7 +5,7 @@ const cadence = (g: G, seconds: number) => seconds / g.difficulty.aggression;
 /** 简单追旧位，困难预测并按编队左右分摊夹击点。 */
 function target(e: Enemy, g: G): number {
   const old = e.data.oldX ?? g.player.x;
-  const vx = (g.player.x - old) / Math.max(0.1, e.data.sampleTime ?? 1);
+  const vx = g.player.x - old;
   const x = old + (g.player.x - old) * g.difficulty.intelligence + vx * 0.3 * g.difficulty.intelligence + (e.data.flank ?? 0) * 85 * g.difficulty.intelligence;
   e.data.oldX = g.player.x;
   return Math.atan2(g.player.y - e.y, Math.max(60, Math.min(840, x)) - e.x);

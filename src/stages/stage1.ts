@@ -15,17 +15,9 @@ const ROSTERS: EnemyDef[][]=[
   [SwordShuttle,ArrayDisc,Swallow,LanternFox,Crane,SealBee],
   [Chariot,BellBoat,BridgeBreaker,ShieldKite,DartSkater,Hornet],
 ];
-const OLD_WAVES=['纸鹤五机','纸鹤七机','蜂群横排','山径护送','风筝横穿','镜像蜂群','铜龟夹击','双侧蜂流','山炮运输','双战车','风筝掩护','三排蜂阵'];
-// 48 handwritten route/role combinations. Rows map old wave i to four successive exercises.
-const EXERCISES=[
-  ['散鹤标色','两翼追位','慢阵回墨','盾鹤护送'],['燕尾追踪','蜂燕交叉','印记清路','绕盾点睛'],['风筝横穿','斜蜂换侧','双波回墨','盾印合围'],
-  ['采墨示范','龟猿交叉','救池断供','山径护运'],['斗笠回镖','獭客抢池','供墨桩断线','螺龟合围'],['炮线预警','猿炮换路','桩边回墨','重甲验收'],
-  ['剑梭示线','燕剑夹击','断阵开隙','剑阵交叉'],['狐机报时','鹤狐护送','清点停线','阵印合围'],['慢鹤留白','剑燕换位','断链证词','纸阵验收'],
-  ['战车腹舱','铃舟移阵','断桥开边','车桥护运'],['盾翼示范','铃镖交叉','输墨核卸甲','双侧运输'],['蜂群留隙','桥车换边','断供回墨','返光验收'],
-];
 const Supply:EnemyDef={sprite:'e_arraydisc',hp:55,score:500,noCollide:true,drops:'ink'};
 function* encounter(g:G,chapter:number,round:number):Co {
-  const kind=round%4, old=chapter*3+Math.floor(round/4), roster=ROSTERS[chapter];
+  const kind=round%4, roster=ROSTERS[chapter];
   const budget=chapter<2||round<10?11:10;
   const n=Math.max(1,Math.round(budget*g.difficulty.enemyCount));
   sayEncounter(g,chapter,round);

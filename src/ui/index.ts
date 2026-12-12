@@ -14,8 +14,9 @@ import { COMBO_MOVES } from '../game/combos';
 
 const CN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const passiveImages=import.meta.glob('/public/art/icons/passives/*.png',{eager:true,query:'?url',import:'default'});
-const passiveIcon=(id:string,label:string)=>{const url=passiveImages[`/public/art/icons/passives/${id}.png`] as string|undefined;return url?`<img src="${esc(url)}" alt="${esc(label)}">`:esc(label);};
+const PASSIVE_IMG_IDS = new Set(TALENTS.map((t) => t.id));
+const passiveIcon = (id: string, label: string) =>
+  PASSIVE_IMG_IDS.has(id) ? `<img src="art/icons/passives/${esc(id)}.png" alt="${esc(label)}">` : esc(label);
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 
 function h(tag: string, cls = '', html = '', parent?: Element): HTMLElement {
@@ -73,8 +74,9 @@ const KEYS: [string, string, string][] = [
   ['射击', 'Z / J / 空格', 'A（南）'],
   ['泼墨', 'X / K', 'B（东）'],
   ['一笔', 'C / L', 'X（西） / RT'],
+  ['出招', '方向 + F / U', '方向 + R3'],
   ['集中', 'Shift', 'LT / LB'],
-  ['换色', 'V / Tab', 'Y（北）'],
+  ['换色', 'V / Tab / 1-3', 'Y（北）'],
   ['暂停', 'Esc / P', 'Start'],
 ];
 const keyRows = (g: boolean) => KEYS.map(([a, k, p], i) => `<div class="kr${i === 3 ? ' kb' : ''}"><span class="ka">${a}</span><span class="kk">${g ? p : k}</span></div>`).join('');
@@ -140,7 +142,15 @@ export function createUI(): GameUI & PresentationUI {
   let scoreDisp = 0;
   const prev: Record<string, unknown> = {};
   let hudVis = true;
-  let stageNoPrev = '';
+  /** Boss 延迟扣血条 JS 状态机（彻底修复连射重置 CSS delay 卡死问题）。 */
+  let bossTrail = 1;
+  let bossTrailHold = 0;
+  let lastHudAt = 0;
+  let moveSlots: { id: string; row: HTMLElement; status: HTMLElement; keyEl: HTMLElement; prevStatus: string; prevReady: boolean }[] = [];
+  let moveBufEl: HTMLElement | null = null;
+  let moveBuiltDevice: 'keyboard' | 'gamepad' | null = null;
+  let qteClockEl: HTMLElement | null = null;
+  let qteRingEl: SVGElement | null = null;
 
   function buildHud() {
     hostL = h('div', 'host l', '', ik);
@@ -157,12 +167,16 @@ export function createUI(): GameUI & PresentationUI {
  <div class="blk"><div class="lbl">剩余战机<i>LIFE</i></div><div class="icons" data-k="lives"></div></div>
  <div class="blk"><div class="lbl">泼墨<i>INK BOMB</i></div><div class="icons" data-k="bombs"></div></div>
  <div class="inkrow"><div class="ink" data-k="ink">${INK_SVG}</div>
-  <div class="wp"><div class="wseal w-red" data-k="wseal">朱</div><div class="lat" data-k="lat">${'<i></i>'.repeat(8)}</div>
+  <div class="wp"><div class="wseal w-red" data-k="wseal">朱</div>
+   <div class="wring"><span class="wr-r on" data-k="wrRed">1 朱</span><span class="wr-b" data-k="wrBlue">2 青</span><span class="wr-p" data-k="wrPurple">3 雷</span></div>
+   <div class="lat" data-k="lat">${'<i></i>'.repeat(8)}</div>
    <div class="mis" data-k="mis"><span>追踪弹</span><b data-k="missiles">0 / 4</b></div></div></div>
  <div class="growth-mini" data-k="growth"></div>
- <div class="partners" data-k="partners"></div></div>`;
+ <div class="partners" data-k="partners"></div>
+ <div class="passive-dock" data-k="passiveDock"></div></div>`;
     for (const e of ik.querySelectorAll<HTMLElement>('[data-k]')) R[e.dataset.k!] = e;
     R.fill = ik.querySelector('#ik-fill') as HTMLElement;
+    R.inkLabel = R.ink.querySelector('.il') as HTMLElement;
     keysEl = h('div', 'keyhost off', '<div class="keys"><div class="kh">操作</div><div class="kl"></div></div>', ik);
     R.keyl = keysEl.querySelector('.kl') as HTMLElement;
     renderKeys();
@@ -176,6 +190,38 @@ export function createUI(): GameUI & PresentationUI {
     bossEl.innerHTML = `<div class="bn"><span data-k="bname"></span><span class="ph" data-k="bph"></span><span class="tm" data-k="btm"></span></div>
  <div class="bar"><b class="tr" data-k="btr"></b><b class="hp" data-k="bhp"></b></div><div class="boss-target" data-k="btarget"></div>`;
     for (const e of bossEl.querySelectorAll<HTMLElement>('[data-k]')) R[e.dataset.k!] = e;
+  }
+
+  const DIR_ANGLES: Record<string, number> = { '↑': 0, '↗': 45, '→': 90, '↘': 135, '↓': 180, '↙': 225, '←': 270, '↖': 315 };
+  function ensureMoveSlots(active: NonNullable<HudState['activeMoves']>) {
+    const key = device === 'gamepad' ? 'R3' : 'F / U';
+    const sameShape = moveSlots.length === active.moves.length && moveSlots.every((sl, i) => sl.id === active.moves[i].id);
+    if (sameShape) {
+      if (moveBuiltDevice !== device) {
+        moveBuiltDevice = device;
+        for (let i = 0; i < moveSlots.length; i++) moveSlots[i].keyEl.textContent = `+ ${key}`;
+      }
+      return;
+    }
+    moveBuiltDevice = device;
+    movesEl.textContent = '';
+    const head = h('div', 'kh', `<span>出招</span><span class="move-buf"></span>`, movesEl);
+    moveBufEl = head.querySelector('.move-buf') as HTMLElement;
+    moveSlots = active.moves.map((m) => {
+      const arrows = Array.from(m.input).map((ch) =>
+        ch in DIR_ANGLES ? `<i class="direction" aria-hidden="true" style="--turn:${DIR_ANGLES[ch]}deg"><svg viewBox="0 0 24 24"><path d="M12 20V4M5 11l7-7 7 7"/></svg></i>` : '',
+      ).join('');
+      const row = h('div', 'active-move', `<strong>${esc(m.name)}</strong><span class="move-command" role="img" aria-label="${esc(m.input)} 加 ${key}">${arrows}<b>+ ${key}</b></span><small></small>`, movesEl);
+      row.dataset.move = m.id;
+      return {
+        id: m.id,
+        row,
+        status: row.querySelector('small') as HTMLElement,
+        keyEl: row.querySelector('.move-command b') as HTMLElement,
+        prevStatus: '',
+        prevReady: false,
+      };
+    });
   }
 
   function renderKeys() {
@@ -198,6 +244,7 @@ export function createUI(): GameUI & PresentationUI {
   }
 
   function hud(s: HudState, visible: boolean) {
+    const wasVis = hudVis;
     if (visible !== hudVis) {
       hudVis = visible;
       hostL.classList.toggle('off', !visible);
@@ -205,7 +252,19 @@ export function createUI(): GameUI & PresentationUI {
       keysEl.classList.toggle('off', !visible);
       movesDock.classList.toggle('off', !visible);
     }
-    if (!visible) { motion.clear(challengeEl); motion.clear(comboEl); motion.clear(bossEl); motion.clear(moveFeedbackEl); prev.moveFeedback = null; prev.challengeOn = false; prev.comboOn = false; ik.classList.remove('challenging'); challengeEl.classList.remove('on'); comboEl.classList.remove('on'); moveFeedbackEl.classList.remove('on'); bossEl.classList.remove('on'); ik.classList.remove('bs'); prev.boss = false; return; }
+    if (!visible) {
+      if (wasVis) {
+        motion.clear(challengeEl); motion.clear(comboEl); motion.clear(bossEl); motion.clear(moveFeedbackEl);
+        prev.moveFeedback = null; prev.challengeOn = false; prev.comboOn = false; prev.boss = false;
+        ik.classList.remove('challenging', 'bs');
+        challengeEl.classList.remove('on'); comboEl.classList.remove('on'); moveFeedbackEl.classList.remove('on'); bossEl.classList.remove('on');
+      }
+      return;
+    }
+
+    const nowMs = performance.now();
+    const dt = lastHudAt > 0 ? Math.min(0.1, (nowMs - lastHudAt) / 1000) : 1 / 60;
+    lastHudAt = nowMs;
 
     setText('diff', s.difficulty);
     if (prev.inkReady !== s.inkReady) {
@@ -224,10 +283,8 @@ export function createUI(): GameUI & PresentationUI {
     toggle('mult', R.mult, 'hot', s.multiplier >= 4);
     setText('graze', fmt(s.graze));
     setText('medal', fmt(s.medalValue));
-    const sn = `第${CN[s.stage] ?? s.stage}幕`;
-    setText('stageNo', sn);
+    setText('stageNo', `第${CN[s.stage] ?? s.stage}幕`);
     setText('stageName', s.stageName);
-    if (stageNoPrev !== sn) stageNoPrev = sn;
     iconRow('lives', s.lives, ICON_LIFE);
     iconRow('bombs', s.bombs, ICON_BOMB);
     // 墨槽
@@ -239,9 +296,9 @@ export function createUI(): GameUI & PresentationUI {
       R.ink.classList.toggle('ready', readyKey === 1);
       R.ink.classList.toggle('brush', readyKey === 2);
       R.fill.setAttribute('fill', readyKey === 2 ? 'url(#ik-g2)' : readyKey === 1 ? 'url(#ik-g1)' : 'url(#ik-g0)');
-      (R.ink.querySelector('.il') as HTMLElement).textContent = readyKey === 2 ? '书' : '墨';
+      R.inkLabel.textContent = readyKey === 2 ? '书' : '墨';
     }
-    // 武器
+    // 武器 + 三色微缩轮盘
     if (prev.weapon !== s.weapon) {
       const first = prev.weapon === undefined;
       prev.weapon = s.weapon;
@@ -249,6 +306,9 @@ export function createUI(): GameUI & PresentationUI {
       R.wseal.textContent = w[s.weapon];
       R.wseal.className = `wseal w-${s.weapon}`;
       R.lat.className = `lat w-${s.weapon}`;
+      R.wrRed.classList.toggle('on', s.weapon === 'red');
+      R.wrBlue.classList.toggle('on', s.weapon === 'blue');
+      R.wrPurple.classList.toggle('on', s.weapon === 'purple');
       if (!first) motion.stamp(R.wseal);
     }
     if (prev.power !== s.power) {
@@ -264,20 +324,19 @@ export function createUI(): GameUI & PresentationUI {
     const growth = s.growth;
     setText('growth', growth ? `一笔 Lv.${growth.brush} · 泼墨 Lv.${growth.bomb} · 天赋 ${growth.talents}` : '');
     const partners = s.companions ?? [];
-    const partnerKey = partners.map(p => `${p.name}:${Math.ceil(p.active??0)}:${p.count??0}`).join('|');
+    const partnerKey = partners.map((p) => `${p.name}:${Math.ceil(p.active ?? 0)}:${p.count ?? 0}`).join('|');
     if (prev.partners !== partnerKey) {
       prev.partners = partnerKey;
-      R.partners.innerHTML = partners.map((p,i)=>`<div class="partner p${i} ${(p.active??0)>0?'effect-on':''}" data-companion="${esc(p.kind??'')}"><span class="partner-seal">${esc(p.name.slice(0,1))}</span><div class="partner-info"><div>${esc(p.name)} <b>${esc(p.role??'')}</b></div><small>${(p.active??0)>0?`生效 ${Math.ceil(p.active!)}秒${p.role==='挡弹'?` · ${p.count??0}/6`:''}`:'自动协同'}</small></div></div>`).join('');
+      R.partners.innerHTML = partners.map((p, i) => `<div class="partner p${i} ${(p.active ?? 0) > 0 ? 'effect-on' : ''}" data-companion="${esc(p.kind ?? '')}"><span class="partner-seal">${esc(p.name.slice(0, 1))}</span><div class="partner-info"><div>${esc(p.name)} <b>${esc(p.role ?? '')}</b></div><small>${(p.active ?? 0) > 0 ? `生效 ${Math.ceil(p.active!)}秒${p.role === '挡弹' ? ` · ${p.count ?? 0}/6` : ''}` : '自动协同'}</small></div></div>`).join('');
     }
-    let passiveDock=R.partners.parentElement!.querySelector<HTMLElement>('.passive-dock');
-    if(!passiveDock)passiveDock=h('div','passive-dock','',R.partners.parentElement!);
-    const passiveKey=(s.passives??[]).map(p=>`${p.id}:${Math.ceil(p.timer)}:${p.triggers}`).join('|');
-    if(prev.passives!==passiveKey){
-      prev.passives=passiveKey;
-      passiveDock.innerHTML=(s.passives?.length?'<div class="kh">已选被动 · 行动后自动生效</div>':'')+(s.passives??[]).map(p=>`<div class="passive-status ${p.timer>0?'triggered':''}" data-passive="${esc(p.id)}"><span class="passive-icon" aria-label="${esc(p.name)}">${passiveIcon(p.id,p.icon)}</span><strong>${esc(p.name)}</strong><small>${p.timer>0?'生效中':'已习得'}</small></div>`).join('');
-      for(const el of passiveDock.querySelectorAll('.triggered'))motion.pulse(el);
+    const passiveKey = (s.passives ?? []).map((p) => `${p.id}:${Math.ceil(p.timer)}:${p.triggers}`).join('|');
+    if (prev.passives !== passiveKey) {
+      prev.passives = passiveKey;
+      R.passiveDock.innerHTML = (s.passives?.length ? '<div class="kh">已选被动 · 行动后自动生效</div>' : '') + (s.passives ?? []).map((p) => `<div class="passive-status ${p.timer > 0 ? 'triggered' : ''}" data-passive="${esc(p.id)}"><span class="passive-icon" aria-label="${esc(p.name)}">${passiveIcon(p.id, p.icon)}</span><strong>${esc(p.name)}</strong><small>${p.timer > 0 ? '生效中' : '已习得'}</small></div>`).join('');
+      for (const el of R.passiveDock.querySelectorAll('.triggered')) motion.pulse(el);
     }
 
+    // 主动指令：持久化槽位差量更新，彻底消灭 60fps SVG 重建
     const active = s.activeMoves;
     movesDock.hidden = !active;
     const feedback = active?.feedback ?? '';
@@ -286,19 +345,21 @@ export function createUI(): GameUI & PresentationUI {
       if (feedback) { moveFeedbackEl.textContent = feedback; moveFeedbackEl.classList.add('on'); motion.enter(moveFeedbackEl, 'sweep'); }
       else if (moveFeedbackEl.classList.contains('on')) motion.exit(moveFeedbackEl, () => { moveFeedbackEl.classList.remove('on'); moveFeedbackEl.textContent = ''; });
     }
-    const moveKey = JSON.stringify([active, device, Math.round(s.ink*100)]);
-    if (prev.activeMoves !== moveKey) {
-      prev.activeMoves = moveKey;
-      const key = device === 'gamepad' ? 'R3' : 'F / U';
-      const direction = (input: string) => Array.from(input).map(ch => {
-        const angles: Record<string, number> = { '↑': 0, '↗': 45, '→': 90, '↘': 135, '↓': 180, '↙': 225, '←': 270, '↖': 315 };
-        return ch in angles ? `<i class="direction" aria-hidden="true" style="--turn:${angles[ch]}deg"><svg viewBox="0 0 24 24"><path d="M12 20V4M5 11l7-7 7 7"/></svg></i>` : '';
-      }).join('');
-      movesEl.innerHTML = active ? `<div class="kh">出招</div>${active.moves.map(m=>{
-        const status = !m.available ? '暂不可用' : m.cooldown>0 ? `冷却 ${m.cooldown.toFixed(1)} 秒` : s.ink<m.cost ? '墨不足' : '可出招';
-        return `<div class="active-move ${status==='可出招'?'ready':''}" data-move="${esc(m.id)}"><strong>${esc(m.name)}</strong><span class="move-command" role="img" aria-label="${esc(m.input)} 加 ${key}">${direction(m.input)}<b>+ ${key}</b></span><small>${status==='可出招'?`墨 ${Math.round(m.cost*100)}%`:status}</small></div>`;
-      }).join('')}` : '';
+    if (active) {
+      ensureMoveSlots(active);
+      if (moveBufEl && prev.moveBuf !== active.history) {
+        prev.moveBuf = active.history;
+        moveBufEl.textContent = active.history;
+      }
+      for (let i = 0; i < moveSlots.length; i++) {
+        const sl = moveSlots[i], mv = active.moves[i];
+        const ready = mv.available && mv.cooldown <= 0 && s.ink >= mv.cost;
+        const txt = !mv.available ? '暂不可用' : mv.cooldown > 0 ? `冷却 ${mv.cooldown.toFixed(1)} 秒` : s.ink < mv.cost ? '墨不足' : `墨 ${Math.round(mv.cost * 100)}%`;
+        if (sl.prevReady !== ready) { sl.prevReady = ready; sl.row.classList.toggle('ready', ready); }
+        if (sl.prevStatus !== txt) { sl.prevStatus = txt; sl.status.textContent = txt; }
+      }
     }
+
     const comboOn = !!s.combo && !s.challenge;
     if (prev.combo !== s.combo || prev.comboOn !== comboOn) {
       prev.combo = s.combo; prev.comboOn = comboOn;
@@ -311,16 +372,34 @@ export function createUI(): GameUI & PresentationUI {
 
     challengeState = s.challenge;
     renderChallenge();
-    // Boss
+
+    // Boss 血条 + 平滑 JS 延迟扣血白条状态机
     const b = s.boss;
     if (b) {
-      if (!prev.boss) { prev.boss = true; bossEl.classList.add('on'); ik.classList.add('bs'); motion.clear(bossEl); motion.enter(bossEl); }
+      if (!prev.boss) {
+        prev.boss = true;
+        bossTrail = Math.min(1, Math.max(0, b.hp));
+        bossTrailHold = 0;
+        bossEl.classList.add('on'); ik.classList.add('bs'); motion.clear(bossEl); motion.enter(bossEl);
+      }
       setText('bname', b.name);
       if (prev.btarget !== (b.hint ?? '')) { setText('btarget', b.hint ?? ''); if (b.hint) motion.enter(R.btarget, 'float'); }
       if (prev.bph !== b.phasesLeft) { prev.bph = b.phasesLeft; R.bph.innerHTML = '<i></i>'.repeat(Math.max(1, Math.min(9, b.phasesLeft))); }
       setText('btm', b.timer === undefined ? '' : String(Math.max(0, Math.ceil(b.timer))));
-      const hp = `scaleX(${Math.min(1, Math.max(0, b.hp)).toFixed(3)})`;
-      if (prev.bhp !== hp) { prev.bhp = hp; R.bhp.style.transform = hp; R.btr.style.transform = hp; }
+      const hpVal = Math.min(1, Math.max(0, b.hp));
+      if (hpVal > bossTrail + 0.01) {
+        bossTrail = hpVal;
+        bossTrailHold = 0;
+      } else if (hpVal < bossTrail) {
+        if (bossTrail - hpVal > 0.002 && bossTrailHold <= 0 && prev.bhpNum === bossTrail) bossTrailHold = 0.22;
+        if (bossTrailHold > 0) bossTrailHold -= dt;
+        else bossTrail = Math.max(hpVal, bossTrail - Math.max(0.18, (bossTrail - hpVal) * 3.8) * dt);
+      }
+      prev.bhpNum = hpVal;
+      const hpStr = `scaleX(${hpVal.toFixed(3)})`;
+      if (prev.bhp !== hpStr) { prev.bhp = hpStr; R.bhp.style.transform = hpStr; }
+      const trStr = `scaleX(${bossTrail.toFixed(3)})`;
+      if (prev.btr !== trStr) { prev.btr = trStr; R.btr.style.transform = trStr; }
     } else if (prev.boss) {
       prev.boss = false; motion.clear(bossEl); motion.exit(bossEl, () => bossEl.classList.remove('on')); ik.classList.remove('bs');
     }
@@ -344,11 +423,14 @@ export function createUI(): GameUI & PresentationUI {
     if (prev.challengeMarkup !== markup) {
       prev.challengeMarkup = markup;
       challengeEl.innerHTML = `<div class="qte-copy"><div class="qte-title">${esc(c.title)}</div><div class="qte-action">${esc(action)}</div><div class="qte-hint">${esc(c.hint)}</div><div class="qte-note">${note}</div></div><div class="qte-clock"><svg viewBox="0 0 80 80"><circle class="qte-track" cx="40" cy="40" r="34"/><circle class="qte-ring" cx="40" cy="40" r="34" pathLength="100"/></svg><b></b></div>`;
+      qteClockEl = challengeEl.querySelector('.qte-clock b') as HTMLElement;
+      qteRingEl = challengeEl.querySelector('.qte-ring') as SVGElement;
     }
     const remaining = Math.max(0, c.remaining);
-    challengeEl.querySelector('.qte-clock b')!.textContent = remaining.toFixed(1);
-    (challengeEl.querySelector('.qte-ring') as SVGElement).style.strokeDashoffset = String(100 * (1 - Math.min(1, remaining / Math.max(.01, c.duration))));
-    challengeEl.classList.toggle('urgent', remaining < .8);
+    const remText = remaining.toFixed(1);
+    if (qteClockEl && prev.qteText !== remText) { prev.qteText = remText; qteClockEl.textContent = remText; }
+    if (qteRingEl) qteRingEl.style.strokeDashoffset = (100 * (1 - Math.min(1, remaining / Math.max(0.01, c.duration)))).toFixed(2);
+    toggle('qte', challengeEl, 'urgent', remaining < 0.8);
   }
 
   // ------------------------------------------------ 布局
@@ -466,7 +548,8 @@ export function createUI(): GameUI & PresentationUI {
     refreshPresentation();
   }
   const actorIds: Record<string, string> = {
-    '小满': 'xiaoman', '赤燕': 'chiyan', '老盾': 'laodun', '墨鸢': 'moyuan', '算盘': 'suanpan', '掌门': 'zhangmen', '铜雀': 'tongque',
+    '小满': 'xiaoman', '赤燕': 'chiyan', '老盾': 'laodun', '墨鸢': 'moyuan', '算盘': 'suanpan',
+    '掌门': 'zhangmen', '铜雀': 'tongque', '纸龙': 'zhilong', '工头': 'gongtou', '藏灯': 'mirage', '蜃': 'mirage',
   };
   const expressions: Record<string, string> = { '平静': 'calm', '坚定': 'calm', '得意': 'smug', '着急': 'alarmed', '急切': 'alarmed' };
   const silhouette = '<svg viewBox="0 0 96 128" aria-hidden="true"><path d="M22 126c-2-23 9-34 19-39v-9c-10-7-16-19-15-31 0-18 8-30 23-30s23 12 23 30c1 12-5 24-15 31v9c10 5 21 16 19 39Z" fill="currentColor"/><path d="M28 43c-3-20 5-35 22-35 14 0 23 11 22 31l-14-9-10 9-10-7Z" fill="#211c18"/></svg>';
@@ -476,7 +559,7 @@ export function createUI(): GameUI & PresentationUI {
     clearTimeout(capTimer); clearInterval(typeTimer);
     const a = typeof actor === 'string' ? { name: actor } : actor;
     const actorId = actorIds[a.name];
-    const portrait = a.expressions?.[expression] ?? a.portrait ?? (actorId ? `/art/portraits/${actorId}/${expressions[expression] ?? 'calm'}.png` : undefined);
+    const portrait = a.expressions?.[expression] ?? a.portrait ?? (actorId ? `art/portraits/${actorId}/${expressions[expression] ?? 'calm'}.png` : undefined);
     const signal = h('i', 'speech-signal', '', ik); motion.life(signal, .9, 'float', () => motion.remove(signal));
     let d = capL.querySelector<HTMLElement>('.communication');
     const sameActor = d?.dataset.actor === a.name;
@@ -837,7 +920,16 @@ export function createUI(): GameUI & PresentationUI {
         settings[key] = v; paint(); emit();
       };
       paint();
-      const fromX = (e: PointerEvent) => { const r = sl.getBoundingClientRect(); setV(min + ((e.clientX - r.left) / r.width) * (max - min)); };
+      let lastBeep = 0;
+      const fromX = (e: PointerEvent) => {
+        const r = sl.getBoundingClientRect();
+        const before = settings[key];
+        setV(min + ((e.clientX - r.left) / r.width) * (max - min));
+        if (settings[key] !== before && key !== 'renderScale' && performance.now() - lastBeep > 110) {
+          lastBeep = performance.now();
+          ev.onMenuSound('move');
+        }
+      };
       sl.addEventListener('pointerdown', (e) => { sl.setPointerCapture(e.pointerId); fromX(e); e.stopPropagation(); });
       sl.addEventListener('pointermove', (e) => { if (sl.hasPointerCapture(e.pointerId)) fromX(e); });
       sl.addEventListener('click', (e) => e.stopPropagation());
@@ -854,6 +946,7 @@ export function createUI(): GameUI & PresentationUI {
     const rs: Row[] = [
       slider('渲染精度', 'renderScale', 0.5, 1.5, 0.05, (v) => `×${v.toFixed(2)}`),
       tog('特效品质', () => settings.quality === 'ultra', (v) => { settings.quality = v ? 'ultra' : 'high'; }, '极致', '高'),
+      tog('自动射击', () => !!settings.autoFire, (v) => { settings.autoFire = v; }, '开', '关'),
       tog('屏幕震动', () => settings.screenShake, (v) => { settings.screenShake = v; }, '开', '关'),
       slider('主音量', 'masterVol', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'),
       slider('音乐', 'musicVol', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'),
@@ -908,7 +1001,7 @@ export function createUI(): GameUI & PresentationUI {
 
   function galleryToggle(parent: HTMLElement): Row {
     const r = item('三垣图鉴', () => { gallery.hidden = !gallery.hidden; parent.classList.toggle('gallery-open', !gallery.hidden); if (!gallery.hidden) { const book = parent.querySelector<HTMLElement>('.move-book'); if (book) book.hidden = true; parent.classList.remove('book-open'); for (const row of parent.querySelectorAll('.mi')) if (row.querySelector('.ml')?.textContent === '出招表 · 全部招式') { row.querySelector('.ms')!.textContent = '展开'; row.setAttribute('aria-expanded', 'false'); } } r.el.querySelector('.ms')!.textContent = gallery.hidden ? '展开' : '收起'; }, '展开');
-    const gallery = h('div', 'art-gallery', '<figure><img src="/art/direction/three-enclosures-world.png" alt="晓山、灯河、云垣的未来武侠三垣场景"><figcaption>晓山返笔 · 灯河还名 · 云垣断律</figcaption></figure><figure><img src="/art/direction/boss-transformations.png" alt="铜雀、蜃与鲲鹏的部件解构和变形分镜"><figcaption>破甲、开壳、鲲化鹏 · 看轮廓预告再寻弱点</figcaption></figure>', parent);
+    const gallery = h('div', 'art-gallery', '<figure><img src="art/direction/three-enclosures-world.png" alt="晓山、灯河、云垣的未来武侠三垣场景"><figcaption>晓山返笔 · 灯河还名 · 云垣断律</figcaption></figure><figure><img src="art/direction/boss-transformations.png" alt="铜雀、蜃与鲲鹏的部件解构和变形分镜"><figcaption>破甲、开壳、鲲化鹏 · 看轮廓预告再寻弱点</figcaption></figure>', parent);
     gallery.hidden = true;
     return r;
   }
@@ -921,9 +1014,10 @@ export function createUI(): GameUI & PresentationUI {
     const cards = h('div', 'choice-grid', '', p);
     const rs: Row[] = [];
     for (const [i, c] of (d.choices ?? []).entries()) {
-      const el = h('div', `choice-card${c.disabled ? ' unavailable' : ''}${c.id === 'skip' ? ' skip-card' : ''}`, `<div class="choice-head"><span class="choice-no">${c.id === 'skip' ? '行' : CN[i + 1] ?? i + 1}</span><span class="choice-route">${esc(c.detail ?? (shop ? '章间补给' : '天赋成长'))}</span>${c.cost === undefined ? '' : `<span class="choice-cost">${c.cost} 券</span>`}</div><strong>${esc(c.name)}</strong>${c.preview?passivePreview(c.preview,c.icon??'技'):''}<p>${esc(c.description)}</p><div class="choice-state">${c.disabled ? `补给不足 · 需 ${c.cost ?? 0} 券` : c.id === 'skip' ? '保留补给券，进入下一段' : shop ? `采购此项 · ${c.cost ?? 0} 券` : '选择后按条件自动生效'}</div>`, cards);
+      const el = h('div', `choice-card${c.disabled ? ' unavailable' : ''}${c.id === 'skip' ? ' skip-card' : ''}`, `<div class="choice-head"><span class="choice-no">${c.id === 'skip' ? '行' : CN[i + 1] ?? i + 1}</span><span class="choice-route">${esc(c.detail ?? (shop ? '章间补给' : '天赋成长'))}</span>${c.cost === undefined ? '' : `<span class="choice-cost">${c.cost} 券</span>`}</div><strong>${esc(c.name)}</strong>${c.preview ? passivePreview(c.preview, c.icon ?? '技', motion.reduced) : ''}<p>${esc(c.description)}</p><div class="choice-state">${c.disabled ? `补给不足 · 需 ${c.cost ?? 0} 券` : c.id === 'skip' ? '保留补给券，进入下一段' : shop ? `采购此项 · ${c.cost ?? 0} 券` : '选择后按条件自动生效'}</div>`, cards);
       el.setAttribute('role', 'button');
       el.setAttribute('aria-disabled', String(!!c.disabled));
+      motion.enter(el, 'float', i * 55);
       rs.push({ el, disabled: c.disabled, activate: () => ev.onChoice?.(c.id) });
     }
     const menu = h('div', 'menu rest-menu', '', p);
@@ -1052,7 +1146,7 @@ ${L('r', '一笔封天')}${L('b', '完')}${fs !== undefined ? L('s', '最终得�
     motion.enter(box.querySelector('.go')!, 'panel', 600);
     onConfirm = onBack = () => ev.onQuitToTitle();
     box.addEventListener('click', () => ev.onQuitToTitle());
-    box.querySelector('.go')!.addEventListener('click', () => ev.onQuitToTitle());
+    box.querySelector('.go')!.addEventListener('click', (e) => { e.stopPropagation(); ev.onQuitToTitle(); });
   }
 
   // --- 载入

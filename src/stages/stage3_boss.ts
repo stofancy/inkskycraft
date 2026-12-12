@@ -1,10 +1,15 @@
-import type { Co,G } from '../game/api';
+import type { Co } from '../game/api';
 import type { Enemy,EnemyDef } from '../game/enemy';
-import { PI,clamp } from './stage3_enemies';
+import { extractLoops, pointInPoly } from '../core/math';
+import { PI } from './stage3_enemies';
 import { LightningPillar } from './stage3_extra';
 const Node:EnemyDef={sprite:'s3_node',hp:80,score:1000,noCollide:true,drops:'ink'};
 const Eye:EnemyDef={sprite:'b_kun_eye',hp:140,score:2500,noCollide:true,drops:'ink'};
-const Fin:EnemyDef={sprite:'b_kun_fin',hp:180,score:3000,noCollide:true,drops:'ink'};
+const Fin:EnemyDef={
+  sprite:'b_kun_fin',hp:180,score:3000,noCollide:true,drops:'ink',
+  bone:{rot:{amplitude:.095,period:2.8,ease:'inOutSine'}},
+  deform:{sway:.04,breath:.016,speed:2.1,weight:[.15,1]},
+};
 function mark(n:Enemy,root:Enemy,weapon:string,label:string,phase:string){n.data.contentRole='part';n.data.weakWeapon=weapon;n.data.weakLabel=label;n.data.bodyPhase=phase;n.data.linkTo=root.id;}
 export const Kun:EnemyDef={sprite:'b_kun_body',hp:1,score:60000,noCollide:true,boss:{name:'衡天 · 鲲',phases:4,music:'finalboss'},hits:[[0,250,65]],*ai(e,g){
  const start=e.data.startPhase??1;
@@ -25,55 +30,32 @@ export const Kun:EnemyDef={sprite:'b_kun_body',hp:1,score:60000,noCollide:true,b
     }
  g.caption('朱雀','我撤回牺牲下城的旧誓。',2);g.clearBullets();const focus=yield* g.challenge({action:'focus',title:'吞天反誓',hint:'顶住吸口；失手后从两侧离开',duration:2.6});
  yield* g.phase(e,{hp:focus?650:900,time:28,name:focus?'反誓成功 · 口心开放':'反誓恢复 · 两侧出口'},function*(){e.invulnerable=false;e.data.weakWeapon='blue';e.data.bodyPhase='mouth';for(;;){const x=450+(e.data.mouthSide??0)*120;g.fx.charge(x,430,80,1,[.2,1,1]);yield* g.wait(1);g.force({x,y:430,radius:480,strength:(90-(e.data.finBreaks??0)*20)*(focus?.3:1),duration:1.5,mode:'attract'});if(!focus)g.laser(x,440,PI/2,{warn:1,duration:.4,width:e.data.finBreaks?8:15,color:'cyan'});g.fan(x,440,PI/2,3,.65,110,{color:'cyan',shape:'orb'});yield* g.wait(3/g.difficulty.aggression);}});
- // 三拍轮廓解构合计2.1秒；阶段外停火，部件已撤。
- g.clearBullets();e.invulnerable=true;e.data.bodyPhase='transform';g.caption('衡天','城骨卸下，鹏翼承审。',2);g.fx.charge(e.x,400,180,.7,[.3,1,1]);yield* g.wait(.7);e.scaleX=.65;e.scaleY=.6;g.fx.burst(450,360,18,90,[.3,1,1]);yield* g.wait(.7);e.alpha=.15;yield* g.wait(.7);
+ // 三拍平滑化鲲为鹏演出合计 2.1 秒；阶段外停火，部件已撤。
+ g.clearBullets();e.invulnerable=true;e.data.bodyPhase='transform';g.caption('衡天','城骨卸下，鹏翼承审。',2);
+ g.fx.charge(e.x,400,200,.7,[.3,1,1]);g.fx.shake(.2);yield* g.wait(.7);
+ g.fork(e.tween('scaleX',.65,.65,'inOutCubic'));g.fork(e.tween('scaleY',.6,.65,'inOutCubic'));
+ g.fx.shockwave(450,360,380,14,.65);g.fx.burst(450,360,32,140,[.3,1,1]);g.fx.shake(.35);g.sfx('boss_phase');yield* g.wait(.7);
+ g.fork(e.tween('alpha',.1,.65,'inQuad'));g.fx.flash(.35,[.5,1,1]);yield* g.wait(.7);
 }};
-/** 多边形面积（点列 [x0,y0,...]）。 */
-function polyArea(p: number[]): number {
-  let a = 0;
-  const n = p.length / 2;
-  for (let i = 0, j = n - 1; i < n; j = i++) a += p[j * 2] * p[i * 2 + 1] - p[i * 2] * p[j * 2 + 1];
-  return Math.abs(a) / 2;
-}
-function pointInPoly(x: number, y: number, p: number[]): boolean {
-  let c = false;
-  const n = p.length / 2;
-  for (let i = 0, j = n - 1; i < n; j = i++) {
-    const xi = p[i * 2], yi = p[i * 2 + 1], xj = p[j * 2], yj = p[j * 2 + 1];
-    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
-  }
-  return c;
-}
-function segX(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number): number {
-  const rx = bx - ax, ry = by - ay, sx = dx - cx, sy = dy - cy;
-  const den = rx * sy - ry * sx;
-  if (Math.abs(den) < 1e-9) return -1;
-  const t = ((cx - ax) * sy - (cy - ay) * sx) / den, u = ((cx - ax) * ry - (cy - ay) * rx) / den;
-  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : -1;
-}
-/** 一笔（点列）是否围成面积 ≥1500 的闭环且圈住 (px,py)。判定规则与引擎封印一致（自交闭环，或首尾相距 <55）。 */
+/** 一笔（点列）是否围成面积 ≥1500 的闭环且圈住 (px,py)。复用 core/math 共享提取函数。 */
 export function strokeEncloses(pts: readonly number[], px: number, py: number): boolean {
-  const n = pts.length / 2;
-  for (let i = 0; i < n - 3; i++) {
-    for (let j = n - 2; j >= i + 2; j--) {
-      const t = segX(pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2], pts[i * 2 + 3], pts[j * 2], pts[j * 2 + 1], pts[j * 2 + 2], pts[j * 2 + 3]);
-      if (t < 0) continue;
-      const poly = [pts[i * 2] + (pts[i * 2 + 2] - pts[i * 2]) * t, pts[i * 2 + 1] + (pts[i * 2 + 3] - pts[i * 2 + 1]) * t];
-      for (let k = i + 1; k <= j; k++) poly.push(pts[k * 2], pts[k * 2 + 1]);
-      if (polyArea(poly) >= 1500 && pointInPoly(px, py, poly)) return true;
-    }
-  }
-  if (n > 12 && Math.hypot(pts[0] - pts[(n - 1) * 2], pts[1] - pts[(n - 1) * 2 + 1]) < 55) {
-    const p = pts.slice();
-    if (polyArea(p) >= 1500 && pointInPoly(px, py, p)) return true;
-  }
+  const loops = extractLoops(pts, 1500, 120);
+  for (let i = 0; i < loops.length; i++) if (pointInPoly(px, py, loops[i])) return true;
   return false;
 }
 
-const Wing:EnemyDef={sprite:'b_peng_wing',hp:220,score:5000,noCollide:true,drops:'ink'};
+const Wing:EnemyDef={
+  sprite:'b_peng_wing',hp:220,score:5000,noCollide:true,drops:'ink',
+  bone:{rot:{amplitude:.11,period:2.0,ease:'inOutSine'}},
+  deform:{sway:.045,breath:.02,speed:2.6,weight:[.15,1]},
+};
 export const Peng:EnemyDef={sprite:'b_peng_body',hp:1,score:200000,noCollide:true,hits:[[0,140,55]],boss:{name:'衡天 · 鹏',phases:3,music:'finalboss'},*ai(e,g){
  const start=e.data.startPhase??1;
- e.invulnerable=true;e.x=450;e.y=250;const wings=[g.attach(e,Wing,[-225,140]),g.attach(e,Wing,[-225,140],{mirror:true})];wings.forEach(n=>mark(n,e,'red','刃 · 断翼永久削风','wing'));g.caption('衡天','你要如何承担坠城？',2);
+ e.invulnerable=true;e.x=450;e.y=250;const wings=[g.attach(e,Wing,[-225,140]),g.attach(e,Wing,[-225,140],{mirror:true})];wings.forEach(n=>mark(n,e,'red','刃 · 断翼永久削风','wing'));
+ // 化鹏初展翼：从收拢态以 outBack 磅礴舒展 + 冲击波闪光
+ e.scaleX=.75;e.scaleY=.75;g.fork(e.tween('scaleX',1,.65,'outBack'));g.fork(e.tween('scaleY',1,.65,'outBack'));
+ for(const w of wings){w.offRot=w.mirror?-.42:.42;g.fork(w.tween('offRot',0,.75,'outBack'));}
+ g.fx.shockwave(450,260,520,16,.8);g.fx.flash(.3,[1,.85,.4]);g.fx.shake(.3);g.caption('衡天','你要如何承担坠城？',2);
  if(start<=1)yield* g.phase(e,{hp:1700,time:38,name:'鹏断律 · 断翼选择风路'},function*(){e.invulnerable=false;e.data.weakWeapon='red';for(let k=0;;k++){const n=wings[k%2];if(!n.dead){g.fx.charge(n.x,n.y,60,1,[1,.4,.2]);yield* g.wait(1);g.force({x:n.x,y:660,radius:300,strength:60,duration:1.2,mode:'wind',vx:k%2?-1:1,vy:0});g.laser(n.x,n.y,PI/2+(k%2?.2:-.2),{warn:1,duration:.7,width:14,color:'amber',follow:n});}else{g.fx.burst(n.x,n.y,4,30,[.2,1,1]);yield* g.wait(1);}if(wings.every(n=>n.dead)){e.hp=0;return;}yield* g.wait(1.4/g.difficulty.aggression);}});
  const broken=wings.map(n=>n.dead);for(let i=0;i<2;i++)if(!wings[i].dead)wings[i].invulnerable=true;e.data.brokenWings=broken;
     if(start <= 2){

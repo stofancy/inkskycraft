@@ -20,21 +20,24 @@ export const Serpent: EnemyDef = {
   boss: { name: '纸龙', phases: 2 },
   *ai(e, g) {
     const start = e.data.startPhase ?? 1;
-    // 头部轨迹历史：按固定弧长回溯采样，各节沿轨迹跟随
-    const trail: { x: number; y: number }[] = [{ x: e.x, y: e.y }];
+    // 头部轨迹历史（扁平 [x, y, cumArc]）：单趟二分/倒序推进采样，将 13 节 × 3 采样从 O(39*N) 降至 O(N)
+    const trailX: number[] = [e.x];
+    const trailY: number[] = [e.y];
+    const trailArc: number[] = [0];
     const parts: (Enemy | null)[] = [];
     let traveled = 0;
     const arcOf = (i: number) => (i < SEG_N ? SEG_FIRST + i * SEG_GAP : SEG_FIRST + (SEG_N - 1) * SEG_GAP + 78);
 
-    const sample = (a: number): { x: number; y: number } => {
-      let rem = a, px = e.x, py = e.y;
-      for (let i = trail.length - 1; i >= 0; i--) {
-        const q = trail[i];
-        const d = Math.hypot(px - q.x, py - q.y);
-        if (d >= rem && d > 0) { const k = rem / d; return { x: px + (q.x - px) * k, y: py + (q.y - py) * k }; }
-        rem -= d; px = q.x; py = q.y;
-      }
-      return { x: px, y: py };
+    // 单趟游标采样：按距头弧长递增顺序查询，复用上次索引 idx
+    let curIdx = 0;
+    const sampleAt = (distFromHead: number): [number, number] => {
+      const targetArc = traveled - distFromHead;
+      if (targetArc <= trailArc[0]) return [trailX[0], trailY[0]];
+      while (curIdx > 0 && trailArc[curIdx - 1] > targetArc) curIdx--;
+      if (curIdx <= 0) return [trailX[0], trailY[0]];
+      const a0 = trailArc[curIdx - 1], a1 = trailArc[curIdx];
+      const k = a1 > a0 ? (targetArc - a0) / (a1 - a0) : 0;
+      return [trailX[curIdx - 1] + (trailX[curIdx] - trailX[curIdx - 1]) * k, trailY[curIdx - 1] + (trailY[curIdx] - trailY[curIdx - 1]) * k];
     };
 
     e.run((function* (): Co {
@@ -43,16 +46,17 @@ export const Serpent: EnemyDef = {
         yield;
         const dx = e.x - lx, dy = e.y - ly, d = Math.hypot(dx, dy);
         if (d >= 2) {
-          trail.push({ x: e.x, y: e.y });
-          if (trail.length > 700) trail.splice(0, 120);
           traveled += d;
+          trailX.push(e.x);
+          trailY.push(e.y);
+          trailArc.push(traveled);
+          if (trailX.length > 700) { trailX.splice(0, 120); trailY.splice(0, 120); trailArc.splice(0, 120); }
           const tgt = Math.atan2(dy, dx) - PI / 2;
           let da = tgt - e.angle;
           da = Math.atan2(Math.sin(da), Math.cos(da));
           e.angle += da * Math.min(1, g.dt * 12);
           lx = e.x; ly = e.y;
         }
-        // 随头部前进逐节生成
         while (parts.length <= SEG_N && traveled >= arcOf(parts.length)) {
           const i = parts.length;
           const s = g.spawn(i < SEG_N ? SerpentSeg : SerpentTail, e.x, e.y, part => { part.data.contentRole = 'prop'; });
@@ -62,13 +66,16 @@ export const Serpent: EnemyDef = {
           s.data.linkTo = e.id;
           parts.push(s);
         }
+        curIdx = trailX.length - 1;
         for (let i = 0; i < parts.length; i++) {
           const s = parts[i];
           if (!s || s.dead) continue;
           const a = arcOf(i);
-          const p = sample(a), f = sample(Math.max(0, a - 16)), b = sample(a + 16);
-          s.x = p.x; s.y = p.y;
-          s.angle = Math.atan2(f.y - b.y, f.x - b.x) - PI / 2;
+          const [fx, fy] = sampleAt(Math.max(0, a - 16));
+          const [px, py] = sampleAt(a);
+          const [bx, by] = sampleAt(a + 16);
+          s.x = px; s.y = py;
+          s.angle = Math.atan2(fy - by, fx - bx) - PI / 2;
         }
       }
     })());
@@ -144,7 +151,11 @@ export const Serpent: EnemyDef = {
 };
 
 // ============================================================ 守晨 · 铜雀六诀
-const Wing:EnemyDef={sprite:'b_sparrow_wing',hp:250,score:6000,armor:.9,drops:'ink',explosion:'l'};
+const Wing:EnemyDef={
+  sprite:'b_sparrow_wing',hp:250,score:6000,armor:.9,drops:'ink',explosion:'l',
+  bone:{rot:{amplitude:.085,period:2.2,ease:'inOutSine'}},
+  deform:{sway:.032,breath:.014,speed:2.4,weight:[.2,1]},
+};
 const SupplyPillar:EnemyDef={sprite:'e_arraydisc',hp:65,score:800,noCollide:true,drops:'ink'};
 const Calibration:EnemyDef={sprite:'e_sealbee',hp:40,score:500,noCollide:true,drops:'ink'};
 const SwordHilt:EnemyDef={sprite:'e_swordshuttle',hp:110,score:1200,noCollide:true,drops:'medal'};
@@ -166,7 +177,7 @@ export const Sparrow:EnemyDef={
     const wl=mark(g.attach(e,Wing,'wingL'),'red','刃 · 左翼根',e);
     const wr=mark(g.attach(e,Wing,'wingL',{mirror:true}),'red','刃 · 右翼根',e);
     const wings=[wl,wr];
-    const tail=g.attach(e,{sprite:'b_sparrow_tail',hp:1,invulnerable:true,noCollide:true},'tail');
+    const tail=g.attach(e,{sprite:'b_sparrow_tail',hp:1,invulnerable:true,noCollide:true,deform:{sway:.045,speed:3.0,weight:[.1,1]}},'tail');
     const core=g.attach(e,{sprite:'b_sparrow_core',hp:1,invulnerable:true,noCollide:true},'core');
     const safeX=()=>wl.dead?230:wr.dead?670:450;
     yield* e.moveTo(450,250,2.5);sayLine(g,'M1-TQ-IN');
@@ -222,11 +233,12 @@ export const Sparrow:EnemyDef={
     for(const laser of diveLasers)laser.kill();
     }
     if(start <= 4){
-    // Three silent transformation beats total 2.4 s; no attack task survives phase scope cancellation.
+    // Three smooth transformation beats total 2.4 s; no attack task survives phase scope cancellation.
     g.clearBullets();sayLine(g,'M1-TQ-STRIP');
-    tail.scaleX=1.25;g.fx.charge(e.x,e.y+100,120,.8,[1,.7,.2]);yield* g.wait(.8);
-    for(const w of wings)if(!w.dead){w.alpha=.5;w.offRot=w.mirror?-.25:.25;}yield* g.wait(.8);
-    tail.scaleX=.35;tail.scaleY=1.5;g.fx.burst(e.x,e.y+150,24,100,[1,.7,.2]);yield* g.wait(.8);
+    g.fork(tail.tween('scaleX',1.25,.75,'outCubic'));g.fx.charge(e.x,e.y+100,120,.8,[1,.7,.2]);yield* g.wait(.8);
+    for(const w of wings)if(!w.dead){g.fork(w.tween('alpha',.5,.7,'inOutQuad'));g.fork(w.tween('offRot',w.mirror?-.25:.25,.75,'outBack'));}yield* g.wait(.8);
+    g.fork(tail.tween('scaleX',.35,.65,'outBack'));g.fork(tail.tween('scaleY',1.5,.65,'outBack'));
+    g.fx.shockwave(e.x,e.y+120,260,10,.55);g.fx.shake(.25);g.fx.burst(e.x,e.y+150,28,120,[1,.7,.2]);yield* g.wait(.8);
     const hilt=mark(g.attach(e,SwordHilt,[0,145]),'red','刃 · 尾剑柄',e);
     e.data.weakWeapon='red';e.data.weakLabel='刃 · 断柄缩扫';
     yield* g.phase(e,{hp:700,time:20,name:'尾羽化剑 · 走断翼侧'},function*():Co{

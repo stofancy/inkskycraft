@@ -1,5 +1,4 @@
-// 无状态 GPU 粒子：CPU 只写入生成参数（环形缓冲），位置/颜色/尺寸由顶点着色器按解析式计算。
-// 每个系统可容纳数十万粒子；加色与混合在同一批次内（加色粒子输出 alpha=0）。
+// 无状态 GPU 粒子：分块活跃区间裁剪（只提交存活块，消除百万死粒子顶点空转）+ 标量零分配 emitRaw。
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL } from './util';
 
@@ -7,15 +6,12 @@ export enum PK {
   Dot = 0,     // 柔光点（加色）
   Spark = 1,   // 沿速度拉长的火花（加色）
   Ink = 2,     // 墨滴（混合，暗色）
-  Smoke = 3,   // 烟团（混合）
   Leaf = 4,    // 金箔碎片（加色，旋转闪烁）
   Ring = 5,    // 扩散环（加色）
   Petal = 6,   // 花瓣（混合）
   Shard = 7,   // 碎片（混合）
   Ember = 8,   // 余烬（加色，抖动）
 }
-
-const ADDITIVE = new Set([PK.Dot, PK.Spark, PK.Leaf, PK.Ring, PK.Ember]);
 
 const VS = `#version 300 es
 layout(location=0) in vec4 aA; // x0 y0 vx vy
@@ -54,7 +50,7 @@ void main() {
     float r = aC.z + aC.w * t;
     float c = cos(r), s = sin(r);
     vec2 q = corner * size;
-    if (kind == 4.0) q.x *= 0.55 + 0.45 * sin(r * 2.3); // 金箔翻转
+    if (kind == 4.0) q.x *= 0.55 + 0.45 * sin(r * 2.3);
     local = vec2(q.x * c - q.y * s, q.x * s + q.y * c);
   }
   if (kind == 8.0) pos += vec2(sin(t * 13.0 + float(gl_InstanceID)), cos(t * 11.0 + float(gl_InstanceID) * 1.7)) * 2.0;
@@ -64,7 +60,7 @@ void main() {
   vec3 col = mix(aD.rgb, aE.rgb, u);
   float a = aD.a;
   if (kind == 5.0) a *= 1.0 - u;
-  else if (kind == 2.0 || kind == 3.0) a *= smoothstep(1.0, 0.55, u) * smoothstep(0.0, 0.06, u);
+  else if (kind == 2.0) a *= smoothstep(1.0, 0.55, u) * smoothstep(0.0, 0.06, u);
   else a *= (1.0 - u * u);
   vCol = vec4(col, a);
   vKind = kind;
@@ -83,7 +79,6 @@ uniform vec3 uSun;
 uniform vec3 uSunCol;
 uniform vec3 uAmb;
 out vec4 o;
-float h(float n) { return fract(sin(n) * 43758.5453); }
 void main() {
   float r = length(vQ);
   int k = int(vKind + 0.5);
@@ -93,36 +88,23 @@ void main() {
   bool add = (k == 0 || k == 1 || k == 4 || k == 5 || k == 8);
   if (k == 0 || k == 8) a = exp(-r * r * 5.0);
   else if (k == 1) {
-    // 火花：尾部渐隐的运动模糊拖尾 + 头部 HDR 白热
     float along = vQ.x * 0.5 + 0.5;
     a = pow(along, 1.7) * exp(-vQ.y * vQ.y * mix(14.0, 5.0, along)) * smoothstep(1.0, 0.85, abs(vQ.x));
     float head = exp(-((vQ.x - 0.7) * (vQ.x - 0.7) * 20.0 + vQ.y * vQ.y * 14.0));
     extra = vec3(1.0, 0.9, 0.7) * head * 1.7 * vCol.a * (1.0 - vU * vU);
-  }
-  else if (k == 2) {
+  } else if (k == 2) {
     float ang = atan(vQ.y, vQ.x);
     float edge = 0.72 + 0.14 * sin(ang * 3.0 + vSeed * 30.0) + 0.08 * sin(ang * 7.0 + vSeed * 50.0);
-    a = smoothstep(edge, edge - 0.18, r);
-    a *= 0.75 + 0.25 * smoothstep(0.0, edge, r); // 墨滴边缘更浓（水渍）
-  }
-  else if (k == 3) {
-    float ang = atan(vQ.y, vQ.x);
-    float n = 0.6 + 0.2 * sin(ang * 4.0 + vSeed * 20.0 + vU * 3.0);
-    a = smoothstep(n + 0.3, n - 0.3, r) * 0.6;
-  }
-  else if (k == 4) {
+    a = smoothstep(edge, edge - 0.18, r) * (0.75 + 0.25 * smoothstep(0.0, edge, r));
+  } else if (k == 4) {
     vec2 q = abs(vQ);
-    a = step(q.x, 0.9) * step(q.y, 0.9);
-    a *= 0.6 + 0.4 * sin(vU * 40.0 + vSeed * 20.0);
-  }
-  else if (k == 5) a = exp(-pow((r - 0.85) * 9.0, 2.0));
+    a = step(q.x, 0.9) * step(q.y, 0.9) * (0.6 + 0.4 * sin(vU * 40.0 + vSeed * 20.0));
+  } else if (k == 5) a = exp(-pow((r - 0.85) * 9.0, 2.0));
   else if (k == 6) {
     vec2 q = vQ;
     float petal = length(vec2(q.x * 1.6, q.y + 0.25 * q.x * q.x)) - 0.6 - 0.15 * q.y;
     a = smoothstep(0.05, -0.05, petal);
-  }
-  else {
-    // 碎块：不规则轮廓 + 随翻转变化的伪法线受光 + 高光闪 + 余热发红
+  } else {
     float aa = atan(vQ.y, vQ.x);
     float rad = 0.62 + 0.22 * sin(aa * 3.0 + vSeed * 40.0) + 0.1 * sin(aa * 5.0 + vSeed * 17.0);
     a = smoothstep(0.05, -0.05, r - rad);
@@ -144,6 +126,8 @@ void main() {
 }`;
 
 const FLOATS = 20;
+const STRIDE = FLOATS * 4;
+const BUCKET = 1024;
 
 export interface ParticleSpec {
   x: number; y: number;
@@ -155,12 +139,9 @@ export interface ParticleSpec {
   sizeEnd?: number;
   rot?: number;
   spin?: number;
-  /** 起始颜色（线性 HDR）与透明度。 */
   r: number; g: number; b: number; a?: number;
-  /** 结束颜色，默认同起始。 */
   r1?: number; g1?: number; b1?: number;
   kind: PK;
-  /** 延迟生成（秒）。 */
   delay?: number;
 }
 
@@ -169,72 +150,95 @@ export class ParticleSystem {
   private vao: WebGLVertexArrayObject;
   private vbo: WebGLBuffer;
   private staging: Float32Array;
+  private stagingEnd: Float32Array;
+  private bucketEnd: Float32Array;
+  private readonly numBuckets: number;
   private pending = 0;
   private head = 0;
-  /** 已写入的槽位数；未用槽位无需每帧提交顶点。 */
-  private used = 0;
-  /** 粒子时钟（游戏时间），由外部每帧推进。 */
   time = 0;
-  /** 日光（屏幕空间，指向太阳）、日光色与天光：碎片受光用。 */
   sun: [number, number, number] = [-0.78, 0.12, 0.48];
   sunCol: [number, number, number] = [1, 0.98, 0.92];
   amb: [number, number, number] = [0.62, 0.64, 0.68];
 
-  constructor(readonly gl: GL, readonly capacity = 262144) {
+  constructor(readonly gl: GL, readonly capacity = 65536) {
+    // 对齐到 BUCKET 整数倍
+    this.capacity = Math.max(BUCKET, Math.ceil(capacity / BUCKET) * BUCKET);
+    this.numBuckets = this.capacity / BUCKET;
+    this.bucketEnd = new Float32Array(this.numBuckets);
+    this.bucketEnd.fill(-1);
     this.prog = new Program(gl, VS, FS);
     this.vao = gl.createVertexArray()!;
     this.vbo = gl.createBuffer()!;
-    this.staging = new Float32Array(16384 * FLOATS);
+    this.staging = new Float32Array(8192 * FLOATS);
+    this.stagingEnd = new Float32Array(8192);
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, capacity * FLOATS * 4, gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, this.capacity * STRIDE, gl.DYNAMIC_DRAW);
     for (let i = 0; i < 5; i++) {
       gl.enableVertexAttribArray(i);
-      gl.vertexAttribPointer(i, 4, gl.FLOAT, false, FLOATS * 4, i * 16);
+      gl.vertexAttribPointer(i, 4, gl.FLOAT, false, STRIDE, i * 16);
       gl.vertexAttribDivisor(i, 1);
     }
     gl.bindVertexArray(null);
   }
 
-  static isAdditive(k: PK): boolean {
-    return ADDITIVE.has(k);
+  emit(p: ParticleSpec): void {
+    this.emitRaw(
+      p.x, p.y, p.vx ?? 0, p.vy ?? 0, p.life, p.drag ?? 0, p.grav ?? 0,
+      p.size, p.sizeEnd ?? p.size, p.rot ?? 0, p.spin ?? 0,
+      p.r, p.g, p.b, p.a ?? 1, p.r1 ?? p.r, p.g1 ?? p.g, p.b1 ?? p.b, p.kind, p.delay ?? 0,
+    );
   }
 
-  emit(p: ParticleSpec): void {
+  /** 零对象分配热路径发射。 */
+  emitRaw(
+    x: number, y: number, vx: number, vy: number, life: number, drag: number, grav: number,
+    size: number, sizeEnd: number, rot: number, spin: number,
+    r: number, g: number, b: number, a: number, r1: number, g1: number, b1: number, kind: PK, delay = 0,
+  ): void {
     if ((this.pending + 1) * FLOATS > this.staging.length) {
       if (this.staging.length >= this.capacity * FLOATS) return;
       const n = new Float32Array(this.staging.length * 2);
       n.set(this.staging);
       this.staging = n;
+      const ne = new Float32Array(this.stagingEnd.length * 2);
+      ne.set(this.stagingEnd);
+      this.stagingEnd = ne;
     }
-    const o = this.pending++ * FLOATS, D = this.staging;
-    D[o] = p.x; D[o + 1] = p.y; D[o + 2] = p.vx ?? 0; D[o + 3] = p.vy ?? 0;
-    D[o + 4] = this.time + (p.delay ?? 0); D[o + 5] = p.life; D[o + 6] = p.drag ?? 0; D[o + 7] = p.grav ?? 0;
-    D[o + 8] = p.size; D[o + 9] = p.sizeEnd ?? p.size; D[o + 10] = p.rot ?? 0; D[o + 11] = p.spin ?? 0;
-    D[o + 12] = p.r; D[o + 13] = p.g; D[o + 14] = p.b; D[o + 15] = p.a ?? 1;
-    D[o + 16] = p.r1 ?? p.r; D[o + 17] = p.g1 ?? p.g; D[o + 18] = p.b1 ?? p.b; D[o + 19] = p.kind;
+    const idx = this.pending++;
+    const o = idx * FLOATS, D = this.staging;
+    const t0 = this.time + delay;
+    D[o] = x; D[o + 1] = y; D[o + 2] = vx; D[o + 3] = vy;
+    D[o + 4] = t0; D[o + 5] = life; D[o + 6] = drag; D[o + 7] = grav;
+    D[o + 8] = size; D[o + 9] = sizeEnd; D[o + 10] = rot; D[o + 11] = spin;
+    D[o + 12] = r; D[o + 13] = g; D[o + 14] = b; D[o + 15] = a;
+    D[o + 16] = r1; D[o + 17] = g1; D[o + 18] = b1; D[o + 19] = kind;
+    this.stagingEnd[idx] = t0 + life;
   }
 
-  /** 清空所有存活粒子。 */
   reset(): void {
-    const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, this.capacity * FLOATS * 4, gl.DYNAMIC_DRAW);
     this.pending = 0;
     this.head = 0;
-    this.used = 0;
+    this.bucketEnd.fill(-1);
   }
 
   private upload(): void {
     if (!this.pending) return;
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-    let n = Math.min(this.pending, this.capacity);
-    this.used = Math.min(this.capacity, this.used + n);
-    let src = 0;
+    const total = Math.min(this.pending, this.capacity);
+    let n = total, src = 0;
+    const B = this.bucketEnd, SE = this.stagingEnd;
     while (n > 0) {
       const chunk = Math.min(n, this.capacity - this.head);
-      gl.bufferSubData(gl.ARRAY_BUFFER, this.head * FLOATS * 4, this.staging, src * FLOATS, chunk * FLOATS);
+      gl.bufferSubData(gl.ARRAY_BUFFER, this.head * STRIDE, this.staging, src * FLOATS, chunk * FLOATS);
+      // 更新被写入槽位所属桶的最大存活截止时间
+      let slot = this.head;
+      for (let i = 0; i < chunk; i++, slot++) {
+        const b = slot >> 10;
+        const end = SE[src + i];
+        if (end > B[b]) B[b] = end;
+      }
       this.head = (this.head + chunk) % this.capacity;
       src += chunk;
       n -= chunk;
@@ -244,11 +248,28 @@ export class ParticleSystem {
 
   draw(): void {
     this.upload();
-    if (!this.used) return;
+    const B = this.bucketEnd, nb = this.numBuckets, now = this.time;
+    // 快速检查是否有任何存活桶
+    let first = -1;
+    for (let b = 0; b < nb; b++) {
+      if (B[b] >= now) { first = b; break; }
+    }
+    if (first < 0) return;
     const gl = this.gl;
-    this.prog.use().set('uTime', this.time).set('uView', PLAY_W, PLAY_H).set('uSun', this.sun).set('uSunCol', this.sunCol).set('uAmb', this.amb);
+    this.prog.use().set('uTime', now).set('uView', PLAY_W, PLAY_H).set('uSun', this.sun).set('uSunCol', this.sunCol).set('uAmb', this.amb);
     gl.bindVertexArray(this.vao);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.used);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    // 合并连续活跃桶，仅绘制活跃区间
+    let b = first;
+    while (b < nb) {
+      if (B[b] < now) { b++; continue; }
+      const start = b;
+      while (b < nb && B[b] >= now) b++;
+      const baseBytes = start * BUCKET * STRIDE;
+      const count = (b - start) * BUCKET;
+      for (let i = 0; i < 5; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, STRIDE, baseBytes + i * 16);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+    }
     gl.bindVertexArray(null);
   }
 }

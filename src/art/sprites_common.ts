@@ -2,7 +2,7 @@ import type { SpriteDef } from './types';
 import { PAL, brushStroke, inkOutline, glowDot, glyph, symmetric, pathFrom, rng } from './style';
 import type { Pt } from './style';
 import {
-  plate, line, groove, dots, dotsAlong, ellipsePath, neonLine, neonSeamDraw, bevel, litFill, bboxOf, orb, glowFill, rectPath,
+  plate, line, groove, dots, ellipsePath, neonLine, neonSeamDraw, bevel, litFill, bboxOf, rectPath,
 } from './b1_helpers';
 
 // ============ 道具 ============
@@ -240,10 +240,6 @@ const seal: SpriteDef = {
     }
     ctx.restore();
   },
-  glow(ctx) {
-    // 微弱的朱砂余晖，只描印面边缘
-    ctx.save(); ctx.globalCompositeOperation = 'lighter';  ctx.restore();
-  },
 };
 
 // ============ 炮台 40x40 ============
@@ -254,16 +250,14 @@ const turret: SpriteDef = {
   draw(ctx) {
     // 底座：八角铁板
     const oct: Pt[] = Array.from({ length: 8 }, (_, i) => { const a = Math.PI / 8 + i * Math.PI / 4; return [Math.cos(a) * 18.2, Math.sin(a) * 18.2] as Pt; });
-    const base = plate(ctx, oct, { light: '#5b5f66', base: PAL.iron, dark: PAL.iron2, edgeW: 2.2, seed: 21, wear: 'rgba(200,190,170,0.5)', wearN: 24 });
-    void base;
+    plate(ctx, oct, { light: '#5b5f66', base: PAL.iron, dark: PAL.iron2, edgeW: 2.2, seed: 21, wear: 'rgba(200,190,170,0.5)', wearN: 24 });
     dots(ctx, oct.map(([x, y]) => [x * 0.86, y * 0.86] as Pt), 1, '#8b7048');
     // 内环槽
     const ring = ellipsePath(0, 0, 12.6, 12.6);
     ctx.save(); ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 1.6; ctx.stroke(ring);
     ctx.translate(0.7, 0.7); ctx.strokeStyle = 'rgba(255,235,200,0.25)'; ctx.lineWidth = 0.8; ctx.stroke(ring); ctx.restore();
     // 炮管（朝下）
-    const barrel = plate(ctx, [[-2.9, 2], [2.9, 2], [3.1, 17.5], [-3.1, 17.5]], { light: '#7a6244', base: PAL.bronze, dark: PAL.bronze2, edgeW: 1.5, seed: 24, wear: 'rgba(230,200,150,0.5)', wearN: 8 });
-    void barrel;
+    plate(ctx, [[-2.9, 2], [2.9, 2], [3.1, 17.5], [-3.1, 17.5]], { light: '#7a6244', base: PAL.bronze, dark: PAL.bronze2, edgeW: 1.5, seed: 24, wear: 'rgba(230,200,150,0.5)', wearN: 8 });
     plate(ctx, [[-4.2, 15], [4.2, 15], [4.6, 19.2], [-4.6, 19.2]], { light: '#59866f', base: PAL.verdigris2, dark: PAL.ink2, edgeW: 1.4, seed: 25 });
     line(ctx, [[-1.1, 3], [-1.1, 14]], 'rgba(255,235,190,0.4)', 0.8);
     // 炮塔圆盖
@@ -315,8 +309,7 @@ const hornet: SpriteDef = {
     }
     // 机身（头朝下）
     const left: Pt[] = [[-2.6, -24], [-4.4, -18], [-4.8, -8], [-4.2, 2], [-4.8, 9], [-4.4, 14], [-2.4, 21], [-0.8, 24]];
-    const body = plate(ctx, symmetric(left), { light: '#c8a674', base: '#8c6c48', dark: PAL.bronze2, smooth: true, edgeW: 1.8, seed: 30, wear: 'rgba(240,210,160,0.55)', wearN: 16 });
-    void body;
+    plate(ctx, symmetric(left), { light: '#c8a674', base: '#8c6c48', dark: PAL.bronze2, smooth: true, edgeW: 1.8, seed: 30, wear: 'rgba(240,210,160,0.55)', wearN: 16 });
     // 腹节缝
     groove(ctx, [[-4, -14], [0, -12], [4, -14]], 0.9);
     groove(ctx, [[-4.4, -6], [0, -4], [4.4, -6]], 0.9);
@@ -359,4 +352,3 @@ const hornet: SpriteDef = {
 };
 
 export const COMMON_SPRITES: SpriteDef[] = [...ITEMS, medal, inkDrop, seal, turret, hornet];
-void dotsAlong; void orb;

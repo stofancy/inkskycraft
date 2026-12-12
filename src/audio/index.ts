@@ -1,66 +1,38 @@
-// 素材音频入口；程序化声部仅供离线工具及音效回退使用。
+// 素材音频入口：流式 BGM + 全套高保真 SFX/语音 + 双总线子弹时间混音。
+// 离线合成工具（playEv/scheduleSteps/makeSongOut）独立导出，Vite 自动 Tree-Shake 出主游戏包。
 import type { BeatInfo, GameAudio, MusicId, Sfx } from '../types';
-import { buildGraph, mtof, kick, taiko, tom, snare, clap, hat, wood, cymb, gong, bass, pad, lead, pluck, koto, type Graph, type Out, type LeadKind } from './engine';
-import { getSong, type Ev, type Song } from './songs';
+import { buildGraph, type Graph } from './engine';
 import { playSfx, SFX_LIMITS } from './sfx';
 import { SampleAudio } from './samples';
 
-// ---------------------------------------------------------------- 事件播放
-export function playEv(G: Graph, o: Out, e: Ev, t: number, sd: number) {
-  const h = () => Math.random() * 0.010;
-  switch (e.k) {
-    case 'kick': kick(G, o, t, e.v); break;
-    case 'snare': snare(G, o, t, e.v); break;
-    case 'clap': clap(G, o, t, e.v); break;
-    case 'hat': hat(G, o, t, e.v); break;
-    case 'ohat': hat(G, o, t, e.v, true); break;
-    case 'taiko': taiko(G, o, t, e.v); break;
-    case 'tom': tom(G, o, t, e.v); break;
-    case 'wood': wood(G, o, t, e.v); break;
-    case 'cymb': cymb(G, o, t, e.v); break;
-    case 'gong': gong(G, o, t, e.v, mtof((e.n ?? 36) + 12)); break;
-    case 'bass': bass(G, o, t, e.n!, (e.d ?? 1) * sd * 0.9, e.v, 'pluck'); break;
-    case 'bassS': bass(G, o, t, e.n!, (e.d ?? 4) * sd * 0.95, e.v, 'sub'); break;
-    case 'pad': pad(G, o, t, e.ns!, (e.d ?? 16) * sd, e.v); break;
-    case 'pluck': pluck(G, o, t + h(), e.n!, e.v, 'pluck'); break;
-    case 'bell': pluck(G, o, t + h(), e.n!, e.v, 'bell'); break;
-    case 'koto': koto(G, o, t + (e.o ?? 0) + h(), e.n!, e.v); break;
-    default:
-      if (e.k.startsWith('lead:')) lead(G, o, t + h(), e.n!, (e.d ?? 2) * sd, e.v, e.k.slice(5) as LeadKind);
-  }
-}
+export { playEv, scheduleSteps, makeSongOut } from './offline';
 
-/** 调度 [s0, s1) 步（离线渲染与实时调度共用）；t 为 s0 对应时间。返回 s1 对应时间。 */
-export function scheduleSteps(G: Graph, o: Out, song: Song, s0: number, s1: number, t: number, rate = 1): number {
-  const sd = 60 / song.bpm / 4 / rate;
-  for (let s = s0; s < s1; s++) {
-    const evs = song.ev[s];
-    const tt = t + (s % 2 === 1 ? song.sw * sd : 0);
-    for (const e of evs) playEv(G, o, e, tt, sd);
-    t += sd;
-  }
-  return t;
-}
+/** 轻量曲目 BPM 常量表，避免主游戏打包 354 行离线曲谱 songs.ts。 */
+const SONG_BPM: Record<MusicId, number> = {
+  title: 72,
+  stage1: 110,
+  stage2: 96,
+  stage3: 132,
+  boss: 140,
+  finalboss: 150,
+  clear: 100,
+  gameover: 60,
+  ending: 84,
+};
 
-export function makeSongOut(G: Graph): { out: Out; gain: GainNode; dispose: () => void } {
-  const c = G.ctx;
-  const gain = c.createGain(); gain.gain.value = 1; gain.connect(G.musicIn);
-  const wet = c.createGain(); wet.gain.value = 0.55; wet.connect(G.musicWetFocus);
-  const dly = c.createGain(); dly.gain.value = 0.6; dly.connect(G.musicDelayFocus);
-  return { out: { dry: gain, wet, dly, det: G.det }, gain, dispose: () => { gain.disconnect(); wet.disconnect(); dly.disconnect(); } };
-}
+const MAX_GLOBAL_VOICES = 28;
 
-// ---------------------------------------------------------------- 实时引擎
 export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null } {
   let G: Graph | null = null;
   let samples: SampleAudio | null = null;
   let wanted: MusicId | null = null;
   let ctx: AudioContext | null = null;
   let vols = { master: 0.8, music: 0.7, sfx: 0.9 };
-  let slow = 0;
+  let slow = -1;
   let pending: { id: MusicId | null; fade: number } | null = null;
   const last: Record<string, number> = {};
   const live: Record<string, number[]> = {};
+  const globalLive: number[] = [];
   let initP: Promise<void> | null = null;
 
   const applyVols = () => {
@@ -71,28 +43,35 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
     G.sfxIn.gain.setTargetAtTime(0.85 * vols.sfx, t, 0.03);
     samples?.volumes(vols.music, vols.sfx);
   };
-  // 制作人听感禁区：无素材或加载失败时保持静音，运行时不调度合成鼓组。
+
   const startMusic = (id: MusicId | null, fade: number) => {
     if (!G || !ctx) return;
-    samples?.stopMusic(fade);
-    if (id && !samples?.music(id, fade)) samples?.silence(`music:${id}`);
+    if (!id) { samples?.stopMusic(fade); return; }
+    if (!samples?.music(id, fade)) samples?.silence(`music:${id}`);
   };
 
   const api: GameAudio & { diagnostics(): SampleAudio | null } = {
     diagnostics: () => samples,
     init() {
-      if (initP) { ctx?.resume(); return initP; }
+      if (initP) {
+        if (ctx?.state === 'suspended') void ctx.resume();
+        samples?.resumeMusic();
+        return initP;
+      }
       initP = (async () => {
         const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         ctx = new AC({ latencyHint: 'interactive' });
         G = buildGraph(ctx);
         samples = new SampleAudio(G);
         applyVols();
-        if (ctx.state === 'suspended') { try { await ctx.resume(); } catch { /* 需要手势 */ } }
-        document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx?.state === 'suspended') void ctx.resume(); });
+        if (ctx.state === 'suspended') { try { await ctx.resume(); } catch { /* 需要用户手势 */ } }
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden && ctx?.state === 'suspended') void ctx.resume();
+        });
+        // BGM 为流式播放，首曲零等待立刻启动
         if (pending) { startMusic(pending.id, pending.fade); pending = null; }
+        else if (wanted) startMusic(wanted, 0.6);
         await samples.load();
-        if (wanted && samples.status[`music:${wanted}`] === 'ready') startMusic(wanted, .6);
       })();
       return initP;
     },
@@ -100,17 +79,45 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
       if (!G || !ctx) return;
       if (ctx.state === 'suspended') void ctx.resume();
       const now = ctx.currentTime;
+
+      // 清理全局活跃声部，控制总复音上限
+      let gw = 0;
+      for (let i = 0; i < globalLive.length; i++) if (globalLive[i] > now) globalLive[gw++] = globalLive[i];
+      globalLive.length = gw;
+
       const lim = SFX_LIMITS[id];
+      const priority = id === 'player_die' || id === 'warning' || id === 'seal' || id === 'extend' || id.startsWith('bomb') || id.startsWith('menu_') || id.startsWith('move:');
+      if (!priority && globalLive.length >= MAX_GLOBAL_VOICES) return;
+
       if (lim) {
         if (now - (last[id] ?? -9) < lim.gap) return;
-        const l = (live[id] ??= []).filter((e) => e > now);
-        if (l.length >= lim.max) { live[id] = l; return; }
-        l.push(now + lim.life); live[id] = l;
+        const l = (live[id] ??= []);
+        let lw = 0;
+        for (let i = 0; i < l.length; i++) if (l[i] > now) l[lw++] = l[i];
+        l.length = lw;
+        if (l.length >= lim.max) return;
+        l.push(now + lim.life);
         last[id] = now;
+        globalLive.push(now + Math.min(lim.life, 0.45));
+      } else {
+        globalLive.push(now + 0.35);
       }
+
       try {
         if (samples?.sfx(id, opts)) return;
-        const fallback = id.startsWith('move:') ? (id === 'move:guard' ? 'seal' : 'slash') : id.startsWith('companion:') ? 'item' : id.startsWith('boss:') ? 'warning' : id.startsWith('hit_') && id !== 'hit_armor' ? 'hit' : id;
+        const fallback =
+          id.startsWith('move:') ? (id === 'move:guard' ? 'seal' : 'slash')
+          : id.startsWith('companion:') ? 'item'
+          : id.startsWith('boss:') ? 'warning'
+          : id.startsWith('bomb_') ? 'bomb'
+          : id === 'item_bomb' || id === 'item_ink' ? 'item'
+          : id === 'counter_success' ? 'seal'
+          : id === 'counter_fail' ? 'menu_back'
+          : id === 'skill_unlock' ? 'extend'
+          : id === 'boss_part' ? 'explode_m'
+          : id === 'bullet_time' ? 'brush_start'
+          : id.startsWith('hit_') && id !== 'hit_armor' ? 'hit'
+          : id;
         samples?.fallback(id, fallback);
         playSfx(G, fallback as Sfx, now + 0.005, opts);
       } catch { /* 忽略 */ }
@@ -122,19 +129,26 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
       startMusic(id, fadeSec);
     },
     setSlowmo(a) {
-      slow = Math.max(0, Math.min(1, a));
+      const clamped = Math.max(0, Math.min(1, a));
+      // 脏检查：避免每帧 60Hz × 3 次无效 AudioParam 调度
+      if (Math.abs(clamped - slow) < 0.004) return;
+      slow = clamped;
       if (!G) return;
       const t = G.ctx.currentTime;
       const top = Math.min(20000, G.ctx.sampleRate * 0.45);
-      G.lp.frequency.setTargetAtTime(top * Math.pow(900 / top, slow), t, 0.08);
-      G.revOut.gain.setTargetAtTime(0.5 + 0.6 * slow, t, 0.1);
+      G.lp.frequency.setTargetAtTime(top * Math.pow(820 / top, slow), t, 0.08);
+      G.revOut.gain.setTargetAtTime(0.42 + 0.65 * slow, t, 0.1);
       G.det.offset.setTargetAtTime(-130 * slow, t, 0.1);
+      samples?.setSlowmo(slow);
+    },
+    setBrushLoop(active, speed = 0) {
+      samples?.setBrushLoop(active, speed);
     },
     setVolumes(m, mu, s) { vols = { master: m, music: mu, sfx: s }; applyVols(); },
     beat(): BeatInfo {
       if (G && ctx && samples?.playing) {
-        const track = samples.playing, bpm = getSong(track.id).bpm;
-        const beat = (ctx.currentTime - track.started) * bpm / 60 % 4;
+        const track = samples.playing, bpm = SONG_BPM[track.id] ?? 110;
+        const beat = ((ctx.currentTime - track.started) * bpm) / 60 % 4;
         return { beat, phase: beat % 1, bpm };
       }
       return { beat: 0, phase: 0, bpm: 100 };

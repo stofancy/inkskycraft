@@ -1,6 +1,6 @@
 import type { SpriteDef } from './types';
 import {
-  PAL, TONE, poly, sym, ell, rrect, ngon, cog, body, bevel, scales, hatch, rivetLine, rivetRing, seamLine, seamPath,
+  PAL, TONE, poly, sym, ell, rrect, ngon, body, bevel, scales, hatch, rivetLine, rivetRing, seamLine, seamPath,
   neon, neonPath, orb, stroke, barrel, inkOutline, dryBrush, rng,
 } from './b2_helpers';
 import type { Ctx, Pt, Shape, Tone } from './b2_helpers';
@@ -790,7 +790,6 @@ export const STAGE3_SPRITES: SpriteDef[] = [
     id: 'b_peng_wing', w: 380, h: 300, radius: 110, draw: drawPengWing, glow: glowPengWing,
     anchors: { root: PENG_WING_ROOT, gun1: PW_GUNS[0], gun2: PW_GUNS[1], gun3: PW_GUNS[2] },
   },
-  { id: 'b_peng_core', w: 110, h: 110, radius: 46, draw: drawPengCore, glow: glowPengCore },
   { id: 'preview_kun', w: 800, h: 740, draw: (c) => previewKun(c, false), glow: (c) => previewKun(c, true) },
   { id: 'preview_peng', w: 960, h: 480, draw: (c) => previewPeng(c, false), glow: (c) => previewPeng(c, true) },
 ];

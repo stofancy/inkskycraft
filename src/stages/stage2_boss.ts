@@ -3,8 +3,12 @@ import type { Enemy, EnemyDef } from '../game/enemy';
 const PI=Math.PI;
 const Node:EnemyDef={sprite:'s2_node',hp:90,score:600,noCollide:true,explosion:'s'};
 const Pearl:EnemyDef={sprite:'b_mirage_pearl',hp:100000,score:0,noCollide:true};
-const Shell:EnemyDef={sprite:'b_mirage_shell',hp:1,invulnerable:true,noCollide:true};
-const Head:EnemyDef={sprite:'b_mirage_head',hp:1,invulnerable:true,noCollide:true};
+const Shell:EnemyDef={
+  sprite:'b_mirage_shell',hp:1,invulnerable:true,noCollide:true,
+  bone:{rot:{amplitude:.055,period:3.4,ease:'inOutSine'}},
+  deform:{breath:.018,speed:1.9,weight:[0,1]},
+};
+const Head:EnemyDef={sprite:'b_mirage_head',hp:1,invulnerable:true,noCollide:true,deform:{sway:.02,breath:.015,speed:2.2,weight:[.1,1]}};
 function part(g:G,e:Enemy,x:number,y:number,weapon:'red'|'blue'|'purple',label:string,hp=90):Enemy {
  const n=g.attach(e,Node,[x,y]);n.hp=n.maxHp=hp;n.data.weakWeapon=weapon;n.data.weakLabel=label;n.data.linkTo=e;n.data.contentRole='part';return n;
 }
@@ -27,7 +31,7 @@ const chains=[part(g,e,-220,160,'red','下层链'),part(g,e,220,180,'red','中�
  yield* resolve(g,chains,'射断三链，塔层才会下沉。');
     }
     if(start <= 2){
- yield* g.phase(e,{hp:300,time:6,name:'断层下沉'},function*():Co{e.scaleY=0.6;g.fx.burst(e.x,e.y,25,120,[0.5,1.2,1.3]);yield* g.wait(1);yield* e.moveTo(450,300,1);yield* g.wait(4);});
+ yield* g.phase(e,{hp:300,time:6,name:'断层下沉'},function*():Co{g.fork(e.tween('scaleY',0.6,0.55,'outBack'));g.fx.shockwave(e.x,e.y,220,9,0.5);g.fx.shake(0.28);g.fx.burst(e.x,e.y,25,120,[0.5,1.2,1.3]);yield* g.wait(1);yield* e.moveTo(450,300,1);yield* g.wait(4);});
     }
  const core=part(g,e,0,140,'blue','塔心散热',200);yield* g.phase(e,{hp:500,time:18,name:'原契塔心'},function*():Co{yield* aimed(e,g,3);});yield* resolve(g,[core],'塔心已露，取回原契。');e.scaleY=1;
  }};
@@ -76,9 +80,10 @@ export const Mirage:EnemyDef={sprite:'b_mirage_body',hp:1,score:80000,explosion:
   yield* g.wait(1.5);
  }
  open(true);yield* g.phase(e,{hp:success?480:380,time:success?9:7,name:'潮声 · 开珠'},function*():Co{yield* aimed(e,g,3.5);});}
- // 五：三拍停火变形，全程保留移动。
+ // 五：三拍停火平滑变形，全程保留移动。
  g.clearBullets();open(false);g.caption('藏灯','壳开成镜，灯舟入河。',2.4);
- left.offRot=-0.55;right.offRot=0.55;yield* g.wait(0.8);pearl.offY=240;g.fx.burst(pearl.x,pearl.y,25,130,[0.5,1.3,1.8]);yield* g.wait(0.8);
+ g.fork(left.tween('offRot',-0.55,0.75,'outBack'));g.fork(right.tween('offRot',0.55,0.75,'outBack'));g.fx.shake(0.18);yield* g.wait(0.8);
+ g.fork(pearl.tween('offY',240,0.75,'outCubic'));g.fx.shockwave(pearl.x,pearl.y,240,10,0.55);g.fx.burst(pearl.x,pearl.y,28,140,[0.5,1.3,1.8]);yield* g.wait(0.8);
  const rescue=g.spawn({sprite:'s2_rescueboat',hp:1,invulnerable:true,noCollide:true},450+dock*220,640,n=>{n.data.contentRole='prop';});yield* g.wait(0.8);
  const saved=yield* g.challenge({action:'bomb',title:'断镜救舟',hint:'新按爆发破镜；失手射断两座镜架',duration:2.2});
  if(!saved){const braces=[part(g,e,-230,285,'red','左镜架',90),part(g,e,230,285,'red','右镜架',90)];g.laser(450,410,PI/2,{warn:1.2,duration:0.45,width:12,color:'red'});yield* g.wait(1.8);yield* resolve(g,braces,'射断镜架，救舟航线仍可打开。');}else{g.drop('ink',rescue.x,rescue.y);e.data.rescueBoost=true;}

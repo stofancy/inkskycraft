@@ -11,5 +11,3 @@ export const Drum=ordinary('drum','e_drum',65,function*(e,g){e.data.weakWeapon='
 export const Lancer=ordinary('lancer','e_lancer',20,function*(e,g){e.data.weakWeapon='red';yield* e.moveTo(e.x,190,1);const a=aim(e,g);g.fx.charge(e.x,e.y,24,1,[.2,1,1]);yield* g.wait(1);e.vel(a,480);});
 const Gun:EnemyDef={sprite:'s3_node',hp:35,score:300,noCollide:true};
 export const Wingfort=ordinary('wingfort','e_wingfort',200,function*(e,g){yield* e.moveTo(e.x,210,2);const guns=[-65,65].map(x=>g.attach(e,Gun,[x,65]));for(const n of guns){n.data.weakWeapon='red';n.data.contentRole='part';n.data.linkTo=e.id;}for(let k=0;k<4;k++){for(const n of guns.filter(n=>!n.dead))g.laser(n.x,n.y,PI/2,{warn:1,duration:.5,width:7,color:'amber',follow:n});yield* g.wait(2/g.difficulty.aggression);}yield* leave(e,g);});
-export function* strike(g:G,x:number,warn=1,width=18):Co{g.laser(x,0,PI/2,{warn,duration:.25,width,color:'cyan'});yield* g.wait(warn);g.bgFlash(.6);g.sfx('thunder');}
-export function* thunderLoop(g:G,running:()=>boolean,gap=4):Co{while(running()){yield* g.wait(gap/g.difficulty.aggression);if(running())yield* strike(g,clamp(g.player.x+160));}}

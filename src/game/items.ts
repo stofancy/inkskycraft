@@ -27,9 +27,10 @@ export class Items {
     it.x = x;
     it.y = y;
     if (kind === 'gold') {
-      const a = Math.random() * Math.PI * 2;
-      it.vx = Math.cos(a) * 80;
-      it.vy = Math.sin(a) * 80 - 60;
+      const a = Math.random() * 6.2831853;
+      const sp = 90 + Math.random() * 80;
+      it.vx = Math.cos(a) * sp;
+      it.vy = Math.sin(a) * sp - 70;
     } else if (kind === 'medal') {
       it.vx = (Math.random() - 0.5) * 60;
       it.vy = -160;
@@ -53,21 +54,31 @@ export class Items {
 
   /** dt 为游戏时间。magnet=true 时所有道具被吸向玩家。 */
   tick(dt: number, px: number, py: number, playerAlive: boolean, magnet: boolean, onPick: (it: Item) => void): void {
-    for (const it of this.list) {
+    const L = this.list;
+    const dampGold = Math.exp(-3 * dt);
+    const dampMedal = Math.exp(-1.5 * dt);
+    const steer = 1 - Math.exp(-14 * dt);
+    let w = 0;
+    for (let i = 0; i < L.length; i++) {
+      const it = L[i];
       it.age += dt;
       const dx = px - it.x, dy = py - it.y;
-      const d = Math.hypot(dx, dy);
-      if (playerAlive && (it.homing || magnet || d < 80 || (it.kind === 'gold' && it.age > 0.3))) it.homing = true;
+      const d2 = dx * dx + dy * dy;
+      if (playerAlive && (it.homing || magnet || d2 < 8100 || (it.kind === 'gold' && it.age > 0.26))) it.homing = true;
       if (it.homing && playerAlive) {
-        const sp = Math.min(1600, 500 + it.age * 600);
-        it.vx = (dx / (d || 1)) * sp;
-        it.vy = (dy / (d || 1)) * sp;
+        const d = Math.sqrt(d2) || 1;
+        const sp = Math.min(1650, 560 + it.age * 680);
+        const tvx = (dx / d) * sp, tvy = (dy / d) * sp;
+        // 保留部分初速度形成优雅的向心弧线，近距离直接吸附防绕圈
+        const blend = d2 < 6400 ? 1 : steer;
+        it.vx += (tvx - it.vx) * blend;
+        it.vy += (tvy - it.vy) * blend;
       } else if (it.kind === 'gold') {
-        it.vx *= Math.exp(-3 * dt);
-        it.vy *= Math.exp(-3 * dt);
+        it.vx *= dampGold;
+        it.vy *= dampGold;
       } else if (it.kind === 'medal') {
         it.vy = Math.min(110, it.vy + 400 * dt);
-        it.vx *= Math.exp(-1.5 * dt);
+        it.vx *= dampMedal;
       } else {
         // 雷电式浮游：先上抛，然后在屏幕内缓慢反弹，8 秒后放行下落
         it.vy = Math.min(90, it.vy + 300 * dt);
@@ -80,18 +91,21 @@ export class Items {
       }
       it.x += it.vx * dt;
       it.y += it.vy * dt;
-      if (playerAlive && Math.hypot(px - it.x, py - it.y) < (it.kind === 'gold' ? 30 : 38)) {
+      const pdx = px - it.x, pdy = py - it.y;
+      const pickR = it.kind === 'gold' ? 32 : 40;
+      if (playerAlive && pdx * pdx + pdy * pdy < pickR * pickR) {
         it.dead = true;
         onPick(it);
       } else if (it.y > PLAY_H + 40 || it.x < -80 || it.x > PLAY_W + 80) {
         it.dead = true;
         if (it.kind === 'medal') this.onMedalMissed?.();
       }
+      if (!it.dead) L[w++] = it;
     }
-    this.list = this.list.filter((i) => !i.dead);
+    L.length = w;
   }
 
   clear(): void {
-    this.list = [];
+    this.list.length = 0;
   }
 }
