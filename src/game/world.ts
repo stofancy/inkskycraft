@@ -27,6 +27,7 @@ import { CompanionSystem } from './companion';
 import { ComboSystem } from './combos';
 import { ShopSystem } from './shop';
 import { MoveSystem } from './moves';
+import { fieldGoal } from './field-goal';
 
 const MEDALS = [100, 200, 500, 1000, 2000, 3000, 5000, 8000, 10000];
 const EXTENDS = [1_000_000, 3_000_000, 6_000_000];
@@ -969,6 +970,10 @@ export class World implements G {
       chain: this.chain, chainLeft: Math.max(0, this.chainT / CHAIN_WINDOW),
       stage: this.stageIndex, stageName: this.stageName,
       returnGoal: this.returnTrip?.visit.hint,
+      // 血条和画笔试炼自带阶段指令，侧栏只留战果。过桥中保留三盏灯和援助说明。
+      fieldGoal: this.race || this.returnTrip || this.bridge || this.trial?.kind === 'bridge' ? undefined
+        : this.bossE || this.trial || this.challengeState || this.arrival ? ''
+        : fieldGoal(this.enemies, this.t),
       arrival: this.arrival,
       boss: this.bossHud(),
       brushActive: this.brush.active, fps, difficulty: this.diff.name,

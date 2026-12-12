@@ -74,6 +74,8 @@ export interface BossHud {
 
 export interface HudState {
   returnGoal?: string;
+  /** 场上当前可做的事。空串只展示战果，未提供时沿用救援面板。 */
+  fieldGoal?: string;
   arrival?: { id: 'SPARROW' | 'MIRAGE' | 'KUN'; progress: number };
   race?: { group: number; lit: number; previous?: number };
   rescued?: number;

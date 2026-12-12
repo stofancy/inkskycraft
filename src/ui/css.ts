@@ -73,6 +73,17 @@ const RAW = /* css */ `
 .lantern.lit{opacity:1;color:#ffda92;filter:drop-shadow(0 0 6h #e2452f80)}
 .lit .silk{fill:var(--red2)}
 .rescue-effect{font-size:.95em}
+.host:not(.c) .field-goal{flex-direction:column;gap:.45em}
+.field-goal strong{color:var(--gold);font-weight:normal;white-space:nowrap}
+.host:not(.c) .field-goal strong{height:1.45em;font-size:1.24em;letter-spacing:.12em}
+.field-record{display:flex;align-items:center;gap:.56em;white-space:nowrap;color:var(--paper2);letter-spacing:.04em}
+.host:not(.c) .field-record{font-size:.9em}
+.host:not(.c) .field-record span::before{content:'已'}
+.field-record b{color:var(--paper);letter-spacing:0}
+.field-record .lanterns{margin:0;gap:.18em}
+.field-record .lantern{height:1.5em;margin:0}
+.host.c .field-goal strong:empty{display:none}
+.host.c .field-record{font-size:.9em;gap:.25em}
 .rescue:empty,.riposte:empty{display:none}
 .inkrow{position:relative;display:flex;align-items:center;flex-direction:column;gap:7h;width:100%}
 .ink{position:relative;width:232h;height:232h;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6h}

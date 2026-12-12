@@ -69,10 +69,10 @@ const INK_SVG = `<svg viewBox="0 0 220 220" fill="none" aria-hidden="true">
  <g fill="currentColor"><path d="M99 13l10 -7 8 7-8 7Z"/><circle cx="33" cy="43" r="2"/><circle cx="37" cy="36" r="1.4"/><circle cx="13" cy="139" r="3"/></g>
 </svg>`;
 
-const MISSIONS: Record<number, { goal: string; max: number; aid: string; full: string }> = {
-  1: { goal: '护送过桥', max: 3, aid: '每救一人可拔一根供墨桩', full: '三人平安过桥' },
-  2: { goal: '解救灯舟', max: 4, aid: '救下的船工会帮你断链', full: '四艘灯舟脱险' },
-  3: { goal: '引雷', max: 5, aid: '蓄下的雷能帮你破甲', full: '五道雷点亮下城' },
+const MISSIONS: Record<number, { goal: string; record: string; max: number; aid: string; full: string }> = {
+  1: { goal: '护送过桥', record: '过桥', max: 3, aid: '每救一人可拔一根供墨桩', full: '三人平安过桥' },
+  2: { goal: '解救灯舟', record: '救舟', max: 4, aid: '救下的船工会帮你断链', full: '四艘灯舟脱险' },
+  3: { goal: '引雷', record: '蓄雷', max: 5, aid: '蓄下的雷能帮你破甲', full: '五道雷点亮下城' },
 };
 
 function lanterns(lit: number, max: number): string {
@@ -284,14 +284,17 @@ export function createUI(): GameUI & PresentationUI {
       R.chainClock.classList.toggle('fading', left < .27);
     }
     const mission = MISSIONS[s.stage];
-    const rescueKey = s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` : `${s.stage}/${s.rescued}/${s.returnGoal}`;
+    const rescueKey = s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` : `${s.stage}/${s.rescued}/${s.returnGoal}/${s.fieldGoal}`;
     if (prev.rescueKey !== rescueKey) {
       prev.rescueKey = rescueKey;
       R.rescue.innerHTML = s.race ?
         `<div class="rescue-count">花灯 <b>${s.race.lit} / 100</b></div><div class="rescue-effect">第 ${s.race.group} 阵 ${s.race.previous === undefined ? "" : "· 上局 " + s.race.previous + " 盏"}</div>`
-        : mission && s.rescued !== undefined ?
-        `<div class="rescue-count">${mission.goal} <b>${s.rescued} / ${mission.max}</b></div>${lanterns(s.rescued, mission.max)}
-        <div class="rescue-effect">${esc(s.returnGoal ?? mission.aid)}</div>` : '';
+        : !mission || s.rescued === undefined ? ''
+        : s.fieldGoal !== undefined ?
+        `<div class="rescue-count field-goal"><strong>${esc(s.fieldGoal)}</strong>
+          <div class="field-record"><span>${mission.record}</span><b>${s.rescued}/${mission.max}</b>${lanterns(s.rescued, mission.max)}</div></div>`
+        : `<div class="rescue-count">${mission.goal} <b>${s.rescued} / ${mission.max}</b></div>${lanterns(s.rescued, mission.max)}
+        <div class="rescue-effect">${esc(s.returnGoal ?? mission.aid)}</div>`;
     }
     setText('stageNo', s.returnGoal ? '回援' : s.race ? '竞渡' : `第${CN[s.stage] ?? s.stage}幕`);
     setText('stageName', s.stageName);
@@ -895,9 +898,10 @@ export function createUI(): GameUI & PresentationUI {
       curDiff = DIFF_ORDER[i]; dPaint(); ev.onDifficultyChange(curDiff);
       return true;
     };
+    start.adjust = d => { if (dStep(d)) ev.onMenuSound('move'); };
     const rs: Row[] = [
       start,
-      { el: dEl, activate: () => { if (!dStep(1)) { curDiff = DIFF_ORDER[0]; dPaint(); ev.onDifficultyChange(curDiff); } }, adjust: (d) => { if (dStep(d)) ev.onMenuSound('move'); } },
+      { el: dEl, activate: () => { if (!dStep(1)) { curDiff = DIFF_ORDER[0]; dPaint(); ev.onDifficultyChange(curDiff); } }, adjust: start.adjust },
       item('设 置', () => { base = 'title'; baseData = screenData; show('settings'); cur = 'settings'; lockUntil = performance.now() + 150; }),
       item('操作说明', () => { base = 'title'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
       item('演 武', () => show('test')),
