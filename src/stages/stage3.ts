@@ -4,7 +4,7 @@ import type { StageDef } from './types';
 import { Drum,Hornet,Kite,Lancer,Wingfort } from './stage3_enemies';
 import {
   Balance,CloudSail,CloudSpider,JadeShuttle,Lawblade,MagnetRing,Sunwheel,
-  SwordCrane,ThunderRay,WhaleCalf,
+  SwordCrane,ThunderRay,WhaleCalf,skyGuard,type GuardPass,
 } from './stage3_extra';
 import { waveCheckpoint } from './checkpoints';
 import { retreat } from './retreat';
@@ -18,7 +18,7 @@ const CHAPTERS=['上天阶','雷公审判','鲲吞天','鹏断律'];
 type Flight='pair'|'stairs'|'vanguard'|'pincer'|'scales';
 interface Group {
   bodies:number;
-  formation:Flight|WebPass|'pitch'|'bank';
+  formation:Flight|WebPass|GuardPass|'pitch'|'bank';
   leader:EnemyDef;
   wings:[EnemyDef,EnemyDef];
 }
@@ -50,12 +50,12 @@ const clouds:(Group|Trial)[][]=[
   [
     wing(6,'wake',WhaleCalf,JadeShuttle,Hornet), wing(8,'web',CloudSpider,Hornet,SwordCrane),
     wing(5,'sail',CloudSail,Lancer,JadeShuttle), trial('relay',WhaleCalf,WhaleCalf),
-    wing(7,'pair',MagnetRing,Hornet,Lawblade), wing(5,'vanguard',Wingfort,JadeShuttle,Hornet),
+    wing(7,'coil',MagnetRing,Hornet,Lawblade), wing(5,'gate',Wingfort,JadeShuttle,Hornet),
   ],
   [
-    wing(6,'stairs',Sunwheel,Lawblade,Hornet), wing(5,'scales',Balance,SwordCrane,Lancer),
-    wing(7,'pincer',ThunderRay,JadeShuttle,Hornet), wing(6,'pair',Sunwheel,Hornet,Lawblade),
-    trial('seal',Balance), wing(3,'pair',Drum,Lawblade,JadeShuttle),
+    wing(6,'sunrise',Sunwheel,Lawblade,Hornet), wing(5,'scales',Balance,SwordCrane,Lancer),
+    wing(7,'ray',ThunderRay,JadeShuttle,Hornet), wing(6,'sunset',Sunwheel,Hornet,Lawblade),
+    trial('seal',Balance), wing(3,'drum',Drum,Lawblade,JadeShuttle),
   ],
 ];
 export const STAGE3_ENCOUNTERS=clouds.flatMap((waves,chapter)=>waves.map(w=>({...w,chapter})));
@@ -84,6 +84,11 @@ function* flight(g:G,w:Group,index:number):Co {
   }
   if(w.formation==='wake'||w.formation==='web'||w.formation==='sail'){
     yield* cloudWeb(g,w.formation,count,w.leader,w.wings,index);
+    return;
+  }
+  if(w.formation==='coil'||w.formation==='gate'||w.formation==='sunrise'||
+      w.formation==='sunset'||w.formation==='ray'||w.formation==='drum'){
+    yield* skyGuard(g,w.formation,count,w.leader,w.wings,index);
     return;
   }
   const side=index%2 ? -1 : 1;
