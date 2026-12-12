@@ -1380,7 +1380,9 @@ export function createUI(): GameUI & PresentationUI {
         ' 级</span><span>笔力 ' + bag.brush + ' 级</span><span>泼墨 ' + bag.bomb + ' 级</span>', book);
       const grid = h('div', 'inventory-grid', '', book);
       for (const t of learned) {
-        h('article', '', '<i>' + passiveIcon(t.id, t.icon) + '</i><div><b>' + esc(t.name) + '</b><p>' +
+        const usage = t.triggers === undefined ? '' :
+          '<small>' + (t.triggers ? '触发 ' + t.triggers + ' 次' : '尚未触发') + '</small>';
+        h('article', '', '<i>' + passiveIcon(t.id, t.icon) + '</i><div><b>' + esc(t.name) + '</b>' + usage + '<p>' +
           esc(t.description) + '</p></div>', grid);
       }
       if (!learned.length) h('p', 'inventory-empty', '选取的招式会留在这里。', grid);

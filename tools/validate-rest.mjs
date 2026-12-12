@@ -142,6 +142,8 @@ try {
   const shop = await openShop(true);
   const item = await page.evaluate(() => window.__game.world.shop.offers.find(o => o.id === 'return-scroll'));
   assert.ok(item && item.cost <= shop.credits, '配套消耗品在售且可购买');
+  const selected = () => page.$eval(screen + ' .choice-card.on strong', el => el.textContent);
+  assert.notEqual(await selected(), item.name, '回斩从未出手时首选可直接生效的补给');
   await activate('.choice-card', true, item.name);
   assert.deepEqual(await status(), { ...shop, state: 'playing', label: '', goods: [],
     credits: shop.credits - item.cost, purchases: shop.purchases + 1 }, '手柄 A 仅购买一件');
@@ -155,6 +157,8 @@ try {
   await delay(260);
   const growth = await status();
   assert.ok(growth.state === 'growth' && growth.pending === 1 && growth.offers.length);
+  assert.equal(await selected(), '双路火羽', '未出手的笔法可选，默认先强化当前主炮');
+  assert.ok(await page.$eval(screen, el => el.innerText.includes('回笔再斩 · 尚未触发')));
   for (const back of backKeys) {
     await checkDetails(growth, back);
     await tap(back);

@@ -224,7 +224,9 @@ export class Game implements UIEvents {
     return {
       weapon: player.weapon, power: player.power, missile: player.missile,
       brush: progression.brushLevel, bomb: progression.bombLevel, credits: shop.credits,
-      talents: TALENTS.filter(t => progression.has(t.id)).map(t => progression.describe(t)),
+      talents: TALENTS.filter(t => progression.has(t.id)).map(t => ({
+        ...progression.describe(t), triggers: progression.timesUsed(t.id),
+      })),
       companions: companions.team
         .filter(s => !companions.testSelection || companions.testSelection.has(s.kind))
         .map(({ kind, name, role, level, xp }) => ({ kind, name, role, level, xp, upgrades: COMPANION_UPGRADES[kind] })),
@@ -234,6 +236,8 @@ export class Game implements UIEvents {
 
   private openMilestone(label: string): void {
     const w = this.world;
+    const brush = ['W1', 'W2'].find(id => w.progression.has(id));
+    const untried = brush && w.progression.timesUsed(brush) === 0;
     if (!label.startsWith('成长 ')) {
       if (w.contentStats.milestones % 2) {
         w.player.ink = 1;
@@ -244,13 +248,18 @@ export class Game implements UIEvents {
         w.restLabel = '';
         return;
       }
-      const goods = w.shop.offerChapter(Math.min(4, w.contentStats.milestones));
+      let goods = w.shop.offerChapter(Math.min(4, w.contentStats.milestones));
       if (this.debug.bot) {
         const affordable = goods.find((g) => g.cost <= w.shop.credits);
         if (affordable) w.shop.purchase(affordable.id);
         else w.shop.skip();
         w.restLabel = '';
         return;
+      }
+      // 未用过笔法时，优先展示能直接生效的平价补给。配套物品仍可购买。
+      if (untried && (goods[0]?.id === 'return-scroll' || goods[0]?.id === 'seal-pin')
+          && goods[1]?.cost <= w.shop.credits) {
+        goods = [goods[1], goods[0], ...goods.slice(2)];
       }
       this.restMode = 'shop';
       this.state = 'growth';
@@ -265,8 +274,13 @@ export class Game implements UIEvents {
       });
       return;
     }
-    const talents = w.progression.offerTalents();
+    let talents = w.progression.offerTalents();
     if (this.debug.bot) { if (talents[0]) w.progression.choose(talents[0].id); w.restLabel = ''; return; }
+    // 候选与轮换记录保持不变。新笔法没出过手时，默认给正在用的主炮。
+    if (untried && talents[0]?.id === 'W4') {
+      const weapon = { red: 'R1', blue: 'B1', purple: 'T1' }[w.player.weapon];
+      talents = [...talents].sort((a, b) => Number(b.id === weapon) - Number(a.id === weapon));
+    }
     this.restMode = 'talent';
     this.state = 'growth';
     this.ui.screen('growth', {
@@ -276,7 +290,8 @@ export class Game implements UIEvents {
         const prior = TALENTS.find(a => w.progression.has(a.id) && (a.id === t.requires || t.requiresAny?.includes(a.id)));
         return {
           id: t.id, name: t.name, description: t.description, detail: t.route,
-          preview: t.preview, icon: t.icon, reason: prior && '强化「' + prior.name + '」',
+          preview: t.preview, icon: t.icon,
+          reason: prior && (t.id === 'W4' && untried ? prior.name + ' · 尚未触发' : '强化「' + prior.name + '」'),
         };
       }),
       loadout: this.loadout(),

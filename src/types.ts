@@ -145,7 +145,7 @@ export interface ChoiceCard {
 export interface Loadout {
   weapon: WeaponColor; power: number; missile: number;
   brush: number; bomb: number; credits: number;
-  talents: { id: string; name: string; description: string; icon: string }[];
+  talents: { id: string; name: string; description: string; icon: string; triggers?: number }[];
   companions?: { kind: string; name: string; role: string; level: number; xp: number; upgrades: readonly string[] }[];
   carried: string[];
 }

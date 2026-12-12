@@ -218,6 +218,8 @@ export class Progression {
     return true;
   }
 
+  timesUsed(id: string): number { return this.signals.get(id)?.triggers ?? 0; }
+
   passiveHud() {
     const out: { id: string; name: string; icon: string; timer: number; triggers: number }[] = [];
     for (const id of this.talents.keys()) {

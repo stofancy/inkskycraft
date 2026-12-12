@@ -61,6 +61,7 @@ export const REST_CSS = /* css */ `
 .inventory-stats,.inventory-supply{display:flex;gap:.7em 1.4em;flex-wrap:wrap;align-items:center;justify-content:center;color:#ffe7bd}
 .inventory-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:1em 0;gap:0 1.6em}
 .inventory-grid article{display:flex;align-items:flex-start;gap:.8em;border-top:1px solid #e6bd6b42;padding:.65em 0}
+.inventory-grid small{display:inline-block;margin-left:.9em;color:#abddc9;font-size:.82em;white-space:nowrap}
 .inventory-grid b{font-size:1.1em;color:#f4d48e}.inventory-grid p{font-size:.9em;line-height:1.48;color:#ded6c3;margin-top:.3em}
 .inventory-grid i{width:2.4em;text-align:center;color:#f6d08a;font-size:1em}.inventory-grid img{width:2.4em;vertical-align:middle}
 .inventory-empty{grid-column:1/-1;text-align:center;padding:.6em}
