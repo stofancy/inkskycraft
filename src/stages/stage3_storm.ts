@@ -210,9 +210,10 @@ export function* stormEncounter(g:G,kind:Storm,guards:EnemyDef[],index:number):C
 export function* stormSupport(g:G,parts:Enemy[],label:string,interrupt?:(part:Enemy)=>void):Co {
   if(!g.rescued)return;
   const p=pillar(g,450,710);
-  p.data.cue='stormAid';p.data.parts=parts;p.data.label=label;
-  p.tint=[1.8,1.25,.4];p.glow=2;
-  g.caption('墨鸢',interrupt ? `飞向一侧，援雷打断那边的${label}！` : `飞到想劈的${label}那一侧！`,1.8);
+  p.data.cue='stormAid';
+  // 选边沿用雷柱的计时。画面上的援雷直接从已点亮的屋脊升起。
+  p.alpha=p.glow=0;
+  g.caption('墨鸢',interrupt ? `飞到一侧，街灯会引雷打断${label}！` : '飞到一侧，借街灯引雷劈锤！',1.8);
   try {
     const start=g.t;
     for(;;){
@@ -223,7 +224,7 @@ export function* stormSupport(g:G,parts:Enemy[],label:string,interrupt?:(part:En
       p.data.progress=Math.min(1,(g.t-start)/1.8);
       if(p.data.progress===1){
         g.sfx('thunder');
-        g.fx.shockwave(p.x,p.y,210,3,.4);
+        g.fx.shockwave(target.x,target.y,210,3,.4);
         g.fx.burst(target.x,target.y,26,210,[1.8,1.25,.35]);
         // 正击必定截招。五街连锁只追加伤害，另一侧要靠玩家击破或画圈拦下。
         interrupt?.(target);
@@ -231,6 +232,7 @@ export function* stormSupport(g:G,parts:Enemy[],label:string,interrupt?:(part:En
         g.clearBullets(true);
         const other=parts.find(n=>n!==target&&!n.dead);
         if(g.rescued===5 && other){
+          p.data.origin={x:target.x,y:target.y};
           p.data.target=other;
           yield* p.moveTo(other.x,p.y,.28);
           if(!other.dead){

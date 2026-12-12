@@ -1,5 +1,6 @@
 // 第三幕的雷线、援雷与封翼。操作区一律共用关卡坐标，外圈只演示落笔方向。
 import { clamp, lerp, TAU } from '../core/math';
+import type { Laser } from '../game/api';
 import type { Enemy } from '../game/enemy';
 import type { InkTrial } from '../game/ink-trial';
 import type { World } from '../game/world';
@@ -29,27 +30,83 @@ function clock(remaining: number) {
   return remaining < 3 ? ' ' + Math.ceil(remaining) + '秒' : '';
 }
 
-function drawAid(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
-  const { parts, target, progress } = e.data;
-  if (!target) return;
-  for (const side of parts as Enemy[]) {
-    if (side.dead) continue;
-    if (side !== target) {
-      arrow(side.x, side.y + 94, -TAU / 4, w.rescued === 5 ? gold : '#dde4f0');
-      continue;
+// 与背景 streetHeight 的已点亮街区共用坐标。灯火从各自塔尖出发，在选中一侧合成援雷。
+function drawAid(c: Ctx, e: Enemy, w: World, arrow: Arrow) {
+  const { target, progress, origin } = e.data;
+  if (!target || target.dead) return;
+  const x = target.x, y = target.y + 58;
+  const phase = Math.floor(w.t * 13);
+  if (origin) {
+    // 五街全亮的余雷从第一处落点传过去，金弧从喙下经过，保留中央靶点。
+    const reach = clamp((e.x - origin.x) / (x - origin.x), 0, 1);
+    c.save(); c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(origin.x, origin.y);
+    for (let i = 1; i <= Math.ceil(reach * 24); i++) {
+      const f = Math.min(i / 24, reach), arch = Math.sin(Math.PI * f);
+      const px = lerp(origin.x, x, f) + 10 * arch * Math.cos(phase + i * 1.9);
+      const py = lerp(origin.y, target.y, f) + arch * (240 + 20 * Math.sin(phase + i * 2.55));
+      c.lineTo(px, py);
+      if (i % 6 === 3) {
+        const dx = (x - origin.x) * .05;
+        c.lineTo(px + dx, py + 23); c.lineTo(px + dx * 2.3, py + 14);
+        c.moveTo(px, py);
+      }
     }
-    // 金线将玩家所选的雷柱连到实际受击部件。
-    c.setLineDash([14, 12]); c.lineDashOffset = -w.real * 85;
-    c.beginPath(); c.moveTo(e.x, e.y - 60); c.lineTo(target.x, target.y + 76);
-    outline(c, gold, 3);
-    c.setLineDash([]);
-    arc(c, target.x, target.y, 72, gold, progress);
-    arrow(target.x, target.y + 68, -TAU / 4, gold);
-    if (progress < 1) {
-      const sideName = target.x < 450 ? '左' : '右';
-      label(clamp(e.x, 150, 750), e.y - 117, sideName + e.data.label + (w.rescued === 5 ? ' · 连锁' : ' · 援雷'), gold);
+    outline(c, gold, 7);
+    c.strokeStyle = '#fff9da'; c.lineWidth = 3; c.stroke();
+    c.restore();
+    return;
+  }
+  const city = w.r.bgParams[1], fall = city[2] * .28;
+  const join = y + 118;
+  c.save();
+  for (let i = 0; i < w.rescued; i++) {
+    const a = 90 + 180 * i, d = Math.abs(i - 2);
+    const height = 468 - d * 18 - 149 * fall + 28 * city[3] + (3 + fall * 7) * Math.sin(1.3 * w.time + 2 * i);
+    const b = 1200 - height - (4 - d) * 27 - 14;
+    // 细线留在街巷上方，亮点沿线向上流动，避开脸部和翼心。
+    const cy = b - 95;
+    c.globalAlpha = .54;
+    c.beginPath(); c.moveTo(a, b);
+    c.quadraticCurveTo(a, cy, x, join);
+    outline(c, gold, 2);
+    c.globalAlpha = 1;
+    c.beginPath();
+    c.moveTo(a, b - 13); c.lineTo(a + 7, b); c.lineTo(a, b + 7); c.lineTo(a - 7, b); c.closePath();
+    c.fillStyle = gold; c.fill();
+    const t = (progress * 2.4 + .18 * i) % 1;
+    const px = lerp(a, x, t * t), py = lerp(lerp(b, cy, t), lerp(cy, join, t), t);
+    c.save(); c.translate(px, py);
+    c.rotate(Math.atan2(lerp(cy - b, join - cy, t), (x - a) * t));
+    c.beginPath(); c.moveTo(-31, 0); c.lineTo(0, -6); c.lineTo(8, 0); c.lineTo(0, 6); c.closePath();
+    c.fill(); c.fillStyle = '#fff9da'; c.fillRect(-8, -2, 11, 4); c.restore();
+  }
+  c.beginPath();
+  for (let i = 0; i <= 8; i++) {
+    const offset = i === 0 || i === 8 ? 0 : Math.sin(phase + i * 9) * 11;
+    c.lineTo(x + offset, lerp(join, y, i / 8));
+  }
+  outline(c, gold, 3 + 3 * progress);
+  arc(c, x, target.y, 53, gold, progress);
+  arrow(x, y, -TAU / 4, gold);
+  c.restore();
+}
+
+function drawSalvo(c: Ctx, body: Enemy, arrow: Arrow) {
+  const { beams, elapsed, charge } = body.data.salvo;
+  const progress = elapsed / charge;
+  c.save();
+  for (const beam of beams as Laser[]) {
+    if (beam.dead) continue;
+    const { x, y } = beam;
+    c.fillStyle = '#d2352c38';
+    c.fillRect(x - 9, y, 18, 1200 - y);
+    arc(c, x, y, 16, red, progress);
+    for (let k = 0; k < 2; k++) {
+      arrow(x, y + 52 + k * 420 + (progress * 750) % 420, TAU / 4, red);
     }
   }
+  c.restore();
 }
 
 function drawLink(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
@@ -255,8 +312,10 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
     drawCloudWeb(c, e, w, label, arrow);
   } else if (e.data.cue === 'arrayEye') {
     drawArrayEye(c, e, w, label, arrow);
-  } else if (e.data.cue === 'stormAid') {
-    drawAid(c, e, w, label, arrow);
+  } else if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo') {
+    const aid = e.data.cue === 'stormAid' ? e : w.enemies.find(n => !n.dead && n.data.cue === 'stormAid');
+    if (aid) drawAid(c, aid, w, arrow);
+    if (e.data.salvo) drawSalvo(c, e, arrow);
   } else if ((e.data.storm === 'link' || e.data.storm === 'seal') && e.data.weakWeapon !== 'red') {
     drawLink(c, e, w, label, arrow);
   } else if (e.data.cue === 'lightning') {
@@ -266,6 +325,9 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
   c.globalCompositeOperation = 'destination-out';
   c.fillStyle = '#000';
   c.beginPath();
+  if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo') {
+    c.arc(w.player.x, w.player.y, 42, 0, TAU);
+  }
   for (const b of w.bullets.list) if (!b.dead) {
     c.moveTo(b.x + b.size + 6, b.y);
     c.arc(b.x, b.y, b.size + 6, 0, TAU);

@@ -1,5 +1,5 @@
 // 第三幕 · 鲲鹏。双眼决定吸口，双鳍决定风力，首破的一印一直随玩家飞到天城。
-import type { Co, G } from '../game/api';
+import type { Co, G, Laser } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { extractLoops, pointInPoly } from '../core/math';
 import { PI } from './stage3_enemies';
@@ -77,22 +77,35 @@ function* gaze(g: G, body: Enemy): Co {
   yield* body.moveTo(450, 177, turn * .45, 'inOutQuad');
 }
 
+// 预警直接跟随炮口发出的射线，打断、破翼或转阶段时同步撤下。
+function* wingWarning(g: G, body: Enemy, beams: Laser[], charge: number): Co {
+  body.data.cue = 'wingSalvo';
+  const salvo = body.data.salvo = { beams, elapsed: 0, charge };
+  try {
+    // 光束在发出当帧就累计一次 dt，执笔慢放也需与它同帧结束预警。
+    while ((salvo.elapsed += g.dt) < charge) yield;
+  } finally {
+    body.data.cue = body.data.salvo = undefined;
+  }
+}
+
 // 两侧同时起势。金环沿用机位选边，落雷打断一侧；可以提前圈住另一侧，让它也哑火。
 function* opening(g: G, body: Enemy, parts: Enemy[], kind: '鳍' | '翼'): Co {
   const wing = kind === '翼', start = g.t;
   const warn = g.rescued ? 2.05 : 1.48;
   const charge = warn * g.difficulty.warn;
   const firstWave = .8 * g.difficulty.warn;
-  body.data.weakLabel = '圈住或射断' + kind + (wing ? '，避开金线' : '，中间避浪');
+  body.data.weakLabel = wing ? '圈翼或射断，避开红线' : '圈鳍或射断，中路避浪';
   const attacks = parts.map(n => {
     n.glow = 2.4;
     const beams = wing ? ['gun1', 'gun3'].map(anchor => {
       const p = n.anchor(anchor);
-      return g.laser(p.x, p.y, PI / 2, { warn, duration: .42, width: 13, color: 'amber', follow: n, anchor });
+      return g.laser(p.x, p.y, PI / 2, { warn, duration: .42, width: 13, color: 'red', follow: n, anchor });
     }) : [];
     if (!wing) g.fx.charge(n.x, n.y, 78, firstWave, [.28, 1.45, 2]);
     return { n, beams, stopped: false };
   });
+  if (wing) g.fork(wingWarning(g, body, attacks.flatMap(a => a.beams), charge));
   raise(g, parts, wing ? .17 : .25, .57);
   function stop(part: Enemy) {
     const a = attacks.find(a => a.n === part);
@@ -126,7 +139,7 @@ function* opening(g: G, body: Enemy, parts: Enemy[], kind: '鳍' | '翼'): Co {
     const d = n.mirror ? 1 : -1;
     g.fork(n.tween('offRot', d * .2, .23, 'inQuad'));
     g.fx.impulse?.(0, 5);
-    // 尾羽沿预告的两条金线落下。站在两线之间或中路的玩家，直到屏底仍有空隙。
+    // 尾羽沿预告的两条红线落下。站在两线之间或中路的玩家，直到屏底仍有空隙。
     if (wing) {
       for (const beam of beams) g.fan(beam.x, beam.y, PI / 2, 4, .14, 222, { shape: 'petal', color: 'amber' });
     } else g.fan(n.x, n.y, PI / 2, 8, .54, 222, { shape: 'petal', color: 'cyan' });
@@ -269,10 +282,11 @@ function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
       yield* body.moveTo(450 + d * 30, 330, .68);
       if (!w.dead) {
         // 羽根和羽尖各划出一道直线，中间能站一架战机。击毁部件会同时斩断两道预警。
-        for (const at of ['gun1', 'gun3']) {
+        const beams = ['gun1', 'gun3'].map(at => {
           const p = w.anchor(at);
-          g.laser(p.x, p.y, PI / 2, { warn: 1.12, duration: .38, width: 14, color: 'amber', follow: w, anchor: at });
-        }
+          return g.laser(p.x, p.y, PI / 2, { warn: 1.12, duration: .38, width: 14, color: 'red', follow: w, anchor: at });
+        });
+        g.fork(wingWarning(g, body, beams, 1.12 * g.difficulty.warn));
         if (!body.data.suppressed) {
           g.force({ x: w.x, y: 745, radius: 425, mode: 'wind', vx: -d, strength: 87, duration: 1.1 });
         }
