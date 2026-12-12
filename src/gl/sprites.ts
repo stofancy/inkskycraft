@@ -1,4 +1,4 @@
-// 实例化精灵批渲染：普通精灵（4 顶点）与形变精灵（72 顶点）双桶分离；独立 glow UV，无发光层零纹理采样。
+// 实例化精灵按入队顺序混合。普通层每片 4 顶点，含摆动部件的层统一用 12 段连续三角带。
 import { PLAY_H, PLAY_W } from '../types';
 import type { Atlas, SpriteInfo } from './atlas';
 import { Program, type GL } from './util';
@@ -17,20 +17,13 @@ uniform vec2 uView;
 uniform vec2 uOffset;
 uniform float uShadowScale;
 uniform float uTime;
-uniform float uGrid;
+uniform float uRows;
 out vec3 vUV;
 out vec3 vGUV;
 out vec4 vTint;
 out vec2 vFG;
 void main() {
-  vec2 corner;
-  if (uGrid == 0.0) {
-    corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
-  } else {
-    int cell = gl_VertexID / 6, vertex = gl_VertexID % 6;
-    int k = vertex == 3 ? 2 : (vertex == 4 ? 1 : (vertex == 5 ? 3 : vertex));
-    corner = vec2(float(k & 1), (float(cell) + float(k >> 1)) / 12.0);
-  }
+  vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1) / uRows);
   vec2 local = (corner - 0.5) * aB.xy;
   if (aWeight.w > 0.0) {
     float weight = smoothstep(aWeight.x, aWeight.y, corner.y);
@@ -113,12 +106,10 @@ export interface SpriteDraw {
 export class SpriteLayer {
   data: Float32Array;
   count = 0;
-  deformData: Float32Array;
-  deformCount = 0;
+  hasDeform = false;
 
   constructor(readonly atlas: Atlas, cap = 2048) {
     this.data = new Float32Array(cap * FLOATS);
-    this.deformData = new Float32Array(64 * FLOATS);
   }
 
   /** 按精灵 id 或已缓存 SpriteInfo 添加绘制实例。 */
@@ -139,26 +130,14 @@ export class SpriteLayer {
     const frames = info.frames;
     const fr = frames[frame % frames.length] ?? frames[0];
     const hasDeform = deform !== undefined;
-    let D: Float32Array;
-    let idx: number;
-    if (hasDeform) {
-      if ((this.deformCount + 1) * FLOATS > this.deformData.length) {
-        const n = new Float32Array(this.deformData.length * 2);
-        n.set(this.deformData);
-        this.deformData = n;
-      }
-      D = this.deformData;
-      idx = this.deformCount++;
-    } else {
-      if ((this.count + 1) * FLOATS > this.data.length) {
-        const n = new Float32Array(this.data.length * 2);
-        n.set(this.data);
-        this.data = n;
-      }
-      D = this.data;
-      idx = this.count++;
+    // 不能把整层的变形件留到最后画，否则铜雀的尾羽会盖住后挂上的剑柄。
+    if (hasDeform) this.hasDeform = true;
+    if ((this.count + 1) * FLOATS > this.data.length) {
+      const n = new Float32Array(Math.max(FLOATS, this.data.length * 2));
+      n.set(this.data);
+      this.data = n;
     }
-    const o = idx * FLOATS;
+    const D = this.data, o = this.count++ * FLOATS;
     D[o] = x; D[o + 1] = y; D[o + 2] = rot; D[o + 3] = fr.layer;
     D[o + 4] = info.w * sx; D[o + 5] = info.h * sy; D[o + 6] = flash; D[o + 7] = glow;
     D[o + 8] = fr.u0; D[o + 9] = fr.v0; D[o + 10] = fr.u1; D[o + 11] = fr.v1;
@@ -180,7 +159,7 @@ export class SpriteLayer {
 
   clear(): void {
     this.count = 0;
-    this.deformCount = 0;
+    this.hasDeform = false;
   }
 }
 
@@ -220,13 +199,14 @@ export class SpriteRenderer {
       gl.bufferData(gl.ARRAY_BUFFER, this.cap, gl.DYNAMIC_DRAW);
     }
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, buf, 0, floats);
-    this.prog.set('uGrid', deformed ? 1 : 0);
-    gl.drawArraysInstanced(deformed ? gl.TRIANGLES : gl.TRIANGLE_STRIP, 0, deformed ? 72 : 4, count);
+    const rows = deformed ? 12 : 1;
+    this.prog.set('uRows', rows);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 2 * (rows + 1), count);
   }
 
   /** mode: 0 普通，1 投影。 */
   draw(layer: SpriteLayer, mode = 0, offX = 0, offY = 0, shadowScale = 1, shadowAlpha = 0.42, shadowLod = 3.5): void {
-    if (layer.count === 0 && layer.deformCount === 0) return;
+    if (!layer.count) return;
     const gl = this.gl;
     this.prog.use()
       .set('uView', PLAY_W, PLAY_H)
@@ -240,8 +220,7 @@ export class SpriteRenderer {
       .tex('uAlb', this.atlas.albedo, gl.TEXTURE_2D_ARRAY)
       .tex('uGlow', this.atlas.glow, gl.TEXTURE_2D_ARRAY);
     gl.bindVertexArray(this.vao);
-    if (layer.count > 0) this.submit(layer.data, layer.count, false);
-    if (layer.deformCount > 0) this.submit(layer.deformData, layer.deformCount, true);
+    this.submit(layer.data, layer.count, layer.hasDeform);
     gl.bindVertexArray(null);
   }
 }
