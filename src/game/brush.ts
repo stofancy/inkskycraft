@@ -230,8 +230,13 @@ export class Brush {
     this.spds = [];
     const trial = this.w.trial;
     if (trial && !trial.submit(this.w, pts)) return;
+    const raid = this.w.bridge;
+    if (raid?.waiting) {
+      // 点灯、短笔也给出重画提示。没有连通两岸的笔迹不能成为战斗墨墙。
+      raid.tryBuild(pts);
+      if (raid.waiting) return;
+    }
     if (pts.length < 8) return;
-    this.w.bridge?.tryBuild(pts);
     this.released = pts;
     this.strokes.push({ pts, spds, t: 0, dur: 0.9 });
     if (trial?.kind === 'bridge' || trial?.kind === 'cut') return;
@@ -268,21 +273,6 @@ export class Brush {
       if (this.crosses(e, pts, bw)) hitSet.add(e);
     }
     const bl = w.bullets.list;
-    for (let bi = 0; bi < bl.length; bi++) {
-      const b = bl[bi];
-      if (b.dead || b.hard) continue;
-      const pad = b.radius + bw;
-      if (b.x + pad < bb.minX || b.x - pad > bb.maxX || b.y + pad < bb.minY || b.y - pad > bb.maxY) continue;
-      const rr = pad * pad;
-      for (let i = 0; i < n - 1; i++) {
-        if (segDist2(b.x, b.y, pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2], pts[i * 2 + 3]) < rr) {
-          w.riposte.catch(b, false, true);
-          erased++;
-          break;
-        }
-      }
-    }
-
     // ---- 封：使用共享 extractLoops（忽略小毛刺，支持首尾与前段磁吸闭合） ----
     const loops = extractLoops(pts, 1500, 120);
     let sealedEnemies = 0, sealedBullets = 0;
@@ -340,6 +330,22 @@ export class Brush {
       w.audio.sfx('seal');
     }
     this.sealed += sealedEnemies + sealedBullets;
+
+    // 闭环内沿同时碰到笔锋的弹也应按封印返击。只斩圈外剩下的弹。
+    for (let bi = 0; bi < bl.length; bi++) {
+      const b = bl[bi];
+      if (b.dead || b.hard) continue;
+      const pad = b.radius + bw;
+      if (b.x + pad < bb.minX || b.x - pad > bb.maxX || b.y + pad < bb.minY || b.y - pad > bb.maxY) continue;
+      const rr = pad * pad;
+      for (let i = 0; i < n - 1; i++) {
+        if (segDist2(b.x, b.y, pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2], pts[i * 2 + 3]) < rr) {
+          w.riposte.catch(b, false, true);
+          erased++;
+          break;
+        }
+      }
+    }
 
     // 斩击伤害（未被封印的）
     for (const e of hitSet) {

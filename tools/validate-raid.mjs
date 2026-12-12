@@ -202,6 +202,11 @@ try {
   await page.evaluate(()=>setup());
   await draw(Array.from({length:33},(_,i)=>[450+110*Math.sin(i*Math.PI/16),660+110*Math.cos(i*Math.PI/16)]));
   assert.deepEqual(await damage(),[26,1,1]);
+  await page.evaluate(()=>setup());
+  // 圈心偏移 24 像素。弹心位于小圈内，笔锋也擦到了同一发弹。
+  await draw(Array.from({length:17},(_,i)=>[474+36*Math.sin(i*Math.PI/8),660+36*Math.cos(i*Math.PI/8)]));
+  assert.deepEqual(await damage(),[26,1,1],'小圈封弹不能降格成普通横斩，也不能伤到硬弹');
+  assert.equal(await page.evaluate(()=>__game.world.brush.sealed),1);
   await page.evaluate(()=>{
     const w=window.__game.world;
     for(let i=0;i<6;i++) w.shoot(w.player.x+i*5,w.player.y-86,0,0);
@@ -232,6 +237,21 @@ try {
   assert.deepEqual(pad.slice(0,2),['guard',1],'模拟 L3 应单独护身');
   assert.ok(Math.abs(pad[2]-6)<1e-6,'护身冷却六秒');
 
+  await page.evaluate(()=>{
+    const g=window.__game;
+    g.toTitle(); g.onStart();
+    for(let i=0;i<600 && g.world.t<4.57;i++)tick();
+  });
+  await page.keyboard.press('x');
+  assert.equal(await page.evaluate(()=>{
+    tick();
+    const w=__game.world, active=w.player.bombT>0;
+    for(let i=0;i<80&&!w.bridge;i++)tick();
+    return active && !!w.bridge && w.player.bombT===0;
+  }),true,'开场泼墨不能延迟搭桥');
+  await draw([[235,760],[665,760]]);
+  assert.equal((await state()).built,true,'断桥出现当帧可以落笔');
+
   // 求助必须主动按键。全程不画时撤离，不能自动画桥或计为获救。
   await page.evaluate(()=>{
     const g=window.__game;
@@ -251,8 +271,13 @@ try {
   await page.keyboard.press('x');await tick(2);
   assert.equal((await state()).built,false,'不能在求助出现前接桥');
   assert.equal(await stock(),bombs);
-  await draw([[235,760],[354,760]]);
+  await draw([[235,760],[246,760]]);
+  assert.equal(await page.evaluate(()=>__game.world.bridge.plan.attempts),1,'只点一下灯也应反馈');
   await draw([[235,760],[381,760]]);
+  assert.deepEqual(await page.evaluate(()=>{
+    const w=__game.world;
+    return [w.bridge.plan.canAssist, w.riposte.walls.length, w.player.ink];
+  }),[true,0,1],'失手重画不留下假墙也不扣墨');
   await shot('assist');
   await page.keyboard.press('x');await tick(12);
   assert.equal((await state()).built,true,'两次失手后可以求助');

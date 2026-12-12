@@ -1042,9 +1042,8 @@ export class World implements G {
   }
 
   *bridgeRaid(): Co {
-    this.clearBullets(false);
+    this.prepareInk();
     for (const e of this.liveEnemies()) this.remove(e);
-    this.player.ink = 1;
     const raid = this.bridge = new BridgeRaid(this);
     try {
       while (!raid.done) yield;
@@ -1062,14 +1061,18 @@ export class World implements G {
     return yield* this.playTrial(new InkTrial('boss', title, hint, target));
   }
 
-  private *playTrial(scene: InkTrial): Generator<unknown, boolean, unknown> {
+  private prepareInk(): void {
     this.clearBullets(false);
     this.forces.length = 0;
     for (const l of this.lasers) l.kill();
-    this.brush.cancel();
+    this.brush.clear();
     this.player.bombT = 0;
     this.player.ink = 1;
     this.riposte.clearShots();
+  }
+
+  private *playTrial(scene: InkTrial): Generator<unknown, boolean, unknown> {
+    this.prepareInk();
     this.trial = scene;
     if (scene.kind === 'bridge') this.r.fluid.clear();
     this.contentStats.challenges++;

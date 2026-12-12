@@ -199,7 +199,12 @@ const Pillar: EnemyDef = {
 };
 const Latch: EnemyDef = {
   sprite: 's2_node', hp: 80, score: 800, noCollide: true, drops: 'ink',
-  onDeath(p, g) { breakPart(p, g, .28); g.clearBullets(); },
+  onDeath(p, g) {
+    breakPart(p, g, .28);
+    g.clearBullets();
+    if (p.parent) p.parent.data.weakLabel = p.parent.children.some(e => e !== p && !e.dead && e.def === Latch)
+      ? '圈住剩下的锁扣' : '胸甲已开';
+  },
 };
 const SwordHilt: EnemyDef = {
   sprite: 'e_swordshuttle', hp: 100, score: 1200, noCollide: true, drops: 'medal',
