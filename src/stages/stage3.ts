@@ -7,6 +7,7 @@ import {
   SwordCrane,ThunderRay,WhaleCalf,
 } from './stage3_extra';
 import { waveCheckpoint } from './checkpoints';
+import { retreat } from './retreat';
 import { Kun,Peng } from './stage3_boss';
 import { Leigong } from './stage3_leigong';
 import { stormEncounter, type Storm } from './stage3_storm';
@@ -103,17 +104,6 @@ function* flight(g:G,w:Group,index:number):Co {
   yield* g.until(()=>formation.every(n=>n.dead)||g.t>=start+span,span);
 }
 
-// 留出雷柱教学和画笔空间。收走旧队同时结束附着光束，避免两套指令重叠。
-function* retreat(g:G):Co {
-  const old=g.liveEnemies().filter(n=>n.data.contentRole==='normal');
-  if(old.length){
-    for(const n of old)g.fork(n.tween('alpha',0,.45));
-    yield* g.wait(.45);
-    for(const n of old)if(!n.dead)g.remove(n);
-  }
-  g.clearBullets(false);
-}
-
 export const STAGE3:StageDef={
   index:3,title:'第三幕 · 云垣断律',subtitle:'REVOKE THE LAW OF HEAVEN',name:'云垣断律',bg:'stage3',music:'stage3',
   content:{baselineBodies:100,normalBodies:STAGE3_ENCOUNTERS.reduce((sum,w)=>sum+w.bodies,0),
@@ -136,18 +126,18 @@ export const STAGE3:StageDef={
         const w=clouds[c][i];
         if('storm' in w){
           g.bg(4,.5,.7);
-          yield* retreat(g);
+          yield* retreat(g,.45);
           yield* stormEncounter(g,w.storm,w.guards,index);
           g.bg(4,speed,1);
         }else{
           yield* flight(g,w,index);
         }
         if(i===2 && c<3){
-          yield* retreat(g);
+          yield* retreat(g,.45);
           yield* g.growthChoice(c+1);
         }
       }
-      if(!g.seekingCheckpoint)yield* retreat(g);
+      if(!g.seekingCheckpoint)yield* retreat(g,.45);
       if(c===1 && g.checkpoint('LEIGONG')){
         yield* g.boss(Leigong,450,-180,{warning:false,music:false,startPhase:g.testBossPhase('LEIGONG')});
       }

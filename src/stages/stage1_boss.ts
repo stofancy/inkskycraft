@@ -419,11 +419,12 @@ function* baitDive(g: G, { body, wings, core, tail }: SparrowParts): Co {
 function* swordSweep(g: G, { body, wings, tail, core }: SparrowParts): Co {
   const hilt = mark(g.attach(body, SwordHilt, [0, 198]), 'red', '剑柄', body);
   hilt.scaleX = hilt.scaleY = 1.4;
+  const arm = 72;
   const pose = (angle: number) => {
     tail.offRot = PI + angle;
     hilt.offRot = angle;
-    hilt.offX = -Math.sin(angle) * 72;
-    hilt.offY = tail.offY + Math.cos(angle) * 72;
+    hilt.offX = -Math.sin(angle) * arm;
+    hilt.offY = tail.offY + Math.cos(angle) * arm;
   };
   try {
     for (let k = 0; !hilt.dead; k++) {
@@ -432,10 +433,13 @@ function* swordSweep(g: G, { body, wings, tail, core }: SparrowParts): Co {
         wing.glow = 2.6;
         heart(core, 1);
         const end = wing.mirror ? -.92 : .92;
-        // 刃光先在中线蓄住，起扫后由慢到快。保留完整预警时间给玩家换边。
-        const warn = g.difficulty.warn;
+        // 从边缘退到中线另一侧需约 1.06 秒。先亮出整片扫区，给换边留出反应时间。
+        const windup = 1.45, warn = windup * g.difficulty.warn;
         const duration = .94;
-        const beam = g.laser(hilt.x, hilt.y, PI / 2, { warn: 1, duration, width: 16, color: 'amber', follow: hilt });
+        const beam = g.laser(hilt.x, hilt.y, PI / 2, { warn: windup, duration, width: 16, color: 'amber', follow: hilt });
+        body.data.hudHint = end > 0 ? '剑扫左侧，往右躲' : '剑扫右侧，往左躲';
+        hilt.data.cue = 'swordSweep';
+        hilt.data.sweep = { arm, end, warn, start: g.t - g.dt };
         for (let t = 0; t < warn + duration && !hilt.dead && !wing.dead; t += g.dt) {
           const travel = Math.max(0, (t - warn) / duration);
           const angle = end * travel * travel;
@@ -443,6 +447,7 @@ function* swordSweep(g: G, { body, wings, tail, core }: SparrowParts): Co {
           beam.angle = PI / 2 + angle;
           yield;
         }
+        body.data.hudHint = hilt.data.cue = undefined;
         wing.glow = 1;
         beam.kill();
         for (let t = 0; t < .42 && !hilt.dead; t += g.dt) {
@@ -466,6 +471,7 @@ function* swordSweep(g: G, { body, wings, tail, core }: SparrowParts): Co {
       yield* g.wait(1.8);
     }
   } finally {
+    body.data.hudHint = undefined;
     if (!hilt.dead) g.remove(hilt);
   }
 }

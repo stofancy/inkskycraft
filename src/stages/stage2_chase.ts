@@ -132,19 +132,28 @@ function* sprint(g:G,w:ChaseWave,leader:Enemy,fleet:Enemy[],prize:Prize):Co {
   for(const l of run.wakes)l.kill();
 }
 
-// 两场追逐间是宽窄不同的横渡水道。船工若已救下，会先断去一边的封锁。
-function* cross(g:G,w:ChaseWave,leader:Enemy,fleet:Enemy[],escort?:Escort):Co{
+// 从岸外滑进原航线。靠岸时可被射中，船头到位以后才撞机、瞄准和开火。
+function* enterChannel(g:G,w:ChaseWave,leader:Enemy,escort?:Escort):Co{
   const side=w.chase;
+  const approach=.65;
+  leader.def.noCollide=true; // rider 为每艘船独立复制定义。
+  yield* leader.moveTo(450+side*(269-166*approach),183+(leader.def.ground?140:84)*approach,approach,'outQuad');
+  leader.def.noCollide=false;
   leader.vx=-side*166;
   leader.vy=leader.def.ground ? 0 : 84;
   if(w.leader==='mirrorfish'){
-    if(escort)g.fork(intercept(g,escort,leader));
     g.laser(leader.x,leader.y,g.aim(leader.x,leader.y),{warn:1.28,duration:.42,width:12,color:'cyan',follow:leader});
   }else{
     const narrow=w.leader==='taxcrab';
     const angle=narrow && escort ? Math.PI/2 : g.aim(leader.x,leader.y);
     g.fan(leader.x,leader.y,angle,narrow?7:5,narrow?.86:.66,350,{shape:'crystal',color:'cyan',life:3.64});
   }
+}
+
+// 船工若已救下，会先断去一边的封锁。拦截和入场同时开始。
+function* cross(g:G,w:ChaseWave,leader:Enemy,fleet:Enemy[],escort?:Escort):Co{
+  if(w.leader==='mirrorfish' && escort)g.fork(intercept(g,escort,leader));
+  leader.run(enterChannel(g,w,leader,escort));
   const count=Math.round(w.bodies*g.difficulty.quantity);
   yield* g.until(()=>fleet.length===count && fleet.every(e=>e.dead) && !g.bulletCount(),3.7);
 }
@@ -152,7 +161,7 @@ function* cross(g:G,w:ChaseWave,leader:Enemy,fleet:Enemy[],escort?:Escort):Co{
 export function* chase(g:G,w:ChaseWave,escort?:Escort):Co{
   const side=w.chase;
   g.scrollSpeed(w.prize?175:140,.5);
-  const leader=rider(g,w.leader,450+side*(w.prize?348:269),w.prize?214:183);
+  const leader=rider(g,w.leader,450+side*(w.prize?348:520),w.prize?214:183);
   const fleet=[leader];
   g.fork(escorts(g,w,side,fleet,!!escort && w.leader==='taxcrab'));
   if(w.prize)yield* sprint(g,w,leader,fleet,w.prize);

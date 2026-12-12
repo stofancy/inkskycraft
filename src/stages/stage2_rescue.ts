@@ -141,11 +141,18 @@ function* seal(g:G,boat:Enemy):Generator<unknown,boolean,unknown>{
 
 // 两只追兵固定出场，既能射击也能用一笔斩封。靠近船时收网停顿，留一次补救。
 const Chaser:EnemyDef={...NetSpider,hp:54,score:650,ai:undefined};
+function* closeNet(n:Enemy,x:number):Co {
+  // 从屏外两岸拉网，保留原来横斩的时机、贯穿线和追击速度。
+  const vx=x<450 ? 16 : -16, vy=34, approach=.65;
+  yield* n.moveTo(x+vx*approach,315+vy*approach,approach,'outQuad');
+  n.def.noCollide=false;
+  n.vx=vx;n.vy=vy;
+}
 function* pursuit(g:G,boat:Enemy):Generator<unknown,boolean,unknown>{
-  const chasers=[220,680].map(x=>g.spawn(Chaser,x,315,n=>{
+  const chasers=[220,680].map(x=>g.spawn({...Chaser,noCollide:true},x<450?-70:970,238,n=>{
     n.data.contentRole='normal';n.data.enemyType='netspider';
     n.data.weakWeapon='purple';n.data.weakLabel='收网';n.data.linkTo=boat.id;
-    n.vx=x<450 ? 16 : -16;n.vy=34;
+    n.run(closeNet(n,x));
   }));
   boat.data.cue='pursuit';
   boat.data.chasers=chasers;

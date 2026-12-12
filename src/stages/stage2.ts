@@ -3,6 +3,7 @@ import type { Enemy } from '../game/enemy';
 import type { StageDef } from './types';
 import { lockOn, STAGE2_ENEMIES } from './stage2_enemies';
 import { waveCheckpoint } from './checkpoints';
+import { retreat } from './retreat';
 import { Mirage, Pagoda } from './stage2_boss';
 import { intercept, lanternRun, rescue, spawnBoat, type Escort, type Mission } from './stage2_rescue';
 import { chase, chaseWave, type ChaseWave } from './stage2_chase';
@@ -108,17 +109,6 @@ function* attack(g:G,w:Attack,side:number,escort?:Escort,openBank=0):Co {
   yield* g.until(()=>fleet.every(n=>n.dead) || g.t>=start+limit,limit);
 }
 
-// 让残兵随雾散去，收掉跟随它们的光束。进入救援或补给后不会再被上一拨偷袭。
-function* quiet(g:G):Co{
-  const tail=g.liveEnemies().filter(n=>n.data.contentRole==='normal');
-  if(tail.length){
-    for(const n of tail) g.fork(n.tween('alpha',0,.65));
-    yield* g.wait(.65);
-    for(const n of tail) if(!n.dead) g.remove(n);
-  }
-  g.clearBullets(false);
-}
-
 export const STAGE2:StageDef={
   index:2,title:'第二幕 · 灯河还名',subtitle:'THE RIVER OF RETURNED NAMES',name:'灯河还名',bg:'stage2',music:'stage2',
   content:{baselineBodies:380,normalBodies:STAGE2_ENCOUNTERS.reduce((sum,w)=>sum+w.bodies,0),
@@ -144,7 +134,7 @@ export const STAGE2:StageDef={
         const w=river[c][i];
         if('mission' in w){
           g.scrollSpeed(32,1);
-          yield* quiet(g);
+          yield* retreat(g,.65);
           escort=yield* rescue(g,w.mission);
           if(escort){
             bank=escort.side;
@@ -165,7 +155,7 @@ export const STAGE2:StageDef={
       }
       if(!g.seekingCheckpoint){
         if(c!==3) yield* g.waitClear(3);
-        yield* quiet(g);
+        yield* retreat(g,.65);
       }
       if(c===2 && g.checkpoint('PAGODA')){
         if(!g.rescued) g.caption('老盾','拆开塔链，看看原契！',2.5);
