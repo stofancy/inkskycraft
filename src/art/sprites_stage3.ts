@@ -1,10 +1,11 @@
+import { LEIGONG_SPRITES } from './leigong';
 import { KUNPENG_SPRITES } from './kunpeng';
 import type { SpriteDef } from './types';
 import {
   PAL, TONE, poly, sym, ell, rrect, ngon, body, scales, rivetLine, rivetRing, seamLine,
   neon, neonPath, orb, stroke, barrel, rng,
 } from './b2_helpers';
-import type { Ctx, Pt, Shape, Tone } from './b2_helpers';
+import type { Ctx, Pt, Tone } from './b2_helpers';
 
 const TAU = Math.PI * 2;
 const DRUM_RIM: Tone = { hi: '#8a4a86', base: '#4a2350', lo: '#1a0b20' };
@@ -35,29 +36,6 @@ function drum(ctx: Ctx, cx: number, cy: number, r: number, seed: number, tacks =
     stroke(ctx, [[cx + Math.cos(a) * r * 0.1, cy + Math.sin(a) * r * 0.1], [cx + Math.cos(a + 0.9) * r * 0.32, cy + Math.sin(a + 0.9) * r * 0.32], [cx + Math.cos(a + 1.9) * r * 0.16, cy + Math.sin(a + 1.9) * r * 0.16]], r * 0.2, r * 0.03, 'rgba(60,20,50,0.85)', seed + k, { jitter: 0.05, belly: 0.1 });
   }
 }
-/** 两点间的圆角杆件。 */
-function limb(ctx: Ctx, a: Pt, b: Pt, w: number, t: Tone, seed: number): void {
-  const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  ctx.save(); ctx.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); ctx.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
-  ctx.save(); ctx.translate(2, 3); ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.roundRect(-L / 2, -w / 2, L, w, w * 0.3); ctx.fill(); ctx.restore();
-  body(ctx, rrect(-L / 2, -w / 2, L, w, w * 0.3), t, { line: 2, bev: Math.min(2.5, w * 0.16), blots: 3, seed, angle: Math.PI / 2 });
-  ctx.restore();
-}
-/** 锥形叶片（羽/刃）：从 a 到 b，宽度 w0→w1（中段 mid 处最宽）。 */
-function bladePts(a: Pt, b: Pt, w0: number, wm: number, w1: number, curve = 0): Pt[] {
-  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
-  const N = 8, left: Pt[] = [], right: Pt[] = [];
-  for (let i = 0; i <= N; i++) {
-    const t = i / N;
-    const w = (t < 0.45 ? w0 + (wm - w0) * (t / 0.45) : wm + (w1 - wm) * ((t - 0.45) / 0.55) ** 1.4) / 2;
-    const c = Math.sin(t * Math.PI) * curve;
-    const x = a[0] + dx * t + nx * c, y = a[1] + dy * t + ny * c;
-    left.push([x + nx * w, y + ny * w]); right.push([x - nx * w, y - ny * w]);
-  }
-  return [...left, ...right.reverse()];
-}
-const blade = (a: Pt, b: Pt, w0: number, wm: number, w1: number, curve = 0): Shape => poly(bladePts(a, b, w0, wm, w1, curve), false);
-
 /* --------------------------------------------------------------- e_drum */
 function drawDrumDrone(ctx: Ctx): void {
   const R = 20;
@@ -200,103 +178,10 @@ function glowWingfort(ctx: Ctx): void {
   }
 }
 
-/* ------------------------------------------------------------- m_leigong */
-const LG_C: Pt = [0, -10];
-const LG_HAMMER: Pt = [128, 98];
-function drawLeigong(ctx: Ctx): void {
-  // 背后云翼（层叠羽刃）与喷口
-  for (const s of [-1, 1]) {
-    ctx.save(); ctx.scale(s, 1);
-    const tips: Pt[] = [[150, -104], [136, -128], [112, -142], [84, -146]];
-    tips.forEach((t, i) => {
-      const f = blade([46 + i * 6, -56 - i * 6], t, 26, 32, 6, -6);
-      body(ctx, f, i % 2 ? TONE.plum : { hi: '#7a5aa8', base: '#3a2660', lo: '#140c28' }, { line: 2.2, bev: 2, blots: 3, seed: 5 + i, wear: 0.6 });
-      stroke(ctx, [[46 + i * 6, -56 - i * 6], [(46 + i * 6 + t[0]) / 2, (-56 - i * 6 + t[1]) / 2], t], 2, 0.8, PAL.gold, 15 + i, { jitter: 0.03, belly: 0 });
-    });
-    body(ctx, rrect(28, -132, 26, 32, 6), TONE.bronze, { line: 2.4, bev: 2, blots: 3, seed: 20 });
-    body(ctx, rrect(31, -138, 20, 12, 4), TONE.iron, { line: 2, bev: 1.4, blots: 0, wear: 0 });
-    ctx.restore();
-  }
-  // 手臂
-  for (const s of [-1, 1]) {
-    const sh: Pt = [s * 78, -8], el: Pt = [s * 122, 24], wr: Pt = [s * 127, 64];
-    limb(ctx, sh, el, 28, TONE.plum, 30 + s);
-    limb(ctx, el, wr, 24, TONE.bronze, 33 + s);
-    rivetLine(ctx, [sh[0] + s * 8, sh[1] + 6], [el[0] - s * 6, el[1] - 4], 4, 1.2, PAL.gold);
-    body(ctx, ell(el[0], el[1], 15), TONE.goldm, { line: 2.2, bev: 2, blots: 3, seed: 36 });
-    rivetRing(ctx, el[0], el[1], 10, 6, 1, PAL.gold3);
-    // 雷锤：锤头（俯视为粗圆筒）
-    const hx = s * LG_HAMMER[0], hy = LG_HAMMER[1];
-    ctx.save(); ctx.translate(3, 4); ctx.fillStyle = 'rgba(0,0,0,0.32)'; ctx.beginPath(); ctx.roundRect(hx - 24, hy - 32, 48, 64, 10); ctx.fill(); ctx.restore();
-    body(ctx, rrect(hx - 24, hy - 32, 48, 64, 10), TONE.iron, { line: 2.8, bev: 3, blots: 5, seed: 38, angle: 0 });
-    for (const dy of [-32, 24]) {
-      body(ctx, rrect(hx - 25, hy + dy, 50, 8, 3), TONE.goldm, { line: 1.6, bev: 1.2, blots: 0, wear: 0 });
-    }
-    for (let k = 0; k < 4; k++) rivetLine(ctx, [hx - 16, hy - 20 + k * 14], [hx + 16, hy - 20 + k * 14], 3, 1.4, PAL.gold);
-    body(ctx, ell(hx, hy - 34, 8), TONE.bronze, { line: 1.8, bev: 1.2, blots: 0, wear: 0 });
-    // 锤面雷纹
-    stroke(ctx, [[hx - 10, hy + 4], [hx - 2, hy - 8], [hx + 2, hy + 2], [hx + 10, hy - 12]], 3.4, 1.4, 'rgba(255,220,130,0.85)', 44 + s, { jitter: 0.05, belly: 0.05 });
-  }
-  // 鼓环底盘
-  const base = ell(LG_C[0], LG_C[1], 92);
-  ctx.save(); ctx.translate(4, 6); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill(base.path); ctx.restore();
-  body(ctx, base, TONE.iron, { line: 3, bev: 4, blots: 8, seed: 50 });
-  rivetRing(ctx, LG_C[0], LG_C[1], 88, 24, 1.3, PAL.bronze);
-  // 12 面鼓
-  for (let i = 0; i < 12; i++) {
-    const a = i * TAU / 12 + TAU / 24;
-    drum(ctx, LG_C[0] + Math.cos(a) * 68, LG_C[1] + Math.sin(a) * 68, 15.5, 60 + i, 8);
-  }
-  // 中盘
-  const disc = ell(LG_C[0], LG_C[1], 46);
-  body(ctx, disc, TONE.plum, { line: 3, bev: 3.5, blots: 6, seed: 51 });
-  body(ctx, ngon(LG_C[0], LG_C[1], 38, 8, Math.PI / 8), TONE.goldm, { line: 2.2, bev: 2.6, blots: 4, seed: 52 });
-  for (let i = 0; i < 8; i++) {
-    const a = i * TAU / 8 + Math.PI / 8;
-    seamLine(ctx, [[LG_C[0] + Math.cos(a) * 16, LG_C[1] + Math.sin(a) * 16], [LG_C[0] + Math.cos(a) * 37, LG_C[1] + Math.sin(a) * 37]], 1.2, 'rgba(70,40,10,0.7)', 'rgba(255,240,200,0.4)');
-  }
-  body(ctx, ell(LG_C[0], LG_C[1], 17), { hi: '#44245c', base: '#1c0c2a', lo: '#08030e' }, { line: 2.4, bev: 2.4, blots: 0, wear: 0 });
-  // 头部：雷公鸟喙面具（朝下）
-  const hd: Pt = [0, 96];
-  const helm = sym([[0, hd[1] - 22], [20, hd[1] - 20], [32, hd[1] - 4], [26, hd[1] + 14], [10, hd[1] + 22], [0, hd[1] + 24]], true);
-  ctx.save(); ctx.translate(3, 4); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill(helm.path); ctx.restore();
-  body(ctx, helm, TONE.bronze, { line: 2.8, bev: 2.6, blots: 5, seed: 54 });
-  for (const s of [-1, 1]) {
-    stroke(ctx, [[s * 24, hd[1] - 12], [s * 44, hd[1] - 22], [s * 58, hd[1] - 12]], 8, 2, TONE.goldm.base, 55 + s, { jitter: 0.1 });
-    body(ctx, ell(s * 13, hd[1] - 2, 5.5, 3.6, s * 0.4), { hi: '#24122e', base: '#0c0410', lo: '#000' }, { line: 1.4, bev: 1, blots: 0, wear: 0 });
-  }
-  const beak = sym([[0, hd[1] + 6], [8, hd[1] + 10], [7, hd[1] + 24], [0, hd[1] + 34]], false);
-  body(ctx, beak, TONE.goldm, { line: 2, bev: 1.6, blots: 1, seed: 56, angle: 0 });
-  seamLine(ctx, [[0, hd[1] + 8], [0, hd[1] + 30]], 1);
-}
-function glowLeigong(ctx: Ctx): void {
-  // 主核
-  ctx.save(); ctx.globalAlpha = 0.55; orb(ctx, LG_C[0], LG_C[1], 40, PAL.neonViolet, 0.2); ctx.restore();
-  ctx.save(); ctx.globalAlpha = 0.7; orb(ctx, LG_C[0], LG_C[1], 16, PAL.neonAmber, 0.2); ctx.restore();
-  const rg = new Path2D(); rg.arc(LG_C[0], LG_C[1], 39, 0, TAU);
-  ctx.save(); ctx.globalAlpha = 0.6; neonPath(ctx, rg, PAL.neonAmber, 1, false); ctx.restore();
-  // 鼓间闪电
-  for (let i = 0; i < 12; i++) {
-    const a = i * TAU / 12 + TAU / 24, a2 = a + TAU / 12;
-    orb(ctx, LG_C[0] + Math.cos(a) * 68, LG_C[1] + Math.sin(a) * 68, 6, PAL.neonViolet, 0.4);
-    neon(ctx, bolt([LG_C[0] + Math.cos(a) * 68, LG_C[1] + Math.sin(a) * 68], [LG_C[0] + Math.cos(a2) * 68, LG_C[1] + Math.sin(a2) * 68], 200 + i, 4, 3.5), PAL.neonAmber, 0.8, false);
-  }
-  // 火焰喷口
-  for (const s of [-1, 1]) { orb(ctx, s * 41, -136, 12, PAL.neonViolet, 0.4); orb(ctx, s * 41, -128, 7, PAL.neonAmber, 0.5); }
-  // 锤
-  for (const s of [-1, 1]) {
-    const hx = s * LG_HAMMER[0], hy = LG_HAMMER[1];
-    neon(ctx, [[hx - 10, hy + 4], [hx - 2, hy - 8], [hx + 2, hy + 2], [hx + 10, hy - 12]], PAL.neonAmber, 1.2);
-    orb(ctx, hx, hy + 30, 9, PAL.neonViolet, 0.3);
-    orb(ctx, s * 122, 24, 6, PAL.neonViolet, 0.4);
-    orb(ctx, s * 13, 94, 5, PAL.neonAmber, 0.5);
-  }
-}
-
 export const STAGE3_SPRITES: SpriteDef[] = [
   { id: 'e_drum', w: 64, h: 64, radius: 22, draw: drawDrumDrone, glow: glowDrumDrone },
   { id: 'e_lancer', w: 46, h: 76, radius: 14, draw: drawLancer, glow: glowLancer },
   { id: 'e_wingfort', w: 180, h: 130, radius: 55, draw: drawWingfort, glow: glowWingfort, anchors: { gun1: WF_GUNS[0], gun2: WF_GUNS[1], gun3: WF_GUNS[2], gun4: WF_GUNS[3] } },
-  { id: 'm_leigong', w: 320, h: 280, radius: 90, draw: drawLeigong, glow: glowLeigong, anchors: { hammerL: [-LG_HAMMER[0], LG_HAMMER[1]], hammerR: [LG_HAMMER[0], LG_HAMMER[1]], core: LG_C } },
+  ...LEIGONG_SPRITES,
   ...KUNPENG_SPRITES,
 ];

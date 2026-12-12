@@ -2,13 +2,13 @@ import type { Co, G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { PI } from './stage3_enemies';
 import { stormSupport, strikePart } from './stage3_extra';
-import { mark, Node } from './stage3_seals';
+import { mark } from './stage3_seals';
 
 // 先看哪只锤在抬，再听落锤。断锤后该拍留空，两锤皆断立即进入鼓心。
 function* hammerBeat(g: G, body: Enemy): Co {
   const pair: Enemy[] = [];
   const hammer: EnemyDef = {
-    ...Node, hp: 165, score: 3000, drops: 'ink',
+    sprite: 'm_leigong_hammer', hp: 165, noCollide: true, score: 3000, drops: 'ink',
     onDeath(n) {
       g.fx.shockwave(n.x, n.y, 255, 8, .5);
       g.clearBullets();
@@ -17,11 +17,16 @@ function* hammerBeat(g: G, body: Enemy): Co {
     },
   };
   for (const socket of ['hammerL', 'hammerR']) {
-    const h = mark(g.attach(body, hammer, socket), 'red', '断锤停侧击', 'hammer');
-    h.scaleX = h.scaleY = 1.55;
+    const h = g.attach(body, hammer, socket);
+    h.data.decorative = true;
     pair.push(h);
   }
-  body.data.weakLabel = '打断亮起的锤';
+  yield* body.moveTo(450, 225, 1.1);
+  for (const h of pair) {
+    h.data.decorative = false;
+    mark(h, 'red', '断锤停侧击', 'hammer');
+  }
+  body.data.hudHint = '打断亮起的锤';
   yield* g.phase(body, { hp: 880, time: 22, name: '雷公双锤' }, function* () {
     yield* stormSupport(g, pair, '雷锤');
     body.invulnerable = false;
@@ -32,8 +37,14 @@ function* hammerBeat(g: G, body: Enemy): Co {
         continue;
       }
       const d = i % 2 ? 1 : -1;
+      const restX = h.offX, restY = h.offY, tilt = -d * .21;
+      // 抵消抬臂后机体倾斜带来的横移，落锤和预警始终在同一条竖线上。
+      h.frame = 1;
       h.glow = 2.7;
-      g.fork(body.tween('angle', -d * .21, .56));
+      g.fork(h.tween('offX', restX - 34 * Math.tan(tilt), .52, 'outCubic'));
+      g.fork(h.tween('offY', restY - 34, .52, 'outCubic'));
+      g.fork(h.tween('offRot', -tilt, .48));
+      g.fork(body.tween('angle', tilt, .56));
       yield* body.moveTo(450 + d * 85, 220, .6);
       if (h.dead) continue;
       const x = h.x;
@@ -41,6 +52,9 @@ function* hammerBeat(g: G, body: Enemy): Co {
       const beam = g.laser(x, h.y, PI / 2, { warn: 1, duration: .38, width: 17, color: 'amber', follow: h });
       yield* g.until(() => h.dead, g.difficulty.warn - .2);
       if (h.dead) continue;
+      g.fork(h.tween('offX', restX, .2, 'inQuad'));
+      g.fork(h.tween('offY', restY, .2, 'inQuad'));
+      g.fork(h.tween('offRot', 0, .2, 'inQuad'));
       yield* body.moveBy(0, 93, .2, 'inQuad');
       if (h.dead) continue;
       g.sfx('thunder');
@@ -52,13 +66,17 @@ function* hammerBeat(g: G, body: Enemy): Co {
       }
       yield* g.wait(.46);
       beam.kill();
+      h.frame = 0;
       h.glow = 1;
       g.fork(body.tween('angle', 0, .46));
       yield* body.moveTo(450, 225, .48);
       yield* g.wait(.5 / g.difficulty.aggression);
     }
   });
-  for (const h of pair) if (!h.dead) g.remove(h);
+  for (const h of pair) if (!h.dead) {
+    g.fx.burst(h.x, h.y, 9, 120, [1.6, .75, .22]);
+    g.remove(h);
+  }
 }
 
 export const Leigong: EnemyDef = {
@@ -66,19 +84,33 @@ export const Leigong: EnemyDef = {
   boss: { name: '雷公 · 原签审判', phases: 2 },
   *ai(e, g) {
     e.invulnerable = true;
-    yield* e.moveTo(450, 225, 1.1);
+    for (const mirror of [false, true]) {
+      const sash = g.attach(e, { sprite: 'fx_leigong_sash', hp: 1, noCollide: true, invulnerable: true,
+        deform: { bend: 9, sway: 18, speed: 4, phase: mirror ? 1 : 0, weight: [.1, 1] } }, 'sash', { mirror });
+      sash.data.decorative = true;
+    }
+    const drum = g.attach(e, { sprite: 'm_leigong_drum', hp: 270, noCollide: true, score: 4000,
+      onDeath() { e.hp = 0; g.clearBullets(); } }, 'core');
+    // 胸前铜鼓先随甲入场，鼓座打开前不拦截射击。
+    drum.invulnerable = drum.data.decorative = true;
+    drum.scaleX = drum.scaleY = .63;
+    drum.glow = 0;
+    drum.tint = [.50, .43, .44];
     if ((e.data.startPhase ?? 1) <= 1) yield* hammerBeat(g, e);
+    else yield* e.moveTo(450, 225, 1.1);
     e.invulnerable = e.data.decorative = true;
-    const drum = mark(g.attach(e, { sprite: 'e_drum', hp: 270, noCollide: true, score: 4000,
-      onDeath() { e.hp = 0; g.clearBullets(); } }, 'core'), 'purple', '鼓心', 'drum');
-    drum.invulnerable = true;
-    e.data.weakLabel = '射鼓心，或把雷引回来';
+    e.tint = [.74, .73, .85];
+    mark(drum, 'purple', '鼓心', 'drum');
+    drum.tint = [1, 1, 1];
+    drum.glow = 1;
+    e.data.hudHint = '射鼓心，或把雷引回来';
     g.fork(e.tween('angle', 0, .55));
     g.fork(e.moveTo(450, 222, .53));
-    g.fork(drum.tween('scaleX', 1.58, .66, 'outBack'));
-    g.fork(drum.tween('scaleY', 1.58, .66, 'outBack'));
+    g.fork(drum.tween('scaleX', 1, .66, 'outBack'));
+    g.fork(drum.tween('scaleY', 1, .66, 'outBack'));
+    g.fork(drum.tween('offRot', PI, .66));
     yield* drum.tween('offY', 175, .66, 'outBack');
-    drum.invulnerable = false;
+    drum.invulnerable = drum.data.decorative = false;
     const broken = yield* g.phase(e, { hp: 720, time: 21, name: '鼓心原签' }, function* () {
       g.fork((function* (): Co {
         while (!drum.dead) { e.hp = e.maxHp * drum.hpFrac; yield; }
@@ -86,15 +118,20 @@ export const Leigong: EnemyDef = {
       for (let i = 0; ; i++) {
         // 两记鼓点向外推开弹浪，把中线让给引雷者。
         for (let k = 0; k < 2; k++) {
+          drum.glow = 2.6;
+          drum.offY = 184;
+          g.fork(drum.tween('offY', 175, .31, 'outBack'));
           g.fx.shockwave(drum.x, drum.y, 128, 5, .4);
           g.sfx('enemy_shot_big');
           for (const d of [-1, 1]) g.fan(drum.x, drum.y, PI / 2 + d * .74, 7, .86, 144 + k * 32,
             { color: 'magenta', shape: 'orb', angVel: d * .055, life: 6 });
-          yield* g.wait(.38);
+          yield* g.wait(.12);
+          drum.glow = 1;
+          yield* g.wait(.26);
         }
         yield* strikePart(g, drum);
         if (drum.dead) return;
-        g.fork(drum.tween('offRot', (i + 1) * PI, .8));
+        g.fork(drum.tween('offRot', (i + 2) * PI, .8));
         yield* e.moveTo(i % 2 ? 565 : 335, 222, .85);
       }
     });
