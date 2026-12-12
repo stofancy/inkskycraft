@@ -237,7 +237,10 @@ export class Game implements UIEvents {
   private openMilestone(label: string): void {
     const w = this.world;
     const brush = ['W1', 'W2'].find(id => w.progression.has(id));
-    const untried = brush && w.progression.timesUsed(brush) === 0;
+    const uses = brush ? w.progression.timesUsed(brush) : undefined;
+    // 首张牌会在车队示范一次。已主动进阶或反复出手，仍优先推荐配套招式和补给。
+    const lessonOnly = w.stageIndex === 1 && uses === 1 && w.progression.talents.keys().next().value === brush;
+    const tryingBrush = (uses === 0 || lessonOnly) && !w.progression.has('W4') && !w.progression.has('W3');
     if (!label.startsWith('成长 ')) {
       if (w.contentStats.milestones % 2) {
         w.player.ink = 1;
@@ -256,8 +259,12 @@ export class Game implements UIEvents {
         w.restLabel = '';
         return;
       }
-      // 未用过笔法时，优先展示能直接生效的平价补给。配套物品仍可购买。
-      if (untried && (goods[0]?.id === 'return-scroll' || goods[0]?.id === 'seal-pin')
+      // 泼墨见底时先找买得起的补给。只调显示顺序，保留货架与下站轮换记录。
+      const refill = w.player.bombs === 0 && goods.find(g =>
+        (g.id === 'tide-flask' || g.id === 'bomb-kit') && g.cost <= w.shop.credits);
+      if (refill) {
+        goods = [refill, ...goods.filter(g => g !== refill)];
+      } else if (tryingBrush && (goods[0]?.id === 'return-scroll' || goods[0]?.id === 'seal-pin')
           && goods[1]?.cost <= w.shop.credits) {
         goods = [goods[1], goods[0], ...goods.slice(2)];
       }
@@ -276,8 +283,8 @@ export class Game implements UIEvents {
     }
     let talents = w.progression.offerTalents();
     if (this.debug.bot) { if (talents[0]) w.progression.choose(talents[0].id); w.restLabel = ''; return; }
-    // 候选与轮换记录保持不变。新笔法没出过手时，默认给正在用的主炮。
-    if (untried && talents[0]?.id === 'W4') {
+    // 只把候选中已有的当前主炮移到最前。
+    if (tryingBrush && talents[0]?.id === 'W4') {
       const weapon = { red: 'R1', blue: 'B1', purple: 'T1' }[w.player.weapon];
       talents = [...talents].sort((a, b) => Number(b.id === weapon) - Number(a.id === weapon));
     }
@@ -291,7 +298,7 @@ export class Game implements UIEvents {
         return {
           id: t.id, name: t.name, description: t.description, detail: t.route,
           preview: t.preview, icon: t.icon,
-          reason: prior && (t.id === 'W4' && untried ? prior.name + ' · 尚未触发' : '强化「' + prior.name + '」'),
+          reason: prior && (t.id === 'W4' && uses === 0 ? prior.name + ' · 尚未触发' : '强化「' + prior.name + '」'),
         };
       }),
       loadout: this.loadout(),

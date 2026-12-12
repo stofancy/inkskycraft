@@ -126,6 +126,53 @@ try {
     assert.equal(await page.$eval(screen, el => !!el.querySelector('.inventory-book')?.checkVisibility()), false);
   }
 
+  // 用正式候选核对实际焦点。排序不能漏牌、改轮换记录或把已用一笔标为尚未触发。
+  const recommend = options => page.evaluate((screen, { stage = 1, weapon = 'red', brush = 'W1', uses = 1, pick, bombs = 3 }) => {
+    const g = window.__game, w = g.world, p = w.progression, originalStage = w.stageIndex;
+    const selected = offers => {
+      const cards = [...document.querySelectorAll(screen + ' .choice-card')];
+      const ids = cards.map(el => offers.find(o => o.name === el.querySelector('strong').textContent)?.id);
+      if (ids.length !== offers.length || !offers.every(o => ids.includes(o.id))) throw Error('展示与候选不一致');
+      if (cards.some(el => el.innerText.includes('尚未触发'))) throw Error('出手次数显示错误');
+      return ids[cards.findIndex(el => el.matches('.on[aria-disabled="false"]'))];
+    };
+    w.resetStage();
+    w.newGame();
+    w.stageIndex = stage;
+    p.claimChoice(stage, 1);
+    p.offerTalents();
+    if (!p.choose(brush)) throw Error('首轮缺少笔法');
+    for (let i = 0; i < uses; i++) p.trigger(brush, 0);
+    w.player.weapon = weapon;
+    w.growthChoice(2).next();
+    const talent = selected(p.offers);
+    if (p.offers[0].id !== 'W4') throw Error('展示排序改写了成长记录');
+    g.onChoice(pick ?? talent);
+    if (!p.has(pick ?? talent)) throw Error('原有选项无法学习');
+    w.player.bombs = bombs;
+    w.contentStats.milestones = 1;
+    w.milestone('补给').next();
+    const supply = selected(w.shop.offers);
+    if (stage === 2) {
+      // 首店花两券，第二站只剩三券。泼墨用尽也不能默认选中四券的潮生套装。
+      g.onChoice(supply);
+      w.player.bombs = 0;
+      w.contentStats.milestones = 3;
+      w.milestone('补给').next();
+      if (!w.shop.offers.some(o => o.id === 'bomb-kit' && o.cost > w.shop.credits)
+          || !selected(w.shop.offers)) throw Error('券不足时默认选中了不可购买的补给');
+    }
+    g.onChoice('skip');
+    w.stageIndex = originalStage;
+    return [talent, supply];
+  }, screen, options);
+  assert.deepEqual(await recommend({ bombs: 0 }), ['R1', 'tide-flask'], '只跟过一次车队示范，优先主炮和泼墨');
+  assert.deepEqual(await recommend({ brush: 'W2', weapon: 'blue', pick: 'W4' }), ['B1', 'seal-pin'], '主动进阶保留配套推荐');
+  assert.equal((await recommend({ weapon: 'purple' }))[0], 'T1', '换色按当前主炮推荐');
+  assert.deepEqual(await recommend({ uses: 2 }), ['W4', 'return-scroll'], '再次运笔后优先进阶');
+  assert.deepEqual(await recommend({ uses: 2, bombs: 0 }), ['W4', 'tide-flask'], '常用笔法也能及时补泼墨');
+  assert.deepEqual(await recommend({ stage: 2 }), ['W4', 'return-scroll'], '第二幕出手一次不再当作示范');
+
   const first = await openShop();
   await tap('KeyX');
   assert.deepEqual(await status(), { ...first, state: 'playing', label: '', goods: [] }, 'X 保留券离店，战斗首帧不能误耗泼墨');
