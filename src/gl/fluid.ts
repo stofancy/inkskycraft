@@ -1,16 +1,21 @@
-// 全屏 GPU 墨流体：增加空闲休眠（无墨空屏 0 Pass）、分离墨/光注入与平流、优化分辨率与压力求解循环。
+// 全屏 GPU 墨流体。墨与光独立休眠，同时活跃时共用一次注入和一次平流。
 import { PLAY_H, PLAY_W } from '../types';
 import { DoubleTarget, FS_TRI_VS, Program, Target, fullscreen, type GL } from './util';
 
 const HEAD = `#version 300 es
 precision highp float;
 in vec2 vUv;
-out vec4 o;
+layout(location=0) out vec4 o;
 `;
 
-const ADVECT = HEAD + `
+const advect = (dual = false) => HEAD + (dual ? '#define DUAL_DYE\n' : '') + `
 uniform sampler2D uVel;
 uniform sampler2D uSrc;
+#ifdef DUAL_DYE
+uniform sampler2D uGlow;
+uniform float uGlowDecay;
+layout(location=1) out vec4 glow;
+#endif
 uniform vec2 uWorld;
 uniform vec2 uDrift;
 uniform float uDt;
@@ -22,6 +27,9 @@ void main() {
   vec4 v = texture(uSrc, c) * uDecay;
   if (uClampA > 0.5 && v.a > 1.0) v /= v.a;
   o = v;
+#ifdef DUAL_DYE
+  glow = texture(uGlow, c) * uGlowDecay;
+#endif
 }`;
 
 const CURL = HEAD + `
@@ -127,18 +135,20 @@ flat in vec4 vC;
 flat in vec4 vDd;
 flat in float vR;
 flat in float vMode;
-uniform int uTarget; // 0 速度 1 墨 2 光
-out vec4 o;
+uniform int uTarget; // 0 速度 1 墨 2 光 3 墨和光
+layout(location=0) out vec4 o;
+layout(location=1) out vec4 glow;
 void main() {
   float g = exp(-dot(vD, vD) / (vR * vR));
   if (g < 0.003) discard;
   if (uTarget == 0) {
     vec2 v = vMode > 0.5 ? normalize(vD + 1e-4) * vB.x : vB.xy;
     o = vec4(v * g, 0.0, 0.0);
-  } else if (uTarget == 1) {
-    o = vC * g;
-  } else {
+  } else if (uTarget == 2) {
     o = vec4(vDd.rgb * g, 0.0);
+  } else {
+    o = vC * g;
+    if (uTarget == 3) glow = vec4(vDd.rgb * g, 0.0);
   }
 }`;
 
@@ -187,6 +197,8 @@ export class Fluid {
   ink: DoubleTarget;
   glow: DoubleTarget;
   private pAdvect: Program;
+  private pDyes: Program;
+  private dyePairs: { ink: Target; glow: Target; fbo: WebGLFramebuffer }[] = [];
   private pCurl: Program;
   private pVort: Program;
   private pDiv: Program;
@@ -232,7 +244,8 @@ export class Fluid {
     this.ink = new DoubleTarget(gl, this.dyeW, this.dyeH, 'rgba16f', L);
     this.glow = new DoubleTarget(gl, this.dyeW, this.dyeH, 'rgba16f', L);
     for (const t of [this.vel, this.pres, this.ink, this.glow]) { t.read.bind([0, 0, 0, 0]); t.write.bind([0, 0, 0, 0]); }
-    this.pAdvect = new Program(gl, FS_TRI_VS, ADVECT);
+    this.pAdvect = new Program(gl, FS_TRI_VS, advect());
+    this.pDyes = new Program(gl, FS_TRI_VS, advect(true));
     this.pCurl = new Program(gl, FS_TRI_VS, CURL);
     this.pVort = new Program(gl, FS_TRI_VS, VORT);
     this.pDiv = new Program(gl, FS_TRI_VS, DIV);
@@ -305,6 +318,24 @@ export class Fluid {
     this.velEnergy = this.inkEnergy = this.glowEnergy = 0;
   }
 
+  // 两对纹理可独立交换，最多四种配对。只复用原纹理，切换分辨率后附件仍然有效。
+  private bindDyes(ink: Target, glow: Target): void {
+    const gl = this.gl;
+    gl.viewport(0, 0, ink.w, ink.h);
+    for (const pair of this.dyePairs) {
+      if (pair.ink === ink && pair.glow === glow) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, pair.fbo);
+        return;
+      }
+    }
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ink.tex, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, glow.tex, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    this.dyePairs.push({ ink, glow, fbo });
+  }
+
   step(dt: number): void {
     if (dt <= 0) return;
     if (!this.nSplats && this.velEnergy <= 0.002 && this.inkEnergy <= 0.002 && this.glowEnergy <= 0.002) return;
@@ -324,14 +355,11 @@ export class Fluid {
         this.pSplat.set('uTarget', 0);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nSplats);
       }
-      if (this.hasInkSplat) {
-        this.ink.read.bind();
-        this.pSplat.set('uTarget', 1);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nSplats);
-      }
-      if (this.hasGlowSplat) {
-        this.glow.read.bind();
-        this.pSplat.set('uTarget', 2);
+      if (this.hasInkSplat || this.hasGlowSplat) {
+        const both = this.hasInkSplat && this.hasGlowSplat;
+        if (both) this.bindDyes(this.ink.read, this.glow.read);
+        else (this.hasInkSplat ? this.ink : this.glow).read.bind();
+        this.pSplat.set('uTarget', both ? 3 : this.hasInkSplat ? 1 : 2);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nSplats);
       }
       gl.bindVertexArray(null);
@@ -357,8 +385,15 @@ export class Fluid {
 
       this.pPres.use().set('uTexel', tx, ty).tex('uDiv', this.div.tex);
       for (let i = 0; i < this.iterations; i++) {
-        this.pPres.tex('uP', this.pres.read.tex);
-        this.pres.write.bind(); fullscreen(gl);
+        if (i === 0) {
+          this.pPres.tex('uP', this.pres.read.tex);
+          this.pres.write.bind(); fullscreen(gl);
+        } else {
+          // 循环内纹理单元仍指向 uP，空 VAO 和等尺寸视口不变。只交换读纹理与写目标。
+          gl.bindTexture(gl.TEXTURE_2D, this.pres.read.tex);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, this.pres.write.fbo);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
         this.pres.swap();
       }
 
@@ -374,21 +409,26 @@ export class Fluid {
       this.velEnergy *= damp;
       if (this.velEnergy <= 0.002) this.velEnergy = 0;
     }
-    // 墨/光平流（各自按需运行）
-    if (this.inkEnergy > 0.002 || this.glowEnergy > 0.002) {
-      this.pAdvect.use().set('uWorld', PLAY_W, PLAY_H).set('uDt', dt).set('uDrift', 0, -this.drift).tex('uVel', this.vel.read.tex);
-      if (this.inkEnergy > 0.002) {
-        const dInk = Math.exp(-this.inkDecay * dt);
-        this.pAdvect.set('uDecay', dInk).set('uClampA', 1).tex('uSrc', this.ink.read.tex);
-        this.ink.write.bind(); fullscreen(gl);
+    // 两者共用同一速度和回溯位置，仍分别衰减；只有墨的 alpha 需要归一化。
+    const ink = this.inkEnergy > 0.002, glow = this.glowEnergy > 0.002;
+    if (ink || glow) {
+      const dInk = ink ? Math.exp(-this.inkDecay * dt) : 1;
+      const dGlow = glow ? Math.exp(-this.glowDecay * dt) : 1;
+      const primary = ink ? this.ink : this.glow;
+      const p = ink && glow ? this.pDyes : this.pAdvect;
+      p.use().set('uWorld', PLAY_W, PLAY_H).set('uDt', dt).set('uDrift', 0, -this.drift).tex('uVel', this.vel.read.tex)
+        .set('uDecay', ink ? dInk : dGlow).set('uClampA', ink ? 1 : 0).tex('uSrc', primary.read.tex);
+      if (ink && glow) {
+        p.set('uGlowDecay', dGlow).tex('uGlow', this.glow.read.tex);
+        this.bindDyes(this.ink.write, this.glow.write);
+      } else primary.write.bind();
+      fullscreen(gl);
+      if (ink) {
         this.ink.swap();
         this.inkEnergy *= dInk;
         if (this.inkEnergy <= 0.002) { this.inkEnergy = 0; this.ink.read.bind([0, 0, 0, 0]); }
       }
-      if (this.glowEnergy > 0.002) {
-        const dGlow = Math.exp(-this.glowDecay * dt);
-        this.pAdvect.set('uDecay', dGlow).set('uClampA', 0).tex('uSrc', this.glow.read.tex);
-        this.glow.write.bind(); fullscreen(gl);
+      if (glow) {
         this.glow.swap();
         this.glowEnergy *= dGlow;
         if (this.glowEnergy <= 0.002) { this.glowEnergy = 0; this.glow.read.bind([0, 0, 0, 0]); }

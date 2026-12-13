@@ -1,4 +1,4 @@
-import { EFFECTS, MUSIC_MAP, MUSIC_MATERIALS, SFX_MATERIALS, TAKES, VOICE_EVENTS, type Effect } from './materials';
+import { EFFECTS, MUSIC_MAP, MUSIC_MATERIALS, SFX_MATERIALS, TAKE_IDS, VOICE_EVENTS, type Effect } from './materials';
 import { focusCue, type Graph } from './engine';
 import { SoundDirector, yieldTo } from './sfx';
 import type { MusicId, Sfx, SoundOptions } from '../types';
@@ -15,6 +15,7 @@ interface Track { deck: Deck; id: MusicId }
 
 type State = 'idle' | 'loading' | 'ready' | 'failed';
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+const TRIM_FADE = .065;
 
 // 每四分之一段取一次正弦。两首曲子的总能量在交接时接近平稳，切歌中途再切也能接住当前音量。
 const FADE = [0, .382683, .707107, .92388, 1];
@@ -257,24 +258,17 @@ export class SampleAudio {
     this.voiceGain = undefined;
     this.actionBus.gain.cancelScheduledValues(t);
     this.actionBus.gain.setTargetAtTime(1, t, .025);
-    // 关配音或离开战场后，别让被打断的台词继续压低配乐和战场音。
-    if (t < this.G.mixUntil) {
-      this.G.mixUntil = t;
-      for (const bus of [this.G.musicFocus, this.G.combatFocus]) {
-        bus.gain.cancelScheduledValues(t);
-        bus.gain.setTargetAtTime(1, t, .025);
-      }
-    }
+    focusCue(this.G, 0, 1, 'voice');
   }
 
   private speak(id: string, variants: string[], level: number, pan: number) {
     const { ctx, heroBus } = this.G;
     const t = ctx.currentTime;
     const companion = id.startsWith('companion:');
-    const line = id.startsWith('line:');
+    const line = id.startsWith('line:') || id.startsWith('boss:');
     if (companion) {
       if (this.voice || t < this.G.mixUntil || t - this.lastCompanion < 10 || t - this.lastVoice < 4) return;
-    } else if (!line && !id.startsWith('boss:') && t - this.lastCompanion > .05 && (this.voice || t - this.lastVoice < 4)) return;
+    } else if (!line && t - this.lastCompanion > .05 && (this.voice || t - this.lastVoice < 4)) return;
     // 一条口令暂时不可用时，仍可轮到同一动作的另一条。剧情对白不能拿别句补。
     const first = this.sequence[id] ?? 0;
     let n = first;
@@ -290,17 +284,17 @@ export class SampleAudio {
     const src = ctx.createBufferSource(), gain = ctx.createGain();
     src.buffer = b;
     gain.gain.value = level * (line ? 1 : .88);
-    // 只给整句对白留空间。过桥时兽吼仍在，鲲说完最后一个字再放开入水声。
-    if (line) {
-      const p = this.actionBus.gain;
-      p.cancelScheduledValues(t);
-      p.setTargetAtTime(.53, t, .038);
-      p.setTargetAtTime(1, t + Math.max(.1, b.duration - .2), .1);
-    }
+    // 口令与出招常在同帧，起音后让开第一个字。整句对白留到尾字再放开动作声。
+    const p = this.actionBus.gain;
+    p.cancelScheduledValues(t);
+    p.setTargetAtTime(line ? .5 : .74, t, .038);
+    p.setTargetAtTime(1, t + Math.max(.1, b.duration - .2), .1);
     src.connect(gain);
     // 伙伴从出手的一翼喊话。对白和主角口令留在中间，避免触屏横持时偏到单侧。
     const side = companion ? ctx.createStereoPanner() : null;
     if (side) {
+      // 单声道经等功率声像器居中时每侧约低 3 dB。与直接居中的主角口令对齐。
+      if (b.numberOfChannels === 1) gain.gain.value *= Math.SQRT2;
       side.pan.value = Number.isFinite(pan) ? clamp(pan, -.42, .42) : 0;
       gain.connect(side).connect(heroBus);
     } else gain.connect(heroBus);
@@ -316,7 +310,7 @@ export class SampleAudio {
       }
     };
     src.start();
-    focusCue(this.G, Math.min(line ? 3 : 1.8, b.duration), line ? .27 : .38);
+    focusCue(this.G, Math.min(line ? 3 : 1.8, b.duration), line ? .27 : .38, 'voice');
     this.record(id, key);
   }
 
@@ -335,12 +329,12 @@ export class SampleAudio {
     const key = EFFECTS[id];
     if (!key) return;
     const { ctx } = this.G;
-    const count = TAKES[key];
+    const takes = TAKE_IDS[key];
     const n = opts.take ? opts.take - 1 : this.sequence[key] ?? 0;
     // 只允许同一种声音的另一条录音补位。
-    for (let i = 0; i < count; i++) {
-      const index = (n + i) % count;
-      const take = key + '_' + (index + 1);
+    for (let i = 0; i < takes.length; i++) {
+      const index = (n + i) % takes.length;
+      const take = takes[index];
       const b = this.buffers.get(take);
       if (!b) continue;
       // 缺录音时不占用发声间隔，否则连射会一直把刚就绪的第一声挡住。
@@ -349,8 +343,8 @@ export class SampleAudio {
       this.sequence[key] = index + 1;
       const src = ctx.createBufferSource(), gain = ctx.createGain();
       src.buffer = b;
-      gain.gain.value = level * cue.gain;
-      if (cue.trim) gain.gain.setTargetAtTime(0, ctx.currentTime + cue.trim[1], .065);
+      gain.gain.value = level * (typeof cue.gain === 'number' ? cue.gain : cue.gain[index]);
+      if (cue.trim) gain.gain.setTargetAtTime(0, ctx.currentTime + cue.trim[1], TRIM_FADE);
       src.connect(gain);
       // 决死倒计时不会等剧情台词说完，短锣绕过对白对动作声的衰减。
       const dest = id === 'move:deathbomb' ? this.G.heroBus : cue.foreground ? this.actionBus : this.G.combatFocus;
@@ -369,7 +363,9 @@ export class SampleAudio {
         pan?.disconnect();
       };
       if (cue.focus) focusCue(this.G, ...cue.focus);
-      src.start(0, cue.trim?.[0] ?? 0);
+      // 淡出六个时间常数后，提前结束已听不见的尾音。
+      if (cue.trim) src.start(0, cue.trim[0], cue.trim[1] + 6 * TRIM_FADE);
+      else src.start();
       this.record(id, take);
       break;
     }

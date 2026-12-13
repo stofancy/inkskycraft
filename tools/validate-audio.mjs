@@ -140,6 +140,32 @@ try {
   });
   assert.deepEqual(duck, [.98, .71, 1]);
 
+  // 同一段实录分送左右声道，分别量配乐和战场声。短口令结束后，只有后者仍给五字让位。
+  const phrase = await page.evaluate(async () => {
+    const { buildGraph, focusCue } = await import('../src/audio/engine.ts');
+    const { SoundDirector } = await import('../src/audio/sfx.ts');
+    const clip = window.audioPreview.diagnostics().buffers.get('bomb_red_1');
+    const ctx = new OfflineAudioContext(2, clip.sampleRate, clip.sampleRate);
+    const graph = buildGraph(ctx), pair = ctx.createChannelMerger(2), src = ctx.createBufferSource();
+    graph.master.disconnect();
+    src.buffer = clip;
+    src.connect(graph.musicIn);
+    src.connect(graph.combatFocus);
+    graph.musicFocus.connect(pair, 0, 0);
+    graph.combatFocus.connect(pair, 0, 1);
+    pair.connect(ctx.destination);
+    focusCue(graph, .15, .27, 'voice');
+    focusCue(graph, ...new SoundDirector().cue('mantra_start', 'mantra_start', 0).focus);
+    src.start();
+    const result = await ctx.startRendering();
+    const level = (data, t) => data.subarray(Math.floor(t * ctx.sampleRate), Math.floor((t + .05) * ctx.sampleRate))
+      .reduce((s, v) => s + Math.abs(v), 0);
+    return [.08, .82].map(t => [0, 1].map(c => level(result.getChannelData(c), t) / level(clip.getChannelData(0), t)));
+  });
+  const [[talkScore, talkBattle], [spellScore, spellBattle]] = phrase;
+  assert.ok(talkScore > .65 && talkScore < .8 && talkBattle < .31 && spellScore > .97 &&
+    spellBattle > .28 && spellBattle < .4, JSON.stringify(phrase));
+
   // 尾声刚出现就退回标题，第二桨不应在菜单里响起。
   const oars = await page.evaluate(async () => {
     const audio = window.audioPreview, samples = audio.diagnostics();

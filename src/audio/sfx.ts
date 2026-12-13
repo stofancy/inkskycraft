@@ -6,21 +6,22 @@ interface Cue {
   gap: number;
   /** 连射或成串的撞击，等声音断开一段时间后才能再次触发。 */
   rest?: number;
-  gain: number;
+  /** 多份录音响度不同的动作，按实际播到的 take 调整。 */
+  gain: number | number[];
   foreground?: boolean;
-  focus?: [hold: number, depth: number];
+  focus?: [hold: number, depth: number, source?: 'spell'];
   trim?: [offset: number, hold: number];
 }
 
 const shot = { gap: .28, rest: .32, gain: .55 };
 const impact = { gap: .27, rest: .19, gain: .66 };
 const pickups = { group: 'pickup', gap: .38, rest: .22, gain: .48 };
-const release: Cue = { group: 'bomb', gap: .6, gain: .8, foreground: true, focus: [.8, .36] };
+const release: Cue = { group: 'bomb', gap: .6, gain: .63, foreground: true, focus: [1.32, .32, 'spell'] };
 // 一笔收卷与普通封印共用节流，避免圈住核心时再敲一次锣。
 const finale: Cue = { group: 'seal', gap: .24, gain: .81, foreground: true, focus: [.83, .38] };
 // 失控时十余节纸身接连脱落，保留大破和每一字的起音，纸屑只作远景。
 const cinders: Cue = { gap:.49, gain:.21 };
-const burningUnderSpell: Cue = { gap:2.8, gain:.46, foreground:true, focus:[2.23,.46] };
+const burningUnderSpell: Cue = { gap: 2.8, gain: .36, foreground: true, focus: [2.23, .46, 'spell'] };
 const cues: Record<Clip, Cue> = {
   shot_red: shot, shot_blue: shot, shot_purple: shot,
   hit: impact, hit_armor: impact,
@@ -42,10 +43,10 @@ const cues: Record<Clip, Cue> = {
   warning: { gap: .7, gain: .8, foreground: true, focus: [.75, .32] },
   bomb: { gap: .6, gain: .79, foreground: true, focus: [.65, .28] },
   bomb_red: release, bomb_blue: release, bomb_purple: release,
-  // 前四字轻扫，第五字重落。一次压低远景，避免随落字抽动音量。
-  mantra_start: { gap: .6, gain: .76, foreground: true, focus: [1.17, .42] },
-  mantra_hit: { gap: .075, gain: .87, foreground: true },
-  mantra_finale: { gap: .6, gain: .7, foreground: true },
+  // 收掉起笔的鼓尾。第二笔录音偏轻，末字居中且和扫弦同拍，留出旋律的位置。
+  mantra_start: { gap: .6, gain: .4, foreground: true, focus: [1.17, .34, 'spell'], trim: [0, .19] },
+  mantra_hit: { gap: .075, gain: [.52, .64, .63, .66, .48], foreground: true },
+  mantra_finale: { gap: .6, gain: .54, foreground: true },
   paper_wind: { gap: .62, gain: .68, foreground: true },
   paper_open: { gap: .55, gain: .72, foreground: true },
   paper_grab: { gap: .38, gain: .64 },
@@ -84,10 +85,11 @@ const cues: Record<Clip, Cue> = {
 const overrides: Partial<Record<Effect, Cue>> = {
   'boss:bridge_splash': { group: 'boss:bridge_splash', gap: .55, gain: .98, foreground: true },
   // 落字与拾取、挡弹共用音源，不能互相吞掉提示。
-  mantra_swell: { group: 'mantra_swell', gap: .6, gain: .43, foreground: true, focus: [1.17,.42] },
-  mantra_drop: { group: 'mantra_drop', gap: .15, gain: .48, foreground: true },
-  mantra_metal: { group: 'mantra_metal', gap: .15, gain: .42, foreground: true },
-  mantra_thunder: { group: 'mantra_thunder', gap: .6, gain: .55, foreground: true },
+  mantra_swell: { group: 'mantra_swell', gap: .6, gain: .3, foreground: true, focus: [1.17, .34, 'spell'], trim: [0, .32] },
+  mantra_drop: { group: 'mantra_drop', gap: .15, gain: .39, foreground: true, trim: [0, .23] },
+  mantra_metal: { group: 'mantra_metal', gap: .15, gain: .34, foreground: true },
+  mantra_thunder: { group: 'mantra_thunder', gap: .6, gain: .36, foreground: true },
+  weapon_change: { gap: .2, gain: .39, foreground: true },
   powerup: { group: 'powerup', gap: .75, gain: .45, foreground: true },
   // 破招以筝扫弦接住爆裂声，危险预警的长锣仍能独立起音。
   boss_phase: { group: 'boss_phase', gap: .7, gain: .65, foreground: true, focus: [.38, .46] },
@@ -117,12 +119,15 @@ export class SoundDirector {
 
   cue(id: Effect, key: Clip, now: number): Cue | undefined {
     const spec = key === 'explode_s' && now - (this.heard.get('paper_burn') ?? -Infinity) < 4.3 ? cinders
-      : key === 'paper_burn' && now - (this.heard.get('mantra_start') ?? -Infinity) < 1.7 ? burningUnderSpell
+      : key === 'paper_burn' && now - Math.max(this.heard.get('mantra_start') ?? -Infinity,
+        this.heard.get('mantra_swell') ?? -Infinity) < 1.7 ? burningUnderSpell
       : overrides[id] ?? cues[key];
     const group = spec.group ?? key;
-    const last = this.requested.get(group) ?? -Infinity;
-    this.requested.set(group, now);
-    if (spec.rest && now - last < spec.rest) return;
+    if (spec.rest) {
+      const last = this.requested.get(group) ?? -Infinity;
+      this.requested.set(group, now);
+      if (now - last < spec.rest) return;
+    }
     if (now - (this.heard.get(group) ?? -Infinity) < spec.gap) return;
     if (yieldTo[id]?.some(other => now - (this.heard.get(other) ?? -Infinity) < .09)) return;
     this.heard.set(group, now);

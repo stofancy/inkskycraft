@@ -95,10 +95,10 @@ export const SFX_IDS = Object.keys(EFFECTS) as Effect[];
 export const MUSIC_MATERIALS = MUSIC_IDS.map(id => ({
   id: `music:${id}`, url: `audio/music/${id}.ogg`, bus: 'music' as const,
 }));
+// 加载和播放共用录音名。连射、命中每帧都可能来请求，避免每次重新拼字符串。
+export const TAKE_IDS = Object.fromEntries(Object.entries(TAKES).map(([key, count]) =>
+  [key, Array.from({ length: count }, (_, i) => `${key}_${i + 1}`)])) as Record<Clip, string[]>;
 export const SFX_MATERIALS = [
-  ...Object.entries(TAKES).flatMap(([key, count]) => Array.from({ length: count }, (_, i) => {
-    const id = `${key}_${i + 1}`;
-    return { id, url: `audio/sfx/organic/${id}.ogg`, bus: 'sfx' as const };
-  })),
+  ...Object.values(TAKE_IDS).flat().map(id => ({ id, url: `audio/sfx/organic/${id}.ogg`, bus: 'sfx' as const })),
   ...Object.values(VOICE_EVENTS).flat().map(id => ({ id, url: `audio/voice/${id}.ogg`, bus: 'voice' as const })),
 ];

@@ -1,4 +1,6 @@
 // 只混合录音。战场、配乐和动作提示各自控音量，执笔仅收暗远景。
+type Focus = 'action' | 'voice' | 'spell';
+
 export interface Graph {
   ctx: BaseAudioContext;
   musicIn: GainNode;
@@ -8,8 +10,8 @@ export interface Graph {
   heroBus: GainNode;
   master: GainNode;
   lp: BiquadFilterNode;
-  mixUntil: number;
-  mixDepth: number;
+  focus: Record<Focus, { until: number; depth: number }>;
+  readonly mixUntil: number;
   musicDuck: number;
 }
 
@@ -33,21 +35,36 @@ export function buildGraph(ctx: BaseAudioContext): Graph {
   combatFocus.connect(sfxIn).connect(lp).connect(limiter);
   heroBus.connect(limiter);
   limiter.connect(master).connect(ctx.destination);
-  return { ctx, master, musicIn, musicFocus, combatFocus, sfxIn, heroBus, lp, mixUntil: 0, mixDepth: 1, musicDuck: 1 };
+  const idle = () => ({ until: 0, depth: 1 });
+  const focus = { action: idle(), voice: idle(), spell: idle() };
+  return {
+    ctx, master, musicIn, musicFocus, combatFocus, sfxIn, heroBus, lp, focus, musicDuck: 1,
+    get mixUntil() { return Math.max(focus.action.until, focus.voice.until, focus.spell.until); },
+  };
 }
 
-/** 台词、危险和反制出现时，压低战场声，乐队只轻退一层。 */
-export function focusCue(g: Graph, hold: number, depth: number): void {
+/** 大招收住远处的爆炸，保留乐队。对白和操作提示才需要配乐让位。 */
+export function focusCue(g: Graph, hold: number, depth: number, source: Focus = 'action'): void {
   const t = g.ctx.currentTime;
-  const active = t < g.mixUntil;
-  g.mixDepth = active ? Math.min(g.mixDepth, depth) : depth;
-  g.mixUntil = Math.max(g.mixUntil, t + hold);
-  const dip = (p: AudioParam, level: number) => {
-    // 只用平滑的目标值，连续提示也能从当前增益接上。
-    p.cancelScheduledValues(t);
-    p.setTargetAtTime(level, t, .014);
-    p.setTargetAtTime(1, g.mixUntil, .13);
-  };
-  dip(g.combatFocus.gain, g.mixDepth);
-  dip(g.musicFocus.gain, 1 - .4 * (1 - g.mixDepth) * g.musicDuck);
+  const cue = g.focus[source];
+  cue.depth = t < cue.until && hold > 0 ? Math.min(cue.depth, depth) : depth;
+  cue.until = hold > 0 ? Math.max(cue.until, t + hold) : t;
+  updateFocus(g);
+}
+
+/** 按各自结束时间恢复。短口令说完就还给乐队，关配音也不会提前放大泼墨中的爆炸声。 */
+export function updateFocus(g: Graph): void {
+  const t = g.ctx.currentTime;
+  const { action, voice, spell } = g.focus;
+  const battle = g.combatFocus.gain, music = g.musicFocus.gain;
+  battle.cancelScheduledValues(t);
+  music.cancelScheduledValues(t);
+  for (let at = t; at < Infinity;) {
+    const prompt = Math.min(at < action.until ? action.depth : 1, at < voice.until ? voice.depth : 1);
+    const ramp = at === t ? .014 : .13;
+    battle.setTargetAtTime(at < spell.until ? Math.min(prompt, spell.depth) : prompt, at, ramp);
+    music.setTargetAtTime(1 - .4 * (1 - prompt) * g.musicDuck, at, ramp);
+    at = Math.min(action.until > at ? action.until : Infinity, voice.until > at ? voice.until : Infinity,
+      spell.until > at ? spell.until : Infinity);
+  }
 }

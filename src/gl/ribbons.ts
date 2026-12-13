@@ -1,4 +1,4 @@
-// 动态光带：零分配直线段、复用长度缓冲、快速 Beam 光源记录。
+// 动态光带：每段一个四角实例；拐点共享法线，光源仍按中心线记录。
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL } from './util';
 
@@ -23,20 +23,25 @@ export enum RS {
 }
 
 const VS = `#version 300 es
-layout(location=0) in vec4 aA; // x y u v
-layout(location=1) in vec4 aC; // rgba
-layout(location=2) in vec2 aS; // style, len
+layout(location=0) in vec4 aStart; // 起点左、右两角
+layout(location=1) in vec4 aEnd;   // 终点左、右两角
+layout(location=2) in vec4 aC;     // rgba
+layout(location=3) in vec4 aPath;  // 起止弧长、样式、全长
 uniform vec2 uView;
 out vec2 vUV;
 out vec4 vCol;
 flat out float vStyle;
 out float vLen;
 void main() {
-  gl_Position = vec4(aA.x / uView.x * 2.0 - 1.0, 1.0 - aA.y / uView.y * 2.0, 0.0, 1.0);
-  vUV = aA.zw;
+  bool start = gl_VertexID < 2;
+  bool left = (gl_VertexID & 1) == 0;
+  vec4 pair = start ? aStart : aEnd;
+  vec2 p = left ? pair.xy : pair.zw;
+  gl_Position = vec4(p.x / uView.x * 2.0 - 1.0, 1.0 - p.y / uView.y * 2.0, 0.0, 1.0);
+  vUV = vec2(start ? aPath.x : aPath.y, left ? -1.0 : 1.0);
   vCol = aC;
-  vStyle = aS.x;
-  vLen = aS.y;
+  vStyle = aPath.z;
+  vLen = aPath.w;
 }`;
 
 const FS = `#version 300 es
@@ -181,7 +186,7 @@ void main() {
   }
 }`;
 
-const FLOATS = 10;
+const FLOATS = 16;
 const BEAM_FLOATS = 8; // ax, ay, bx, by, r, g, b, a
 let scratchLens = new Float32Array(1024);
 const scratchMovePts = new Float32Array(97 * 2);
@@ -189,14 +194,14 @@ const scratchMoveW = new Float32Array(97);
 const scratchMoveW2 = new Float32Array(97);
 
 export class RibbonBatch {
-  data = new Float32Array(6 * 4096 * FLOATS);
-  count = 0; // 顶点数
+  data = new Float32Array(4096 * FLOATS);
+  count = 0; // 线段数
   /** 记录本帧发射的发光光带（Beam / Bolt），供 3D 场景直接采集动态光而无需扫全量顶点。 */
   beams = new Float32Array(256 * BEAM_FLOATS);
   beamCount = 0;
 
-  private ensure(extraVerts: number): void {
-    const need = (this.count + extraVerts) * FLOATS;
+  private ensure(extraSegments: number): void {
+    const need = (this.count + extraSegments) * FLOATS;
     if (need <= this.data.length) return;
     let cap = this.data.length;
     while (cap < need) cap *= 2;
@@ -223,15 +228,11 @@ export class RibbonBatch {
     Lx: number, Ly: number, Rx: number, Ry: number, U: number,
     r: number, g: number, b: number, a: number, style: number, total: number,
   ): void {
-    const D = this.data;
-    let o = this.count * FLOATS;
-    D[o] = pLx; D[o + 1] = pLy; D[o + 2] = pU; D[o + 3] = -1; D[o + 4] = r; D[o + 5] = g; D[o + 6] = b; D[o + 7] = a; D[o + 8] = style; D[o + 9] = total; o += 10;
-    D[o] = pRx; D[o + 1] = pRy; D[o + 2] = pU; D[o + 3] = 1;  D[o + 4] = r; D[o + 5] = g; D[o + 6] = b; D[o + 7] = a; D[o + 8] = style; D[o + 9] = total; o += 10;
-    D[o] = Lx;  D[o + 1] = Ly;  D[o + 2] = U;  D[o + 3] = -1; D[o + 4] = r; D[o + 5] = g; D[o + 6] = b; D[o + 7] = a; D[o + 8] = style; D[o + 9] = total; o += 10;
-    D[o] = pRx; D[o + 1] = pRy; D[o + 2] = pU; D[o + 3] = 1;  D[o + 4] = r; D[o + 5] = g; D[o + 6] = b; D[o + 7] = a; D[o + 8] = style; D[o + 9] = total; o += 10;
-    D[o] = Rx;  D[o + 1] = Ry;  D[o + 2] = U;  D[o + 3] = 1;  D[o + 4] = r; D[o + 5] = g; D[o + 6] = b; D[o + 7] = a; D[o + 8] = style; D[o + 9] = total; o += 10;
-    D[o] = Lx;  D[o + 1] = Ly;  D[o + 2] = U;  D[o + 3] = -1; D[o + 4] = r; D[o + 5] = g; D[o + 6] = b; D[o + 7] = a; D[o + 8] = style; D[o + 9] = total;
-    this.count += 6;
+    const D = this.data, o = this.count++ * FLOATS;
+    D[o] = pLx; D[o + 1] = pLy; D[o + 2] = pRx; D[o + 3] = pRy;
+    D[o + 4] = Lx; D[o + 5] = Ly; D[o + 6] = Rx; D[o + 7] = Ry;
+    D[o + 8] = r; D[o + 9] = g; D[o + 10] = b; D[o + 11] = a;
+    D[o + 12] = pU; D[o + 13] = U; D[o + 14] = style; D[o + 15] = total;
   }
 
   /** 折线光带（零分配复用 scratchLens）。 */
@@ -239,7 +240,7 @@ export class RibbonBatch {
     const n = pointCount;
     if (n < 2) return;
     if (n > scratchLens.length) scratchLens = new Float32Array(n * 2);
-    this.ensure((n - 1) * 6);
+    this.ensure(n - 1);
     let total = 0;
     scratchLens[0] = 0;
     for (let i = 1; i < n; i++) {
@@ -266,12 +267,12 @@ export class RibbonBatch {
     }
   }
 
-  /** 零分配直线段光带：直接写入 6 顶点。 */
+  /** 零分配直线段光带。 */
   line(x0: number, y0: number, x1: number, y1: number, width: number, style: RS, r: number, g: number, b: number, a = 1): void {
     const dx = x1 - x0, dy = y1 - y0;
     const len = Math.hypot(dx, dy);
     if (len < 1e-4) return;
-    this.ensure(6);
+    this.ensure(1);
     const nx = (-dy / len) * width, ny = (dx / len) * width;
     this.quad(x0 + nx, y0 + ny, x0 - nx, y0 - ny, 0, x1 + nx, y1 + ny, x1 - nx, y1 - ny, len, r, g, b, a, style, len);
     if (style === RS.Beam || style === RS.Bolt) this.addBeam(x0, y0, x1, y1, r, g, b, a);
@@ -334,9 +335,11 @@ export class RibbonRenderer {
     this.vbo = gl.createBuffer()!;
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, FLOATS * 4, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, FLOATS * 4, 16);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, FLOATS * 4, 32);
+    for (let i = 0; i < 4; i++) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, 4, gl.FLOAT, false, FLOATS * 4, i * 16);
+      gl.vertexAttribDivisor(i, 1);
+    }
     gl.bindVertexArray(null);
   }
 
@@ -352,7 +355,7 @@ export class RibbonRenderer {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.data, 0, batch.count * FLOATS);
     this.prog.use().set('uView', PLAY_W, PLAY_H).set('uTime', time);
     gl.bindVertexArray(this.vao);
-    gl.drawArrays(gl.TRIANGLES, 0, batch.count);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
     gl.bindVertexArray(null);
   }
 }
