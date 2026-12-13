@@ -2,6 +2,7 @@
 // 用法: node tools/shot.mjs <url> <out.png> [waitMs=1500] [width=900] [height=1200] [dpr=1]
 // 环境变量 SHOT_EVAL: 截图前在页面里执行的 JS（可 await）。SHOT_FULL=1 截整页。
 import puppeteer from 'puppeteer-core';
+import { findChrome } from './lab/environment.mjs';
 
 const [url, out = '.shots/shot.png', wait = '1500', w = '900', h = '1200', dpr = '1'] = process.argv.slice(2);
 if (!url) { console.error('usage: node tools/shot.mjs <url> <out.png> [waitMs] [w] [h] [dpr]'); process.exit(1); }
@@ -9,7 +10,7 @@ const { mkdirSync } = await import('node:fs');
 const { dirname } = await import('node:path');
 mkdirSync(dirname(out), { recursive: true });
 const browser = await puppeteer.launch({
-  executablePath: '/usr/bin/google-chrome',
+  executablePath: findChrome(),
   headless: !process.env.SHOT_HEADFUL,
   dumpio: !!process.env.SHOT_DUMPIO,
   args: [...(process.env.SHOT_DUMPIO ? ['--enable-logging=stderr', '--v=0'] : []), ...(process.env.SHOT_NOVK ? [] : ['--use-angle=vulkan', '--enable-features=Vulkan']), '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--no-first-run', `--window-size=${w},${h}`],

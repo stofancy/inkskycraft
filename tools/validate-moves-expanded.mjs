@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 export async function validateExpandedMoves(page,out,checks,tap){
  const wait=ms=>new Promise(r=>setTimeout(r,ms));
  await page.evaluate(()=>{window.__game.onResume();window.testPad.buttons.forEach(b=>{b.pressed=false;b.value=0;});window.testPad.axes=[0,0];});
@@ -170,7 +171,9 @@ export async function validateExpandedMoves(page,out,checks,tap){
   assert.equal((await result()).total,once.total);
   assert.deepEqual((await result()).events,events);
  }checks.push('five costs / cooldown rejection / one move audio event per accepted move');
- // 连续 60Hz 帧 + 合击收尾帧；每张都来自游戏世界正常渲染。
+ // 固定步进不变。快速回归每招留六幅，完整审图保留 0–23 连续帧及收尾。
+ const sample=process.argv.includes('--sample');
+ const framesToDraw = sample ? [0,10,23,35,47,63] : [...Array.from({length:24},(_,i)=>i),35,47,63];
  const strips=[];const names={guard:'回墨护身',cut:'一笔破阵',dash:'飞身追击',assist:'伙伴合击',counter:'回身反击'};
  mkdirSync(`${out}/frames`,{recursive:true});
  for(const id of Object.keys(names)){
@@ -178,7 +181,7 @@ export async function validateExpandedMoves(page,out,checks,tap){
   for(let frame=0;frame<=64;frame++){
    if(id==='counter'&&frame===10)await page.evaluate(()=>{const w=window.__game.world;w.shoot(w.player.x,w.player.y-65,0,0);});
    if(frame>0)await advance(1);
-   if(frame<=23||[35,47,63].includes(frame)){
+   if(framesToDraw.includes(frame)){
     await page.evaluate(()=>window.p206.render());const file=`frames/${id}-${String(frame).padStart(2,'0')}.png`;
     await page.screenshot({path:`${out}/${file}`});frames.push({frame,file,...await result()});
    }
@@ -186,17 +189,18 @@ export async function validateExpandedMoves(page,out,checks,tap){
   strips.push({id,name:names[id],frames});
  }
  await fixture('counter');await page.evaluate(()=>window.__game.world.moves.resetStage());assert.equal((await result()).counter,0);assert.equal((await result()).title,null);assert.equal((await result()).stop,0);checks.push('stage reset clears stance, hitstop and title');
- const html=`<!doctype html><meta charset="utf-8"><title>P2-06 连续帧</title><style>body{background:#171a1c;color:#eee;font:16px sans-serif;margin:20px}section{margin-bottom:40px}.strip{display:grid;grid-template-columns:repeat(6,180px);gap:6px}.crop{width:180px;height:240px;overflow:hidden}.crop img{width:426.667px;height:240px;transform:translateX(-123.333px)}small{display:block}a{color:#d6bb7f}</style><p>固定 60Hz：帧 0–23 连续，另附 35/47/63 收尾。点击查看完整游戏截图。</p>${strips.map(s=>`<section id="${s.id}"><h2>${s.name}</h2><div class="strip">${s.frames.map(f=>`<div><small>帧 ${f.frame} · 停顿 ${f.stop.toFixed(3)}s</small><a href="${f.file}"><div class="crop"><img src="${f.file}"></div></a></div>`).join('')}</div></section>`).join('')}`;
+ const html=`<!doctype html><meta charset="utf-8"><title>招式动作分解</title><style>body{background:#171a1c;color:#eee;font:16px sans-serif;margin:20px}section{margin-bottom:40px}.strip{display:grid;grid-template-columns:repeat(6,180px);gap:6px}.crop{width:180px;height:240px;overflow:hidden}.crop img{width:426.667px;height:240px;transform:translateX(-123.333px)}small{display:block}a{color:#d6bb7f}</style><p>固定 60Hz，取帧 ${framesToDraw.join("、")}。点击查看完整游戏截图。</p>${strips.map(s=>`<section id="${s.id}"><h2>${s.name}</h2><div class="strip">${s.frames.map(f=>`<div><small>帧 ${f.frame} · 停顿 ${f.stop.toFixed(3)}s</small><a href="${f.file}"><div class="crop"><img src="${f.file}"></div></a></div>`).join('')}</div></section>`).join('')}`;
  writeFileSync(`${out}/frames.html`,html);
- const proof=await page.browser().newPage();await proof.setViewport({width:1140,height:1600,deviceScaleFactor:1});await proof.goto(`file://${resolve(out,'frames.html')}`);await proof.waitForFunction(()=>[...document.images].every(i=>i.complete));
+ const proof=await page.browser().newPage();await proof.setViewport({width:1140,height:1600,deviceScaleFactor:1});await proof.goto(pathToFileURL(resolve(out,'frames.html')).href);await proof.waitForFunction(()=>[...document.images].every(i=>i.complete && i.naturalWidth));
  for(const s of strips)await(await proof.$(`#${s.id}`)).screenshot({path:`${out}/${s.id}-strip.png`});await proof.close();
- const performance=await page.evaluate(async()=>{
+ const performance=process.argv.includes('--no-bench') ? null : await page.evaluate(async()=>{
   const g=window.__game,r=g.r,cpu=[],interval=[],gpu=[];let previous=0;
   if(r.gl.getExtension('EXT_disjoint_timer_query_webgl2'))r.startTimer('frame');
   for(let i=0;i<90;i++){const t=await new Promise(requestAnimationFrame);window.p206.advance(1);const start=window.performance.now();window.p206.render();const end=window.performance.now();if(i>=30){cpu.push(end-start);if(previous)interval.push(t-previous);if(r.timer?.ms.frame)gpu.push(r.timer.ms.frame);}previous=t;}
   const stats=a=>{a.sort((x,y)=>x-y);return a.length?{samples:a.length,mean:a.reduce((x,y)=>x+y,0)/a.length,p95:a[Math.floor(a.length*.95)]}:null;};
   return {gpuName:r.gpuName(),viewport:r.playPx,quality:r.quality,cpuSubmissionMs:stats(cpu),frameIntervalMs:stats(interval),gpuSmoothedMs:stats(gpu),glError:r.gl.getError(),scope:'ordinary two-target scene, 60 frames after warm-up; no stress or performance gate'};
- });assert.equal(performance.glError,0);
+ });
+ assert.equal(performance ? performance.glError : await page.evaluate(()=>window.__game.r.gl.getError()),0);
  writeFileSync(`${out}/expanded.json`,JSON.stringify({keyboard,numeric,bounded,expired,strips,performance,notes:'four integrated companions; chase after preview, shield, control mark and conditional low-ink support'},null,2));
- return {keyboard,numeric,consecutiveFrames:24,totalScreenshots:135,frameRate:60,performance};
+ return {keyboard,numeric,consecutiveFrames:sample?0:24,totalScreenshots:strips.length*framesToDraw.length,frameRate:60,performance};
 }

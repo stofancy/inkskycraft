@@ -1,6 +1,7 @@
 // 墨空 UI：纯 DOM + CSS。入口 createUI()。时序要求见 tools/ui-preview.ts 顶部与最终报告。
 import { DIFFS, DIFF_ORDER, type Difficulty } from '../core/difficulty';
 import { publicURL } from '../core/assets';
+import { actorIds, expressions, PASSIVE_IMG_IDS, portraits, EPILOGUE_ART } from './illustrations';
 import { DEFAULT_SETTINGS } from '../types';
 import type {
   DialogueActor, GameUI, HudState, InputState, PopupKind, Rect, ScreenData, ScreenName, Settings, StageResult, UIEvents, WeaponColor,
@@ -28,8 +29,6 @@ import { bombAction, mantraBook, spellAim, spellControls, spellTitle } from './m
 
 const CN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-// 已有绘制图标的天赋。其余使用天赋定义中的印字。
-const PASSIVE_IMG_IDS = new Set(['R1', 'R4', 'B1', 'B4', 'T1', 'T4', 'W1', 'W2', 'W4', 'I1', 'I2', 'I4', 'Q1', 'Q2', 'Q4']);
 const passiveIcon = (id: string, label: string) =>
   PASSIVE_IMG_IDS.has(id) ? `<img src="${publicURL('art/icons/passives/' + id + '.png')}" alt="${esc(label)}">` : esc(label);
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -668,12 +667,6 @@ export function createUI(): GameUI & PresentationUI {
     const d = h('div', 'battle-notice', esc(text), noticeL);
     motion.life(d, Math.max(1, duration), 'float', () => motion.remove(d));
   }
-  const actorIds: Record<string, string> = {
-    '小满': 'xiaoman', '朱雀': 'xiaoman', '曜雀': 'chiyan', '赤燕': 'chiyan', '老盾': 'laodun', '墨鸢': 'moyuan', '算盘': 'suanpan',
-    '掌门': 'zhangmen', '铜雀': 'tongque', '纸龙': 'zhilong', '工头': 'gongtou', '藏灯': 'mirage', '蜃': 'mirage',
-  };
-  const portraits: Record<string, string> = { '青璃': 'qingli', '衡天': 'hengtian', '雷公': 'leigong' };
-  const expressions: Record<string, string> = { '平静': 'calm', '坚定': 'calm', '得意': 'smug', '着急': 'alarmed', '急切': 'alarmed' };
   const silhouette = '<svg viewBox="0 0 96 128" aria-hidden="true"><path d="M22 126c-2-23 9-34 19-39v-9c-10-7-16-19-15-31 0-18 8-30 23-30s23 12 23 30c1 12-5 24-15 31v9c10 5 21 16 19 39Z" fill="currentColor"/><path d="M28 43c-3-20 5-35 22-35 14 0 23 11 22 31l-14-9-10 9-10-7Z" fill="#211c18"/></svg>';
   let capTimer = 0;
   let typeTimer = 0;
@@ -1838,7 +1831,7 @@ export function createUI(): GameUI & PresentationUI {
     art.alt = alt;
     art.dataset.scene = scene;
     art.onerror = () => { art.hidden = true; };
-    art.src = publicURL(`art/epilogue/${scene}.webp`);
+    art.src = publicURL(EPILOGUE_ART[scene]);
     const head = h('header', 'end-heading', `<h1>${title}</h1><span class="inkseal">尾<br>声</span>`, copy);
     const story = h('p', 'end-story', `<b>${quote}</b>${action}`, copy);
     if (savedByStage) {

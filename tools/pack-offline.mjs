@@ -1,13 +1,17 @@
-// npm run offline -- /tmp/墨空.html。沿用本地字体子集，独立构建只写目标 HTML。
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+// npm run offline -- <目标.html>。沿用本地字体子集，先在目标目录验包，成功后再替换。
+import { randomUUID } from 'node:crypto';
+import { createWriteStream, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { extname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { build } from 'vite';
+import { assetBlock, offlineBytes, offlineFiles, verifyOffline } from './lab/offline.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const out = resolve(process.argv[2] || join(tmpdir(), 'inksky-offline.html'));
-if (extname(out).toLowerCase() !== '.html' || out === join(root, 'index.html')) throw new Error('请指定独立的 .html 输出文件');
-const read = path => readFileSync(join(root, 'public', path));
+if (extname(out).toLowerCase() !== '.html' || out === join(root, 'index.html') || out === join(root, 'public/audio/credits.html')) {
+  throw Error('请指定独立的 .html 输出文件');
+}
 
 // 注入离线构建的资源模块。首次使用时解码，同一页面重复使用 Blob URL。
 function publicURL(path) {
@@ -46,17 +50,6 @@ function publicURL(path) {
   return node.dataset.url;
 }
 
-function listen() {
-  const player = new Audio();
-  player.controls = true;
-  for (const link of document.querySelectorAll('a.track')) link.onclick = event => {
-    event.preventDefault();
-    link.after(player);
-    player.src = link.href;
-    player.play();
-  };
-}
-
 const offline = {
   name: 'inksky-offline', enforce: 'pre',
   transform(code, id) {
@@ -64,58 +57,39 @@ const offline = {
   },
 };
 
-async function bundle(entry, format) {
-  const [{ output }] = await build({
-    root, mode: 'offline', configFile: false, publicDir: false, logLevel: 'error', plugins: [offline],
-    build: { write: false, target: 'es2022', lib: { entry, name: 'Inksky', formats: [format] } },
-  });
-  if (output.length !== 1 || output[0].type !== 'chunk') throw new Error('离线入口产生额外文件 ' + entry);
-  return output[0].code;
-}
-
-async function load(entry) {
-  const code = await bundle(entry, 'es');
-  return import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
-}
-
-// 只取实际登记的动画分镜和录音，排除预览工具、旧版切图和未使用的美术参考。
-const { MANTRA_ART } = await load('src/art/mantra.ts');
-const { ALL_SPRITES } = await load('src/art/index.ts');
-const { MUSIC_MATERIALS, SFX_MATERIALS } = await load('src/audio/materials.ts');
-const files = new Set([...MANTRA_ART, 'audio/credits.html', 'art/direction/three-enclosures-world.png', 'art/direction/boss-transformations.png']);
-for (const sprite of ALL_SPRITES) {
-  for (const path of [sprite.sheet?.image ?? sprite.image].flat()) if (path) files.add(path);
-}
-for (const clip of [...MUSIC_MATERIALS, ...SFX_MATERIALS]) files.add(clip.url);
-for (const dir of ['fonts', 'art/opening', 'art/epilogue', 'art/panoramas', 'art/ui', 'art/rest', 'art/results', 'art/icons/passives']) {
-  for (const file of readdirSync(join(root, 'public', dir))) {
-    if (/\.(png|webp|woff2)$/.test(file)) files.add(dir + '/' + file);
-  }
-}
-for (const actor of readdirSync(join(root, 'public/art/portraits'))) {
-  for (const file of readdirSync(join(root, 'public/art/portraits', actor))) {
-    if (/^(calm|smug|alarmed)\.(png|webp)$/.test(file)) files.add('art/portraits/' + actor + '/' + file);
-  }
-}
-
-const types = { '.png': 'image/png', '.webp': 'image/webp', '.ogg': 'audio/ogg', '.woff2': 'font/woff2', '.html': 'text/html' };
-const licences = ['OFL.txt', 'Noto-OFL.txt'].map(name => read('fonts/' + name).toString().replaceAll('&', '&amp;').replaceAll('<', '&lt;'));
-const assets = [...files].sort().map(path => {
-  const mime = types[extname(path)];
-  if (!mime || !/^[\w./-]+$/.test(path)) throw new Error('不支持的离线资源 ' + path);
-  let bytes = read(path);
-  if (path === 'audio/credits.html') {
-    bytes = Buffer.from(bytes.toString().replace('</main>', () =>
-      '<details><summary>字体授权</summary><pre style="white-space:pre-wrap">' + licences.join('\n') +
-      '</pre></details></main><script>(' + listen + ')()</script>'));
-  }
-  return '<div id="' + path + '" data-mime="' + mime + '">' + bytes.toString('base64') + '</div>';
+const files = await offlineFiles();
+const [{ output }] = await build({
+  root, mode: 'offline', configFile: false, publicDir: false, logLevel: 'error', plugins: [offline],
+  build: { write: false, target: 'es2022', lib: { entry: 'src/main.ts', name: 'Inksky', formats: ['iife'] } },
 });
-const js = (await bundle('src/main.ts', 'iife')).replace(/<\/script/gi, '<\\/script');
+if (output.length !== 1 || output[0].type !== 'chunk') throw Error('离线入口产生额外文件 src/main.ts');
+const js = output[0].code.replace(/<\/script/gi, '<\\/script');
 const page = readFileSync(join(root, 'index.html'), 'utf8').replace(/<link rel="preload"[^>]*>\s*/g, '');
 const entry = '<script type="module" src="./src/main.ts"></script>';
-if (!page.includes(entry)) throw new Error('index.html 缺少游戏入口 ' + entry);
-// Base64 不含 HTML 标记字符。整段按隐藏文本解析，省去逐项处理脚本标签的开销。
-const html = page.replace(entry, () => '<div hidden inert translate="no">' + assets.join('\n') + '</div>\n<script>' + js + '</script>');
-writeFileSync(out, html);
-console.log(out, (Buffer.byteLength(html) / 1048576).toFixed(1) + ' MiB', files.size + ' 项内嵌资源');
+const parts = page.split(entry);
+if (parts.length !== 2) throw Error('index.html 应有唯一游戏入口 ' + entry);
+
+// 按打包顺序写单个条目，避免将几百份 Base64 和中文页面拼成同一个大字符串。
+function* content() {
+  yield parts[0] + assetBlock;
+  let separator = '';
+  for (const [path, mime] of files) {
+    yield separator + '<div id="' + path + '" data-mime="' + mime + '">' + offlineBytes(path).toString('base64') + '</div>';
+    separator = '\n';
+  }
+  yield '</div>\n<script>' + js + '</script>' + parts[1];
+}
+
+mkdirSync(dirname(out), { recursive: true });
+const temp = join(dirname(out), '.inksky-' + randomUUID() + '.tmp');
+try {
+  await pipeline(content(), createWriteStream(temp, { flags: 'wx' }));
+  const report = await verifyOffline(temp, { files });
+  if (!report.ok) throw Error(report.errors.join('\n'));
+  // 保持与 validate-offline.mjs 的默认路径一致，不会误测上次构建。
+  renameSync(temp, out);
+  if (process.argv.includes('--report')) writeFileSync(out + '.json', JSON.stringify({...report,file:out}, null, 2) + '\n');
+  console.log(out, (report.bytes / 1048576).toFixed(1) + ' MiB', report.matchedAssets + ' 项内嵌资源', 'SHA-256', report.sha256);
+} finally {
+  rmSync(temp, { force: true });
+}

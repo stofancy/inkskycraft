@@ -95,22 +95,23 @@ npm run preview
 
 构建输出到 `dist/`，预览默认使用 [4173 端口](http://127.0.0.1:4173/)。仓库附带字体子集。改动中文文案后，可在 Linux 或 WSL 下用 Python 3 运行 `npm run fonts:setup`，再运行 `npm run fonts:subset` 更新字形。
 
-可用 `CHROME_PATH` 指定本机 Chrome 或 Chromium。换分支后先运行 `npm run check:gameplay`。它会从当前目录启动独立服务，检查三色五级及接招、纸龙四段及传招、护桥和补救、快捷出招、圈封、分支复练、键盘和手柄走笔。最后以普通难度、空存档、默认射击，关闭无敌，用脚本操作通关并下载本局画卷。见[本轮实测与分支决策](docs/ink-homecoming.md)和[前一轮盘点](docs/gameplay-review.md)。
+### 快速验证
 
-也可以用 `npm run dev` 启动开发服务后，在另一个终端按需运行以下检查。最后一项用无敌和自动操作检查沿途关卡。
+在当前工作目录运行以下命令。测试会自动找到 Chromium、启动独立服务并回收进程，每次的日志、图片和本地报告页都在 `.shots/lab/` 下的新目录。浏览器检查需要 Node 22.12 以上。
 
 ```bash
-node tools/validate-mantra.mjs http://127.0.0.1:5173/
-node tools/validate-paper.mjs http://127.0.0.1:5173/
-node tools/validate-inheritance.mjs http://127.0.0.1:5173/
-node tools/validate-lifeline.mjs http://127.0.0.1:5173/
-node tools/validate-drill-path.mjs
-node tools/validate-raid.mjs http://127.0.0.1:5173/
-node tools/validate-touch.mjs http://127.0.0.1:5173/
-node tools/validate-expansion.mjs http://127.0.0.1:5173/
+npm run doctor
+npm run check:changed -- --plan
+npm run check:changed
+npm test
 ```
 
-要复看开场，可在预览服务启动后运行 `node tools/record-battle.mjs .shots/bridge http://127.0.0.1:4173/ --keyframes`。另有[二、三幕录制脚本](tools/record-highlights.mjs)、[分岔打法对照](tools/record-routes.mjs)和[竞渡录制脚本](tools/record-race.mjs)。分岔脚本用同一套演武装备分别验证碎石补墨、撞盾、青灯单岸和金灯双岸夺印。加 `--dry` 只跑输入与断言。
+- `npm run e2e` 检查从标题到结局的操作、输入切换和画卷下载。
+- `npm run check:gameplay` 跑固定的 11 项核心回归，适合切换分支后核对三色大招、纸龙传招、护桥和普通难度通关。
+- `npm run lab -- test raid paper --shots` 只跑两场并留图。用 `npm run lab -- record mantra --keyframes` 检查三色大招演出。
+- `npm run release:local` 生成并验证网页构建和断网单文件，只写本机。
+
+选测、定帧调试、批量切帧、录制混音和失败复跑见[开发手册](docs/development.md)。此前的[实测与分支决策](docs/ink-homecoming.md)和[玩法盘点](docs/gameplay-review.md)供对照。
 
 ## 素材与署名
 

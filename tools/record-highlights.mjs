@@ -53,7 +53,7 @@ const result = await record(() => {
       hold(f, left, 216, 248);
     }},
     // 鲲的最后一阶段连续拍到化鹏，包含躲避吸口、泼墨、切回火羽和拦弹。
-    {chapter: 3, checkpoint: 'KUN', phase: 4, skip: 86, frames: 1180, input(f) {
+    {chapter: 3, checkpoint: 'KUN', phase: 4, skip: 86, frames: 1244, input(f) {
       hold(f, 'Digit2', 5);
       hold(f, focus, 17, 145);
       hold(f, left, 155, 195);
@@ -67,6 +67,8 @@ const result = await record(() => {
       hold(f, focus, 678, 721);
       hold(f, left, 740, 751);
       stroke(f, 772, 32, u => [92+705*u,631+32*Math.sin(Math.PI*u)]);
+      // 最后一口等红线锁定再向左脱身，靠吸口反噬击破。留足化鹏与展开双翼的时间。
+      hold(f, left, 900, 934);
     }},
     // 另起鹏的第三阶段，绕金心画圈。
     {chapter: 3, checkpoint: 'PENG', phase: 3, skip: 131, frames: 506, input(f) {

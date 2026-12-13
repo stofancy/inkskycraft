@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { checks, groups, planTests, recordings, selectTests, tests } from './catalog.mjs';
+import { changes, revision, root } from './environment.mjs';
+import { parse } from './options.mjs';
+import { runStep } from './tasks.mjs';
+
+function scratch(t) {
+  const cwd = mkdtempSync(join(tmpdir(),'墨空 选测-'));
+  t.after(()=>rmSync(cwd,{recursive:true,force:true}));
+  return cwd;
+}
+const ids = steps => steps.map(s=>s.id);
+
+test('所有检查均可执行一次。打包、三档预览、单文件检查按依赖排序', () => {
+  const plan = planTests(['all','package','gameplay','all']);
+  assert.deepEqual(ids(plan).sort(),[...tests].sort());
+  for (const [i,step] of plan.entries()) {
+    for (const id of step.needs) assert.ok(ids(plan.slice(0,i)).includes(id), step.id);
+  }
+  assert.equal(groups.gameplay.length,11);
+  assert.ok(!checks.includes('moves-expanded') && !recordings.includes('game'));
+  assert.ok(recordings.includes('battle'));
+  assert.deepEqual(ids(planTests(['file-smoke','file-paper'])),['fonts','typecheck','pack','file-smoke','file-paper']);
+  assert.ok(planTests(['expansion']).slice(-3).every(s=>s.target==='preview'));
+  assert.equal(planTests(['test-menu']).at(-1).target,'preview');
+  assert.equal(planTests(['file-test-menu']).at(-1).target,'file');
+  const raid = parse(['test','scene-1-RAID']);
+  assert.equal(raid.options.frames,'0,60');
+  assert.equal(raid.steps[0].scene,'1:RAID');
+});
+
+test('传参使用独立输出位置，验证器脚本均存在，不会意外退回旧服务', async () => {
+  const dir = '/tmp/本次 输出';
+  const server = {url: async target=>target==='node' ? null : 'test://' + target,html:'/tmp/墨空 单文件.html'};
+  for (const step of planTests(['all'])) {
+    const args = await runStep(step,dir,{},server,async args=>args);
+    if (args[0] === '--test') continue;
+    assert.ok(existsSync(join(root,args[0])), args[0]);
+    if (step.target!=='node') assert.ok(args.includes(step.id==='offline' ? server.html : 'test://' + step.target),step.id);
+    if (step.id.startsWith('expansion-')) assert.deepEqual(args.slice(2),['diff='+step.id.slice(10),dir]);
+    if (step.id.endsWith('pilgrimage')) assert.deepEqual(args.slice(2),[dir+'/journey.png',dir+'/journey.json']);
+    if (step.id === 'raid') assert.equal(args[2],'--no-shots');
+  }
+});
+
+test('变更选择合并分支、索引、工作区、新文件及重命名两端，支持中文和空格', t => {
+  const cwd = scratch(t);
+  const git = (...args) => execFileSync('git',['-c','core.hooksPath=/dev/null','-c','commit.gpgsign=false',
+    '-c','user.name=Ink','-c','user.email=ink@example.invalid',...args],{cwd,stdio:'pipe'});
+  git('init','-q'); mkdirSync(join(cwd,'src/game'),{recursive:true});
+  const put = (name,content) => writeFileSync(join(cwd,name),content);
+  put('src/game/bridge-raid.ts','a');
+  put('src/game/shop.ts','s');
+  git('add','.'); git('commit','-qm','base');
+  renameSync(join(cwd,'src/game/bridge-raid.ts'),join(cwd,'src/game/paper 龙.ts'));
+  git('add','-A');git('commit','-qm','head');
+  put('src/game/shop.ts','stage');git('add','.');
+  put('src/game/shop.ts','s');put('src/game/mantra.ts','new');
+  const local = ['src/game/mantra.ts','src/game/shop.ts'];
+  assert.deepEqual(changes(cwd),local);
+  assert.deepEqual(Object.keys(revision(cwd).modified),local);
+  assert.deepEqual(changes(cwd,'HEAD~1'),['src/game/bridge-raid.ts','src/game/mantra.ts','src/game/paper 龙.ts','src/game/shop.ts']);
+  assert.throws(()=>changes(cwd,'--all'),/Git/);
+  const {steps} = parse(['changed','--base','HEAD~1'],cwd);
+  for (const id of ['shop','paper','mantra','raid','pilgrimage']) assert.ok(ids(steps).includes(id));
+  assert.equal(new Set(ids(steps)).size,steps.length);
+});
+
+test('只改文档不跑浏览器，未知模块回归核心玩法，改辅助脚本触发实际入口', () => {
+  assert.deepEqual(selectTests(['README.md','docs/guide.md']),{});
+  const names = paths => ids(planTests(Object.values(selectTests(paths)).flat()));
+  assert.deepEqual(names(['tools/validate-moves-expanded.mjs']),['moves']);
+  assert.deepEqual(names(['tools/record-cloud-escort.mjs']),['dry-cloud-escort']);
+  assert.ok(names(['tools/record-game.mjs']).includes('dry-mantra'));
+  assert.ok(names(['tools/render-mix.mjs']).includes('mix'));
+  assert.ok(names(['src/game/new-system.ts']).includes('paper'));
+  assert.ok(names(['src/ui/index.ts']).includes('smoke'));
+  assert.ok(names(['src/ui/illustrations.ts']).includes('assets'));
+  assert.ok(names(['tools/lab/scene.mjs']).includes('scene-1-RAID'));
+  assert.ok(!names(['src/game/shop.ts']).includes('paper'));
+});
+
+test('报告仅提供合法名称和模式，重跑不继承输出路径、命令或旧地址', t => {
+  const cwd = scratch(t);
+  const retry = (...steps) => {
+    writeFileSync(join(cwd,'report.json'),JSON.stringify({command:'test',options:{shots:true,out:'/tmp/old'},
+      steps:[{id:'mantra',status:'passed'},...steps.map(id=>({id,status:'failed',target:'file',args:['evil']}))]}));
+    return parse(['retry',cwd,'--timeout','61']);
+  };
+  const request = retry('file-paper','raid');
+  assert.deepEqual(ids(request.steps),['fonts','typecheck','pack','file-paper','raid']);
+  assert.equal(request.steps.at(-1).target,'dev');
+  assert.equal(request.options.timeout,61);
+  assert.equal(request.options.shots,true);
+  assert.equal(request.out,undefined);
+  assert.throws(()=>retry('../game'));
+  assert.throws(()=>retry());
+});
+
+test('无效的组选、尺寸、模式、时限和路径必须提前拒绝', () => {
+  for (const args of [['test','constructor'],['test','../foo'],['record','game'],['record','battle','--dry','--video'],
+    ['scene','1:RAID','--size','0x0'],['scene','1:../RAID'],['scene','1:RAID','--frames','-2'],
+    ['test','--timeout','0'],['changed','foo'],['record','--shots'],['test','--not-a-flag']])
+    assert.throws(()=>parse(args),args.join(' '));
+});

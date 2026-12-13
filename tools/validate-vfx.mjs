@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const [url='http://127.0.0.1:5177/',out='.shots/p1-05',version='after']=process.argv.slice(2);
 mkdirSync(out,{recursive:true});
-const browser=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--use-angle=vulkan','--enable-features=Vulkan','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required','--no-first-run']});
+const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH ?? '/usr/bin/google-chrome',headless:true,pipe:true,
+  args:[...(process.env.SHOT_NOVK ? ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] : ['--use-angle=vulkan','--enable-features=Vulkan']),
+    '--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required','--no-first-run']});
 const errors=[];
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 try {
@@ -21,6 +23,8 @@ try {
   const g=window.__game,w=g.world,r=g.r;
   const {ACTIVE_MOVES}=await import('/src/game/moves.ts');
   g.update=()=>{};
+  const drawFrame = g.render.bind(g);
+  g.render=()=>{};
   window.vfxReset=()=>{
    w.root.cancel();w.enemies=[];w.bullets.clear();w.lasers=[];w.items.list=[];
    w.moves.resetStage();w.fx.clear();r.partLow.reset();r.partHigh.reset();r.fluid.clear();r.lights.clear();
@@ -30,7 +34,7 @@ try {
   };
   window.vfxStep=dt=>{
    w.time+=dt;w.real=w.time;r.partLow.time=r.partHigh.time=w.time;
-   w.moves.update(dt);w.fx.update(dt,dt,w.time);g.render();
+   w.moves.update(dt);w.fx.update(dt,dt,w.time);drawFrame();
   };
   window.vfxSetup=mode=>{
    window.vfxReset();

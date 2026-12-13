@@ -1,7 +1,7 @@
-// 软件光栅化有时需要数百毫秒一帧。以 60 Hz 推演游戏、界面和音乐，每两步输出一张画面。
+// 软件光栅化有时需要数百毫秒一帧。以 60 Hz 推演游戏、界面和音乐，按成片时钟取帧。
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 import { runnerImport } from 'vite';
@@ -13,43 +13,33 @@ export async function record(setup, maxSeconds = 45) {
   const [out, url = 'http://127.0.0.1:4173/'] = process.argv.slice(2).filter(v => !v.startsWith('--'));
   if (!out) throw new Error('请指定录制目录');
   await mkdir(out, {recursive: true});
-  const materials = fileURLToPath(new URL('../src/audio/materials.ts', import.meta.url));
-  const {module: {MUSIC_MAP}} = await runnerImport(materials, {configFile: false});
-  const browser = await puppeteer.launch({
-    executablePath: process.env.CHROME_PATH ?? process.env.PUPPETEER_EXECUTABLE_PATH ?? '/usr/bin/google-chrome',
-    headless: true, pipe: true, protocolTimeout: 60000,
-    args: ['--no-first-run', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-      '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling',
-      '--disable-backgrounding-occluded-windows'],
-  });
+  const browser = await recordingBrowser();
   try {
     const page = await browser.newPage();
-    if (url.startsWith('file:')) await page.setOfflineMode(true);
-    const errors = [];
-    page.on('pageerror', e => errors.push(e.message));
-    page.on('console', m => {
-      if (m.type() === 'error' || /INVALID_OPERATION|INVALID_FRAMEBUFFER/.test(m.text())) errors.push(m.text());
-    });
-    await page.setViewport(compact ? {width:960,height:720} : {width:1280,height:960});
-    // 从首页开始由录制器掌管帧时钟，避免软件光栅化的标题页预先塞满渲染队列。
-    await page.evaluateOnNewDocument(() => {
-      window.savedRAF = requestAnimationFrame.bind(window);
-      window.requestAnimationFrame = fn => window.__game ? 0 : window.savedRAF(fn);
-    });
-    await page.goto(url, {timeout:60000});
-    await page.waitForFunction(() => window.__game?.state === 'title', {polling:75,timeout:90000});
-    await page.evaluate(install, {music: MUSIC_MAP, dry});
+    const viewport = compact ? {width:960,height:720} : {width:1280,height:960};
+    const errors = await prepareRecording(page, url, viewport, {dry});
     await page.evaluate(setup);
     const client = await page.createCDPSession();
     const stride = dry ? 2400 : keyframes ? 36 : compact ? 3 : 2;
+    const mode = dry ? 'dry' : keyframes ? 'keyframes' : compact ? 'compact' : 'standard';
+    const capture = { mode, ...viewport, script: basename(process.argv[1], '.mjs'), offline: url.startsWith('file:'),
+      fps: dry || keyframes ? 0 : 60 / stride, frames: 0, ticks: [] };
+    let previous = 0;
     for (let n = 0; ; n++) {
-      const {done, end} = await page.evaluate(s => window.recorder.capture(s), stride);
+      // 部分场景提前截断一步，护桥则成对推演。每帧都对齐下一个取样点，避免音画累计漂移。
+      const budget = capture.fps ? (n + 1) * stride - previous : stride;
+      const {done, end} = await page.evaluate(s => window.recorder.capture(s), budget);
+      if (done && end === previous) break; // 竞渡在下一次检查时才报告结束
+      assert.ok(end > previous, '录制脚本未推进游戏时钟');
+      previous = end;
       if (!dry) {
         const {data} = await client.send('Page.captureScreenshot', {
           format: 'jpeg', quality: 94, fromSurface: true, optimizeForSpeed: true,
         });
         const name = String(keyframes ? end : n).padStart(4, '0') + '.jpg';
         await writeFile(join(out, name), Buffer.from(data, 'base64'));
+        capture.frames++;
+        if (keyframes) capture.ticks.push(end);
         if (!(n % 90)) console.log(n, new Date().toISOString());
       }
       if (done) break;
@@ -57,6 +47,7 @@ export async function record(setup, maxSeconds = 45) {
     }
     const result = await page.evaluate(() => window.recorder.result());
     console.log({...result, events: result.events.length}, errors);
+    result.capture = capture;
     await writeFile(join(out, 'events.json'), JSON.stringify(result));
     assert.deepEqual(errors, []);
     assert.equal(result.errors, 0);
@@ -65,6 +56,38 @@ export async function record(setup, maxSeconds = 45) {
   } finally {
     await browser.close();
   }
+}
+
+export function recordingBrowser() {
+  return puppeteer.launch({
+    executablePath: process.env.CHROME_PATH ?? process.env.PUPPETEER_EXECUTABLE_PATH ?? '/usr/bin/google-chrome',
+    headless: true, pipe: true, protocolTimeout: 60000,
+    args: ['--no-first-run', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+      '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling',
+      '--disable-backgrounding-occluded-windows'],
+  });
+}
+
+export async function prepareRecording(page, url, viewport, {dry = false, seed} = {}) {
+  const materials = fileURLToPath(new URL('../src/audio/materials.ts', import.meta.url));
+  const {module: {MUSIC_MAP}} = await runnerImport(materials, {configFile: false});
+  if (url.startsWith('file:')) await page.setOfflineMode(true);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => {
+    if (m.type() === 'error' || /INVALID_OPERATION|INVALID_FRAMEBUFFER/.test(m.text())) errors.push(m.text());
+  });
+  await page.setViewport(viewport);
+  // 从首页开始由录制器掌管帧时钟，避免软件光栅化的标题页预先塞满渲染队列。
+  await page.evaluateOnNewDocument(seed => {
+    if (seed !== undefined) Math.random = () => ((seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296);
+    window.savedRAF = requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = fn => window.__game ? 0 : window.savedRAF(fn);
+  }, seed);
+  await page.goto(url, {timeout:60000});
+  await page.waitForFunction(() => window.__game?.state === 'title', {polling:75,timeout:90000});
+  await page.evaluate(install, {music: MUSIC_MAP, dry});
+  return errors;
 }
 
 // 以下函数在页面内执行。setup 只负责定义 advance(步数上限) 和 stats()，场景可提前结束这一批。
@@ -126,7 +149,7 @@ async function install({music, dry}) {
     if (track === id) return;
     // 同 SampleAudio.music：吞桥兽登场时，原曲在淡出结束 0.1 秒后暂停，打完续播。
     if (track === 'stage1' && (id === 'raid' || id === 'paper')) stage1Resume = clock() - since + (fade ?? 1) + .1;
-    since = clock() - (track === 'raid' && id === 'stage1' ? stage1Resume : 0);
+    since = clock() - ((track === 'raid' || track === 'paper') && id === 'stage1' ? stage1Resume : 0);
     track = id;
     emit({id: '@music', args: [id, fade]});
   };
@@ -157,7 +180,7 @@ async function install({music, dry}) {
   }
 
   window.recorder = {
-    tick, time, marks, preroll,
+    tick, time, marks, preroll, syncAnimations,
     get frame() { return filmed; },
     get track() { return track; },
     key: (code, down) => dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', {code})),

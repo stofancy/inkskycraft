@@ -1,0 +1,87 @@
+# 墨空开发与实战回归
+
+先在游戏仓库里运行以下命令。首次克隆用 `npm ci` 按锁文件安装依赖。
+
+```bash
+npm run doctor
+npm run check:changed -- --plan
+npm run check:changed
+```
+
+`doctor` 只诊断环境。完整浏览器工具链需要 Node 22.12+、Chrome 或 Chromium。找不到系统浏览器时会查看 Playwright 和 Puppeteer 的本机缓存。可显式指定 `CHROME_PATH` 或 `PUPPETEER_EXECUTABLE_PATH`。成片和关键帧拼图需要 FFmpeg，可设置 `FFMPEG_PATH`。切图和像素对比使用系统 `python3` 与 Pillow。字体生成工具可用 `npm run fonts:setup` 单独安装到 `.venv`。
+
+`npm run dev` 保留热更新。需要全屏试玩时可在带桌面的 Linux 或 WSL 环境运行 `npm run play`。它构建游戏，以固定的独立用户目录和 4173 端口保留存档。窗口关闭后退出预览，端口已占用时直接报错。
+
+## 按改动选检查
+
+| 任务 | 命令 | 主要覆盖 |
+| --- | --- | --- |
+| 日常开发 | `npm test` | 类型、逻辑、资源、真实键鼠开局和普通难度通关 |
+| 只跑逻辑 | `npm run lab -- test logic` | 图集、攻防、成长、商店、波次和演武入口，不启动浏览器 |
+| 从标题到结局 | `npm run e2e` | 操作、输入切换、通关、重走旅途与结局 |
+| 分支或战斗机制有变动 | `npm run check:gameplay` | 固定 11 项核心玩法检查 |
+| 救桥和纸龙 | `npm run lab -- test bridge dragon --shots` | 多项合并去重，保留逐场证据。纸龙还会检查不同位置的出招机会 |
+| 检查工具本身 | `npm run test:tools` | 命令解析、版本、资源、进程、视频、字体、坏包等独立测试 |
+| 全量验收 | `npm run lab -- test all --keep-going` | 全部验证器、救桥首帧、录制预演、混音、构建版和单文件 |
+| 查有哪些入口 | `npm run lab -- list` | 组合、单项和录制脚本的实时清单 |
+
+`check:changed` 合并暂存区、未暂存和未跟踪文件。用 `npm run check:changed -- --base HEAD~1` 覆盖最近一次提交，或传入已核对的分支名，从共同祖先开始计算差异。重命名检查新旧两端。只有文档改动或空工作区会提示未运行。选测按路径归组，改共享行为时应补跑对应场景。可用 `--plan` 预览。
+
+大部分检查默认省略可选截图，招式检查按固定时钟逐步运行，保存关键动作。`--shots` 增加完整连续帧和其余可选截图。`--bench` 运行对应脚本中耗时的性能采样，如 `npm run lab -- test moves sheets --bench`。软件光栅化结果仅用于同环境对比，不能推断实机帧率。
+
+## 看懂测试结果
+
+- `smoke` 在浏览器中用真实键鼠点击开始、切换光束、右移、拖画、验证配乐、暂停、恢复、二次确认回标题。不修改战斗状态。
+- `pilgrimage` 从空存档、默认射击和普通难度开始，固定种子 1745，保留碰撞和掉命，脚本操作三幕，下载本局画卷。跳过逐帧渲染和声音。检查 `journey.json` 和 `journey.png`。
+- `expansion` 在本轮构建版用无敌、自动射击和脚本操作分别跑三档难度，核对首领阶段、救援、商店与结局。`expansion-hard` 等名称可单独运行。
+- `test-menu` 用新构建版验收演武菜单。`file-test-menu` 使用新单文件。模拟手柄和模拟触摸的结果只说明输入路径可用。
+
+## 批量复现战斗镜头
+
+```bash
+npm run lab -- scenes
+npm run lab -- scene 1:RAID 1:SERPENT:3 --frames 0,60,120 --size 1440x900,1024x768,390x844
+npm run lab -- scene 3:KUN:1 --cast purple --frames 0,40,80,120,165
+```
+
+场景参数是幕号、游戏检查点和可选的首领阶段，例如 `1:SERPENT:3` 是第一幕纸龙第三段。用游戏演武入口进入场景，按 60 Hz 固定步进。默认截取第 0 和第 60 帧。帧 0 从进入指定遭遇、首领阶段或成功泼墨开始，取景时移除淡出的标题页副本。招式可选 `red`、`blue`、`purple`，演武使用五级泼墨。每种视口独立启动，检查 `scene.json` 和同名 PNG。采样点之间只推进逻辑，流体残留、粒子和显示时序以连续录制为准。
+
+## 录制、混音和切帧
+
+```bash
+npm run lab -- record all --dry --keep-going
+npm run lab -- record battle mantra paper-dragon --keyframes
+npm run lab -- record lifeline --compact --offline
+npm run lab -- record inheritance --video
+npm run lab -- test mix audio
+```
+
+- 先用 `--dry` 验证脚本和事件，无需 FFmpeg。默认 `--keyframes` 可生成 `contact.jpg`，先看构图和动作。
+- `--compact` 以 960×720、20 fps 录制，`--video` 以 1280×960、30 fps 录制。录制后自动离线混音、保留片尾录音、编码并逐帧解码检查帧率、声道、长度和峰值。查看 `clip.mp4`、`mix.json` 与 `events.json`。成片需实际试听对白、拟音和音乐。
+- `--offline` 让游戏从断网单文件运行。成片混音仍从同一份源码的本机服务读取配乐与音效逻辑。`test mix` 单独验证真实菜单录音到 WAV 的路径。
+- 只改音量、配乐或采样时，运行 `npm run lab -- remix "$RUN/record-lifeline"`，复用旧 JPEG 和事件序列，在新目录输出视频。动作、时点或事件变化后需要重新录制。
+- 透明分镜批量切帧可运行 `npm run lab -- slice ./原图 --grid 4x4 --size 256 --fps 12 --anchor bottom --keep-going`。也可列举多个 PNG 文件。仅读取指定目录第一层。可传 `--split grid`、`--count 12` 或 `--mode pingpong`。逐张检查输出目录的 `aligned/sheet.png`、`sheet.json`、独立帧、锚点抖动与首尾差异。原图、游戏素材都不会被覆盖。
+
+## 本地出包
+
+```bash
+npm run release:local
+npm run lab -- test package
+```
+
+第一条生成独立的 `build/dist/` 与 `pack/墨空.html`，验证新构建的菜单、三幕通关、三档辅助通跑和断网单文件。第二条只走离线包路径。发布目录逐项核对运行资源和许可。单文件逐项检查内嵌内容、两份字体许可、署名页和整体 SHA-256，校验通过后才替换目标。两条命令都只在本机运行。
+
+普通 `npm run build` 仍写入项目 `dist/`。`npm run offline -- /tmp/墨空.html` 可指定单个本机 HTML。更新中文文本后用 `npm run fonts:subset`，字集、字库、配置、脚本与输出校验一致会跳过生成。没有字体工具时沿用已提交子集并提示缺字。
+
+## 失败复跑和前后对比
+
+每批写入 `.shots/lab/` 下独立目录，用 `--out 路径` 可改输出父目录。打开 `index.html` 查看截图、视频、日志和耗时，`report.json` 供脚本读取。对比页引用原来的两组图片，保留两轮目录才可查看。
+
+```bash
+npm run lab -- retry "$RUN" --keep-going
+npm run lab -- compare "$BEFORE" "$AFTER"
+```
+
+上面的变量替换为终端打印的实际目录。默认遇错停止，`--keep-going` 继续执行独立项，依赖失败的项明确标记。重跑会新建目录，重建必要依赖。对比页按同名图的变化面积排序，列出每组用时、救援、损失、分数和素材差异。像素变化仅用于筛图。
+
+图形任务在同一台 Linux 机器的同一用户下排队。步骤低优先级串行执行，有 `taskset` 时子任务最多用四个可用逻辑核。用 `--timeout 600` 自定义每个子进程的秒数。Ctrl+C 取消并清理本次进程和临时浏览器，保留日志。测试不连接已运行的 Vite。排队或运行时切换分支、改动源文件会使旧结论失效，稳定后应重新核验。

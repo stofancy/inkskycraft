@@ -18,10 +18,13 @@ try {
     for (const reduced of [false, true]) {
       await page.setViewport({ width, height });
       await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }]);
-      await page.goto(`${base}?stage=1`, { waitUntil: 'networkidle0' });
+      await page.goto(`${base}?stage=1`, { waitUntil: 'load' });
       await page.waitForFunction(() => window.__game?.state === 'playing'); await page.evaluate(() => document.fonts.ready);
       await page.evaluate(() => {
         const g = window.__game, w = g.world;
+        // 世界已固定步进，手动在四个采样点完整绘制，避免每次键盘事件都把同一帧再次提交给 GPU。
+        window.drawSealFrame = g.render.bind(g);
+        g.render = () => {};
         g.update = () => {}; w.resetStage(); w.root.cancel(); w.enemies = []; w.bullets.clear();
         w.player.entering = 0; w.player.ink = 1; w.player.x = 520; w.player.y = 620; w.player.autoFire = false;
         window.sealTarget = w.spawn({ sprite: 'e_arraydisc', hp: 45, noCollide: true }, 450, 620);
@@ -63,7 +66,9 @@ try {
       const phases = [];
       for (const [name, age] of [['entry', .06], ['spring', .12], ['hold', .46], ['exit', 1.4]]) {
         const drawn = await page.evaluate(age => {
-          const g = window.__game; g.world.brush.stamps[0].t = age; g.render(); return window.sealDraw;
+          const g = window.__game; g.world.brush.stamps[0].t = age; window.sealDraw = null; window.drawSealFrame();
+          if (!window.sealDraw || g.r.gl.getError()) throw Error('未能正常绘制落印');
+          return window.sealDraw;
         }, age);
         assert.ok(drawn.alpha > 0); if (reduced) assert.equal(drawn.flash, 0);
         phases.push({ name, age, ...drawn });
@@ -106,6 +111,7 @@ try {
       report.cases.push({ viewport: [width, height], ...result, phases, placements, lifecycleRemoved: true });
     }
     if (process.argv.includes('--motion-only')) continue;
+    await page.evaluate(() => { window.__game.render = window.drawSealFrame; });
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
     const performanceSamples = await page.evaluate(async () => {
       const g = window.__game, brush = g.world.brush, render = g.render.bind(g);

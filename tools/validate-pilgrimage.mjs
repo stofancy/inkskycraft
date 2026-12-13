@@ -28,7 +28,9 @@ try {
   await page.waitForFunction(() => window.__game?.state === 'title', { polling: 100, timeout: 60000 });
   const report = await page.evaluate(pilgrimage);
   const ink = report.ending?.signatures;
-  console.log(JSON.stringify({...report, ending: report.ending && {...report.ending, signatures:ink?.map(p=>p.length/2)}}, null, 2));
+  const summary = JSON.stringify({...report, ending: report.ending && {...report.ending, signatures:ink?.map(p=>p.length/2)}}, null, 2);
+  console.log(summary);
+  if (process.argv[4]) await writeFile(process.argv[4], summary + '\n');
   assert.deepEqual(errors, []);
   assert.equal(report.state, 'ending', '普通路线未抵达结局，检查最后一幕的事件与提示');
   assert.deepEqual(report.stages.map(s => s.stage), [1, 2, 3]);

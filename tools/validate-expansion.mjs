@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 // CLI: node tools/validate-expansion.mjs [服务URL] [额外URL参数: diff=normal&weapon=purple&power=8]
-export async function runValidation(extra = '', base = 'http://127.0.0.1:5180/') {
+export async function runValidation(extra = '', base = 'http://127.0.0.1:5180/', out = '.shots/expansion') {
  const url = new URL(base);
  const defaults = { god:'1', autofire:'1', bot:'1', power:'8', weapon:'purple', diff:'normal' };
  for (const [key,value] of Object.entries(defaults)) if (!url.searchParams.has(key)) url.searchParams.set(key,value);
@@ -24,7 +24,7 @@ export async function runValidation(extra = '', base = 'http://127.0.0.1:5180/')
  const browser = await puppeteer.launch({executablePath:process.env.CHROME_PATH ?? '/usr/bin/google-chrome',
    headless:true,pipe:true,protocolTimeout:600000,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader',
    '--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required','--no-first-run']});
-mkdirSync('.shots/expansion',{recursive:true});
+mkdirSync(out,{recursive:true});
 const errors=[], report={url:url.href,parameters,bundle:[],expected:{bodies:expectedBodies,types:expectedTypes,milestones:4,shops:[2,4],rescues:expectedRescues,phases:expectedPhases},input:[],stages:[],errors};
 try {
  const page=await browser.newPage();await page.setViewport({width:1152,height:960});
@@ -42,7 +42,7 @@ try {
  report.runtime=await page.evaluate(()=>({difficulty:window.__game.world.diffId,quantity:window.__game.world.diff.quantity,enemyCount:window.__game.world.diff.enemyCount}));
  if(report.runtime.difficulty!==parameters.diff || report.runtime.quantity!==quantity || report.runtime.enemyCount!==quantity) throw new Error(`构建难度与验收参数不匹配 ${JSON.stringify(report.runtime)}`);
  await new Promise(r=>setTimeout(r,3500));
- await page.screenshot({path:'.shots/expansion/title.png'});
+ await page.screenshot({path:resolve(out,'title.png')});
  // 停下主循环，键盘事件仅由下面的固定步长轮询读取。
  await page.evaluate(async()=>{
    const frame=new Promise(resolve=>requestAnimationFrame(resolve));
@@ -224,7 +224,7 @@ try {
     await page.evaluate(()=>window.__game.input.poll());
     await new Promise(resolve=>setTimeout(resolve,450));
   }
-  await page.screenshot({path:`.shots/expansion/stage${stage}-results.png`});
+  await page.screenshot({path:resolve(out,`stage${stage}-results.png`)});
   if(r.events.filter(e=>e.action==='boss').length!==1 || r.challengeFail || r.challengeSuccess!==1)throw new Error('首领封印未实际结算');
   if(r.shops.join()!=='2,4' || r.talents.length!==stage*3)throw new Error(`第${stage}幕补给或成长次数有误`);
   if(r.rescued!==expectedRescues[stage-1])throw new Error(`第${stage}幕支援目标未完成`);
@@ -254,15 +254,15 @@ try {
    saved:[...document.querySelectorAll('.end-record li')].map(row=>row.querySelectorAll('.lantern.lit').length),
    score:document.querySelector('.end-score b')?.textContent,
  }));
- await page.screenshot({path:'.shots/expansion/ending.png'});
+ await page.screenshot({path:resolve(out,'ending.png')});
  if(report.ending.saved.join()!==expectedRescues.join() || report.ending.score!==report.stages[2].score.toLocaleString('en-US'))throw new Error('尾声与三幕救援或总分不一致');
  if(errors.length)throw new Error(errors.join('\n'));
  report.complete=true;console.log('真实反制/闭环、三关内容与终章通过');
 } catch (error) {
  report.complete=false; report.failure=error.stack ?? String(error); throw error;
-} finally {writeFileSync('.shots/expansion/validation.json',JSON.stringify(report,null,2));await browser.close();}
+} finally {writeFileSync(resolve(out,'validation.json'),JSON.stringify(report,null,2));await browser.close();}
 
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
- await runValidation(process.argv[3] ?? '', process.argv[2] ?? 'http://127.0.0.1:5180/');
+ await runValidation(process.argv[3] ?? '', process.argv[2] ?? 'http://127.0.0.1:5180/', process.argv[4]);
 }

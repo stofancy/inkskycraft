@@ -1,22 +1,28 @@
 // CHROME_PATH=... node tools/render-mix.mjs 事件.json 输出.wav http://127.0.0.1:15745/
 // 输入为 {duration,events:[{t,id,opts?}, ...]}，时间单位为秒。@music、@slow、@brush
 // 的 args 是对应游戏调用的参数。@music 可带 offset，指定这次切入录音的播放位置。
+// media.mjs 加 --tail 时预留最长录音「循声寻舟」及淡出的空间，按实际响起的片段裁切。
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import puppeteer from 'puppeteer-core';
 
-const [input, output, base = 'http://127.0.0.1:15745/'] = process.argv.slice(2);
-if (!input || !output || resolve(input) === resolve(output)) {
-  throw Error('用法：node tools/render-mix.mjs 输入.json 输出.wav [本机 Vite URL]');
+const args = process.argv.slice(2);
+const tail = args.at(-1) === '--tail';
+if (tail) args.pop();
+const [input, output, base = 'http://127.0.0.1:15745/'] = args;
+if (!input || !output || resolve(input) === resolve(output) || args.length > 3) {
+  throw Error('用法：node tools/render-mix.mjs 输入.json 输出.wav [本机 Vite URL] [--tail]');
 }
 const url = new URL(base);
 if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
   throw Error('仅支持本机 Vite 开发服务');
 }
-const { duration, events } = JSON.parse(await readFile(input, 'utf8'));
+// 开发回归用菜单的真实录音检查从事件调度到 WAV 的整条路径。
+const { duration, events } = input === '--check' ? {duration:1.25,events:[{t:.1,id:'menu_ok'}]}
+  : JSON.parse(await readFile(input, 'utf8'));
 const rate = 48000;
-const frames = Math.round(duration * rate);
-if (!Number.isFinite(duration) || !Array.isArray(events) || frames < 1 || 36 + frames * 4 > 0xffffffff) {
+const frames = Math.round(duration * rate) + (tail ? 6 * rate : 0);
+if (!Number.isFinite(duration) || duration <= 0 || !Array.isArray(events) || frames < 1 || 36 + frames * 4 > 0xffffffff) {
   throw Error('事件文件缺少有效的 duration 或 events');
 }
 for (const [i, e] of events.entries()) {
@@ -101,8 +107,13 @@ try {
     const failed = Object.keys(samples.status).filter(id => samples.status[id] === 'failed');
     if (failed.length) throw Error('录音加载失败：' + failed.join(', '));
     const record = samples.record.bind(samples);
+    const voices = new Set();
+    let soundEnd = 0;
     samples.record = (id, name) => {
       heard[id] = (heard[id] ?? 0) + 1;
+      const clip = samples.buffers.get(name);
+      if (clip) soundEnd = Math.max(soundEnd, ctx.currentTime + clip.duration);
+      if (VOICE_EVENTS[id]?.includes(name)) voices.add(name);
       record(id, name);
     };
 
@@ -223,9 +234,12 @@ try {
     }
     if (!Number.isFinite(peak)) throw Error('混音结果含非有限数值');
     const dB = v => (20 * Math.log10(v)).toFixed(2);
-    return { requested, heard, starts, peakDBFS: dB(peak), rmsDBFS: dB(Math.sqrt(power / (frames * 2))), clipped };
+    return { requested, heard, starts, soundEnd, voices: [...voices],
+      peakDBFS: dB(peak), rmsDBFS: dB(Math.sqrt(power / (frames * 2))), clipped };
   }, { frames, rate, events });
   if (cursor !== wav.length) throw Error('PCM 长度不完整');
+  if (input === '--check' && (stats.heard.menu_ok !== 1 || !Number.isFinite(+stats.peakDBFS) || stats.clipped))
+    throw Error('应听到一次无削波的菜单录音 ' + JSON.stringify(stats));
   await writeFile(output, wav);
   console.log(JSON.stringify({ output, duration: frames / rate, rate, channels: 2, events: events.length, ...stats }));
 } finally {

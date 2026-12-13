@@ -3,8 +3,8 @@ import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 
-const out = process.argv[3] ?? '.shots/raid';
-mkdirSync(out, { recursive: true });
+const out = process.argv[3] === '--no-shots' ? null : process.argv[3] ?? '.shots/raid';
+if (out) mkdirSync(out, { recursive: true });
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', headless:true, pipe:true,
   args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'],
@@ -56,14 +56,15 @@ try {
       returning:b?.returning, exposed:b?.exposed,
       target:b?.attack?.worker, x:w.player.x, y:w.player.y};
   });
-  const shot = async name => {
+  const shot = async (name, layout = false) => {
+    if (!out && !layout) return;
     // 等视口切换触发的 resize 完成。否则画布可能在提交场景后、截图之前被清空。
     await page.evaluate(async()=>{
       await window.nextFrame();
       window.__game.render();
       await window.nextFrame();
     });
-    await page.screenshot({path:out+'/'+name+'.png'});
+    if (out) await page.screenshot({path:out+'/'+name+'.png'});
     console.log(name,JSON.stringify(await state()));
   };
   const draw = async pts => {
@@ -80,7 +81,7 @@ try {
   };
   assert.equal((await state()).training,false);
   await page.keyboard.down('z');
-  await go(1.6); await shot('01-raid');
+  await go(1.6); await shot('01-raid', true); // 首次绘制创建提示层
   const bridge = async () => {
     await draw([[230,760],[385,757]]);
     assert.equal((await state()).built,false,'半笔不能建桥');
@@ -123,8 +124,10 @@ try {
   assert.equal(guarded.phase,'growth');
   assert.equal(guarded.saved,3);
   assert.ok(guarded.returned>=12);
-  const retryBridge = '[data-action="retry-bridge"]';
-  const outcome = () => page.$eval('.rest-title', el=>el.textContent);
+  // 退场动画期间上一张面板仍在 DOM 里，操作只针对当前面板。
+  const active = '.scr.on:not([aria-hidden="true"]) ';
+  const retryBridge = active + '[data-action="retry-bridge"]';
+  const outcome = () => page.$eval(active + '.rest-title', el=>el.textContent);
   assert.match(await outcome(),/3 \/ 3.*三人平安过桥.*三根供墨桩/);
   assert.equal(await page.$(retryBridge),null,'全员上岸后不再推荐重来');
   await page.evaluate(()=>start());
@@ -176,7 +179,7 @@ try {
   await page.keyboard.down('c'); await tick(1); await fly('ArrowRight',62);
   await page.keyboard.up('c'); await tick(2);
   assert.equal((await state()).built,true,'方向键应能从左至右搭桥');
-  await go(3.55); await shot('08-keyboard');
+  await go(3.55); await shot('08-keyboard', true); // 横竖屏切换后同步指针坐标
   const [x,y]=await page.evaluate(()=>{
     const a=window.__game.world.bridge.firePath;
     return [(a.x0+a.x)/2,(a.y0+a.y)/2];
@@ -355,7 +358,7 @@ try {
       tick(38);
     },crew);
     if(crew===3) {
-      await new Promise(resolve=>setTimeout(resolve,850)); // 等工头说完，保持战场逻辑定格
+      if (out) await new Promise(resolve=>setTimeout(resolve,850)); // 等工头说完，保持战场逻辑定格
       await shot('09-support');
     }
     await tick(104);

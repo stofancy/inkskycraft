@@ -73,9 +73,14 @@ try {
     if(s.frames.length!==e.def.sheet.count || !s.mask.some(v=>v))throw new Error('图集帧数或透明遮罩错误');
     return {id:e.id,frames:s.frames.length,pivot:s.pivot,maskCells:s.mask.reduce((n,v)=>n+v,0),size:[s.w,s.h]};
   }));
+  await scene.evaluate(() => {
+    const g=window.__game;
+    window.drawSheet=g.render.bind(g);
+    g.render=()=>{};
+  });
   for (const t of [0,.0625,.1875,.3125,.5,.75,1,1.25,1.5,2,3,4,5]) {
     const data = await scene.evaluate(time => {
-      const g=window.__game,a=window.__sheets;a.seek(time);g.render();
+      const g=window.__game,a=window.__sheets;a.seek(time);window.drawSheet();
       const part=a.entries.find(e=>e.id==='boss').entity;const root=part.anchor('root'); const joint=part.parent.local(part.offX,part.offY);
       const error=Math.hypot(root.x-joint.x,root.y-joint.y);
       if(error>1e-7)throw new Error('分镜与骨骼挂点失去对齐');
@@ -85,22 +90,25 @@ try {
     report.frames.push(data);await page.screenshot({path:`${out}/gallery-${t.toFixed(4)}.png`});
   }
   // 同一时间对照 shader 形变开关，另留夜景/云海透明边缘证据。
-  await scene.evaluate(()=>{window.__sheets.seek(.3125);window.__sheets.setDeform(false);window.__game.render()});
+  await scene.evaluate(()=>{window.__sheets.seek(.3125);window.__sheets.setDeform(false);window.drawSheet()});
   await page.screenshot({path:`${out}/deform-off.png`});
   for(const stage of [2,3]){
-    await scene.evaluate(s=>{window.__game.r.setBackground(`stage${s}`);window.__game.render();if(window.__game.r.gl.getError()!==0)throw new Error('背景切换 WebGL 错误')},stage);
+    await scene.evaluate(s=>{window.__game.r.setBackground(`stage${s}`);window.drawSheet();if(window.__game.r.gl.getError()!==0)throw new Error('背景切换 WebGL 错误')},stage);
     await page.screenshot({path:`${out}/gallery-stage${stage}.png`});
   }
   await page.setViewport({width:900,height:1200});
-  await scene.evaluate(()=>{window.__game.r.setBackground('stage1');window.__sheets.setDeform(true);window.__sheets.seek(.3125);window.__game.render()});
+  await scene.evaluate(async()=>{
+    await new Promise(requestAnimationFrame);
+    window.__game.r.setBackground('stage1');window.__sheets.setDeform(true);window.__sheets.seek(.3125);window.drawSheet();
+  });
   await page.screenshot({path:`${out}/gallery-900x1200.png`});
   await page.setViewport({width:1600,height:1000});
-  report.performance=await scene.evaluate(async()=>{
+  report.performance=process.argv.includes('--no-bench') ? null : await scene.evaluate(async()=>{
     const g=window.__game,r=g.r,a=window.__sheets;
     const debug=r.gl.getExtension('WEBGL_debug_renderer_info');
     const hardware=debug?r.gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):'unknown';
     r.startTimer('frame');
-    const render=g.render.bind(g);g.render=()=>{};
+    const render=window.drawSheet;
     async function sample(active){
       const cpu=[],gpu=[],interval=[];let previous=performance.now();
       for(let i=0;i<180;i++){
