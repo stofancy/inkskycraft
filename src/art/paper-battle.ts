@@ -399,10 +399,20 @@ function register(c:Ctx,w:World,r:PaperRegister) {
   c.save(); c.globalAlpha=stamp.alpha;
   const {goal,progress:t}=r, x=goal.x, y=goal.y;
   const radius=57+47*(1-t);
+  if (r.lit===1 && r.canTrace && Math.abs(stamp.x-x)>64) {
+    // 扎在落点上的朱绳随印收短，把真印、描圈位置和危险区分开。
+    const d=Math.sign(stamp.x-x);
+    c.save();
+    c.beginPath();
+    c.moveTo(stamp.x-d*40,stamp.y+48);
+    c.quadraticCurveTo(x+d*58,stamp.y+55,x+d*radius*.65,y-radius*.76);
+    outline(c,t>0?danger:amber,3);
+    c.restore();
+  }
   ring(c,x,y,radius,danger);
   c.save(); c.setLineDash([8,11]); c.lineDashOffset=-w.t*61; ring(c,x,y,radius+13,amber); c.restore();
   meter(c,stamp.x,stamp.y-71*stamp.scaleY,116,stamp.hpFrac,danger);
-  const left=stamp.x>450;
+  const left=r.lit===1 ? r.hoverX>x : stamp.x>450;
   if (r.canTrace) {
     // 红圈是即将砸下的位置，笔尖要去截住上方真印。青弧和手柄描画半径一致。
     c.save(); c.translate(stamp.x,stamp.y);
@@ -417,8 +427,23 @@ function register(c:Ctx,w:World,r:PaperRegister) {
   if (!r.landed) {
     const path = w.brush.pts;
     const ready = w.brush.tracing && path.length>30 && Math.hypot(path[0]-path[path.length-2],path[1]-path[path.length-1])<25;
-    const hint = ready ? '松手夺印' : r.lit===1 ? '侧移避印' : '圈印护船';
-    message(c,hint,clamp(x+(left?-171:171),85,815),y-52,ready?mint:ivory);
+    const around = r.canTrace && w.brush.active &&
+      (w.brush.tracing || Math.hypot(path[0]-stamp.x,path[1]-stamp.y)<135);
+    const hint = ready ? '松手夺印' : around ? '圈住大印' :
+      r.lit===1 ? (t>0 ? '侧移避印' : '等红圈停') : '圈印护船';
+    // 落点一侧可能停着云梭，夺印提示紧跟真印，别把玩家引去圈船。
+    const edge = r.lit===1 && (left ? x<248 : x>652);
+    let labelX = clamp(x+(left?-184:184),80,820);
+    let labelY = y-52;
+    if (r.lit===1 && (around || edge || (Math.abs(labelX-r.ship.x)<138 && Math.abs(labelY-r.ship.y)<116))) {
+      labelX = r.hoverX;
+      labelY = r.hoverY-120;
+      if (labelY<90 || Math.abs(labelX-450)<208 && labelY<540) {
+        labelX = clamp(edge ? r.hoverX+(left?162:-162) : x+(left?-184:184),80,820);
+        labelY = y+54;
+      }
+    }
+    message(c,hint,labelX,clamp(labelY,64,1140),ready?mint:ivory);
   }
   c.restore();
 }

@@ -118,6 +118,30 @@ try {
       check(link.cut < Infinity && b.tether?.stagger > 0, route + '未让纸龙松爪后仰');
     }
 
+    // 自动开火也要给玩家留出侧移、夺印或飞到印下正射的时间。
+    for (const action of ['stay','trace','shoot']) {
+      const {register:book}=start(3);
+      g.testRun.god=false;
+      Object.assign(p,{power:4,missile:1,autoFire:true});
+      dispatchEvent(new KeyboardEvent('keydown',{code:'ShiftLeft'}));
+      until(()=>book.progress>.12,'自动射击提前代打官印');
+      const seal=book.stamp;
+      check(book.canTrace && book.lit===1 && Math.abs(seal.x-p.x)>120, '大印没有侧悬');
+      if (action==='trace') {
+        hold(54,'KeyC');
+        check(book.returning && book.loosened && !book.stamp, '自动射击打断夺印');
+      } else if (action==='shoot') {
+        dispatchEvent(new KeyboardEvent('keyup',{code:'ShiftLeft'}));
+        hold(22,seal.x>p.x?'ArrowRight':'ArrowLeft');
+        until(()=>!book.stamp||book.landed,'瞄准后大印没有落下');
+        check(book.loosened && !book.landed && seal.hp<=0 && !p.deathbombT,'对准大印没能打落');
+      } else {
+        until(()=>p.deathbombT>0,'原地持续开火意外躲过落印');
+        check(book.landed && book.goal.x===p.x,'大印偏离预告');
+      }
+      dispatchEvent(new KeyboardEvent('keyup',{code:'ShiftLeft'}));
+    }
+
     const order = start(3), r = order.register;
     until(() => r.stamp && r.progress > .1, '缺少落印预警');
     const {x, y} = r.stamp;

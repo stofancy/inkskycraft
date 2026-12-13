@@ -56,6 +56,11 @@ export class PaperRegister {
   landed = false;
   private trail: (Point & {at:number})[] = [];
   get left() { return Number(this.rows[0].burnedAt===Infinity) + Number(this.rows[1].burnedAt===Infinity); }
+  get hoverX() {
+    const side=this.stamp?.data.side;
+    return side ? clamp(this.goal.x+side*154,96,804) : this.goal.x;
+  }
+  get hoverY() { return Math.max(90,this.goal.y-(this.lit===1 ? 144 : 113)); }
   get canTrace() { return !!this.stamp && !this.landed && this.w.t-this.stampAt>=FLIGHT; }
 
   private get hint() {
@@ -110,7 +115,9 @@ export class PaperRegister {
     this.stamp = w.spawn({sprite:'pd-stamp', hp:61, noCollide:true},head.x,head.y);
     this.stamp.phaseLock = true;
     this.stamp.data.contentRole = 'part';
+    // 追朱雀的印从侧面悬起，避免不动时机头的自动火力先替玩家打碎。
     this.stamp.data.start = {x:head.x,y:head.y};
+    this.stamp.data.side = this.lit===1 ? (w.player.x>450 ? -1 : 1) : 0;
     head.data.stampHit = this.stamp;
     w.sfx('warning',{vol:.55});
   }
@@ -174,15 +181,19 @@ export class PaperRegister {
       return;
     }
     const age = w.t-this.stampAt;
-    stamp.data.shotArmor = age < FLIGHT ? .45 : 1;
+    const side = stamp.data.side;
     const center = this.lit === 1 ? w.player : ship;
     const lock = 1.25, warn = 1.45 * w.difficulty.warn;
     if (age < lock) this.goal = {x:center.x,y:center.y};
     const k = smooth(clamp(age/FLIGHT,0,1)), start = stamp.data.start;
     this.progress = clamp((age-lock)/warn,0,1);
     const drop = smooth(clamp((age-lock-warn)/.18,0,1));
-    stamp.x = lerp(start.x,this.goal.x,k);
-    stamp.y = lerp(start.y,Math.max(90,this.goal.y-113),k);
+    stamp.x = lerp(lerp(start.x,this.hoverX,k),this.goal.x,drop);
+    stamp.y = lerp(start.y,this.hoverY,k);
+    // 飞到印下能打满正面，侧面的雷弧仍有伤害。被追的名签、云梭和圈印另行处理。
+    const aligned = Math.abs(w.player.x-stamp.x)<70;
+    stamp.data.shotArmor = !side ? (age < FLIGHT ? .45 : 1)
+      : age < FLIGHT ? .3 : aligned ? 1.25 : .38;
     stamp.y = lerp(stamp.y,this.goal.y,drop);
     stamp.scaleX = stamp.scaleY = 1.22 - drop * .26;
     stamp.angle = (1-k)*1.8;
