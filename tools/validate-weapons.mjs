@@ -132,13 +132,16 @@ try {
 
     // 从实际送绘的主干、光带和羽光读取端点，避免只测内部标志位。
     function draw() {
-      const rays = [], tips = [], arcs = [], gun = p.gun('gun');
+      const rays = [], tips = [], crests = [], arcs = [], gun = p.gun('gun');
       const r = Object.create(w.r);
       r.ribbonMid = Object.create(w.r.ribbonMid);
       r.impact = Object.create(w.r.impact);
       r.thunder = Object.create(w.r.thunder);
       r.ribbonMid.line = (ax, ay, bx, by) => {
-        if (Math.min(ay, by) < gun.y - 100) rays.push(ay < by ? [ax, ay] : [bx, by]);
+        // 光带和光芯从枪口发出。沿途的短水纹和紫电分枝独立检查，不当作第三条主光束。
+        if (Math.min(ay, by) >= gun.y - 100) return;
+        if ((ax===gun.x && ay===gun.y) || (bx===gun.x && by===gun.y)) rays.push(ay < by ? [ax, ay] : [bx, by]);
+        else if (p.weapon==='blue') crests.push([ax,ay,bx,by]);
       };
       r.impact.feather = (_, y, angle, size, color) => {
         if (color === 'blue' && y < gun.y) tips.push(y - size * Math.cos(angle));
@@ -154,7 +157,7 @@ try {
         }
       };
       p.draw(r, w.real);
-      return { rays, tips, arcs };
+      return { rays, tips, crests, arcs };
     }
     // 战车中心尚未入射程。铜雀横向拉宽时，横宽也不应算入纵向锁定距离。
     setup('purple', 1, []);
@@ -249,6 +252,7 @@ try {
     assert.ok(Math.hypot(x - shield.stop.x, y - shield.stop.y) < 1e-5, '斜射光带应止于护盾命中点');
   }
   assert.ok(shield.blocked.tips.every(y => y >= shield.stop.y), '羽光穿盾');
+  assert.ok(shield.blocked.crests.length && shield.blocked.crests.every(([,ay,,by])=>Math.min(ay,by)>=shield.stop.y),'水纹越过盾面');
   assert.ok(shield.open.rays.length && shield.open.rays.every(([, y]) => y < 0), '解锁后光束仍被截断');
   assert.ok(!shield.changed.rays.length && shield.changed.arcs.length, '换紫电首帧仍残留青束或缺少雷弧');
   assert.deepEqual(result.locks.fresh, [8, 2]);

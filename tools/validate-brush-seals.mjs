@@ -70,6 +70,31 @@ try {
       return {grace,chain,xp,total,fresh,damp,opened};
     }
     const spaced=wet(1), smeared=wet(3);
+    // 首领弹口的静止弹只化金。有延时的弹从起飞算，近身反击与正常接弹仍可蓄势。
+    function intercept(y,age,delay=0,sealed=false) {
+      setup();
+      p.x=450; p.y=980; p.entering=0;
+      const boss=w.spawn({sprite:'m_leigong',hp:2000,boss:{name:'雷公',phases:2},noCollide:true},450,270);
+      boss.phaseLock=true;
+      w.bossPhaseLimit=60;
+      const b=w.bullets.spawn(450,y,Math.PI/2,160,{delay});
+      b.age=age;
+      w.riposte.catch(b,sealed);
+      for(let k=0;k<64;k++)w.riposte.update(1/60);
+      const {count,charge}=w.riposte;
+      return [b.dead,w.items.list.length,count,charge,boss.maxHp-boss.hp];
+    }
+    const catches=[intercept(280,0),intercept(280,.48,.32,true),intercept(305,.23),
+      intercept(810,2),intercept(810,2,0,true),intercept(930,.08)];
+    setup();
+    p.x=450; p.y=980; p.entering=0;
+    const pursuer=w.spawn({sprite:'m_leigong',hp:2000,boss:{name:'雷公',phases:2},noCollide:true},450,270);
+    pursuer.phaseLock=true;
+    w.bossPhaseLimit=60;
+    for(let i=0;i<6;i++)w.riposte.catch(w.bullets.spawn(450,940,0,100,{}));
+    const surge=[w.riposte.count,w.riposte.rush,w.riposte.charge];
+    for(let k=0;k<420;k++)w.riposte.update(1/60);
+    surge.push(w.riposte.rush,pursuer.maxHp-pursuer.hp);
     setup();
     const root = w.spawn({sprite:'m_leigong',hp:2000,boss:{name:'雷公',phases:2},noCollide:true},450,270);
     root.phaseLock=true;
@@ -148,12 +173,21 @@ try {
     const waiting = shield.active;
     for (let i = 0; i < 60; i++) w.tick(1 / 60);
     return { once, retraced, split, overlap, refreshed, magnet, short, protectedTime, early, late, longer, waiting,
-      shortCut, fullCut, drum, latch, spaced, smeared, taps, light,
+      shortCut, fullCut, drum, latch, spaced, smeared, taps, light, catches, surge,
       blocked: delayed.dead && !hard.dead && shield.count === 1 };
   });
   console.log(result);
   assert.deepEqual(errors, []);
   assert.deepEqual(result.retraced, result.once);
+  const [fresh,held,leaving,far,ring,near]=result.catches;
+  assert.deepEqual(fresh,[true,1,0,0,0]);
+  assert.deepEqual(held,fresh);
+  assert.deepEqual(leaving.slice(0,4),[true,1,1,1]);
+  assert.ok(leaving[4]>0 && far[4]>leaving[4]*3 && near[4]>far[4]);
+  assert.equal(ring[4],far[4]*2);
+  assert.deepEqual(near.slice(0,4),[true,1,1,2]);
+  assert.deepEqual(result.surge.slice(0,4),[6,5,0,0]);
+  assert.ok(result.surge[4]>6*near[4] && result.surge[4]<260);
   const {shortCut,fullCut,drum,latch} = result;
   assert.ok(fullCut[1]>fullCut[0]*2.9 && fullCut[1]<100, '完整一挥应有两道回笔');
   assert.ok(shortCut.every((n,i)=>n>0 && n<fullCut[i]*.22), '极短划不能靠回笔取得全额伤害');

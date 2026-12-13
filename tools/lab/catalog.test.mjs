@@ -24,7 +24,7 @@ test('所有检查均可执行一次。打包、三档预览、单文件检查�
   for (const [i,step] of plan.entries()) {
     for (const id of step.needs) assert.ok(ids(plan.slice(0,i)).includes(id), step.id);
   }
-  for (const id of ['weapons','firepower','graze','formations','sparrow','mantra','mantra-tactics','paper',
+  for (const id of ['weapons','firepower','boss-builds','graze','formations','sparrow','mantra','mantra-tactics','paper',
     'inheritance','raid','lifeline','direct-moves','brush-seals','drill-path','trace','pilgrimage'])
     assert.ok(groups.gameplay.includes(id), '缺少实战检查 ' + id);
   assert.ok(!checks.includes('moves-expanded') && !recordings.includes('game'));
@@ -100,6 +100,8 @@ test('关键模块选中自己的实战脚本，通关、机关和画面断言�
     'src/ui/index.ts':['integration'],
     'src/game/player.ts':['piloting','combat','paper','firepower','graze'],
     'src/game/graze.ts':['graze','firepower'],
+    'src/game/riposte.ts':['brush-seals','boss-builds','firepower'],
+    'src/stages/stage2_pagoda.ts':['boss-builds','firepower'],
     'src/stages/stage1_boss.ts':['guardian','sparrow','firepower'],
     'src/stages/stage2_enemies.ts':['formations'],
     'src/main.ts':['cadence','controls','touch','input-handoff'],

@@ -71,12 +71,15 @@ export function brushImpact(e: Enemy, closed = false): number {
   const hull = salvoTarget(e);
   if (!hull.def.boss || (closed && e.def.sealBreak)) return 1;
   // 破绽时落笔更值。瞄准系数只影响枪弹，画笔不要求战机也飞到该列。
-  return (e.data.shotArmor ?? 1) > 1 || e.data.charging ? .62 : .32;
+  const open = e.data.shotArmor > 1 || e.data.charging;
+  // 小机关可以同时切到两三件，还会连带削减本体血量。圈封仍可单点破甲。
+  if (closed || e===hull) return open ? .62 : .32;
+  return open ? .21 : .105;
 }
 
 // 同一笔的正斩和两次回锋共享落墨时机。换目标、换阶段或主动抓住新破绽可以立即再斩。
-export interface Cut { angle: number; force: number; struck: Map<Enemy,number> }
-export const INK_DRY = 1.35;
+export interface Cut { angle: number; force: number; spread: number; struck: Map<Enemy,number> }
+export const INK_DRY = 1.65;
 
 export function wetCut(e:Enemy,t:number) {
   const ink=e.cut;
@@ -97,8 +100,9 @@ export function cutPower(e:Enemy,t:number,cut:Cut):number {
     e.cut = {angle:cut.angle-e.angle,force:cut.force,until:ink?.until ?? t+INK_DRY,
       phase:hull.data.phase,open:e.data.shotArmor > 1 || !!e.data.charging};
   }
-  cut.struck.set(e,power);
-  return power;
+  const share = power*cut.spread;
+  cut.struck.set(e,share);
+  return share;
 }
 
 export class Enemy {

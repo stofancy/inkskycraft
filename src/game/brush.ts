@@ -5,7 +5,7 @@ import { firstArtOrigin } from '../art/first-art';
 import { PK } from '../gl/particles';
 import type { Renderer } from '../gl/renderer';
 import { RS } from '../gl/ribbons';
-import { brushImpact, cutPower, type Enemy } from './enemy';
+import { brushImpact, cutPower, salvoTarget, type Enemy } from './enemy';
 import type { World } from './world';
 import { BANKS, DECK } from './ink-trial';
 import { PLAY_H, PLAY_W } from '../types';
@@ -98,6 +98,7 @@ export class Brush {
         const target = d.tell?.kind==='lion' ? e : d.tell?.echo as Enemy | undefined;
         if (target && !target.dead) return [target.x,target.y-90,90];
       }
+      if (d.bloom!==undefined && d.charging) return [e.x,e.y-88,88];
       if (d.cue === 'paper' && d.paperPen) return d.paperPen(left);
       if (d.cue === 'firstArt') return firstArtOrigin(this.w, left);
       if (d.cue === 'convoy' && d.axle) return [left ? d.axle.right : d.axle.left, d.axle.y];
@@ -418,9 +419,10 @@ export class Brush {
         e.data.lastSealedAt = w.t;
         const boss = e.phaseLock || !!e.def.boss;
         if (!boss && !e.parent?.phaseLock) e.sealed = Math.max(e.sealed, sealDuration);
-        if (e.hp <= 0 || (e.data.sealImpactUntil > w.t && e.data.sealPhase === e.data.phase)) continue;
+        const phase=salvoTarget(e).data.phase;
+        if (e.hp <= 0 || (e.data.sealImpactUntil > w.t && e.data.sealPhase === phase)) continue;
         e.data.sealImpactUntil = w.t + sealDuration;
-        e.data.sealPhase = e.data.phase;
+        e.data.sealPhase = phase;
         sealedEnemies++;
         w.damage(e, (boss ? 260 : 160) * w.progression.brushMods.damageScale * brushImpact(e,true), e.x, e.y, true, 'ink');
       }
@@ -486,11 +488,15 @@ export class Brush {
     // 短划按跨度发力，原地涂墨只做轻伤。跨过 72 单位就能击穿阵眼，回笔继承力度。
     const force = clamp((span - 24) / 48, .1, 1) ** 2;
     const angle = Math.atan2(pts[pts.length-1]-pts[1],pts[pts.length-2]-pts[0]);
-    const cut = {angle, force, struck:new Map<Enemy,number>()};
+    // 同一笔斩中首领左右两翼，比只斩一翼总伤更高。不能在多部件重合处翻数倍。
+    let parts=0;
+    for (const e of hitSet) if (salvoTarget(e).def.boss) parts++;
+    const spread=parts>1 ? 1/Math.sqrt(parts) : 1;
+    const cut = {angle, force, spread, struck:new Map<Enemy,number>()};
     let credit = 0;
     for (const e of hitSet) {
       const power = cutPower(e,w.t,cut);
-      if (!this.sawWetCut && power < force*.5 && force >= .5) {
+      if (!this.sawWetCut && power < force*spread*.5 && force >= .5) {
         this.sawWetCut = true;
         w.ui.popup(clamp(e.x,210,690),Math.max(162,e.y-110),'等朱痕退去再斩','info');
       }

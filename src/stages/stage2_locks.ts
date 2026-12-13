@@ -1,4 +1,4 @@
-import { clamp, Ease, lerp } from '../core/math';
+import { approach, clamp, Ease, lerp } from '../core/math';
 import type { Co, G, PhaseOpts } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { turnTide } from './stage2_tide';
@@ -25,6 +25,25 @@ export function mark(body:Enemy,kind:string,parts:Enemy[]){
 
 export const finished=(n:Enemy)=>n.dead || n.sealed>0;
 
+// 塔心与实珠开瓣的那一拍，圈住亮点可以截浪。错过照常开火，留出追打时机。
+export function* bloom(g:G,n:Enemy,time:number):Generator<unknown,boolean,unknown>{
+  const previous=n.data.lastSealedAt;
+  n.data.charging=true;
+  g.fx.charge(n.x,n.y,48,time,[.3,1.25,1.45]);
+  yield* g.until(()=>n.data.lastSealedAt!==previous,time);
+  if(n.data.lastSealedAt===previous)return false;
+  g.fx.clearCharges();
+  g.fx.shockwave(n.x,n.y,142,5,.42);
+  g.sfx('counter_success');
+  const sign=n.parent!.data, hint=sign.hudHint;
+  n.data.charging=false;
+  n.data.bloomBroken=true;
+  sign.hudHint='截住了，追打亮心';
+  try { yield* g.wait(1.16); }
+  finally { n.data.bloomBroken=undefined; sign.hudHint=hint; }
+  return true;
+}
+
 // 锁和珠沿水道露出正面。贴着预警线一侧仍可打满，横移出射界时平滑减伤。
 // 与攻击共用阶段作用域，停火补救、下一轮复用塔心和实珠时均恢复原状。
 export function* lineUp(g:G,parts:Enemy[],width=94):Co {
@@ -33,15 +52,18 @@ export function* lineUp(g:G,parts:Enemy[],width=94):Co {
       for(const n of parts)if(!n.dead){
         const dx=Math.abs(g.player.x-n.x);
         const aim=clamp(2-dx/width,0,1);
-        const open=n.data.charging || n.data.volley;
-        n.data.shotArmor=lerp(.32,1,aim)*(open ? 1.5 : 1);
+        const open=n.data.charging || n.data.volley || n.data.bloomBroken;
+        if(n.phaseLock){
+          const petal=n.data.bloom=approach(n.data.bloom??0,open?1:0,14,g.dt);
+          n.data.shotArmor=lerp(.42,1,aim)*lerp(.36,1.17,petal);
+        }else n.data.shotArmor=lerp(.32,1,aim)*(open ? 1.5 : 1);
         n.glow=(open ? 2 : 1)+.5*aim;
       }
       yield;
     }
   }finally{
     for(const n of parts){
-      n.data.shotArmor=n.data.charging=undefined;
+      n.data.shotArmor=n.data.charging=n.data.bloom=undefined;
       n.glow=1;
     }
   }

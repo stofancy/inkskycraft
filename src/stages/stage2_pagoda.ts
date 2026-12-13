@@ -1,6 +1,6 @@
 import type { Co, G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
-import { core, dismantle, expose, finished, lineUp, part, shield } from './stage2_locks';
+import { bloom, core, dismantle, expose, finished, lineUp, part, shield } from './stage2_locks';
 import { spawnBoat } from './stage2_rescue';
 import { sendBoats, tideVolleys } from './stage2_tide';
 import { SEAL_FLIGHT } from './stage2_fork';
@@ -78,24 +78,22 @@ function* returnSeals(g:G,heart:Enemy,boat:Enemy,count:number):Co {
 
 // 塔心左右换岸。先回摆到射击位置，再把两道错开的水幕推下去，给玩家留换边时间。
 function* sluice(g:G,heart:Enemy,boat:Enemy|undefined):Co {
-  heart.parent!.data.hudHint='跟随塔心，亮起时猛攻';
+  heart.parent!.data.hudHint='开瓣时圈住塔心';
   g.fork(lineUp(g,[heart],66));
   const seals=g.chapterPath.riverSeals??0;
   if(boat)g.fork(returnSeals(g,heart,boat,seals));
   for(let i=0;;i++){
     const d=i%2 ? 1 : -1;
     yield* heart.tween('offX',d*140,.82,'inOutSine');
-    if(i>0 || seals<2){
-      heart.data.charging=true;
-      g.fx.charge(heart.x,heart.y,36,.64,[.3,1.25,1.45]);
-    }
-    yield* g.wait(.64);
-    for(let k=i===0?seals:0;k<2;k++){
+    const skipped=i===0?seals:0;
+    const stopped=skipped<2 && (yield* bloom(g,heart,.98*g.difficulty.warn));
+    if(skipped>=2)yield* g.wait(.64);
+    heart.data.charging=false;
+    for(let k=skipped;!stopped && k<2;k++){
       g.fan(heart.x,heart.y,Math.PI/2-d*(.25+.3*k),8,1.56,136+k*14,
         {color:k ? 'violet' : 'cyan',shape:'petal'});
       yield* g.wait(.4);
     }
-    heart.data.charging=false;
     yield* g.wait(1.16/g.difficulty.aggression);
   }
 }
@@ -127,7 +125,7 @@ export const Pagoda:EnemyDef={
     }
     e.data.bodyPhase='射击塔心';
     g.say('算盘','着急','天城拿船家的名字供电！连你师父的也在！',3);
-    yield* expose(g,e,heart,{hp:365,time:21,name:'取回原契'},()=>sluice(g,heart,seals?boat:undefined));
+    yield* expose(g,e,heart,{hp:485,time:21,name:'取回原契'},()=>sluice(g,heart,seals?boat:undefined));
     if(boat&&!boat.dead)g.remove(boat);
     g.remove(heart);
   },

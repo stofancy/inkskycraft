@@ -137,7 +137,8 @@ function strike(n) {
     until(() => n.dead || n.hp <= 0 || (!n.invulnerable && !p.entering &&
       p.ink >= Math.max(.22, w.progression.brushMods.minInk) && !(n.data.sealImpactUntil > w.t)));
     if (n.dead || n.hp <= 0) break;
-    circle(n, 78);
+    // 双翼分两次拆。圈住翼根即可，大圈把墨花在空中，来不及在换招之前拆第二只翼。
+    circle(n, n.def.sprite.endsWith('_wing') ? 52 : 78);
   }
   assert(n.dead || n.hp <= 0, n.def.sprite + '未击破');
 }
@@ -256,6 +257,7 @@ enter(1, 'SPARROW');
 until(() => sparrowWings().some(n => !n.invulnerable));
 strike(sparrowWings()[0]);
 const right = sparrowWings()[0];
+until(() => p.ink >= w.progression.brushMods.minInk);
 assert(w.brush.pointerDown(1, right.x-55, right.y));
 w.brush.pointerMove(1, right.x+55, right.y, true);
 tick();
@@ -337,7 +339,8 @@ for (const mask of [0, 1, 2, 3]) {
   stop();
   until(() => w.activeBossPhase === 3 && !w.bossE.data.parts[0]?.invulnerable);
   const heart = w.bossE.data.parts[0], started = w.t;
-  until(() => w.t >= started + 2.03);
+  // 塔心横移 .82 秒后开瓣。等第二波发出，在塔心换岸前计数。
+  until(() => w.t >= started + .82 + .98*w.difficulty.warn + .52);
   assert(Math.abs(heart.hpFrac - (1 - .2 * seals)) < .002);
   assert.equal(w.bullets.list.length, (2 - seals) * Math.round(8 * w.difficulty.count));
 }

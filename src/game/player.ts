@@ -15,14 +15,17 @@ interface Volley {
   hits: Map<Enemy, {count: number; wing: number}>;
 }
 
-interface Shot {
+type Shot = {
   x: number; y: number; vx: number; vy: number;
-  dmg: number; kind: 0 | 1; // 0 火羽 1 墨矢
+  dmg: number;
   age: number; dead: boolean;
   target: Enemy | null;
   volley: Volley;
-  center?: boolean;
-}
+} & ({ kind: 0; center: boolean } | {
+  kind: 1;
+  // 墨矢尾迹的两个跟随点，按战斗时钟更新。
+  midX: number; midY: number; tailX: number; tailY: number;
+});
 
 /** 放电几何与其端点共存；重选目标不会改变缓存链条的拓扑。 */
 interface ThunderBolt extends Bolt { from: Enemy | null; to: Enemy | null }
@@ -70,6 +73,8 @@ const WEAPON_COL: Record<WeaponColor, [number, number, number]> = {
 // RS.Trail 从第一点淡入，最后一点始终贴住喷口。
 const TRAIL_W = [.4, 1.1, 2, 3, 4, 5, 6, 7.5, 7, 5.5];
 const TRAIL_N = TRAIL_W.length;
+const arrowPath = new Float32Array(6);
+const arrowWidth = [1, 3, 4.5];
 const ringScratch = new Float32Array(26 * 2);
 
 // 小满的四排分镜中，第 2、4 排已经倾转过。扣除原画的机头角度后再施加实际转向。
@@ -408,7 +413,8 @@ export class Player {
         const left = (i & 1) === 0;
         const g = this.gun(left ? 'missileL' : 'missileR');
         const a = -Math.PI * 0.5 + (left ? -1 : 1) * (0.6 + 0.25 * (i >> 1));
-        this.shots.push({ x: g.x, y: g.y, vx: Math.cos(a) * 380, vy: Math.sin(a) * 380, dmg: 5.25, kind: 1, age: 0, dead: false, target: null, volley });
+        this.shots.push({ x: g.x, y: g.y, vx: Math.cos(a) * 380, vy: Math.sin(a) * 380, dmg: 5.25, kind: 1,
+          midX:g.x, midY:g.y, tailX:g.x, tailY:g.y, age: 0, dead: false, target: null, volley });
       }
       w.audio.sfx('missile', { vol: 0.48 });
     }
@@ -463,6 +469,13 @@ export class Player {
       const px0 = s.x, py0 = s.y;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
+      if (s.kind === 1) {
+        const k = dt / (.035 + dt);
+        s.midX += (s.x - s.midX) * k;
+        s.midY += (s.y - s.midY) * k;
+        s.tailX += (s.midX - s.tailX) * k;
+        s.tailY += (s.midY - s.tailY) * k;
+      }
       if (s.y < -40 || s.y > PLAY_H + 40 || s.x < -40 || s.x > PLAY_W + 40 || s.age > 3) s.dead = true;
       if (!s.dead) {
         const hit = w.shotHit(s.x, s.y, s.kind === 0 ? 7 : 8, px0, py0);
@@ -476,6 +489,15 @@ export class Player {
             entry.count++;
             if (s.kind === 1) {
               if (entry.count > 1) s.dmg = entry.count === 2 ? 3 : .5;
+              else if ((s.x-this.x)**2 + (s.y-this.y)**2 > 56**2) {
+                // 同轮同目标只有首矢绽开两片金翎。沿实际来向分飞，后续仍走普通受击。
+                const a = Math.atan2(s.vy, s.vx), drift = w.brush.reducedMotion ? 0 : 118;
+                for (let side = -1; side <= 1; side += 2) {
+                  const u = a + side * 1.05, dx = Math.cos(u), dy = Math.sin(u);
+                  w.r.partHigh.emitRaw(s.x + dx*10, s.y + dy*10, dx*drift, dy*drift, .17, 3, 0,
+                    14, 5, u - Math.PI/2, 0, 1.8, 1.05, .24, .93, .72, .3, .04, PK.Petal);
+                }
+              }
             } else if (!s.center) {
               // 中羽始终全额。每个新目标都能吃足一对侧羽，其余侧羽更适合扫到邻机。
               if (entry.wing++ >= (split ? 4 : 2)) s.dmg *= .1;
@@ -738,16 +760,25 @@ export class Player {
         // 移动端保住中央羽尖，对开双翼仍露出敌弹。金色羽脊与普通敌弹的白芯区分。
         r.ribbonMid.line(x, y, s.x, s.y, s.center ? 5.6 : 3.2, RS.Trail, 1.7, s.center ? .76 : .25, .05, .8);
         r.impact.feather(s.x, s.y, rot, size, 'red');
-        if (s.center && this.power >= 4) {
-          const side = s.volley.split ? Math.sign(s.vx) : 0;
+        // 奇数级扩扇面，偶数级给中羽添翎。双路只向外侧展开。
+        if (s.center && this.power >= 2 && this.y-s.y > 38) {
+          const side = s.volley.split ? Math.sign(s.vx) : 0, tiers = Math.floor(this.power / 2);
           for (let d=-1; d<=1; d+=2) if (!side || side===d) {
-            r.impact.feather(s.x+d*6, s.y+7, rot+d*.46, size*.6, 'red', .9);
+            r.impact.feather(s.x+d*(4+tiers), s.y+6, rot+d*(.38+.07*tiers), size*(.44+.075*tiers), 'red', .93);
+            if (tiers >= 3) r.impact.feather(s.x+d*6, s.y+18, rot+d*.42, size*.48, 'red', .85);
           }
         }
         if ((i & 1) === 0) r.addShotLight(s.x, s.y);
       } else {
-        if (s.target) r.ribbonMid.line(s.x-s.vx*.036,s.y-s.vy*.036,s.x,s.y,3.2,RS.Trail,.28,1.24,.96,.68);
-        r.air.push(missileInfo!, s.x, s.y, rot, 1, 1, 0, 0, 1.5, 1, 1, 1, 1);
+        if (s.target) {
+          arrowPath[0] = s.tailX; arrowPath[1] = s.tailY;
+          arrowPath[2] = s.midX; arrowPath[3] = s.midY;
+          arrowPath[4] = s.x; arrowPath[5] = s.y;
+          r.ribbonMid.strip(arrowPath, arrowWidth, RS.Trail, .24, 1.24, .96, .76);
+          const dx = Math.sin(rot), dy = -Math.cos(rot);
+          r.ribbonMid.line(s.x+dx*6, s.y+dy*6, s.x+dx*19, s.y+dy*19, 5, RS.Trail, 1.95, 1.23, .23, .94);
+        }
+        r.air.push(missileInfo!, s.x, s.y, rot, 1.32, 1, 0, 0, 1.5, 1, 1, 1, 1);
         r.addShotLight(s.x, s.y);
       }
     }
@@ -839,15 +870,30 @@ export class Player {
       const hw = (7 + this.power * 2.2) * this.laserOn;
       const tanTilt = Math.tan(this.beamTilt), ey = this.beamEndY;
       const size = 9 + this.power * .5;
+      const flow = w.brush.reducedMotion ? 0 : w.time;
+      const crests = Math.floor(this.power / 2);
       for (let i = 0; i < 9; i++) {
-        const yy = g.y - ((time * 460 + i * 97) % Math.max(1, g.y + 50));
+        const yy = g.y - ((flow * 460 + i * 97) % Math.max(1, g.y + 50));
         if (yy - size < ey) continue;
-        r.impact.feather(g.x + tanTilt * (g.y - yy) + Math.sin(i * 2.7 + time * 4) * hw * 0.18, yy, Math.sin(i + time) * 0.12, size, 'blue', this.laserOn * 0.7);
+        const xx = g.x + tanTilt * (g.y - yy);
+        r.impact.feather(xx + Math.sin(i * 2.7 + flow * 4) * hw * .18, yy, Math.sin(i + flow) * .12, size, 'blue', this.laserOn * .7);
       }
       const ex = g.x + tanTilt * (g.y - ey);
       // 墨色托底，近机处留出青弹轮廓。聚焦到位才亮起光芯。
       r.ribbonMid.line(ex, ey, g.x, g.y, hw, RS.InkTrail, .005, .1, .085, .88);
       r.ribbonMid.line(g.x, g.y, ex, ey, hw * (.52 - .19 * this.focusCharge), RS.Bolt, .03, .62, .36, .8);
+      // 水纹均布在枪口与实际截断点之间，避开负责表示蓄满的光芯。
+      const span = g.y - ey - 56;
+      const count = Math.min(crests, Math.floor(span / 64));
+      for (let i = 0; i < count; i++) {
+        const u = (flow * .48 + (i + .5) / count) % 1;
+        const yy = g.y - 36 - span * u, xx = g.x + tanTilt * (g.y - yy);
+        const a = this.laserOn * Math.min(.86, u*12, (1-u)*12);
+        for (let d = -1; d <= 1; d += 2) {
+          r.ribbonMid.line(xx - tanTilt*21 + d*hw*1.12, yy+21, xx+d*hw*.32, yy,
+            4, RS.Trail, .32, 1.6, 1.25, a);
+        }
+      }
       if (this.focusCharge === 1) {
         // 续光的金芯在换靶空档逐渐变细，提醒玩家趁亮接住下一架。
         if (w.progression.has('B1')) {
@@ -920,6 +966,21 @@ export class Player {
         const pts = projectArc(src, sx, sy, ex, ey);
         r.ribbonMid.strip(pts, glow(trunk.w, 3.8), RS.Glow, 0.33, 0.06, 0.78, 0.28);
         r.thunder.path(pts, trunk.w, 1, phase);
+        // 首雷的折角长出短枝。沿已有主干取点，不改变随机分叉、锁敌和落点。
+        if (bi === 0 && to && lv >= 2 && !this.w.brush.reducedMotion) {
+          const forks = Math.floor(lv / 2);
+          for (let j = 1; j <= forks; j++) {
+            const k = 2 * Math.round((last / 2) * j / (forks + 1));
+            const x = pts[k], y = pts[k+1], dx = pts[k+2]-pts[k-2], dy = pts[k+3]-pts[k-1];
+            const len = Math.hypot(dx, dy);
+            if (len < 30) continue;
+            const side = j % 2 ? 1 : -1;
+            const u = dx/len, v = dy/len;
+            const mx = x + u*9 - side*v*18, my = y + v*9 + side*u*18;
+            r.ribbonMid.line(mx, my, x, y, 5.5, RS.Trail, 1.4, .55, 2, .88);
+            r.ribbonMid.line(mx+u*19, my+v*19, mx, my, 4, RS.Trail, .95, .32, 1.8, .85);
+          }
+        }
         for (let i = 4; i < pts.length - 4; i += 10) {
           r.lights.add(pts[i], pts[i + 1], 130, 0.32, 0.14, 0.68);
         }

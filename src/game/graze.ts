@@ -22,6 +22,7 @@ interface Stroke {
   color: WeaponColor;
   t: number;
   x: number; y: number;
+  strikeAt: number; strikeX: number; strikeY: number;
   rays: Plume[];
   arcs: { at: number; bolt: Bolt }[];
   seen: Set<Enemy>;
@@ -74,11 +75,20 @@ export class GrazeBurst {
         rays.push({x,y,dx:k*1260,dy:-1950+Math.abs(k)*470,start:Math.abs(k)*.074,end:.49,cleared:0});
       }
     } else if (color === 'blue') rays.push({x,y,dx:0,dy:-2450,start:0,end:.54,cleared:0});
-    this.stroke = {color,t:0,x,y,rays,arcs:[],seen:new Set()};
+    this.stroke = {color,t:0,x,y,rays,arcs:[],seen:new Set(),strikeAt:-1,strikeX:0,strikeY:0};
     w.sfx(color === 'purple' ? 'thunder' : color === 'red' ? 'slash' : 'rush', {vol:.65});
     p.triggerFlare();
     w.fx.shockwave(x,y,96,4,.22);
     w.addChain(1);
+  }
+
+  // 一轮只在首个有效命中处收羽。护盾拦截仍用断弧，不响金石声。
+  private strike(s: Stroke, x: number, y: number) {
+    if (s.strikeAt >= 0) return;
+    s.strikeAt = s.t;
+    s.strikeX = x;
+    s.strikeY = y;
+    this.w.sfx('mantra_metal', {vol:.76, pan:clamp((x - 450)/450,-.8,.8)});
   }
 
   // 扇形的每支羽尖挡一发，青锋沿窄直线破四发并贯穿。硬弹和激光保留。
@@ -108,6 +118,7 @@ export class GrazeBurst {
       if (!first.invulnerable) {
         s.seen.add(salvoTarget(first));
         first.onFeather?.();
+        this.strike(s,hx,hy);
       }
       w.damage(first,blue ? 46 : 30,hx,hy,true,'ink');
       if (!blue || first.invulnerable) {
@@ -142,6 +153,7 @@ export class GrazeBurst {
     s.arcs.push({at:s.t,bolt:makeBolt(s.x,s.y,x,y,12,2)});
     s.x=x; s.y=y;
     target.onFeather?.();
+    this.strike(s,x,y);
     w.damage(target,n ? 25 : 32,x,y,true,'ink');
     w.fx.shockwave(x,y,64,3,.22);
   }
@@ -169,6 +181,16 @@ export class GrazeBurst {
     }
     const s = this.stroke;
     if (!s) return;
+    const t = (s.t - s.strikeAt) / .16;
+    if (t < 1 && (s.strikeX-p.x)**2 + (s.strikeY-p.y)**2 > 90**2) {
+      const reach = this.w.brush.reducedMotion ? 24 : 14 + 32*(1-t)**2;
+      for (let i = -1; i <= 1; i++) {
+        const a = i * .91, dx = Math.sin(a), dy = -Math.cos(a);
+        const x = s.strikeX + dx*reach, y = s.strikeY + dy*reach;
+        r.ribbonMid.line(x+dx*25,y+dy*25,x-dx*10,y-dy*10,6,RS.Trail,2,1.38,.27,1-t);
+        r.impact.feather(x,y,a+Math.PI,19,s.color,1-t);
+      }
+    }
     for (const {bolt,at} of s.arcs) {
       const a = 1-(s.t-at)/.27;
       if (a<=0) continue;

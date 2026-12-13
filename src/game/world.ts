@@ -153,6 +153,7 @@ export class World implements G {
 
   // Boss 显示
   private bossE: Enemy | null = null;
+  get fightingBoss() { return this.bossPhaseLimit > 0; }
   get activeBossPhase(): number { return this.bossE?.data.phase ?? 1; }
   private releaseBomb = 0;
   /** 辅助动作与泼墨共键。求助或反制后须先松开，快速连按也不扣库存。 */
@@ -856,8 +857,7 @@ export class World implements G {
           p.power++;
           p.triggerFlare();
           a.sfx('powerup', { pan });
-          const label = { red: '火羽', blue: '光束', purple: '雷弧' }[p.weapon];
-          this.ui.popup(it.x, it.y, p.power === 8 ? '火力已满' : label + ' · ' + p.power + ' 级', 'info');
+          this.ui.popup(it.x, it.y, p.power === 8 ? '三色火力已满' : '三色火力 · ' + p.power + ' 级', 'info');
         } else {
           this.addScore(10000);
           if (!this.returnTrip) this.ui.popup(it.x, it.y, '10,000', 'score');

@@ -155,6 +155,29 @@ function landing(c:Ctx, path:Landing, jewel:Enemy, w:World, label:Label, arrow:A
   label(450-side*196,y,hooked?(side<0?'向左拉绳':'向右拉绳'):'飞到河心',gold);
 }
 
+// 青铜护瓣向外翻，六片之间的空隙与真实射击倍率同步。开瓣时围出可圈的金边。
+function petals(c:Ctx,n:Enemy) {
+  const k:number=n.data.bloom;
+  if(k===undefined)return;
+  c.save();
+  c.translate(n.x,n.y);
+  const inner=19+21*k, outer=45+32*k;
+  c.rotate(k*.28);
+  c.fillStyle='#0e3549ce';
+  for(let i=0;i<6;i++){
+    c.rotate(TAU/6);
+    c.beginPath();c.moveTo(-15,-inner);
+    c.quadraticCurveTo(-21,-outer+9,0,-outer);
+    c.quadraticCurveTo(21,-outer+9,15,-inner);
+    c.quadraticCurveTo(0,-inner-6,-15,-inner);
+    c.fill();
+    rim(c,k>.6?gold:'#80c5c2',2.3);
+    c.beginPath();c.moveTo(0,4-inner);c.lineTo(0,-outer+7);
+    c.strokeStyle=k>.6?gold:jade;c.lineWidth=2.2;c.stroke();
+  }
+  c.restore();
+}
+
 function objectives(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
   const { partType, pearl } = e.data;
   const parts: Enemy[] = e.data.parts;
@@ -173,10 +196,11 @@ function objectives(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
       rim(c, jade, 3);
     }
     c.globalAlpha = 1;
+    petals(c,pearl);
     if(e.data.landing){
       if(pearl.data.volley)volley(c,pearl,w);
       landing(c,e.data.landing,pearl,w,label,arrow);
-    }else aim(pearl, '射击实珠');
+    }else aim(pearl, pearl.data.charging?'圈实珠截浪':'射击实珠');
   }
   for (const n of parts) {
     if (n.dead || n.sealed > 0) continue;
@@ -199,8 +223,9 @@ function objectives(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
       const side = n.x < 450 ? '左' : '右';
       label(n.x, n.y + 93, chosen ? '再开' + side + '锁' : side + '渡口', color);
     } else if (partType === 'heart') {
+      petals(c,n);
       if (n.data.launch) drawTowerSeals(c,n,w);
-      aim(n, n.data.launch ? '金印截浪' : '射击塔心');
+      aim(n, n.data.launch ? '金印截浪' : n.data.charging ? '圈塔心截浪' : '射击塔心');
     }
   }
   // 船工的纸鸢沿用救舟后的动作。同一帧可有多船分别击中不同机关。

@@ -16,7 +16,7 @@ export const groups = {
   daily: ['typecheck','logic','assets','smoke','pilgrimage'],
   logic,
   e2e: ['smoke','controls','input-handoff','pilgrimage','journey','ending','return-trip'],
-  gameplay: ['weapons','firepower','graze','nine','nine-patterns','formations','sparrow','mantra','mantra-tactics','paper','inheritance','raid','lifeline',
+  gameplay: ['weapons','firepower','boss-builds','graze','nine','nine-patterns','formations','sparrow','mantra','mantra-tactics','paper','inheritance','raid','lifeline',
     'direct-moves','brush-seals','drill-path','trace','pilgrimage'],
   bridge: ['raid','lifeline','ink','trace','drill-path'],
   dragon: ['paper','inheritance','mantra','mantra-tactics','boss-waves','probe-paper'],
@@ -87,7 +87,7 @@ export function selectTests(paths) {
       rule(/bridge|lifeline|riposte/,'bridge','pilgrimage');
       rule(/paper|zhilong|serpent|register/,'dragon','pilgrimage');
       rule(/mantra|bomb/,'mantra','mantra-tactics','deathbomb','paper');
-      rule(/brush|ink-|trace/,'bridge','brush-seals','direct-moves','deathbomb');
+      rule(/brush|riposte|ink-|trace/,'bridge','brush-seals','direct-moves','deathbomb');
       rule(/moves|combo/,'moves','direct-moves','chain','weapons');
       rule(/shop|progression|items/,'shop','progression','journey','pilgrimage');
       rule(/(?:^|[-/])race|companion|departure/,'race','companion-growth','companions','departures');
@@ -105,7 +105,7 @@ export function selectTests(paths) {
       rule(/stage2_(tide|boss|locks)|stage3_(seals|boss)|river-boss|kunpeng/,'shore-wing');
       rule(/\/(input|paper-decoy|touch)\.ts$/,'direct-moves');
       rule(/\/(bolt|thunder|ribbons|player)\.ts$/,'weapons');
-      rule(/\/(enemy|player|progression|world|companion|graze)\.ts$|stage[123]_boss|stage[23]_(locks|leigong|pagoda)|paper-(battle|register)/,'firepower');
+      rule(/\/(enemy|player|progression|world|companion|graze|brush|riposte)\.ts$|stage[123]_boss|stage[23]_(locks|leigong|pagoda)|paper-(battle|register)/,'firepower','boss-builds');
       rule(/\/(graze|world|player|touch|input)\.ts$/,'graze');
       rule(/\/stages\/stage[123](\.ts|_(enemies|extra|chase|convoy|stone|volley|web))/,'formations');
       rule(/stage1_boss/,'sparrow');

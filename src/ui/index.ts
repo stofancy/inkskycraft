@@ -264,7 +264,7 @@ export function createUI(): GameUI & PresentationUI {
     moveFeedbackEl.setAttribute('aria-live', 'polite');
     scoreD = new Digits(R.score, 1);
     // boss
-    bossEl.innerHTML = `<div class="bn"><span data-k="bname"></span><span class="ph" data-k="bph"></span><span class="tm" data-k="btm"></span></div>
+    bossEl.innerHTML = `<div class="bn"><span data-k="bname"></span><span data-k="bshort"></span><span class="ph" data-k="bph"></span><span class="tm" data-k="btm"></span></div>
  <div class="bar"><b class="tr" data-k="btr"></b><b class="hp" data-k="bhp"></b></div><div class="boss-target" data-k="btarget"></div>`;
     for (const e of bossEl.querySelectorAll<HTMLElement>('[data-k]')) R[e.dataset.k!] = e;
   }
@@ -542,7 +542,11 @@ export function createUI(): GameUI & PresentationUI {
         bossTrailHold = 0;
         bossEl.classList.add('on'); ik.classList.add('bs'); motion.clear(bossEl); motion.enter(bossEl);
       }
-      setText('bname', b.name);
+      if (prev.bname !== b.name) {
+        setText('bname', b.name);
+        const [name, form] = b.name.split(' · ');
+        setText('bshort', form && name==='衡天' ? form : name);
+      }
       if (prev.btarget !== (b.hint ?? '')) { setText('btarget', b.hint ?? ''); if (b.hint) motion.enter(R.btarget, 'float'); }
       if (prev.bph !== b.phasesLeft) { prev.bph = b.phasesLeft; R.bph.innerHTML = '<i></i>'.repeat(Math.max(1, Math.min(9, b.phasesLeft))); }
       const seconds = Math.ceil(b.timer ?? 0);
@@ -1494,7 +1498,7 @@ export function createUI(): GameUI & PresentationUI {
     p.insertAdjacentHTML('beforeend', `<div class="how"></div>
 <div class="brush-lessons">
   <div><b>斩</b><span></span></div>
-  <div><b>返</b><span>画圈反击。拦截或圈住 12 枚弹，回满墨并追击 5 秒。近身算两枚。擦弹后护身反弹，返一半耗墨。</span></div>
+  <div><b>返</b><span>首领刚出招时远拦只化金。等弹飞近再圈，近身算两枚。接满 12 枚回墨追击 5 秒。擦弹后护身反弹返半墨。</span></div>
   <div><b>渡</b><span>一笔连起两岸的灯，横划红线拦火球。护送一人过桥得一万分。</span></div>
   <div><b>泼</b><span><span class="spell-advice"></span>
     <span class="spell-names">${(['red', 'blue', 'purple'] as const).map(color =>

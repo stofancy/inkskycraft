@@ -1,5 +1,5 @@
 // node tools/validate-shore-wing.mjs。普通演武，关闭自动开火，实走移动、画笔与战斗结算。跟船实测时撤掉保护。
-// 直接从蜃的第二段和鲲的第三段开始，避免其他章节的成长和同伴追击掩盖反击的效果。
+// 直接进入宝塔、蜃和鲲的指定阶段，避免其他章节的成长和同伴追击掩盖反击的效果。
 import assert from 'node:assert/strict';
 import { build } from 'vite';
 
@@ -12,12 +12,13 @@ const [{ output }] = await build({
     export { defaultTestOptions } from '/src/game/test-options.ts';
     export { DEFAULT_SETTINGS } from '/src/types.ts';
     export { ALL_SPRITES } from '/src/art/index.ts';
+    export { BULLET_SHAPES } from '/src/gl/bullets.ts';
   ` }],
 });
 globalThis.WebGL2RenderingContext = {};
 globalThis.matchMedia = () => ({matches: false});
 globalThis.document = {createElement: () => ({})};
-const { Game, defaultTestOptions, DEFAULT_SETTINGS, ALL_SPRITES } =
+const { Game, defaultTestOptions, DEFAULT_SETTINGS, ALL_SPRITES, BULLET_SHAPES } =
   await import('data:text/javascript;base64,' + Buffer.from(output[0].code).toString('base64'));
 const sprites = new Map(ALL_SPRITES.map(s => [s.id, s]));
 const quiet = new Proxy({}, {get: () => () => {}});
@@ -80,6 +81,52 @@ function headFor(x) {
   input.axisX = axis(x-p.x);
   input.axisY = axis(835-p.y);
 }
+
+// 塔心先后放两道花瓣水幕。蜃的虚珠先打紫色圆弹，只有实珠会放青色米弹。
+for (const tower of [true, false]) {
+  const id = tower ? 'PAGODA' : 'MIRAGE';
+  const target = () => tower ? w.bossE?.data.parts?.[0] : w.bossE?.data.pearl;
+  const open = () => target()?.data.charging && target().data.bloom > .7;
+  const incoming = () => w.bullets.list.filter(b => !b.dead && b.vy > 0 &&
+    BULLET_SHAPES[b.shape] === (tower ? 'petal' : 'rice'));
+  for (const intercept of [false, true]) {
+    phase(2, id, tower ? 3 : 1);
+    until(open);
+    const n = target(), hint = w.bossE.data.hudHint;
+    if (!tower) assert(w.bullets.list.some(b => BULLET_SHAPES[b.shape] === 'orb'), '虚珠应已开火');
+    let successHint;
+    if (intercept) {
+      circle(n, 52);
+      until(() => n.data.bloomBroken, 8);
+      assert.equal(w.fx.chargers.length, 0, id + ' 截浪后仍在蓄力');
+      successHint = w.bossE.data.hudHint;
+      assert(successHint && successHint !== hint && !n.data.charging && n.hp > 0);
+      // 检查到下一次开瓣，防止第二道水幕延后漏发或截浪锁死后续攻击。
+      until(() => {
+        assert.equal(incoming().length, 0, id + ' 截浪后仍有来弹');
+        return open();
+      }, 360);
+      assert(!n.data.bloomBroken && w.bossE.data.hudHint === hint);
+    }
+    const count = tower ? 2 * Math.round(8 * w.difficulty.count) : Math.round(5 * w.difficulty.count);
+    until(() => incoming().length >= count, 150);
+    assert.equal(incoming().length, count, id + (intercept ? ' 截浪后下一轮未恢复' : ' 未截浪应完整发弹'));
+    until(() => !n.data.charging, 60);
+    if (!intercept) continue;
+
+    // 后续开瓣时连续圈画击破，确认临时增伤、截浪提示和聚光不会带到下一阶段。
+    for (let i = 0; i < 3 && n.hp > 0; i++) {
+      until(open, 360);
+      circle(n, 52);
+    }
+    until(() => !w.bossPhaseLimit, 10);
+    assert(n.hp <= 0 && w.bossE.data.brokePhase, id + ' 应在停火之前击破');
+    for (const key of ['charging', 'bloom', 'bloomBroken', 'shotArmor']) assert.equal(n.data[key], undefined, id + ' 残留 ' + key);
+    assert(!w.fx.chargers.length && !w.bulletCount());
+    assert.notEqual(w.bossE.data.hudHint, successHint);
+  }
+}
+console.log('塔心与实珠开瓣截浪、错过与下一轮发弹、击破清理通过');
 
 function landing(shore, dock, wait = 0, openMiddle = false) {
   phase(2, 'MIRAGE', 2);

@@ -5,7 +5,7 @@ import { RS } from '../gl/ribbons';
 import { PLAY_H } from '../types';
 import type { Bullet } from './bullets';
 import type { FirePath } from './bridge-raid';
-import type { Enemy } from './enemy';
+import { salvoTarget, type Enemy } from './enemy';
 import type { World } from './world';
 
 interface Wall { pts: number[]; box: ReturnType<typeof polyBounds>; left: number; sill?: number[] }
@@ -66,9 +66,15 @@ export class Riposte {
     return true;
   }
 
-  private launch(x: number, y: number, power: number, core?: Enemy) {
+  private launch(x: number, y: number, power: number, core?: Enemy, rush=false) {
     const target = core ?? this.w.nearestEnemy(x, y, PLAY_H);
     if (!target) return;
+    if (!core && this.w.fightingBoss && !this.w.bridge && salvoTarget(target).def.boss) {
+      // 返矢靠飞行蓄势，贴着出弹口铺墙可消弹，却不能将整排新生弹瞬间灌回首领。
+      const flight = Math.max(0, Math.hypot(target.x-x,target.y-y)-target.radius);
+      const near = dist2(x,y,this.w.player.x,this.w.player.y) < 120**2;
+      power *= rush ? .27 : near ? 1 : .1 + Math.min(1,flight/430)*.65;
+    }
     const curve = this.darts.length % 2 ? .85 : -.85;
     this.darts.push({ x, y, age: 0, angle: -Math.PI / 2, target, power, curve, core: !!core });
   }
@@ -83,8 +89,10 @@ export class Riposte {
     if (ripple) w.r.partHigh.emitRaw(b.x, b.y, 0, 0, returned ? .42 : .24, 0, 0,
       18, returned ? 100 : 54, 0, 0, 2.1, 1.5, .36, 1, .15, 1.76, 1.34, PK.Ring);
     w.bulletToGold(b);
-    this.count++;
     const close = dist2(b.x, b.y, p.x, p.y) < 120 ** 2;
+    // 出手时截弹只化金。它飞出后再接才算反击，冒险近身接弹仍然有效。
+    if (w.fightingBoss && !w.bridge && !close && b.age - b.delay < .22) return;
+    this.count++;
     w.addChain(sealed || close ? 2 : 1);
     if (!returned) {
       const beast = w.bridge?.beast;
@@ -129,7 +137,7 @@ export class Riposte {
       this.nextShot = Math.max(0, this.nextShot - dt);
       if (this.nextShot <= 0 && p.alive) {
         this.nextShot = .15;
-        this.launch(p.x + 34 * Math.sin(this.rush * 20), p.y, 14);
+        this.launch(p.x + 34 * Math.sin(this.rush * 20), p.y, 14, undefined, true);
       }
     }
     let keep = 0;
@@ -197,7 +205,7 @@ export class Riposte {
       r.ribbonTop.strip(pts, raid ? 5 + 13 * a : 12 + 6 * a, RS.Wall, .018, .49, .36, a);
     }
     for (const { x, y, angle, age, power, core } of this.darts) {
-      const width = power > 20 ? 9 : 6;
+      const width = power > 20 ? 9 : power < 5 ? 3 : 6;
       const tx = Math.cos(angle), ty = Math.sin(angle);
       r.ribbonTop.line(x - 66 * tx, y - 66 * ty, x, y, width, RS.Trail, .23, 1.8, 1.42, .85);
       if (core) r.bullets.add(x, y, angle, 13, 7, 2.1, 1.45, .23, age, 1, .5);

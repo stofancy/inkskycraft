@@ -1,7 +1,7 @@
 import type { Co, G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { cutMooring, spawnBoat } from './stage2_rescue';
-import { dismantle, expose, finished, lineUp, lockHint, mark, part, pearl, shield } from './stage2_locks';
+import { bloom, dismantle, expose, finished, lineUp, lockHint, mark, part, pearl, shield } from './stage2_locks';
 import { escortPearl, sendBoats, tideVolleys } from './stage2_tide';
 
 export { Pagoda } from './stage2_pagoda';
@@ -28,7 +28,7 @@ function* reflection(g:G,body:Enemy,jewel:Enemy):Co {
   });
   body.data.bodyPhase='瞄准双波纹';
   yield* expose(g,body,jewel,{hp:490,time:19,name:'听潮辨珠'},function*(){
-    body.data.hudHint='跟紧双波纹，亮起时猛攻';
+    body.data.hudHint='开瓣时圈住实珠';
     g.fork(lineUp(g,[jewel],52));
     sendBoats(g,ghosts.slice(0,g.rescued),'虚珠');
     for(let k=0;;k++){
@@ -39,11 +39,9 @@ function* reflection(g:G,body:Enemy,jewel:Enemy):Co {
         g.fan(n.x,n.y,DOWN+Math.sign(n.offX)*.22,4,.95,123,{shape:'orb',color:'violet'});
       }
       const angle=g.aim(jewel.x,jewel.y);
-      jewel.data.charging=true;
-      g.fx.charge(jewel.x,jewel.y,33,.55,[.4,1.25,1.6]);
-      yield* g.wait(.55);
+      const stopped=yield* bloom(g,jewel,1.07*g.difficulty.warn);
       jewel.data.charging=false;
-      g.fan(jewel.x,jewel.y,angle,5,1.15,163,{shape:'rice',color:'cyan'});
+      if(!stopped)g.fan(jewel.x,jewel.y,angle,5,1.15,163,{shape:'rice',color:'cyan'});
       yield* g.wait(1.25/g.difficulty.aggression);
     }
   },{phantoms:ghosts});
