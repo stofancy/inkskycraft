@@ -5,13 +5,14 @@ import { runnerImport } from 'vite';
 globalThis.WebGL2RenderingContext = {};
 globalThis.matchMedia = () => ({ matches: false });
 const entry = 'formationTests';
-const { module: { World, STAGES, waves, stage1Checkpoint, waveCheckpoint, ALL_SPRITES } } = await runnerImport(entry, {
+const { module: { World, STAGES, waves, stage1Checkpoint, waveCheckpoint, ALL_SPRITES, BULLET_SHAPES } } = await runnerImport(entry, {
   configFile: false,
   plugins: [{
     name: entry,
     resolveId: id => id === entry ? entry : null,
     load: id => id === entry ? `
       export { World } from '/src/game/world.ts';
+      export { BULLET_SHAPES } from '/src/gl/bullets.ts';
       import { STAGE1_ENCOUNTERS } from '/src/stages/stage1.ts';
       import { STAGE2_ENCOUNTERS } from '/src/stages/stage2.ts';
       import { STAGE3_ENCOUNTERS } from '/src/stages/stage3.ts';
@@ -137,11 +138,32 @@ for (const cp of ['E03','W15']) for (const interrupt of [false,true]) {
 {
   const {w,head,until,tick}=enter(1,'W27');
   until(()=>w.bulletCount()>0);
-  const first=w.bullets.list[0];
+  const flames=[...w.bullets.list];
   assert.equal(head.data.cue,'fox');
   seal(w,head);
   tick();
-  assert(head.dead && first.dead,'灭灯后飞行中的灯火未清除');
+  assert(head.dead && flames.every(b=>b.dead),'灭灯后飞行中的灯火未清除');
+  assert.equal(w.riposte.count,0,'灭灯自动消弹不触发返墨');
+}
+
+// 两轮灯火同时在途。截第一排最右的一发，笔锋够不到同排其余弹，也没有斩到灯狐。
+{
+  const {w,head,until}=enter(1,'W27');
+  until(()=>w.bulletCount()>0);
+  const first=[...w.bullets.list], row=first[0].counter;
+  assert.equal(row?.kind,'fox');
+  assert(first.length>1 && first.every(b=>b.counter===row && BULLET_SHAPES[b.shape]==='flame' && b.size===10));
+  until(()=>w.bulletCount()>first.length);
+  const second=w.bullets.list.slice(first.length);
+  assert.equal(second[0].counter?.kind,'fox');
+  assert(second[0].counter!==row && second.every(b=>b.counter===second[0].counter));
+  const other=w.shoot(720,600,0,0,{shape:'flame',size:10,color:'amber'});
+  const target=first.reduce((a,b)=>a.x>b.x?a:b);
+  assert(first.every(b=>b===target || target.x-b.x>36+w.progression.brushMods.width+b.radius));
+  cut(w,target);
+  assert(!head.dead && first.every(b=>b.dead),'截一发须立即熄灭同排灯火');
+  assert(!other.dead && second.every(b=>!b.dead),'不可波及异源火焰或灯狐下一轮');
+  assert.deepEqual([w.riposte.count,w.riposte.charge,w.riposte.darts.length],[1,1,1],'灯火只返一矢');
 }
 
 // 灯河清掉镜鱼和货船，只撤副弹。击落灯船能清掉整队来弹。
@@ -158,6 +180,24 @@ for (const cp of ['W33', 'W17', 'W51']) {
   if (cp !== 'W51') assert.equal(w.bullets.list[0], main, cp);
 }
 
+// 两对镜瓣错开后分别从两岸截击。另测横划双瓣，以及倒影已消失、只剩本弹。
+for(const action of ['紫瓣','青瓣','双瓣','单瓣']){
+  const {w,head,until}=enter(2,'W33');
+  until(()=>w.bulletCount()>=4 && w.bullets.list[0].y>450);
+  const [main,echo,...others]=w.bullets.list;
+  assert.equal(main.counter?.kind,'mirror');
+  assert.equal(main.counter,echo.counter);
+  assert.equal(others[0].counter?.kind,'mirror');
+  assert(others[0].counter!==main.counter && others[0].counter===others[1].counter);
+  if(action==='单瓣')w.bulletToGold(echo);
+  if(action==='双瓣')cut(w,main,echo);
+  else cut(w,action==='青瓣'?echo:main);
+  assert(!head.dead && main.dead && echo.dead && others.every(b=>!b.dead),action+' 只截这一对');
+  assert.deepEqual([w.riposte.count,w.riposte.charge],[1,1],action+' 不能重复累积返墨');
+  const origins=shots=>shots.map(b=>[b.x,b.y]).sort((a,b)=>a[0]-b[0]);
+  assert.deepEqual(origins(w.riposte.darts),origins(action==='单瓣'?[main]:[main,echo]),action+' 按实际在途弹位返矢');
+}
+
 // 云垣战鼓带两翼齐射，提前拆鼓则两翼撤离。双炮重舰失去炮架即撤，保留船身。
 for (const silence of [false, true]) {
   const { w, head, until } = enter(3, 'W01');
@@ -165,6 +205,41 @@ for (const silence of [false, true]) {
   if (silence) cut(w, head);
   until(() => w.t > 2);
   assert(silence ? head.dead && !w.bulletCount() : w.bulletCount() >= 3);
+}
+// 等鼓星锁定旧机位，前飞避开僚机交叉点。侧移三帧让星擦过，留在中线则正撞。
+for(const action of ['擦星','正撞','清弹','普通弹']){
+  const {w,tick,until}=enter(3,'W01');
+  const p=w.player;
+  p.invuln=0;
+  until(()=>w.bulletCount()>0);
+  const star=w.bullets.list.find(b=>b.counter?.kind==='drum');
+  assert(star && BULLET_SHAPES[star.shape]==='star' && Math.abs(star.radius-12)<1e-6);
+  input.axisY=-1;
+  until(()=>p.y<=620);
+  input.axisY=0;
+  if(action!=='正撞'){
+    input.axisX=1;
+    for(let i=0;i<3;i++)tick();
+    input.axisX=0;
+  }
+  // 先进入擦弹外圈，此时仍在飞向机心。自动消弹不能提前领羽。
+  until(()=>Math.hypot(star.x-p.x,star.y-p.y)<star.radius+p.grazeR);
+  assert.equal(w.grazeBurst.feathers,0,action+' 尚未掠过机心');
+  if(action==='清弹')w.clearBullets();
+  if(action==='普通弹'){
+    // 同一对象、同一弹型与弹道，重新出膛时不带战鼓身份。
+    const {x,y,angle,speed,size}=star;
+    w.bulletToGold(star);
+    tick();
+    const plain=w.bullets.spawn(x,y,angle,speed,{shape:'star',color:'amber',size});
+    assert.equal(plain,star);
+    assert.equal(plain.counter,undefined,'弹池复用残留鼓星奖励');
+  }
+  for(let i=0;i<18 && !p.deathbombT;i++)tick();
+  assert.equal(p.deathbombT>0,action==='正撞',action+' 机心碰撞');
+  const feathers=action==='擦星'?3:action==='普通弹'?1:0;
+  assert.equal(w.graze,feathers?1:0,action+' 擦弹次数');
+  assert.equal(w.grazeBurst.feathers,feathers,action+' 金羽数');
 }
 {
   const { w, head, until } = enter(3, 'W07');
@@ -189,4 +264,4 @@ for (const [stage, cp, x] of [[1, 'W35', 450], [2, 'W17', 450], [3, 'W07', 220]]
   until(() => head.dead || head.children.every(n => n.dead));
   assert(beams.every(b => b.t < b.o.warn), '中轴集火未在发射前解除重舰齐射');
 }
-console.log('三幕领队出招、拆解和僚机反制通过。');
+console.log('三幕领队出招、拆解、同排熄灯、镜瓣返矢、擦星满羽与弹池复用通过。');

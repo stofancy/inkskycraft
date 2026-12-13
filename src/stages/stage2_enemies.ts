@@ -196,9 +196,10 @@ export const Moth:EnemyDef={sprite:'e_moth',hp:18,score:220,anim:9,
     yield* e.moveTo(x,y,delay,'outQuad');
     e.glow=1;
     if(clearShot(e,g)){
-      g.shoot(e.x,e.y,a,295,{shape:'petal',color:'violet',size:12});
-      if(reflect && !mirror.dead && !mirror.sealed){
-        g.shoot(900-e.x,e.y,PI-a,295,{shape:'petal',color:'cyan',size:12,
+      const counter=reflect && !mirror.dead && !mirror.sealed ? {kind:'mirror'} as const : undefined;
+      g.shoot(e.x,e.y,a,295,{shape:'petal',color:'violet',size:12,counter});
+      if(counter){
+        g.shoot(900-e.x,e.y,PI-a,295,{shape:'petal',color:'cyan',size:12,counter,
           update(){if(mirror.dead || mirror.sealed)return false;}});
       }
     }
@@ -208,6 +209,7 @@ export const Moth:EnemyDef={sprite:'e_moth',hp:18,score:220,anim:9,
 export const MirrorFish:EnemyDef={sprite:'e_mirrorfish',hp:22,score:300,
   *ai(e,g):Co {
     e.data.weakWeapon='blue';
+    if(e.data.brood)e.data.cue='mirrorPair';
     yield* e.moveTo(e.x,135,.5);
     e.glow=1.65;
     yield* g.wait(4.25);

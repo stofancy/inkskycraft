@@ -253,10 +253,11 @@ export const LanternFox=def('lanternfox',65,function*(e,g){
     const {x,y}=g.player;
     e.data.wings=wings;
     yield* g.wait(.56*g.difficulty.warn);
+    const counter={kind:'fox'} as const;
     for(const n of wings){
       if(n.dead || n.sealed || n.y>620 || n.x<0 || n.x>900)continue;
       g.shoot(n.x,n.y,Math.atan2(y-n.y,x-n.x),310,{
-        color:'amber',shape:'rice',size:10,
+        color:'amber',shape:'flame',size:10,counter,
         update:b=>{
           if(lit())return;
           g.fx.burst(b.x,b.y,5,86,[1.5,1,.4]);

@@ -685,12 +685,14 @@ export class World implements G {
           p.onFatalHit(trace);
           return;
         }
-      } else if (!b.grazed && p.invuln <= 0 && p.bombT <= 0) {
+      } else if (!b.grazed && !b.hard && p.invuln <= 0 && p.bombT <= 0) {
+        // 鼓星只在掠过机心后满羽，迎头撞上不会在碰撞前偷领一次回击。
+        if (b.counter?.kind === 'drum' && dx*b.dx + dy*b.dy < 0) continue;
         const gSum = b.radius + gr;
         if (d2 < gSum * gSum) {
           b.grazed = true;
           this.graze++;
-          this.grazeBurst.collect();
+          this.grazeBurst.collect(b.counter?.kind === 'drum');
           this.grazeCombo++;
           this.grazeComboT = 0.7;
           p.ink = Math.min(1, p.ink + 0.014);

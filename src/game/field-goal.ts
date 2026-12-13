@@ -50,7 +50,7 @@ export function fieldGoal(enemies: readonly Enemy[], now: number): string {
       case 'cloudWeb': return '穿过网隙';
       case 'lockOn':
         if (d.formation === 'gate') return '从中间穿过';
-        if (d.formation === 'drum') return '击破战鼓';
+        if (d.formation === 'drum' || e.def.name === 'drum') return '击破战鼓';
         if (d.formation === 'coil') return '击破磁环';
         return d.mark ? '横移避光束' : '击落领队';
     }
@@ -58,12 +58,13 @@ export function fieldGoal(enemies: readonly Enemy[], now: number): string {
     if (d.weakLabel === '供墨盘') return '击破供墨盘';
     if (d.contentRole !== 'normal') continue;
     fighting = true;
-    if (d.cue === 'fox') priority = '击破灯狐清弹';
+    if (d.cue === 'fox') return '击破灯狐清弹';
+    if (d.cue === 'mirrorPair') return '破镜消青瓣';
+    if (e.def.name === 'drum') return '击破战鼓';
     else if (d.weakLabel === '供墨车') priority = '击破供墨车';
     else if (e.def.sprite === 'e_chariot') priority = d.rear !== undefined ? '击破车队' : '击破战车';
     else if (e.def.sprite === 'e_turtle') priority = '击破铜龟';
     else if (e.def.sprite === 'e_turret' && !d.linkTo) priority = '击破炮台';
-    else if (e.def.name === 'drum') priority = '击破战鼓';
     else if (e.def.name === 'balance') priority = '划断金线';
     else if (e.def.name === 'shieldkite') priority = '击破盾翼';
     else if (e.def.name === 'inksnail') priority = '打墨蜗断线';

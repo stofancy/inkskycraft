@@ -79,6 +79,27 @@ export class Riposte {
     this.darts.push({ x, y, age: 0, angle: -Math.PI / 2, target, power, curve, core: !!core });
   }
 
+  /** 只从被笔锋接住的那一发起算。火焰熄灭、倒影折返，都不能递归叠追击。 */
+  private link(b: Bullet) {
+    const volley=b.counter, w=this.w;
+    if (!volley || volley.kind==='drum') return;
+    const mirror=volley.kind==='mirror';
+    let linked=false;
+    for (const other of w.bullets.list) {
+      if (other.dead || other.counter!==volley || other.hard || other.age<=other.delay) continue;
+      w.bulletToGold(other);
+      if (mirror) this.launch(other.x,other.y,13);
+      w.fx.shockwave(other.x,other.y,54,2,.2);
+      w.fx.burst(other.x,other.y,6,115,mirror ? [.4,1.5,1.8] : [1.8,1,.36]);
+      linked=true;
+    }
+    if (linked) {
+      const y=b.y+(b.y<160 || b.y>w.player.y+60 ? 59 : -59);
+      w.ui.popup(Math.min(780,Math.max(120,b.x)),Math.min(1130,y),
+        mirror?'双瓣回击':'灯火尽熄','chain','ink:pair');
+    }
+  }
+
   catch(b: Bullet, sealed = false, ripple = false) {
     if (b.dead || b.hard) return;
     const w = this.w, p = w.player;
@@ -99,6 +120,7 @@ export class Riposte {
       const fan = beast && b.data.bridgeFan === beast.id;
       // 横墙主防御，闭环把扇弹变成集中攻向口心的金色流星。
       this.launch(b.x, b.y, sealed ? 26 : fan ? 6 : 13, sealed && fan ? beast : undefined);
+      if (b.counter) this.link(b);
       w.sfx('ricochet', { pan: (b.x - 450) / 600 });
     }
     if (this.rush > 0) return;

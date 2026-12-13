@@ -300,7 +300,7 @@ function fieldCue(c: Ctx, e: Enemy, w: World) {
     c.strokeStyle = color; c.lineWidth = 5; c.stroke();
     c.restore();
   };
-  if (e.data.cue === 'fox' || e.data.cue === 'lockOn' || e.data.cue === 'lanternRank')
+  if (e.data.cue === 'fox' || e.data.cue === 'lockOn' || e.data.cue === 'lanternRank' || e.data.cue === 'mirrorPair')
     return drawCommand(c, w, e, label, arrow);
   if (w.stageIndex === 2) {
     drawRiverEncounter(c, e, w, label, arrow);

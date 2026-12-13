@@ -48,6 +48,8 @@ export interface BulletStyle {
   life?: number;
   /** 自定义每帧更新；返回 false 则销毁。dt 已含时间缩放。 */
   update?: (b: Bullet, dt: number) => boolean | void;
+  /** 同一轮灯火或同一对镜瓣共用一个对象。回池后不保留任何同伴指针。 */
+  counter?: { readonly kind: 'fox' | 'mirror' | 'drum' };
   /** 不能被擦弹 / 抹除（极少用）。 */
   hard?: boolean;
 }
@@ -76,6 +78,7 @@ export class Bullet {
   hard = false;
   seed = 0;
   update: BulletStyle['update'] = undefined;
+  counter: BulletStyle['counter'];
   private _data: Record<string, number> | null = null;
 
   get angle(): number { return this._angle; }
@@ -115,6 +118,7 @@ export class BulletPool {
     b.grazed = false; b.dead = false; b.hard = !!st.hard;
     b.seed = Math.random();
     b.update = st.update;
+    b.counter = st.counter;
     b.resetData();
     this.list.push(b);
     return b;

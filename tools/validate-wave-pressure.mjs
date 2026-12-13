@@ -15,6 +15,7 @@ const url=/^(https?|file):/.test(target) ? target : pathToFileURL(target).href;
 // 和正式演武共用波次映射。救援、雷柱和开场教学另有独立验收。
 // 列入选路和灯市，单独列出，避免为了统计数字给补给段强塞敌弹。
 const {module:{stage1Checkpoint,waveCheckpoint}}=await runnerImport('/src/stages/checkpoints.ts',{configFile:false});
+const {module:{BULLET_SHAPES}}=await runnerImport('/src/gl/bullets.ts',{configFile:false});
 const waves=[];
 for (const chapter of [1,2,3]) {
   const {module}=await runnerImport('/src/stages/stage'+chapter+'.ts',{configFile:false});
@@ -72,6 +73,9 @@ try {
   assert.deepEqual(errors,[]);
   const file=args.find(a=>a.startsWith('--out='))?.slice(6);
   if(file)await writeFile(file,JSON.stringify(data,null,2)+'\n');
+  const shapes=new Set(data.filter(r=>!r.choice).flatMap(r=>r.shapes));
+  console.log('普通敌阵实际出现的弹形',BULLET_SHAPES.filter((_,i)=>shapes.has(i)).join(' '));
+  if(!args.includes('--measure'))assert.deepEqual([...shapes].sort((a,b)=>a-b),BULLET_SHAPES.map((_,i)=>i),'三幕敌阵遗漏弹形');
   for(const ch of [1,2,3]){
     const rows=data.filter(r=>r.chapter===ch);
     const combat=rows.filter(r=>!r.choice);

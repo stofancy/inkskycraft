@@ -97,7 +97,8 @@ export function* drumBeat(e:Enemy,g:G,group:Enemy[],delay:number,echo?:number):C
     // 终鼓第二拍由鼓心封住回头路，僚机另瞄新落点。
     const target=n===e ? echo??x : x;
     const a=Math.atan2(y-n.y,target-n.x);
-    g.shoot(n.x,n.y,a,390,n===e ? {color:'amber',shape:'ring',size:16}
+    // 鼓星的白芯仍是原来的 12，五角旋转不能扩大危险区。
+    g.shoot(n.x,n.y,a,390,n===e ? {color:'amber',shape:'star',size:12/.7,counter:{kind:'drum'}}
       : {color:'cyan',shape:'crystal',size:11});
   }
 }

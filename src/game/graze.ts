@@ -46,15 +46,17 @@ export class GrazeBurst {
       && !w.bombBlocked && !w.challengeState && !w.brush.active && !w.bridge && !w.race;
   }
 
-  collect() {
+  collect(drum = false) {
     const w = this.w, p = w.player;
     if (this.feathers >= QUOTA || this.stroke || !this.free) return;
-    if (++this.feathers === QUOTA) {
+    this.feathers = drum ? QUOTA : this.feathers + 1;
+    if (this.feathers === QUOTA) {
       w.fx.shockwave(p.x, p.y, 66, 2, .24);
       w.sfx('ricochet', {vol:.4});
-      if (!this.taught) {
+      if (!this.taught || drum) {
         this.taught = true;
-        w.ui.popup(clamp(p.x,165,735), p.y > 240 ? p.y-108 : p.y+112, '三羽齐 · 点集中回击', 'chain');
+        w.ui.popup(clamp(p.x,165,735), p.y > 240 ? p.y-108 : p.y+112,
+          drum ? '鼓星满羽 · 点集中' : '三羽齐 · 点集中回击', 'chain');
       }
     }
   }

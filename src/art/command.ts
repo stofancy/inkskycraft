@@ -2,12 +2,14 @@ import { clamp, TAU } from '../core/math';
 import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
 
-// 两幕都用金圈标明能中断攻势的领队。灯线只连到这轮会开火的僚机。
+// 用金圈标明能中断攻势的领队。灯线只连到这轮会开火的僚机。
 export function drawCommand(c: CanvasRenderingContext2D, w: World, e: Enemy,
   label: (x: number, y: number, message: string, color: string) => void,
   arrow: (x: number, y: number, angle: number, color: string) => void) {
   const fox = e.data.cue === 'fox', lamp = e.data.cue === 'lanternRank', mark = e.data.mark;
   if (e.y < 55 || e.sealed || e.data.decorative || (mark && mark.elapsed >= mark.warn)) return;
+  const drum=e.def.name==='drum' || e.data.formation==='drum';
+  const mirror=e.data.cue==='mirrorPair';
   const gold = '#ffdc83', red = '#ff725e', jade = '#8cffbc';
   const post = w.r.post, zoom = post.zoom + post.inkMode * .028;
   c.save();
@@ -59,7 +61,8 @@ export function drawCommand(c: CanvasRenderingContext2D, w: World, e: Enemy,
       for (const d of [-1,1]) arrow(e.x+d*70,e.y+175,d>0 ? Math.PI : 0,jade);
     }
   } else if (e.y - y > e.radius + 32 && (Math.abs(w.player.x - e.x) > 182 || Math.abs(w.player.y - y) > 90)) {
-    label(e.x, y, fox ? '击破灯狐清弹' : '击落可打断', gold);
+    const tip = fox ? '接一火灭一排' : drum ? '擦金星得三羽' : mirror ? '接一瓣返双弹' : '击落可打断';
+    label(clamp(e.x,142,758), y, tip, mirror ? '#9df5ee' : gold);
   }
   // 临近锁定时仍看得见机心，上一队的来弹也不被题签盖住。
   c.globalCompositeOperation = 'destination-out';
