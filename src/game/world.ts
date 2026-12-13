@@ -340,7 +340,7 @@ export class World implements G {
     this.frameNo++;
     // 子弹时间（执笔 0.25x，戏剧慢放 0.35x）
     if (this.dramaSlow > 0) this.dramaSlow = Math.max(0, this.dramaSlow - realDt);
-    const target = Math.min(this.mantra.timeScale, this.brush.active ? 0.25 : this.dramaSlow > 0 ? 0.35 : 1);
+    const target = Math.min(this.mantra.timeScale, this.brush.active ? Brush.SLOW : this.dramaSlow > 0 ? 0.35 : 1);
     this.timeScale = approach(this.timeScale, target, this.brush.active ? 14 : 7, realDt);
     const slow = this.brush.active ? (1 - this.timeScale) / 0.75 : clamp((1 - this.timeScale) / 0.75, 0, 1) * (this.dramaSlow > 0 ? 0.35 : 1);
     this.audio.setSlowmo(this.brush.active ? (1 - this.timeScale) / 0.75 : 0);

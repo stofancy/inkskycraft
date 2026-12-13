@@ -353,7 +353,8 @@ function drawRaid(c: Ctx, w: World) {
       else if (preview === 'loop') previewHint = '画圈不留墙，横划红线';
       else if (preview) {
         meet = preview.u;
-        previewHint = preview.ready ? '划过了，松手留下墨墙' : '先按住，等火球靠近';
+        previewHint = !preview.ready ? '先按住，等火球靠近' :
+          raid.canCatch(path, meet) ? '按住接球，松手留墙' : '划过了，松手留下墨墙';
       }
     }
     if (Number.isFinite(meet)) {
@@ -389,6 +390,13 @@ function drawRaid(c: Ctx, w: World) {
     circle(c, w.player.x, w.player.y, 32, '#000');
     c.globalCompositeOperation = 'source-over';
     if (a.track) circle(c, x0, y0, 34, white, 3);
+    if (a.ward === 'caught' && a.pocket && w.brush.active) {
+      const left = clamp((a.pocket.until - raid.time) / a.pocket.duration, 0, 1);
+      circle(c, x0, y0, 43, ink, 10);
+      c.beginPath();
+      c.arc(x0, y0, 43, -TAU / 4, TAU * (left - .25));
+      c.lineWidth = 6; c.strokeStyle = left > .35 ? jade : gold; c.stroke();
+    }
     circle(c, a.x, a.y, 53 - k * 22, '#61190e', 8);
     circle(c, a.x, a.y, 53 - k * 22, '#ff7246', 4);
     c.beginPath();

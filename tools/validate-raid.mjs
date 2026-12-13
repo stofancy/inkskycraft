@@ -243,6 +243,7 @@ try {
     await move(82,y); await page.mouse.down(); await move(812,y);
     await tick(5);
     assert.equal(await page.evaluate(()=>__game.world.bridge.attack?.ward),'aim','划过弹道，先支起伞骨');
+    assert.match(await hint(),/按住接球.*松手留墙/,'交点有效就要提示两种选择');
     if(release) await shot('09a-aim');
     const catchAt=await page.evaluate(()=>{
       const b=__game.world.bridge;
@@ -267,6 +268,7 @@ try {
       await go(catchAt[2]+.34);
       assert.ok(await page.evaluate(y=>__game.world.bridge.firePath?.y0>y,catchAt[1]),'超时后火球继续落向桥工');
       assert.equal((await state()).returning,false,'一直按住不能自动回击');
+      assert.doesNotMatch(await hint(),/按住接球|松手反击/,'错过后不能再诱导玩家等同一颗球');
       await page.mouse.up();
       assert.equal(await page.evaluate(()=>__game.world.bridge.returningWithWings),false,'迟到的普通拦截不展翼');
     }
@@ -438,6 +440,43 @@ try {
     assert.equal(support.pillars,3-crew);
     assert.ok(Math.abs(support.hp-(1-.17*crew))<1e-6);
     console.log('铜雀回援',crew,support);
+  }
+  // 笔尖上限走现实时间，球走战斗时间。中段接住时已接近收笔上限，不能替玩家自动反击。
+  const timing = await page.evaluate(() => {
+    const g = window.__game, w = g.world, p = w.player, results = [];
+    for (const hz of [30, 60, 120]) for (const depth of [.22, .5, .9]) {
+      const step = () => { p.invuln = 1; g.input.poll(); g.update(1 / hz); };
+      const until = test => {
+        for (let i = 0; i < 15 * hz; i++) { if (test()) return; step(); }
+        throw Error('接球时序超时 ' + hz + ' / ' + depth);
+      };
+      w.setDifficulty('normal');
+      g.toTitle(); g.onStart(); p.autoFire = false;
+      until(() => w.bridge && w.bridge.time >= 1.35);
+      const b = w.bridge;
+      w.brush.pointerDown(1, 235, 760);
+      w.brush.pointerMove(1, 490, 710);
+      for (let i = 0; i < hz * .1; i++) step();
+      w.brush.pointerMove(1, 665, 760, true);
+      until(() => b.attack?.track && b.firePath);
+      for (let i = 0; i < hz * .28; i++) step();
+      const path = b.firePath, y = path.y0 + (path.y - path.y0) * depth;
+      w.brush.pointerDown(1, 72, y);
+      w.brush.pointerMove(1, 835, y);
+      const line = w.riposte.previewWall(w.brush.pts, path);
+      const offered = !!(line?.ready && b.canCatch(path, line.u));
+      until(() => !b.attack || b.attack.ward === 'caught');
+      let held = 0;
+      while (b.attack?.ward === 'caught' && held < 2 * hz) { step(); held++; }
+      results.push({hz, depth, offered, seconds: held / hz, wings: b.returningWithWings});
+      w.brush.cancelPointer(1);
+    }
+    return results;
+  });
+  for (const {hz,depth,offered,seconds,wings} of timing) {
+    assert.equal(offered, depth < .9, '接球预告 ' + hz + ' / ' + depth);
+    assert.ok(offered ? seconds > .85 && seconds < 1.05 : seconds === 0, '实战收笔时间 ' + hz + ' / ' + depth);
+    assert.equal(wings, false, '按住不放不能自动展翼');
   }
   assert.deepEqual(errors,[]);
 } finally { await browser.close(); }

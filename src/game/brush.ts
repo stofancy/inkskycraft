@@ -18,6 +18,7 @@ interface Stroke { pts: number[]; spds: number[]; t: number; dur: number }
 interface Stamp { x: number; y: number; scale: number; t: number; rot: number; reduced: boolean }
 
 export class Brush {
+  static readonly SLOW = .25;
   active = false;
   pts: number[] = [];
   /** 保留最近一笔，供两次逻辑帧间完成拖画时读取。 */
@@ -46,6 +47,15 @@ export class Brush {
   /** 玩家移动先于笔迹更新，按下的首帧也要把方向交给画笔。 */
   get steering(): boolean {
     return this.pointer === null && (this.active || (this.requested() && this.canStart()));
+  }
+
+  private get timeLeft() {
+    return (this.w.trial ? 8 : this.w.progression.brushMods.maxTime) - this.t;
+  }
+
+  /** 扣除收笔时限后，笔尖还能等待的战斗秒数。 */
+  get holdBudget() {
+    return Math.max(0, this.timeLeft) * Math.min(Brush.SLOW, this.w.mantra.timeScale);
   }
 
   private requested(): boolean {
@@ -151,9 +161,10 @@ export class Brush {
         this.append(this.nibX, this.nibY, realDt);
       }
       if (this.quietIn > 0 && (this.quietIn -= realDt) <= 0) w.audio.setBrushLoop?.(true, 0);
-      const maxTime = w.trial ? 8 : w.progression.brushMods.maxTime;
-      if (this.tracing && (!p.alive || this.t > maxTime)) this.interrupt();
-      else if ((this.pointer === null && !inp.down('brush')) || this.t > maxTime || !p.alive) this.release();
+      // 球停在笔上时留足主动收笔的时间。超时等球继续飞，不能由自动收笔替玩家展翼。
+      const expired = this.timeLeft < 0 && w.bridge?.attack?.ward !== 'caught';
+      if (this.tracing && (!p.alive || expired)) this.interrupt();
+      else if ((this.pointer === null && !inp.down('brush')) || expired || !p.alive) this.release();
     }
     let sw = 0;
     for (let i = 0; i < this.strokes.length; i++) {

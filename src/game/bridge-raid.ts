@@ -9,6 +9,7 @@ import type { World } from './world';
 
 const BUILD_TIME = .85, CROSS_TIME = 10;
 const WINDUP = 1.25, FLIGHT = 1.75;
+const CATCH_RANGE = 23, MIN_FLIGHT = .1;
 const arrival = (i: number) => .74 + .11 * i;
 const beastX = (t: number) => 450 + 59 * Math.sin(t * .87);
 const beastY = (t: number) => 218 + 12 * Math.sin(t * 2.4);
@@ -121,6 +122,15 @@ export class BridgeRaid {
   get returningWithWings() { return !!this.rebound?.wings; }
   get exposed() { return !this.beast.dead && !this.ending && this.time < this.exposedUntil; }
   get awaitingAttack() { return !this.beast.dead && Number.isFinite(this.nextAttack); }
+
+  // 火球碰到笔迹时还要有足够路程停住。靠近桥面才落笔，或已错过一次，只能留墙。
+  canCatch(path: FirePath, u: number) {
+    if (this.attack?.pocket) return false;
+    const distance = Math.max(1, Math.hypot(path.x - path.x0, path.y - path.y0));
+    const contact = Math.max(0, u - CATCH_RANGE / distance);
+    return (1 - contact) * path.flight > MIN_FLIGHT &&
+      path.delay + contact * path.flight <= this.w.brush.holdBudget;
+  }
 
   get firePath(): FirePath | undefined {
     const a = this.attack;
@@ -401,7 +411,7 @@ export class BridgeRaid {
       if (typeof line === 'object' && line.ready) {
         a.ward = 'aim';
         const remaining = Math.hypot(path.x - path.x0, path.y - path.y0);
-        if (a.track && !a.pocket && path.flight > .1 && remaining * line.u <= 23) {
+        if (a.track && remaining * line.u <= CATCH_RANGE && this.canCatch(path, line.u)) {
           const duration = Math.min(.24, path.flight * .47);
           a.pocket = { stroke: brush.pts, u: 1 - path.flight / a.flight, until: this.time + duration, duration };
           a.ward = 'caught';

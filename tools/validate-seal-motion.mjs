@@ -23,6 +23,10 @@ try {
       await page.evaluate(() => {
         const g = window.__game, w = g.world;
         // 世界已固定步进，手动在四个采样点完整绘制，避免每次键盘事件都把同一帧再次提交给 GPU。
+        // 同时接管输入轮询。否则浏览器帧会在两次键盘事件之间消耗起笔，慢机器上甚至超过缓冲时限。
+        const poll = g.input.poll.bind(g.input);
+        g.input.poll = () => {};
+        window.stepSeal = () => { poll(); w.tick(1 / 60); };
         window.drawSealFrame = g.render.bind(g);
         g.render = () => {};
         g.update = () => {}; w.resetStage(); w.root.cancel(); w.enemies = []; w.bullets.clear();
@@ -34,15 +38,14 @@ try {
       for (const [key, count] of [['ArrowUp',6],['ArrowLeft',12],['ArrowDown',12],['ArrowRight',12],['ArrowUp',6]]) {
         await page.keyboard.down(key);
         await page.evaluate(n => {
-          const g = window.__game;
-          while (n--) { g.input.poll(); g.world.tick(1 / 60); }
+          while (n--) window.stepSeal();
         }, count);
         await page.keyboard.up(key);
       }
       await page.keyboard.up('c');
       const result = await page.evaluate(async () => {
         const g = window.__game, w = g.world, brush = w.brush;
-        g.input.poll(); w.tick(1 / 60);
+        window.stepSeal();
         const stamp = brush.stamps[0];
         if (!stamp) throw new Error('真实闭环未产生印章');
         const { CURVES } = await import('/src/ui/motion.ts');
