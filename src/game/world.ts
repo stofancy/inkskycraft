@@ -45,6 +45,8 @@ const LASER_COL: Record<NonNullable<LaserOpts['color']>, [number, number, number
 };
 
 class EnemyLaser implements Laser {
+  /** 伤害结束后只留下彩色余光。 */
+  get fading() { return this.t > this.o.warn + this.o.duration; }
   private static nextId = 1;
   readonly id = EnemyLaser.nextId++;
   t = 0;
@@ -601,6 +603,21 @@ export class World implements G {
     return false;
   }
 
+  // 甲面可能比眼睛低一百多像素，交换生成顺序也会先撞甲。只在本轮会碰到甲时
+  // 看飞行方向是否对准眼睛。弹仍要飞到眼前，有偏转、目标移动或部件破裂就重判。
+  private headsForPart(parts: readonly Enemy[], px: number, py: number, dx: number, dy: number, r: number) {
+    const length2 = dx * dx + dy * dy;
+    for (const n of parts) {
+      if (n.dead || n.data.decorative) continue;
+      const x = n.x - px, y = n.y - py;
+      const radius = n.radius * Math.max(Math.abs(n.scaleX), Math.abs(n.scaleY)) + r;
+      if (x * dx + y * dy > 0
+        ? (x * dy - y * dx) ** 2 < radius * radius * length2
+        : x * x + y * y < radius * radius) return true;
+    }
+    return false;
+  }
+
   /**
    * 玩家子弹命中检测（点或线段扫掠 px,py→x,y）：
    * 先对敌机做 AABB + 外接圆投影粗筛（99% 直接跳过），仅命中的交点区间精细采样。
@@ -618,6 +635,7 @@ export class World implements G {
       if (e.x + ext < minX || e.x - ext > maxX || e.y + ext < minY || e.y - ext > maxY) continue;
       if (e.y <= -ext || e.y >= PLAY_H + ext || e.x <= -ext || e.x >= PLAY_W + ext) continue;
       if (this.hitSegment(e, px, py, x, y, r, ext)) {
+        if (e.shotWindows && this.headsForPart(e.shotWindows, px, py, x-px, y-py, r)) continue;
         if (!best || (best.def.ground && !e.def.ground)) {
           best = e;
           bestX = this.hitX;
@@ -704,7 +722,7 @@ export class World implements G {
     const lasers = this.lasers;
     for (let i = 0; i < lasers.length; i++) {
       const l = lasers[i];
-      if (l.dead || l.t > l.o.warn + l.o.duration) continue;
+      if (l.dead || l.fading) continue;
       const warning = l.t < l.o.warn;
       if (warning && !frame) continue;
       const ex = l.x + Math.cos(l.angle) * l.o.length, ey = l.y + Math.sin(l.angle) * l.o.length;
@@ -731,7 +749,8 @@ export class World implements G {
     const armor = (e.data.armorBroken ? Math.max(baseArmor, 1) : baseArmor)
       * (source === 'ink' ? 1 : (e.data.shotArmor ?? 1));
     const primary = source === 'red' || source === 'blue' || source === 'purple';
-    const actual = amount * this.progression.primaryScale(source) * armor * (e.data.weakWeapon === source ? 1.35 : 1) * (primary ? this.companions.weaknessBonus(e) : 1);
+    const weak = e.data.weakWeapon === source ? (e.def.weakScale ?? 1.35) : 1;
+    const actual = amount * this.progression.primaryScale(source) * armor * weak * (primary ? this.companions.weaknessBonus(e) : 1);
     if (e.data.applyDamage) e.data.applyDamage(actual, source, x, y);
     else e.hp -= actual;
     if (primary) this.lastWeaponTarget = e;
@@ -1038,7 +1057,9 @@ export class World implements G {
         const ft = l.t - l.o.warn;
         const ramp = Math.min(1, ft / 0.12) * Math.max(0, Math.min(1, (l.o.duration + 0.25 - ft) / 0.25));
         const wdt = l.o.width * ramp;
-        r.ribbonTop.line(l.x, l.y, ex, ey, wdt * 2.2, RS.Beam, c[0], c[1], c[2], .9 * laserAlpha);
+        const light = l.fading ? .29 * ramp : .9;
+        r.ribbonTop.line(l.x, l.y, ex, ey, wdt * 2.2, RS.Beam, c[0], c[1], c[2], light * laserAlpha);
+        if (l.fading) continue;
         r.ribbonTop.line(l.x, l.y, ex, ey, wdt * 0.8, RS.Beam, 1.5, 1.5, 1.5, laserAlpha);
         if (emitParticles && wdt > 0 && this.frameNo % 2 === 0) {
           const flare = Math.min(36, wdt * 2);

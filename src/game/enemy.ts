@@ -26,6 +26,8 @@ export interface EnemyDef {
   ground?: boolean;
   /** 伤害倍率（<1 为装甲，命中音效变为金属声），默认 1。 */
   armor?: number;
+  /** 用指定颜色命中弱点时的倍率，默认 1.35。 */
+  weakScale?: number;
   /** 专门给画圈拆解的机关。圈内重击仍能一次打掉锁扣，擦边短划不享受。 */
   sealBreak?: boolean;
   /** 死亡爆炸规模，默认按 hp 推算。 */
@@ -151,6 +153,8 @@ export class Enemy {
   readonly scope: Scope;
   /** 脚本用的临时数据。 */
   data: Record<string, any> = {};
+  /** 挂在甲面上的弱点。只给穿过该弱点的弹道让路，其余弹仍能打中本体。 */
+  shotWindows?: readonly Enemy[];
   children: Enemy[] = [];
   parent: Enemy | null = null;
   /** 作为部件时相对父体的本地偏移（父体精灵坐标）。 */

@@ -7,7 +7,7 @@ import { stormSupport, strikePart } from './stage3_extra';
 import { activate, cast, chooseSign, enemyTurn, heldSign, mark, Node, sign, unpinWing } from './stage3_seals';
 import { dive, takeFlight } from './stage3_metamorph';
 
-const Eye: EnemyDef = { sprite: 'b_kun_eye', hp: 165, score: 2500, noCollide: true, drops: 'ink' };
+const Eye: EnemyDef = { sprite: 'b_kun_eye', hp: 165, weakScale: 3.8, score: 2500, noCollide: true, drops: 'ink' };
 const Fin: EnemyDef = {
   sprite: 'b_kun_fin', hp: 310, score: 3000, noCollide: true, drops: 'ink',
   deform: { sway: 5, breath: .016, speed: 2.1, weight: [.15, 1] },
@@ -45,34 +45,58 @@ function raise(g: G, parts: Enemy[], angle: number, sec: number) {
 function* gaze(g: G, body: Enemy): Co {
   const eyes = pair(g, body, Eye, 'eyeL', 'red', '断眼停光', 'eye');
   body.invulnerable = false;
-  body.data.weakLabel = '打亮眼，断光柱';
-  for (const n of eyes) {
-    n.tint = [.62, .81, .94];
-    n.data.shotArmor = .5;
-  }
+  body.data.weakLabel = '火羽打亮眼，出光前横移';
+  for (const n of eyes) n.tint = [.62, .81, .94];
   yield* g.phase(body, { hp: 1050, time: 23, name: '北冥开眼' }, function* () {
+    // 正面打进睁开的眼甲，留出侧身错开光柱的余量。偏在中路的锁雷仍会磨损眼甲。
+    body.shotWindows = eyes;
+    body.data.cue = 'whaleGaze';
+    g.fork((function* (): Co {
+      try {
+        for (;;) {
+          for (const n of eyes) if (!n.dead) {
+            const aimed = n.data.aimed = Math.abs(g.player.x - n.x) < 76;
+            n.data.shotArmor = n.data.charging ? (aimed ? .9 : .54) : (aimed ? .56 : .29);
+          }
+          yield;
+        }
+      } finally {
+        body.shotWindows = body.data.cue = undefined;
+      }
+    })());
     for (let i = 0; ; i++) {
       const eye = eyes[i % 2];
       if (eye.dead) {
         yield* g.wait(.75);
         continue;
       }
+      eye.data.charging = true;
+      eye.data.dodgeAt = Infinity;
       eye.glow = 3;
       eye.tint = [1.18, 1.4, 1.34];
-      eye.data.shotArmor = 1.12;
       const d = eye.mirror ? 1 : -1;
       g.fork(body.tween('angle', -d * .115, .62));
       yield* body.moveTo(450 + d * 44, 177, .66);
       if (eye.dead) continue;
-      g.fx.charge(eye.x, eye.y, 88, g.difficulty.warn, [.25, 1.55, 2]);
+      const warn = 1.2 * g.difficulty.warn;
+      // 激光在生成帧已经推进一步，横移箭头与实际光柱使用同一只时钟。
+      eye.data.dodgeAt = g.t + warn - g.dt - .52;
+      g.fx.charge(eye.x, eye.y, 88, warn, [.25, 1.55, 2]);
       g.laser(eye.x, eye.y, PI / 2, { warn: 1.2, duration: .55, width: 24, color: 'cyan', follow: eye });
       g.force({ x: eye.x, y: 745, radius: 520, strength: 83, duration: 1.2, mode: 'attract' });
-      yield* g.until(() => eye.dead, 1.2 * g.difficulty.warn);
+      yield* g.until(() => eye.dead, warn);
       if (!eye.dead) {
-        g.fan(eye.x, eye.y, PI / 2 + d * .45, 8, .59, 174, { color: 'cyan', shape: 'rice' });
+        // 一眼竖扫，另一眼在吸力结束后记住机位，吐出一枚先停后快的金环。
+        // 拆掉任一只眼就永久解开夹击。贴身时不从暗处出弹。
+        const other = eyes[1 - i % 2];
+        if (!other.dead && g.player.flight && g.player.y > other.y + 240) {
+          g.shoot(other.x, other.y, g.aim(other.x,other.y), 335,
+            { shape: 'ring', color: 'gold', size: 23, delay: .23, accel: 105, maxSpeed: 510 });
+        }
+        g.fan(eye.x, eye.y, PI / 2 + d * .45, 7, .59, 174, { color: 'cyan', shape: 'rice' });
+        eye.data.charging = false;
         eye.glow = 1;
         eye.tint = [.62, .81, .94];
-        eye.data.shotArmor = .5;
         yield* g.wait(.6);
       }
       yield* g.wait(.84 / g.difficulty.aggression);

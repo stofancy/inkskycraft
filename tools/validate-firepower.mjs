@@ -106,11 +106,66 @@ try {
     }
     const retries=sweep ? opening.filter(r=>!r.broken)
       .map(r=>practice(1,r.checkpoint,r.bossPhase,r.color,r.y,true,true)) : [];
-    return {guns,wings,bosses,opening,retries,escorts};
+    // 直接走实际选牌，保留一级伙伴的标记和成长。三张一幕，第三幕出生位不挪动。
+    // 红羽对照组只横移追眼，关闭墨矢和辅助击杀，以免本体受伤掩盖眼甲挡弹问题。
+    function gaze(color, arrows, cards, y=1050) {
+      g.toTitle();
+      g.onTestStart({chapter:3, checkpoint:'KUN',bossPhase:1,god:false,fullInk:false,fullBombs:false,
+        brushPower:1,bombLevel:1,companions:[],passives:[]});
+      const chase = color==='red';
+      // 自动射击等目标入场再开火。提前长按射击会改变首轮墨矢与标记的先后。
+      input.down = k => k==='focus';
+      if (!chase) w.companions.setTestSelection(null);
+      w.rng.s=1745;
+      // 复飞时散落的道具也有初速度，不能沿用上一组的随机序列。
+      let seed=1745;
+      Math.random=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);
+      input.axisX=input.axisY=0;
+      Object.assign(p,{x:450,y,autoFire:true,entering:0,power:8,missile:arrows,invuln:chase?60:0});
+      p.setWeapon(color,false);
+      for (const [i,id] of cards.entries()) {
+        w.progression.claimChoice(1+Math.floor(i/3),1+i%3);
+        const available=w.progression.offerTalents().map(c=>c.id);
+        if (!w.progression.choose(id)) throw Error(id+' 不在实发牌中 '+available);
+      }
+      for(let i=0;i<720 && !w.bossPhaseLimit;i++)step(1);
+      const core=w.bossE, at=w.t, eyes=w.enemies.filter(n=>n.def.sprite==='b_kun_eye');
+      if(eyes.length!==2 || core?.data.phase!==1)throw Error('未到双眼阶段');
+      let laser=false, first=null;
+      for(let i=0; i<1800 && core.hp>0 && w.bossPhaseLimit && core.data.phase===1; i++) {
+        if(chase && i%6===0) {
+          const live=eyes.filter(n=>!n.dead);
+          const eye=live.find(n=>n.glow>2) ?? live[0];
+          input.axisX=eye && Math.abs(eye.x-p.x)>10 ? Math.sign(eye.x-p.x) : 0;
+        }
+        step(1);
+        if (w.lasers.length) laser=true;
+        if (first===null && eyes.some(n=>n.dead)) first=round(w.t-at);
+      }
+      return {color,arrows,cards,y,t:round(w.t-at),broken:core.hp<=0,laser,first,
+        lost:p.startLives-p.lives,marked:w.companions.stats.bound,cleared:eyes.filter(n=>n.hp<=0).length,
+        eyes:eyes.map(n=>round(n.maxHp-Math.max(0,n.hp)))};
+    }
+    const gazeChecks=escorts ? [] : [
+      gaze('red',0,[],840), gaze('red',0,routes.red),
+      gaze('purple',1,routes.purple),
+      gaze('purple',4,['W1','W4','T1','T4','Q1','Q4']),
+    ];
+    return {guns,wings,bosses,opening,retries,escorts,gazeChecks};
   },{sweep,escorts});
   assert.deepEqual(errors,[]);
   const file = args.find(a=>a.startsWith('--out='))?.slice(6);
   if (file) await writeFile(file,JSON.stringify(output,null,2)+'\n');
+  for(const r of output.gazeChecks){
+    console.log('北冥开眼',JSON.stringify(r));
+    if(args.includes('--measure'))continue;
+    if(r.color==='red') {
+      assert.ok(r.broken && r.cleared===2 && r.first,'瞄准亮眼的火羽被鲸身截走');
+    } else {
+      assert.ok(r.marked>0 && r.laser,'未验证墨鸢与光柱预警');
+      assert.ok(r.t>5 && r.lost>0,'出生位集中射击自动速破或无伤穿过双眼');
+    }
+  }
   const {guns,wings,bosses} = output;
   const clear = bosses.filter(b=>b.broken), instant = clear.filter(b=>b.t<=5);
   const seconds = clear.map(b=>b.t).sort((a,b)=>a-b);

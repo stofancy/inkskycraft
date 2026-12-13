@@ -191,6 +191,27 @@ function drawAid(c: Ctx, e: Enemy, w: World, arrow: Arrow) {
   c.restore();
 }
 
+// 眼甲外沿按余量收短。正对亮眼时两片金叶合尖；光柱压下来前再向两侧让开。
+function drawGaze(c: Ctx, body: Enemy, w: World, arrow: Arrow) {
+  for (const eye of body.shotWindows ?? []) {
+    if (eye.dead) continue;
+    const { x, y } = eye, open = eye.data.charging;
+    c.save();
+    if (!open) c.globalAlpha = .56;
+    const aligned = eye.data.aimed;
+    arc(c,x,y,38,open ? aligned ? gold : red : '#c9d9e4',eye.hpFrac);
+    if (open) {
+      const dodge = w.t >= eye.data.dodgeAt;
+      const gap = dodge ? 78 : aligned ? 49 : 66;
+      for (const side of [-1,1]) {
+        const right = dodge ? side > 0 : side < 0;
+        arrow(x+side*gap,y,right ? 0 : Math.PI,dodge ? ice : aligned ? gold : red);
+      }
+    }
+    c.restore();
+  }
+}
+
 function drawDrum(c: Ctx, drum: Enemy, w: World) {
   const { start, warn, sides } = drum.data.beat;
   const t = clamp((w.t - start) / warn, 0, 1);
@@ -441,6 +462,8 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
     drawCloudWeb(c, e, w, label, arrow);
   } else if (e.data.cue === 'arrayEye') {
     drawArrayEye(c, e, w, label, arrow);
+  } else if (e.data.cue === 'whaleGaze') {
+    drawGaze(c, e, w, arrow);
   } else if (e.data.cue === 'drumBeat') {
     drawDrum(c, e, w);
   } else if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo') {
@@ -456,7 +479,7 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
   c.globalCompositeOperation = 'destination-out';
   c.fillStyle = '#000';
   c.beginPath();
-  if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo' || e.data.cue === 'drumBeat' ||
+  if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo' || e.data.cue === 'drumBeat' || e.data.cue === 'whaleGaze' ||
     e.data.cue === 'sealDuel' || e.data.bodyPhase === 'revoke' || (e.data.cue === 'arrayEye' && !e.invulnerable)) {
     c.arc(w.player.x, w.player.y, 42, 0, TAU);
   }

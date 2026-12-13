@@ -34,11 +34,11 @@ try {
         tick(frames);
         window.dispatchEvent(new KeyboardEvent('keyup', { code }));
       }
-      function begin(chapter, checkpoint, bossPhase) {
+      function begin(chapter, checkpoint, bossPhase, passives=[]) {
         g.toTitle();
         w.setDifficulty(diff);
         g.onTestStart({ chapter, checkpoint, bossPhase, god: false, fullInk: false, fullBombs: false,
-          brushPower: 1, bombLevel: 1, companions: [], passives: [] });
+          brushPower: 1, bombLevel: 1, companions: [], passives });
         p.autoFire = true;
       }
       const safe = () => p.lives === p.startLives && !p.deathbombT;
@@ -67,6 +67,60 @@ try {
       check(safe() && x === p.x, '落羽偏离预警');
       until(() => p.deathbombT > 0, 150);
       check(w.bullets.list.some(b => b.dead && b.x === x && b.size === 16), '顶端仍可站桩');
+
+      // 看眼甲和光柱的预警横移。八级火羽、一阶墨矢，无画笔、无泼墨、无无敌。
+      begin(3, 'KUN', 1, ['R1','R4']);
+      p.power=8;
+      p.missile=1;
+      until(()=>cue('whaleGaze'));
+      const whale=w.bossE, eyes=whale.shotWindows, startGaze=w.t;
+      const held=new Set();
+      function press(code,on) {
+        if (held.has(code)===on) return;
+        if(on)held.add(code);else held.delete(code);
+        window.dispatchEvent(new KeyboardEvent(on?'keydown':'keyup',{code}));
+      }
+      let dodged=false;
+      while (w.t-startGaze<23 && whale.hp>0 && whale.data.phase===1) {
+        const open=eyes.find(n=>!n.dead && n.data.charging) ?? eyes.find(n=>!n.dead);
+        if(!open)break;
+        const threat=w.lasers.find(l=>!l.dead && !l.fading && eyes.includes(l.o.follow)
+          && l.o.warn-l.t < .45 && Math.abs(p.x-l.x)<105);
+        const eye=threat?.o.follow??open;
+        const target=eye.x+(eye.mirror?-1:1)*(threat ? 61 : 10);
+        if (threat) dodged=true;
+        press('ShiftLeft',Math.abs(target-p.x)<58);
+        press('ArrowLeft',p.x-target>10);
+        press('ArrowRight',target-p.x>10);
+        tick(6);
+        check(safe(), '按预警追亮眼时受击 '+[p.x,p.y]);
+      }
+      for (const code of held) press(code,false);
+      check(dodged && eyes.every(n=>n.dead && n.hp<=0),'未能横移打断双眼 '+eyes.map(n=>n.hp));
+      const gaze=w.t-startGaze;
+      until(()=>whale.data.phase===2);
+      check(!whale.shotWindows && !whale.data.cue && !w.lasers.length, '转场后眼甲仍在挡弹或瞄准');
+
+      // 鲲锁在边路时中弹，复飞回中不能触发反噬。下一次自己横移仍能脱身。
+      begin(3, 'KUN', 4);
+      p.autoFire = false;
+      p.bombs = 0;
+      hold('ArrowRight', 39);
+      const pull = () => w.bossE?.data.weakLabel === '逆风横移，挣脱红线';
+      until(pull);
+      const kun = w.bossE;
+      check(p.x > 620 && p.alive, '没能在边路引出吸口');
+      p.invuln = 0;
+      w.shoot(p.x, p.y, 0, 0, { shape: 'orb' });
+      tick();
+      check(!p.alive, '锁在旧列后未中弹');
+      until(() => !pull());
+      check(p.alive && p.entering > 0 && !kun.data.escaped && kun.hpFrac === 1, '复飞自动触发反噬');
+      until(pull);
+      hold('ArrowLeft', 49);
+      until(() => !pull());
+      // 反噬基础伤害 22%，抵扣鲸甲后约为 18.7%。
+      check(kun.data.escaped && kun.hpFrac < .82, '复飞后主动横移不能反噬 '+[kun.data.escaped,kun.hpFrac,p.x,p.entering]);
 
       // 保住鹏翼的对照组。各难度的瞄准羽都应在旧机位留下中央弹。
       begin(3, 'PENG', 2);
@@ -99,7 +153,7 @@ try {
       }
       until(() => w.trial?.kind === 'boss', 600);
       check(safe(), '停火补救期间受击');
-      return { diff, lockWarning: warning.toFixed(2), featherWarning: warn.toFixed(2), eyes: 3 };
+      return { diff, lockWarning: warning.toFixed(2), featherWarning: warn.toFixed(2), gaze:gaze.toFixed(2), eyes: 3 };
     }, diff);
     console.log(result);
   }
