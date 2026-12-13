@@ -16,7 +16,7 @@ function part(name:string, w:number, h:number, pivot?:[number,number], glow?:Spr
     },
   };
 }
-export const NINE_SPRITES = [
+export const NINE_SPRITES: SpriteDef[] = [
   part('lion',192,164,undefined,c=>{
     glowDot(c,-40,10,13,'#ffaf42'); glowDot(c,40,10,13,'#ffaf42');
     glowDot(c,0,-34,8,'#ffba35');
@@ -26,6 +26,38 @@ export const NINE_SPRITES = [
     glowDot(c,-18,62,8,'#62f4e5'); glowDot(c,18,62,8,'#62f4e5');
   }),
   part('tail',116,104,[0,42]), part('fin',83,85,[-34,35]), part('ventral',57,51,[-22,20]),
+  // 绣球和套环用金线实边。和敌弹共用发光圆点时，三种狮招在小屏上无法区分。
+  {id:'guard_brocade',w:68,h:68,draw(c) {
+    const silk=c.createRadialGradient(-8,-12,3,0,0,30);
+    silk.addColorStop(0,'#ff913a');silk.addColorStop(.61,'#dc361d');silk.addColorStop(1,'#751e1b');
+    c.fillStyle=silk;c.strokeStyle='#612815';c.lineWidth=6;
+    c.beginPath();c.arc(0,0,29,0,Math.PI*2);c.fill();c.stroke();
+    c.strokeStyle='#ffe191';c.lineWidth=3;c.stroke();
+    c.save();
+    for(let k=0;k<6;k++){
+      c.rotate(Math.PI/3);
+      c.beginPath();c.moveTo(0,-4);c.bezierCurveTo(18,-19,2,-28,0,-28);
+      c.bezierCurveTo(-2,-28,-18,-19,0,-4);
+      c.fillStyle=k%2?'#af241d':'#ed6835';c.fill();c.stroke();
+      c.fillStyle='#fff4b2';c.beginPath();c.arc(0,-20,2.5,0,Math.PI*2);c.fill();
+    }
+    c.restore();
+    c.fillStyle='#174f4f';c.beginPath();c.arc(0,0,7,0,Math.PI*2);c.fill();c.stroke();
+  }},
+  {id:'guard_ring',w:78,h:78,draw(c) {
+    const gold=c.createLinearGradient(-14,-28,14,30);
+    for(const [i,color] of ['#ffe8a3','#b2611b','#fff5b3','#eea134','#ffda69'].entries())gold.addColorStop(i/4,color);
+    c.beginPath();c.arc(0,0,29,0,Math.PI*2);
+    c.lineWidth=15;c.strokeStyle='#532819';c.stroke();
+    c.lineWidth=10;c.strokeStyle=gold;c.stroke();
+    c.save();
+    for(let k=0;k<4;k++){
+      c.rotate(Math.PI/2);
+      c.fillStyle='#83311d';c.fillRect(-6,-35,12,12);
+      c.fillStyle='#fff9c4';c.fillRect(-2,-36,4,14);
+    }
+    c.restore();
+  }},
   part('sun',92,182,undefined,c=>glowDot(c,0,11,25,'#ff8a1e')),
   part('fan',125,126,[0,52]), part('wing',184,156,[-77,16]), part('claw',34,70,[11,-27]),
 ];

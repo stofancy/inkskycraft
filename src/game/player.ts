@@ -195,6 +195,7 @@ export class Player {
     this.w.r.partHigh.emitRaw(this.x, this.y, 0, 0, 0.24, 0, 0, 26, 68, 0, 0,
       c[0], c[1], c[2], 0.85, c[0] * 0.3, c[1] * 0.3, c[2] * 0.3, PK.Ring);
     if (playSfx) this.w.audio.sfx('weapon_change');
+    if (this.w.nine) this.w.progression.borrow();
   }
 
   reset(full: boolean): void {

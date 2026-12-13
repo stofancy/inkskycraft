@@ -29,11 +29,11 @@ function stationary({seed,gun}) {
     stamps:n.marks,gold:n.gold,cleared:n.done};
 }
 
-async function trial(difficulty,gun=0) {
+async function trial(difficulty,gun=0,learn=true) {
   const page=await browser.newPage();
   try {
     const errors=await prepareRecording(page,url,{width:960,height:720},{dry:true,seed:1745});
-    const coverage=new Set(), scores=[];
+    const coverage=new Set(), skills=new Set(), scores=[];
     for(const seed of seeds){
       await page.evaluate(diff=>{
         if(__game.state!=='title')__game.toTitle();
@@ -46,7 +46,7 @@ async function trial(difficulty,gun=0) {
         assert.ok(stats.finished,'站桩未到结算 '+seed);
         assert.ok(!stats.cleared,'站桩也能过九阵 '+seed+' '+stats.weapon);
       }else{
-        await page.evaluate(playNine,seed);
+        await page.evaluate(playNine,seed,learn);
         stats=await page.evaluate(async()=>{
           const r=window.recorder;
           for(let i=0;i<10;i++){
@@ -60,19 +60,29 @@ async function trial(difficulty,gun=0) {
         assert.ok(stats.cleared && stats.stamps.length===9,'未打过九阵 '+difficulty+' '+seed);
         assert.ok(stats.stamps.filter(Boolean).length>=8,'错过两枚以上的印 '+difficulty+' '+seed);
         assert.deepEqual(stats.gold,[true,true,true],'阵主无法夺金 '+difficulty+' '+seed);
+        assert.equal(stats.skills.length,2);
+        for(const art of stats.skills){
+          assert.equal(art.id.startsWith('nine-'),learn,difficulty+' '+seed+' 选招有误 '+art.name);
+          if(learn)assert.ok(art.triggers>0,difficulty+' '+seed+' 未用到 '+art.name);
+          skills.add(art.id);
+        }
         for(const leg of stats.legs)for(const [id] of leg.waves)coverage.add([leg.name,id,leg.side].join('/'));
       }
       assert.equal(stats.route,seed);
       scores.push(stats.stamps.filter(Boolean).length);
     }
+    if(!gun && learn)assert.equal(skills.size,6,'传招未覆盖 '+[...skills].join('/'));
     if(!gun)assert.equal(coverage.size,36,'请补齐没有试打的编队与先手组合');
     assert.deepEqual(errors,[]);
-    console.log(difficulty,gun?'原地集中 '+colors[gun-1]:'主动破招',seeds.join(' / '),'得印',scores.join(' / '));
+    console.log(difficulty,gun?'原地集中 '+colors[gun-1]:learn?'阵主传招':'常规招式',seeds.join(' / '),'得印',scores.join(' / '));
   } finally {await page.close();}
 }
 
 try {
   await trial('normal');
   for(const gun of [1,2,3])await trial('normal',gun);
-  if(sweep)for(const diff of ['easy','hard'])await trial(diff);
+  if(sweep){
+    await trial('normal',0,false);
+    for(const diff of ['easy','hard'])await trial(diff);
+  }
 } finally {await browser.close();}

@@ -96,7 +96,8 @@ try {
     assert.equal(result.bullets,0);
     assert.equal(result.boss,false);
     assert.equal(result.state,'results');
-    assert.deepEqual(result.drops.map(d=>d[0]),chapter===1?['p','p']:[]);
+    // 铜雀保留一次火力成长，第二个掉落改为金印。两者都只在腾空前结算一次。
+    assert.deepEqual(result.drops.map(d=>d[0]),chapter===1?['p','medal']:[]);
     assert.deepEqual(result.sfx.filter(id=>/^(explode|boss_part|enemy_shot|laser|shot_|missile)/.test(id)),[]);
   }
   assert.deepEqual(errors,[]);

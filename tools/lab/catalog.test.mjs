@@ -101,6 +101,8 @@ test('关键模块选中自己的实战脚本，通关、机关和画面断言�
     'src/game/player.ts':['piloting','combat','paper','firepower','graze'],
     'src/game/graze.ts':['graze','firepower','nine-plates'],
     'src/stages/nine-lion.ts':['nine-plates','nine-patterns','dry-nine'],
+    'src/game/progression.ts':['progression','nine-patterns','nine-plates'],
+    'src/ui/passive-preview.ts':['nine','dry-nine'],
     'tools/lab/nine-player.mjs':['nine-plates','dry-nine'],
     'src/game/riposte.ts':['brush-seals','boss-builds','firepower'],
     'src/stages/stage2_pagoda.ts':['boss-builds','firepower'],

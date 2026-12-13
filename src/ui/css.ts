@@ -15,6 +15,11 @@ const RAW = /* css */ `
 .passive-dock{display:flex;flex-wrap:wrap;gap:8h}
 .passive-icon{display:grid;place-items:center;width:25h;height:25h;border:1px solid var(--gold2);border-radius:50%;color:var(--gold)}
 .passive-icon img{width:100%;height:100%;object-fit:contain}
+.passive-status[data-gesture]{display:flex;align-items:center;width:100%;gap:.48em;font-size:.96em;letter-spacing:.025em;white-space:nowrap}
+.passive-status[data-gesture]>small{margin-left:auto;color:var(--gold);font-size:.95em}
+.passive-status[data-gesture="收笔"]>small{color:#94ffe4}
+.host.c .ink[data-koi]::after{content:attr(data-koi);position:absolute;left:-.32em;top:-.12em;font-size:.78em;line-height:1.55;min-width:1.55em;text-align:center;border-radius:1em;background:#122a2e;color:#efe6c7;border:1px solid #749d9c}
+.host.c .ink[data-koi="鲤"]::after{color:#062728;background:#86f4df;border-color:#c1feee}
 .passive-status{opacity:.65}.passive-status.triggered{opacity:1;filter:drop-shadow(0 0 4h #d8ba6988)}
 @media(prefers-reduced-motion:reduce){.preview-sway{animation:none}}
 

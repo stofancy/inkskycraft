@@ -11,6 +11,7 @@ import { riverEncounter, STAGE2_ENCOUNTERS } from '../stages/stage2';
 import { skyEncounter, STAGE3_ENCOUNTERS } from '../stages/stage3';
 import type { EnemyDef } from './enemy';
 import type { World } from './world';
+import { lessonFor } from './nine-arts';
 
 const realms = [
   { name:'晓山', guard:'醒狮', sprite:'guard_lion', hp:470, time:20, dance:lionDance, music:'raid',
@@ -99,6 +100,12 @@ export class NineRun {
     w.player.ink = 1;
     // 连战不带主线道具和接力。泼墨留给最难应付的两阵。
     w.player.bombs = w.diffId === 'easy' ? 3 : 2;
+  }
+
+  /** 取实际击破的阵主，守过时限仍能用原有三张牌。 */
+  get lesson() {
+    if (this.index%3!==2 || this.index===8 || !this.marks[this.index]) return;
+    return lessonFor(this.route[Math.floor(this.index/3)].waves[1][1]);
   }
 
   get hud() {

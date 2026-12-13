@@ -1006,10 +1006,11 @@ export class World implements G {
     else if (this.player.weapon === 'purple') { sl[0] = 0.7; sl[1] = 0.35; sl[2] = 1.0; }
     else { sl[0] = 1.0; sl[1] = 0.42; sl[2] = 0.28; }
 
+    // 传招要从爆烟里穿出来，经过自机时留在机身下面。敌弹仍画在最上层。
+    this.progression.draw(r);
     this.player.draw(r, this.real);
     this.paperDecoy.draw(r);
     if (!this.trial && !this.stageSealed) this.companions.draw(r, this.real);
-    this.progression.draw(r);
     if (!this.stageSealed) this.moves.draw();
     const B = r.bullets;
     const bl = this.bullets.list;

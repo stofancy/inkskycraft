@@ -149,11 +149,20 @@ try {
   await key('Escape');
   for (let i = 0; i < 24 && await page.$eval(selector('wave'), e => e.dataset.checkpoint) !== 'E08'; i++) await change('wave');
   await choose('wave');
-  await ticks(120);
+  await ticks(90);
+  const bellRank = () => page.evaluate(() => window.__game.world.enemies
+    .filter(e => !e.dead && e.data.contentRole === 'normal')
+    .map(e => [e.data.encounter, e.def.sprite, e.data.row ?? null]));
+  const row = i => Array.from({ length: 5 }, (_, j) => [18, j % 2 ? 'e_swallow' : 'e_hornet', i]);
+  assert.equal((await state()).bodyCount, 6, 'E08 前排先到，后排尚未进场');
+  assert.deepEqual(await bellRank(), [[18, 'e_bellboat', null], ...row(0)]);
+  await ticks(30);
   let s = await state();
   assert.equal(s.chapter, 1);
   assert.equal(s.checkpoint, 'E08');
-  assert.equal(s.bodyCount, 6, 'E08 前两秒只生成本轮六机');
+  assert.equal(s.bodyCount, 11, 'E08 第二排五架僚机跟进');
+  const secondRow = (await bellRank()).filter(([, , i]) => i === 1);
+  assert.deepEqual(secondRow, row(1), '后排仍受本轮钟舟指挥');
   assert.equal(s.score, 0, '跳过前段无击杀分');
   assert.deepEqual(s.companions, ['chiyan', 'laodun']);
   assert.deepEqual(s.passives, skills);

@@ -255,7 +255,7 @@ export class Game implements UIEvents {
     return {
       weapon: player.weapon, power: player.power, missile: player.missile,
       brush: progression.brushLevel, bomb: progression.bombLevel, credits: shop.credits,
-      talents: TALENTS.filter(t => progression.has(t.id)).map(t => ({
+      talents: progression.learned().map(t => ({
         ...progression.describe(t), triggers: progression.timesUsed(t.id),
       })),
       companions: companions.team
@@ -326,12 +326,13 @@ export class Game implements UIEvents {
     // 这是桥工过岸后玩家第一次能停下来看结果。错过的人仍可在幕末回援。
     const bridge = w.stageIndex === 1 && w.currentCheckpoint === 'RAID';
     const crew = w.rescued;
+    const next = w.nine?.route[w.stageIndex];
     const restore = this.restoreStage;
     const drill = this.testRun;
     this.ui.screen('growth', {
       choiceTitle: w.nine ? '九阵试锋 · 已得 ' + w.nine.hud.seals + ' 印' : bridge ? '晓山护桥 · ' + crew + ' / 3' : label,
-      choiceHeading: bridge ? ['桥工退回左岸', '还有两人等你', '还有一人等你', '三人平安过桥'][crew] : undefined,
-      choiceHint: w.nine ? (w.stageIndex === 1 ? '下一站灯河' : '下一站云垣') + ' · 火力 ' + w.player.power + ' 级，选一式带入下阵'
+      choiceHeading: w.nine?.lesson ? w.nine.route[w.stageIndex-1].guard+'传招' : bridge ? ['桥工退回左岸', '还有两人等你', '还有一人等你', '三人平安过桥'][crew] : undefined,
+      choiceHint: next ? '火力 '+w.player.power+' 级　下阵 · '+next.waves[0][1]+'、'+next.waves[1][1]+'、'+next.guard
         : !bridge ? '选取一式，本局一直生效'
         : crew ? '桥工会帮你拉走' + ['','一','两','三'][crew] + '根供墨桩，选一式继续'
         : '可以从头再来，也可选招继续，幕末回援。',
@@ -348,7 +349,7 @@ export class Game implements UIEvents {
         return {
           id: t.id, name: t.name, description: t.description, detail: t.route,
           preview: t.preview, icon: t.icon,
-          reason: prior && (t.id === 'W4' && uses === 0 ? prior.name + ' · 尚未触发' : '强化「' + prior.name + '」'),
+          reason: t===w.nine?.lesson ? '九阵限定 · 带到终局' : prior && (t.id === 'W4' && uses === 0 ? prior.name + ' · 尚未触发' : '强化「' + prior.name + '」'),
         };
       }),
       loadout: this.loadout(),

@@ -7,3 +7,5 @@ const result = await record(playNine,175);
 assert.equal(result.route,1745);
 assert.deepEqual(result.stamps,Array(9).fill(true));
 assert.deepEqual(result.gold,[true,true,true]);
+assert.deepEqual(result.skills.map(t=>t.id),['nine-brocade','nine-twin']);
+assert.ok(result.skills.every(t=>t.triggers>0));

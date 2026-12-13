@@ -477,15 +477,32 @@ export function createUI(): GameUI & PresentationUI {
     }
     // 只在天赋本身变化时重建图标。某一枚触发，不能让其他仍在计时的图标再闪一次。
     const passives = s.passives ?? [];
+    const fish = s.nine && passives.find(p=>p.gesture==='收笔');
+    const cueFish = fish ? (fish.timer>0 ? '鲤 '+Math.ceil(fish.timer) : '鲤') : '';
+    if (cueFish!==prev.cueFish) {
+      if (cueFish) R.ink.dataset.koi=cueFish;
+      else delete R.ink.dataset.koi;
+      prev.cueFish=cueFish;
+    }
     for (let i = 0; i < passives.length; i++) {
-      const p = passives[i], active = p.timer > 0;
+      const p = passives[i], active = p.gesture ? p.timer<=0 : p.timer>0;
       let slot = passiveSlots[i];
       if (slot?.id !== p.id) {
         const el = h('div', 'passive-status', `<span class="passive-icon" aria-label="${esc(p.name)}">${passiveIcon(p.id, p.icon)}</span>`);
         el.dataset.passive = p.id;
+        if(p.gesture) {
+          el.dataset.gesture=p.gesture;
+          h('span','',esc(p.name),el);
+          h('small','','',el);
+        }
         if (slot) slot.el.replaceWith(el);
         else R.passiveDock.appendChild(el);
         slot = passiveSlots[i] = { id: p.id, el, triggers: 0, active: false };
+      }
+      if (p.gesture) {
+        const label=slot.el.lastElementChild!;
+        const text=active ? p.gesture : Math.ceil(p.timer)+' 秒';
+        if (label.textContent!==text) label.textContent=text;
       }
       if (active && (!slot.active || slot.triggers !== p.triggers)) motion.pulse(slot.el);
       if (slot.active !== active) slot.el.classList.toggle('triggered', active);

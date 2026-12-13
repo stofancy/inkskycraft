@@ -280,13 +280,16 @@ export class Brush {
     this.w.audio.setBrushLoop?.(false);
   }
 
+  /** 不够成笔的触点既不出招，也不先画出借招的路线。 */
+  get hasStroke(): boolean { return this.pts.length >= 8; }
+
   private release(): void {
     if (!this.active) return;
     this.quietIn = 0;
     this.pointer = null;
     this.active = false;
     this.w.audio.setBrushLoop?.(false);
-    const pts = this.pts, spds = this.spds;
+    const pts = this.pts, spds = this.spds, hasStroke = this.hasStroke;
     this.pts = [];
     this.spds = [];
     const trial = this.w.trial;
@@ -297,7 +300,7 @@ export class Brush {
       raid.tryBuild(pts);
       if (raid.waiting) return;
     }
-    if (pts.length < 8) return;
+    if (!hasStroke) return;
     this.released = pts;
     this.strokes.push({ pts, spds, t: 0, dur: 0.9 });
     if (trial?.kind === 'bridge' || trial?.kind === 'cut') return;

@@ -1,5 +1,5 @@
 // 在浏览器内执行。录制和跨阵号试打共享同一套输入，只用方向、集中、换色、选技和鼠标笔画。
-export function playNine(seed=1745) {
+export function playNine(seed=1745,learn=true) {
   const g=window.__game, w=g.world, p=w.player, rec=window.recorder;
   const {key,marks,time}=rec;
   const down=new Set();
@@ -36,11 +36,12 @@ export function playNine(seed=1745) {
       if(g.state==='growth'){
         if(!choice)for(const code of down)press(code,false);
         ++choice;
-        press('Enter',choice===85);
+        if(learn && n.lesson)press('ArrowRight',choice===27 || choice===47);
+        press('Enter',choice===(learn?158:85));
         rec.tick();
         continue;
       }
-      if(choice){press('Enter',false); choice=0;}
+      if(choice){press('Enter',false); choice=0;log('所学',...w.progression.passiveHud().map(t=>t.name));}
       if(wave!==n.index){
         wave=n.index;start=frame;lastPose='';
         log('开阵',wave+1,n.route[Math.floor(wave/3)].name,p.weapon,p.power,p.lives,p.ink.toFixed(2));
@@ -66,7 +67,11 @@ export function playNine(seed=1745) {
           if(row.length>=2 || elapsed>90){
             const x0=Math.max(10,Math.min(...row.map(e=>e.x))-80),x1=Math.min(890,Math.max(...row.map(e=>e.x))+80);
             const y=lead.y+6;
-            stroke(16,k=>[x0+(x1-x0)*k,y+25*Math.sin(k*Math.PI)]);
+            // 左翼画半笔，另一翼交给镜像的鲤鱼。冷却中或只有一侧来敌时照常横斩。
+            const mirror=wave>=6 && x0<380 && x1>520 &&
+              w.progression.passiveHud().some(t=>t.id==='nine-twin' && !t.timer);
+            const tip=mirror?453:x1;
+            stroke(mirror?24:16,k=>[x0+(tip-x0)*k,y+25*Math.sin(k*Math.PI)]);
           }
         }
       }else if(wave===2){
@@ -78,8 +83,14 @@ export function playNine(seed=1745) {
         focus=b?.data.shotArmor>1;
       }else if(wave===5){
         gun=2;
-        const shade=b?.children.find(e=>!e.dead);
-        aim=!n.countered?(shade?.x??450-n.route[1].side*220):b?.x??450;
+        // 金印记下首轮破招，下一次换岸仍得拆影，否则另一鳍会倒织一层网。
+        const shade=b?.children.find(e=>!e.dead && w.targetable(e));
+        // 首轮用集中光束，换岸后改用圈封拆紫影，机身留在真鲤一侧追打。
+        if(n.countered && shade && !pen && p.ink>.55 && frame-lastCut>100){
+          const {x,y}=shade;
+          stroke(32,k=>[x+88*Math.sin(2*Math.PI*k),y+84*Math.cos(2*Math.PI*k)]);
+        }
+        aim=n.countered ? b?.x??450 : shade?.x??450-n.route[1].side*220;
         focus=Math.abs(p.x-aim)<46;
       }else if(wave===8){
         gun=3;
@@ -90,6 +101,10 @@ export function playNine(seed=1745) {
         if(n.countered&&eclipse>24)aim=450;
         focus=eclipse>=51 && w.grazeBurst.ready;
       }
+      // 残机吃紧时用决死泼墨自救，保留约 0.2 秒反应时间。仍消耗实际库存。
+      const rescue=p.lives<=1 && p.deathbombT>0 && p.deathbombT<p.deathbombWindow-.2;
+      if(rescue && !down.has('KeyX'))log('决死泼墨',wave+1,p.bombs,p.weapon);
+      press('KeyX',rescue);
       for(let j=1;j<=3;j++)press('Digit'+j,gun===j);
       steer(aim,focus);
       if(pen){
@@ -108,5 +123,6 @@ export function playNine(seed=1745) {
     }
     return false;
   };
-  rec.stats=()=>({route:n.seed,pattern,score:w.score,graze:w.graze,lives:p.lives,stamps:n.marks,gold:n.gold});
+  rec.stats=()=>({route:n.seed,pattern,score:w.score,graze:w.graze,lives:p.lives,stamps:n.marks,gold:n.gold,
+    skills:w.progression.passiveHud().map(({id,name,triggers})=>({id,name,triggers}))});
 }

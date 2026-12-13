@@ -21,6 +21,7 @@ export const REST_CSS = /* css */ `
   display:flex;flex-direction:column;text-align:left;min-height:22em;
   color:var(--paper);background:linear-gradient(145deg,#172523f7,#0b161be8 60%,#0d1619f5);
   box-shadow:0 .8em 1.8em #0c151650;transition:border-color .17s,box-shadow .17s}
+.choice-card[data-route="醒狮"]{--route:#ffc366}.choice-card[data-route="照水鲤"]{--route:#68ead6}
 .choice-card[data-route="朱"]{--route:#ffa37c}.choice-card[data-route="青"]{--route:#91ddf3}
 .choice-card[data-route="雷"]{--route:#dcbbff}.choice-card[data-route="伙伴"],.choice-card[data-route="守备"]{--route:#a1e0c8}
 .choice-card::before,.choice-card::after{content:"";pointer-events:none;position:absolute}

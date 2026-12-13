@@ -292,7 +292,50 @@ function collect(s: Scene): string {
   return art + at(120, 122, ship) + (s.still ? '' : s.flare(120, 119, 63, gold, 1.25));
 }
 
+// 狮招以战机为起手点，鱼招以笔锋为起手点。静帧同时保留原笔和借招的方向。
+function lionArt(s: Scene,kind:'rings'|'brocade'|'bells') {
+  const bells=kind==='bells';
+  const ring='<circle r="9" fill="#85371e" stroke="#ffe39a" stroke-width="3"/><circle r="3" fill="#fff2ce"/>';
+  const lanes=kind==='rings'?[-1,0,1]:[-1,1];
+  let art=bells?s.move(ship,[[0,61,126],[24,61,126],[46,179,126],[78,179,126],[100,61,126]],2):at(120,126,ship);
+  if(s.still && bells)art+=path('M69 126H136M126 119L137 126L126 133',jade,3);
+  for(const d of lanes){
+    const x=120+d*59, delay=bells&&d>0?27:0;
+    const y=kind==='brocade'?68:31;
+    const points:Pose[]=kind==='brocade'
+      ? [[20,120+d*10,110],[37,x,68],[53,120,36],[63,120-d*47,5]]
+      : [[18+delay,bells?x:120,110],[27+delay,x,86],[50+delay,x,31],[59+delay,x,6]];
+    const line=points.map(([,px,py],i)=>(i?'L':'M')+px+' '+py).join('');
+    art+=s.show(s.trace(line,gold,3,18+delay,60+delay),16+delay,70+delay);
+    art+=s.break(x,y,(kind==='brocade'?37:50)+delay,gold,87);
+    art+=s.show(s.move(ring,points,1),16+delay,61+delay);
+  }
+  return art;
+}
+
+function koiArt(s: Scene,kind:'twin'|'parasol'|'cross') {
+  const fish=shape('M-8 1Q0-21 8 1Q6 10 0 12Q-6 10-8 1M0 11L9 18L0 16L-9 18Z',jade)+
+    path('M-4-2Q0-6 4-2M-5 3Q0 7 5 3',paper,2);
+  const pair=kind==='cross', x=pair?194:kind==='parasol'?120:90, y=kind==='twin'?26:101;
+  const start=kind==='twin'?26:46;
+  const from='M'+start+' 93L'+x+' '+y;
+  let art=s.show(s.trace(from,'#b88457',8,6,31)+s.trace(from,gold,3,6,31),4,91);
+  art+=s.show(s.move(pen,[[6,start,93],[31,x,y],[39,x+3,y-6]]),4,40);
+  for(const d of (kind==='twin'?[1]:[-1,1])){
+    const end=kind==='twin'?150:120+d*74, mid=120+d*29;
+    const points:Pose[]=kind==='twin'?[[34,214,93],[51,182,60],[64,end,26]]:
+      pair?[[34,120-d*74,101],[52,120,63],[68,end,25]]:
+      [[34,120,101],[46,mid,43],[58,120+d*53,30],[68,end,45]];
+    const line=points.map(([,px,py],i)=>(i?'L':'M')+px+' '+py).join('');
+    art+=s.show(s.trace(line,jade,4,34,68),31,90)+s.break(end,points.at(-1)![2],66,jade,88);
+    art+=s.show(s.move('<g transform="rotate('+(kind==='twin'?-45:d*48)+')">'+fish+'</g>',points),31,77);
+  }
+  return at(120,130,ship,.72)+art;
+}
+
 const scenes: Record<string, (s: Scene) => string> = {
+  rings: s=>lionArt(s,'rings'), brocade: s=>lionArt(s,'brocade'), bells: s=>lionArt(s,'bells'),
+  twin: s=>koiArt(s,'twin'), parasol: s=>koiArt(s,'parasol'), cross: s=>koiArt(s,'cross'),
   echo: s => echo(s, false), echoDouble: s => echo(s, true),
   seal: s => seal(s, false), sealDouble: s => seal(s, true),
   split: s => feathers(s, false), ember: s => feathers(s, true),

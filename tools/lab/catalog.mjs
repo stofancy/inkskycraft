@@ -115,7 +115,7 @@ export function selectTests(paths) {
       rule(/stage2(\.ts|_enemies)|field-goal\.ts/,'lantern-rank');
       rule(/\/(near-shots|touch)\.ts$/,'deathbomb','hit-view');
       rule(/\/main\.ts$/,'controls','input-handoff','touch');
-      rule(/(?:^|\/)nine(?:\.|-|\/)|\/(game|world|main)\.ts$/,'nine','nine-plates','nine-patterns','dry-nine');
+      rule(/(?:^|\/)nine(?:\.|-|\/)|\/(game|world|main|progression|passive-preview)\.ts$/,'nine','nine-plates','nine-patterns','dry-nine');
       rule(/\/gl\/(util|fluid|ribbons|bomb-sprites)\.ts$/,'mantra','dry-mantra');
       rule(/\/impact(-map)?\.ts$/,'impact','hit-view');
       rule(/\/(settings|moves|input)\.ts$/,'quick');

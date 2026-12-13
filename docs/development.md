@@ -25,7 +25,7 @@ npm run check:changed
 | 分支或战斗机制有变动 | `npm run check:gameplay` | 核心玩法与普通难度通关 |
 | 火力、擦弹和回笔 | `npm run lab -- test firepower boss-builds graze brush-seals` | 实际命中、四级与满级站桩时间、两套横斩搭配、金羽收放和近身接弹 |
 | 满级横扫 | `npm run lab -- test wave-pressure formations lantern-rank` | 三色横扫所有普通编队、基于实战碰撞遮罩统计发射与飞入下方四成的弹数、主动断阵和无伤通路 |
-| 短局连战 | `npm run lab -- test nine-patterns nine nine-plates dry-nine --shots` | 三位阵主变招、输入阵号、横竖屏、存档隔离、主动破招与三色站桩对照 |
+| 短局连战 | `npm run lab -- test nine-patterns nine nine-plates dry-nine --shots` | 三位阵主变招、六招传承、输入阵号、手柄和触屏换色与收笔、存档隔离、主动破招与三色站桩对照 |
 | 救桥和纸龙 | `npm run lab -- test bridge dragon --shots` | 多项合并去重，保留逐场证据。纸龙还会检查不同位置的出招机会 |
 | 检查工具本身 | `npm run test:tools` | 命令解析、版本、资源、进程、视频、字体、坏包等独立测试 |
 | 全量验收 | `npm run lab -- test all --keep-going` | 全部验证器、救桥首帧、录制预演、混音、构建版和单文件 |
@@ -59,7 +59,7 @@ npm run lab -- scene 3:KUN:1 --cast purple --frames 0,40,80,120,165
 
 ## 录制、混音和切帧
 
-录制九阵试锋用 `npm run lab -- record nine --offline --compact`。阵号 1745、普通难度，按帧输入飞行、换色、执笔和集中，两次幕间选技。检查九枚阵印和三枚金印。只看画面可把 `--compact` 换成 `--keyframes`。浏览器选阵检查会固定受击和击破数量以覆盖临界条件，请用完整实战脚本判断难度。
+录制九阵试锋用 `npm run lab -- record nine --offline --compact`。阵号 1745、普通难度，按帧输入飞行、换色、执笔和集中，两次幕间选第三张牌。检查九枚阵印、三枚金印和双狮戏珠、照水分身的实战触发记录。只看画面可把 `--compact` 换成 `--keyframes`。浏览器选阵检查会固定受击和击破数量以覆盖临界条件。手柄用标准键位模拟，触屏用浏览器的触点事件。判断难度时用完整实战脚本。
 
 ```bash
 npm run lab -- record all --dry --keep-going

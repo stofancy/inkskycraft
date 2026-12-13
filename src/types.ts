@@ -130,7 +130,7 @@ export interface HudState {
   /** 当前难度名（简单/普通/困难）。 */
   difficulty: string;
   companions?: { name: string; level: number; xp: number; kind?:string; role?:string; active?:number; count?:number }[];
-  passives?: { id:string; name:string; icon:string; timer:number; triggers:number }[];
+  passives?: { id:string; name:string; icon:string; timer:number; triggers:number; gesture?:'换色'|'收笔' }[];
   casting?: WeaponColor;
   freeBridge?: boolean;
   bombBlocked?: boolean;

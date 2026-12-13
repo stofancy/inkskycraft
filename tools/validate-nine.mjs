@@ -181,7 +181,18 @@ try {
       if(zone<2){
         await shot('06-choice-'+zone);
         assert.ok(s.power>=(zone===0?4:6));
-        await tap(live+'.rest-panel .choice-card');
+        const growth=live+'.rest-panel ';
+        const text=await page.$eval(growth+'h1',el=>el.textContent);
+        assert.equal(text,zone?'研习新招':'醒狮传招');
+        const last=growth+'.choice-card:nth-child(3)';
+        if (!zone) {
+          assert.match(await page.$eval(last,el=>el.textContent),/双狮戏珠.*换色/);
+          await tap(last);
+          assert.ok(await page.evaluate(()=>__game.world.progression.has('nine-brocade')));
+        } else {
+          assert.doesNotMatch(await page.$eval(last,el=>el.textContent),/照水分身/);
+          await tap(growth+'.choice-card');
+        }
         assert.equal((await status()).state,'playing');
       }
     }
@@ -216,8 +227,120 @@ try {
     });
     assert.deepEqual(check.records,lost.records);
     assert.equal(check.mode,undefined);assert.equal(check.stage,1);assert.equal(check.gl,0);
+    if(!mobile)await padLessons(page);
     assert.deepEqual(errors,[]);
     console.log(view.width,'九阵试锋',end.records.best);
     await page.close();
   }
+  await touchLessons(browser,url,out);
 }finally{await browser.close();}
+
+// 手柄路径走浏览器连接、十字键选牌和扳机收笔。长按 Y 经过冷却也不能第二次出招。
+async function padLessons(page){
+  const result=await page.evaluate(()=>{
+    const g=__game, w=g.world, p=w.player;
+    const pad={connected:true,axes:[0,0],buttons:Array.from({length:17},()=>({value:0}))};
+    const hold=(button,n,axis=0)=>{
+      pad.axes[0]=axis;pad.buttons[button].value=.95;frames(n);
+      pad.axes[0]=pad.buttons[button].value=0;frames(8);
+    };
+    Object.defineProperty(navigator,'getGamepads',{value:()=>[pad],configurable:true});
+    try{
+      g.onQuitToTitle();g.onNineStart(1745);frames(3);
+      const actions=[];
+      p.invuln=180;
+      for(const zone of [0,1]){
+        untilState('手柄传招',()=>{
+          if(g.state==='growth')return true;
+          if(w.bossPhaseLimit && w.bossE && w.targetable(w.bossE))
+            w.damage(w.bossE,9999,w.bossE.x,w.bossE.y,true,'ink');
+          return false;
+        });
+        frames(24);hold(15,2);hold(15,2);hold(0,2);
+        untilState('阵主传招后入场',()=>g.state==='playing' && w.nine.index===3+zone*3 && p.entering<=0,240);
+        if(!zone)hold(3,210);
+        else hold(7,23,1);
+        actions.push(w.progression.passiveHud().map(a=>[a.id,a.triggers]));
+      }
+      return actions;
+    }finally{delete navigator.getGamepads;}
+  });
+  assert.deepEqual(result,[[['nine-brocade',1]],[['nine-brocade',1],['nine-twin',1]]]);
+  console.log('手柄十字键与确认键选招、Y 换色、RT 收笔通过');
+}
+
+// 定帧脚本不执行 main 的触屏布局切换。这里沿用浏览器原始帧循环，实点选牌、换色和收笔。
+async function touchLessons(browser,url,out) {
+  const page=await browser.newPage();
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  if(url.startsWith('file:'))await page.setOfflineMode(true);
+  await page.setViewport({width:390,height:844,hasTouch:true,isMobile:true});
+  await page.goto(url,{timeout:60000});
+  await page.waitForFunction(()=>window.__game?.state==='title',{timeout:90000});
+  const save=async name=>{if(out)await page.screenshot({path:out+'/390-live-'+name+'.png'});};
+  const live='.scr.on:not([aria-hidden]) ';
+  const deck='.touch-deck:not([hidden]) ';
+  const see=selector=>page.waitForSelector(selector,{visible:true,timeout:12000});
+  const tap=async selector=>{await see(selector);await page.tap(selector);};
+  await page.evaluate(()=>localStorage.setItem('inksky.nine.v1.normal',JSON.stringify({last:{seed:1745,marks:[],score:0}})));
+  await tap(live+'.title-menu .mi:nth-last-child(2)');
+  await tap(action(1));
+  await see(deck+'[data-touch="weapon"]');
+  await page.waitForFunction(()=>__game.state==='playing' && __game.world.nine?.seed===1745);
+  await save('start');
+  for (const [zone,id] of ['nine-brocade','nine-twin'].entries()){
+    // 只固定前两场阵主的胜负，加快抵达选牌页。招式仍须靠手指触发。
+    await page.evaluate(()=>{
+      const g=__game,w=g.world;
+      w.player.invuln=100;
+      for(let i=0;i<3000 && g.state==='playing';i++){
+        if(w.bossPhaseLimit && w.bossE && w.targetable(w.bossE))w.damage(w.bossE,9999,w.bossE.x,w.bossE.y,true,'ink');
+        g.input.poll();
+        g.update(1/60);
+      }
+      if(g.state!=='growth')throw Error('未到传招页 '+g.state);
+    });
+    const third=live+'.choice-card:nth-child(3)';
+    await see(third);
+    await page.evaluate(sel=>Promise.all(document.querySelector(sel).getAnimations().map(a=>a.finished)),third);
+    const card=await page.$eval(third,el=>{
+      const box=el.getBoundingClientRect();
+      return {text:el.innerText,bottom:box.bottom,height:innerHeight,over:el.scrollWidth-el.clientWidth};
+    });
+    assert.ok(card.bottom<=card.height && card.over<=1,'传招卡片越界 '+JSON.stringify(card));
+    assert.ok(card.text.includes(zone?'照水分身':'双狮戏珠'));
+    await save('card-'+zone);
+    await tap(third);
+    await page.waitForFunction(({zone,id})=>__game.state==='playing' && __game.world.nine.index===3+zone*3
+      && __game.world.progression.has(id),{timeout:12000},{zone,id});
+    await see(deck+'[data-touch="weapon"]');
+    if(!zone){
+      await page.waitForFunction(()=>document.querySelector('[data-touch="weapon"] small').textContent==='双狮戏珠');
+      await tap(deck+'[data-touch="weapon"]');
+    }else{
+      await page.waitForFunction(()=>document.querySelector('.ink').dataset.koi==='鲤');
+      const area=await page.evaluate(()=>{const {x,y,w,h}=__game.r.playCss;return {x,y,w,h};});
+      const at=t=>({x:Math.round(area.x+area.w*(.09+t*.34)),y:Math.round(area.y+area.h*(.56-t*.21)),id:1});
+      const cdp=await page.createCDPSession();
+      const finger=(type,...pts)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:pts});
+      await finger('touchStart',at(0));
+      await finger('touchMove',at(.5));
+      await finger('touchMove',at(1));
+      await page.waitForFunction(()=>__game.world.brush.active && __game.world.brush.hasStroke,{timeout:4000});
+      assert.equal(await page.evaluate(id=>__game.world.progression.timesUsed(id),id),0);
+      await save('aim');
+      await finger('touchEnd');
+      await cdp.detach();
+    }
+    await page.waitForFunction(id=>__game.world.progression.timesUsed(id)===1,{timeout:8000},id);
+    await save('cast-'+zone);
+  }
+  await tap(deck+'[data-touch="pause"]');
+  await tap(live+'[data-action="retry-practice"]');
+  await see(deck+'[data-touch="weapon"]');
+  assert.deepEqual(await page.evaluate(()=>[__game.world.nine.seed,__game.world.progression.talents.size]),[1745,0]);
+  assert.deepEqual(errors,[]);
+  console.log('触屏换色借招、实画鲤影、同阵重开清除所学通过');
+  await page.close();
+}

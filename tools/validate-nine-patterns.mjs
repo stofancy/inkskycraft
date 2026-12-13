@@ -283,3 +283,91 @@ for(let seed=0;seed<10000;seed++) {
 }
 assert.equal(formations.size,18);
 console.log('三种破招及计分排序、全部一万组阵号换阵、18 个可选阵型、损坏记录回退通过');
+
+// 借招使用正式选牌、换色和收笔。分段试打不让别的武器或伙伴帮忙命中。
+const learned=new Set();
+for (const seed of [1745,38,0,20]) {
+  const input={axisX:0,axisY:0,down:()=>false,pressed:()=>false,consume:()=>false,weaponPick:()=>null};
+  const w=new World(renderer,quiet,quiet,input);
+  w.newGame();w.resetStage();
+  const n=w.nine=new NineRun(w,seed), p=w.player, moves=w.progression;
+  const step=count=>{for(let i=0;i<count;i++)moves.update(1/60);};
+  Object.assign(p,{x:450,y:1000,entering:0,autoFire:false});
+  for (let zone=0;zone<2;zone++) {
+    w.stageIndex=zone+1;
+    n.index=zone*3+2;
+    n.marks.push(true,true,false);
+    assert.equal(n.lesson,undefined,'超时只能选常规招式');
+    n.marks[n.index]=true;
+    const rank=n.route[zone].waves[1][1], gift=n.lesson;
+    assert.ok(gift.route.endsWith(rank));
+    assert.ok(moves.claimChoice(zone+1,zone+1));
+    const cards=moves.offerTalents();
+    assert.equal(cards.length,3);
+    assert.equal(new Set(cards.map(t=>t.id)).size,3);
+    assert.equal(cards[2],gift);
+    assert.ok(moves.choose(gift.id));
+    assert.equal(moves.learned().at(-1).id,gift.id);
+    learned.add(gift.id);
+    n.index++;
+
+    const boss=w.spawn({sprite:'e_chariot',hp:400,radius:86,boss:{name:'试阵',phases:1}},450,700);
+    // 给镜鱼布一笔只占左岸的墨，右岸的目标只能由反照打到。
+    const pts=gift.form==='twin'?[112,680,150,680,198,680,258,680]:[255,830,385,830,515,830,645,830];
+    const preview=path=>{
+      const lines=[];
+      w.brush.active=true;w.brush.pts=path;
+      try{
+        moves.draw({atlas:renderer.atlas,player:quiet,ribbonMid:{strip:p=>lines.push(p)}});
+      }finally{w.brush.active=false;w.brush.pts=[];}
+      return lines;
+    };
+    if(zone){
+      assert.equal(preview(pts.slice(0,6)).length,0,'点触不该预告传招');
+      const guide=preview(pts);
+      assert.ok(guide.length>0,'成笔后应当能瞄准鱼影');
+      if(gift.form==='twin')assert.deepEqual(guide[0],[788,680,750,680,702,680,642,680]);
+      assert.equal(moves.timesUsed(gift.id),0,'预览不应抢先用掉传招');
+    }
+    const [x,y]=gift.form==='brocade'?[450,210]:gift.form==='twin'?[700,680]:gift.form==='parasol'?[645,799]:[450,700];
+    boss.x=x;boss.y=y;
+    const balls=Array.from({length:7},(_,i)=>{
+      const b=w.bullets.spawn(x,y,0,0,{color:'red',shape:'orb',hard:i===0,delay:i===1?2:0});
+      b.age=.2;
+      return b;
+    });
+    const fire=()=>{
+      if(!zone)p.setWeapon(p.weapon==='red'?'blue':'red');
+      else moves.onBrushRelease(pts);
+    };
+    fire();fire();
+    assert.equal(moves.timesUsed(gift.id),1,'连按透支 '+gift.name);
+    step(18);
+    if(gift.form==='bells'){
+      p.x=720;
+      const lane=w.spawn({sprite:'e_lancer',hp:80},720,520);
+      step(33);
+      assert.ok(lane.hp<lane.maxHp,'第二响未跟随横移');
+      p.x=450;
+    }
+    step(63);
+    if(zone)assert.equal(preview(pts).length,0,'冷却中不预告锦鲤');
+    assert.equal(boss.maxHp-boss.hp,9,'同一轮只命中首领一次 '+gift.name);
+    assert.equal(balls.filter(b=>b.dead).length,4,'消弹须共享四发上限 '+gift.name);
+    assert.ok(!balls[0].dead && !balls[1].dead,'不能抹掉硬弹或预备弹');
+    step(160);
+    fire();
+    assert.equal(moves.timesUsed(gift.id),2);
+    n.index++;
+    step(80);
+    assert.equal(boss.maxHp-boss.hp,9,'不可跨阵伤害');
+    w.remove(boss);
+    w.clearThreats(false);
+  }
+  w.newGame();w.resetStage();
+  assert.equal(moves.learned().length,0,'回到主线应收走阵主招式');
+  assert.ok(moves.claimChoice(1,1));
+  assert.ok(!moves.offerTalents().some(t=>t.id.startsWith('nine-')));
+}
+assert.equal(learned.size,6);
+console.log('六招传承、三秒冷却、第二响换线、鱼影预告与落点、四弹上限与主线隔离通过');

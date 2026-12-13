@@ -53,7 +53,11 @@ export function bindTouchMoves(root: HTMLElement) {
     if (swap) {
       if (weapon.dataset.spell !== link!.color) weapon.dataset.spell = link!.color;
       weaponKey(cue.switchTo, cue.steps > 1 ? '点两次' : cue.follow, 'armed');
-    } else weaponKey('换色', '', 'normal');
+    } else {
+      const lion=hud.nine && hud.passives?.find(p=>p.gesture==='换色');
+      if (lion) weaponKey('换色',lion.timer>0?'狮招 '+Math.ceil(lion.timer)+'秒':lion.name,lion.timer>0?'normal':'ready');
+      else weaponKey('换色','','normal');
+    }
     if (rescue) bombKey('泼墨', cue.again ? '松开再点' : '立即自救', 'urgent');
     else if (cue.free) bombKey(action, cue.again ? '松开再点' : '不耗泼墨', 'near');
     else if (action === '泼墨中') bombKey(spellTitle(color).slice(-2), action, 'off');
