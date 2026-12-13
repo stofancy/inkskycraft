@@ -171,6 +171,21 @@ for (const [x, y, dx, gold, ball] of [
   assert.equal(w.bullets.list.some(b=>b.age<=w.dt && b.y>600),ball);
 }
 
+// 在第一颗绣球的正下方不动。醒狮锁在旧列，复飞机自动回中，不能借此领金。
+{
+  const {w,e,until}=start(0,'guard_lion');
+  const p=w.player;
+  Object.assign(p,{x:658,y:800,invuln:0});
+  until(()=>!p.alive);
+  assert.equal(e.data.tell?.x,658);
+  until(()=>e.data.shotArmor>1);
+  assert(p.alive && p.entering>0 && p.x===450 && !w.input.axisX);
+  assert(!w.nine.countered && !e.data.hudHint.startsWith('扑空了'));
+  w.damage(e,e.hp,e.x,e.y,true,'ink');
+  until(()=>w.nine.marks.length);
+  assert.equal(w.nine.gold[0],false);
+}
+
 // 抬头之前、抬头时的致死圈封都要给金。落地后才圈中不能补发。
 for (const when of ['换桩','抬头','起扑','落地']) {
   const {w,e,until} = start(0,'guard_lion');

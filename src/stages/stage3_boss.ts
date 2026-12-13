@@ -199,6 +199,7 @@ function* swallow(g: G, body: Enemy, ally?: Enemy): Co {
   for (let i = 0; ; i++) {
     yield* enemyTurn(g, body, ally, i, 290);
     const x = Math.max(126, Math.min(774, g.player.x));
+    const flight = g.player.flight;
     body.data.weakLabel = '逆风横移，挣脱红线';
     const warn = 1.55 * g.difficulty.warn;
     const beam = g.laser(x, 455, PI / 2, { warn: 1.55, duration: .42, width: 46, color: 'red' });
@@ -212,7 +213,7 @@ function* swallow(g: G, body: Enemy, ally?: Enemy): Co {
       const jaw = body.info.anchors.mouth[1];
       g.fork(body.tween('angle', tilt, .65));
       yield* body.moveTo(x + jaw * Math.sin(tilt), 455 - jaw * Math.cos(tilt), warn);
-      if (g.player.alive && Math.abs(g.player.x - x) > 115) {
+      if (flight > 0 && g.player.flight === flight && Math.abs(g.player.x - x) > 115) {
         body.data.escaped = true;
         body.data.weakLabel = '吸口反噬';
         g.sfx('counter_success');

@@ -96,6 +96,9 @@ export class Player {
   alive = true;
   /** 重生入场中（不可操作）。 */
   entering = 0;
+  private sortie = 1;
+  /** 锁定和闪避要在同一次飞行内完成。残机会因得分增加，不能用来识别复飞。 */
+  get flight(): number { return this.alive && this.entering <= 0 ? this.sortie : 0; }
   invuln = 0;
   respawnT = 0;
   lives = 3;
@@ -717,6 +720,7 @@ export class Player {
   }
 
   respawn(): void {
+    this.sortie++;
     this.alive = true;
     this.x = PLAY_W / 2;
     this.y = PLAY_H + 60;

@@ -117,7 +117,10 @@ export interface G {
   /** 累计滚动距离（单位）。 */
   readonly scroll: number;
   /** ink 为墨量 0..1，可写（如终幕自动补满）。 */
-  readonly player: { readonly x: number; readonly y: number; readonly alive: boolean; readonly bombT: number; readonly power: number; readonly missile: number; ink: number };
+  readonly player: {
+    readonly x: number; readonly y: number; readonly alive: boolean; readonly flight: number;
+    readonly bombT: number; readonly power: number; readonly missile: number; ink: number;
+  };
   /** 一笔状态：active 为正在落笔（子弹时间中）；pts 为本笔点列 [x0,y0,x1,y1,…]，末两项是笔尖。 */
   readonly brush: { readonly active: boolean; readonly pts: readonly number[]; readonly released: readonly number[] };
   readonly rng: Rng;

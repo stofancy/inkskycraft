@@ -124,6 +124,7 @@ export function* lionDance(g: G, e: Enemy, side: number, counter: () => void, ra
 
       // 狮头半宽 96，贴边锁位时仍把原地机心留在警戒线内。
       const lane = clamp(g.player.x, 96, 804), half = 75;
+      const flight = g.player.flight;
       const mark = e.data.lastSealedAt;
       const warn = .9 * g.difficulty.warn;
       e.data.hudHint = '横移躲咬，或圈狮头';
@@ -159,7 +160,7 @@ export function* lionDance(g: G, e: Enemy, side: number, counter: () => void, ra
       // 诱它扑空就没有追球，能立刻回中。贴身时只保留机体碰撞。
       const outside = Math.abs(g.player.x - lane) >= half;
       const caught = !stopped && !outside && g.player.y > 835;
-      const evaded = !stopped && outside && g.player.alive;
+      const evaded = !stopped && outside && flight > 0 && g.player.flight === flight;
       if (evaded) counter();
       if (caught) g.shoot(lane, 655, Math.PI / 2, 360, { shape: 'big', size: 19, color: 'gold' });
       e.data.hudHint = stopped ? '封住了，打狮口' : evaded ? '扑空了，打狮口'
