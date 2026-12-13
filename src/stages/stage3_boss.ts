@@ -217,16 +217,22 @@ function* fins(g: G, body: Enemy): Co {
       body.data.weakLabel = '圈亮鳍截浪，或去鳍下引雷';
       n.data.cue = 'finWave';
       const wave = n.data.wave = { start, side: d, ...crest(g, n) };
+      // 收笔这一帧就收起浪线并回弹，不能继续招呼玩家再圈一次。
+      const stopped = () => n.data.lastSealedAt >= start;
       try {
-        yield* n.tween('offRot', -d * .25, .65);
-        yield* n.tween('offRot', d * .16, .25, 'inQuad');
+        for (const motion of [n.tween('offRot', -d * .25, .65), n.tween('offRot', d * .16, .25, 'inQuad')]) {
+          for (const step of motion) {
+            yield step;
+            if (stopped()) break;
+          }
+          if (stopped()) break;
+        }
       } finally {
         n.data.cue = n.data.wave = undefined;
         body.data.weakLabel = '引雷，或射断鱼鳍';
       }
       if (n.dead) continue;
-      const stopped = () => n.data.lastSealedAt >= start;
-      g.fx.impulse?.(0, 5);
+      if (!stopped()) g.fx.impulse?.(0, 5);
       for (let j = 0; j < 2 && !n.dead && !stopped(); j++) {
         g.fan(n.x, n.y, PI / 2 + d * .7, 6, .83, 165 + 25 * j, { shape: 'petal', color: 'cyan' });
         yield* g.wait(.22);
@@ -235,7 +241,8 @@ function* fins(g: G, body: Enemy): Co {
       if (stopped()) {
         g.sfx('counter_success');
         g.fx.shockwave(n.x, n.y, 190, 7, .42);
-        body.data.weakLabel = '截住了，飞进青线引雷';
+        body.data.weakLabel = '截住了，等青线引雷';
+        yield* g.wait(.38);
       } else {
         const { speed, turn } = FIN_WAVE;
         for (const [i, angle] of wave.angles.entries()) {

@@ -538,6 +538,7 @@ function* pairedLocks(g: G, { body, core }: SparrowParts): Co {
     for (let k = 0; locks.some(l => !l.dead); k++) {
       // 本轮合拢中途拆扣，剩下的一扣等下一轮才独自出招。
       const paired = locks.every(l => !l.dead);
+      body.data.latches = locks;
       for (let t = 0; t < interval && locks.some(l => !l.dead); t += g.dt) {
         const angle = (k + .5 * t / interval) * PI;
         core.offRot = angle;
@@ -560,6 +561,9 @@ function* pairedLocks(g: G, { body, core }: SparrowParts): Co {
       }
       g.fx.charge(body.x, body.y + 216, 92, .48, [1.4, .34, 1.25]);
       yield* g.until(() => locks.every(l => l.dead), .5);
+      // 扣子已向两侧离开。已画的一笔照常判定，新起笔不要再指向空处。
+      body.data.latches = undefined;
+      if (locks.every(l => !l.dead)) body.data.weakLabel = gap > 0 ? '中线偏右躲' : '中线偏左躲';
       for (const [i, lock] of locks.entries()) if (!lock.dead) {
         const side = i ? -gap : gap;
         lock.data.shotArmor = .32;
@@ -582,6 +586,7 @@ function* pairedLocks(g: G, { body, core }: SparrowParts): Co {
       g.fan(body.x, body.y + 150, PI / 2, 3, .8, 140, { shape: 'orb', color: 'magenta' });
     }
   } finally {
+    body.data.latches = undefined;
     for (const lock of locks) if (!lock.dead) g.remove(lock);
   }
 }

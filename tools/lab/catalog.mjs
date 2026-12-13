@@ -103,10 +103,11 @@ export function selectTests(paths) {
       rule(/\/guardian\.ts$|stage[123]_boss/,'guardian');
       rule(/stage3_(metamorph|boss|seals)|kunpeng/,'metamorph');
       rule(/stage2_(fork|tide|boss)|river-(fork|boss)|\/gl\/river\.ts$/,'river-path');
-      rule(/stage2_(tide|boss|locks|pagoda)|stage3_(seals|boss)|river-boss|kunpeng/,'shore-wing');
+      rule(/stage2_(tide|boss|locks|pagoda)|stage3_(seals|boss|storm)|river-boss|kunpeng/,'shore-wing');
+      rule(/stage[123]_boss|stage2_(locks|pagoda)|stage3_storm|\/game\/world\.ts$/,'trace');
       rule(/\/(input|paper-decoy|touch)\.ts$/,'direct-moves');
       rule(/\/(bolt|thunder|ribbons|player)\.ts$/,'weapons');
-      rule(/\/(enemy|player|progression|world|companion|graze|brush|riposte)\.ts$|stage[123]_boss|stage2_(locks|tide|pagoda)|stage3_(leigong|seals)|paper-(battle|register)/,'firepower','boss-builds','boss-pressure');
+      rule(/\/(enemy|player|progression|world|companion|graze|brush|riposte)\.ts$|stage[123]_boss|stage2_(locks|tide|pagoda)|stage3_(leigong|seals|storm)|paper-(battle|register)/,'firepower','boss-builds','boss-pressure');
       rule(/\/(graze|world|player|touch|input)\.ts$/,'graze');
       rule(/\/(graze|player|brush|stage[123](_enemies|_extra)?)\.ts$/,'nine-plates');
       rule(/\/stages\/stage[123](\.ts|_(enemies|extra|chase|convoy|stone|volley|web|haul))/,'formations','wave-pressure');

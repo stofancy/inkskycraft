@@ -108,7 +108,8 @@ test('关键模块选中自己的实战脚本，通关、机关和画面断言�
     'src/game/riposte.ts':['brush-seals','boss-builds','firepower'],
     'src/stages/stage2_pagoda.ts':['boss-builds','firepower','boss-pressure','shore-wing'],
     'src/stages/stage3_leigong.ts':['boss-pressure','boss-movement'],
-    'src/stages/stage1_boss.ts':['guardian','sparrow','firepower','boss-pressure'],
+    'src/stages/stage1_boss.ts':['guardian','sparrow','firepower','boss-pressure','trace'],
+    'src/stages/stage3_storm.ts':['shore-wing','boss-pressure','trace'],
     'src/stages/stage2_enemies.ts':['formations','lantern-rank','wave-pressure'],
     'src/art/workshop.ts':['atlas','art-load','wave-pressure'],
     'src/main.ts':['cadence','controls','touch','input-handoff'],
@@ -119,7 +120,7 @@ test('关键模块选中自己的实战脚本，通关、机关和画面断言�
     'src/gl/ribbons.ts':['weapons','gl-resources','mantra','dry-mantra'],
     'src/core/animation.ts':['sheets','pipeline'],
     'src/gl/sprites.ts':['sprite-depth'],
-    'src/game/brush.ts':['seal-motion','raid'],
+    'src/game/brush.ts':['seal-motion','raid','trace'],
     'public/art/sheets/player/aligned/sheet.png':['sheets','assets'],
   };
   for (const [file,wanted] of Object.entries(cases)) {

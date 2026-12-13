@@ -52,6 +52,64 @@ try {
       };
     };
   });
+  // 真实执笔键、扳机和方向。普通射击保持开启，不能靠角色走进安全点触发圈封。
+  const counter = (chapter,checkpoint,bossPhase,padMode,action='hold') => page.evaluate(args=>{
+    const [chapter,checkpoint,bossPhase,padMode,action]=args;
+    const g=window.__game,w=g.world,p=w.player;
+    const pad=navigator.getGamepads()[0];
+    g.toTitle();
+    g.onTestStart({chapter,checkpoint,bossPhase,god:false,fullInk:false,fullBombs:false,
+      brushPower:1,bombLevel:1,companions:[],passives:[]});
+    p.autoFire=true;
+    const tick=(n=1)=>{while(n-->0){g.input.poll();g.update(1/60);}};
+    const key=(code,on)=>dispatchEvent(new KeyboardEvent(on?'keydown':'keyup',{code}));
+    const brush=on=>{if(padMode)pad.buttons[7].value=+on;else key('KeyC',on);};
+    const steer=dx=>{
+      if(padMode)pad.axes[0]=dx;
+      else key(checkpoint==='PAGODA'?'ArrowLeft':'ArrowRight',!!dx);
+    };
+    const wait=(test,max=720)=>{
+      while(!test()&&max-->0)tick();
+      if(!test())throw Error([checkpoint,action,w.t,w.hud(60).boss?.hint].join(' '));
+    };
+    if(padMode)pad.buttons[6].value=1;else key('ShiftLeft',true);
+    tick(2);
+    if(padMode)pad.buttons[6].value=0;else key('ShiftLeft',false);
+    wait(()=>w.bossPhaseLimit);
+    const b=w.bossE;
+    let parts;
+    if(checkpoint==='SPARROW'){
+      parts=b.data.latches;
+      wait(()=>parts.every(n=>Math.abs(n.x-b.x)<6));
+      if(action==='late')tick(22);
+    }else if(checkpoint==='KUN'){
+      wait(()=>b.children.some(n=>n.data.cue==='finWave'));
+      parts=[b.children.find(n=>n.data.cue==='finWave')];
+    }else{
+      const side=checkpoint==='PAGODA'?-1:1;
+      const n=b.data.parts.find(n=>(n.x-450)*side>100);
+      if(!n)throw Error('目标锁未生成 '+checkpoint);
+      parts=[n];
+      steer(side);tick(33);steer(0);tick(2);
+    }
+    if(action==='minimum')p.ink=w.progression.brushMods.minInk;
+    const before=w.hud(60).boss?.hint;
+    const ink=p.ink;
+    if(action==='manual')steer(1);
+    brush(true);tick(23);
+    if(action==='manual')steer(0);
+    const half=w.hud(60).boss?.hint, tracing=w.brush.tracing;
+    if(action!=='early'&&action!=='manual')tick(49);
+    if(action==='late')wait(()=>Math.abs(parts[0].x-b.x)>120,80);
+    const ready=w.hud(60).boss?.hint, device=g.input.device;
+    const down=parts.some(n=>n.dead||n.data.lastSealedAt!=null);
+    brush(false);tick(5);
+    return {checkpoint,device,before,half,ready,tracing,down,spent:p.ink<ink,after:w.brush.active,
+      feedback:w.hud(60).boss?.hint,
+      touched:parts.filter(n=>n.data.lastSealedAt!=null).length,dead:parts.filter(n=>n.dead).length,
+      bank:b.data.bank??b.data.dock,hurt:!p.alive||!!p.deathbombT||p.lives<p.startLives};
+  },[chapter,checkpoint,bossPhase,padMode,action]);
+
   const step = (...args) => page.evaluate(args => window.draw(...args), args);
   for (const pad of [false, true]) {
     for (const level of [[2,'W39',1],[3,'W45',1],[1,'SPARROW',6],[2,'MIRAGE',6],[3,'PENG',3]]) {
@@ -89,5 +147,28 @@ try {
   const manual = await step(25,true,true);
   assert.ok(manual.pressed && !manual.tracing && !manual.ready);
   assert.equal((await step(3,false)).saved,0);
+  for (const pad of [false,true]) {
+    for(const level of [[1,'SPARROW',5],[2,'PAGODA',1],[2,'MIRAGE',3],[3,'KUN',2]]){
+      const result=await counter(...level,pad);
+      const {checkpoint,device,half,ready,tracing,down,spent,after,touched,dead,bank,hurt}=result;
+      console.log(device,checkpoint,result.before,half,ready,touched);
+      assert.equal(device,pad?'gamepad':'keyboard');
+      assert(result.before?.includes(pad?'RT':'C'),JSON.stringify(result));
+      assert(tracing&&!down&&spent&&!after&&!hurt&&half?.includes('按住')&&ready?.includes('松手圈住'),JSON.stringify(result));
+      assert.equal(touched,checkpoint==='SPARROW'?2:1);
+      if(checkpoint==='KUN')assert.match(result.feedback,/截住了/);
+      else assert.equal(dead,touched);
+      if(checkpoint==='PAGODA')assert.equal(bank,-1);
+      if(checkpoint==='MIRAGE')assert.equal(bank,1);
+    }
+    const minimum=await counter(1,'SPARROW',5,pad,'minimum');
+    assert(minimum.touched===2 && !minimum.down && minimum.ready?.includes('松手'),JSON.stringify(minimum));
+    for(const action of ['early','manual','late']){
+      const result=await counter(1,'SPARROW',5,pad,action);
+      assert.equal(result.tracing,action!=='manual');
+      assert.equal(result.touched,0,JSON.stringify(result));
+      if(action==='late')assert.match(result.ready,/离圈/);
+    }
+  }
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }

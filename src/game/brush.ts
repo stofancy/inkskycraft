@@ -15,6 +15,7 @@ const STEP = 7;
 const HALF_W = 18;
 
 interface Stroke { pts: number[]; spds: number[]; t: number; dur: number }
+interface CounterCircle { x:number; y:number; radius:number; name:string; targets:Enemy[] }
 interface Stamp { x: number; y: number; scale: number; t: number; rot: number; reduced: boolean }
 
 export class Brush {
@@ -32,6 +33,7 @@ export class Brush {
   private nibY = 0;
   private awaitingDirection = false;
   private guideRadius = 0;
+  private counter?: CounterCircle;
   private startInk = 0;
   private quietIn = 0;
   private graceCooldown = 0;
@@ -65,8 +67,46 @@ export class Brush {
     return inp.pressed('brush') || !!(inp.buffered?.('brush', 110) && inp.down('brush'));
   }
 
+  // 只在亮鳍、双扣合拢或战机已选择的锁列提供范本。起笔后墨圈不再追着目标跑。
+  private counterCircle(b:Enemy): CounterCircle | undefined {
+    const {latches, partType, parts} = b.data;
+    if (latches) {
+      const targets = (latches as Enemy[]).filter(n=>!n.dead);
+      if (targets.length && targets.every(n=>Math.abs(n.x-b.x)<75)) {
+        return {x:b.x,y:b.y+216,radius:100,name:targets.length===2?'双扣':'锁扣',targets};
+      }
+    } else if (partType==='chain'||partType==='lock'||partType==='hinge') {
+      const target = (parts as Enemy[]).find(n=>n.def.sealBreak && this.w.targetable(n) && Math.abs(n.x-this.w.player.x)<97);
+      if (target) return {x:target.x,y:target.y,radius:78,name:target.data.weakLabel,targets:[target]};
+    } else {
+      const fin = b.children.find(n=>!n.dead && n.data.cue==='finWave');
+      if (fin) return {x:fin.x,y:fin.y,radius:92,name:'亮鳍',targets:[fin]};
+    }
+  }
+
+  counterHint(b:Enemy, hint?:string) {
+    if (this.tracing && this.counter) {
+      const {targets,name}=this.counter, pts=this.pts;
+      if (targets.every(n=>n.dead)) return '目标已破，松手收笔';
+      if (pts.length<30 || Math.hypot(pts[0]-pts[pts.length-2],pts[1]-pts[pts.length-1])>21)
+        return '继续按住，等墨圈合拢';
+      const caught=targets.filter(n=>this.w.targetable(n)&&pointInPoly(n.x,n.y,pts));
+      if (!caught.length) return '目标已离圈，松手再试';
+      return '松手圈住'+(caught.length===1 && targets.length===2 ? '一扣' : name);
+    }
+    const {input}=this.w;
+    if (this.active || input.device==='touch' || input.axisX || input.axisY || !this.canStart()) return;
+    const ring=this.counterCircle(b);
+    if (!ring) return;
+    const key=input.device==='gamepad'?'RT':'C';
+    if (b.data.latches && hint?.startsWith('圈双扣')) return '按住 '+key+' '+hint;
+    if (ring.targets[0].data.cue==='finWave') return '按住 '+key+' 圈鳍，或去鳍下引雷';
+    if (b.data.partType==='lock' && b.data.parts[0].data.volley?.cross && ring.targets[0]===b.data.parts[1]) return;
+    return '按住 '+key+' 圈'+ring.name;
+  }
+
   // 终章的首笔与场上范本相同，反推摇杆可从另一端落笔。
-  private penOrigin(): [number, number, number?] {
+  private penOrigin(): [number, number, number?, CounterCircle?] {
     const { trial, bridge, player, input, enemies } = this.w;
     const left = input.axisX < 0;
     const order=this.w.nine?.order;
@@ -99,6 +139,10 @@ export class Brush {
       if (d.cue === 'nine') {
         const target = d.tell?.kind==='lion' || d.tell?.kind==='coil' ? e : d.tell?.echo as Enemy | undefined;
         if (target && !target.dead) return [target.x,target.y-90,90];
+      }
+      if (e.def.boss && !input.axisX && !input.axisY) {
+        const ring=this.counterCircle(e);
+        if (ring) return [ring.x,ring.y-ring.radius,ring.radius,ring];
       }
       if (d.bloom!==undefined && d.charging) return [e.x,e.y-88,88];
       if (d.cue === 'paper' && d.paperPen) return d.paperPen(left);
@@ -256,7 +300,8 @@ export class Brush {
     if (p.ink <= 0 || this.pts.length > 1200) this.release();
   }
 
-  private start(x: number, y: number, guideRadius = 0): void {
+  private start(x: number, y: number, guideRadius = 0, counter?:CounterCircle): void {
+    this.counter=counter;
     this.w.trial?.begin();
     this.w.bridge?.plan.begin();
     this.active = true;
@@ -275,6 +320,7 @@ export class Brush {
   }
 
   cancel(): void {
+    this.counter=undefined;
     this.quietIn = 0;
     this.pointer = null;
     this.active = false;
@@ -288,6 +334,7 @@ export class Brush {
 
   private release(): void {
     if (!this.active) return;
+    this.counter=undefined;
     this.quietIn = 0;
     this.pointer = null;
     this.active = false;

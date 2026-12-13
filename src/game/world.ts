@@ -1119,7 +1119,7 @@ export class World implements G {
       phasesLeft: this.bossPhases + (active ? 0 : 1),
       timerKind: this.nine ? 'offer' : b.data.objective ? 'objective' : b.data.offer ? 'offer' : 'survive',
       timer: active ? this.bossPhaseLimit - this.bossPhaseT : undefined,
-      hint,
+      hint: this.brush.counterHint(b,hint) ?? hint,
     };
   }
 
