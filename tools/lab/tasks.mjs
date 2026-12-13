@@ -66,6 +66,7 @@ export async function runStep(step, dir, options, server, exec) {
   if (url) {
     args.push(url);
     if (name === 'pilgrimage') args.push(join(dir,'journey.png'),join(dir,'journey.json'));
+    else if (name === 'boss-pressure') args.push('--out='+join(dir,'pressure.json'));
     else if (options.shots || withOutput.has(name)) args.push(dir);
     else if (name === 'raid' || name === 'ink') args.push('--no-shots');
     if (name === 'seal-motion' && !options.bench) args.push('--motion-only');

@@ -24,7 +24,7 @@ test('所有检查均可执行一次。打包、三档预览、单文件检查�
   for (const [i,step] of plan.entries()) {
     for (const id of step.needs) assert.ok(ids(plan.slice(0,i)).includes(id), step.id);
   }
-  for (const id of ['weapons','firepower','boss-builds','wave-pressure','graze','formations','sparrow','mantra','mantra-tactics','paper',
+  for (const id of ['weapons','firepower','boss-builds','boss-pressure','wave-pressure','graze','formations','sparrow','mantra','mantra-tactics','paper',
     'inheritance','raid','lifeline','direct-moves','brush-seals','drill-path','trace','pilgrimage'])
     assert.ok(groups.gameplay.includes(id), '缺少实战检查 ' + id);
   assert.ok(!checks.includes('moves-expanded') && !recordings.includes('game'));
@@ -48,6 +48,7 @@ test('传参使用独立输出位置，验证器脚本均存在，不会意外�
     if (step.target!=='node') assert.ok(args.includes(step.id==='offline' ? server.html : 'test://' + step.target),step.id);
     if (step.id.startsWith('expansion-')) assert.deepEqual(args.slice(2),['diff='+step.id.slice(10),dir]);
     if (step.id.endsWith('pilgrimage')) assert.deepEqual(args.slice(2),[dir+'/journey.png',dir+'/journey.json']);
+    if (step.id === 'boss-pressure') assert.deepEqual(args.slice(2),['--out='+dir+'/pressure.json']);
     if (step.id === 'raid') assert.equal(args[2],'--no-shots');
   }
 });
@@ -94,7 +95,7 @@ test('关键模块选中自己的实战脚本，通关、机关和画面断言�
     'src/game/impact.ts':['hit-view','impact','pilgrimage'],
     'src/stages/stage3_metamorph.ts':['metamorph','boss-waves'],
     'src/stages/stage2_fork.ts':['river-path'],
-    'src/stages/stage2_tide.ts':['river-path','shore-wing'],
+    'src/stages/stage2_tide.ts':['river-path','shore-wing','boss-pressure'],
     'src/stages/stage3_seals.ts':['metamorph','combat','shore-wing'],
     'src/stages/test.ts':['test-menu','drill'],
     'src/ui/index.ts':['integration'],
@@ -105,8 +106,9 @@ test('关键模块选中自己的实战脚本，通关、机关和画面断言�
     'src/ui/passive-preview.ts':['nine','dry-nine'],
     'tools/lab/nine-player.mjs':['nine-plates','dry-nine'],
     'src/game/riposte.ts':['brush-seals','boss-builds','firepower'],
-    'src/stages/stage2_pagoda.ts':['boss-builds','firepower'],
-    'src/stages/stage1_boss.ts':['guardian','sparrow','firepower'],
+    'src/stages/stage2_pagoda.ts':['boss-builds','firepower','boss-pressure','shore-wing'],
+    'src/stages/stage3_leigong.ts':['boss-pressure','boss-movement'],
+    'src/stages/stage1_boss.ts':['guardian','sparrow','firepower','boss-pressure'],
     'src/stages/stage2_enemies.ts':['formations','lantern-rank','wave-pressure'],
     'src/art/workshop.ts':['atlas','art-load','wave-pressure'],
     'src/main.ts':['cadence','controls','touch','input-handoff'],

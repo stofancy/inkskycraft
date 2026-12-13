@@ -16,7 +16,7 @@ export const groups = {
   daily: ['typecheck','logic','assets','smoke','pilgrimage'],
   logic,
   e2e: ['smoke','controls','input-handoff','pilgrimage','journey','ending','return-trip'],
-  gameplay: ['weapons','firepower','boss-builds','wave-pressure','graze','nine','nine-plates','nine-patterns','formations','lantern-rank','sparrow','mantra','mantra-tactics','paper','inheritance','raid','lifeline',
+  gameplay: ['weapons','firepower','boss-builds','boss-pressure','wave-pressure','graze','nine','nine-plates','nine-patterns','formations','lantern-rank','sparrow','mantra','mantra-tactics','paper','inheritance','raid','lifeline',
     'direct-moves','brush-seals','drill-path','trace','pilgrimage'],
   bridge: ['raid','lifeline','ink','trace','drill-path'],
   dragon: ['paper','inheritance','mantra','mantra-tactics','boss-waves','probe-paper'],
@@ -103,10 +103,10 @@ export function selectTests(paths) {
       rule(/\/guardian\.ts$|stage[123]_boss/,'guardian');
       rule(/stage3_(metamorph|boss|seals)|kunpeng/,'metamorph');
       rule(/stage2_(fork|tide|boss)|river-(fork|boss)|\/gl\/river\.ts$/,'river-path');
-      rule(/stage2_(tide|boss|locks)|stage3_(seals|boss)|river-boss|kunpeng/,'shore-wing');
+      rule(/stage2_(tide|boss|locks|pagoda)|stage3_(seals|boss)|river-boss|kunpeng/,'shore-wing');
       rule(/\/(input|paper-decoy|touch)\.ts$/,'direct-moves');
       rule(/\/(bolt|thunder|ribbons|player)\.ts$/,'weapons');
-      rule(/\/(enemy|player|progression|world|companion|graze|brush|riposte)\.ts$|stage[123]_boss|stage[23]_(locks|leigong|pagoda)|paper-(battle|register)/,'firepower','boss-builds');
+      rule(/\/(enemy|player|progression|world|companion|graze|brush|riposte)\.ts$|stage[123]_boss|stage2_(locks|tide|pagoda)|stage3_(leigong|seals)|paper-(battle|register)/,'firepower','boss-builds','boss-pressure');
       rule(/\/(graze|world|player|touch|input)\.ts$/,'graze');
       rule(/\/(graze|player|brush|stage[123](_enemies|_extra)?)\.ts$/,'nine-plates');
       rule(/\/stages\/stage[123](\.ts|_(enemies|extra|chase|convoy|stone|volley|web|haul))/,'formations','wave-pressure');

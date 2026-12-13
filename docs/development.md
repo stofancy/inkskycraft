@@ -23,7 +23,7 @@ npm run check:changed
 | 检查游戏资源 | `npm run lab -- test assets` | 清点运行时引用、文件头、摘要、图片尺寸与透明度，检查字体许可 |
 | 从标题到结局 | `npm run e2e` | 操作、输入切换、通关、重走旅途与结局 |
 | 分支或战斗机制有变动 | `npm run check:gameplay` | 核心玩法与普通难度通关 |
-| 火力、擦弹和回笔 | `npm run lab -- test firepower boss-builds graze brush-seals` | 实际命中、四级与满级站桩时间、两套横斩搭配、金羽收放和近身接弹 |
+| 火力、擦弹和回笔 | `npm run lab -- test firepower boss-builds boss-pressure graze brush-seals` | 实际命中、四级与满级站桩时间、两套横斩搭配、450 组保留受击的首领战、金羽收放和近身接弹 |
 | 满级横扫 | `npm run lab -- test wave-pressure formations lantern-rank` | 三色横扫所有普通编队、基于实战碰撞遮罩统计发射与飞入下方四成的弹数、主动断阵和无伤通路 |
 | 短局连战 | `npm run lab -- test nine-patterns nine nine-plates dry-nine --shots` | 三位阵主变招、六招传承、压线圈令和取消、输入阵号、手柄和触屏换色与收笔、存档隔离、主动破招与三色站桩对照 |
 | 救桥和纸龙 | `npm run lab -- test bridge dragon --shots` | 多项合并去重，保留逐场证据。纸龙还会检查不同位置的出招机会 |
@@ -43,6 +43,7 @@ npm run check:changed
 
 - `assets` 和 `build` 使用同一份运行资源清单。安装支持 WebP 的 Pillow 后会逐张解码 PNG 与 WebP，拦截损坏和整张透明的图片，把宽高写入 `assets.json`。缺少解码支持时保留文件头、摘要与构建副本比对，报告会标明跳过。切图和对比仍需要 Pillow。
 - `smoke` 在浏览器中用真实键鼠点击开始、切换光束、右移、拖画、验证配乐、暂停、恢复、二次确认回标题。不修改战斗状态。
+- `boss-pressure` 在演武里给定装备，按实际出牌顺序选招。自动射击并按住集中，保留伙伴、受击和复飞。25 段首领战 × 3 种武器 × 2 套配置 × 3 个高度。每组受击、掉命、击破和计时见 `pressure.json`，与免伤测输出的 `firepower` 分开看。
 - `pilgrimage` 从空存档、默认射击和普通难度开始，固定种子 1745，保留碰撞和掉命，脚本操作三幕，下载本局画卷。跳过逐帧渲染和声音。检查 `journey.json` 和 `journey.png`。
 - `expansion` 在本轮构建版用无敌、自动射击和脚本操作分别跑三档难度，核对首领阶段、救援、商店与结局。`expansion-hard` 等名称可单独运行。
 - `test-menu` 用新构建版验收演武菜单。`file-test-menu` 使用新单文件。模拟手柄和模拟触摸的结果只说明输入路径可用。
