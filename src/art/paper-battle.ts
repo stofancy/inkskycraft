@@ -1,0 +1,340 @@
+// 纸龙的纸须、朱印和警戒线。复用场上部件的位置与真实锁链，提示从不参与判定。
+import type { Enemy } from '../game/enemy';
+import type { World } from '../game/world';
+import { clamp, lerp, TAU } from '../core/math';
+import type { PaperBattle } from '../stages/paper-battle';
+import { crossesChain, STAGGER } from '../stages/paper-harbor';
+import { strikesRow, ROW_HALF, type PaperRegister } from '../stages/paper-register';
+
+type Ctx = CanvasRenderingContext2D;
+const amber = '#ffda7c', danger = '#ff8059', ivory = '#fff5d2', mint = '#85ffe4', ink = '#291b1e';
+
+function outline(c:Ctx,color:string,width=4) {
+  c.strokeStyle=ink; c.lineWidth=width+4; c.stroke();
+  c.strokeStyle=color; c.lineWidth=width; c.stroke();
+}
+
+function ring(c:Ctx,x:number,y:number,r:number,color:string,t=1) {
+  c.beginPath(); c.arc(x,y,r,-TAU/4,TAU*(t-.25));
+  outline(c,color);
+}
+
+function message(c:Ctx,text:string,x:number,y:number,color=ivory) {
+  c.font='bold 26px InkskyFangsong,serif';
+  c.lineWidth=7; c.strokeStyle=ink; c.strokeText(text,x,y);
+  c.fillStyle=color; c.fillText(text,x,y);
+}
+
+function arrow(c:Ctx,x:number,y:number,dir:number,color:string) {
+  c.beginPath(); c.moveTo(x-13*dir,y-11); c.lineTo(x,y); c.lineTo(x-13*dir,y+11);
+  outline(c,color,4);
+}
+
+function meter(c:Ctx,x:number,y:number,width:number,t:number,color:string) {
+  c.fillStyle=ink; c.fillRect(x-width/2-2,y-2,width+4,10);
+  c.fillStyle=color; c.fillRect(x-width/2,y,width*clamp(t,0,1),6);
+}
+
+function whiskers(c:Ctx,b:PaperBattle) {
+  const {head:h,w} = b;
+  c.save();
+  c.globalAlpha=h.alpha*.94;
+  // 查封令在龙首前方，须尖不能盖住姓名和笔迹。
+  if (b.register) {
+    const s=b.register.scroll;
+    c.beginPath(); c.rect(-100,-100,1100,1400); c.rect(s.x-148,s.y-139,296,278);
+    c.clip('evenodd');
+  }
+  c.translate(h.x,h.y);
+  c.rotate(h.angle);
+  for (const d of [-1,1]) {
+    const wave = Math.sin(3.1*w.t+d)*15;
+    const x = d*(126+wave);
+    c.beginPath();
+    c.moveTo(d*22,72);
+    c.bezierCurveTo(d*68,122,d*149,64,x,-69);
+    c.bezierCurveTo(d*150,53,d*70,112,d*24,66);
+    c.closePath();
+    c.fillStyle=ivory; c.fill();
+    c.strokeStyle='#875325'; c.lineWidth=1.55; c.stroke();
+  }
+  c.restore();
+  if (b.releaseT<1) {
+    for (const p of b.harbor.kites) {
+      c.save(); c.globalAlpha=p.alpha*.85;
+      c.beginPath(); c.moveTo(h.x,h.y);
+      c.quadraticCurveTo((h.x+p.x)/2,p.y+64,p.x,p.y);
+      outline(c,amber,2); c.restore();
+    }
+  }
+}
+
+/** 伸爪时展开一节节折纸袖，肩和爪分别取真实的关节位置。 */
+function sleeve(c:Ctx,b:PaperBattle) {
+  const p=b.claw;
+  if (b.move!=='claw'||!p?.parent) return;
+  const a=p.parent.anchor(p.mirror?'clawR':'clawL'), z=p.local(...p.jointRoot);
+  const d=Math.hypot(z.x-a.x,z.y-a.y);
+  if (d<28) return;
+  c.save();
+  c.translate(a.x,a.y); c.rotate(Math.atan2(z.y-a.y,z.x-a.x));
+  const n=18, step=d/n, h=Math.min(12,2+d*.05);
+  // 肩部带动纸袖，波峰沿着折痕传到爪根；落爪后绷紧。
+  const slack = (b.gripAt && !b.reboundAt ? .36 : 1) * Math.min(d*.12,83);
+  const curve = (t:number) => Math.sin(Math.PI*t)*slack*
+    ((p.mirror?-1:1)*.76 + .29*Math.sin(4.7*b.w.t-t*4.2));
+  const grad=c.createLinearGradient(0,-h,0,h);
+  grad.addColorStop(0,'#8b4820'); grad.addColorStop(.26,'#ffdc91');
+  grad.addColorStop(.51,'#fffbe8'); grad.addColorStop(.8,'#d5994c'); grad.addColorStop(1,'#613419');
+  c.strokeStyle='#6c421c'; c.lineWidth=2;
+  for (let i=0;i<n;i++) {
+    const y=curve(i/n), z=curve((i+1)/n)-y;
+    c.save(); c.translate(i*step,y); c.transform(1,z/step,0,1,0,0);
+    c.fillStyle=grad;
+    c.beginPath(); c.moveTo(0,-h*.6); c.lineTo(step,-h);
+    c.lineTo(step,h); c.lineTo(0,h*.6); c.closePath();
+    c.fill(); c.stroke(); c.restore();
+  }
+  c.fillStyle=grad;
+  for (const x of [0,d]) {
+    c.beginPath(); c.arc(x,0,h+2,0,TAU); c.fill(); c.stroke();
+  }
+  c.restore();
+  if (b.warning||b.gripAt && !b.reboundAt) meter(c,z.x,z.y-37,84,p.hpFrac,danger);
+}
+
+// 激活的攻击部位一圈朱红，两节供穿行的软纸反向收边。
+function scales(c:Ctx,b:PaperBattle) {
+  const {w,bodies,phase,move} = b;
+  const weave = (move==='wall'||move==='coil') && (b.warning||b.active) && phase!==3;
+  const pulse = .5+.5*Math.cos(w.t*7);
+  for (let i=0;i<bodies.length;i++) {
+    const n=bodies[i], {x,y,scaleX:s} = n;
+    if (n.data.danger) {
+      ring(c,x,y,31*s,danger);
+    } else if (weave && (i===4||i===5)) {
+      c.save();
+      c.translate(x,y);
+      c.rotate(n.angle);
+      for (const d of [-1,1]) arrow(c,d*(54+8*pulse),0,-d,mint);
+      c.restore();
+    } else if (n.data.warning || n.data.paperOpen && n.alpha>.5 && phase<4) {
+      c.save();
+      c.translate(x,y);
+      c.rotate(w.t*1.6);
+      for (const t of [0,.25,.5,.75]) {
+        c.beginPath(); c.arc(0,0,(n.data.warning?44:35+pulse*3)*s,TAU*t,TAU*(t+.12));
+        outline(c,n.data.warning?amber:ivory,3);
+      }
+      c.restore();
+    }
+  }
+}
+
+function warning(c:Ctx,b:PaperBattle) {
+  const {move,head:h,w,age,wind,warn,target} = b;
+  if (b.phase===3||b.tether) return;
+  const pct=clamp((age-wind)/warn,0,1);
+  if (move==='claw' && b.claw?.parent && (b.warning || b.gripAt && !b.reboundAt)) {
+    const {x,y}=target;
+    c.save(); c.translate(x,y);
+    if (b.warning) {
+      c.scale(1,.8);
+      c.beginPath(); c.arc(0,0,85,0,TAU);
+      c.fillStyle='#ef4a2036'; c.fill(); outline(c,danger);
+      ring(c,0,0,85+47*(1-pct),amber);
+      arrow(c,-102,0,-1,ivory); arrow(c,102,0,1,ivory);
+    } else {
+      ring(c,0,0,64,danger,clamp(1-(w.t-b.gripAt)/1.6,0,1));
+      const k=85+12*Math.sin(w.t*13);
+      arrow(c,-k,0,-1,mint); arrow(c,k,0,1,mint);
+      message(c,'向外飞',0,y>1020?-118:97,mint);
+    }
+    c.restore();
+  } else if (move==='tail' && (b.warning||b.active)) {
+    const {o,root}=b.tailPivot();
+    c.beginPath(); c.arc(o.x,o.y,411,Math.PI/2-root-1.44,Math.PI/2-root+1.44);
+    c.lineWidth=214; c.strokeStyle='#f87e3828'; c.stroke();
+    c.save(); c.setLineDash([16,11]); c.lineDashOffset=-w.t*53;
+    for (const d of [-1,1]) {
+      const x=b.gap+75*d;
+      c.beginPath(); c.moveTo(x,525); c.lineTo(x,1198); outline(c,mint,3);
+    }
+    c.restore();
+    for (const d of [-1,1]) arrow(c,b.gap+58*d,820,-d,mint);
+  } else if (b.warning && (move==='bite'||move==='cloud'||move==='coil'||move==='wall')) {
+    c.save();
+    c.beginPath();
+    if (move==='wall') {
+      c.moveTo(-130,230); c.lineTo(1030,850);
+    } else if (move==='coil') {
+      for (let i=0;i<=60;i++) {
+        const t=i/60,a=t*TAU*.9,r=310-105*t;
+        c.lineTo(450+Math.cos(a)*r,650+Math.sin(a)*r);
+      }
+    } else {
+      c.moveTo(h.x,h.y); c.lineTo(target.x,target.y);
+    }
+    c.lineWidth=101; c.strokeStyle='#ff733b39'; c.stroke();
+    c.setLineDash([19,16]); c.lineDashOffset=-pct*128;
+    outline(c,pct>.7?ivory:danger,4);
+    c.restore();
+    if (move==='bite'||move==='cloud') ring(c,target.x,target.y,51+(1-pct)*30,danger);
+  }
+}
+
+function chain(c:Ctx,b:PaperBattle) {
+  const {w,harbor:{ship,chain:link}}=b;
+  if (!link) return;
+  const {line,claw,cut,tension}=link;
+  if (cut!==Infinity) {
+    const t=(w.t-cut)/.6;
+    if (t>=1) return;
+    c.save(); c.globalAlpha=1-t;
+    for (let i=2;i<line.length;i+=2) {
+      const x=line[i]+(i%4?1:-1)*t*72, y=line[i+1]+141*t*t-36*t;
+      c.beginPath(); c.ellipse(x,y,11,4,t*i,0,TAU); outline(c,amber,3);
+    }
+    c.restore();
+    return;
+  }
+  const cuttable = w.brush.active && crossesChain(w.brush.pts,line);
+  const color = cuttable?mint:tension>.62?danger:amber;
+  c.save();
+  c.beginPath();
+  for (let i=0;i<line.length;i+=2) c.lineTo(line[i],line[i+1]);
+  c.strokeStyle='#191312'; c.lineWidth=13; c.stroke();
+  c.strokeStyle='#9e573e'; c.lineWidth=7; c.stroke();
+  c.strokeStyle=color; c.lineWidth=7; c.setLineDash([10,10]); c.lineDashOffset=w.t*42; c.stroke();
+  c.restore();
+  ring(c,claw.x,claw.y,59,color);
+  meter(c,claw.x,claw.y-72,98,claw.hpFrac,danger);
+  if (!link.hooked) return;
+  const x=line[12],y=line[13],age=w.t-link.at;
+  const k = clamp(((age-.65)%1.7)/1.03,0,1);
+  if (!w.brush.active) {
+    c.save(); c.globalAlpha=clamp(1-((age-.65)%1.7-1.03)*1.8,0,1);
+    c.setLineDash([7,9]);
+    c.beginPath(); c.moveTo(x-102,y); c.lineTo(x+102,y); outline(c,ivory,2);
+    c.setLineDash([]);
+    c.beginPath(); c.moveTo(x-102,y); c.lineTo(x-102+204*k,y); outline(c,mint,6);
+    arrow(c,x-102+204*k,y,1,mint);
+    c.restore();
+  }
+  message(c,cuttable?'松手断链':'划断',clamp(x+139,60,831),y-29,cuttable?mint:ivory);
+  ring(c,ship.x,ship.y,72,danger,link.tow);
+  if (link.damage>0) ring(c,ship.x,ship.y,81,mint,link.damage/STAGGER);
+}
+
+function register(c:Ctx,w:World,r:PaperRegister) {
+  const {scroll,stamp} = r;
+  c.font='bold 27px InkskyFangsong,serif';
+  c.fillStyle='#9e301e'; c.fillText('查封令',scroll.x,scroll.y-86);
+  const focus = r.rows.find(row=>row.part.hp>0);
+  r.rows.forEach(({part:p,name,burnedAt},i)=>{
+    const age=clamp((w.t-burnedAt)/.72,0,1);
+    if (age===1) return;
+    const x=scroll.x,y=p.y;
+    const ready=w.brush.active&&strikesRow(y,w.brush.pts);
+    c.save();
+    if ((i===r.lit||ready)&&age===0) {
+      c.beginPath(); c.roundRect(x-84,y-26,168,52,7);
+      c.strokeStyle=ready?mint:'#d73918';
+      c.lineWidth=4+Math.sin(w.t*14); c.stroke();
+    }
+    c.save();
+    const edge=x+ROW_HALF*(1-2*age);
+    c.beginPath(); c.rect(x-ROW_HALF,y-25,edge-x+ROW_HALF,50); c.clip();
+    c.fillStyle=p.hp>0?'#39180e':'#5b3022';
+    c.font='bold 29px InkskyFangsong,serif'; c.fillText(name,x,y+2);
+    if (p.hpFrac<1) {
+      c.fillStyle='#5020179e';
+      c.fillRect(x-ROW_HALF+2*ROW_HALF*p.hpFrac,y-23,2*ROW_HALF*(1-p.hpFrac),46);
+    }
+    c.restore();
+    if (age>0) {
+      c.globalAlpha=1-age;
+      c.beginPath(); c.ellipse(edge,y,6,23,0,0,TAU);
+      c.fillStyle='#64291e'; c.fill();
+      for (let k=-2;k<=2;k++) {
+        const z=y+k*9;
+        c.beginPath(); c.moveTo(edge-5,z+3);
+        c.lineTo(edge+7*Math.sin(w.t*33+k),z-13);
+        c.lineTo(edge+5,z+2); c.fillStyle=k%2?'#ee6922':'#ffce72'; c.fill();
+      }
+    } else if (focus?.part===p) {
+      const side=w.player.x>560?-1:1;
+      const k=(w.t-r.start)%1.8;
+      if (!w.brush.active) {
+        const tip=lerp(x-93,x+93,clamp((k-.28)/1.1,0,1));
+        c.save(); c.globalAlpha=clamp((1.8-k)/.42,0,.85);
+        c.beginPath(); c.moveTo(x-93,y+19); c.lineTo(tip,y+19); outline(c,ivory,4);
+        arrow(c,tip,y+19,1,ivory); c.restore();
+      }
+      message(c,ready?'松手':'横划',x+side*175,y,ready?mint:ivory);
+    }
+    c.restore();
+  });
+  if (!stamp) return;
+  c.save(); c.globalAlpha=stamp.alpha;
+  const {goal,progress:t}=r, x=goal.x, y=goal.y;
+  const radius=57+47*(1-t);
+  ring(c,x,y,radius,danger);
+  c.save(); c.setLineDash([8,11]); c.lineDashOffset=-w.t*61; ring(c,x,y,radius+13,amber); c.restore();
+  meter(c,stamp.x,stamp.y-71*stamp.scaleY,116,stamp.hpFrac,danger);
+  const left=stamp.x>450;
+  if (!r.landed) message(c,r.lit===1?'侧移避印':'圈印护船',clamp(x+(left?-171:171),85,815),y-52);
+  c.restore();
+}
+
+function unroll(c:Ctx,p:Enemy) {
+  const t=p.data.curl;
+  if (!t || t>=1) return;
+  c.save();
+  c.translate(p.x,p.y); c.rotate(p.angle); c.scale(p.scaleX,p.scaleY);
+  c.globalAlpha = Math.sin(t*Math.PI);
+  for (const d of [-1,0,1]) {
+    c.beginPath(); c.moveTo(d*17,-41); c.quadraticCurveTo(d*32,0,d*17,41);
+    c.strokeStyle='#764017'; c.lineWidth=6; c.stroke();
+    c.strokeStyle='#ffc05a'; c.lineWidth=3; c.stroke();
+  }
+  for (let j=0;j<7;j++) {
+    const a=j*2.4;
+    c.save(); c.translate(Math.cos(a)*88*t,Math.sin(a)*74*t+62*t*t);
+    c.rotate(a+t*4);
+    c.beginPath(); c.moveTo(-9,-3); c.lineTo(2,-6); c.lineTo(9,2); c.lineTo(-4,6);
+    c.fillStyle=j%2?ivory:'#ff993e'; c.fill(); c.restore();
+  }
+  c.restore();
+}
+
+export function drawPaperBattle(c:Ctx,w:World,e:Enemy) {
+  const b:PaperBattle|undefined = e.data.paperBattle;
+  if (!b) return;
+  const post = w.r.post, zoom = post.zoom + post.inkMode*.028;
+  c.save();
+  c.translate(450,600); c.scale(zoom,zoom); c.translate(-450-post.shake[0],-600-post.shake[1]);
+  whiskers(c,b);
+  if (b.enabled) {
+    sleeve(c,b);
+    if (b.phase!==3) scales(c,b);
+    warning(c,b);
+    const {ship,durability}=b.harbor;
+    if (b.phase===2||b.phase===3||durability<95) {
+      meter(c,ship.x,ship.y+61,108,durability/100,mint);
+      if (b.phase===2 && !b.harbor.chain) message(c,'云梭',ship.x,ship.y+86,mint);
+    }
+    chain(c,b);
+  }
+  if (b.register) register(c,w,b.register);
+  if (b.burning>=0) for (const n of [e,...b.bodies,b.tail]) unroll(c,n);
+  // 同一帧把覆盖机心与敌弹的笔迹让开。
+  c.globalCompositeOperation='destination-out';
+  c.fillStyle='#000'; c.beginPath();
+  c.arc(w.player.x,w.player.y,29,0,TAU);
+  for (const bullet of w.bullets.list) if (!bullet.dead) {
+    const r=bullet.size+5;
+    c.moveTo(bullet.x+r,bullet.y); c.arc(bullet.x,bullet.y,r,0,TAU);
+  }
+  c.fill(); c.restore();
+}

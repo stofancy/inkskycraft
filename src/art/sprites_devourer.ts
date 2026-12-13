@@ -330,5 +330,5 @@ export const DEVOURER_SPRITES: SpriteDef[] = [
   {id:'b_devourer_paw', w:204, h:234, radius:74, draw:paw, anchors:{root:[0,0],tip:[-21,108]}},
   {id:'b_devourer_jaw', w:264, h:132, radius:46, draw:jaw, anchors:{root:[0,0]}},
   {id:'b_devourer_whisker', w:218, h:102, frames:whiskerFrames, radius:0, draw:whisker, anchors:{root:[0,0]}},
-  {id:'b_devourer_glow', w:236, h:204, radius:0, draw() { /* 只有自发光，底色须透明。 */ }, glow:faceGlow},
+  {id:'b_devourer_glow', w:236, h:204, radius:0, albedoScale:0, draw() { /* 预览时也保留透明底色。 */ }, glow:faceGlow},
 ];

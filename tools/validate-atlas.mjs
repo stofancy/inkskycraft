@@ -47,7 +47,8 @@ const defs = ALL_SPRITES.filter(d => !d.id.startsWith('preview_')).map(d => ({
 }));
 const clips = [];
 const opaque = new Uint8ClampedArray(2048 * 2048 * 4).fill(255);
-const masked = id => /^(e|b|m|s2|s3|pipeline)_/.test(id);
+const masked = id => /^(e|b|m|s2|s3|pipeline)_/.test(id) || /^pd-(head|body|claw|tail|register|stamp)$/.test(id);
+let scratch;
 globalThis.document = { createElement() {
   const ctx = new Proxy({
     rect: (...args) => clips.push(args),
@@ -56,7 +57,8 @@ globalThis.document = { createElement() {
       return { width, height, data: opaque.subarray(0, width * height * 4) };
     },
   }, { get: (o, key) => o[key] ?? noop });
-  return { getContext: () => ctx };
+  scratch = { getContext: () => ctx };
+  return scratch;
 } };
 
 async function validate(scale, limit, glowScale = scale) {
@@ -73,13 +75,18 @@ async function validate(scale, limit, glowScale = scale) {
       assert.ok(w <= limit && h <= limit && layers <= 256);
       assert.equal(w % ATLAS_CELL + h % ATLAS_CELL, 0);
       assert.equal(levels, ATLAS_LOD + 1);
-      Object.assign(tex, { w, h, layers, used: new Set(), frames: new Map() });
+      Object.assign(tex, { w, h, layers, used: new Set(), frames: new Map(), maxW: 0, maxH: 0, peak: 0 });
       for (let l = 0; l < levels; l++) bytes += (w >> l) * (h >> l) * layers * 4;
     },
     texParameteri(_, key, value) { if (key === this.TEXTURE_MAX_LEVEL) tex.lod = value; },
-    generateMipmap() { assert.equal(tex.lod, ATLAS_LOD); },
+    generateMipmap() {
+      assert.equal(tex.lod, ATLAS_LOD);
+      assert.ok(tex.peak <= tex.maxW * tex.maxH, '暂存画布超过最大单帧宽高预算');
+    },
     texSubImage3D(_, level, x, y, z, w, h, depth, format, type, canvas) {
       uploads++;
+      assert.ok(w <= scratch.width && h <= scratch.height && scratch.height <= tex.h);
+      tex.peak = Math.max(tex.peak, scratch.width * scratch.height);
       assert.ok(w <= canvas.width && h <= canvas.height && x + w <= tex.w && y + h <= tex.h && z < tex.layers);
       assert.equal((x % ATLAS_CELL) + (y % ATLAS_CELL) + (w % ATLAS_CELL) + (h % ATLAS_CELL), 0);
       for (let v = y; v < y + h; v += ATLAS_CELL) for (let u = x; u < x + w; u += ATLAS_CELL) {
@@ -91,7 +98,11 @@ async function validate(scale, limit, glowScale = scale) {
       for (const [dx, dy, dw, dh] of clips) {
         assert.equal(dx, ATLAS_PAD);
         assert.equal(dy, nextY + ATLAS_PAD);
-        nextY += Math.ceil((dh + 2 * ATLAS_PAD) / ATLAS_CELL) * ATLAS_CELL;
+        assert.equal(w, Math.ceil((dw + 2 * ATLAS_PAD) / ATLAS_CELL) * ATLAS_CELL);
+        tex.maxW = Math.max(tex.maxW, w);
+        const rows = Math.ceil((dh + 2 * ATLAS_PAD) / ATLAS_CELL) * ATLAS_CELL;
+        tex.maxH = Math.max(tex.maxH, rows);
+        nextY += rows;
         assert.ok(dx + dw <= w - ATLAS_PAD && dy + dh <= nextY - ATLAS_PAD);
         tex.frames.set([z, x + dx, y + dy, dw, dh].join(), [x, y + dy - ATLAS_PAD, x + w, y + nextY]);
       }
@@ -105,14 +116,21 @@ async function validate(scale, limit, glowScale = scale) {
   for (const def of defs) {
     const info = atlas.get(def.id);
     assert.equal(info.id, def.id);
-    if (masked(def.id)) assert.ok(info.maskR > 0 && info.mask.some(Boolean), def.id);
-    else assert.equal(info.mask.length, 0);
-    assert.equal(info.frames.length, def.sheet?.count ?? def.frames ?? 1);
-    const image = sizes.get(def.sheet?.image ?? def.image);
-    if (def.sheet) assert.ok(image, def.sheet.image);
-    const dw = Math.min(Math.ceil(def.w * scale), image ? Math.ceil(image.width / (def.sheet?.columns ?? 1)) : Infinity);
-    const dh = Math.min(Math.ceil(def.h * scale), image ? Math.ceil(image.height / (def.sheet?.rows ?? 1)) - 2 * (def.sheet?.trimY ?? 0) : Infinity);
-    for (const frame of info.frames) {
+    // 核对实际显示上限，避免借缩小主角、首领或其他精灵通过预算。
+    const detail = def.id === 'b_devourer_glow' ? 0 : def.id === 'companion_chiyan' ? .88 : def.id.startsWith('companion_') ? .62 : 1;
+    if (masked(def.id) && detail > 0) assert.ok(info.maskR > 0 && info.mask.some(Boolean), def.id);
+    else {
+      assert.equal(info.mask.length, 0);
+      assert.equal(info.maskR, 0);
+    }
+    const images = Array.isArray(def.image) ? def.image : null;
+    assert.equal(info.frames.length, def.sheet?.count ?? def.frames ?? images?.length ?? 1, def.id);
+    for (const [index, frame] of info.frames.entries()) {
+      const path = def.sheet?.image ?? (images ? images[index % images.length] : def.image);
+      const image = sizes.get(path);
+      if (path) assert.ok(image, path);
+      const dw = Math.min(Math.ceil(def.w * scale), image ? Math.ceil(image.width / (def.sheet?.columns ?? 1)) : Infinity);
+      const dh = Math.min(Math.ceil(def.h * scale), image ? Math.ceil(image.height / (def.sheet?.rows ?? 1)) - 2 * (def.sheet?.trimY ?? 0) : Infinity);
       assert.equal(!!frame.glow, !!def.glow);
       for (const [t, uv] of [[albedo, frame], [glow, frame.glow]]) {
         if (!uv) continue;
@@ -121,10 +139,10 @@ async function validate(scale, limit, glowScale = scale) {
         const slot = t.frames.get([uv.layer, x, y, w, h].join());
         assert.ok(slot, 'UV 未指向实际上传的帧');
         // 同源别名沿用主帧的规格。
-        if (!def.sheet || def.id === defs.find(d => d.sheet?.image === def.sheet.image).id) {
-          const glow = def.softGlow ? 1 : glowScale;
-          assert.equal(w, t === albedo ? dw : Math.min(dw, Math.ceil(def.w * glow)));
-          assert.equal(h, t === albedo ? dh : Math.min(dh, Math.ceil(def.h * glow)));
+        if (!def.sheet || def.id === defs.find(d => d.sheet?.image === def.sheet.image && d.albedoScale === def.albedoScale).id) {
+          const target = t === albedo ? scale * detail : def.softGlow ? 1 : glowScale;
+          assert.equal(w, Math.min(dw, Math.max(1, Math.ceil(def.w * target))), def.id);
+          assert.equal(h, Math.min(dh, Math.max(1, Math.ceil(def.h * target))), def.id);
         }
         // 模拟 GPU 的单精度 UV，验证每一级的双线性采样范围均在本图块内。
         for (const [a, b, size, start, end] of [[uv.u0, uv.u1, t.w, slot[0], slot[2]], [uv.v0, uv.v1, t.h, slot[1], slot[3]]]) {

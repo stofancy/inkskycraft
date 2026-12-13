@@ -27,7 +27,7 @@ export function fieldGoal(enemies: readonly Enemy[], now: number): string {
       case 'shoalRun':
         if (d.race.claimedAt) break;
         if (d.race.open) return '穿过金门';
-        return now - d.race.start <= d.race.warning ? '击落领梭' : '飞往青旗';
+        return now - d.race.start <= d.race.warning ? '圈住或击落领梭' : '飞往青旗';
       case 'lanternRun':
         if (!d.run.resolvedAt) return d.run.lamps.length > 1 ? '选一盏灯' : '飞过金灯';
         break;

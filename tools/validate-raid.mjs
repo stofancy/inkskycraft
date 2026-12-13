@@ -123,6 +123,10 @@ try {
   assert.equal(guarded.phase,'growth');
   assert.equal(guarded.saved,3);
   assert.ok(guarded.returned>=12);
+  const retryBridge = '[data-action="retry-bridge"]';
+  const outcome = () => page.$eval('.rest-title', el=>el.textContent);
+  assert.match(await outcome(),/3 \/ 3.*三人平安过桥.*三根供墨桩/);
+  assert.equal(await page.$(retryBridge),null,'全员上岸后不再推荐重来');
   await page.evaluate(()=>start());
   await page.keyboard.down('z');
   await go(1.6); await bridge();
@@ -137,6 +141,8 @@ try {
   // 拱桥那一笔自身也是墨墙，会挡住几枚紫弹。后续横划才足以护住整队。
   assert.ok(unguarded.saved < guarded.saved && unguarded.returned>0 && unguarded.returned<12);
   assert.equal(unguarded.lives,guarded.lives);
+  assert.match(await outcome(),/1 \/ 3.*还有两人等你.*一根供墨桩/);
+  await shot('07b-one-home');
   // 看提示的时间不该改变桥工命运，桥没通时自动连射也不该提前杀死吞桥兽。
   for (const delay of [1.4, 3.6, 5.5, 12]) {
     await page.evaluate(()=>start());
@@ -298,6 +304,25 @@ try {
   await go(45);
   assert.equal((await state()).phase,'growth');
   assert.equal((await state()).saved,0);
+  assert.match(await outcome(),/0 \/ 3.*退回左岸/);
+  await page.click(retryBridge);
+  await tick(3);
+  assert.equal(await page.evaluate(()=>__game.testRun?.checkpoint),'RAID','演武重试不可进入主线');
+  assert.equal((await state()).phase,'playing');
+  assert.ok(await page.evaluate(()=>__game.world.bridge?.waiting));
+  await page.evaluate(()=>start());
+  await go(22);
+  assert.equal((await state()).phase,'growth');
+  assert.match(await outcome(),/0 \/ 3.*退回左岸/);
+  await shot('08c-retry');
+  assert.equal((await page.$eval(retryBridge,el=>el.textContent)).trim(),'从开场重试');
+  await page.click(retryBridge);
+  assert.deepEqual(await page.evaluate(()=>{
+    const g=__game,w=g.world;
+    return [g.state, w.stageIndex,w.score, w.rescued,w.progression.pendingChoices,w.progression.offers.length,w.testOptions];
+  }),['playing',1,0,0,0,0,null],'重开不能继承空过的第一张牌或已取得分数');
+  await tick(440);
+  assert.ok(await page.evaluate(()=>__game.world.bridge?.waiting),'重开后再次进入护桥');
   await page.evaluate(()=>start());
   await go(1.4);
   const stock=()=>page.evaluate(()=>__game.world.player.bombs);

@@ -162,6 +162,7 @@ async function boot(): Promise<void> {
     }
     const dt = last === undefined ? 0 : Math.max(0, (now - last) / 1000);
     last = now;
+    if (game!.world.mantra.cast) game!.world.mantra.observeFrameTime(dt * 1000);
     // 最多追四步。容忍 rAF 时间戳的取整误差，把余量留到下一帧，避免刷新率偏离 60 时累积漂移。
     acc += Math.min(dt, 4 * STEP);
     while (acc >= STEP - 0.0002) {

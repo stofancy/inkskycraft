@@ -1,0 +1,348 @@
+// 纸龙招式的飞行轨迹。危险判定和预告共用目标、收招时刻及龙身的实际姿势。
+import type { Enemy } from '../game/enemy';
+import type { World } from '../game/world';
+
+type Point = { x: number; y: number };
+type Move = 'bite' | 'claw' | 'tail' | 'fire' | 'cloud' | 'wall' | 'coil' | 'tether';
+/** 钩船期间的锁链：claw 是钩住云梭的龙爪，ship 是云梭的实时位置。 */
+interface Tether {
+  claw: Enemy;
+  ship: Point;
+  anchor: Point;
+  stagger: number;
+  tension: number;
+}
+const PI = Math.PI,
+  clamp = (n: number, a = 0, b = 1) => Math.max(a, Math.min(b, n));
+const mix = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+const smooth = (t: number) => {
+  t = clamp(t);
+  return t * t * (3 - 2 * t);
+};
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const cubic = (a: Point, b: Point, c: Point, d: Point, t: number): Point => {
+  const u = 1 - t;
+  return {
+    x: u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x,
+    y: u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y,
+  };
+};
+const names: Record<Move, string> = {
+  bite: '龙口吞噬',
+  claw: '龙爪拍山',
+  tail: '龙尾横扫',
+  fire: '灯节吐火',
+  cloud: '潜云扑食',
+  wall: '游龙断路',
+  coil: '盘身收圈',
+  tether: '锁链拉扯',
+};
+const CHAIN_SLACK = 650;
+const STAGGER_SECS = .82;
+const moves: Record<number, Move[]> = {
+  1: ['claw', 'fire', 'bite', 'tail', 'cloud'],
+  2: ['wall', 'tail', 'coil', 'cloud', 'fire', 'bite'],
+  4: ['coil', 'wall', 'cloud', 'fire', 'bite', 'tail'],
+};
+
+export class PaperMotion {
+  move: Move = 'claw';
+  age = 0;
+  round = 0;
+  phase = 0;
+  enabled = false;
+  shadow = false;
+  target: Point = { x:450, y:760 };
+  from: Point = { x:450, y:250 };
+  launch: Point = { x:450, y:250 };
+  gap = 450;
+  dir = 1;
+  tailSet = false;
+  warn = 1.15;
+  wind = 1.34;
+  strike = 1.4;
+  rest = 1.32;
+  private c1: Point | null = null;
+  private r1: Point | null = null;
+  private heading = PI / 2;
+  private speed = 0;
+  private lastGoal: Point | null = null;
+  tether: Tether | null = null;
+
+  constructor(readonly w: World, readonly head: Enemy, readonly bodies: Enemy[], readonly tail: Enemy) {}
+  get clock() { return this.w.t; }
+  private get paceMul() { return (.84 + .16 * this.w.difficulty.intelligence) * (this.phase === 4 ? 1.18 : 1); }
+
+  /** 龙爪钩住云梭：停下当前招式，进入锁链拉扯。 */
+  hook(claw: Enemy, ship: Point) {
+    this.move = 'tether';
+    this.age = 0;
+    this.shadow = false;
+    this.head.data.action = names.tether;
+    this.tether = { claw, ship, anchor: { x: this.head.x, y: this.head.y }, stagger: 0, tension: 0 };
+  }
+  /** 打疼了：龙后仰趔趄，锁链脱爪（链由调用方剪断）。 */
+  recoil() {
+    if (!this.tether) return;
+    this.tether.stagger = STAGGER_SECS;
+    this.w.fx.shockwave(this.head.x, this.head.y, 185, 8, .5);
+    this.w.fx.shake(0.2);
+  }
+  /** 锁链断开（拖走、龙爪被拆或阶段结束）：龙回到出招循环。 */
+  unhook() {
+    if (!this.tether || this.tether.stagger > 0) return;
+    this.tether = null;
+    this.age = 99;
+  }
+  get active() {
+    return this.enabled && this.age >= this.wind + this.warn && this.age < this.wind + this.warn + this.strike;
+  }
+  get warning() {
+    return this.enabled && this.age >= this.wind && this.age < this.wind + this.warn;
+  }
+  get progress() {
+    return clamp((this.age - this.wind - this.warn) / this.strike);
+  }
+
+  begin(phase: number) {
+    this.phase = phase;
+    this.round = 0;
+    this.enabled = true;
+    this.shadow = false;
+    this.tether = null;
+    this.lastGoal = null;
+    this.start();
+  }
+
+  start() {
+    this.age = 0;
+    this.shadow = false;
+    const moveset = moves[this.phase];
+    this.move = this.phase === 3 ? 'fire' : moveset[this.round % moveset.length];
+    this.dir = this.round++ % 2 ? -1 : 1;
+    this.tailSet = false;
+    this.c1 = this.r1 = null;
+    this.from = { x: this.head.x, y: this.head.y };
+    this.gap = this.round % 2 ? 330 : 590;
+    const p = this.w.player;
+    this.target = {x:p.x, y:p.y};
+    this.warn = this.paceMul * this.w.difficulty.warn * (this.move === 'tail' ? 1.35 : 1.06);
+    this.launch =
+      this.move === 'cloud'
+        ? { x: this.target.x >= 450 ? 65 : 835, y: 1090 }
+        : this.move === 'wall'
+          ? { x: -130, y: 230 }
+          : this.move === 'tail'
+            ? { x: 450 - this.dir * 120, y: 250 }
+            : this.move === 'coil'
+              ? { x: 760, y: 650 }
+              : { x: clamp(this.target.x + (this.round % 2 ? -180 : 180), 160, 740), y: 240 };
+
+    this.strike = this.move === 'wall' ? 2.72 : this.move === 'coil' ? 3.3 :
+      this.move === 'tail' ? 1.87 : this.move === 'claw' ? 3.25 : 1.42;
+    this.head.data.action = this.phase===3 ? '查封令' : names[this.move];
+  }
+
+  tick(dt: number) {
+    if (!this.enabled || dt <= 0) return;
+    const h = this.head;
+    if (this.phase === 3) {
+      // 大印离身后，龙头绕卷轴巡游，留出射击查封令的中路。
+      this.age += dt;
+      this.steer({x:450 + 302 * Math.sin(this.age * .95), y:235 + Math.cos(this.age * 1.9) * 69}, dt);
+      h.angle += wrap(this.heading - PI / 2 - h.angle) * (1 - Math.exp(-dt * 8));
+      h.frame = 1;
+      return;
+    }
+    if (!this.tether && this.age >= this.wind + this.warn + this.strike + this.rest) this.start();
+    if (!this.tether) this.age += dt * this.paceMul;
+    if (this.move === 'claw' && this.age < this.wind)
+      this.target = {x:this.w.player.x, y:this.w.player.y};
+    const t = this.age, p = this.progress;
+    let pos: Point;
+    const tether = this.tether;
+    const ahead = (n: number): Point => ({ x: h.x - Math.sin(h.angle) * n, y: h.y + Math.cos(h.angle) * n });
+    if (tether) pos = this.tetherGoal(tether, dt);
+    else if (t < this.wind) {
+      // 各段首尾方向相接：先顺着龙头朝向飞出，到起手点时已经朝着出招方向，路线不原地折返。
+      this.c1 ??= ahead(260);
+      const lead = this.lead(),
+        c2 = {
+          x: this.launch.x - lead.x * (this.move === 'tail' ? 750 : 300),
+          y: this.launch.y - lead.y * (this.move === 'tail' ? 750 : 300),
+        };
+      pos = cubic(this.from, this.c1, c2, this.launch, smooth(t / this.wind));
+    } else if (t < this.wind + this.warn) pos = this.launch;
+    else if (this.active) {
+      if (this.move === 'bite' || this.move === 'cloud') pos = mix(this.launch, this.finish(), smooth(p));
+      else if (this.move === 'wall') pos = { x: -130 + 1160 * p, y: 230 + 620 * p };
+      else if (this.move === 'coil') {
+        const q = smooth(p),
+          a = q * PI * 1.8,
+          r = 310 - 105 * q;
+        pos = { x: 450 + Math.cos(a) * r, y: 650 + Math.sin(a) * r };
+      } else pos = this.launch;
+    } else {
+      // 收招顺着出招方向再飞一段，绕大弯回到画面上方。
+      const end = this.finish();
+      this.r1 ??= ahead(260);
+      pos = cubic(
+        end,
+        this.r1,
+        { x: this.round % 2 ? 40 : 860, y: Math.max(480, end.y + 180) },
+        { x: this.round % 2 ? 230 : 670, y: 260 },
+        smooth((t - this.wind - this.warn - this.strike) / this.rest),
+      );
+    }
+    if (tether) {
+      // 拉扯时龙头直接缓动到锚点，盯着被钩的云梭；不走转弯半径限制，慢速移动不会在原地打转。
+      const k = 1 - Math.exp(-dt * 5),
+        look = Math.atan2(tether.ship.y - h.y, tether.ship.x - h.x);
+      h.x += (pos.x - h.x) * k;
+      h.y += (pos.y - h.y) * k;
+      this.heading = wrap(this.heading + wrap(look - this.heading) * (1 - Math.exp(-dt * 4)));
+      this.lastGoal = { ...pos };
+      this.speed = 0;
+    } else if ((this.move === 'bite' || this.move === 'cloud') && (this.warning || this.active)) {
+      // 张口阶段先对准预警线，扑出后沿原线咬到警戒圈。不要让转向半径把扑击甩到圈外。
+      const k = this.active ? 1 : 1 - Math.exp(-dt * 7);
+      h.x += (pos.x - h.x) * k;
+      h.y += (pos.y - h.y) * k;
+      this.heading = Math.atan2(this.target.y - this.launch.y, this.target.x - this.launch.x);
+      this.lastGoal = pos;
+      this.speed = 0;
+    } else this.steer(pos, dt);
+    const face = this.heading - PI / 2;
+    h.angle += wrap(face - h.angle) * (1 - Math.exp(-dt * 10));
+    if (tether?.stagger) {
+      // 趔趄：龙头后仰，沿拉扯的反方向被顶开一小段，再缓缓回正。
+      const k = Math.sin(clamp(1 - tether.stagger / STAGGER_SECS) * PI),
+        away = wrap(Math.atan2(h.y - tether.ship.y, h.x - tether.ship.x));
+      h.angle += 0.55 * k * (Math.cos(away) < 0 ? 1 : -1);
+      h.x += Math.cos(away) * 180 * k * dt;
+      h.y += Math.sin(away) * 180 * k * dt;
+      tether.stagger -= dt;
+      if (tether.stagger <= 0) {
+        this.tether = null;
+        this.age = 99;
+      }
+    }
+
+    h.frame = (this.move === 'bite' || this.move === 'cloud' || this.move === 'fire') &&
+      (this.warning || this.active) ? 2 : this.warning || this.tether ? 1 : 0;
+    this.shadow = this.move === 'cloud' && t < this.wind + this.warn - .42;
+  }
+  /** 出招开头的飞行方向，起手前的路线按它收尾。 */
+  private lead(): Point {
+    const d =
+      this.move === 'wall'
+        ? { x: 1160, y: 620 }
+        : this.move === 'coil'
+          ? { x: 0, y: 1 }
+          : this.move === 'tail'
+            ? { x: 0, y: -1 }
+            : { x: this.target.x - this.launch.x, y: this.target.y - this.launch.y };
+    const l = Math.hypot(d.x, d.y) || 1;
+    return { x: d.x / l, y: d.y / l };
+  }
+  /** 钩船时龙往外拖：慢速后退，链绷紧后被云梭拉回，两端位置互相影响。 */
+  private tetherGoal(t: Tether, dt: number): Point {
+    const a = t.anchor,
+      away = Math.atan2(a.y - t.ship.y, a.x - t.ship.x),
+      out = (t.stagger > 0 ? 0 : 58 * this.paceMul * (1 + 0.9 * Math.sin(this.clock * 4.5))) * dt,
+      d = Math.hypot(t.claw.x - t.ship.x, t.claw.y - t.ship.y);
+    t.tension = clamp((d - CHAIN_SLACK * 0.6) / (CHAIN_SLACK * 0.8));
+    // 链绷紧后云梭的回挣把龙往回拽。
+    const back = Math.max(0, d - CHAIN_SLACK) * 0.9 * dt;
+    a.x += Math.cos(away) * (out - back) + Math.sin(this.clock * 1.3) * 18 * dt;
+    a.y += Math.sin(away) * (out - back);
+    // 龙爪挂在龙身上，龙身甩出画外时把锚点往回带，链不会拉到屏幕外。
+    const push = Math.min(1, 4 * dt);
+    a.x += (clamp(t.claw.x, 60, 840) - t.claw.x) * push;
+    a.y += (clamp(t.claw.y, 60, 700) - t.claw.y) * push;
+    a.x = clamp(a.x, 100, 800);
+    a.y = clamp(a.y, 170, 520);
+    return { x: a.x, y: a.y };
+  }
+  /** 龙头追着招式路线飞：转弯半径不小于一节龙身，不原地掉头；路线上的急弯被绕成圆弧，龙身经过时不会对折。 */
+  private steer(goal: Point, dt: number) {
+    const h = this.head;
+    if (!this.lastGoal) {
+      this.heading = h.angle + PI / 2;
+      this.speed = 0;
+    }
+    const last = this.lastGoal ?? goal;
+    this.lastGoal = { ...goal };
+    const gx = (goal.x - last.x) / dt,
+      gy = (goal.y - last.y) / dt,
+      vx = gx + (goal.x - h.x) * 6,
+      vy = gy + (goal.y - h.y) * 6,
+      want = Math.min(1500, Math.hypot(vx, vy));
+    // 招式点停住、龙头已在附近：不再转向，顺着航向减速滑停；冲过了就停在原地，不倒退，龙身不会在停点对折。
+    if (Math.hypot(gx, gy) < 80 && Math.hypot(goal.x - h.x, goal.y - h.y) < 120) {
+      const dx = goal.x - h.x,
+        dy = goal.y - h.y,
+        along = dx * Math.cos(this.heading) + dy * Math.sin(this.heading);
+      this.speed = Math.max(0, this.speed + clamp(Math.max(0, along) * 6 - this.speed, -4000 * dt, 1000 * dt));
+      if (along > 0) {
+        const r = Math.min(9, this.speed / 100);
+        this.heading = wrap(this.heading + clamp(wrap(Math.atan2(dy, dx) - this.heading), -r * dt, r * dt));
+      }
+      h.x += Math.cos(this.heading) * this.speed * dt;
+      h.y += Math.sin(this.heading) * this.speed * dt;
+      return;
+    }
+    const turn = wrap(Math.atan2(vy, vx) - this.heading);
+    this.speed += clamp(
+      Math.max(want * (0.5 + 0.5 * Math.cos(turn)), Math.min(want, 240)) - this.speed,
+      -3000 * dt,
+      3000 * dt,
+    );
+    const rate = Math.min(9, this.speed / 100);
+    this.heading = wrap(this.heading + clamp(turn, -rate * dt, rate * dt));
+    h.x += Math.cos(this.heading) * this.speed * dt;
+    h.y += Math.sin(this.heading) * this.speed * dt;
+  }
+  /** 龙尾横扫的发力：angle 是尾段相对支点处龙身延长线的摆角，lag 让越靠尾尖越落后，k 是尾段自己发力的刚度（越靠尾尖越大），0 表示撒手只剩惯性。 */
+  tailDrive(): { angle: number; lag: number; k: number } | null {
+    if (
+      !this.enabled ||
+      this.move !== 'tail' ||
+      this.age < this.wind ||
+      this.age >= this.wind + this.warn + this.strike
+    )
+      return null;
+    // 尾巴在延长线哪一侧就往哪一侧收，出招时经延长线扫到另一侧。
+    if (!this.tailSet) {
+      const { o, root } = this.tailPivot(),
+        t = this.tail;
+      this.tailSet = true;
+      this.dir = wrap(Math.atan2(t.x - o.x, t.y - o.y) - root) < 0 ? 1 : -1;
+    }
+    const d = this.dir;
+    if (this.warning) {
+      const k = smooth((this.age - this.wind) / this.warn);
+      return { angle: -d * 1.4, lag: d * 0.4 * k, k: 8 + 22 * k };
+    }
+    const p = this.progress / 0.55;
+    return p < 1
+      ? { angle: d * (-1.4 + 2.8 * smooth(p)), lag: d * (0.4 + 0.2 * smooth(p * 2.5)), k: 90 }
+      : { angle: 0, lag: 0, k: 0 };
+  }
+  /** 甩尾支点：第 4 节龙身的入口关节；root 是支点处龙身往尾巴方向的延长线，从正下方量起。 */
+  tailPivot() {
+    const o = this.bodies[3].anchor('jointIn'),
+      q = this.bodies[2].anchor('jointIn');
+    return { o, root: Math.atan2(o.x - q.x, o.y - q.y) };
+  }
+  finish(): Point {
+    if (this.move === 'bite' || this.move === 'cloud') {
+      const d = Math.hypot(this.target.x-this.launch.x, this.target.y-this.launch.y);
+      const reach = this.head.info.anchors.mouth[1] * this.head.scaleY;
+      return mix(this.target, this.launch, Math.min(1,reach/(d||1)));
+    }
+    if (this.move === 'wall') return { x: 1030, y: 850 };
+    if (this.move === 'coil') return { x: 450 + Math.cos(PI * 1.8) * 205, y: 650 + Math.sin(PI * 1.8) * 205 };
+    return this.launch;
+  }
+}

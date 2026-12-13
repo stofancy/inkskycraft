@@ -32,10 +32,13 @@ try {
   await page.click('#music button');
   await page.evaluate(() => window.audioPreview.init());
   await page.waitForFunction(() => window.audioPreview.diagnostics().playing?.deck.el.currentTime > 0);
-  const { status, short, tracks } = await page.evaluate(async () => {
-    const { SFX_MATERIALS, MUSIC_IDS } = await import('../src/audio/materials.ts');
-    return { status: window.audioPreview.diagnostics().status, short: SFX_MATERIALS.map(m => m.id), tracks: MUSIC_IDS };
+  const { status, short, tracks, moyuan } = await page.evaluate(async () => {
+    const { SFX_MATERIALS, MUSIC_IDS, VOICE_EVENTS } = await import('../src/audio/materials.ts');
+    return { status: window.audioPreview.diagnostics().status, short: SFX_MATERIALS.map(m => m.id),
+      tracks: MUSIC_IDS, moyuan: VOICE_EVENTS['companion:moyuan'] };
   });
+  assert.deepEqual(moyuan, ['moyuan-bind']);
+  assert.ok(!short.includes('moyuan-hit'));
   for (const id of tracks) assert.equal(status['music:' + id], id === 'title' ? 'ready' : 'idle', id);
   for (const id of short) assert.equal(status[id], 'ready', id);
 
@@ -74,7 +77,9 @@ try {
     audio.setSlowmo(1);
     audio.setBrushLoop(true, 720);
     for (let i = 0; i < 20; i++) audio.sfx('ricochet');
-    for (const id of ['plank', 'brush_release', 'roar', 'rush', 'move:cut']) audio.sfx(id);
+    // 冷却中的第二句喊声应让开，突进与斩击的动静都要保留。
+    for (const id of ['plank', 'brush_release', 'roar', 'rush', 'move:cut', 'move:dash']) audio.sfx(id);
+    await Promise.resolve();
     for (const take of [1,2,3]) {
       audio.sfx('safe', { take });
       picked.push(samples.log.at(-1).material);
@@ -100,7 +105,8 @@ try {
   assert.equal(cues.rate, 1);
   for (const result of [cues.burst, cues.armor, cues.coins]) assert.deepEqual(result, [1, true]);
   assert.deepEqual(cues.picked, ['safe_1', 'safe_2', 'safe_3']);
-  assert.deepEqual(cues.events, ['music:title','laser_fire_1','laser_fire_2','ricochet_1','plank_1','roar_1','rush_1','xiaoman-cut',...cues.picked,'shot_blue_2','shot_red_1']);
+  assert.deepEqual(cues.events, ['music:title','laser_fire_1','laser_fire_2','ricochet_1','plank_1','roar_1','rush_1',
+    'xiaoman-cut','graze_1','slash_1',...cues.picked,'shot_blue_2','shot_red_1']);
 
   const priority = await page.evaluate(async () => {
     const audio = window.audioPreview, { log } = audio.diagnostics();
@@ -193,20 +199,65 @@ try {
     audio.setVolumes(.8, .7, .6);
     const start = samples.log.length;
     for (const id of Object.keys(VOICE_EVENTS)) audio.sfx(id);
+    await Promise.resolve();
+    const actions = samples.log.slice(start).map(e => e.material);
+    const afterMoves = samples.log.length;
     audio.sfx('menu_ok');
     // 菜单声走前景。再让战场声实际通过混音器，避免读取空闲节点上次的增益。
     audio.sfx('explode_l');
     await wait(160);
-    const events = samples.log.slice(start).map(e => e.event);
+    const events = samples.log.slice(afterMoves).map(e => e.event);
     const restored = [samples.G.musicFocus, samples.G.combatFocus].every(bus => bus.gain.value > .98);
     audio.setVolumes(.8, .7, .8, true);
     audio.sfx('boss:tongque');
     const resumed = !!samples.voice;
     audio.music('title');
     await wait(60);
-    return { stopped, events, restored, resumed, titleSilent: !samples.voice, music: el.currentTime > from };
+    return { stopped, actions, events, restored, resumed, titleSilent: !samples.voice, music: el.currentTime > from };
   });
-  assert.deepEqual(voice, { stopped: true, events: ['menu_ok', 'explode_l'], restored: true, resumed: true, titleSilent: true, music: true });
+  assert.deepEqual(voice, { stopped: true, actions: ['graze_2', 'slash_2'], events: ['menu_ok', 'explode_l'],
+    restored: true, resumed: true, titleSilent: true, music: true });
+
+  // 五字最快相隔 140 毫秒，末字和收印同时响。禁用配音仍应听到断链和划名签。
+  const battle = await page.evaluate(async () => {
+    const audio = window.audioPreview, { log } = audio.diagnostics();
+    const { EFFECTS } = await import('../src/audio/materials.ts');
+    const start = log.length;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    audio.setVolumes(.8, .7, .8, false);
+    audio.sfx('mantra_start');
+    for (let take = 1; take <= 5; take++) {
+      await wait(140);
+      audio.sfx('mantra_hit', { take });
+      audio.sfx('mantra_hit', { take });
+    }
+    audio.sfx('mantra_finale');
+    for (const take of [1, 2]) {
+      await wait(250);
+      audio.sfx('brush_release');
+      audio.sfx('slash');
+      audio.sfx('move:cut');
+      audio.sfx('boss:paper_cut', { take });
+      audio.sfx('boss:paper_cut', { take });
+      await Promise.resolve();
+    }
+    // 破招紧接着危险提示时，两者都能发声，且各自过滤重复事件。
+    for (const id of ['boss_phase', 'boss_phase', 'warning', 'warning']) audio.sfx(id);
+    // 落笔后立即中弹，慢动作、长锣与笔声都不能占掉决死锣的发声间隔。
+    const first = log.length;
+    audio.sfx('bullet_time', { vol: .45 });
+    audio.setSlowmo(.85);
+    audio.sfx('move:deathbomb');
+    audio.sfx('move:deathbomb');
+    audio.setSlowmo(0);
+    audio.setVolumes(.8, .7, .8, true);
+    return { colors: ['bomb_red', 'bomb_blue', 'bomb_purple'].map(id => EFFECTS[id]),
+      sounds: log.slice(start, first).map(e => e.material), critical: log.slice(first).map(e => e.event) };
+  });
+  assert.deepEqual(battle.colors, ['bomb_red', 'bomb_blue', 'bomb_purple']);
+  assert.deepEqual(battle.critical, ['bullet_time', 'move:deathbomb']);
+  assert.deepEqual(battle.sounds, ['mantra_start_1', 'mantra_hit_1', 'mantra_hit_2', 'mantra_hit_3',
+    'mantra_hit_4', 'mantra_hit_5', 'mantra_finale_1', 'paper_cut_1', 'paper_cut_2', 'extend_1', 'warning_1']);
 
   // 竞渡暂停进度与标签页可见性相互独立。重开回到第一阵，曲终后切回页面也不能抢结算重播。
   await page.evaluate(() => window.audioPreview.music('race', .08));

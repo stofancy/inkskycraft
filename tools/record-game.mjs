@@ -121,7 +121,7 @@ async function install({music, dry}) {
   w.audio.music = (id, fade) => {
     if (track === id) return;
     // 同 SampleAudio.music：吞桥兽登场时，原曲在淡出结束 0.1 秒后暂停，打完续播。
-    if (track === 'stage1' && id === 'raid') stage1Resume = clock() - since + (fade ?? 1) + .1;
+    if (track === 'stage1' && (id === 'raid' || id === 'paper')) stage1Resume = clock() - since + (fade ?? 1) + .1;
     since = clock() - (track === 'raid' && id === 'stage1' ? stage1Resume : 0);
     track = id;
     emit({id: '@music', args: [id, fade]});

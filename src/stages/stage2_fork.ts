@@ -105,7 +105,8 @@ export function* passage(g: G, wave: ForkWave, route: Passage, openBank = 0): Co
   let sign: Enemy | undefined;
   if (first) {
     route.start = start;
-    route.side = openBank || -1;
+    route.side = openBank || route.side;
+    route.path = 'open';
     route.time = 3.45 * g.difficulty.warn;
     sign = g.spawn({sprite:'s2_node',hp:1,invulnerable:true,noCollide:true},450,667,e=>{
       e.alpha = 0;
@@ -130,6 +131,9 @@ export function* passage(g: G, wave: ForkWave, route: Passage, openBank = 0): Co
   }
   // 选定后让未发弹的纸鳐从身后散开，两岸的领队趁灯还亮着就进场。
   if (first) yield* g.until(()=>!!route.picked || g.t >= start+route.time,route.time);
+  if (first) {
+    g.chapterPath.lane = route.path;
+  }
   if (sign && route.picked) {
     const until = Math.max(start+2.25,route.picked+.73);
     if (g.t < until) yield* g.wait(until-g.t);

@@ -36,7 +36,10 @@ const LINES: Record<string, Line> = {
   'M1-3-05': ['xiaoman', 'calm', '师父教过我，守桥是为了让人过去。', 3],
   'M1-PD-IN': ['zhilong', 'calm', '桥没修好，修桥的人禁止通行。', 3],
   'M1-PD-ROLL': ['xiaoman', 'alarmed', '把桥工都拦住了，谁来修桥？', 3],
-  'M1-TQ-IN': ['tongque', 'calm', '开桥令没署名。封桥令还在。', 3],
+  'M1-PD-FERRY': ['moyuan', 'calm', '我叫了艘云梭，去左岸接桥工！', 2.8],
+  'M1-PD-PRACTICE': ['xiaoman', 'alarmed', '纸龙盯上云梭了，别让它拖走船！', 2.8],
+  'M1-PD-ORDER': ['zhilong', 'calm', '云梭私渡，朱雀开道。依令查封。', 3.2],
+  'M1-TQ-IN': ['tongque', 'calm', '桥工都在禁行簿上。我的翅膀，也让这道令锁住了。', 3],
   'M1-TQ-DIVE': ['chiyan', 'alarmed', '对准青桩，等红线一亮就往旁边闪！', 3],
   'M1-TQ-STRIP': ['chiyan', 'alarmed', '尾羽成剑了！打断剑柄！', 3],
   'M1-TQ-SHY': ['tongque', 'calm', '赤燕，帮我把胸前这两道锁解开。', 3],
@@ -48,6 +51,15 @@ let played = new Set<string>();
 let lastAt = -99;
 /** 新一局开始时清空「只播一次」记录。 */
 export function resetDialogue(): void { played = new Set(); lastAt = -99; }
+
+/** 云梭的去向由本局过桥结果决定。直达演武没有上游救援记录。 */
+export function hailCloudShip(g: G, practice: boolean) {
+  if (practice) sayLine(g, 'M1-PD-PRACTICE');
+  else if (!g.rescued) sayLine(g, 'M1-PD-FERRY');
+  else g.say('工头', '着急', g.rescued === 3
+    ? '小满，我们过桥了！云梭上装的都是补桥的木料。'
+    : '小满，我开云梭回去，左岸还有人！', 3.6);
+}
 
 /** 播放一条台词；同一条只播一次。返回是否播出。 */
 export function sayLine(g: G, id: string, opts: { spaced?: boolean; after?: string; repeat?: boolean } = {}): boolean {
@@ -68,10 +80,6 @@ export function sayEncounter(g: G, chapter: number, round: number): void {
   if (chapter === 0 && round === 5 && g.rescued) {
     g.sfx('line:tow');
     g.say('工头', '得意', '小满！左炮我来拖，你去打供墨盘！', 3.8);
-    return;
-  }
-  if (chapter === 0 && round === 1) {
-    sayLine(g, g.rescued === 3 ? 'M1-CLEAR' : 'M1-BACK');
     return;
   }
   const id = `M1-${chapter}-${String(round).padStart(2, '0')}`;

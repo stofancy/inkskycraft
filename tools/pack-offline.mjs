@@ -79,9 +79,10 @@ async function load(entry) {
 }
 
 // 只取实际登记的动画分镜和录音，排除预览工具、旧版切图和未使用的美术参考。
+const { MANTRA_ART } = await load('src/art/mantra.ts');
 const { ALL_SPRITES } = await load('src/art/index.ts');
 const { MUSIC_MATERIALS, SFX_MATERIALS } = await load('src/audio/materials.ts');
-const files = new Set(['audio/credits.html', 'art/direction/three-enclosures-world.png', 'art/direction/boss-transformations.png']);
+const files = new Set([...MANTRA_ART, 'audio/credits.html', 'art/direction/three-enclosures-world.png', 'art/direction/boss-transformations.png']);
 for (const sprite of ALL_SPRITES) {
   for (const path of [sprite.sheet?.image ?? sprite.image].flat()) if (path) files.add(path);
 }

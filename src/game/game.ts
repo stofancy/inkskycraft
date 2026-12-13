@@ -49,7 +49,7 @@ export class Game implements UIEvents {
   private inkGuide = new InkGuide();
   fps = 60;
   testRun: TestRunOptions | null = null;
-  private drill?: { gear: Journey['start']; rescued: number };
+  private drill?: { gear: Journey['start']; rescued: number; path: World['chapterPath'] };
 
   constructor(
     readonly r: Renderer, readonly audio: GameAudio, readonly ui: GameUI, readonly input: Input,
@@ -291,9 +291,25 @@ export class Game implements UIEvents {
     }
     this.restMode = 'talent';
     this.state = 'growth';
+    // 这是桥工过岸后玩家第一次能停下来看结果。错过的人仍可在幕末回援。
+    const bridge = w.stageIndex === 1 && w.currentCheckpoint === 'RAID';
+    const crew = w.rescued;
+    const restore = this.restoreStage;
+    const drill = this.testRun;
     this.ui.screen('growth', {
-      choiceTitle: label,
-      choiceHint: '选取一式，本局一直生效',
+      choiceTitle: bridge ? '晓山护桥 · ' + crew + ' / 3' : label,
+      choiceHeading: bridge ? ['桥工退回左岸', '还有两人等你', '还有一人等你', '三人平安过桥'][crew] : undefined,
+      choiceHint: !bridge ? '选取一式，本局一直生效'
+        : crew ? '桥工会帮你拉走' + ['','一','两','三'][crew] + '根供墨桩，选一式继续'
+        : '可以从头再来，也可选招继续，幕末回援。',
+      retryStage: bridge && crew < 3 && restore ? () => {
+        if (this.state === 'growth' && w.currentCheckpoint === 'RAID' && this.restoreStage === restore)
+          this.restartStage(restore);
+      } : undefined,
+      retryPractice: bridge && crew < 3 && drill ? () => {
+        if (this.state === 'growth' && w.currentCheckpoint === 'RAID' && this.testRun === drill)
+          this.beginPractice(drill);
+      } : undefined,
       choices: talents.map(t => {
         const prior = TALENTS.find(a => w.progression.has(a.id) && (a.id === t.requires || t.requiresAny?.includes(a.id)));
         return {
@@ -304,6 +320,14 @@ export class Game implements UIEvents {
       }),
       loadout: this.loadout(),
     });
+  }
+
+  private restartStage(restore: NonNullable<Game['restoreStage']>): void {
+    this.previousRecord = this.world.hiScore;
+    this.input.consume('bomb');
+    this.input.consume('brush');
+    this.world.restoreStageStart(restore);
+    this.startStage(this.stageIdx);
   }
 
   onChoice(id: string): void {
@@ -371,6 +395,7 @@ export class Game implements UIEvents {
         // 从失手处起练，保留火力、招式、行囊和救援带来的援手。命与泼墨取本难度初始值。
         w.restoreStageStart(this.drill.gear);
         w.rescued = this.drill.rescued;
+        w.chapterPath = structuredClone(this.drill.path);
       } else {
         w.companions.setTestSelection(test.companions);
         w.progression.brushLevel = test.brushPower;
@@ -463,11 +488,11 @@ export class Game implements UIEvents {
       encounter: point?.name ?? w.hud(this.fps).boss?.name, frame,
     };
     if (point && !this.testRun && w.ranked) {
-      const gear = w.captureStageStart();
+      const gear = w.captureStageStart(), path = structuredClone(w.chapterPath);
       Object.assign(gear, { score: 0, extendIdx: 0, medalIdx: 0, lives: w.diff.lives, bombs: w.diff.bombs, ink: 1 });
       loss.practice = () => {
         if (this.state !== 'gameover' || this.loss !== loss) return;
-        this.drill = { gear, rescued: loss.rescued };
+        this.drill = { gear, rescued: loss.rescued, path };
         this.testRun = point.options;
         this.beginPractice(point.options);
       };
@@ -491,11 +516,7 @@ export class Game implements UIEvents {
       } : undefined,
       retryStage: restore ? () => {
         if (this.state !== 'gameover' || this.restoreStage !== restore) return;
-        this.previousRecord = w.hiScore;
-        this.input.consume('bomb');
-        this.input.consume('brush');
-        w.restoreStageStart(restore);
-        this.startStage(this.stageIdx);
+        this.restartStage(restore);
       } : undefined,
     });
   }

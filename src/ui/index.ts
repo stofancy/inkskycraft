@@ -18,10 +18,12 @@ import { relic } from './relics';
 import { passivePreview } from './passive-preview';
 import { TALENTS } from '../game/progression';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
+import { PAPER_PHASES } from '../stages/paper-battle';
 import { defaultTestOptions, PRACTICE_MISSIONS, practiceWaveName } from '../game/test-options';
 import { COMBO_MOVES } from '../game/combos';
 import { ACTIVE_MOVES, quickMoveFor } from '../game/moves';
 import { bindTouchMoves } from './touch';
+import { bombAction, mantraBook, spellControls, spellTitle } from './mantra';
 
 const CN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -110,6 +112,7 @@ const KEYS: [string, string, string][] = [
   ['暂停', 'Esc / P', 'Start'],
 ];
 const keyRows = (g: boolean) => KEYS.map(([a, k, p], i) => `<div class="kr${i === 3 ? ' kb' : ''}"><span class="ka">${a}</span><span class="kk">${g ? p : k}</span></div>`).join('');
+const MOVE_KEYS = { guard: 'E', cut: '4', dash: 'Q / 5', assist: '6', counter: '7' };
 
 interface Row { el: HTMLElement; disabled?: boolean; activate?: () => void; adjust?: (d: number) => void }
 
@@ -202,9 +205,10 @@ export function createUI(): GameUI & PresentationUI {
   <div class="riposte" data-k="riposte"></div>
  </div>
  <div class="stock"><div><span>生命</span><div class="icons" role="img" data-k="lives"></div></div>
-  <div><span>泼墨</span><div class="icons" role="img" data-k="bombs"></div></div></div>
+  <div><span>泼墨</span><div class="icons" role="img" data-k="bombs"></div></div>
+  <div class="mantra-cue" data-k="mantra"><kbd data-k="mantraKey"></kbd><b data-k="mantraName"></b><small data-k="mantraGrade"></small></div></div>
  <div class="loadout"><div class="wseal w-red" data-k="wseal">朱</div>
-  <div><div class="weapon" data-k="weaponName"></div><div class="lat" role="img" data-k="lat">${'<i></i>'.repeat(8)}</div>
+  <div><div class="weapon"><span data-k="weaponName"></span><small data-k="switchKey"></small></div><div class="lat" role="img" data-k="lat">${'<i></i>'.repeat(8)}</div>
    <div class="mis" data-k="mis">追踪弹 <b data-k="missiles"></b></div></div></div>
  <div class="partners" data-k="partners"></div>
  <div class="quick-status" data-k="quick"></div>
@@ -245,7 +249,7 @@ export function createUI(): GameUI & PresentationUI {
       showGuardian(guardians, undefined);
       motion.clear(challengeEl); motion.clear(comboEl); motion.clear(bossEl); motion.clear(moveFeedbackEl);
       prev.moveFeedback = null; prev.challengeOn = false; prev.comboOn = false; prev.boss = false;
-      ik.classList.remove('challenging', 'bs');
+      ik.classList.remove('challenging', 'bs', 'casting');
       challengeEl.classList.remove('on'); comboEl.classList.remove('on'); moveFeedbackEl.classList.remove('on'); bossEl.classList.remove('on');
     }
   }
@@ -301,6 +305,16 @@ export function createUI(): GameUI & PresentationUI {
     setText('stageName', s.stageName);
     iconRow('lives', s.lives, ICON_LIFE);
     iconRow('bombs', s.bombs, ICON_BOMB);
+    ik.classList.toggle('casting', !!s.casting);
+    const color = s.casting ?? s.weapon;
+    if (R.mantra.dataset.spell !== color) R.mantra.dataset.spell = color;
+    const action = bombAction(s);
+    const free = action === '请老盾' || action === '反制';
+    const usable = action === '泼墨' || free;
+    setText('mantraKey', !usable || device === 'touch' ? '' : device === 'gamepad' ? 'B' : 'X');
+    setText('mantraName', free || action === '先搭桥' ? action : spellTitle(color));
+    setText('mantraGrade', free ? '不耗泼墨' : action === '先搭桥' ? '' : usable || s.casting ? (s.growth?.bomb ?? 1) + '级' : action);
+    toggle('mantra', R.mantra, 'inactive', !usable && !s.casting);
     const rush = Math.max(0, Math.min(1, s.rush ?? 0));
     const charge = Math.max(0, Math.min(1, s.charge ?? 0));
     const arc = (100 * (1 - (rush || charge))).toFixed(1);
@@ -308,7 +322,7 @@ export function createUI(): GameUI & PresentationUI {
     toggle('ink', R.inkrow, 'rushing', rush > 0);
     toggle('ink', R.inkrow, 'ready', s.inkReady);
     setText('inkValue', `${Math.floor(Math.min(1, Math.max(0, s.ink)) * 100)}%`);
-    setText('inkState', rush ? '返墨' : s.brushResult ?? (s.brushActive ? '运笔中' : s.inkReady ? '墨' : '回墨中'));
+    setText('inkState', s.casting ? '泼墨中' : rush ? '返墨' : s.brushResult ?? (s.brushActive ? '运笔中' : s.inkReady ? '墨' : '回墨中'));
     setText('charge', rush ? `追击 ${(Math.ceil(rush * 50) / 10).toFixed(1)} 秒` : `蓄势 ${Math.round(charge * 12)} / 12`);
     if (prev.flightDevice !== device) {
       const fly = device === 'gamepad' ? '左摇杆飞行' : 'WASD 飞行';
@@ -321,6 +335,7 @@ export function createUI(): GameUI & PresentationUI {
       R.flightControls.hidden = device === 'touch';
       setText('flyKey', fly);
       setText('pauseKey', pause);
+      setText('switchKey', device === 'touch' ? '' : device === 'gamepad' ? 'Y 换色' : 'V 换色');
     }
     const brushHint = device === 'touch' ? '滑动左侧摇杆，在战场画墨' : device === 'gamepad' ? '按住 RT 用摇杆运笔' : '鼠标拖画或 C + 方向键';
     const guard = s.activeMoves?.moves.find(m => m.id === 'guard');
@@ -328,7 +343,7 @@ export function createUI(): GameUI & PresentationUI {
     const hint = s.activeMoves?.guardPending ? '护身 · 等待普通弹' : s.guardInRange ? guardKey + ' 护身 · 反弹身边敌弹' :
       guard && guard.cooldown > 0 ? '护身冷却 ' + (Math.ceil(guard.cooldown * 10) / 10).toFixed(1) + ' 秒' :
       s.inkReady ? brushHint : '擦弹、击破可回墨';
-    setText('brushKey', s.brushActive ? '松开落笔' : hint);
+    setText('brushKey', s.casting ? '' : s.brushActive ? '松开落笔' : hint);
     setText('riposte', s.ripostes ? `反击 ${fmt(s.ripostes)} 枚` : '');
     // 当前武器与火力
     if (prev.weapon !== s.weapon) {
@@ -368,9 +383,10 @@ export function createUI(): GameUI & PresentationUI {
 
     // 出招表保留在暂停页，实战只提示本次结果。
     const active = s.activeMoves;
-    const quick = active?.moves.find(m => m.id === active.quickId);
+    const directDash = !active?.quickId && device === 'keyboard' && !s.bombBlocked && !s.casting;
+    const quick = active?.moves.find(m => m.id === (directDash ? 'dash' : active.quickId));
     if (device === 'touch') (touchMoves ??= bindTouchMoves(ik))?.(s, quick, guard);
-    const key = device === 'gamepad' ? 'R3' : device === 'touch' ? '招' : 'F';
+    const key = device === 'gamepad' ? 'R3' : device === 'touch' ? '招' : directDash ? 'Q' : 'F';
     const wait = quick && quick.cooldown > 0 ? ` · ${Math.ceil(quick.cooldown)}秒` : '';
     setText('quick', quick ? `${key}　${quick.name}${wait}` : '');
     toggle('quickReady', R.quick, 'ready', !!quick && quick.available && !wait && s.ink >= quick.cost);
@@ -754,6 +770,7 @@ export function createUI(): GameUI & PresentationUI {
     renderHint();
   }
   function renderHint() {
+    for (const input of scr.querySelectorAll('.mantra-input')) input.textContent = spellControls(device);
     const panel = scr.querySelector<HTMLElement>('.control-panel');
     if (panel) {
       renderControlPanel(panel);
@@ -1025,6 +1042,7 @@ export function createUI(): GameUI & PresentationUI {
         stepper(row, p.phases!, phase - 1, (i, changed) => {
           phase = i + 1;
           if (changed) selectPoint(p.id, phase);
+          if (p.id === 'SERPENT') row.el.querySelector('.ml')!.textContent = '纸龙 · ' + PAPER_PHASES[i];
           return phase + ' / ' + p.phases + ' 阶段';
         });
       }
@@ -1051,17 +1069,22 @@ export function createUI(): GameUI & PresentationUI {
       onBack = chapter === 4 ? () => select(3) : () => show('title', screenData, true);
       add(footer, 'back', item(chapter === 4 ? '返回第三幕' : '返回标题', onBack));
     } else if (page === 'gear') {
-      const left = h('div', 'practice-list', '<h2>等级</h2>', main);
+      const levels = h('div', 'practice-list levels', '<h2>等级</h2>', main);
+      const book = h('section', 'mantra-book', '', main);
       for (const key of ['brushPower', 'bombLevel'] as const) {
-        const row = add(left, key, item(key === 'brushPower' ? '笔力' : '泼墨', undefined, '等级'));
-        stepper(row, 5, testOptions[key] - 1, i => { testOptions[key] = i + 1; return CN[i + 1] + '级'; });
+        const row = add(levels, key, item(key === 'brushPower' ? '笔力' : '泼墨', undefined, '等级'));
+        stepper(row, 5, testOptions[key] - 1, i => {
+          testOptions[key] = i + 1;
+          if (key === 'bombLevel') book.innerHTML = mantraBook(i + 1, device);
+          return CN[i + 1] + '级';
+        });
         row.activate = () => row.adjust!(1);
       }
-      h('h2', '', '辅助', left);
+      const assists = h('div', 'practice-list assists', '<h2>辅助</h2>', main);
       for (const [key, label] of [['god', '无敌'], ['fullInk', '墨量常满'], ['fullBombs', '泼墨常满']] as const) {
-        toggle(left, key, label, () => testOptions[key], v => testOptions[key] = v);
+        toggle(assists, key, label, () => testOptions[key], v => testOptions[key] = v);
       }
-      const right = h('div', 'practice-list', '<h2>伙伴</h2>', main);
+      const right = h('div', 'practice-list mates', '<h2>伙伴</h2>', main);
       const note = h('p', 'practice-note', '最多携带两名伙伴', right);
       for (const [kind, label] of [['chiyan', '赤燕 · 追击'], ['laodun', '老盾 · 挡弹'], ['moyuan', '墨鸢 · 缚敌'], ['suanpan', '算盘 · 回墨']] as const) {
         toggle(right, kind, label, () => testOptions.companions.includes(kind), enabled => {
@@ -1107,6 +1130,7 @@ export function createUI(): GameUI & PresentationUI {
     const key = device === 'gamepad' ? 'R3' : 'F / U';
     return m
       ? `${key} · ${m.effect} · ${Math.round(m.cost * 100)}% 墨 · ${m.cooldown} 秒`
+      : device === 'keyboard' ? 'Q 或 5 沿方向追击，4 破阵，6 合击，7 反击。左右切换可将 F / U 固定为一招。'
       : `方向指令后按 ${key}。左右切换可固定一招，移动时也能直接使出。`;
   }
 
@@ -1140,16 +1164,19 @@ export function createUI(): GameUI & PresentationUI {
       const fire = settings.autoFire ? '有敌人时自动射击' : '按住「射击」连续开火';
       const guide = [
         ['飞行', '左下滑动，松手停下'], ['射击', fire], ['一笔', '右手在战场拖画，松手落笔'],
-        ['集中', '按住慢飞，松手恢复'], ['护身', '亮绿后反弹普通弹，接到才耗墨'], ['换色', '切换武器'],
-        ['泼墨', '消耗一次泼墨，清除敌弹'], [selectedMove()?.name.slice(-2) ?? '招式', selectedMove() ? '轻点出招，在暂停页换招' : '按方向指令后点按出招'],
+        ['集中', '按住慢飞，松手恢复'], ['护身', '亮绿反弹普通弹，接到才耗墨'], ['换色', '主炮和泼墨一起切换'],
+        ['泼墨', '耗一发清弹，中弹即点自救'], [selectedMove()?.name.slice(-2) ?? '招式', selectedMove() ? '轻点出招，在暂停页换招' : '按方向指令后点按出招'],
       ];
       how.innerHTML = touch
         ? guide.map(([a, k]) => `<div class="a">${a}</div><div class="k">${k}</div>`).join('')
         : '<div class="hh">动作</div><div class="hh">键鼠</div><div class="hh">手柄</div>' +
-          KEYS.filter(([a]) => a !== '暂停').map(([a, k, g]) => `<div class="a">${a}</div><div class="k">${a === '一笔' ? '鼠标拖画 / C + 方向' : k}</div><div class="g">${a === '一笔' ? 'RT + 摇杆' : g}</div>`).join('');
+          KEYS.filter(([a]) => a !== '暂停').map(([a, k, g]) => `<div class="a">${a}</div><div class="k">${a === '一笔' ? '鼠标拖画 / C + 方向' : k}</div><div class="g">${a === '一笔' ? 'RT + 摇杆' : g}</div>`).join('') +
+          '<div class="a">招式</div><div class="k">Q 追击 / 4–7 / F 或 U</div><div class="g">R3（暂停可选招）</div>';
       p.querySelector('.brush-lessons span')!.textContent = touch
         ? '左手飞行，右手画线。划过补给就能收回，松手留墙拦弹。'
         : '按住执笔键，方向控制笔尖。划过补给就能收回，松手留墙拦弹。';
+      p.querySelector('.spell-advice')!.textContent = touch ? '击败首领或泼墨消弹，三色同升。'
+        : '换色换大招。泼墨消弹伤敌，中弹立刻泼墨可自救。';
     }
     if (touch) {
       const pk = p.querySelector('.pkeys');
@@ -1341,6 +1368,9 @@ export function createUI(): GameUI & PresentationUI {
   <div><b>斩</b><span></span></div>
   <div><b>返</b><span>画圈收弹反击。拦截或圈住 12 枚敌弹，可回满墨并自动追击 5 秒。近身一枚算两枚。</span></div>
   <div><b>渡</b><span>一笔连起两岸的灯，横划红线拦火球。护送一人过桥得一万分。</span></div>
+  <div><b>泼</b><span><span class="spell-advice"></span>
+    <span class="spell-names">${(['red', 'blue', 'purple'] as const).map(color =>
+      '<span data-spell="' + color + '">' + spellTitle(color) + '</span>').join('')}</span></span></div>
   <div><b>连</b><span>击破、擦弹或拦弹可续连笔。接住金印再加五笔，连笔越多得分越高。</span></div>
 </div>`);
     const menu = h('div', 'menu', '', p);
@@ -1360,7 +1390,7 @@ export function createUI(): GameUI & PresentationUI {
       ? `点「${quick.name.slice(-2)}」使出${quick.name}。关闭单键出招后可用下方指令。`
       : '用摇杆依次推向箭头方向，再点「招式」。连续同向先松手，也可在暂停页固定一招。') +
       '「护身」可直接点按。被动满足条件时自动触发。';
-    return 'E / L3 随时护身。' + (quick
+    return 'Q 或 5 沿方向追击。E / L3 随时护身。' + (quick
       ? `F / U（手柄 R3）已固定为「${quick.name}」。关闭单键出招后可用下方指令。`
       : '方向指令后按 F / U（手柄 R3）出招。连续同向需松开再按，也可在设置中固定一招。') + '被动按条件触发。';
   }
@@ -1382,9 +1412,11 @@ export function createUI(): GameUI & PresentationUI {
     h('div', 'move-legend', moveLegend(), table);
     const grid = h('div', 'move-grid', '', table);
     for (const m of moves) {
-      const condition = m.window === undefined || m.cost === undefined ? '' : `${m.window} 秒内 · ${m.cost ? `额外耗墨 ${Math.round(m.cost * 100)}%` : '不耗墨'}`;
+      const move = ACTIVE_MOVES.find(a => m.name === '主动 · ' + a.name);
+      const direct = move ? '<kbd>' + MOVE_KEYS[move.id] + '</kbd>' : '';
+      const condition = m.window === undefined || m.cost === undefined ? '' : `${m.window} 秒内 · ${m.cost ? `耗墨 ${Math.round(m.cost * 100)}%` : '不耗墨'}`;
       const command = m.input.replaceAll('换武', '换色').replaceAll('聚焦', '集中');
-      h('div', 'move-entry', `<strong>${esc(m.name)}</strong><span data-command="${esc(command)}"></span>${condition ? `<small class="move-conditions">${esc(condition)}</small>` : ''}<small>${esc(m.effect)}</small>`, grid);
+      h('div', 'move-entry', `<strong>${esc(m.name)}${direct}</strong><span data-command="${esc(command)}"></span>${condition ? `<small class="move-conditions">${esc(condition)}</small>` : ''}<small>${esc(m.effect)}</small>`, grid);
     }
     return r;
   }
@@ -1402,11 +1434,12 @@ export function createUI(): GameUI & PresentationUI {
     const supply = bag?.carried ?? [];
     const book = h('section', 'inventory-book', '', parent);
     book.hidden = true;
-    const equipped = bag ? { red: '朱 · 火羽', blue: '青 · 玉束', purple: '雷 · 雷刃' }[bag.weapon] : '';
+    const equipped = bag ? { red: '朱 · 火羽', blue: '青 · 光束', purple: '雷 · 雷弧' }[bag.weapon] : '';
     h('div', 'inventory-title', '本局所学', book);
     if (bag) {
-      h('div', 'inventory-stats', '<b>' + equipped + '　' + bag.power + ' 级</b><span>追踪矢 ' + bag.missile +
-        ' 级</span><span>笔力 ' + bag.brush + ' 级</span><span>泼墨 ' + bag.bomb + ' 级</span>', book);
+      h('div', 'inventory-stats', '<b>' + equipped + '　' + bag.power + ' 级</b><span>追踪弹 ' + bag.missile +
+        ' 级</span><span>笔力 ' + bag.brush + ' 级</span>', book);
+      h('section', 'mantra-book', mantraBook(bag.bomb, device, bag.weapon), book);
       const grid = h('div', 'inventory-grid', '', book);
       for (const t of learned) {
         const usage = t.triggers === undefined ? '' :
@@ -1448,7 +1481,8 @@ export function createUI(): GameUI & PresentationUI {
         }
       }
     }
-    const label = (crew.length ? crew.length + ' 人　' : '') + learned.length + ' 式　' + supply.length + ' 件';
+    const label = [bag && '泼墨 ' + bag.bomb + '级', crew.length && crew.length + '人',
+      learned.length && learned.length + '式', supply.length && supply.length + '件'].filter(Boolean).join('　') || '查看';
     const toggle = item('本局所学', () => {
       const expanded = !!book.hidden;
       if (expanded) rows.find(r => r.el.getAttribute('aria-expanded') === 'true')?.activate?.();
@@ -1474,7 +1508,7 @@ export function createUI(): GameUI & PresentationUI {
     const p = h('div', 'panel rest-panel', '', scr);
     const title = h('header', 'rest-title', '', p);
     h('div', 'rest-kicker', shop ? '渡口 · 补给' : esc(d.choiceTitle ?? '章间休整'), title);
-    h('h1', '', shop ? '置办行装' : '研习新招', title);
+    h('h1', '', shop ? '置办行装' : esc(d.choiceHeading ?? '研习新招'), title);
     h('p', '', esc(d.choiceHint ?? '选择一项，继续前行'), title);
     if (shop) h('div', 'credit', relic('credit') + '<b>' + credit + '</b> 券', title);
     const cards = h('div', 'choice-grid', '', p);
@@ -1492,7 +1526,11 @@ export function createUI(): GameUI & PresentationUI {
       h('strong', '', esc(c.name), el);
       if (c.preview) el.insertAdjacentHTML('beforeend', passivePreview(c.preview, c.icon ?? '技', motion.reduced));
       if (shop) h('div', 'supply-art', relic(c.id), el);
-      h('p', '', esc(c.description), el);
+      const next = (d.loadout?.bomb ?? 0) + 1;
+      const description = c.id === 'bomb-kit' && d.loadout
+        ? '三色泼墨升到 ' + next + ' 级，等级增伤达 ' + ((next - 1) * 10) + '%。立即补 2 发。'
+        : c.description;
+      h('p', '', esc(description), el);
       const missing = (c.cost ?? 0) - credit;
       if (c.disabled || c.reason) h('div', 'choice-state', c.disabled ? '还差 ' + missing + ' 券' : esc(c.reason!), el);
       motion.enter(el, 'float', i * 55);
@@ -1502,6 +1540,13 @@ export function createUI(): GameUI & PresentationUI {
     const inventory = inventoryToggle(p);
     menu.appendChild(inventory.el);
     rs.push(inventory);
+    const replay = d.retryPractice ?? d.retryStage;
+    if (replay) {
+      const retry = item(d.retryPractice ? '重试演武' : '从开场重试', replay);
+      retry.el.dataset.action = 'retry-bridge';
+      menu.appendChild(retry.el);
+      rs.push(retry);
+    }
     if (shop) {
       const skip = item('保留券继续', () => ev.onChoice?.('skip'));
       skip.el.dataset.action = 'skip';

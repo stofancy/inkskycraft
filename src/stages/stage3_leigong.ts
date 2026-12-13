@@ -4,6 +4,8 @@ import { PI } from './stage3_enemies';
 import { stormSupport, strikePart } from './stage3_extra';
 import { mark } from './stage3_seals';
 
+const DRUM_TIME = 21;
+
 // 先看哪只锤在抬，再听落锤。断锤后该拍留空，两锤皆断立即进入鼓心。
 function* hammerBeat(g: G, body: Enemy): Co {
   const pair: Enemy[] = [];
@@ -120,6 +122,7 @@ export const Leigong: EnemyDef = {
     }
     const drum = g.attach(e, { sprite: 'm_leigong_drum', hp: 270, noCollide: true, score: 4000,
       onDeath() { e.hp = 0; g.clearBullets(); } }, 'core');
+    const restY = drum.offY;
     // 胸前铜鼓先随甲入场，鼓座打开前不拦截射击。
     drum.invulnerable = drum.data.decorative = true;
     drum.scaleX = drum.scaleY = .63;
@@ -132,7 +135,7 @@ export const Leigong: EnemyDef = {
     mark(drum, 'purple', '鼓心', 'drum');
     drum.tint = [1, 1, 1];
     drum.glow = 1;
-    e.data.hudHint = '射鼓心，或把雷引回来';
+    e.data.hudHint = '撤退前射鼓心，或引雷';
     g.fork(e.tween('angle', 0, .55));
     g.fork(e.moveTo(450, 222, .53));
     g.fork(drum.tween('scaleX', 1, .66, 'outBack'));
@@ -140,7 +143,12 @@ export const Leigong: EnemyDef = {
     g.fork(drum.tween('offRot', PI, .66));
     yield* drum.tween('offY', 175, .66, 'outBack');
     drum.invulnerable = drum.data.decorative = false;
-    const broken = yield* g.phase(e, { hp: 720, time: 21, name: '鼓心原签' }, function* () {
+    e.data.objective = true;
+    const broken = yield* g.phase(e, { hp: 720, time: DRUM_TIME, name: '鼓心原签' }, function* () {
+      g.fork((function* (): Co {
+        yield* g.wait(DRUM_TIME - 5);
+        g.caption('墨鸢', '雷公要撤了，快打鼓心！', 2.6);
+      })());
       g.fork((function* (): Co {
         while (!drum.dead) { e.hp = e.maxHp * drum.hpFrac; yield; }
       })());
@@ -152,7 +160,23 @@ export const Leigong: EnemyDef = {
         yield* e.moveTo(i % 2 ? 565 : 335, 222, .85);
       }
     });
-    if (!drum.dead) g.remove(drum);
-    g.caption('雷公', broken ? '看原签。下城出墨，只为救急。' : '下城出墨，原只为救急啊。', 2.4);
+    e.data.objective = false;
+    if (broken) {
+      g.caption('雷公', '看原签。下城出墨，只为救急。', 2.4);
+      return;
+    }
+
+    // 鼓还在就带签撤走。整机静默离场，保留已经打下的锤，跳过首领击破与掉落。
+    drum.invulnerable = drum.data.decorative = true;
+    drum.data.weakLabel = drum.data.weakWeapon = undefined;
+    drum.glow = 0;
+    g.caption('雷公', '原签我带走了！', 1.8);
+    g.fork(drum.tween('scaleX', .63, .46));
+    g.fork(drum.tween('scaleY', .63, .46));
+    yield* drum.tween('offY', restY, .46, 'inQuad');
+    const side = e.x < 450 ? -1 : 1;
+    g.fork(e.tween('angle', side * .32, .78));
+    yield* e.moveTo(e.x + side * 165, -250, 1.34, 'inQuad');
+    g.remove(e);
   },
 };

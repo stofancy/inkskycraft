@@ -20,7 +20,7 @@ export async function runValidation(extra = '', base = 'http://127.0.0.1:5180/')
  const expectedBodies = {easy:[114,147,81],normal:[170,222,119],hard:[219,280,149]}[parameters.diff];
  const expectedTypes = [18,12,15];
  const expectedRescues = [3,4,5];
- const expectedPhases = [{SERPENT:2,SPARROW:6},{PAGODA:3,MIRAGE:6},{LEIGONG:2,KUN:4,PENG:3}];
+ const expectedPhases = [{SERPENT:4,SPARROW:6},{PAGODA:3,MIRAGE:6},{LEIGONG:2,KUN:4,PENG:3}];
  const browser = await puppeteer.launch({executablePath:process.env.CHROME_PATH ?? '/usr/bin/google-chrome',
    headless:true,pipe:true,protocolTimeout:600000,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader',
    '--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required','--no-first-run']});

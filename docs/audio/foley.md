@@ -1,6 +1,6 @@
 # 飞行与救援拟音来源
 
-[成品目录](../../public/audio/sfx/organic/)共有 39 组、84 个 Ogg Vorbis 文件。全部以现场拟音或真实乐器的录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
+[成品目录](../../public/audio/sfx/organic/)共有 52 组、103 个 Ogg Vorbis 文件。全部以现场拟音或真实乐器的录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
 
 ## 剪辑和播放
 
@@ -11,13 +11,37 @@
 | 三种攻击 | 红色取衣袖、羽翅和短刷声，蓝色取水花和纸面摩擦，紫色取抖布、翻纸和羽翅的两次错拍。每种四份，取自不同时间的动作。 |
 | 命中、撞甲和反弹 | 普通命中用木片和石块。撞甲叠入金属碰撞和链节，反弹以竹竿掠风和水沫为主，铁砧余响和链节退到后面。 |
 | 击破和爆发 | 小目标破裂用木板落地、石块碰撞和布料。大目标叠入现场雷声、大鼓和钹。灵墨爆发用越南筝真实上行扫弦，以鼓、锣和水声收束。 |
+| 首领破招与预警 | 击破首领一个阶段时，爆裂声上叠一段 `extend` 的筝扫弦。危险预警单独用 `warning` 的鼓和长锣，两者独立计时。 |
 | 吞桥兽 | 叠合狮吼和犬类咆哮，起声处加入水花和扑翼。 |
 | 鲲化鹏 | 鲲低头时，木片和链节先扣紧，近处的入水声随后展开，水沫退去时露出换羽的摩擦声。鹏展翼和下扑分别取自两组鸟翼扑动，外套掠过和阵风补足气流，关节处保留木片与链节的轻响。 |
 | 架桥和过桥 | 木板先后落地，最后一块叠入闷击框鼓。每人上岸时先响木地板脚步，约 60 毫秒后拨弦，随后响起手持音条的余韵。按顺序原速播放 `safe_1`、`safe_2`、`safe_3`，三个音高已写入录音。 |
 | 运笔和蓄势 | 起落笔用真笔刷、钢笔、翻纸和泼水。运笔循环用 128 毫秒交叉淡化。慢动作和蓄势中倒放部分水声、拍翅或锣钹尾音，形成吸气般的渐强。 |
+| 飞身追击和一笔破阵 | 飞身用 `graze` 的衣袖、竹竿掠风，约 0.21 秒，独立于擦弹计时。破阵沿用 `slash` 的挥击与金属余响，空斩也能听见。若同一击切断纸龙锁链或划掉名签，优先保留断链或撕纸声。 |
+| 决死泼墨 | 单独播放 `warning` 中的锣。跳过前 155 毫秒的鼓点，响起 265 毫秒后迅速淡出。落笔、普通预警和慢动作都不会挡住决死提示。 |
 | 百灯竞渡 | 接灯是纸响、木块轻击和水花。收齐五灯才响筝弦，过完五阵时换成扫弦与排铃。 |
 | 循声寻舟 | 取河上划桨录音中的两次划水，略微加快，叠入船内录下的桨架声。削弱低频风噪与近处的水花高频，让第二桨在琴声中淡出。整段长 4.65 秒，只在寻舟结局播放一次。 |
 | 菜单和拾取 | 移动光标时翻动纸页，轻敲木块，确认时先听到纸页擦过木面，随后是越南筝较低的 B3 拨弦。道具和奖牌使用钱币落在木面和布上的录音，轻碰声中留有手铃余音。 |
+
+## 五字泼墨与纸龙
+
+以下 19 段从本目录既有录音中再次剪辑混合，沿用下方两张来源表中的 CC0 录音。右栏给出取材的成品组，可据此查到原作者、原录音和许可。
+
+| 成品组 | 动作和声音 | 所用录音组 |
+| --- | --- | --- |
+| `mantra_start` | 起笔时鼓、纸和木片同时轻响 | `plank`、`warning`、`brush_start`、`metamorph_wings`、`hit` |
+| `mantra_hit` 第 1 至 4 字 | 纸面短刷与衣袖掠风交替，第三、四字相隔约 140 毫秒 | `brush_start`、`brush_release`、`brush_loop`、`shot_red`、`shot_purple`、`graze`、`hit` |
+| `mantra_hit` 第 5 字 | 框鼓与木板重落，补一声金属余响 | `plank`、`seal`、`hit_armor`、`explode_s`、`menu_back` |
+| `mantra_finale` | 末字收印后掠风，淡入筝扫弦 | `extend`、`rush`、`bullet_time`、`seal` |
+| `bomb_red` | 两次扑翼后羽梢擦过 | `metamorph_wings`、`shot_red`、`shot_purple`、`bullet_time`、`brush_loop`、`seal` |
+| `bomb_blue` | 入水、卷浪与水滴 | `metamorph_dive`、`water`、`metamorph_wings`、`ending_oars`、`shot_blue` |
+| `bomb_purple` | 金石先响，雷声两次错开 | `explode_l`、`ricochet`、`laser_fire`、`explode_boss`、`hit_armor`、`slash` |
+| `paper_wind` | 风筝放线时纸与布迎风翻动 | `shot_purple`、`laser_charge`、`metamorph_wings`、`bullet_time`、`menu_back`、`brush_release`、`shot_red` |
+| `paper_open` | 纸鳞依次展开，约 440 毫秒后木扣卡紧。两段轮换 | `shot_purple`、`menu_move`、`menu_back`、`lamp`、`brush_start`、`shot_red`、`seal`、`hit`、`plank`、`hit_armor` |
+| `paper_grab`、`paper_stamp` | 落爪接短刮擦，大印落下保留框鼓余振 | `explode_s`、`warning`、`hit_armor`、`plank`、`hit`、`brush_start`、`explode_m`、`shot_purple`、`menu_back`、`seal` |
+| `paper_hook` | 挂钩入木，链节收紧 | `plank`、`hit_armor`、`slash`、`water`、`item`、`ricochet` |
+| `paper_cut_1` | 断链时一声金响 | `graze`、`slash`、`hit_armor`、`item`、`ricochet`、`counter_success` |
+| `paper_cut_2` | 划掉名签时的撕纸与木击 | `graze`、`menu_back`、`brush_release`、`shot_purple`、`hit`、`plank`、`lamp`、`brush_start` |
+| `paper_burn` | 以纸面摩擦、拍翼与碎纸声表现逐节烧尽，爆裂声由每节消散动作另行触发 | `shot_purple`、`brush_release`、`metamorph_wings`、`brush_loop`、`explode_boss`、`menu_back`、`laser_charge`、`menu_move`、`brush_start`、`shot_red`、`graze` |
 
 ## Freesound 录音
 

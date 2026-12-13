@@ -46,6 +46,7 @@ export class SampleAudio {
     function priority(key: string) {
       if (key === 'xiaoman-bridge') return 3;
       if (key === 'xiaoman-cross') return 2;
+      if (key.startsWith('mantra_hit_')) return 1; // 五个落字按顺序连用。
       if (key === 'ending_oars_1') return -1;
       return /^(menu_|roar_|brush_|shot_red_)/.test(key) ? 2 : key.endsWith('_1') ? 1 : 0;
     }
@@ -264,11 +265,11 @@ export class SampleAudio {
     this.record(id, key);
   }
 
-  sfx(id: Sfx, opts: SoundOptions = {}) {
+  sfx(id: Sfx, opts: SoundOptions = {}, voiceEnabled = true) {
     const level = clamp(opts.vol ?? 1, 0, 2);
     if (!Number.isFinite(level) || level <= 0) return;
     const voices = VOICE_EVENTS[id];
-    if (voices) return this.speak(id, voices, level);
+    if (voiceEnabled && voices) this.speak(id, voices, level);
     const effect = id as Effect, at = this.G.ctx.currentTime;
     // 落印有时排在收笔之后。次要声音等本轮动作处理完，仍按触发时间判断，避免慢帧漏掉叠声。
     if (yieldTo[effect]) queueMicrotask(() => this.playEffect(effect, level, opts, at));
@@ -294,8 +295,10 @@ export class SampleAudio {
       const src = ctx.createBufferSource(), gain = ctx.createGain();
       src.buffer = b;
       gain.gain.value = level * cue.gain;
+      if (cue.trim) gain.gain.setTargetAtTime(0, ctx.currentTime + cue.trim[1], .065);
       src.connect(gain);
-      const dest = cue.foreground ? this.actionBus : this.G.combatFocus;
+      // 决死倒计时不会等剧情台词说完，短锣绕过对白对动作声的衰减。
+      const dest = id === 'move:deathbomb' ? this.G.heroBus : cue.foreground ? this.actionBus : this.G.combatFocus;
       const pan = opts.pan && Number.isFinite(opts.pan) ? ctx.createStereoPanner() : null;
       if (pan) {
         pan.pan.value = clamp(opts.pan!, -.85, .85);
@@ -311,7 +314,7 @@ export class SampleAudio {
         pan?.disconnect();
       };
       if (cue.focus) focusCue(this.G, ...cue.focus);
-      src.start();
+      src.start(0, cue.trim?.[0] ?? 0);
       this.record(id, take);
       break;
     }

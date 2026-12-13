@@ -1,0 +1,629 @@
+// 纸扎龙灯。挂件共享龙头的阶段血量，纸爪、封条和大印可单独拆除。
+import { clamp, angleDiff } from '../core/math';
+import type { DamageSource } from '../types';
+import type { Enemy, EnemyDef } from '../game/enemy';
+import type { World } from '../game/world';
+import type { Co } from '../game/api';
+import type { BulletStyle } from '../game/bullets';
+import { hailCloudShip, sayLine } from './dialogue1';
+import { PaperMotion } from './paper-motion';
+import { paperSpine, type PaperSpine } from './paper-spine';
+import { PaperHarbor } from './paper-harbor';
+import { PaperRegister } from './paper-register';
+
+export const PAPER_PHASES = ['巡检', '钩船', '查封令', '失控'] as const;
+const SCALE = 1.55;
+const PI = Math.PI;
+const smooth = (v:number) => { const t = clamp(v,0,1); return t*t*(3-2*t); };
+const part = (sprite:string,hp=1):EnemyDef => ({sprite,hp,noCollide:true,score:0});
+interface Claw {
+  part:Enemy;
+  side:number;
+  fallen:number;
+  origin:{x:number;y:number};
+}
+
+function enable(e:Enemy, active:boolean) {
+  e.invulnerable = e.data.decorative = !active;
+  e.def.noCollide = true;
+}
+
+export class PaperBattle extends PaperMotion {
+  readonly spine:PaperSpine = {path:[],p:[],q:[],len:[],fin:0,last:0,ang:[],av:[]};
+  readonly claws:Claw[];
+  readonly harbor:PaperHarbor;
+  register:PaperRegister | null = null;
+  private nextSpiral = 0;
+  private nextFan = 0;
+  private nextEmber = 0;
+  private spiralStep = 0;
+  private attackRound = -1;
+  private openedAt = -10;
+  private opening:number[] = [];
+  private hitFrame = -1;
+  private high = {ink:0, blue:0};
+  private nextBurn = 0;
+  private phaseAt = 0;
+  private lastClaw = -1;
+  private casts = new WeakMap<object,{phase:number; focus?:Enemy}>();
+  claw:Enemy | null = null;
+  gripAt = 0;
+  reboundAt = 0;
+  releaseT = 0;
+  burning = -1;
+
+  constructor(w:World, h:Enemy) {
+    const harbor = new PaperHarbor(w);
+    const bodies = Array.from({length:10},()=>w.attach(h,part('pd-body'),[0,0],{followRot:false})).reverse();
+    super(w,h,bodies,w.attach(bodies[9],part('pd-tail'),'tail'));
+    this.harbor = harbor;
+    this.claws = [1,5].flatMap(i=>[-1,1].map(side=>{
+      const c = w.attach(bodies[i],part('pd-claw',64),side<0?'clawL':'clawR');
+      c.mirror = side>0;
+      c.phaseLock = true;
+      c.data.contentRole = 'part';
+      c.def.hits = [[0,32,36]];
+      enable(c,false);
+      return {part:c,side,fallen:Infinity,origin:{x:0,y:0}};
+    }));
+    h.scaleX = h.scaleY = SCALE;
+    bodies.forEach((b,i)=>b.scaleX=b.scaleY=SCALE*(1-.45*i/9));
+    this.tail.scaleX = this.tail.scaleY = 1.5;
+    h.data.cue = 'paper';
+    h.data.paperBattle = this;
+    h.data.rig = this;
+    h.data.paperCastTarget = (cast:object, struck:Enemy)=>this.castTarget(cast,struck);
+    for (const p of [h,...bodies,this.tail]) {
+      p.phaseLock = true;
+      enable(p,false);
+      if (p!==h) p.data.contentRole = 'part';
+      p.data.paperOwner = h;
+      p.data.applyDamage = (amount:number,source:DamageSource,x:number,y:number)=>this.hurt(p,amount,source,x,y);
+    }
+  }
+
+  // 同一次大招的多轮落雷、回旋与收尾仍打在同一个钩爪或名字上。
+  // 拆掉当前目标后不跳到下一行，也不把上一阶段的余波算到新目标上。
+  private castTarget(cast:object, struck:Enemy):Enemy|null {
+    let lock = this.casts.get(cast);
+    if (!lock) {
+      lock = {phase:this.phase};
+      this.casts.set(cast,lock);
+    }
+    if (lock.phase!==this.phase) return null;
+    if (lock.focus) return lock.focus;
+    if (this.phase===3 && this.register) {
+      const {rows,lit} = this.register;
+      const row = rows[lit]?.part.hp>0 ? rows[lit] : rows.find(r=>r.part===struck && r.part.hp>0);
+      lock.focus = (row ?? rows.find(r=>r.part.hp>0))?.part;
+      return lock.focus ?? null;
+    }
+    if (this.phase===2) {
+      const link = this.harbor.chain;
+      if (link?.cut===Infinity) {
+        lock.focus = link.claw;
+        link.counter = true;
+        return lock.focus;
+      }
+      // 出爪前的大招可以先伤龙身，不能凭空拆掉尚未出击的四只爪。
+      if (this.claws.some(a=>a.part===struck)) return null;
+    }
+    return struck;
+  }
+
+  // 一发泼墨或贯穿光束只算共享部件中最重的一击；火羽的每颗弹仍各自结算。
+  private hurt(p:Enemy,amount:number,source:DamageSource,x:number,y:number) {
+    const {w,head:h} = this;
+    if (!this.enabled || this.phase===3 || this.shadow || h.hp<=0) return;
+    if (this.hitFrame!==w.frameNo) {
+      this.hitFrame = w.frameNo;
+      this.high.ink = this.high.blue = 0;
+    }
+    if (p===h) amount *= h.frame===2 ? 1.6 : 1;
+    else if (!p.data.paperOpen) amount *= .3;
+    else amount *= 1.15;
+    if (source==='ink' || source==='blue') {
+      const high = this.high[source];
+      this.high[source] = Math.max(high,amount);
+      amount -= high;
+    }
+    if (amount<=0) return;
+    this.strikeDragon(amount);
+    if (p!==h) p.hp = h.hp;
+    if (source==='red' && w.t>=this.nextBurn) {
+      this.nextBurn = w.t+.1;
+      p.data.burnUntil = w.t+1.6;
+      w.fx.burst(x,y,4,81,[1.9,.68,.18],.32);
+    }
+  }
+
+  private strikeDragon(amount:number) {
+    const {head:h, harbor} = this;
+    h.hp = Math.max(0,h.hp-amount);
+    if (harbor.chain?.cut===Infinity) harbor.chain.damage += amount;
+  }
+
+  private pose(dt:number) {
+    const {head:h,w} = this;
+    paperSpine(h,this,dt,!this.spine.len.length);
+    // 龙节保留父作用域，骨架上的世界坐标转回挂接点，长尾甩出画外也不回收。
+    for (const b of this.bodies) {
+      const dx=b.x-h.x, dy=b.y-h.y;
+      b.offX = (dx*h.cosA+dy*h.sinA)/h.scaleX;
+      b.offY = (-dx*h.sinA+dy*h.cosA)/h.scaleY;
+    }
+    this.tail.syncToParent();
+    for (const a of this.claws) {
+      const c = a.part;
+      if (a.fallen!==Infinity) {
+        const t = w.t-a.fallen;
+        c.x = a.origin.x+a.side*128*t;
+        c.y = a.origin.y-62*t+295*t*t;
+        c.angle = t*4*a.side;
+        c.alpha = clamp(1-t/1.15,0,1);
+      } else {
+        const [x,y] = c.parent!.info.anchors[a.side<0?'clawL':'clawR'];
+        c.offX=x; c.offY=y;
+        c.followRot = true;
+        c.scaleX = c.scaleY = 1.35;
+        c.offRot = -a.side*(.7+.09*Math.sin(w.t*2));
+        c.syncToParent();
+      }
+    }
+  }
+
+  private flare() {
+    const {head:h,w} = this;
+    const candidates = this.bodies.map((b,i)=>({i,b,rank:w.rng.next()}))
+      .filter(({b})=>b.x>58&&b.x<842&&b.y>136&&b.y<900)
+      .sort((a,b)=>a.rank-b.rank);
+    const picked:number[] = [];
+    for (const {i} of candidates) {
+      if (picked.every(j=>Math.abs(i-j)>1)) picked.push(i);
+      if (picked.length >= (this.phase===1?2:3)) break;
+    }
+    this.openedAt = w.t;
+    this.opening = picked;
+    if (picked.length) w.sfx('boss:paper_open',{pan:(h.x-450)/550});
+  }
+
+  private exposure() {
+    const {w,head:h,phase,bodies} = this;
+    const attack = this.active && phase!==3;
+    const jaw = this.move==='bite'||this.move==='cloud';
+    const block = this.move==='wall'||this.move==='coil';
+    const sweep = this.move==='tail' && this.active;
+    if (w.t-this.openedAt>4.35 && phase<=2 && !this.shadow) this.flare();
+    const t = w.t-this.openedAt;
+    const holdFire = this.move==='fire' && (this.warning||this.active);
+    const armed = !this.shadow && phase!==3;
+    enable(h,armed);
+    h.def.noCollide = !(attack && (jaw || this.move==='wall'));
+    for (const p of [h,...bodies,this.tail]) {
+      if (p!==h) {
+        p.maxHp = h.maxHp;
+        p.hp = h.hp;
+      }
+      p.tint = this.shadow ? [.33,.52,.61] : [1,1,1];
+      p.alpha = this.shadow ? .23 : phase===3 ? .76 : 1;
+      if (p.data.burnUntil>w.t && armed) {
+        this.strikeDragon(w.dt*1.8);
+        if (w.frameNo%6===0) w.fx.burst(p.x,p.y,2,61,[1.7,.57,.14],.35);
+      }
+    }
+    bodies.forEach((b,i)=>{
+      const gap = block && (this.warning||attack) && (i===4||i===5);
+      const safe = sweep && Math.abs(b.x-this.gap)<85;
+      const danger = armed && attack && ((block&&!gap) || (sweep&&i>=6&&!safe));
+      const selected = this.opening.includes(i);
+      const open = armed && (phase===4 || selected && (t>.44 && t<3.48 || holdFire));
+      b.data.paperOpen = open;
+      b.data.warning = selected && t<.44;
+      b.data.danger = danger;
+      b.frame = open ? 1 : 0;
+      b.glow = open ? .88+.17*Math.sin(w.t*5) : 0;
+      if (selected && t<.44) b.tint = [1.6,1.33,.8];
+      if (gap || safe) b.alpha = .17;
+      enable(b,(open||danger) && !gap && !safe);
+      b.def.noCollide = !danger || (sweep && Math.abs(w.player.x-this.gap)<=75);
+      if (danger) this.harbor.crash(b.x,b.y,36);
+    });
+    const tailDanger = sweep && Math.abs(this.tail.x-this.gap)>85;
+    enable(this.tail,armed && (phase===4||tailDanger));
+    this.tail.data.paperOpen = phase===4;
+    this.tail.def.noCollide = !tailDanger || Math.abs(w.player.x-this.gap)<=75;
+    if (tailDanger) this.harbor.crash(this.tail.x,this.tail.y,65);
+    if (!h.def.noCollide) {
+      const at = jaw ? h.anchor('mouth') : h;
+      this.harbor.crash(at.x,at.y,65);
+      const ship = this.harbor.ship;
+      if (jaw && Math.hypot(ship.x-at.x,ship.y-at.y)<88 && this.w.t>(h.data.biteAt??-10)+3) {
+        this.harbor.hurt(8);
+        h.data.biteAt = w.t;
+      }
+    }
+  }
+
+  private dropClaw(a:Claw, broken:boolean) {
+    const c = a.part, w = this.w;
+    if (a.fallen!==Infinity) return;
+    a.fallen = w.t;
+    a.origin = {x:c.x,y:c.y};
+    c.parent = null;
+    c.glow = .4;
+    enable(c,false);
+    if (broken) {
+      const link = this.harbor.chain;
+      const counter = link?.counter && link.claw===c && link.cut===Infinity;
+      this.strikeDragon(counter ? 148 : 60);
+      w.fx.shockwave(c.x,c.y,170,7,.4);
+      w.fx.burst(c.x,c.y,18,171,[1.7,.73,.25]);
+      if (counter) {
+        this.head.flash = .54;
+        w.fx.burst(this.head.x,this.head.y,24,220,[1.9,1.4,.45]);
+      }
+      w.sfx('boss_part');
+      w.clearBullets(true);
+      if (this.harbor.chain?.claw===c) this.harbor.cut(this,true);
+    }
+  }
+
+  private reachClaw() {
+    const {w,target:t,claw:c} = this;
+    if (!c?.parent) return;
+    const now = w.t, elapsed = this.age-this.wind-this.warn;
+    if (elapsed>=0 && !this.gripAt && !this.reboundAt) {
+      this.harbor.crash(t.x,t.y,108);
+      w.fx.impulse(0,7);
+      w.fx.shockwave(t.x,t.y,164,7,.45);
+      w.sfx('boss:paper_grab');
+      const p = w.player;
+      if (p.alive && p.invuln<=0 && p.bombT<=0 && Math.hypot(t.x-p.x,(t.y-p.y)*1.25)<85) {
+        this.gripAt = now;
+        w.force({mode:'attract',x:t.x,y:t.y,radius:90,strength:128,duration:1.5});
+      } else this.reboundAt = now;
+    }
+    if (this.gripAt && !this.reboundAt) {
+      const p = w.player;
+      const escaped = !p.alive || Math.hypot(t.x-p.x,t.y-p.y)>56;
+      if (escaped || now-this.gripAt>1.78) this.reboundAt = now;
+      else if (now-this.gripAt>=1.6) c.def.noCollide = false;
+    }
+    if (this.reboundAt) this.strike = Math.min(this.strike,elapsed+1.14);
+    const reach = this.reboundAt ? 1-smooth((now-this.reboundAt)/.81) : smooth(this.age/this.wind);
+    const lift = elapsed<0 ? 154*(1-smooth((elapsed+.32)/.32)) : 0;
+    const base = c.parent, root = c.local(...c.jointRoot);
+    c.followRot = false;
+    c.scaleX = c.scaleY = 1.35+1.06*reach;
+    c.angle += angleDiff(c.angle,-.18)*reach;
+    const tip = c.local(0,32), at = c.local(...c.jointRoot);
+    const dx = root.x+(t.x-tip.x+at.x-root.x)*reach-base.x;
+    const dy = root.y+(t.y-lift-tip.y+at.y-root.y)*reach-base.y;
+    c.offX=(dx*base.cosA+dy*base.sinA)/base.scaleX;
+    c.offY=(-dx*base.sinA+dy*base.cosA)/base.scaleY;
+    c.syncToParent();
+  }
+
+  private hands() {
+    const {w,harbor} = this;
+    if (this.move==='claw' && this.round!==this.lastClaw) {
+      this.lastClaw = this.round;
+      this.claw = this.claws.find(a=>a.fallen===Infinity)?.part ?? null;
+      this.gripAt = this.reboundAt = 0;
+      if (!this.claw) this.start();
+    }
+    for (const a of this.claws) {
+      if (a.fallen!==Infinity) continue;
+      const c = a.part;
+      if (c.hp<=0) {
+        this.dropClaw(a,true);
+        if (c===this.claw) {
+          this.gripAt=0; this.reboundAt=w.t;
+          this.strike=Math.min(this.strike,Math.max(0,this.age-this.wind-this.warn)+.5);
+        }
+        continue;
+      }
+      const striking = this.move==='claw' && c===this.claw;
+      // 收在身侧的爪不抢锁定，墨池覆盖龙身也不会同时卸掉四爪。
+      const towing = harbor.chain?.claw===c && harbor.chain.cut===Infinity;
+      enable(c,!this.shadow && (striking || towing));
+      c.alpha = this.shadow ? .2 : 1;
+      c.glow = towing ? 2 : .7;
+      if (striking) this.reachClaw();
+    }
+    if (this.phase!==2) return;
+    if (w.t>=harbor.nextHook && !harbor.chain && !this.shadow && !this.active && !this.warning) {
+      // 从靠近玩家的一排出爪，避开背后的龙节和龙头，一级直射也能沿链打到爪尖。
+      const reach = (c:Enemy) => c.y + .27*Math.abs(c.x-harbor.ship.x);
+      const claw = this.claws.map(a=>a.part)
+        .filter(c=>c.parent && c.x>78 && c.x<822 && c.y>126 && c.y<570)
+        .sort((a,b)=>reach(b)-reach(a))[0];
+      if (claw) {
+        enable(claw,true);
+        harbor.cast(this,claw);
+      }
+    }
+    harbor.tug(this);
+  }
+
+  private shoot(x:number,y:number,a:number,speed:number,style:BulletStyle) {
+    const {w,harbor} = this;
+    if (x<22||x>878||y<55||y>1140||w.bulletCount()>=Math.round(96*w.difficulty.count)) return;
+    // 长身会穿过整个战场。贴身穿过时不在玩家判定心上生弹。
+    if (Math.hypot(w.player.x-x,w.player.y-y)<Math.max(105,speed*.62)) return;
+    if (this.move==='tail' && (this.active||this.warning) && Math.abs(x-this.gap)<115) return;
+    w.shoot(x,y,a,speed,{life:5.7,...style,update:harbor.block});
+  }
+
+  private barrage() {
+    const {w,phase,head:h,move,harbor} = this;
+    if (this.shadow||this.tether?.stagger||w.t-this.phaseAt<.72) return;
+    if (this.gripAt && !this.reboundAt && move==='claw') return;
+    const now = w.t, ship = harbor.ship;
+    const busy = phase===3 || this.tether || this.active && move!=='fire';
+    const rate = w.difficulty.count * (busy ? .42 : phase===1 ? .69 : .86);
+    if (now >= this.nextSpiral) {
+      this.nextSpiral = now+.13/rate;
+      const n = this.spiralStep++;
+      const b = this.bodies[n%10];
+      if (b.alpha>.55 && b.y<900) {
+        for (const side of [0,PI])
+          this.shoot(b.x,b.y,n*.57+side,118+phase*7,{shape:'rice',color:n%2?'gold':'amber',size:10,angVel:.38});
+        if (!busy && (phase>=2 || n%2===0))
+          this.shoot(b.x,b.y,w.aim(b.x,b.y)+Math.sin(n*.65)*.2,175,{shape:'needle',color:'red',size:11});
+      }
+    }
+    if (!busy && now>=this.nextFan) {
+      const m = h.anchor('mouth');
+      const a = w.aim(m.x,m.y);
+      const fire = move==='fire' && this.active;
+      this.nextFan = now+(fire ? .62 : 2.17)/w.difficulty.aggression;
+      const gap = this.spiralStep%3-1;
+      const n = Math.round(4+2*w.difficulty.intelligence);
+      for (let i=-n;i<=n;i++) if (Math.abs(i-gap)>1)
+        this.shoot(m.x,m.y,a+i*.135,158+phase*10,{shape:'flame',color:'amber',size:13});
+      if (fire) w.sfx('enemy_shot_big');
+    }
+    if (this.active && move==='tail' && now>=this.nextEmber) {
+      this.nextEmber = now+.21/w.difficulty.aggression;
+      for (const s of [-1,0,1]) this.shoot(this.tail.x,this.tail.y,PI/2+s*.52,57,{shape:'star',color:'amber',size:10});
+    }
+    if (harbor.durability && w.frameNo%9===0) {
+      // 云梭替玩家拦下碰到船身的符纸。护甲耗尽就停下，断链后修复。
+      for (const b of w.bullets.list) if (!b.dead && Math.hypot(b.x-ship.x,b.y-ship.y)<40) {
+        b.dead = true;
+        harbor.hurt(1);
+        break;
+      }
+    }
+  }
+
+  private guidance() {
+    const {head:h,move,phase,harbor} = this;
+    if (phase===3) return;
+    if (harbor.chain?.cut===Infinity) h.data.hudHint = '横划锁链，或射爪救云梭';
+    else if (this.gripAt && !this.reboundAt && move==='claw') h.data.hudHint = '向外飞，挣开龙爪';
+    else if ((this.warning||this.active) && move==='tail') h.data.hudHint = '避开龙尾，飞入青线间';
+    else if ((this.warning||this.active) && (move==='wall'||move==='coil')) h.data.hudHint = '从淡青色龙节间穿过';
+    else if (this.warning && move==='claw') h.data.hudHint = '离开爪下红圈';
+    else if (this.warning && (move==='cloud'||move==='bite')) h.data.hudHint = '避开龙口扑击';
+    else h.data.hudHint = phase===4 ? '失控 · 全身可打' : '瞄准龙头或发亮的灯节';
+  }
+
+  private fight() {
+    const {w} = this;
+    const warning = this.warning;
+    super.tick(w.dt);
+    this.pose(w.dt);
+    this.harbor.tick();
+    this.exposure();
+    this.hands();
+    if (this.phase!==3) {
+      if (this.warning && !warning) {
+        w.sfx(this.move==='cloud'?'boss:paper_wind':'warning',{vol:.48});
+        if (this.move==='fire') {
+          this.nextFan = w.t+this.warn;
+          w.fx.charge(this.head.x,this.head.y,104,this.warn,[1.6,.59,.22]);
+        }
+      }
+      if (this.active && this.attackRound!==this.round) {
+        this.attackRound = this.round;
+        if (this.move==='bite'||this.move==='cloud'||this.move==='wall') w.sfx('rush');
+      }
+    } else this.register?.tick(true);
+    this.guidance();
+    this.barrage();
+  }
+
+  private quiet() {
+    const {head:h,w} = this;
+    this.enabled = this.shadow = false;
+    this.harbor.cut(this,false);
+    this.tether = null;
+    this.gripAt = this.reboundAt = 0;
+    this.opening = [];
+    h.frame = 0;
+    h.data.hudHint = undefined;
+    for (const p of [h,...this.bodies,this.tail,...this.claws.map(c=>c.part)]) {
+      enable(p,false);
+      p.data.danger = p.data.warning = false;
+      p.data.burnUntil = 0;
+      p.tint = [1,1,1];
+      p.glow = 0;
+      if (p.parent || p===h) p.alpha = 1;
+    }
+    if (this.register) this.register.tick(false);
+    // 落爪随第二段收尾，进入第三段不再妨碍瞄准卷轴。
+    if (this.phase===2) for (const c of this.claws) this.dropClaw(c,false);
+    if (h.hp>0) w.clearBullets(false);
+  }
+
+  private *enter(start:number):Co {
+    const {w,head:h,harbor} = this;
+    h.stop();
+    h.data.action = '风筝放线';
+    w.sfx('boss:paper_wind');
+    if (start===1) sayLine(w,'M1-PD-IN');
+    const begin = w.t;
+    const duration = start===1?3.1:2.25;
+    for (;;) {
+      const k = this.releaseT = clamp((w.t-begin)/duration,0,1);
+      h.x = -190+1010*k;
+      h.y = 280+151*Math.sin(k*PI);
+      h.angle = Math.atan2(151*PI*Math.cos(k*PI),1010)-PI/2;
+      this.pose(w.dt);
+      harbor.entrance(h,k);
+      harbor.tick();
+      if (k>=1) break;
+      yield;
+    }
+    for (const n of harbor.kites) w.remove(n);
+  }
+
+  private *settle():Co {
+    // 既有阶段切换会等待 1.2 秒。利用这段时间收招盘身，尾巴仍跟随头部。
+    const {w,head:h} = this;
+    while (this.burning<0) {
+      if (!this.enabled && this.phase>0) {
+        h.x += (clamp(h.x,200,700)-h.x)*Math.min(1,4*w.dt);
+        h.y += (266-h.y)*Math.min(1,3.8*w.dt);
+        h.angle += angleDiff(h.angle,0)*Math.min(1,3*w.dt);
+        this.pose(w.dt);
+        this.harbor.tick();
+        if (this.register && !this.register.left) this.register.tick(false);
+      }
+      yield;
+    }
+  }
+
+  private *phaseFight(phase:number):Co {
+    const {w,head:h} = this;
+    // 钩船会改变出击爪的血量上限，须在它选爪之前记录前一招留下的损伤。
+    w.chapterPath.paper = {
+      durability:this.harbor.durability, tint:[...this.harbor.ship.tint],
+      clawHp:this.claws.map(a=>a.fallen===Infinity ? a.part.hp : 0),
+    };
+    this.begin(phase);
+    this.attackRound = -1;
+    this.openedAt = -10;
+    this.phaseAt = w.t;
+    this.nextSpiral = w.t+.72;
+    this.nextFan = w.t+1.2;
+    h.data.phaseIndex = phase;
+    if (phase===2) {
+      // 第一帧就确定出击爪，避免上个动作收尾的雷先伤龙身又反噬一次。
+      this.harbor.nextHook = w.t;
+      for (const a of this.claws) a.part.data.paperOwner = h;
+    }
+    if (phase===3) this.register = new PaperRegister(w,h,this.harbor.ship,this.harbor.hurt);
+    if (phase===4) {
+      w.music('raid', .48);
+      w.sfx('boss:paper_open');
+    }
+    try {
+      for (;;) {
+        this.fight();
+        yield;
+      }
+    } finally {
+      this.quiet();
+    }
+  }
+
+  private *burn():Co {
+    const {w,head:h,harbor} = this;
+    this.burning = w.t;
+    h.data.action = '纸身烧尽';
+    h.hp = 0;
+    h.data.paperBurned = true;
+    w.sfx('boss:paper_burn');
+    const begin = {x:h.x,y:h.y,angle:h.angle};
+    const parts = [this.tail,...this.bodies.slice().reverse(),h];
+    let last = 0;
+    for (;;) {
+      const age = w.t-this.burning;
+      const k = smooth(age/1.35);
+      h.x = begin.x+(450-begin.x)*k;
+      h.y = begin.y+(302-begin.y)*k;
+      h.angle = begin.angle+angleDiff(begin.angle,0)*k;
+      this.pose(w.dt);
+      harbor.ship.y -= w.dt*(50+130*k);
+      for (const c of harbor.covers) c.part.alpha = clamp(1-age*.73,0,1);
+      for (const [i,p] of parts.entries()) {
+        const t = clamp((age-i*.176)/(p===h ? .49 : .39),0,1);
+        if (t===0) continue;
+        p.glow = 1.6*t;
+        p.tint = [1+1.4*t,1-.38*t,1-.8*t];
+        p.alpha = 1-smooth((t-.6)/.4);
+        p.data.curl = t;
+        if (t>=1 && i===last) {
+          last++;
+          w.fx.explosion(p.x,p.y,p===h?'xl':'s','fire');
+          w.fx.burst(p.x,p.y,p===h?65:15,200,[1.8,.95,.26]);
+          if (p===h) {
+            w.fx.flash(.5);
+            w.fx.shockwave(p.x,p.y,476,13,.81);
+            w.fx.impulse(0,8);
+          }
+        }
+      }
+      if (age>=2.97) break;
+      yield;
+    }
+  }
+
+  *play():Co {
+    const {head:h,w} = this;
+    const start = h.data.startPhase ?? 1;
+    h.data.phaseResults = [];
+    const saved = start>1 ? w.chapterPath.paper : undefined;
+    if (saved) {
+      this.harbor.durability = saved.durability;
+      this.harbor.ship.tint = [...saved.tint];
+    }
+    for (const [i,a] of this.claws.entries()) {
+      if (start===2 && saved) a.part.hp = saved.clawHp[i];
+      if (start<=2 && a.part.hp>0) continue;
+      a.fallen = w.t-2;
+      a.part.parent = null;
+      a.part.alpha = 0;
+    }
+    try {
+      yield* this.enter(start);
+      h.run(this.settle());
+      for (let n=start;n<=4;n++) {
+        if (n===1) sayLine(w,'M1-PD-ROLL');
+        if (n===2) hailCloudShip(w,w.testOptions?.checkpoint==='SERPENT');
+        if (n===3) sayLine(w,'M1-PD-ORDER');
+        const broken = yield* w.phase(h,{
+          name:'纸龙 · '+PAPER_PHASES[n-1], hp:[534,470,256,640][n-1],time:[21,19,18,18][n-1],
+        },()=>this.phaseFight(n));
+        h.data.phaseResults.push({phase:n,broken});
+        if (this.register) {
+          if (!broken) {
+            // 计时结束只停火。卷轴保留实际剩余血量，射击或画笔都能完成。
+            w.caption('小满','还差最后几笔，划掉名字，或开火打穿封条！',3);
+            while (this.register.left) { this.register.tick(false); yield; }
+            h.hp = 0;
+            yield* w.wait(.72);
+          }
+          this.register.dispose();
+          this.register = null;
+        }
+        if (n===4) h.data.bossResult = broken ? 'broken' : 'survived';
+      }
+      yield* this.burn();
+    } finally {
+      h.data.cue = h.data.paperPen = h.data.paperCastTarget = undefined;
+      this.register?.dispose();
+      this.harbor.dispose();
+      for (const c of h.children) w.remove(c);
+    }
+  }
+}
+
+export const Serpent:EnemyDef = {
+  name:'纸龙',sprite:'pd-head',hp:1,score:30000,drops:['p','bomb'],noCollide:true,
+  hits:[[0,51,43]],boss:{name:'纸龙',phases:4},
+  *ai(e,g) { yield* new PaperBattle(g as World,e).play(); },
+};

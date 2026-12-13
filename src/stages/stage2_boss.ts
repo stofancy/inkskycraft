@@ -239,7 +239,7 @@ export const Mirage:EnemyDef={
   *ai(e,g):Co {
     const start=e.data.startPhase??1;
     e.data.decorative=true;
-    e.data.shellExit=e.data.dock=-1;
+    e.data.shellExit=e.data.dock=g.chapterPath.shellExit??-1;
     g.bg(5,1,1.82);
     const shells=[false,true].map(mirror=>g.attach(e,Shell,'shellL',{mirror}));
     for(const [i,shell] of shells.entries()){
@@ -253,8 +253,10 @@ export const Mirage:EnemyDef={
     yield* e.moveTo(450,230,1.82);
     if(start<=1)yield* reflection(g,e,jewel);
     if(start<=2)yield* hinges(g,e,shells);
-    e.data.dock=e.data.shellExit;
+    g.chapterPath.shellExit=e.data.shellExit;
+    e.data.dock=g.chapterPath.dock??e.data.shellExit;
     if(start<=3)yield* releaseNames(g,e);
+    g.chapterPath.dock=e.data.dock;
     const boat=spawnBoat(g,450+225*e.data.shellExit,680);
     if(start<=4)yield* holdPassage(g,e,jewel,boat);
     if(start<=5)yield* breakMirrors(g,e,jewel,boat);

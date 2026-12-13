@@ -44,7 +44,12 @@ export const PRACTICE_CSS = /* css */ `
 .practice-actions .mi{gap:1.15em}.practice-actions .mi:first-child .ml{color:var(--lit)}
 .practice-panel .hint{position:static;margin-top:1.4em;opacity:1;font-size:.87em;letter-spacing:.08em;color:#cebea3}
 .practice-panel.gear{width:min(88vw,94vh,1010px)}
-.practice-panel.gear .practice-content{grid-template-columns:1fr 1fr}
+.practice-panel.gear .practice-content{grid-template-columns:1fr 1fr;row-gap:1.25em;
+  grid-template-areas:"levels mates" "assists mates" "spell spell"}
+.practice-panel .levels{grid-area:levels}
+.practice-panel .assists{grid-area:assists}
+.practice-panel .mates{grid-area:mates}
+.practice-panel .mantra-book{grid-area:spell;margin-top:0}
 .practice-note{color:#d2cab8;padding:.35em 1.8em .85em}
 .practice-panel.talents .practice-content{grid-template-columns:repeat(2,1fr);gap:.37em 1.7em}
 .practice-panel.talents .mi:not([data-practice=back]){display:grid;grid-template-columns:auto 1fr auto;gap:.18em .65em;
@@ -56,6 +61,7 @@ export const PRACTICE_CSS = /* css */ `
 .practice-panel.talents>.mi{width:fit-content;margin:1em auto 0}
 @media(max-aspect-ratio:1/1),(max-width:740px){
   .practice-panel,.practice-panel.gear{font-size:clamp(13px,3.1vw,18px);width:90vw}
+  .practice-panel.route{padding-block:.7em}
   .practice-content,.practice-panel.gear .practice-content,.practice-panel.talents .practice-content{grid-template-columns:1fr;gap:1.3em}
   .practice-scenes{min-height:0;height:clamp(10em,16vh,15em);gap:.65em}
   .practice-scenes .mi{padding:.8em .1em}.practice-scenes .mi .ml{font-size:1.17em;letter-spacing:.15em}
@@ -63,10 +69,29 @@ export const PRACTICE_CSS = /* css */ `
   .practice-panel header h1{font-size:2.1em}.practice-panel header p{font-size:.94em}
   .practice-panel .mi{min-height:2.56em}.practice-panel .mi+h2{margin-top:.5em}
   .practice-panel .mi .ms{font-size:.85em}
+  .practice-panel.gear .practice-content{grid-template-areas:"levels" "spell" "assists" "mates";gap:.7em}
+  .practice-panel :is(.assists,.mates){display:grid;grid-template-columns:repeat(2,1fr);gap:.1em .55em}
+  .practice-panel .assists{grid-template-columns:repeat(3,1fr)}
+  .practice-panel :is(.assists,.mates) h2{grid-column:1/-1}
+  .practice-panel :is(.assists,.mates) .mi{font-size:1.06em;letter-spacing:0;min-height:44px;padding:.25em;gap:.26em}
+  .practice-panel .practice-note{grid-column:1/-1;padding:0;margin-top:-.1em}
+  .practice-panel .practice-list .mi:has(.practice-step){gap:.24em;padding:.1em}
+  .practice-panel .practice-list .ms:has(+.practice-step){min-width:5.1em}
+  .practice-panel .practice-step{min-width:42px;height:42px}
   .practice-actions{gap:.25em;margin-top:.75em;padding:.5em 0}.practice-actions .mi{gap:.4em;padding:.1em;min-height:3em}
   .practice-actions .mi:first-child{display:grid;grid-template-columns:auto 1fr;row-gap:0}
   .practice-actions .mi:first-child .ms{grid-column:2;text-align:left;font-size:.8em;letter-spacing:0}
   .practice-panel .hint{font-size:.88em;letter-spacing:0;line-height:1.8;margin-top:.85em}
+}
+@media(max-width:740px) and (orientation:landscape){
+  .practice-panel.gear{font-size:13px;width:94vw}
+  .practice-panel.gear header{margin-bottom:.6em;padding-bottom:.5em}
+  .practice-panel.gear .practice-content{grid-template-columns:minmax(14em,.8fr) 1fr;
+    grid-template-areas:"levels spell" "assists spell" "mates mates";gap:.6em 1.6em}
+  .practice-panel .assists{grid-template-columns:1fr}
+  .practice-panel .mates{grid-template-columns:repeat(4,1fr)}
+  .practice-panel .levels .ms:has(+.practice-step){min-width:3.4em}
+  .practice-panel .mantra-book{padding-top:0;border:0}
 }
 @media(pointer:coarse){.practice-panel .hint{display:none}}
 `;

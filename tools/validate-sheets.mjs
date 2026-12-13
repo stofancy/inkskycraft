@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 const base = process.argv[2] ?? 'http://127.0.0.1:5177/';
 const out = process.argv[3] ?? '.shots/p0-09';
 mkdirSync(out, { recursive: true });
-const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: true,
-  args: ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--no-first-run'] });
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', headless: true,
+  args: [...(process.env.SHOT_NOVK ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=vulkan', '--enable-features=Vulkan']), '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--no-first-run'] });
 const report = { base, errors: [], warnings: [], frames: [] };
 try {
   const page = await browser.newPage();
@@ -43,13 +43,18 @@ try {
     if (rejected!==4) throw new Error('错误元数据未拒绝');
     return { loopFrame: p.frame, onceFinished: true, pingpongFrames: frames, eventDirections: directions, rejectedSpecs: rejected, events };
   });
-  report.live = await scene.evaluate(async () => {
+  report.live = await scene.evaluate(async software => {
     const g=window.__game,a=window.__sheets; const start={time:g.world.time,frames:a.entries.map(e=>e.entity.frame),events:a.events.length};
-    await new Promise(r=>setTimeout(r,5200));const end={time:g.world.time,frames:a.entries.map(e=>e.entity.frame),events:a.events.length};
+    const now = performance.now();
+    // 纯软件渲染时主循环会丢掉积压的步数。等游戏实际走过同样时长，留下真实耗时。
+    if (software) {
+      while (g.world.time - start.time < 5.2 && performance.now()-now < 45000) await new Promise(requestAnimationFrame);
+    } else await new Promise(r=>setTimeout(r,5200));
+    const end={time:g.world.time,frames:a.entries.map(e=>e.entity.frame),events:a.events.length};
     if(end.time-start.time<3 || end.events <= start.events)throw new Error('实时播放或命中回调没有推进');
     if(a.entries[1].playback === a.entries[8].playback)throw new Error('伙伴共用播放状态');
-    return {start,end};
-  });
+    return {start,end,elapsedMs:Math.round(performance.now()-now)};
+  }, !!process.env.SHOT_NOVK);
   await page.click('#pause');
   report.pause = await scene.evaluate(async () => {
     const g=window.__game, start=g.world.time,frames=window.__sheets.entries.map(e=>e.entity.frame);

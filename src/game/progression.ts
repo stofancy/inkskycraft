@@ -31,7 +31,7 @@ const TALENT_MAP = new Map<string, Talent>(TALENTS.map((t) => [t.id, t]));
 const RING_N = 32;
 const ringScratch = new Float32Array((RING_N + 1) * 2);
 
-interface Field { x: number; y: number; r: number; t: number; damage: number; clear: boolean; source: DamageSource; follow?: boolean }
+interface Field { x: number; y: number; r: number; t: number; damage: number; clear: boolean; source: DamageSource; follow?: boolean; pin?: boolean }
 // 每次扫过独立记命中，避免折返时同一目标被同一次斩击反复结算。
 interface Echo {
   pts: number[]; t: number; duration: number; damage: number; seen: Set<Enemy>;
@@ -48,6 +48,8 @@ export class Progression {
   private pastOffers: { weapon: string; ids: string[] }[] = [];
   private signals = new Map<string, { timer: number; triggers: number }>();
   private circles: Circle[] = [];
+  private readonly circleBurnAt = new WeakMap<Enemy, number>();
+  private readonly pinHits = new Set<Enemy>();
   private time = 0;
 
   constructor(readonly w: CombatWorld) {}
@@ -67,7 +69,7 @@ export class Progression {
   }
 
   get bombMods() {
-    return { duration: 2.6, damageScale: (1 + (this.bombLevel - 1) * 0.1) * (this.has('I4') ? 1.15 : 1) };
+    return { grade: Math.min(3, this.bombLevel - 1), damageScale: (1 + (this.bombLevel - 1) * 0.1) * (this.has('I4') ? 1.15 : 1) };
   }
 
   resetRun(): void {
@@ -318,6 +320,13 @@ export class Progression {
     if (this.fields.length > 24) this.fields.shift();
   }
 
+  addSealPin(x: number, y: number): void {
+    const old = this.fields.find(f => f.pin && f.x === x && f.y === y);
+    if (old) { old.t = 4; return; }
+    this.addField(x, y, 140, 4, 26);
+    this.fields[this.fields.length - 1].pin = true;
+  }
+
   draw(r: Renderer): void {
     for (let fi = 0; fi < this.fields.length; fi++) {
       const f = this.fields[fi];
@@ -359,7 +368,9 @@ export class Progression {
       const c = this.circles[i];
       const prev = c.t;
       c.t = Math.min(4, c.t + dt);
-      const ticks = Math.floor(c.t / c.interval) - Math.floor(prev / c.interval);
+      const beat = Math.floor((c.t + 1e-8) / c.interval);
+      const ticks = beat - Math.floor((prev + 1e-8) / c.interval);
+      const at = this.time - dt - prev + beat * c.interval;
       const bb = c.bb;
       for (const e of this.w.enemies) {
         if (e.x < bb.minX || e.x > bb.maxX || e.y < bb.minY || e.y > bb.maxY) continue;
@@ -368,7 +379,9 @@ export class Progression {
           c.seen.add(e);
           if (!e.phaseLock && !e.def.boss && !e.parent?.phaseLock) e.sealed = Math.max(e.sealed, 4 - c.t);
         }
-        if (ticks) {
+        // 圈可交叠和补画。以实际节拍计时，重叠处每个敌人仍只受每秒两次（重墨四次）灼伤。
+        if (ticks && at - (this.circleBurnAt.get(e) ?? -Infinity) >= c.interval - 1e-8) {
+          this.circleBurnAt.set(e, at);
           this.w.damage(e, ticks * 22 * this.brushMods.damageScale, e.x, e.y, true, 'ink');
           this.w.fx.hit(e.x, e.y, [1.7, 0.35, 0.15], 3);
         }
@@ -377,7 +390,7 @@ export class Progression {
     }
     this.circles.length = cw;
 
-    // 墨池原地压缩 + 平方距离
+    // 定影针之间只取一次灼伤，仍可和留圈、泼墨池配合。
     let fw = 0;
     for (let i = 0; i < this.fields.length; i++) {
       const f = this.fields[i];
@@ -387,9 +400,11 @@ export class Progression {
         if (f.damage) {
           for (let j = 0; j < this.w.enemies.length; j++) {
             const e = this.w.enemies[j];
-            if (!this.w.targetable(e)) continue;
+            if (!this.w.targetable(e) || (f.pin && this.pinHits.has(e))) continue;
             const dx = e.x - f.x, dy = e.y - f.y, rr = f.r + e.radius;
-            if (dx * dx + dy * dy < rr * rr) this.w.damage(e, f.damage * dt, e.x, e.y, true, f.source);
+            if (dx * dx + dy * dy >= rr * rr) continue;
+            if (f.pin) this.pinHits.add(e);
+            this.w.damage(e, f.damage * dt, e.x, e.y, true, f.source);
           }
         }
         if (f.clear) {
@@ -407,6 +422,7 @@ export class Progression {
       }
     }
     this.fields.length = fw;
+    this.pinHits.clear();
 
     // 按真实笔长推进，让稀疏和密集采样的笔锋速度一致。跨帧经过的线段都要判定。
     let ew = 0;

@@ -9,11 +9,13 @@ interface Cue {
   gain: number;
   foreground?: boolean;
   focus?: [hold: number, depth: number];
+  trim?: [offset: number, hold: number];
 }
 
 const shot = { gap: .28, rest: .32, gain: .55 };
 const impact = { gap: .27, rest: .19, gain: .66 };
 const pickups = { group: 'pickup', gap: .38, rest: .22, gain: .48 };
+const release: Cue = { group: 'bomb', gap: .6, gain: .84, foreground: true, focus: [.67, .36] };
 const cues: Record<Clip, Cue> = {
   shot_red: shot, shot_blue: shot, shot_purple: shot,
   hit: impact, hit_armor: impact,
@@ -29,6 +31,19 @@ const cues: Record<Clip, Cue> = {
   seal: { gap: .24, gain: .81, foreground: true, focus: [.4, .44] },
   warning: { gap: .7, gain: .8, foreground: true, focus: [.75, .32] },
   bomb: { gap: .6, gain: .79, foreground: true, focus: [.65, .28] },
+  bomb_red: release, bomb_blue: release, bomb_purple: release,
+  // 前四字轻扫，第五字重落。一次压低远景，避免随落字抽动音量。
+  mantra_start: { gap: .6, gain: .76, foreground: true, focus: [1.17, .42] },
+  mantra_hit: { gap: .075, gain: .87, foreground: true },
+  mantra_finale: { gap: .6, gain: .7, foreground: true },
+  paper_wind: { gap: .62, gain: .68, foreground: true },
+  paper_open: { gap: .55, gain: .72, foreground: true },
+  paper_grab: { gap: .38, gain: .64 },
+  paper_hook: { gap: .6, gain: .81, foreground: true, focus: [.47, .46] },
+  paper_cut: { group: 'boss:paper_cut', gap: .18, gain: .83, foreground: true, focus: [.25, .57] },
+  paper_stamp: { gap: .52, gain: .76, foreground: true, focus: [.37, .47] },
+  // 逐节烧尽时收住连续的小爆裂，龙头的最后一击由原有大爆炸发声。
+  paper_burn: { gap: 2.8, gain: .79, foreground: true, focus: [2.23, .46] },
   graze: { gap: .36, rest: .19, gain: .54 },
   medal: { ...pickups, gain: .32 }, item: pickups, water: pickups,
   counter_success: { gap: .44, gain: .62, foreground: true, focus: [.23, .58] },
@@ -52,17 +67,29 @@ const cues: Record<Clip, Cue> = {
 
 // 共享录音也需区分危险预警与背景动作，避免敌方的密集攻击压掉玩家反馈。
 const overrides: Partial<Record<Effect, Cue>> = {
+  // 落字与拾取、挡弹共用音源，不能互相吞掉提示。
+  mantra_swell: { group: 'mantra_swell', gap: .6, gain: .43, foreground: true, focus: [1.17,.42] },
+  mantra_drop: { group: 'mantra_drop', gap: .15, gain: .48, foreground: true },
+  mantra_metal: { group: 'mantra_metal', gap: .15, gain: .42, foreground: true },
+  mantra_thunder: { group: 'mantra_thunder', gap: .6, gain: .55, foreground: true },
   powerup: { group: 'powerup', gap: .75, gain: .45, foreground: true },
+  // 破招以筝扫弦接住爆裂声，危险预警的长锣仍能独立起音。
+  boss_phase: { group: 'boss_phase', gap: .7, gain: .65, foreground: true, focus: [.38, .46] },
   enemy_shot: { group: 'enemy', gap: .5, rest: .35, gain: .14 },
   enemy_shot_big: { group: 'enemy', gap: .5, rest: .35, gain: .28 },
   missile: { group: 'missile', gap: 1.08, rest: .74, gain: .32 },
+  'move:dash': { group: 'move:dash', gap: .23, gain: 1, foreground: true },
+  // 决死最短只有 400 毫秒。越过预警的鼓点直接敲锣，收短余响给泼墨或坠机。
+  'move:deathbomb': { group: 'move:deathbomb', gap: .4, gain: .81, foreground: true, focus: [.32, .25], trim: [.155, .265] },
   player_die: { group: 'death', gap: .55, gain: .88, foreground: true, focus: [.73, .29] },
   thunder: { group: 'thunder', gap: .46, gain: .8, foreground: true },
 };
 
 // 同一动作保留结果音。光束蓄力仍须独立预警。
 export const yieldTo: Partial<Record<Effect, Effect[]>> = {
-  brush_release: ['plank', 'festival', 'seal'],
+  brush_release: ['plank', 'festival', 'seal', 'boss:paper_cut'],
+  slash: ['boss:paper_cut'],
+  'move:cut': ['boss:paper_cut'],
   counter_success: ['seal'],
   laser_fire: ['thunder'],
 };

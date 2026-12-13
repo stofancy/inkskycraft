@@ -93,12 +93,8 @@ function* takeSign(g: G, body: Enemy, nodes: Enemy[], cue: SignOffer): Co {
       body.data.firstNode = i;
       body.data.weakLabel = signs[i].name + '归你';
       cue.prompt = signs[i].name + '印随行';
-      g.spawn({ ...Node, invulnerable: true, ai: followPlayer }, focus.x, focus.y, a => {
-        a.data.contentRole = 'prop';
-        a.data.decorative = true;
-        a.data.skySeal = i;
-        a.tint = focus.tint;
-      });
+      g.chapterPath.skySeal = i;
+      carrySign(g, i, focus.x, focus.y);
       g.fx.burst(focus.x, focus.y, 30, 180, focus.tint);
       g.fx.shockwave(focus.x, focus.y, 175, 6, .46);
       g.sfx('counter_success');
@@ -157,8 +153,20 @@ export function* chooseSign(g: G, body: Enemy): Co {
   for (const n of nodes) if (!n.dead) g.remove(n);
 }
 
+function carrySign(g: G, i: number, x: number, y: number) {
+  return g.spawn({ ...Node, invulnerable: true, ai: followPlayer }, x, y, a => {
+    a.data.contentRole = 'prop';
+    a.data.decorative = true;
+    a.data.skySeal = i;
+    a.tint = [...signs[i].tint];
+  });
+}
+
 export function heldSign(g: G) {
-  return g.liveEnemies().find(n => n.data.skySeal != null);
+  const current = g.liveEnemies().find(n => n.data.skySeal != null);
+  const i = g.chapterPath.skySeal;
+  if (current || i == null) return current;
+  return carrySign(g, i, g.player.x + 48, g.player.y + 24);
 }
 
 export function activate(g: G, body: Enemy, ally?: Enemy) {

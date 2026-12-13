@@ -86,5 +86,12 @@ export const LanternFox=def('lanternfox',65,function*(e,g){
 });
 export const BridgeBreaker=def('bridgebreaker',220,function*(e,g){
   e.data.weakWeapon='red';e.data.weakLabel='刃 · 桥吊';yield* e.moveTo(e.x,200,2);
-  for(let k=0;k<3;k++){const side=k%2===0?-1:1;g.fx.charge(e.x+side*55,e.y,45,1,[1,.5,.2]);yield* g.wait(1);g.laser(e.x+side*55,e.y,PI/2+side*.18,{warn:1,duration:1,width:12,color:'amber',follow:e});yield* g.wait(2.5/g.difficulty.aggression);}yield* exit(e,g);
+  // 两场桥吊各封一侧。蓄力、预警和实弹共用炮口，收束后直接撤走。
+  const muzzle=e.anchor('muzzle');
+  g.fx.charge(muzzle.x,muzzle.y,45,1,[1,.5,.2]);
+  yield* g.wait(1);
+  const beam=g.laser(muzzle.x,muzzle.y,PI/2+(e.data.dir ?? -1)*.18,
+    {warn:1,duration:1,width:12,color:'amber',follow:e,anchor:'muzzle'});
+  yield* g.until(()=>beam.dead);
+  e.vel(-PI/2,160);
 });

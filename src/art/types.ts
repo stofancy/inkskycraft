@@ -36,6 +36,8 @@ export interface SpriteDef {
   pivot?: [number, number];
   draw?(ctx: CanvasRenderingContext2D, frame: number): void;
   glow?(ctx: CanvasRenderingContext2D, frame: number): void;
+  /** 按实战最大显示比例烘焙底色，不改变逻辑尺寸与发光精度。0 只用于底色完全透明的精灵。 */
+  albedoScale?: number;
   /** 散射灯晕只需一倍采样，金属轮廓和笔触仍按画质烘焙。 */
   softGlow?: boolean;
   /**

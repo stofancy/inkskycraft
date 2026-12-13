@@ -115,6 +115,9 @@ export interface HudState {
   difficulty: string;
   companions?: { name: string; level: number; xp: number; kind?:string; role?:string; active?:number; count?:number }[];
   passives?: { id:string; name:string; icon:string; timer:number; triggers:number }[];
+  casting?: WeaponColor;
+  freeBridge?: boolean;
+  bombBlocked?: boolean;
   growth?: { brush: number; bomb: number; talents: number };
   combo?: string;
   activeMoves?: { feedback: string; history: string; quickId?: string; guardPending?: boolean; moves: { id: string; name: string; input: string; cost: number; cooldown: number; available: boolean }[] };
@@ -180,6 +183,7 @@ export interface ScreenData {
   progress?: number;
   choices?: ChoiceCard[];
   choiceTitle?: string;
+  choiceHeading?: string;
   choiceHint?: string;
   loadout?: Loadout;
   moves?: { name: string; input: string; effect: string; window?: number; cost?: number }[];
@@ -241,6 +245,8 @@ export type Sfx =
   | `move:${string}` | `companion:${string}` | `boss:${string}`
   | 'explode_s' | 'explode_m' | 'explode_l' | 'explode_boss'
   | 'graze' | 'item' | 'item_bomb' | 'item_ink' | 'powerup' | 'weapon_change' | 'medal'
+  | 'mantra_start' | 'mantra_hit' | 'mantra_finale'
+  | 'mantra_swell' | 'mantra_drop' | 'mantra_metal' | 'mantra_thunder'
   | 'bomb' | 'bomb_red' | 'bomb_blue' | 'bomb_purple'
   | 'brush_start' | 'brush_release' | 'bullet_time' | 'slash' | 'seal'
   | 'roar' | 'ricochet' | 'rush' | 'plank' | 'safe' | 'lamp' | 'festival'
@@ -254,7 +260,7 @@ export type Sfx =
   | `move:${MoveId}`;
 
 export type MusicId =
-  | 'title' | 'stage1' | 'stage2' | 'stage3' | 'raid' | 'race'
+  | 'title' | 'stage1' | 'stage2' | 'stage3' | 'raid' | 'paper' | 'race'
   | 'boss' | 'mirage' | 'kun' | 'finalboss' | 'clear' | 'gameover' | 'ending';
 
 export interface BeatInfo {

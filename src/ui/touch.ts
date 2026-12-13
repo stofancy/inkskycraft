@@ -1,5 +1,6 @@
 import type { Input } from '../core/input';
 import type { Action, HudState } from '../types';
+import { bombAction, spellTitle } from './mantra';
 
 const BUTTONS = [
   ['shoot', '射击'], ['weapon', '换色'], ['focus', '集中'], ['pause', '暂停'],
@@ -10,7 +11,8 @@ const BUTTONS = [
 export function bindTouchMoves(root: HTMLElement) {
   const move = root.querySelector<HTMLButtonElement>('[data-touch=move]');
   const guard = root.querySelector<HTMLButtonElement>('[data-touch=guard]');
-  if (!move || !guard) return;
+  const bomb = root.querySelector<HTMLButtonElement>('[data-touch=bomb]');
+  if (!move || !guard || !bomb) return;
   type Move = NonNullable<HudState['activeMoves']>['moves'][number];
   function paint(key: HTMLButtonElement, label: string, hint: string, state: string) {
     if (key.firstElementChild!.textContent !== label) key.firstElementChild!.textContent = label;
@@ -30,6 +32,14 @@ export function bindTouchMoves(root: HTMLElement) {
     if (picked) show(move, picked, picked.name.slice(-2));
     else paint(move, '招式', '按指令', 'wait');
     if (shield) show(guard, shield, '护身');
+    const action = bombAction(hud);
+    const color = hud.casting ?? hud.weapon;
+    if (bomb.dataset.spell !== color) bomb.dataset.spell = color;
+    if (action === '请老盾') paint(bomb, '请老盾', '不耗泼墨', 'near');
+    else if (action === '反制') paint(bomb, '泼墨', '免费反制', 'near');
+    else if (action === '泼墨中') paint(bomb, spellTitle(color).slice(-2), action, 'off');
+    else if (action === '泼墨') paint(bomb, '泼墨', spellTitle(color).slice(-2) + '·' + (hud.growth?.bomb ?? 1) + '级', 'armed');
+    else paint(bomb, '泼墨', action, 'off');
   };
 }
 
@@ -55,7 +65,7 @@ export class TouchControls {
         <div class="touch-rose"><i></i></div><span>滑动飞行</span>
       </div>
       <div class="touch-keys">${BUTTONS.map(([id, label]) =>
-        `<button type="button" data-touch="${id}">${id === 'move' || id === 'guard' ? `<b>${label}</b><small></small>` : label}</button>`).join('')}</div>`;
+        `<button type="button" data-touch="${id}">${id === 'move' || id === 'guard' || id === 'bomb' ? `<b>${label}</b><small></small>` : label}</button>`).join('')}</div>`;
     root.append(style, this.deck);
     this.stick = this.deck.querySelector('.touch-steer')!;
     this.deck.addEventListener('pointerdown', this.press);
@@ -218,7 +228,8 @@ const CSS = /* css */ `
 .touch-keys{width:65%;padding:5px 7px 6px 1px;display:grid;gap:4px;grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr}
 .touch-keys button{font:inherit;color:var(--paper);touch-action:none;border:1px solid #c2ab7659;border-radius:3px;
   background:linear-gradient(#c5ac7426,#a6884f0a);letter-spacing:.04em;-webkit-tap-highlight-color:transparent}
-.touch-keys button[data-touch=bomb]{background:#842b22;color:#ffe6b6;border-color:#c8614b}
+.touch-keys button[data-state=armed]{background:color-mix(in srgb,var(--spell) 20%,#0d1013);color:#fff3da;border-color:var(--spell)}
+.touch-keys button[data-state=armed] small{color:var(--spell)}
 .touch-keys button[data-state]{padding:0;line-height:1.1;white-space:nowrap}
 .touch-keys button[data-state] small{display:block;margin-top:2px;font-size:clamp(10px,3vw,13px);letter-spacing:0;color:#d9c9a6}
 .touch-keys button[data-state=ready]{color:#ffe1a7;border-color:var(--gold2);background:linear-gradient(#a570393d,#a6884f12)}
@@ -236,7 +247,11 @@ const CSS = /* css */ `
 .touch-wings .touch-deck{background:none;border:0;max-width:none;font-size:clamp(13px,2vw,19px)}
 .touch-wings .touch-steer,.touch-wings .touch-keys{width:min(320px,var(--wing));padding:4px;gap:3px}
 .touch-wings .touch-keys{background:#0e1516cd}
-@media(max-width:660px){.touch-wings .touch-keys button[data-state] small{font-size:11px}}
+@media(max-width:660px){
+  .touch-wings .touch-keys button[data-state] small{font-size:11px}
+  /* 手动射击占一列，给最长的「不耗泼墨」预留位置，切换施放状态不挪动其他按键。 */
+  .touch-wings .touch-deck.manual .touch-keys{grid-template-columns:repeat(3,1fr) minmax(46px,1fr)}
+}
 @media(max-height:600px){
   .touch-wings .host{padding-top:10px}
   .touch-wings .quick-status{font-size:11px;line-height:1.15}
@@ -245,6 +260,10 @@ const CSS = /* css */ `
   .touch-wings .rescue,.touch-wings .loadout{padding:0}
   .touch-wings .rescue-count{white-space:nowrap;gap:.45em;font-size:13px}
   .touch-wings .presentation-dock{grid-template-rows:34px 82px 20px}
+  .ik.touch-wings:not(.compact) :is(.card,.warn){gap:6px}
+  .ik.touch-wings:not(.compact) :is(.c-no,.w-en){display:none}
+  .ik.touch-wings:not(.compact) :is(.chapter-seal,.warning-seal){width:23px;height:26px;font-size:17px}
+  .ik.touch-wings:not(.compact) :is(.c-t,.w-name){font-size:16px;letter-spacing:.03em}
   .ik.touch-wings:not(.compact) .dialogue-text{font-size:13px;min-height:0;line-height:1.3}
   .ik.touch-wings:not(.compact) .speaker{min-height:0;padding:0;margin:0}
   .ik.touch-wings:not(.compact) .portrait,.touch-wings .c-s,.touch-wings .w-sub{display:none}
@@ -252,5 +271,9 @@ const CSS = /* css */ `
 @media(max-height:380px){
   .touch-wings .host .stage,.touch-wings .score .lbl,.touch-wings .quick-status{display:none}
   .touch-wings .host .stock,.touch-wings .host .loadout{margin-block:0}
+}
+@media(max-height:350px){
+  .touch-wings .field-record{display:none}
+  .touch-wings .host.l .hud{gap:1px}
 }
 `;

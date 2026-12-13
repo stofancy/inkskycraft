@@ -118,7 +118,7 @@ export const STAGE2:StageDef={
   *script(g:G):Co {
     if(!g.seekingCheckpoint){g.card(this.title,this.subtitle);yield* g.wait(2.3);}
     let index=0;
-    const route:Passage={side:-1,path:'open',start:0,time:0,hover:0,held:0,picked:0};
+    const route:Passage={side:-1,path:g.chapterPath.lane??'open',start:0,time:0,hover:0,held:0,picked:0};
     for(let c=0;c<river.length;c++){
       const pace=[80,112,90,122][c];
       g.bg(0,[.15,.52,.85,.25][c],3);
@@ -135,10 +135,23 @@ export const STAGE2:StageDef={
       for(let i=0;i<river[c].length;i++,index++){
         if(!g.checkpoint(waveCheckpoint(index*2)) && !g.checkpoint(waveCheckpoint(index*2+1)))continue;
         const w=river[c][i];
+        // 救援发生在本段第 4 场。练后面的波次时只重建仍在场的船，不重发奖励。
+        const saved=g.chapterPath.escort;
+        if(i>=4 && saved?.stretch===c){
+          bank=saved.side;
+          if(c===2) route.side=bank;
+          if(!escort && (i===4 || 'haul' in w && w.haul!=='out')){
+            const boat=spawnBoat(g,i===4 ? 450+bank*182 : 450,i===4 ? 745 : 585);
+            boat.mirror=bank>0;
+            Object.assign(boat.data,{cue:"castOff",savedAt:g.t-2,savedX:boat.x,savedY:boat.y});
+            escort={boat,side:bank};
+          }
+        }
         if('mission' in w){
           g.scrollSpeed(32,1);
           yield* retreat(g,.65);
           escort=yield* rescue(g,w.mission);
+          g.chapterPath.escort=escort ? {stretch:c,side:escort.side} : undefined;
           if(escort){
             bank=escort.side;
             g.bg(2,.24+.17*g.rescued,1.5);
@@ -149,10 +162,11 @@ export const STAGE2:StageDef={
         if(c===3 && i===7){
           g.bg(0,.05,2);g.bg(3,.9,2);g.scrollSpeed(38,2);
         }
+        const openBank=saved?.stretch===c ? saved.side : undefined;
         if('haul' in w) yield* haul(g,w,escort);
-        else if('fork' in w) yield* passage(g,w,route,escort?.side);
+        else if('fork' in w) yield* passage(g,w,route,openBank);
         else if('chase' in w) yield* chase(g,w,escort);
-        else yield* attack(g,w,i%2 ? -bank : bank,i===4 ? escort : undefined,i===5 ? escort?.side : undefined);
+        else yield* attack(g,w,i%2 ? -bank : bank,i===4 ? escort : undefined,i===5 ? openBank : undefined);
         if(i===5 && !('haul' in w)) escort=undefined;
         if(i===4 && c<3) yield* g.growthChoice(c+1);
         if(i===1 || i===4 || i===6) g.drop('p',450+(i%3-1)*180,240);

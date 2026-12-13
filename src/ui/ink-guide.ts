@@ -3,6 +3,7 @@ import { deckHeight, drawBridgeAnchor, drawRescueBridge, porterX } from '../art/
 import { hitMark } from './impact-map';
 import { drawRaceHud } from './lantern-race';
 import { drawConvoy } from '../art/convoy';
+import { drawPaperBattle } from '../art/paper-battle';
 import { drawStoneChoice } from '../art/mountain-stone';
 import { drawFirstArt, firstArtLesson } from '../art/first-art';
 import { drawFeatherRain, drawSwordSweep } from '../art/sword-sweep';
@@ -96,7 +97,8 @@ function heading(c: Ctx, s: InkTrial, w: World) {
     held && s.ready ? jade : error ? '#ffb498' : white, true);
   if (!held && s.canAssist) {
     wash(c, low + 68, 40, 540);
-    text(c, (w.input.device === 'touch' ? '点泼墨' : pad ? '按 B' : '按 X') + ' 请老盾代笔 · 无奖励', 450, low + 68, 23, gold);
+    const ask = w.input.device === 'touch' ? '点「请老盾」' : (pad ? '按 B' : '按 X') + ' 请老盾';
+    text(c, ask + '代笔 · 无奖励', 450, low + 68, 23, gold);
   }
 }
 
@@ -211,6 +213,7 @@ function drawGate(c: Ctx, w: World, gate: Enemy) {
 
 // 实战提示贴在缆绳和雷柱上，只占用目标附近的空间，战机和敌弹保持可见。
 function fieldCue(c: Ctx, e: Enemy, w: World) {
+  if (e.data.cue === 'paper') return drawPaperBattle(c, w, e);
   if (e.data.cue === 'featherRain') {
     const hilt = w.enemies.find(n => !n.dead && n.data.cue === 'swordSweep');
     if (hilt) drawSwordSweep(c, w, hilt);
@@ -249,7 +252,7 @@ function drawRaid(c: Ctx, w: World) {
   const compact = w.r.playCss.w > innerWidth * .8 && w.r.playCss.y < 68;
   const y = compact && w.player.y < 1070 ? 1150 : 52;
   c.save();
-  if (!e.dead && !raid.ending && s.resolved >= 0) {
+  if (!w.mantra.cast && !e.dead && !raid.ending && s.resolved >= 0) {
     wash(c, y, 50, 600);
     text(c, '吞桥兽', 292, y, 31, gold, true);
     c.fillStyle = '#513934';
@@ -336,7 +339,8 @@ function drawRaid(c: Ctx, w: World) {
   if (!built && !raid.ending) demonstration(c, s, active);
   const guide = w.input.device === 'touch' ? '手指在战场向右画' : w.input.device === 'gamepad' ? '按住 RT 向右推摇杆' : '鼠标拖画或按住 C 向右画';
   let hint = '';
-  if (raid.ending) hint = w.rescued ? w.rescued + ' 人上岸 · 将回援铜雀战' : '桥工退守左岸';
+  if (raid.ending) hint = !w.rescued ? '桥工退守左岸' :
+    w.returnTrip ? '本趟 ' + w.rescued + ' 人上岸' : w.rescued + ' 人上岸 · 将回援铜雀战';
   else if (!built && ((active && s.bank >= 0) || s.errorUntil > raid.time)) hint = s.hint;
   else if (raid.returning) hint = '拦住了！火球正飞回去';
   else if (covered) hint = '墨墙已就位，等火球撞上来';
@@ -349,14 +353,15 @@ function drawRaid(c: Ctx, w: World) {
   else if (raid.exposed) hint = '兽口已破甲，瞄准金环！';
   else if (raid.canSealFan) hint = '圈住紫弹，打破兽口护甲';
   else if (!e.dead) hint = '护送桥工到右岸';
-  if (hint) {
+  // 泼墨时仍显示射向桥工的火球路径，暂时收起常驻血条和画笔提示。
+  if (hint && (!w.mantra.cast || raid.ending)) {
     const h = Math.abs(w.player.y - 866) < 90 ? 1050 : 866;
     wash(c, h, 53, Math.min(880, hint.length * 34 + 168));
     text(c, hint, 450, h, 32, covered ? jade : a ? white : gold, true);
-    if (raid.waiting && !active && s.canAssist) {
-      const ask = w.input.device === 'touch' ? '点泼墨' : w.input.device === 'gamepad' ? '按 B' : '按 X';
-      const time = s.idle >= 20 ? ` · ${Math.ceil(30 - s.idle)} 秒后撤离` : ' · 你来护送';
-      const msg = ask + ' 请老盾搭桥' + time;
+    if (!active && raid.canAssist) {
+      const ask = w.input.device === 'touch' ? '点「请老盾」搭桥' : (w.input.device === 'gamepad' ? '按 B' : '按 X') + ' 请老盾搭桥';
+      const time = raid.withdrawIn <= 7 ? ` · ${Math.ceil(raid.withdrawIn)} 秒后撤离` : ' · 不耗泼墨';
+      const msg = ask + time;
       wash(c, h + 62, 48, 186 + msg.length * 30);
       text(c, msg, 450, h + 62, 29, white);
     }
@@ -460,7 +465,8 @@ export class InkGuide {
 
   render(w: World, playing: boolean) {
     const s = w.trial, rescue = w.player.deathbombT > 0;
-    const cue = playing && !rescue && !s && !w.bridge ? w.enemies.find(e => !e.dead && (e.data.cue || e.data.bodyPhase === 'revoke') &&
+    // 结印到收招都给立绘、落字和神兽让位。靠施放状态自然恢复，保留仍在计时的救援与竞渡。
+    const cue = playing && !w.mantra.cast && !rescue && !s && !w.bridge ? w.enemies.find(e => !e.dead && (e.data.cue || e.data.bodyPhase === 'revoke') &&
       (e.data.cue !== 'castOff' || e.data.escortTarget || w.t-e.data.savedAt < 1.3)) : undefined;
     // 两排车共用一次示范。出招成功就收起整层，后排入场时不能重新挂出空画布。
     const mark = !w.player.alive && w.player.respawnT>.2 && w.player.respawnT<1.35 && w.lastImpact;

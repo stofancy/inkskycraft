@@ -505,13 +505,16 @@ export const Peng: EnemyDef = {
   boss: { name: '衡天 · 鹏', phases: 3, music: 'finalboss', departure: 'lift' },
   *ai(e, g) {
     const start = e.data.startPhase ?? 1;
-    const ally = heldSign(g);
+    const ally = start <= 2 ? heldSign(g) : undefined;
     activate(g, e, ally);
     e.invulnerable = true;
     e.x = 450;
     e.y = 316;
     const wings = pair(g, e, Wing, 'wingL', 'red', '断翼削风', 'wing');
-    for (const w of wings) w.invulnerable = true;
+    for (const [i, w] of wings.entries()) {
+      w.invulnerable = true;
+      if (start >= 2 && g.chapterPath.brokenWings?.[i]) g.remove(w);
+    }
     // 每道援雷点亮一条街，空缺处保持黑暗。无援时最后一笔仍能止住下坠。
     g.bg(7, 0);
     g.bg(6, 1, 1.5);
@@ -523,6 +526,7 @@ export const Peng: EnemyDef = {
     } else {
       // 演武直达鹏的任一招，保留原来的短入场。
       for (const w of wings) {
+        if (w.dead) continue;
         w.scaleX = .48;
         w.offRot = w.mirror ? -.22 : .22;
         g.fork(w.tween('scaleX', 1, .82, 'outBack'));
@@ -537,7 +541,7 @@ export const Peng: EnemyDef = {
       for (const w of wings) w.invulnerable = false;
       yield* g.phase(e, { hp: 1380, time: 29, name: '鹏断律' }, () => wingbeat(g, e, wings, ally));
     }
-    e.data.brokenWings = wings.map(w => w.dead);
+    e.data.brokenWings = g.chapterPath.brokenWings = wings.map(w => w.dead);
     e.invulnerable = e.data.decorative = true;
     e.data.weakWeapon = undefined;
     for (const w of wings) {

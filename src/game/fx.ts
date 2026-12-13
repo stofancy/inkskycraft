@@ -42,6 +42,7 @@ export class FxSystem implements Fx {
   /** 粒子数量倍率（画质）。 */
   density = 1;
   shakeEnabled = true;
+  private readonly motion = matchMedia('(prefers-reduced-motion: reduce)');
   private low: ParticleSystem;
   private high: ParticleSystem;
 
@@ -350,8 +351,12 @@ export class FxSystem implements Fx {
     const s = this.shakeEnabled ? this.trauma * this.trauma * 16 : 0;
     post.shake[0] = s * (Math.sin(time * 71.3) + Math.sin(time * 37.1) * 0.5) + (this.shakeEnabled ? this.impX : 0);
     post.shake[1] = s * (Math.cos(time * 63.7) + Math.cos(time * 29.3) * 0.5) + (this.shakeEnabled ? this.impY : 0);
+    if (this.shakeEnabled && !this.motion.matches) {
+      post.shake[0] += this.r.mantraShake[0];
+      post.shake[1] += this.r.mantraShake[1];
+    }
     post.zoom = 1 + (this.shakeEnabled ? this.trauma * this.trauma * 0.03 : 0);
-    post.flash = this.flashAmt;
+    post.flash = this.motion.matches ? Math.min(.1, this.flashAmt) : this.flashAmt;
     post.flashCol = this.flashCol;
     post.ca = this.caAmt > 0.01 ? 0.0015 + this.caAmt * 0.012 : 0;
     post.waves.length = 0;

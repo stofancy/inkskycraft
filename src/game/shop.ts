@@ -274,11 +274,11 @@ export class ShopSystem {
       s.sealCharges--;
       for (const poly of loops) {
         const bb = polyBounds(poly);
-        this.progression.addField((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2, 140, 4, 26);
+        this.progression.addSealPin((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2);
       }
     } else if (loops === undefined && sealed > 0) {
       s.sealCharges--;
-      this.progression.addField(pts[pts.length - 2], pts[pts.length - 1], 140, 4, 26);
+      this.progression.addSealPin(pts[pts.length - 2], pts[pts.length - 1]);
     }
   }
 }

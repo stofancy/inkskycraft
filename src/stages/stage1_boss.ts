@@ -5,168 +5,7 @@ import { sayLine } from './dialogue1';
 
 const PI = Math.PI;
 
-// ============================================================ 中 Boss · 纸龙
-
-const SEG_N = 12;        // 身体节数
-const SEG_GAP = 62;      // 相邻节弧长间距
-const SEG_FIRST = 78;    // 头到第一节的弧长
-
-/** 普通龙节掉勋章，朱签额外清屏并反伤龙头。 */
-const SerpentSeg: EnemyDef = { sprite: 'm_serpent_seg', hp: 50, score: 300, armor: 0.85, drops: 'medal', explosion: 's' };
-const SerpentTail: EnemyDef = { sprite: 'm_serpent_tail', hp: 80, score: 500, armor: 0.85, drops: 'medal', explosion: 's' };
-
-export const Serpent: EnemyDef = {
-  name: '纸龙', sprite: 'm_serpent_head', hp: 1, score: 30000, drops: ['p', 'bomb'], explosion: 'l',
-  boss: { name: '纸龙', phases: 2 },
-  *ai(e, g) {
-    const start = e.data.startPhase ?? 1;
-    // 头部轨迹历史（扁平 [x, y, cumArc]）：单趟二分/倒序推进采样，将 13 节 × 3 采样从 O(39*N) 降至 O(N)
-    const trailX: number[] = [e.x];
-    const trailY: number[] = [e.y];
-    const trailArc: number[] = [0];
-    const parts: Enemy[] = [];
-    const edict: EnemyDef = {
-      ...SerpentSeg, sprite: 'm_serpent_edict', score: 1200, drops: 'ink',
-      onDeath(s) {
-        g.fx.shockwave(s.x, s.y, 315, 9, .6);
-        g.clearBullets();
-        if (!e.invulnerable) g.damage(e, e.maxHp * .2, s.x, s.y, false, 'ink');
-        g.caption('', '朱签已断 · 清弹', 1.5);
-      },
-    };
-    let traveled = 0;
-    const arcOf = (i: number) => (i < SEG_N ? SEG_FIRST + i * SEG_GAP : SEG_FIRST + (SEG_N - 1) * SEG_GAP + 78);
-
-    // 单趟游标采样：按距头弧长递增顺序查询，复用上次索引 idx
-    let curIdx = 0;
-    const sampleAt = (distFromHead: number): [number, number] => {
-      const targetArc = traveled - distFromHead;
-      if (targetArc <= trailArc[0]) return [trailX[0], trailY[0]];
-      while (curIdx > 0 && trailArc[curIdx - 1] > targetArc) curIdx--;
-      if (curIdx <= 0) return [trailX[0], trailY[0]];
-      const a0 = trailArc[curIdx - 1], a1 = trailArc[curIdx];
-      const k = a1 > a0 ? (targetArc - a0) / (a1 - a0) : 0;
-      return [trailX[curIdx - 1] + (trailX[curIdx] - trailX[curIdx - 1]) * k, trailY[curIdx - 1] + (trailY[curIdx] - trailY[curIdx - 1]) * k];
-    };
-
-    e.run((function* (): Co {
-      let lx = e.x, ly = e.y;
-      for (;;) {
-        yield;
-        const dx = e.x - lx, dy = e.y - ly, d = Math.hypot(dx, dy);
-        if (d >= 2) {
-          traveled += d;
-          trailX.push(e.x);
-          trailY.push(e.y);
-          trailArc.push(traveled);
-          if (trailX.length > 700) { trailX.splice(0, 120); trailY.splice(0, 120); trailArc.splice(0, 120); }
-          const tgt = Math.atan2(dy, dx) - PI / 2;
-          let da = tgt - e.angle;
-          da = Math.atan2(Math.sin(da), Math.cos(da));
-          e.angle += da * Math.min(1, g.dt * 12);
-          lx = e.x; ly = e.y;
-        }
-        while (parts.length <= SEG_N && traveled >= arcOf(parts.length)) {
-          const i = parts.length;
-          const def = i === SEG_N ? SerpentTail : i % 4 === 1 ? edict : SerpentSeg;
-          const s = g.spawn(def, e.x, e.y, part => { part.data.contentRole = 'prop'; });
-          s.data.serp = true;
-          if (def === edict) {
-            s.data.edict = true;
-            s.data.weakWeapon = 'red';
-            s.data.weakLabel = '朱签';
-            s.glow = 2;
-          }
-          parts.push(s);
-        }
-        curIdx = trailX.length - 1;
-        for (let i = 0; i < parts.length; i++) {
-          const s = parts[i];
-          if (s.dead) continue;
-          s.invulnerable = e.invulnerable;
-          const a = arcOf(i);
-          const [fx, fy] = sampleAt(Math.max(0, a - 16));
-          const [px, py] = sampleAt(a);
-          const [bx, by] = sampleAt(a + 16);
-          s.x = px; s.y = py;
-          s.angle = Math.atan2(fy - by, fx - bx) - PI / 2;
-        }
-      }
-    })());
-    e.data.parts = parts;
-
-    // 三枚朱签各自维持一排封路弹。击破时整排熄灭，断节会保留到盘龙阶段。
-    const intact = () => parts.filter(s => !s.dead);
-    e.invulnerable = true;
-    yield* e.moveTo(450, 215, 1.6, 'outQuad');
-    sayLine(g, 'M1-PD-IN');
-    e.invulnerable = false;
-    if (start <= 1) {
-      e.data.weakLabel = '拆红签 · 清弹伤龙';
-      yield* g.phase(e, { hp: 560, time: 19, name: '封桥令 · 打断发红的龙节' }, function* (): Co {
-        g.fork((function* (): Co {
-          yield* g.wait(1);
-          for (;;) {
-            const seals = intact().filter(s => s.data.edict && s.y > 0);
-            for (const s of seals) g.fx.charge(s.x, s.y, 44, .65, [1.5, .35, .1]);
-            yield* g.wait(.65);
-            for (const s of seals) {
-              if (s.dead) continue;
-              // 把纸符排成一道下落的短墙，可绕开、横斩或整簇圈回。
-              for (let i = -2; i <= 2; i++) {
-                g.shoot(s.x + i * 33, s.y, PI / 2, 165, { shape: 'petal', color: 'magenta', size: 10 });
-              }
-            }
-            const mouth = e.anchor('mouth');
-            g.fan(mouth.x, mouth.y, g.aim(mouth.x, mouth.y), 3, .48, 200, { shape: 'rice', color: 'cyan' });
-            yield* g.wait(1.9 / g.difficulty.aggression);
-          }
-        })());
-        for (let t = 0; ; t += g.dt) {
-          e.x = 450 + 310 * Math.sin(.95 * t);
-          e.y = 215 + 135 * Math.sin(1.9 * t);
-          yield;
-        }
-      });
-    }
-
-    e.data.weakLabel = '断节处没有飞弹';
-    sayLine(g, 'M1-PD-ROLL', { spaced: true });
-    yield* g.phase(e, { hp: 620, time: 21, name: '盘龙阵 · 从断节处穿过弹环' }, function* (): Co {
-      const cx = 450, cy = 365, radius = 248;
-      yield* e.moveTo(cx, cy - radius, .85);
-      g.fork((function* (): Co {
-        yield* g.wait(1.1);
-        for (;;) {
-          // 弹道沿龙身向外扩散，不把断节留下的空位重新均分。
-          for (const s of intact()) s.glow = 2.5;
-          yield* g.wait(.6);
-          for (const s of intact()) {
-            const angle = Math.atan2(s.y - cy, s.x - cx);
-            s.glow = s.data.edict ? 2 : 1;
-            for (const speed of [130, 175]) {
-              g.shoot(s.x, s.y, angle, speed, { shape: 'orb', color: 'magenta', size: 10 });
-            }
-          }
-          yield* g.wait(.55);
-          const m = e.anchor('mouth');
-          const force = intact().some(s => s.data.edict) ? 5 : 3;
-          g.fan(m.x, m.y, g.aim(m.x, m.y), force, .85, 195, { shape: 'flame', color: 'amber' });
-          yield* g.wait(1.35 / g.difficulty.aggression);
-        }
-      })());
-      for (let angle = -PI / 2; ; angle += 1.18 * g.dt) {
-        e.x = cx + radius * Math.cos(angle);
-        e.y = cy + radius * Math.sin(angle);
-        yield;
-      }
-    });
-    for (const s of intact()) {
-      g.fx.explosion(s.x, s.y, 's');
-      g.remove(s);
-    }
-  },
-};
+export { Serpent } from './paper-battle';
 
 // ============================================================ 守晨 · 铜雀六诀
 interface SparrowParts {
@@ -579,6 +418,10 @@ export const Sparrow: EnemyDef = {
     const start = e.data.startPhase ?? 1;
     const wings = [false, true].map(mirror =>
       mark(g.attach(e, Wing, 'wingL', { mirror }), 'red', mirror ? '右翼炮' : '左翼炮'));
+    if (start > 1) for (const [i, wing] of wings.entries()) {
+      wing.hp = g.chapterPath.sparrowWingHp?.[i] ?? wing.hp;
+      if (wing.hp === 0) g.remove(wing); // 保留左右索引，断翼侧的尾剑仍挥空，不再结算击破。
+    }
     const tail = g.attach(e, {
       sprite: 'b_sparrow_tail', hp: 1, invulnerable: true, noCollide: true,
       deform: { sway: .045, speed: 3, weight: [.1, 1] },
@@ -589,6 +432,8 @@ export const Sparrow: EnemyDef = {
     const parts = { body: e, wings, tail, core };
     const phase = (opts: PhaseOpts, attack: (g: G, parts: SparrowParts) => Co) =>
       g.phase(e, opts, function* () {
+        // 只记开招时的残血。此招内新拆的翼要留给重练时再打。
+        g.chapterPath.sparrowWingHp = wings.map(w => w.dead ? 0 : w.hp);
         g.fork(guardBack(g, tail));
         yield* attack(g, parts);
       });

@@ -1,4 +1,4 @@
-import type { Action, InputState, WeaponColor } from '../types';
+import type { Action, InputState, MoveId, WeaponColor } from '../types';
 
 const KEYMAP: Record<string, Action[]> = {
   ArrowUp: ['up'], KeyW: ['up'],
@@ -18,6 +18,12 @@ const DIRECT_WEAPON: Record<string, WeaponColor> = {
   Digit1: 'red', Digit2: 'blue', Digit3: 'purple',
 };
 
+type MoveShortcut = Exclude<MoveId, 'guard'>;
+const DIRECT_MOVE: Record<string, MoveShortcut> = {
+  KeyQ: 'dash', Digit4: 'cut', Digit5: 'dash', Digit6: 'assist', Digit7: 'counter',
+};
+interface MovePress { id?: MoveShortcut; axisX: number; axisY: number }
+
 const ACTIONS: Action[] = ['up', 'down', 'left', 'right', 'shoot', 'bomb', 'brush', 'focus', 'weapon', 'move', 'guard', 'pause', 'confirm', 'back'];
 
 /** 按标准手柄键位编号排列。 */
@@ -30,7 +36,7 @@ const PAD_MAP: readonly (readonly Action[])[] = [
 const DPAD = 0xf000;
 interface PadState { held: number; blocked: number; moving: boolean; centerStick: boolean }
 
-/** 键盘 + 手柄统一输入：含 Last-Input-Priority SOCD、120ms 输入缓冲与 1/2/3 直选武器。 */
+/** 键盘、触屏和手柄统一输入，含方向冲突处理、120ms 输入缓冲与武器、招式直选。 */
 export class Input implements InputState {
   private keys = new Set<string>();
   private cur = new Set<Action>();
@@ -46,12 +52,15 @@ export class Input implements InputState {
   /** 1/2/3 直选武器边沿触发。 */
   private queuedWeapon: WeaponColor | null = null;
   private directWeapon: WeaponColor | null = null;
+  private queuedMove?: MovePress;
+  private directMove?: MovePress;
   resetSerial = 0;
   axisX = 0;
   axisY = 0;
   device: InputState['device'] = 'keyboard';
   private touchHeld = new Set<Action>();
   private touchTaps = new Set<Action>();
+  private touchMove?: MovePress;
   private touchX = 0;
   private touchY = 0;
   private pads: (PadState | undefined)[] = [];
@@ -67,17 +76,19 @@ export class Input implements InputState {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       const acts = KEYMAP[e.code];
       const dw = DIRECT_WEAPON[e.code];
-      if (acts || dw) e.preventDefault();
+      const move = DIRECT_MOVE[e.code];
+      if (acts || dw || move) e.preventDefault();
       if (e.repeat) return;
-      if (dw) {
-        this.queuedWeapon = dw;
-        this.use('keyboard');
-        this.gesture();
-        return;
+      if (acts || dw || move) this.use('keyboard');
+      if (dw) this.queuedWeapon = dw;
+      // 直选和出招键共用一次 move 边沿。记下按键当时的方向，快速松开也不会变成向前冲。
+      if (move) this.tapped.add('move');
+      if (move || (acts?.includes('move') && !this.queuedMove)) {
+        this.queuedMove = { id: move, axisX: 0, axisY: 0 };
+        this.readKeyboard(new Set(), this.queuedMove);
       }
       if (acts) {
         this.keys.add(e.code);
-        this.use('keyboard');
         for (let i = 0; i < acts.length; i++) {
           const a = acts[i];
           this.tapped.add(a);
@@ -98,6 +109,7 @@ export class Input implements InputState {
       this.pressedNow.clear();
       this.pressedAt.clear();
       this.queuedWeapon = this.directWeapon = null;
+      this.queuedMove = this.directMove = undefined;
       this.axisX = this.axisY = 0;
       this.clearTouch();
       this.refocusing = true;
@@ -136,6 +148,7 @@ export class Input implements InputState {
     if (held) {
       this.touchHeld.add(action);
       this.touchTaps.add(action);
+      if (action === 'move') this.touchMove = { axisX: this.touchX, axisY: this.touchY };
     } else {
       this.touchHeld.delete(action);
       if (cancel) { this.touchTaps.delete(action); this.consume(action); }
@@ -159,24 +172,32 @@ export class Input implements InputState {
     }
   }
 
+  private readKeyboard(held: Set<Action>, axes: { axisX: number; axisY: number }): void {
+    for (const k of this.keys) {
+      const acts = KEYMAP[k];
+      if (acts) for (let i = 0; i < acts.length; i++) held.add(acts[i]);
+    }
+    // Last-Input-Priority SOCD：同时按住左右/上下时取后按方向，彻底消除急停锁死
+    const L = held.has('left'), R = held.has('right');
+    const U = held.has('up'), D = held.has('down');
+    axes.axisX = L && R ? this.lastH : R ? 1 : L ? -1 : 0;
+    axes.axisY = U && D ? this.lastV : D ? 1 : U ? -1 : 0;
+  }
+
   poll(): void {
     const tmp = this.prev;
     this.prev = this.cur;
     this.cur = tmp;
     this.cur.clear();
-    for (const k of this.keys) {
-      const acts = KEYMAP[k];
-      if (acts) for (let i = 0; i < acts.length; i++) this.cur.add(acts[i]);
-    }
-    // Last-Input-Priority SOCD：同时按住左右/上下时取后按方向，彻底消除急停锁死
-    const L = this.cur.has('left'), R = this.cur.has('right');
-    const U = this.cur.has('up'), D = this.cur.has('down');
-    let ax = L && R ? this.lastH : R ? 1 : L ? -1 : 0;
-    let ay = U && D ? this.lastV : D ? 1 : U ? -1 : 0;
+    this.readKeyboard(this.cur, this);
+    let ax = this.axisX, ay = this.axisY;
 
     if (this.touchX || this.touchY) { ax = this.touchX; ay = this.touchY; }
     for (const a of this.touchHeld) this.cur.add(a);
     for (const a of this.touchTaps) this.tapped.add(a);
+    // 双指同时松开时仍按点招式那一刻的摇杆方向出手。触控被取消时没有 tap。
+    this.directMove = this.queuedMove ?? (this.touchTaps.has('move') ? this.touchMove : undefined);
+    this.queuedMove = this.touchMove = undefined;
     this.touchTaps.clear();
 
     const pads = this.gamepads();
@@ -271,5 +292,9 @@ export class Input implements InputState {
   /** 本帧是否按下了 1/2/3 直选武器键。 */
   weaponPick(): WeaponColor | null {
     return this.directWeapon;
+  }
+
+  movePick(): MovePress | undefined {
+    return this.directMove;
   }
 }

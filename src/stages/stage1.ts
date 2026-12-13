@@ -242,6 +242,7 @@ function* saveWorkers(g: G): Co {
     yield* g.rescue('bridge');
   } else {
     if (!g.checkpoint('RAID')) return;
+    sayLine(g,'M1-0-00');
     g.music('raid', .45);
     yield* g.bridgeRaid();
     g.music('stage1', 1.5);
@@ -268,7 +269,7 @@ export const STAGE1: StageDef = {
       g.bg(2, [.45, .55, .65, .95][chapter], 5);
       for (let round = 0; round < waves[chapter].length; round++, index++) {
         if (g.checkpoint(stage1Checkpoint(index * 2)) || g.checkpoint(stage1Checkpoint(index * 2 + 1))) {
-          sayEncounter(g, chapter, round);
+          if (index > 0) sayEncounter(g, chapter, round);
           const wave = STAGE1_ENCOUNTERS[index];
           if (wave.formation === 'hoist') stone = yield* carryStone(g, index, wave);
           else if (wave.formation === 'shield') {
@@ -288,7 +289,10 @@ export const STAGE1: StageDef = {
         g.player.ink = Math.max(g.player.ink, .75);
       }
       if (chapter === 2 && g.checkpoint('SERPENT')) {
+        // 巡桥用纸龙旧曲。失控时接回断桥的管弦乐，烧解后从晓山的断点续奏。
+        if (g.testBossPhase('SERPENT') !== 4) g.music('paper', .65);
         yield* g.boss(Serpent, 450, -100, { warning: false, music: false, startPhase: g.testBossPhase('SERPENT') });
+        g.music('stage1', 1.4);
       }
       if (!g.seekingCheckpoint) yield* g.milestone(CHAPTERS[chapter]);
     }

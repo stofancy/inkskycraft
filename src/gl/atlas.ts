@@ -81,8 +81,8 @@ const MISSING: SpriteDef = {
   },
 };
 
-interface PackJob extends AtlasRect {
-  def: SpriteDef; frame: number; kind: 'albedo' | 'masked' | 'glow';
+interface PackJob extends Required<AtlasRect> {
+  def: SpriteDef; frame: number;
   drawW: number; drawH: number;
   glow?: GlowRect;
 }
@@ -110,7 +110,8 @@ export class Atlas {
     const uniqueDefs: SpriteDef[] = [];
     for (const def of list) {
       const sh = def.sheet;
-      const key = sh && !def.glow && images.has(sh.image) ? `${sh.image}|${sh.columns}|${sh.rows}|${sh.count}|${sh.trimY ?? 0}` : '';
+      const key = sh && !def.glow && images.has(sh.image)
+        ? `${sh.image}|${sh.columns}|${sh.rows}|${sh.count}|${sh.trimY ?? 0}|${def.albedoScale ?? 1}` : '';
       if (key) {
         const canon = sheetCanonical.get(key);
         if (canon) { aliases.push({ def, canonical: canon }); continue; }
@@ -119,7 +120,7 @@ export class Atlas {
       uniqueDefs.push(def);
     }
 
-    const masks = new Set(list.filter(d => this.needsMask(d.id)).map(d => d.id));
+    const masks = new Set(list.filter(d => d.albedoScale !== 0 && this.needsMask(d.id)).map(d => d.id));
     const albJobs: PackJob[] = [];
     this.glowFrames = [];
     for (const def of uniqueDefs) {
@@ -138,20 +139,21 @@ export class Atlas {
           }
           targetH = Math.min(targetH, Math.ceil(img.height / def.sheet.rows) - trim * 2);
         }
-      } else if (typeof def.image === 'string') {
-        const img = images.get(def.image);
-        if (img) { targetW = Math.min(targetW, img.width); targetH = Math.min(targetH, img.height); }
       }
-      const pw = targetW + PAD * 2, ph = targetH + PAD * 2;
+      const detail = scale * (def.albedoScale ?? 1);
       for (let f = 0; f < n; f++) {
+        // 序列帧可各有不同的源尺寸。纯发光图块的透明底色只占一个像素和周围的留白。
+        const path = typeof def.image === 'string' ? def.image : def.image?.[f % def.image.length];
+        const img = path && images.get(path);
+        const maxW = img ? Math.min(targetW, img.width) : targetW;
+        const maxH = img ? Math.min(targetH, img.height) : targetH;
+        const drawW = Math.min(maxW, Math.max(1, Math.ceil(def.w * detail)));
+        const drawH = Math.min(maxH, Math.max(1, Math.ceil(def.h * detail)));
         const mask = masks.has(def.id) && (n < 8 || f % 4 === 0);
-        albJobs.push({ def, frame: f, kind: mask ? 'masked' : 'albedo', pw, ph, drawW: targetW, drawH: targetH, x: 0, y: 0, layer: 0 });
-        if (def.glow) this.glowFrames.push({ def, frame: f, kind: 'glow', pw, ph, drawW: targetW, drawH: targetH, x: 0, y: 0, layer: 0 });
+        albJobs.push({ def, frame: f, kind: mask ? 'masked' : 'albedo', pw: drawW + PAD * 2, ph: drawH + PAD * 2, drawW, drawH, x: 0, y: 0, layer: 0 });
+        if (def.glow) this.glowFrames.push({ def, frame: f, kind: 'glow', pw: maxW + PAD * 2, ph: maxH + PAD * 2, drawW: maxW, drawH: maxH, x: 0, y: 0, layer: 0 });
       }
     }
-
-    // 稳定排序使同尺寸的抽样帧相邻，合批时无需回读未抽样帧。
-    albJobs.sort((a, b) => Number(b.kind === 'masked') - Number(a.kind === 'masked'));
 
     // 预建全部 SpriteInfo（含独立条目）
     for (const def of uniqueDefs) {
@@ -270,13 +272,16 @@ export class Atlas {
       jobs.sort((a, b) => b.pw - a.pw || a.layer - b.layer || a.x - b.x || a.y - b.y);
       for (let i = 0; i < jobs.length;) {
         const start = i, first = jobs[i];
-        // 按宽度递减分批，宽度减半才缩一次画布，避免为小图反复提交最大画布。
-        if (first.pw > canvas.width || first.pw * 2 <= canvas.width) canvas.width = first.pw;
+        // 按宽度递减分批。宽度减半时把节省的暂存面积留给同列合批，保持画布和回读峰值。
+        if (first.pw * 2 <= canvas.width) {
+          canvas.width = first.pw;
+          canvas.height = Math.min(height, Math.floor(maxW * maxH / canvas.width));
+        }
         let end = i + 1, rows = first.ph;
         while (end < jobs.length) {
           const next = jobs[end];
           if (next.kind !== first.kind || next.layer !== first.layer || next.x !== first.x || next.pw !== first.pw
-            || next.y !== first.y + rows || rows + next.ph > maxH) break;
+            || next.y !== first.y + rows || rows + next.ph > canvas.height) break;
           rows += next.ph;
           end++;
         }
@@ -296,8 +301,8 @@ export class Atlas {
           ctx.clip();
           ctx.setTransform(sx, 0, 0, sy, PAD + j.drawW / 2, y + PAD + j.drawH / 2);
           try {
-            if (j.kind !== 'glow') drawSprite(ctx, j.def, j.frame, images);
-            else j.def.glow!.call(j.def, ctx, j.frame);
+            if (j.kind === 'glow') j.def.glow!.call(j.def, ctx, j.frame);
+            else if (j.def.albedoScale !== 0) drawSprite(ctx, j.def, j.frame, images);
           } catch (e) {
             console.error(`精灵 ${j.def.id} 绘制失败`, e);
           }

@@ -90,7 +90,20 @@ export interface BossOpts {
  * 坐标：游戏区 900×1200，y 向下；角度为弧度，0 = 向右，PI/2 = 向下（朝玩家方向）。
  * 时间：秒，受「一笔」子弹时间缩放影响（协程里的 wait 自动适配）。
  */
+/** 从失手处再练，只带入前一段已经做出的选择，当前招式从头打。 */
+export interface ChapterPath {
+  paper?: { durability: number; tint: Enemy['tint']; clawHp: number[] };
+  sparrowWingHp?: number[];
+  lane?: 'shelter' | 'bounty' | 'open';
+  escort?: { stretch: number; side: number };
+  shellExit?: number;
+  dock?: number;
+  skySeal?: number;
+  brokenWings?: boolean[];
+}
+
 export interface G {
+  readonly chapterPath: ChapterPath;
   /** 关卡已进行时间（秒）。 */
   readonly t: number;
   /** 本帧时长（秒，已缩放）。 */

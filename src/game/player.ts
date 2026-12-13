@@ -225,7 +225,9 @@ export class Player {
       this.x = clamp(this.x + inp.axisX * sp * realDt, 26, PLAY_W - 26);
       this.y = clamp(this.y + inp.axisY * sp * realDt, 50, PLAY_H - 36);
       this.bank = approach(this.bank, steering ? 0 : inp.axisX, 11, realDt);
-      if (!w.trial && !w.stageSealed && !w.bridge?.waiting && (inp.pressed('bomb') || (inp.buffered?.('bomb', 120) && this.bombT <= 0 && !w.brush.active))) {
+      // 选择友印和鲲鹏交接期间没有攻击目标。离场前按下的键也不留给下一段。
+      if ((w.bombBlocked && !w.trial && !w.bridge) && inp.pressed('bomb')) inp.consume('bomb');
+      if (!w.bombBlocked && (inp.pressed('bomb') || (inp.buffered?.('bomb', 120) && this.bombT <= 0 && !w.brush.active))) {
         if (this.bombs > 0 && this.bombT <= 0 && !w.brush.active) {
           inp.consume?.('bomb');
           this.bomb();
@@ -239,7 +241,7 @@ export class Player {
     this.engineFx(realDt);
     this.fire(dt);
     this.updateShots(dt);
-    this.updateBomb(dt);
+    w.mantra.update(realDt);
   }
 
   private engineFx(realDt: number): void {
@@ -549,54 +551,14 @@ export class Player {
 
   bomb(deathbomb = false): void {
     const w = this.w;
-    if (this.bombs <= 0 || this.bombT > 0 || !this.alive || w.brush.active) return;
+    if (this.bombs <= 0 || this.bombT > 0 || !this.alive || w.brush.active || (!deathbomb && w.bombBlocked)) return;
     this.bombs--;
-    this.bombT = w.progression.bombMods.duration;
+    // 清弹前计算这次救险的成长，出手即锁定形态。切色只影响下一次。
     w.progression.onBomb();
     this.invuln = Math.max(this.invuln, deathbomb ? 3.8 : 3.4);
-    const sfxId = this.weapon === 'blue' ? 'bomb_blue' : this.weapon === 'purple' ? 'bomb_purple' : 'bomb_red';
-    w.audio.sfx(sfxId);
-    w.fx.flash(deathbomb ? 0.45 : 0.3, deathbomb ? [1.2, 0.85, 0.25] : [0.9, 0.35, 0.2]);
-    w.fx.shake(0.6);
+    w.mantra.start();
     w.fx.impulse(0, -14);
-    w.fx.aberration(0.8);
-    w.fx.shockwave(this.x, this.y, 900, 22, 1.1);
     w.clearBullets(true);
-  }
-
-  private updateBomb(dt: number): void {
-    if (this.bombT <= 0) return;
-    const w = this.w;
-    const prev = this.bombT;
-    this.bombT = Math.max(0, this.bombT - dt);
-    const u = 1 - this.bombT / w.progression.bombMods.duration;
-    const waveY = PLAY_H + 80 - Math.min(1, u / 0.55) * (PLAY_H + 300);
-    if (u < 0.6) {
-      for (let i = 0; i < 9; i++) {
-        const x = (i + 0.5) * (PLAY_W / 9) + (Math.random() - 0.5) * 60;
-        w.r.fluid.splat({ x, y: waveY, r: 55, vx: (Math.random() - 0.5) * 300, vy: -1100, ink: [0.012, 0.01, 0.01, 0.6] });
-      }
-      const pl = w.r.partLow, ph = w.r.partHigh;
-      // 每组同时喷出墨滴、金箔和花瓣，给主墨浪留出空隙。
-      const cnt = dt > 0 ? Math.round(6 * w.fx.density) : 0;
-      for (let i = 0; i < cnt; i++) {
-        const x = Math.random() * PLAY_W;
-        pl.emitRaw(x, waveY + Math.random() * 60, (Math.random() - 0.5) * 200, -500 - Math.random() * 600,
-          1.2, 2, 300, 4 + Math.random() * 7, 2, 0, 0,
-          0.02, 0.02, 0.02, 0.9, 0.02, 0.02, 0.02, PK.Ink);
-        ph.emitRaw(x, waveY, (Math.random() - 0.5) * 300, -700 - Math.random() * 500, 0.8, 2.5, 0, 3, 0.6, 0, 10,
-          2.2, 1.4, 0.35, 1, 2.2, 1.4, 0.35, PK.Leaf);
-        pl.emitRaw(x, waveY, (Math.random() - 0.5) * 200, -300 - Math.random() * 400,
-          1.8, 1.2, 60, 5, 1, Math.random() * 6, 4,
-          0.75, 0.08, 0.05, 0.9, 0.75, 0.08, 0.05, PK.Petal);
-      }
-    }
-    const dmg = dt * w.progression.bombMods.damageScale;
-    for (let i = 0; i < w.enemies.length; i++) {
-      const e = w.enemies[i];
-      if (w.targetable(e)) w.damage(e, (e.phaseLock ? 160 : 320) * dmg, e.x, e.y, true, 'ink');
-    }
-    if (Math.floor(prev * 10) !== Math.floor(this.bombT * 10)) w.clearBullets(true);
   }
 
   // ------------------------------------------------------------ 死亡与重生
@@ -611,7 +573,7 @@ export class Player {
     w.moves.resetInput();
     if (w.input.pressed('bomb') || w.input.buffered?.('bomb', 100)) return this.rescue();
     this.deathbombT = this.deathbombWindow;
-    w.audio.sfx('bullet_time');
+    w.audio.sfx('move:deathbomb');
     w.audio.setSlowmo(.85);
   }
 
@@ -779,7 +741,7 @@ export class Player {
     r.shadows.push(r.atlas.get('player_shadow'), this.x, this.y, yaw, sx, sy, 0, 0, 0, 1, 1, 1, alpha);
     r.player.push(hull, this.x, this.y, visRot, sx, sy, frame, this.armorFlare * .14, 1, 1, 1, 1, alpha);
     this.drawWings(r, time, pulse, alpha);
-    r.player.push(r.atlas.get('player_keel'), this.x, this.y, yaw, sx, 1, 0, 0, 0, 1, 1, 1, alpha);
+    r.player.push(r.atlas.get('player_keel'), this.x, this.y, yaw, sx, 1, WEAPON_CYCLE.indexOf(this.weapon), 0, 0, 1, 1, 1, alpha);
     if (this.weapon === 'blue') {
       // 引光片随实际蓄力向前合拢，换靶续光时与光束芯线一起变暗。
       const k = this.focusCharge, full = k === 1;

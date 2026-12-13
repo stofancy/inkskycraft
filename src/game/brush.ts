@@ -74,6 +74,7 @@ export class Brush {
     for (const e of enemies) {
       if (e.dead) continue;
       const d = e.data;
+      if (d.cue === 'paper' && d.paperPen) return d.paperPen(left);
       if (d.cue === 'firstArt') return firstArtOrigin(this.w, left);
       if (d.cue === 'convoy' && d.axle) return [left ? d.axle.right : d.axle.left, d.axle.y];
       if (d.cue === 'gate') {
@@ -323,7 +324,11 @@ export class Brush {
     w.audio.sfx('brush_release');
 
     const bb = polyBounds(pts);
-    const bw = w.progression.brushMods.width;
+    const { width: bw, sealDuration } = w.progression.brushMods;
+    // 收笔后留出重新接管飞行的时间。按实际跨度判断，原地反复短划不能凑够长度。
+    if (!w.trial && w.player.alive && Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) >= 120) {
+      w.player.invuln = Math.max(w.player.invuln, .3);
+    }
 
     // ---- 斩：先做笔画总 AABB 粗筛，再逐段检测 ----
     let slashed = 0, erased = 0;
@@ -358,6 +363,7 @@ export class Brush {
       if (collected) w.ui.popup(pts[0], Math.max(55, pts[1] - 55), '收物 ×' + collected, 'info');
     }
     let sealedEnemies = 0, sealedBullets = 0;
+    const impacts: { x: number; y: number }[] = [];
     for (let li = 0; li < loops.length; li++) {
       const poly = loops[li];
       const area = polyArea(poly);
@@ -372,12 +378,16 @@ export class Brush {
         const e = enemies[ei];
         if (e.x < lbb.minX || e.x > lbb.maxX || e.y < lbb.minY || e.y > lbb.maxY) continue;
         if (!w.targetable(e) || !pointInPoly(e.x, e.y, poly)) continue;
-        sealedEnemies++;
         hitSet.delete(e);
-        const boss = e.phaseLock || !!e.def.boss;
-        if (!boss && !e.parent?.phaseLock) e.sealed = Math.max(e.sealed, w.progression.brushMods.sealDuration);
-        w.damage(e, (boss ? 260 : 160) * w.progression.brushMods.damageScale, e.x, e.y, true, 'ink');
+        // 重圈仍可打断鱼鳍和鹏翼的新一轮蓄力。每个目标在本次封印期内只受一次重击、记一次分。
         e.data.lastSealedAt = w.t;
+        const boss = e.phaseLock || !!e.def.boss;
+        if (!boss && !e.parent?.phaseLock) e.sealed = Math.max(e.sealed, sealDuration);
+        if (e.hp <= 0 || (e.data.sealImpactUntil > w.t && e.data.sealPhase === e.data.phase)) continue;
+        e.data.sealImpactUntil = w.t + sealDuration;
+        e.data.sealPhase = e.data.phase;
+        sealedEnemies++;
+        w.damage(e, (boss ? 260 : 160) * w.progression.brushMods.damageScale, e.x, e.y, true, 'ink');
       }
       for (let bi = 0; bi < bl.length; bi++) {
         const b = bl[bi];
@@ -388,6 +398,9 @@ export class Brush {
         sealedBullets++;
       }
 
+      // 重描同一处只落一枚印章。前面逐圈判定，仍能封住重叠区域两侧不同的目标。
+      if (impacts.some(p => dist2(cx, cy, p.x, p.y) <= 24 ** 2)) continue;
+      impacts.push({ x: cx, y: cy });
       // 印章与重砸演出（严格保持 fx_seal 缩放 [0.96, 1.04] 契约，以光环+冲击波+飞瓣放大气势）
       const size = Math.sqrt(area);
       this.stamps.push({

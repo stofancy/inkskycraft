@@ -219,16 +219,41 @@ try {
       assert.ok(await page.$(selector(id) + '.on'), '演武准备后仍选中原阶段');
     }
     await choose(id);
-    await ticks(60 * (seconds ?? (id === 'MIRAGE' ? 11 : 8)));
+    // 跳段结束以首领入场为准。纸龙的爪被击破后，弹幕会化金，六秒时已可能有本段拾取分。
+    const score = await page.evaluate(frames => {
+      const g = window.__game, w = g.world;
+      const initial = w.score;
+      let entry, gold = 0;
+      const pickup = w.pickup;
+      w.pickup = function (item) {
+        if (entry && item.kind === 'gold') gold += Math.floor(100 * this.multiplier);
+        return pickup.call(this, item);
+      };
+      try {
+        for (let i = 0; i < frames; i++) {
+          g.input.poll(); g.update(1 / 60);
+          if (!entry) {
+            const b = w.enemies.find(e => e.def.boss && !e.dead);
+            if (b) entry = { checkpoint: w.currentCheckpoint, phase: b.data.phase, score: w.score };
+          }
+        }
+        return { initial, entry, gold };
+      } finally {
+        w.pickup = pickup;
+      }
+    }, 60 * (seconds ?? (id === 'MIRAGE' ? 11 : 8)));
     const s = await state();
+    assert.equal(score.initial, 0, id + ' 演武开局不继承旧分');
+    assert.deepEqual(score.entry, { checkpoint: id, phase: phase ?? last, score: 0 }, id + ' 直达所选阶段且不结算前段');
     assert.equal(s.chapter, chapter);
     assert.equal(s.checkpoint, id);
     assert.equal(s.boss?.start, phase ?? last, id);
     assert.equal(s.boss?.phase, phase ?? last, id);
     assert.equal(s.bodyCount, 0, '首领入口不应生成先前波次');
-    assert.equal(s.score, 0, '阶段跳过不应结算先前战绩');
+    assert.equal(s.score, score.gold, id + ' 此段应只有入场后实际拾取的化金分');
+    assert.equal(s.hiScore, 0, id + ' 演武所得不记入最高分');
     if (phase) await shot('ch' + chapter + '-' + id.toLowerCase() + '-p' + phase);
-    report.cases.push(s);
+    report.cases.push({ ...s, scoreCheck: score });
     if (id === 'SPARROW' && phase === 3) {
       await key('Escape');
       await delay(260);

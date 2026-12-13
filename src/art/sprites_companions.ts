@@ -4,6 +4,7 @@ import { bindActorSheet } from './sheets';
 function sprite(kind: 'chiyan' | 'laodun' | 'moyuan' | 'suanpan', color: string): SpriteDef {
   return {
     id: `companion_${kind}`, w: 96, h: 96, frames: 3, radius: 10, anchors: { core: [0, 0] },
+    albedoScale: kind === 'chiyan' ? .88 : .62, // CompanionSystem.draw 中只有赤燕俯冲时会放大。
     draw(ctx, frame) {
       ctx.save(); ctx.strokeStyle = '#ba9a55'; ctx.lineWidth = 1.4;
       for (const side of [-1, 1]) for (let i = 0; i < 3 + frame; i++) {

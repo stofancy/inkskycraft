@@ -27,7 +27,7 @@ try {
       const sfx = w.audio.sfx.bind(w.audio);
       window.sounds = [];
       w.audio.sfx = (id, opts) => {
-        if (/^(player_die|explode_l|bomb_.*)$/.test(id)) sounds.push(id);
+        if (/^(player_die|explode_l|mantra_start|mantra_swell|bomb_.*)$/.test(id)) sounds.push(id);
         sfx(id, opts);
       };
       window.tick = (n = 1) => {
@@ -86,7 +86,7 @@ try {
   await page.keyboard.press('x');
   const saved = await step();
   assert.deepEqual([saved.x, saved.y, saved.lives, saved.bombs, saved.shots, saved.noMiss, saved.sounds],
-    [start.x, start.y, start.lives, start.bombs - 1, 0, true, ['bomb_red']]);
+    [start.x, start.y, start.lives, start.bombs - 1, 0, true, ['mantra_start']]);
   await step(12);
   await shot('saved');
 
@@ -101,7 +101,7 @@ try {
     await page.keyboard.press('x');
     const s = await step();
     assert.deepEqual([s.state, s.alive, s.lives, s.bombs, s.power, s.missile, s.weapon, s.noMiss, s.drops, s.sounds],
-      ['playing', true, 0, 1, 4, 2, 'blue', true, [], ['bomb_blue']]);
+      ['playing', true, 0, 1, 4, 2, 'blue', true, [], ['mantra_swell']]);
     assert.ok(s.invuln > 3 && !s.pending);
   }
 
@@ -109,7 +109,8 @@ try {
   const brush = await page.evaluate(() => {
     const { brush: b, player: p } = window.__game.world;
     const ink = p.ink;
-    p.invuln = p.bombT = 0;
+    window.__game.world.mantra.clear();
+    p.invuln = 0;
     if (!b.pointerDown(1, 150, 320)) throw Error('未开始执笔');
     b.pointerMove(1, 570, 320);
     window.__game.world.shoot(p.x, p.y, 0, 0);
@@ -169,7 +170,7 @@ try {
   await step(17);
   await shot('gamepad');
   await page.evaluate(() => { buttons[1].pressed = true; });
-  assert.deepEqual((await step(4)).sounds, ['bomb_blue']);
+  assert.deepEqual((await step(4)).sounds, ['mantra_swell']);
 
   await init(true);
   const touch = await hit({ x: 842, y: 1130 });
@@ -178,7 +179,7 @@ try {
   await shot('touch');
   await page.tap('[data-touch=bomb]');
   const tap = await step(2);
-  assert.deepEqual([tap.state, tap.lives, tap.bombs, tap.pending, tap.sounds], ['playing', 0, 1, 0, ['bomb_blue']]);
+  assert.deepEqual([tap.state, tap.lives, tap.bombs, tap.pending, tap.sounds], ['playing', 0, 1, 0, ['mantra_swell']]);
   await hit();
   const rect = await page.evaluate(async () => {
     await frame(); window.__game.render(); await frame();
@@ -187,7 +188,7 @@ try {
   await page.touchscreen.tap(rect.x + rect.w / 2, rect.y + rect.h * .3);
   assert.equal((await step()).bombs, 2, '题签以外误触泼墨');
   await page.touchscreen.tap(rect.x + rect.w * .44, rect.y + rect.h * .6);
-  assert.deepEqual((await step()).sounds, ['bomb_blue'], '点击题签救命');
+  assert.deepEqual((await step()).sounds, ['mantra_swell'], '点击题签救命');
   assert.deepEqual(errors, []);
   console.log('决死泼墨通过，实战激光、三档末帧、空库存、超时重生、续关、手柄与触控');
 } finally {

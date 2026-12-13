@@ -4,6 +4,7 @@ import type { Bullet } from './bullets';
 import { BridgeReturn, drawBreach } from './bridge-return';
 import type { Enemy } from './enemy';
 import { DECK, rescueTrial } from './ink-trial';
+import { sayLine } from '../stages/dialogue1';
 import type { World } from './world';
 
 const BUILD_TIME = .85, CROSS_TIME = 10;
@@ -46,6 +47,7 @@ export class BridgeRaid {
   private readonly paws: Enemy[] = [];
   readonly retreat: (PorterRetreat | undefined)[] = [];
   private landed = 0;
+  private calledAcross = false;
   private nextFan = Infinity;
   private nextAttack = Infinity;
   private sequence = 0;
@@ -87,6 +89,12 @@ export class BridgeRaid {
   get alpha() { return clamp(Math.min(this.time * 2, (1.8 - this.leaving) * 2), 0, 1); }
   get ending() { return this.leaving > 0; }
   get waiting() { return !this.ending && this.plan.resolved < 0; }
+  get canAssist() { return this.waiting && (this.time >= 4 || this.plan.canAssist); }
+  get withdrawIn() {
+    // 主线只缩短还没落笔的静候。试过一笔、专程练桥或回来接人，都留足重试时间。
+    const retry = this.plan.attempts > 0 || this.w.returnTrip || this.w.testOptions?.checkpoint === 'RAID';
+    return Math.max(0, (retry ? 30 : 16) - this.plan.idle);
+  }
   get returning() { return !!this.rebound; }
   get exposed() { return !this.beast.dead && !this.ending && this.time < this.exposedUntil; }
   get awaitingAttack() { return !this.beast.dead && Number.isFinite(this.nextAttack); }
@@ -146,8 +154,12 @@ export class BridgeRaid {
     const s = this.plan, e = this.beast;
     s.elapsed += dt;
     if (s.resolved >= 0) {
+      // 落笔和求助可能同帧。成桥时吃掉这次按键，避免缓冲带进护送扣掉一次泼墨。
+      if (s.resolved === 0) this.w.input.consume('bomb');
       if (s.resolved < .38 && s.resolved + dt >= .38) this.w.sfx('roar');
-      if (s.resolved < BUILD_TIME && s.resolved + dt >= BUILD_TIME) {
+      // 玩家第一时间成桥时，让开场的求救语音先说完。桥和桥工照常动。
+      if (!this.calledAcross && s.resolved + dt >= BUILD_TIME && (this.time >= 2.26 || this.w.returnTrip)) {
+        this.calledAcross = true;
         this.w.sfx('line:cross');
         this.w.say('小满', '着急', '快过桥！我来挡！', 1.9);
       }
@@ -317,12 +329,12 @@ export class BridgeRaid {
       // X 的缓冲不得带到随后的战斗。
       const asked = w.input.pressed('bomb');
       if (asked) w.input.consume('bomb');
-      if (!w.brush.active && ((s.canAssist && asked) || (w.debugAuto && this.time > 1.75))) {
+      if (!w.brush.active && ((this.canAssist && asked) || (w.debugAuto && this.time > 1.75))) {
         s.assisted = true;
         s.begin();
         this.tryBuild([235, DECK, 450, DECK - 42, 665, DECK]);
         w.ui.popup(450, 646, '老盾接桥', 'info');
-      } else if (s.idle >= 30) {
+      } else if (!w.brush.active && this.withdrawIn <= 0) {
         // 发呆不能代替玩家领赏，也不让不熟悉画笔的玩家卡在第一幕。
         for (let i = 0; i < 3; i++) this.retreat[i] = { time: this.time, crossing: 0 };
       }
@@ -351,9 +363,11 @@ export class BridgeRaid {
       const x = porterX(i, 1);
       w.fx.burst(x, DECK - 40, 21, 136, [2, 1.5, .46]);
       // 计分浮字一秒收起，避开交灯处，也让下一人的奖励能单独出现。
-      w.ui.popup(670, DECK - 171, '上岸 +10,000', 'score');
+      if (w.returnTrip) w.ui.popup(670, DECK - 171, `第 ${w.rescued} 人上岸`, 'info');
+      else w.ui.popup(670, DECK - 171, '上岸 +10,000', 'score');
     }
     if (this.crossing >= 1 || this.retreat.filter(Boolean).length === 3) {
+      if (!w.returnTrip) sayLine(w, w.rescued === 3 ? 'M1-CLEAR' : 'M1-BACK');
       this.leaving = dt;
       this.attack = undefined;
       this.rebound = undefined;

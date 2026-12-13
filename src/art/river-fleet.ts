@@ -318,7 +318,7 @@ function shoal(c: Ctx, run: ShoalRun, w: World, label: Marker, arrow: Arrow) {
     c.restore();
     const ring=hoop(lx,ly,69,1-t/warning);
     stroke(c,ring,ink,9);stroke(c,ring,gold,5);
-    label(clamp(lx,135,765),ly-100,leader.invulnerable?'领梭出水':'击落领梭',gold);
+    label(clamp(lx,135,765),ly-100,leader.invulnerable?'领梭出水':'圈住或击落领梭',gold);
   }
   if(!claimedAt && wakes.some(l=>!l.dead)){
     const outer=450+side*248;

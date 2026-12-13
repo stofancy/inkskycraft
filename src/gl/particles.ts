@@ -3,6 +3,8 @@ import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL } from './util';
 
 export enum PK {
+  Flame = 9,       // 非对称火舌
+  SmokeShape = 10, // 化形时翻卷的墨雾
   Dot = 0,     // 柔光点（加色）
   Spark = 1,   // 沿速度拉长的火花（加色）
   Ink = 2,     // 墨滴（混合，暗色）
@@ -96,6 +98,17 @@ void main() {
     float ang = atan(vQ.y, vQ.x);
     float edge = 0.72 + 0.14 * sin(ang * 3.0 + vSeed * 30.0) + 0.08 * sin(ang * 7.0 + vSeed * 50.0);
     a = smoothstep(edge, edge - 0.18, r) * (0.75 + 0.25 * smoothstep(0.0, edge, r));
+  } else if (k == 9 || k == 10) {
+    vec2 q = vQ;
+    float t = vU*3.0 + vSeed*45.0;
+    q.x += sin(q.y*5.0 + t)*.12;
+    float angle = atan(q.y, q.x);
+    float r0 = .68 + .09*sin(angle*4.0+t) + .07*cos(angle*7.0-t);
+    if (k == 9) {
+      q.x *= 1.45 + .55*q.y;
+      a = 1.0 - smoothstep(.05, r0, length(q));
+      extra = vec3(1.3, .66, .10)*a*a*vCol.a;
+    } else a = (1.0 - smoothstep(.06, r0+.16, length(q)))*.8;
   } else if (k == 4) {
     vec2 q = abs(vQ);
     a = step(q.x, 0.9) * step(q.y, 0.9) * (0.6 + 0.4 * sin(vU * 40.0 + vSeed * 20.0));

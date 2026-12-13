@@ -21,6 +21,7 @@ import { SpriteRenderer, type SpriteLayer } from './sprites';
 import { ThunderSystem } from './thunder';
 import { ImpactSystem } from './impact';
 import { InkBursts } from './ink-bursts';
+import { SpellLayer } from './spell';
 import { MoveTitles } from './move-titles';
 import { TONEMAP_GLSL } from './tonemap';
 import { DepthTarget, FS_TRI_VS, Program, Target, fullscreen, type GL } from './util';
@@ -62,6 +63,12 @@ export class Renderer {
   impact!: ImpactSystem;
   inkBursts!: InkBursts;
   moveTitles!: MoveTitles;
+  spell!: SpellLayer;
+  mantraDim = 1;
+  mantraShake: [number, number] = [0, 0];
+  fluidReal = false;
+  private lastFluidReal = 0;
+  private mantraWash!: Program;
   lightBuf!: LightBuffer;
   lightBufK = 0.65;
   shotLight: [number, number, number] = [1.0, 0.42, 0.28];
@@ -123,7 +130,7 @@ export class Renderer {
     gl.getExtension('EXT_float_blend');
     gl.getExtension('OES_texture_float_linear');
     this.gl = gl;
-    this.atlas = new Atlas(gl, id => /^(e|b|m|s2|s3|pipeline)_/.test(id));
+    this.atlas = new Atlas(gl, id => /^(e|b|m|s2|s3|pipeline)_/.test(id) || /^pd-(head|body|claw|tail|register|stamp)$/.test(id));
   }
 
   gpuName(): string {
@@ -177,7 +184,14 @@ export class Renderer {
     this.items = this.sprites.layer();
     this.top = this.sprites.layer(64);
     this.inkBursts = new InkBursts(this.sprites.layer(128));
+    this.spell = new SpellLayer(gl);
     this.moveTitles = new MoveTitles(this.sprites.layer(1));
+    this.mantraWash = new Program(
+      gl,
+      FS_TRI_VS,
+      `#version 300 es
+precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),1.);}`,
+    );
     this.copy = new Program(gl, FS_TRI_VS, COPY);
     // 主游戏边框直接绘制到默认 sRGB 缓冲，补齐 Neutral 色调映射 + sRGB 编码
     this.frameProg = new Program(gl, FS_TRI_VS, FRAME_HEADER + '#define FRAME_SRGB\n' + TONEMAP_GLSL + FRAME_FRAG);
@@ -194,6 +208,7 @@ export class Renderer {
     this.bgProgs('title');
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    await this.spell.loaded;
     onProgress(1);
     const rest = Object.keys(BACKGROUNDS).filter((id) => id !== 'title');
     const warm = () => {
@@ -353,7 +368,8 @@ export class Renderer {
     const tm = this.timer;
     if (tm && tm.only === 'frame') tm.begin('frame');
     // 世界时钟已包含慢放、顿帧和暂停。一次绘制可合并多步，录制跳帧时也限制单次平流距离。
-    const fluidDt = Math.min(time - this.lastTime, 4 / 60);
+    const fluidDt = this.fluidReal ? Math.min(real - this.lastFluidReal, 1 / 30) : Math.min(time - this.lastTime, 4 / 60);
+    this.lastFluidReal = real;
     this.lastTime = time;
     if (fluidDt > 0 && this.bgId !== 'title') this.fluid.step(fluidDt);
 
@@ -393,6 +409,15 @@ export class Renderer {
       this.river?.reset();
     }
     const S = this.sprites;
+    // 先压暗背景；随后绘制的战斗对象、亮芯、敌弹保持本身亮度。
+    if (this.mantraDim < 1) {
+      this.scene.bind();
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
+      this.mantraWash.use().set('dim', this.mantraDim);
+      fullscreen(gl);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
     const sh = this.shadowCfg;
     // 2. 地面 → 3. 各幕太阳匹配投影 → 4. 墨流体 → 5. 低层粒子
     S.draw(this.ground);
@@ -417,12 +442,17 @@ export class Renderer {
       fullscreen(gl);
     }
     // 11. 高层粒子 → 12. 题字/敌弹 → 13. 一笔与敌方激光 → 14. 印章
+    if (this.fluidReal) {
+      this.spell.drawBack(real);
+      this.spell.drawGlyphs(real);
+    }
     this.partHigh.draw();
     this.moveTitles.draw(real);
     S.draw(this.moveTitles.layer);
     this.moveTitles.layer.clear();
     this.bullets.draw(time, this.post);
     this.ribbons.draw(this.ribbonTop, time);
+    if (this.fluidReal) this.spell.drawTop(real);
     S.draw(this.top);
     gl.disable(gl.BLEND);
 

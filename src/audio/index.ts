@@ -1,7 +1,7 @@
 import type { GameAudio, MusicId } from '../types';
 import { DEFAULT_SETTINGS } from '../types';
 import { buildGraph, focusCue, type Graph } from './engine';
-import { MUSIC_MAP, VOICE_EVENTS } from './materials';
+import { MUSIC_MAP } from './materials';
 import { SampleAudio } from './samples';
 
 export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null } {
@@ -63,9 +63,8 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
     },
     sfx(id, opts) {
       if (!samples || document.hidden || sfxVol <= 0 || (opts?.vol ?? 1) <= 0) return;
-      if (!voiceEnabled && VOICE_EVENTS[id]) return;
       if (ctx?.state === 'suspended') resume();
-      samples.sfx(id, opts);
+      samples.sfx(id, opts, voiceEnabled);
     },
     music(id, fade = 1) {
       musicPaused = false;

@@ -6,6 +6,7 @@ export const ATLAS_PAD = ATLAS_CELL / 2;
 export interface AtlasRect {
   pw: number; ph: number;
   x: number; y: number; layer: number;
+  kind?: 'masked' | 'albedo' | 'glow';
 }
 interface Column { x: number; y: number; width: number; bottom: number; layer: number }
 interface Layout { width: number; height: number; layers: number }
@@ -25,16 +26,19 @@ export function packAtlas(rects: AtlasRect[], maxSize: number, maxLayers: number
     narrowest = Math.min(narrowest, r.pw);
     area += r.pw * r.ph;
   }
-  rects.sort((a, b) => b.pw - a.pw || b.ph - a.ph);
+  // 同列把要回读遮罩的帧排在一起，避免其他高度的非遮罩帧打断批次。
+  rects.sort((a, b) => b.pw - a.pw || Number(b.kind === 'masked') - Number(a.kind === 'masked') || b.ph - a.ph);
 
-  // 宽图先开列，后续窄图优先填列尾和侧边空洞。各层宽高相同，开列时选最窄的一层。
+  // 宽图先开列，窄图选最贴合的列尾或侧边空洞，给后续高图留下整列。
   function place(height: number, layers: number, commit: boolean): number {
     const columns: Column[] = [];
     const widths = new Array<number>(layers).fill(0);
     for (const r of rects) {
       let col: Column | undefined;
       for (const c of columns) {
-        if (r.pw <= c.width && c.y + r.ph <= c.bottom) { col = c; break; }
+        if (c.width < r.pw || c.y + r.ph > c.bottom || (col && c.width >= col.width)) continue;
+        col = c;
+        if (c.width === r.pw) break;
       }
       if (!col) {
         let layer = 0;

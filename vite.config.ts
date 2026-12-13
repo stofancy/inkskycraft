@@ -1,16 +1,20 @@
 import { cpSync } from 'node:fs';
 import { relative } from 'node:path';
 import { defineConfig, normalizePath } from 'vite';
+import { MANTRA_ART } from './src/art/mantra.ts';
 
 // 仅跳过核过的原稿与旧切图。新增目录、字体授权、署名页和托管配置默认照常发布。
 const sourceArt = new Set([
-  'art/bosses/ch1', 'art/lettering', 'art/textures', 'art/direction/rest-background.png',
+  'art/textures', 'art/direction/rest-background.png',
   'art/player/zhuque', 'art/enemies/ch2', 'art/enemies/ch1/bomber', 'art/enemies/ch1/fodder',
   'art/enemies/ch1/net-pylon', 'art/enemies/ch1/workship',
   'art/icons/items', 'art/icons/moves', 'art/icons/skills', 'art/icons/talents',
 ]);
 
+const mantraArt = new Set(MANTRA_ART);
 function publish(path: string): boolean {
+  if (path.startsWith('art/bosses/ch1/') && !/^art\/bosses\/ch1\/(zhilong3|register)(\/|$)/.test(path)) return false;
+  if (path.startsWith('art/lettering/') && path !== 'art/lettering/mantra' && !mantraArt.has(path)) return false;
   if (sourceArt.has(path) || /^art\/[^/]+\/(ASSETS|PROMPTS)\.md$/.test(path)) return false;
   // bindActorSheet 已登记角色帧信息；tools/anim.html 的两版画廊仍须读取 art/sheets 下的 JSON。
   return !/^art\/(companions|enemies|player)\/.+\/sheet\.json$/.test(path);

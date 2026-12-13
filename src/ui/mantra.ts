@@ -1,0 +1,87 @@
+import { bombPath, SPELL_THEMES, type BombTex } from '../art/mantra';
+import { publicURL } from '../core/assets';
+import type { HudState, InputState, WeaponColor } from '../types';
+
+const colors = ['red', 'blue', 'purple'] as const;
+const forms = {
+  red: ['振翅上冲', '展翼上冲更宽', '折返俯冲', '三冲洒下火羽'],
+  blue: ['破浪直上', '折返再冲', '换道穿屏三次', '三冲后盘成漩涡'],
+  purple: ['齐落两轮雷', '转阵落雷三轮', '连落四轮雷', '第五轮降雷柱'],
+};
+
+export const spellTitle = (color: WeaponColor) => SPELL_THEMES[colors.indexOf(color)].title;
+export const spellControls = (device: InputState['device']) => device === 'touch' ? '点「换色」选招，点「泼墨」出招'
+  : device === 'gamepad' ? 'Y 换色　B 泼墨' : 'V 换色　X 泼墨';
+
+/** 同一按键也用于免费搭桥和限时反制。键帽和触屏要与实际动作一致。 */
+export function bombAction(s: HudState) {
+  if (s.challenge?.action === 'bomb') return '反制';
+  if (s.casting) return '泼墨中';
+  if (s.freeBridge !== undefined) return s.brushActive ? '先松笔' : s.freeBridge ? '请老盾' : '先搭桥';
+  if (s.bombBlocked) return '暂不可用';
+  if (!s.bombs) return '已用尽';
+  if (s.brushActive) return '先松笔';
+  return '泼墨';
+}
+
+/** 两处共用同一份墨谱。图取自实战分件，四级起形态不再变，五级继续增伤。 */
+export function mantraBook(level: number, device: InputState['device'], current?: WeaponColor) {
+  const grade = Math.min(level - 1, 3);
+  const art = (id: BombTex) => '<img alt="" src="' + publicURL(bombPath(id)) + '">';
+  const wing = art('zhu-wing-l');
+  const pictures = [wing + art('zhu-body') + wing, art('blue-head'), art('purple-taiji') + art('purple-bolt')];
+  const bonus = level === 1 ? '下一级伤害 +10%' : '等级增伤 +' + ((level - 1) * 10) + '%';
+  return '<div class="mantra-top"><b>三色泼墨 · ' + level + ' 级</b><span>' + bonus + '</span><span class="mantra-input">' + spellControls(device) + '</span></div>' +
+    '<div class="mantra-list">' + colors.map((color, i) => '<div class="incantation" data-spell="' + color + '"' +
+      (current === color ? ' aria-current="true"' : '') + '><i>' + pictures[i] + '</i><b>' + spellTitle(color) +
+      '</b><span>' + forms[color][grade] + '</span></div>').join('') + '</div>' +
+    (level < 5 ? '<p>击败首领，或用泼墨破敌消弹，三色一起升级。</p>' : '<p>三色已满级。</p>');
+}
+
+export const MANTRA_CSS = /* css */ `
+[data-spell=red]{--spell:#ffac7e}
+[data-spell=blue]{--spell:#92e6f4}
+[data-spell=purple]{--spell:#d6b1ff}
+.ik.casting :is(.fx,.boss-target,.combo-banner,.move-feedback-card){visibility:hidden}
+.ik.casting .brush-keys{min-height:1.6em}
+.stock .mantra-cue{gap:.52em;color:var(--spell);white-space:nowrap}
+.mantra-cue kbd{font:600 1em/1.28 var(--font-number);min-width:1.5em;text-align:center;
+  border:1px solid currentColor;border-radius:3px}
+.mantra-cue kbd:empty,.host.c .mantra-cue,.touch-wings .host .mantra-cue,
+.host.c .weapon small,.touch-wings .host .weapon small{display:none}
+.mantra-cue b{font-size:1.12em;font-weight:500}
+.mantra-cue small{color:var(--paper);font-size:.96em}
+.mantra-cue.inactive{color:var(--paper2)}
+.weapon small{color:var(--paper2);letter-spacing:0;font-size:.78em;margin-left:.82em}
+.spell-names{display:flex;gap:1em;flex-wrap:wrap;row-gap:0}
+.spell-names span{color:var(--spell);white-space:nowrap}
+.mantra-book{container-type:inline-size;letter-spacing:0;line-height:1.5;margin-top:1.1em;
+  border-top:1px solid #d9ab5f66;padding:.9em 0 .25em;text-align:left}
+.mantra-top{display:flex;gap:.28em 1em;align-items:center;flex-wrap:wrap;font-size:.97em;color:var(--paper)}
+.mantra-top b{color:#f3d196;font-size:1.08em}
+.mantra-input{margin-left:auto}
+.mantra-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7em;margin:.58em 0}
+.incantation{display:grid;gap:0 .38em;align-items:center;grid-template-columns:4.5em 1fr;padding:.4em 0;
+  background:radial-gradient(ellipse at 8% 50%,color-mix(in srgb,var(--spell) 11%,transparent),transparent 76%)}
+.incantation b{align-self:end;font:600 1.25em/1.3 var(--font-title);color:var(--spell);white-space:nowrap}
+.incantation span{align-self:start;color:var(--paper);font-size:.93em;white-space:nowrap}
+.incantation[aria-current=true]{box-shadow:inset 0 -1px var(--spell)}
+.incantation i{position:relative;width:100%;height:4.2em;grid-row:span 2}
+.incantation img{position:absolute;width:100%;height:100%;object-fit:contain}
+.incantation[data-spell=red] img:not(:nth-child(2)){width:53%;left:-1%;top:-14%;transform:rotate(-15deg)}
+.incantation[data-spell=red] img:last-child{left:48%;transform:scaleX(-1) rotate(-15deg)}
+.incantation[data-spell=purple] img:last-child{transform:rotate(13deg) scale(1.15)}
+.mantra-book p{color:#d6c6af;font-size:.95em}
+@container (max-width:40em){
+  .mantra-input{width:100%;margin-left:0}
+  .mantra-list{grid-template-columns:1fr;gap:.32em}
+  .incantation{grid-template-columns:3.2em 6em 1fr;padding:0;gap:0 .55em}
+  .incantation i{height:3.08em;grid-row:auto}
+  .incantation b,.incantation span{align-self:center;white-space:normal}
+  .incantation b{font-size:1.14em}
+}
+@container (max-width:18em){
+  .incantation{grid-template-columns:3em 1fr}
+  .incantation i{grid-row:span 2}
+}
+`;

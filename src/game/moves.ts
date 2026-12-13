@@ -13,7 +13,7 @@ const CUT: ActiveMove = { id: 'cut', name: '一笔破阵', sequence: [2, 3, 6], 
 export const ACTIVE_MOVES: readonly ActiveMove[] = [
   GUARD,
   CUT,
-  { id: 'dash', name: '飞身追击', sequence: [8, 6], input: '↑ →', window: 1.2, cost: 0.15, cooldown: 5, effect: '向前突进 160，短暂接触保护，保持移动与切色' },
+  { id: 'dash', name: '飞身追击', sequence: [8, 6], input: '↑ →', window: 1.2, cost: 0.15, cooldown: 5, effect: '单键沿移动方向突进，未按方向或搓招时向前。短暂无敌，贴边受阻不耗墨' },
   { id: 'assist', name: '伙伴合击', sequence: [4, 2, 6], input: '← ↓ →', window: 1.2, cost: 0.25, cooldown: 10, effect: '伙伴追击主武器命中的敌人，停火时追击近敌。无人接敌不耗墨' },
   { id: 'counter', name: '回身反击', sequence: [2, 4], input: '↓ ←', window: 1.2, cost: 0.10, cooldown: 5, effect: '0.4 秒内拦一发普通敌弹，返出 45 点墨锋；硬弹与激光穿过' },
 ];
@@ -28,18 +28,22 @@ const SORTED_MOVES: readonly ActiveMove[] = [...ACTIVE_MOVES].sort((a, b) =>
   (b.sequence.length - a.sequence.length) || (a.id === 'assist' ? -1 : b.id === 'assist' ? 1 : 0),
 );
 
-interface Afterimage { x: number; y: number; age: number }
 interface Visual {
   id: MoveId; x: number; y: number; age: number; duration: number;
   color: WeaponColor; target: Enemy | null; endX: number; endY: number;
   angle: number;
-  ghosts?: Afterimage[];
+  trail?: number[];
 }
-interface Dash { left: number; traveled: number; visual: Visual }
+type Aim = Pick<InputState, 'axisX' | 'axisY'>;
+interface Dash { left: number; traveled: number; dx: number; dy: number; visual: Visual }
 interface Counter { left: number; angle: number }
 
 const GUARD_RADIUS = 155;
 const GUARD_LEAD = .3;
+const DASH_RANGE = 160;
+const DASH_TIME = .18;
+const DASH_GRACE = .12;
+const dashWidth: number[] = [];
 const arcScratch = new Float32Array(33 * 2);
 
 export class MoveSystem {
@@ -120,29 +124,29 @@ export class MoveSystem {
       this.stopLeft = 0;
     }
 
+    // 闪身与正常飞行共用真实时间，顿帧时两者都停，慢放不会延长无敌。
+    const flightDt = dt > 0 ? realDt : 0;
     let vw = 0;
     for (let i = 0; i < this.visuals.length; i++) {
       const v = this.visuals[i];
-      v.age += dt;
-      if (v.ghosts) for (let j = 0; j < v.ghosts.length; j++) v.ghosts[j].age += dt;
+      v.age += v.id === 'dash' ? flightDt : dt;
       if (v.age < v.duration) this.visuals[vw++] = v;
     }
     this.visuals.length = vw;
 
-    if (this.dash) {
+    if (this.dash && flightDt) {
       const d = this.dash;
-      d.left = Math.max(0, d.left - dt);
-      const travel = 160 * (1 - Math.pow(d.left / 0.18, 3)), delta = travel - d.traveled, old = p.y;
-      p.y = clamp(p.y - delta, 50, PLAY_H - 36);
-      this.lastDistance += old - p.y;
+      d.left = Math.max(0, d.left - flightDt);
+      const travel = DASH_RANGE * (1 - (d.left / DASH_TIME) ** 3), delta = travel - d.traveled;
+      const x = p.x, y = p.y;
+      p.x = clamp(x + d.dx * delta, 26, PLAY_W - 26);
+      p.y = clamp(y + d.dy * delta, 50, PLAY_H - 36);
+      this.lastDistance += Math.hypot(p.x - x, p.y - y);
       d.traveled = travel;
-      p.invuln = Math.max(p.invuln, d.left + 0.025);
-      // 采集真实位移轨迹作为残影队列
-      const g = d.visual.ghosts!;
-      if (delta > 0.5 && (g.length === 0 || (g[g.length - 1].x - p.x) ** 2 + (g[g.length - 1].y - p.y) ** 2 > 400)) {
-        g.push({ x: p.x, y: p.y, age: 0 });
-        if (g.length > 6) g.shift();
-      }
+      p.invuln = Math.max(p.invuln, d.left + DASH_GRACE);
+      // 飞行、贴边和转向都按实际位置留痕。突进结束后，余墨留在原处。
+      const path = d.visual.trail!;
+      if (Math.hypot(path[path.length - 2] - p.x, path[path.length - 1] - p.y) > 4) path.push(p.x, p.y);
       if (!d.left) this.dash = null;
     }
     if (this.counter) {
@@ -178,10 +182,14 @@ export class MoveSystem {
     }
     // E / L3 始终护身。闪避时刚好经过出招方向也不会误触突进。
     let move = GUARD;
+    let aim: Aim | undefined;
     if (!input.pressed('guard')) {
       if (!input.pressed('move')) return;
-      // 选定单键出招后，躲弹时的方向变化不参与匹配。消耗、冷却与护身优先级共用。
-      move = quickMoveFor(this.quickChoice, input.device) ?? this.commandMove();
+      const key = input.movePick?.();
+      const quick = quickMoveFor(key?.id ?? this.quickChoice, input.device);
+      move = quick ?? this.commandMove();
+      // 搓招 ↑ → 的末方向只用于识别指令，沿用向前冲。单键则跟随按键或摇杆。
+      if (quick?.id === 'dash') aim = key && (key.axisX || key.axisY) ? key : input;
     }
     const cd = this.remaining(move);
     if (cd > 0) { this.say(`${move.name} · 冷却 ${cd.toFixed(1)} 秒`); return; }
@@ -199,17 +207,37 @@ export class MoveSystem {
       return;
     }
 
-    this.cast(move);
+    this.cast(move, aim);
   }
 
-  private cast(move: ActiveMove): void {
+  private cast(move: ActiveMove, aim?: Aim): void {
     this.resetInput();
+    if (move.id === 'dash' && !this.startDash(aim)) {
+      this.say('已到边缘 · 换方向闪身');
+      return;
+    }
     this.w.player.ink -= move.cost;
     this.readyAt.set(move.id, this.time + move.cooldown);
     this.execute(move);
     this.total++;
     this.lastId = move.id;
     this.say(`${move.name}！`, true);
+  }
+
+  private startDash(aim?: Aim): boolean {
+    const p = this.w.player;
+    const x = aim?.axisX ?? 0, y = aim?.axisY ?? 0;
+    const length = Math.hypot(x, y);
+    const dx = length ? x / length : 0, dy = length ? y / length : -1;
+    const endX = clamp(p.x + dx * DASH_RANGE, 26, PLAY_W - 26);
+    const endY = clamp(p.y + dy * DASH_RANGE, 50, PLAY_H - 36);
+    // 连一个擦弹半径都挪不开时，既不扣墨、进冷却，也不能原地蹭无敌。
+    if (Math.hypot(endX - p.x, endY - p.y) < p.grazeR) return false;
+    const visual = this.addVisual('dash', DASH_TIME + DASH_GRACE);
+    this.dash = { left: DASH_TIME, traveled: 0, dx, dy, visual };
+    p.invuln = Math.max(p.invuln, DASH_TIME + DASH_GRACE);
+    this.w.fx.impulse(dx * 7, dy * 7);
+    return true;
   }
 
   private say(text: string, success = false): void {
@@ -250,7 +278,7 @@ export class MoveSystem {
     const p = this.w.player;
     const v: Visual = {
       id, x: p.x, y: p.y, age: 0, duration, color: p.weapon, target, endX, endY, angle,
-      ghosts: id === 'dash' ? [{ x: p.x, y: p.y, age: 0 }] : undefined,
+      trail: id === 'dash' ? [p.x, p.y] : undefined,
     };
     this.visuals.push(v);
     return v;
@@ -293,12 +321,6 @@ export class MoveSystem {
       }
       this.addVisual(move.id, 0.65);
       w.fx.ink(x, y - 35, isGuard ? 100 : 45, 0.8);
-    }
-    if (move.id === 'dash') {
-      const vis = this.addVisual('dash', 0.55);
-      this.dash = { left: 0.18, traveled: 0, visual: vis };
-      p.invuln = Math.max(p.invuln, 0.22);
-      w.fx.impulse(0, -7);
     }
     if (move.id === 'counter') {
       this.counter = { left: 0.4, angle: -Math.PI * 0.5 };
@@ -346,19 +368,13 @@ export class MoveSystem {
       if (v.id === 'cut' || v.id === 'guard') { r.ribbonMid.move(v.id, v.x, v.y, v.age); continue; }
       const alpha = Math.min(1, (v.duration - v.age) / 0.18);
       if (v.id === 'dash') {
-        const endX = p.x, endY = p.y;
-        r.ribbonMid.strip([v.x, v.y + 12, (v.x + endX) * 0.5, (v.y + endY) * 0.5 + 20, endX, endY + 25], [2, 14, 4], RS.Trail, 1.8, 1.05, 0.2, alpha * 0.6);
-        const ghosts = v.ghosts;
-        if (ghosts) {
-          for (let gi = 0; gi < ghosts.length; gi++) {
-            const g = ghosts[gi];
-            const ga = Math.max(0, 1 - g.age / 0.35) * alpha * 0.34;
-            if (ga > 0.02) {
-              const s = 0.78 + 0.16 * (gi / Math.max(1, ghosts.length));
-              r.air.push(p.sprite, g.x, g.y, 0, s, s, 0, 0.35, 0.45, 1.5, 1.15, 0.5, ga);
-            }
-          }
-        }
+        const path = v.trail!;
+        const n = path.length / 2;
+        if (n < 2) continue;
+        // 墨锋从起点收细，金线亮在机身这一端，避免残影看起来像另一架可操控的战机。
+        for (let i = 0; i < n; i++) dashWidth[i] = alpha * (1 + 17 * Math.sin(i / n * Math.PI));
+        r.ribbonMid.strip(path, dashWidth, RS.Calligraphy, .88, .27, .045, .82 * alpha);
+        r.ribbonMid.strip(path, 8 * alpha, RS.Trail, 2.1, 1.5, .45, alpha);
       } else {
         const target = v.target && !v.target.dead ? v.target : null, tx = target?.x ?? v.endX, ty = target?.y ?? v.endY;
         const cr = v.color === 'blue' ? 0.1 : v.color === 'purple' ? 1.0 : 1.4;

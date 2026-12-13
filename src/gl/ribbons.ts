@@ -1,8 +1,14 @@
-// 动态光带：零分配直线段、复用长度缓冲、快速 Beam 光源记录，删除死风格 RS.Lightning。
+// 动态光带：零分配直线段、复用长度缓冲、快速 Beam 光源记录。
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL } from './util';
 
 export enum RS {
+  AuraFire = 11,     // 朱雀羽流
+  Lightning = 12,    // 雷芯
+  InkArrow = 14,     // 法字飞行的墨底
+  MantraLightning = 18,
+  SparkBolt = 20,
+  WaterBody = 21,
   Beam = 0,        // 激光（加色）
   Wall = 1,        // 留墙：青墨金线
   Brush = 2,       // 执笔：朱砂飞白
@@ -50,7 +56,49 @@ void main() {
   int s = int(vStyle + 0.5);
   vec3 c = vCol.rgb;
   float A = vCol.a;
-  if (s == 0) {
+  if(s == 21){
+    float av = abs(v);
+    float flow = noise(vec2(u * .035 - uTime * 6., v * 2.5 + uTime * .7)) * .6 + noise(vec2(u * .1 - uTime * 11., v * 5.)) * .4;
+    float edge = .84 + .1 * flow;
+    float al = (1.0 - smoothstep(edge - .1, edge, av)) * A;
+    vec3 w = mix(vec3(.01,.12,.2), vec3(.06,.7,1.0), smoothstep(.15, .7, flow + (1.0 - av) * .35));
+    w += vec3(.5,1.4,1.6) * pow(smoothstep(.55, .9, flow), 2.0) * .9;
+    float foam = smoothstep(edge - .28, edge - .04, av) * (.4 + .6 * flow);
+    w = mix(w, vec3(1.8,2.4,2.5), foam * .8);
+    w += vec3(.9,1.8,2.0) * exp(-v * v * 28.) * .45;
+    o = vec4(w * al, al);
+  } else if(s == 20){
+    float t = clamp(u / max(vLen, 1.0), 0.0, 1.0);
+    float fq = floor(uTime * 32.0);
+    float env = sin(3.14159 * clamp(t, 0.0, 1.0));
+    float z1 = (noise(vec2(u * .32 + fq * 5.1, fq)) - .5) * 1.7 * env;
+    float z2 = (noise(vec2(u * .3 + fq * 3.7 + 9.0, fq * 1.3)) - .5) * 1.7 * env;
+    float core = exp(-v * v * 110.0);
+    float f1 = exp(-pow((v - z1) * 9.0, 2.0)), f2 = exp(-pow((v - z2) * 9.0, 2.0));
+    float dk = exp(-v * v * 2.2) * .5 * A * (.3 + .7 * env);
+    vec3 emit = (vec3(3.1,2.8,3.5) * core + vec3(1.4,.45,2.6) * (f1 + f2) * .95) * A * (.4 + .6 * env);
+    o = vec4(vec3(.06,.015,.12) * dk + emit, dk);
+  } else if(s == 18){
+    float n=noise(vec2(u*.05-uTime*8.,v*4.));
+    float glow=exp(-v*v*3.5),body=exp(-v*v*9.0),core=exp(-v*v*100.0);
+    vec3 light=c*(glow*.18+body*(.28+n*.35))+vec3(3.0,2.9,3.2)*core*1.3;
+    o=vec4(light*A,glow*A*.18);
+  } else if (s == 12) {
+    float core = exp(-v * v * 30.0);
+    float glow = exp(-v * v * 2.5);
+    o = vec4((c * glow * 1.4 + vec3(1.0) * core * 2.5) * A, 0.0);
+  } else if (s == 14) {
+    float a = (1.0 - smoothstep(0.72, 1.0, abs(v))) * A;
+    o = vec4(c * a, a);
+  } else if (s == 11) {
+    float n = noise(vec2(u*.08-uTime*13.,v*5.));
+    float av=abs(v),edge=.80+.12*n;
+    float alpha=(1.-smoothstep(edge,edge+.08,av))*A;
+    vec3 flame=mix(vec3(.25,.014,.003),vec3(.85,.165,.039),1.-smoothstep(.55,.82,av));
+    flame=mix(flame,vec3(1.,.54,.10),1.-smoothstep(.20,.57,av));
+    flame=mix(flame,vec3(1.8,1.72,1.35),1.-smoothstep(.03,.23+n*.1,av));
+    o=vec4(flame*alpha,alpha);
+  } else if (s == 0) {
     float n = noise(vec2(u * 0.03 - uTime * 14.0, v * 2.0)) * 0.5 + noise(vec2(u * 0.08 - uTime * 25.0, v * 5.0)) * 0.5;
     float core = exp(-v * v * 14.0);
     float body = exp(-v * v * 3.0) * (0.6 + 0.6 * n);

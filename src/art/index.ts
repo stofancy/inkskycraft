@@ -13,11 +13,13 @@ import { stage2ExtraSprites } from './sprites_stage2_extra';
 import { stage3ExtraSprites } from './sprites_stage3_extra';
 import { FX_SPRITES } from './sprites_fx';
 import { applyCh1Art } from './sprites_ch1_art';
+import { PAPER_SPRITES } from './sprites_paper';
 
 export const ALL_SPRITES: SpriteDef[] = [
   ...PLAYER_SPRITES,
   ...COMMON_SPRITES,
   ...STAGE1_SPRITES,
+  ...PAPER_SPRITES,
   ...DEVOURER_SPRITES,
   ...STAGE2_SPRITES,
   ...STAGE3_SPRITES,

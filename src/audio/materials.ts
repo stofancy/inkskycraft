@@ -5,6 +5,7 @@ interface Track { name: string; bpm: number; loop: boolean }
 export const MUSIC_MAP: Record<MusicId, Track> = {
   title: { name: '墨空', bpm: 72, loop: true },
   stage1: { name: '晓山返笔', bpm: 116, loop: true },
+  paper: { name: '纸龙巡检', bpm: 120, loop: true },
   raid: { name: '吞桥兽', bpm: 132, loop: true },
   race: { name: '百灯竞渡', bpm: 142, loop: false },
   stage2: { name: '灯河还名', bpm: 96, loop: true },
@@ -32,7 +33,7 @@ export const VOICE_EVENTS: Record<string, string[]> = {
   'move:counter': ['xiaoman-counter', 'xiaoman-counter-2'],
   'companion:chiyan': ['chiyan-attack', 'chiyan-hit'],
   'companion:laodun': ['laodun-shield', 'laodun-block'],
-  'companion:moyuan': ['moyuan-bind', 'moyuan-hit'],
+  'companion:moyuan': ['moyuan-bind'],
   'companion:suanpan': ['suanpan-supply', 'suanpan-buff'],
   'boss:tongque': ['tongque-intro'],
 };
@@ -42,20 +43,31 @@ export const TAKES = {
   explode_s: 4, explode_m: 3, explode_l: 3, explode_boss: 1, slash: 3, graze: 3, item: 3,
   brush_start: 2, brush_release: 2, brush_loop: 1, menu_move: 2, menu_ok: 1, menu_back: 1,
   lamp: 3, festival: 3,
+  mantra_start: 1, mantra_hit: 5, mantra_finale: 1, bomb_red: 1, bomb_blue: 1, bomb_purple: 1,
+  paper_wind: 1, paper_open: 2, paper_grab: 1, paper_hook: 1, paper_cut: 2, paper_stamp: 1, paper_burn: 1,
   metamorph_dive: 1, metamorph_wings: 1, ending_oars: 1,
   water: 2, roar: 1, plank: 1, rush: 1, seal: 1, warning: 1, safe: 3, counter_success: 1,
   counter_fail: 1, bomb: 1, extend: 1, laser_charge: 2, laser_fire: 2, bullet_time: 1, medal: 3,
 } as const;
 
 export type Clip = keyof typeof TAKES;
-export type Effect = Exclude<Sfx, `move:${string}` | `companion:${string}` | `boss:${string}` | `line:${string}`>;
+// 同一个出招事件可以同时带动作声和配音。只给有独立拟音的事件登记实录。
+export type Effect = Exclude<Sfx, `move:${string}` | `companion:${string}` | `boss:${string}` | `line:${string}`>
+  | 'move:dash' | 'move:cut' | 'move:deathbomb'
+  | `boss:${Extract<Clip, `paper_${string}`>}`;
 export const EFFECTS: Record<Effect, Clip> = {
   shot_red: 'shot_red', shot_blue: 'shot_blue', shot_purple: 'shot_purple', missile: 'shot_purple',
   hit: 'hit', hit_red: 'hit', hit_blue: 'hit', hit_purple: 'hit', hit_armor: 'hit_armor',
   explode_s: 'explode_s', explode_m: 'explode_m', explode_l: 'explode_l', explode_boss: 'explode_boss',
   graze: 'graze', item: 'item', item_bomb: 'item', item_ink: 'water', medal: 'medal',
   powerup: 'extend', weapon_change: 'slash',
-  bomb: 'bomb', bomb_red: 'bomb', bomb_blue: 'bomb', bomb_purple: 'bomb',
+  'move:dash': 'graze', 'move:cut': 'slash', 'move:deathbomb': 'warning',
+  mantra_start: 'mantra_start', mantra_hit: 'mantra_hit', mantra_finale: 'mantra_finale',
+  mantra_swell: 'metamorph_dive', mantra_drop: 'water', mantra_metal: 'ricochet', mantra_thunder: 'explode_l',
+  bomb: 'bomb', bomb_red: 'bomb_red', bomb_blue: 'bomb_blue', bomb_purple: 'bomb_purple',
+  'boss:paper_wind': 'paper_wind', 'boss:paper_open': 'paper_open', 'boss:paper_grab': 'paper_grab',
+  'boss:paper_hook': 'paper_hook', 'boss:paper_cut': 'paper_cut', 'boss:paper_stamp': 'paper_stamp',
+  'boss:paper_burn': 'paper_burn',
   brush_start: 'brush_start', brush_release: 'brush_release', bullet_time: 'bullet_time',
   slash: 'slash', seal: 'seal', roar: 'roar', ricochet: 'ricochet', rush: 'rush',
   lamp: 'lamp', festival: 'festival',
@@ -64,7 +76,7 @@ export const EFFECTS: Record<Effect, Clip> = {
   skill_unlock: 'extend', player_die: 'explode_l', extend: 'extend', warning: 'warning',
   menu_move: 'menu_move', menu_ok: 'menu_ok', menu_back: 'menu_back',
   enemy_shot: 'shot_blue', enemy_shot_big: 'shot_red', laser_charge: 'laser_charge',
-  laser_fire: 'laser_fire', thunder: 'explode_l', boss_phase: 'warning', boss_part: 'explode_m',
+  laser_fire: 'laser_fire', thunder: 'explode_l', boss_phase: 'extend', boss_part: 'explode_m',
   stage_clear: 'counter_success',
 };
 

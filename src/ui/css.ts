@@ -1,5 +1,6 @@
 // UI 样式。写法约定：`24u` = 24 * 游戏区缩放(--u)，`24h` = 24 * HUD 缩放(--hu)。
 import { CONTINUE_CSS } from './continue-css';
+import { MANTRA_CSS } from './mantra';
 import { REST_CSS } from './rest-css';
 import { PRACTICE_CSS } from './practice-css';
 import { FONT_CSS } from './fonts';
@@ -432,6 +433,8 @@ const RAW = /* css */ `
 .move-legend{font-size:14u;color:var(--gold);line-height:1.6;margin-bottom:12u}
 .move-grid{display:grid;grid-template-columns:1fr 1fr;gap:9u 18u}
 .move-entry{display:flex;flex-direction:column;gap:4u;padding:7u 0;border-bottom:1px solid #9c855d26}
+.move-entry kbd{font:500 1em/1.3 var(--font-number);color:#b6ead9;border:1px solid #7eab9d66;border-radius:3px;letter-spacing:0;margin-left:.78em;padding:0 .34em}
+.touch-sheet .move-entry kbd{display:none}
 .move-entry strong{font-size:19u;color:var(--paper);letter-spacing:.08em}.move-entry span{font-size:15u;color:#e6c57f;line-height:1.4}.move-entry small{font-size:13u;color:#bcb5a6;line-height:1.4}
 .art-gallery{margin-top:20u;display:grid;grid-template-columns:1.3fr 1fr;gap:16u}.art-gallery figure{min-width:0}.art-gallery img{width:100%;max-height:420u;object-fit:contain;border:1px solid #b69a5f55;background:#0b0b12}.art-gallery figcaption{font-size:14u;line-height:1.6;color:var(--paper2);margin-top:8u}
 .panel.wide{padding:28u 30u;width:820u}.panel.wide .ph1{font-size:40u}.panel.wide .how{font-size:22u;column-gap:18u;row-gap:10u}.panel.wide .mi{font-size:24u}
@@ -616,4 +619,4 @@ const RAW = /* css */ `
 
 `;
 
-export const CSS = FONT_CSS + (RAW + REST_CSS + PRACTICE_CSS + CONTINUE_CSS).replace(/(?<![\w#.-])(-?\d*\.?\d+)([uh])(?![\w-])/g, (_m, n, k) => `calc(${n} * var(--${k === 'u' ? 'u' : 'hu'}) * 1px)`);
+export const CSS = FONT_CSS + (RAW + REST_CSS + PRACTICE_CSS + CONTINUE_CSS + MANTRA_CSS).replace(/(?<![\w#.-])(-?\d*\.?\d+)([uh])(?![\w-])/g, (_m, n, k) => `calc(${n} * var(--${k === 'u' ? 'u' : 'hu'}) * 1px)`);
