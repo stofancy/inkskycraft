@@ -39,6 +39,7 @@ export function* cutMooring(g:G,boat:Enemy,post:number,seconds:number):Generator
     e.data.weakLabel='断缆';
     e.data.cue='rope';
     e.data.boatX=x;
+    e.data.boat=boat;
     e.glow=1;
   });
   g.player.ink = Math.max(g.player.ink,0.75);
@@ -107,9 +108,11 @@ function* ferry(g:G,boat:Enemy):Generator<unknown,number,unknown>{
 }
 
 function* seal(g:G,boat:Enemy):Generator<unknown,boolean,unknown>{
+  boat.data.lampBearer=true;
   const lock=g.spawn(Mooring,450,515,n=>{
     n.data.contentRole='prop';n.data.decorative=true;
     n.data.cue='riverSeal';n.data.linkTo=boat.id;n.data.weakLabel='锁芯';
+    n.data.boat=boat;
     n.scaleX=n.scaleY=1.4;
   });
   let end=g.t+8, seen=g.brush.released;
@@ -223,8 +226,10 @@ export function* rescue(g:G,mission:Mission):Generator<unknown,Escort|undefined,
     return;
   }
   g.recordRescue();
+  // 记下的是成功救起的第几艘。错过前两艘时，举灯人的船也能在返航队列里认出来。
+  if(mission==='riverSeal')g.chapterPath.riverLamp=g.rescued;
   g.clearBullets(true);
-  g.sfx('counter_success');
+  g.sfx('boss:boat_free',{pan:side*.45});
   boat.data.cue='castOff';boat.data.savedAt=g.t;
   boat.data.savedX=boat.x;boat.data.savedY=boat.y;
   boat.glow=1.5;
@@ -235,7 +240,8 @@ export function* rescue(g:G,mission:Mission):Generator<unknown,Escort|undefined,
     g.drop(side<0 ? 'p' : 'ink',FERRY.x+side*FERRY.dx,720);
     if(side>0)g.player.ink=1;
   }
-  g.caption('老盾',`救出 ${g.rescued}/4 艘！船工替你打通${side<0?'左':'右'}岸。`,3);
+  if(mission==='riverSeal')g.caption('举灯人','右岸交给我！记住这盏灯，回头我来接你。',3);
+  else g.caption('老盾',`救出 ${g.rescued}/4 艘！船工替你打通${side<0?'左':'右'}岸。`,3);
   yield* g.wait(.45);
   boat.stop();
   return {boat,side};

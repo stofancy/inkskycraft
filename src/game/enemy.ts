@@ -93,6 +93,8 @@ export class Enemy {
   hitDirX = 0;
   hitDirY = -1;
   radius: number;
+  /** 子弹粗筛需要包住分离的爪尖、翼端等额外命中圆。只在生成时算一次。 */
+  readonly hitExtent: number;
   readonly info: SpriteInfo;
   readonly scope: Scope;
   /** 脚本用的临时数据。 */
@@ -118,6 +120,9 @@ export class Enemy {
     this.info = info;
     this.hp = this.maxHp = def.hp;
     this.radius = def.radius ?? info.radius;
+    let extent = Math.max(this.radius, info.maskR);
+    if (def.hits) for (const [x,y,r] of def.hits) extent = Math.max(extent, Math.hypot(x,y) + r);
+    this.hitExtent = extent;
     this.invulnerable = !!def.invulnerable;
     this.scope = new Scope(parentScope);
   }

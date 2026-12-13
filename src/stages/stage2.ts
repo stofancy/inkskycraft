@@ -143,6 +143,7 @@ export const STAGE2:StageDef={
           if(!escort && (i===4 || 'haul' in w && w.haul!=='out')){
             const boat=spawnBoat(g,i===4 ? 450+bank*182 : 450,i===4 ? 745 : 585);
             boat.mirror=bank>0;
+            boat.data.lampBearer=c===2;
             Object.assign(boat.data,{cue:"castOff",savedAt:g.t-2,savedX:boat.x,savedY:boat.y});
             escort={boat,side:bank};
           }
@@ -177,6 +178,7 @@ export const STAGE2:StageDef={
         yield* retreat(g,.65);
       }
       if(c===2 && g.checkpoint('PAGODA')){
+        if(route.seals!==undefined)g.chapterPath.riverSeals=route.seals;
         if(!g.rescued) g.caption('老盾','拆开塔链，看看原契！',2.5);
         yield* g.boss(Pagoda,450,-180,{warning:false,music:false,startPhase:g.testBossPhase('PAGODA')});
         g.drop('1up',450,380);
@@ -190,6 +192,10 @@ export const STAGE2:StageDef={
       const x=450+(i-(g.rescued-1)/2)*202;
       const boat=spawnBoat(g,x,940+Math.abs(x-450)*.36);
       boat.scaleX=boat.scaleY=.85;boat.glow=2;boat.alpha=0;
+      if(i+1===g.chapterPath.riverLamp){
+        boat.data.lampBearer=true;
+        boat.data.cue='home';
+      }
       g.fork(boat.tween('alpha',1,.5));
       g.fork(boat.moveBy(0,-510,3.5));
       return boat;

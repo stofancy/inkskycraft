@@ -41,6 +41,9 @@ try {
   const seed = await page.evaluate(() => {
     const g=__game, w=g.world, p=w.progression;
     w.rescued=2;
+    w.paperDecoy.learn();
+    w.paperDecoy.bond.spentAt='SPARROW';
+    w.signatures[0]=[218,430,450,467,678,436];
     w.addScore(900000);
     Object.assign(w.player,{weapon:'purple',power:7,ink:.72,missile:3,bombs:5,lives:2});
     Object.assign(w.companions.team[1],{level:2,xp:2,effective:4});
@@ -69,6 +72,7 @@ try {
   await page.evaluate(() => {
     const g=__game,w=g.world,p=w.progression;
     w.rescued=4;
+    w.signatures[1]=[430,298,440,481,452,564];
     w.addScore(1840000);
     w.companions.team[1].level=3;
     for (let i=1;i<=3;i++) {
@@ -81,6 +85,8 @@ try {
   const second=await stored();
   assert.equal(second.next,2);
   assert.deepEqual(second.saved,[2,4,0]);
+  assert.deepEqual(second.start.paperBond,{spentAt:'SPARROW'});
+  assert.deepEqual(second.start.signatures,[[218,430,450,467,678,436],[430,298,440,481,452,564],[]]);
   assert.equal(second.start.growth.talents.length,6);
   assert.equal(second.start.extendIdx,2);
   for (const [width,height] of [[1024,768],[768,1024],[320,568],[568,320],[390,844]]) {
@@ -133,7 +139,23 @@ try {
   assert.equal(await page.evaluate(()=>__game.stageIdx),0);
   assert.deepEqual(await stored(),second,'刚开始新游戏时须保留先前记录');
   await page.evaluate(()=>__game.onQuitToTitle());
+  // 仍接受没有纸替身和笔迹的旧档，不为旧旅程补画假的墨迹。
+  const legacy = structuredClone(second);
+  delete legacy.start.signatures;
+  delete legacy.start.paperBond;
+  await page.evaluate((k,save)=>{
+    localStorage.setItem(k, JSON.stringify(save));
+    __game.onStart();
+    __game.onQuitToTitle();
+  },key,legacy);
+  await act(title+'.mi');
+  await page.waitForSelector(scr+'.journey-sheet');
+  await act(scr+'nav button');
+  assert.deepEqual(await page.evaluate(()=>[__game.stageIdx,__game.world.signatures,!!__game.world.paperDecoy.bond]),[2,[[],[],[]],false]);
+  await page.evaluate(()=>__game.onQuitToTitle());
   for (const corrupt of ['{',JSON.stringify({...second,start:{...seed,team:[]}}),
+    JSON.stringify({...second,start:{...seed,paperBond:{spentAt:25}}}),
+    JSON.stringify({...second,start:{...seed,signatures:[[1,2,3],[],[]]}}),
     JSON.stringify({...second,start:{...seed,growth:{...seed.growth,talents:[['gone',1]]}}})]) {
     await page.evaluate((key,bad)=>{
       const g=__game;

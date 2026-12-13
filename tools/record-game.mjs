@@ -9,6 +9,7 @@ import { runnerImport } from 'vite';
 export async function record(setup, maxSeconds = 45) {
   const keyframes = process.argv.includes('--keyframes');
   const dry = process.argv.includes('--dry');
+  const compact = process.argv.includes('--compact');
   const [out, url = 'http://127.0.0.1:4173/'] = process.argv.slice(2).filter(v => !v.startsWith('--'));
   if (!out) throw new Error('请指定录制目录');
   await mkdir(out, {recursive: true});
@@ -23,18 +24,24 @@ export async function record(setup, maxSeconds = 45) {
   });
   try {
     const page = await browser.newPage();
+    if (url.startsWith('file:')) await page.setOfflineMode(true);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => {
       if (m.type() === 'error' || /INVALID_OPERATION|INVALID_FRAMEBUFFER/.test(m.text())) errors.push(m.text());
     });
-    await page.setViewport({width: 1280, height: 960});
-    await page.goto(url);
-    await page.waitForFunction(() => window.__game?.state === 'title', {timeout: 90000});
+    await page.setViewport(compact ? {width:960,height:720} : {width:1280,height:960});
+    // 从首页开始由录制器掌管帧时钟，避免软件光栅化的标题页预先塞满渲染队列。
+    await page.evaluateOnNewDocument(() => {
+      window.savedRAF = requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = fn => window.__game ? 0 : window.savedRAF(fn);
+    });
+    await page.goto(url, {timeout:60000});
+    await page.waitForFunction(() => window.__game?.state === 'title', {polling:75,timeout:90000});
     await page.evaluate(install, {music: MUSIC_MAP, dry});
     await page.evaluate(setup);
     const client = await page.createCDPSession();
-    const stride = dry ? 2400 : keyframes ? 36 : 2;
+    const stride = dry ? 2400 : keyframes ? 36 : compact ? 3 : 2;
     for (let n = 0; ; n++) {
       const {done, end} = await page.evaluate(s => window.recorder.capture(s), stride);
       if (!dry) {
@@ -62,11 +69,8 @@ export async function record(setup, maxSeconds = 45) {
 
 // 以下函数在页面内执行。setup 只负责定义 advance(步数上限) 和 stats()，场景可提前结束这一批。
 async function install({music, dry}) {
-  const raf = window.requestAnimationFrame;
-  const last = new Promise(resolve => raf(resolve));
-  window.requestAnimationFrame = () => 0;
-  await last;
-  window.requestAnimationFrame = raf;
+  window.requestAnimationFrame = window.savedRAF;
+  delete window.savedRAF;
   await document.fonts.ready;
   const g = window.__game, w = g.world;
   g.r.setQuality('high');
@@ -136,13 +140,14 @@ async function install({music, dry}) {
     const beat = (clock() - since) * bpm / 60 % 4;
     return {beat, bpm, phase: beat % 1};
   };
-  function preroll(enter, steps) {
+  function preroll(enter, steps, reached) {
     const previous = track, elapsed = clock() - since;
     recording = false;
     enter();
     for (let i = 0; i < steps; i++) {
       tick();
       if (i % 10 === 0) syncAnimations();
+      if (reached?.()) break;
     }
     recording = true;
     // 同一首曲子跨镜头连续播放，换曲时跳到实际入场的位置。

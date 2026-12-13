@@ -16,7 +16,7 @@ import { ParticleSystem } from './particles';
 import { Post } from './post';
 import { RibbonBatch, RibbonRenderer } from './ribbons';
 import { River, type RiverFrame } from './river';
-import { GpuTimer, Lights, Scene3D } from './scene3d';
+import { GpuTimer, Lights, Scene3D, SceneTargets } from './scene3d';
 import { SpriteRenderer, type SpriteLayer } from './sprites';
 import { ThunderSystem } from './thunder';
 import { ImpactSystem } from './impact';
@@ -69,7 +69,7 @@ export class Renderer {
   fluidReal = false;
   private lastFluidReal = 0;
   private mantraWash!: Program;
-  lightBuf!: LightBuffer;
+  private lightBuf!: LightBuffer;
   lightBufK = 0.65;
   shotLight: [number, number, number] = [1.0, 0.42, 0.28];
 
@@ -108,6 +108,7 @@ export class Renderer {
   private landscape?: HTMLImageElement;
   private panoramaReady = false;
   private bgs = new Map<string, BgProgs>();
+  private readonly sceneTargets = new SceneTargets();
   bgId = 'title';
   bgParams: Vec4[] = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
   tint: [number, number, number] = [0.6, 0.05, 0.02];
@@ -176,7 +177,6 @@ export class Renderer {
     this.impact = new ImpactSystem(gl);
     this.fireballs.quality = ultra ? 1 : 0.75;
     this.fireballs.scale = 0.5;
-    this.lightBuf = new LightBuffer(gl);
     this.ground = this.sprites.layer();
     this.shadows = this.sprites.layer();
     this.air = this.sprites.layer();
@@ -231,7 +231,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
         def,
         bg: def.frag ? new Program(this.gl, FS_TRI_VS, BG_HEADER + def.frag) : null,
         fg: def.fg ? new Program(this.gl, FS_TRI_VS, BG_HEADER + def.fg) : null,
-        s3: def.scene3d ? new Scene3D(this.gl, def.scene3d, this.quality) : null,
+        s3: def.scene3d ? new Scene3D(this.gl, def.scene3d, this.quality, this.sceneTargets) : null,
       };
       this.bgs.set(id, p);
       // 高档只预热其他幕着色器，等入场再分配大幅的颜色、法线与深度缓冲。
@@ -242,7 +242,6 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
 
   setBackground(id: string): void {
     if (id !== this.bgId) {
-      if (this.quality === 'high') this.bgs.get(this.bgId)?.s3?.resize(8, 8);
       // 三幕共用一张纹理，切关时丢弃旧请求。加载中和离线时保留纸墨底。
       this.panoramaReady = false;
       this.landscape = undefined;
@@ -298,10 +297,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.fireballs.quality = q === 'ultra' ? 1 : 0.75;
     this.fireballs.scale = 0.5;
     this.fireballs.resize(this.playPx.w, this.playPx.h);
-    for (const [id, p] of this.bgs) {
-      if (q === 'high' && id !== this.bgId) p.s3?.resize(8, 8);
-      p.s3?.setQuality(q);
-    }
+    for (const p of this.bgs.values()) p.s3?.setQuality(q);
     this.resizeBg();
   }
 
@@ -330,7 +326,6 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.scene.resize(this.playPx.w, this.playPx.h);
     this.post.resize(this.playPx.w, this.playPx.h);
     this.fireballs?.resize(this.playPx.w, this.playPx.h);
-    this.lightBuf?.resize(this.playPx.w, this.playPx.h);
     this.resizeBg();
     this.onResize?.();
   }
@@ -338,9 +333,13 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
   private resizeBg(): void {
     if (!this.bgTarget) return;
     const P = this.bgProgs(this.bgId);
+    if (this.quality === 'high') this.sceneTargets.trimInactive(P.def.scene3d);
     // 3D 场景直接合成到 scene；临时背景纹理只用于需要放大的平面背景。
     if (P.s3) {
       P.s3.resize(this.playPx.w, this.playPx.h);
+      // 标题背景不接收弹光，进入三维场景时才需要这套缓冲。
+      this.lightBuf ??= new LightBuffer(this.gl);
+      this.lightBuf.resize(this.playPx.w, this.playPx.h);
       return;
     }
     const s = P.def.scale ?? 1;
@@ -377,11 +376,10 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     gl.disable(gl.BLEND);
     if (tm && tm.only === 'bg') tm.begin('bg');
     if (P.s3) {
-      this.collectLights(real);
-      const hasLightBuf = this.buildLightBuf(time);
+      const lightTex = this.collectLights(time, real);
       P.s3.render(this.scene, {
         time, scroll, beat, flash: bgFlash, params: this.bgParams,
-        lightTex: hasLightBuf ? this.lightBuf.target.tex : null, lightK: this.lightBufK,
+        lightTex, lightK: this.lightBufK,
       }, this.lights);
       this.lights.endFrame();
     } else {
@@ -456,13 +454,14 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     S.draw(this.top);
     gl.disable(gl.BLEND);
 
-    // 边框（仅绘制左右两侧，跳过游戏区内部 65% 像素）与游戏区后处理
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    // 居中取整后可能只有右侧或上方剩一个像素，四边都要检查。
     const pp = this.playPx;
-    const flipY = this.canvas.height - pp.y - pp.h;
-    if (pp.x > 0 || flipY > 0) {
-      this.frameProg.use().set('uRes', this.canvas.width, this.canvas.height)
+    const cw = this.canvas.width, ch = this.canvas.height;
+    const flipY = ch - pp.y - pp.h;
+    if (pp.x > 0 || pp.y > 0 || pp.w < cw || pp.h < ch) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, cw, ch);
+      this.frameProg.use().set('uRes', cw, ch)
         .tex('uLandscape', this.panorama).set('uPainted', this.panoramaReady ? 1 : 0)
         .set('uPlay', pp.x, flipY, pp.w, pp.h).set('uTime', real).set('uBeat', beat).set('uTint', this.tint).set('uFlash', bgFlash * 0.3);
       fullscreen(gl);
@@ -484,8 +483,28 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     if (tm) { if (tm.only === 'frame') tm.end(); tm.poll(); }
   }
 
-  /** 弹光缓冲：收集敌弹、玩家三色火力、光束、火球投射到 3D 场景的柔光。 */
-  private buildLightBuf(time: number): boolean {
+  // 每条光束只遍历一次，同时写入屏幕柔光与场景点光源。回调在渲染器构造时创建。
+  private beamLights(k: number) {
+    return (ax: number, ay: number, bx: number, by: number, r: number, g: number, b: number, a: number) => {
+      this.lightBuf.seg(ax, ay, bx, by, 72, r * a * 0.5, g * a * 0.5, b * a * 0.5);
+      const len = Math.hypot(bx - ax, by - ay);
+      const n = Math.min(6, Math.max(1, Math.round(len / 240)));
+      for (let i = 0; i < n; i++) {
+        const u = (i + 0.5) / n;
+        this.lights.add(ax + (bx - ax) * u, ay + (by - ay) * u, 150, r * a * k, g * a * k, b * a * k);
+      }
+    };
+  }
+  private readonly midLight = this.beamLights(0.25);
+  private readonly topLight = this.beamLights(0.35);
+  private readonly fireLight = (x: number, y: number, r: number, cr: number, cg: number, cb: number) => {
+    this.lightBuf.blob(x, y, r * 1.6, cr * 0.25, cg * 0.25, cb * 0.25);
+  };
+
+  private collectLights(time: number, real: number): WebGLTexture | null {
+    const L = this.lights;
+    L.tick(Math.min(0.1, Math.max(0, real - this.lastReal)));
+    this.lastReal = real;
     const LB = this.lightBuf;
     const B = this.bullets, BD = B.data;
     for (let i = 0; i < B.count; i++) {
@@ -494,44 +513,19 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     }
     const sp = this.shotPos, sl = this.shotLight;
     const sr = sl[0] * 0.36, sg = sl[1] * 0.36, sb = sl[2] * 0.36;
-    for (let i = 0; i < this.shotPosN; i++) {
-      LB.blob(sp[i * 2], sp[i * 2 + 1], 48, sr, sg, sb);
-    }
-    const pushBeam = (ax: number, ay: number, bx: number, by: number, r: number, g: number, b: number, a: number) => {
-      LB.seg(ax, ay, bx, by, 72, r * a * 0.5, g * a * 0.5, b * a * 0.5);
-    };
-    this.ribbonMid.forEachBeam(pushBeam);
-    this.ribbonTop.forEachBeam(pushBeam);
-    this.fireballs.forEachGlow(time, (x, y, r, cr, cg, cb) => LB.blob(x, y, r * 1.6, cr * 0.25, cg * 0.25, cb * 0.25));
-    return LB.flush();
-  }
-
-  /** 推进衰减光，并从光束与玩家火力推出动态 3D 点光源。 */
-  private collectLights(real: number): void {
-    const L = this.lights;
-    L.tick(Math.min(0.1, Math.max(0, real - this.lastReal)));
-    this.lastReal = real;
-    const addBeams = (b: RibbonBatch, k: number): void => {
-      b.forEachBeam((ax, ay, bx, by, r, g, bl, a) => {
-        const len = Math.hypot(bx - ax, by - ay);
-        const n = Math.min(6, Math.max(1, Math.round(len / 240)));
-        for (let i = 0; i < n; i++) {
-          const u = (i + 0.5) / n;
-          L.add(ax + (bx - ax) * u, ay + (by - ay) * u, 150, r * a * k, g * a * k, bl * a * k);
-        }
-      });
-    };
-    addBeams(this.ribbonMid, 0.25);
-    addBeams(this.ribbonTop, 0.35);
     // 玩家最靠近枪口的两发子弹产生随武器变色的枪口光
-    const sp = this.shotPos, sl = this.shotLight;
     let y1 = -1e9, x1 = 0, y2 = -1e9, x2 = 0;
     for (let i = 0; i < this.shotPosN; i++) {
       const x = sp[i * 2], y = sp[i * 2 + 1];
+      LB.blob(x, y, 48, sr, sg, sb);
       if (y > y1) { y2 = y1; x2 = x1; y1 = y; x1 = x; } else if (y > y2) { y2 = y; x2 = x; }
     }
+    this.ribbonMid.forEachBeam(this.midLight);
+    this.ribbonTop.forEachBeam(this.topLight);
+    this.fireballs.forEachGlow(time, this.fireLight);
     if (y1 > -1e8) L.add(x1, y1, 130, sl[0] * 0.48, sl[1] * 0.48, sl[2] * 0.48);
     if (y2 > -1e8) L.add(x2, y2, 110, sl[0] * 0.30, sl[1] * 0.30, sl[2] * 0.30);
+    return LB.flush() ? LB.target.tex : null;
   }
 }
 

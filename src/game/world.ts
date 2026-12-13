@@ -23,6 +23,7 @@ import { Enemy, type EnemyDef, type ItemKind } from './enemy';
 import { FxSystem } from './fx';
 import { Item, Items } from './items';
 import { Mantra } from './mantra';
+import { PaperDecoy } from './paper-decoy';
 import { Player } from './player';
 import { ImpactHistory, type Impact } from './impact';
 import { Progression } from './progression';
@@ -73,6 +74,7 @@ export class World implements G {
   lastImpact?: Impact;
   readonly items = new Items();
   readonly player: Player;
+  readonly paperDecoy = new PaperDecoy(this);
   readonly mantra: Mantra;
   readonly brush: Brush;
   readonly riposte = new Riposte(this);
@@ -81,9 +83,13 @@ export class World implements G {
   returnTrip?: ReturnTrip;
   bridge: BridgeRaid | null = null;
   trial: InkTrial | null = null;
+  /** 每一幕真正收笔的轨迹。只存落印所需的点，不保存输入设备或帧记录。 */
+  signatures: number[][] = [[], [], []];
   /** 终幕落印后仍可飞行拾物，不再对已解救的角色发起攻击。 */
   stageSealed = false;
   private arrival?: HudState['arrival'];
+  get arrivalActive() { return !!this.arrival; }
+  get inheriting() { return this.arrival?.id === 'PAPER'; }
   readonly progression: Progression;
   readonly companions: CompanionSystem;
   readonly combos: ComboSystem;
@@ -97,6 +103,7 @@ export class World implements G {
   race: LanternRace | null = null;
   readonly contentStats = { bodies: 0, types: new Set<string>(), challenges: 0, successes: 0, failures: 0, milestones: 0 };
   enemies: Enemy[] = [];
+  readonly closeShots: Bullet[] = [];
   private enemyById = new Map<number, Enemy>();
   private lasers: EnemyLaser[] = [];
   private forces: (ForceOpts & { left: number })[] = [];
@@ -139,9 +146,12 @@ export class World implements G {
   // Boss 显示
   private bossE: Enemy | null = null;
   get activeBossPhase(): number { return this.bossE?.data.phase ?? 1; }
+  private releaseBomb = 0;
+  /** 辅助动作与泼墨共键。求助或反制后须先松开，快速连按也不扣库存。 */
+  get bombLocked() { return this.releaseBomb > 0; }
   get bombBlocked(): boolean {
-    return !!(this.trial || this.stageSealed || this.bridge?.waiting || this.bridge?.plan.resolved === 0
-      || this.transforming || this.bossE?.data.offer);
+    return !!(this.trial || this.stageSealed || this.challengeState?.action === 'bomb' || this.bridge?.waiting || this.bridge?.plan.resolved === 0
+      || this.transforming || this.bossE?.data.offer || this.inheriting);
   }
   get transforming(): boolean { return !!this.bossE?.data.metamorph; }
   private bossPhases = 0;
@@ -179,6 +189,7 @@ export class World implements G {
     this.root.cancel();
     this.root = new Scope();
     this.enemies.length = 0;
+    this.closeShots.length = 0;
     this.enemyById.clear();
     this.lastWeaponTarget = null;
     this.lasers.length = 0;
@@ -196,6 +207,7 @@ export class World implements G {
     this.bossE = null;
     this.stageSealed = false;
     this.arrival = undefined;
+    this.paperDecoy.resetStage();
     this.race = null;
     this.timeScale = 1;
     this.maxChain = this.chain = this.chainT = 0;
@@ -212,6 +224,7 @@ export class World implements G {
     this.returnTrip = undefined;
     this.riposte.reset();
     this.challengeState = null;
+    this.releaseBomb = 0;
     this.restLabel = '';
     this.progression.resetStage();
     this.companions.resetStage();
@@ -233,6 +246,8 @@ export class World implements G {
   get difficulty(): DiffCfg { return this.diff; }
 
   newGame(): void {
+    this.signatures = [[], [], []];
+    this.paperDecoy.bond = undefined;
     this.impacts.reset();
     this.lastImpact = undefined;
     this.resetScore();
@@ -260,10 +275,14 @@ export class World implements G {
       score, extendIdx, medalIdx, lives, bombs, power, weapon, missile, ink,
       total, lastId, combos:this.combos.total, team, stats:{ ...this.companions.stats },
       growth:this.progression.captureGrowth(), bag:this.shop.captureBag(),
+      signatures:this.signatures.map(p => p.slice()),
+      paperBond:this.paperDecoy.bond ? { ...this.paperDecoy.bond } : undefined,
     };
   }
 
   restoreStageStart(data: ReturnType<World['captureStageStart']>) {
+    this.signatures = data.signatures?.map(p => p.slice()) ?? [[], [], []];
+    this.paperDecoy.bond = data.paperBond ? { ...data.paperBond } : undefined;
     this.score = data.score;
     this.extendIdx = data.extendIdx;
     this.medalIdx = data.medalIdx;
@@ -291,6 +310,10 @@ export class World implements G {
       p.update(realDt, 0);
       return;
     }
+    // 免费动作按下时只允许当前场景读取这次输入。进入下一帧可能已经没有原来的场景。
+    if (this.bombBlocked && (this.input.pressed('bomb') || this.input.down('bomb'))) this.releaseBomb = .18;
+    else if (this.releaseBomb > 0 && !this.input.down('bomb')) this.releaseBomb = Math.max(0, this.releaseBomb - realDt);
+    if (this.releaseBomb > 0 && !this.bombBlocked) this.input.consume('bomb');
     if (this.moves.consumeHitstop(realDt)) {
       this.real += realDt;
       this.dt = 0;
@@ -318,7 +341,7 @@ export class World implements G {
     this.dt = dt;
     Clock.dt = dt;
     this.t += dt;
-    if (this.arrival && (this.arrival.progress += dt / 1.94) >= 1) this.arrival = undefined;
+    if (this.arrival && (this.arrival.progress += dt / (this.inheriting ? 2.55 : 1.94)) >= 1) this.arrival = undefined;
     this.time += dt;
     this.real += realDt;
 
@@ -448,11 +471,9 @@ export class World implements G {
   hitX = 0;
   hitY = 0;
 
-  /** 敌机外廓半径：遮罩实心格最远距离 × 缩放；无遮罩时退回 e.radius。 */
+  /** 外廓同时包含精灵遮罩、机心和各部件。负缩放或旋转时仍要包住全部落点。 */
   private extent(e: Enemy): number {
-    const mr = e.info.maskR;
-    const s = Math.max(Math.abs(e.scaleX), Math.abs(e.scaleY));
-    return mr > 0 ? mr * s : e.radius * s;
+    return e.hitExtent * Math.max(Math.abs(e.scaleX), Math.abs(e.scaleY));
   }
 
   targetable(e: Enemy, includeShield = false): boolean {
@@ -527,8 +548,8 @@ export class World implements G {
   }
 
   /** 线段 a→b 加宽 r 是否碰到敌机（遮罩/圆），命中点（离 a 最近）写入 hitX/hitY。仅在粗筛圆内按 ≤4 步长采样。 */
-  hitSegment(e: Enemy, ax: number, ay: number, bx: number, by: number, r: number): boolean {
-    const ext = this.extent(e), R = ext + r;
+  hitSegment(e: Enemy, ax: number, ay: number, bx: number, by: number, r: number, ext = this.extent(e)): boolean {
+    const R = ext + r;
     const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
     if (L2 <= 1e-6) {
       if (this.hitShape(e, ax, ay, r)) { this.hitX = ax; this.hitY = ay; return true; }
@@ -570,7 +591,7 @@ export class World implements G {
       const ext = this.extent(e);
       if (e.x + ext < minX || e.x - ext > maxX || e.y + ext < minY || e.y - ext > maxY) continue;
       if (e.y <= -ext || e.y >= PLAY_H + ext || e.x <= -ext || e.x >= PLAY_W + ext) continue;
-      if (this.hitSegment(e, px, py, x, y, r)) {
+      if (this.hitSegment(e, px, py, x, y, r, ext)) {
         if (!best || (best.def.ground && !e.def.ground)) {
           best = e;
           bestX = this.hitX;
@@ -597,6 +618,7 @@ export class World implements G {
 
   private collide(realDt: number): void {
     const p = this.player;
+    this.closeShots.length = 0;
     if (!p.alive || p.entering > 0) return;
     const trace = this.impacts;
     trace.step(realDt, p);
@@ -609,6 +631,7 @@ export class World implements G {
       const dx = b.x - p.x, dy = b.y - p.y;
       const d2 = dx * dx + dy * dy;
       const hSum = b.radius + hr;
+      if (d2 < 116 ** 2 && this.closeShots.length < 64) this.closeShots.push(b);
       frame?.bullets.add(d2, b.flightId, b.x, b.y, b.radius);
       if (d2 < hSum * hSum) {
         if (p.invuln <= 0 && p.bombT <= 0) {
@@ -940,6 +963,7 @@ export class World implements G {
     else { sl[0] = 1.0; sl[1] = 0.42; sl[2] = 0.28; }
 
     this.player.draw(r, this.real);
+    this.paperDecoy.draw(r);
     if (!this.trial && !this.stageSealed) this.companions.draw(r, this.real);
     this.progression.draw(r);
     if (!this.stageSealed) this.moves.draw();
@@ -952,7 +976,8 @@ export class World implements G {
     }
     // 无敌演出期间保留敌方光束的方向，避免白芯遮住神兽。收招前恢复全亮以便预判。
     const cast = this.mantra.cast;
-    const laserAlpha = cast ? 1 - .82 * clamp(Math.min(cast.age / .22, this.player.bombT / .55), 0, 1) : 1;
+    const laserAlpha = cast ? 1 - .94 * clamp(Math.min(cast.age / .22, this.player.bombT / .55), 0, 1)
+      : 1 - .77 * this.paperDecoy.shielding;
     for (let i = 0; i < this.lasers.length; i++) {
       const l = this.lasers[i];
       const c = LASER_COL[l.o.color ?? 'magenta'];
@@ -1052,6 +1077,11 @@ export class World implements G {
         .map((s) => ({ name: s.name, kind: s.kind, role: s.role, active: s.active, count: s.count, level: s.level, xp: s.xp })),
       passives: this.progression.passiveHud(),
       casting: this.mantra.cast?.color,
+      lane: this.chapterPath.lane, skySeal: this.chapterPath.skySeal, brokenWings: this.chapterPath.brokenWings,
+      riverSeals: this.chapterPath.riverSeals,
+      deathbomb: p.deathbombT / p.deathbombWindow,
+      paperDecoy: this.paperDecoy.state,
+      bombLocked: this.bombLocked && !this.bombBlocked,
       bombBlocked: this.bombBlocked,
       freeBridge: this.bridge?.waiting ? this.bridge.canAssist : this.trial?.canAssist && this.trial.resolved < 0 ? true : undefined,
       growth: { brush: this.progression.brushLevel, bomb: this.progression.bombLevel, talents: this.progression.talents.size },
@@ -1241,7 +1271,19 @@ export class World implements G {
   }
 
   *sealTarget(target: Enemy, title: string, hint: string): Generator<unknown, boolean, unknown> {
-    return yield* this.playTrial(new InkTrial('boss', title, hint, target));
+    const finale = this.stageIndex === 1 ? 'wings' : this.stageIndex === 2 ? 'names' : 'sky';
+    const scene = new InkTrial('boss', title, hint, target, finale);
+    const ok = yield* this.playTrial(scene);
+    if (ok && !scene.assisted && scene.stroke.length) {
+      // 最多存 96 点，均匀取样保留首尾。复练与回援使用开局快照的副本。
+      const n = scene.stroke.length / 2, count = Math.min(n, 96), signed: number[] = [];
+      for (let i = 0; i < count; i++) {
+        const j = 2 * Math.round(i * (n - 1) / Math.max(1, count - 1));
+        signed.push(Math.round(scene.stroke[j]), Math.round(scene.stroke[j + 1]));
+      }
+      this.signatures[Math.min(2, this.stageIndex - 1)] = signed;
+    }
+    return ok;
   }
 
   private prepareInk(): void {
@@ -1364,6 +1406,7 @@ export class World implements G {
     e.data.phaseCursor = e.data.startPhase - 1;
     e.phaseLock = true;
     this.bossE = e;
+    this.paperDecoy.enter(this.currentCheckpoint);
     this.bossPhases = info.phases - e.data.startPhase + 1;
     this.bossPhaseT = 0;
     this.bossPhaseLimit = 0;
@@ -1380,6 +1423,7 @@ export class World implements G {
         yield* this.bossDefeat(e);
       }
     }
+    this.paperDecoy.leave();
     this.bossE = null;
   }
 
@@ -1390,17 +1434,26 @@ export class World implements G {
     this.clearBullets(true);
     for (const l of this.lasers) l.kill();
     e.scope.cancel();
-    // 纸龙已经按尾、身、首烧解；在最后一页落下处只结算一次。
+    // 纸龙退让也会传招。只有主动击破才给击杀分、经验和掉落。
     if (e.data.paperBurned) {
       this.remove(e);
-      this.rewardBoss(e);
+      if (e.data.bossResult === 'broken') this.rewardBoss(e);
+      this.paperDecoy.learn();
+      // 出招中的五字和神兽要完整收势。演出期间仍可移动收取战利品。
+      while (this.mantra.cast) yield;
+      this.brush.interrupt();
+      this.arrival = { id: 'PAPER', progress: 0 };
+      this.sfx('extend', { vol: .75 });
+      while (this.inheriting) yield;
       return;
     }
     const departure = e.def.boss?.departure;
     if (departure) {
       // 落印救回的守护者保留原位奖励。尾翎、眼睛等装饰随本体离场，不触发击破连锁。
       this.forces.length = 0;
-      this.rewardBoss(e);
+      // 接翼本身已有救援分，六轮全靠拖过时限不会再记击杀、掉落和首领分。
+      if (departure !== 'flight' || e.data.brokePhase) this.rewardBoss(e);
+      else this.ui.popup(e.x, e.y + 90, '接翼护送', 'chain');
       yield* returnGuardian(this, e, departure);
       this.remove(e);
       return;

@@ -231,7 +231,7 @@ export class Game implements UIEvents {
       companions: companions.team
         .filter(s => !companions.testSelection || companions.testSelection.has(s.kind))
         .map(({ kind, name, role, level, xp }) => ({ kind, name, role, level, xp, upgrades: COMPANION_UPGRADES[kind] })),
-      carried: shop.carried,
+      carried: this.world.paperDecoy.bond ? ['纸替身 · 每场首领战挡一次致命伤，随即一招免墨', ...shop.carried] : shop.carried,
     };
   }
 
@@ -400,6 +400,7 @@ export class Game implements UIEvents {
         w.companions.setTestSelection(test.companions);
         w.progression.brushLevel = test.brushPower;
         w.progression.bombLevel = test.bombLevel;
+        if (test.paperDecoy) w.paperDecoy.learn();
         for (const id of test.passives) w.progression.talents.set(id, 1);
       }
       this.applyDebug();
@@ -528,7 +529,7 @@ export class Game implements UIEvents {
     this.r.setBackground('title');
     this.audio.music('ending', 2);
     if (unfinishedStage(this.savedByStage) === 2) this.audio.sfx('ending_oars');
-    this.ui.screen('ending', { finalScore: w.score, hiScore: w.hiScore, savedByStage: [...this.savedByStage] });
+    this.ui.screen('ending', { finalScore: w.score, hiScore: w.hiScore, savedByStage: [...this.savedByStage], signatures: w.signatures });
   }
 
   // ------------------------------------------------------------ 帧

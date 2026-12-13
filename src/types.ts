@@ -75,10 +75,17 @@ export interface BossHud {
 }
 
 export interface HudState {
+  lane?: 'shelter' | 'bounty' | 'open';
+  riverSeals?: number;
+  skySeal?: number;
+  brokenWings?: boolean[];
+  deathbomb?: number;
+  bombLocked?: boolean;
+  paperDecoy?: 'ready' | 'spent' | 'active';
   returnGoal?: string;
   /** 场上当前可做的事。空串只展示战果，未提供时沿用救援面板。 */
   fieldGoal?: string;
-  arrival?: { id: 'SPARROW' | 'MIRAGE' | 'KUN'; progress: number };
+  arrival?: { id: 'SPARROW' | 'MIRAGE' | 'KUN' | 'PAPER'; progress: number };
   race?: { group: number; lit: number; previous?: number };
   rescued?: number;
   ripostes?: number;
@@ -156,6 +163,7 @@ export interface Loadout {
 }
 
 export interface ScreenData {
+  signatures?: readonly number[][];
   race?: import('./game/lantern-race').RaceResult;
   retryPractice?: () => void;
   retryStage?: () => void;

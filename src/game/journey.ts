@@ -31,6 +31,10 @@ function valid({next, saved, start: s}: Journey): boolean {
   const a = bag.state;
   return (next === 1 || next === 2) && Array.isArray(saved) && saved.length === 3
     && int(saved[0],GOALS[0]) && int(saved[1], next === 1 ? 0 : GOALS[1]) && saved[2] === 0
+    && (s.paperBond === undefined || (typeof s.paperBond.spentAt === 'string' && s.paperBond.spentAt.length <= 32))
+    && (s.signatures === undefined || (Array.isArray(s.signatures) && s.signatures.length === 3
+      && s.signatures.every(p => Array.isArray(p) && p.length <= 192 && p.length % 2 === 0
+        && p.every(v => Number.isFinite(v) && Math.abs(v) <= 8192))))
     && int(s.score) && int(s.medalIdx,8) && int(s.extendIdx,3)
     && int(s.lives,99) && int(s.bombs,7) && level(s.power,8) && weapon(s.weapon)
     && int(s.missile,4) && number(s.ink,1) && int(s.total) && int(s.combos)

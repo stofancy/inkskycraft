@@ -8,7 +8,7 @@ import type { BulletStyle } from '../game/bullets';
 import { hailCloudShip, sayLine } from './dialogue1';
 import { PaperMotion } from './paper-motion';
 import { paperSpine, type PaperSpine } from './paper-spine';
-import { PaperHarbor } from './paper-harbor';
+import { CREW_ROLES, PaperHarbor } from './paper-harbor';
 import { PaperRegister } from './paper-register';
 
 export const PAPER_PHASES = ['巡检', '钩船', '查封令', '失控'] as const;
@@ -58,11 +58,10 @@ export class PaperBattle extends PaperMotion {
     super(w,h,bodies,w.attach(bodies[9],part('pd-tail'),'tail'));
     this.harbor = harbor;
     this.claws = [1,5].flatMap(i=>[-1,1].map(side=>{
-      const c = w.attach(bodies[i],part('pd-claw',64),side<0?'clawL':'clawR');
+      const c = w.attach(bodies[i],{...part('pd-claw',64),hits:[[0,32,36]]},side<0?'clawL':'clawR');
       c.mirror = side>0;
       c.phaseLock = true;
       c.data.contentRole = 'part';
-      c.def.hits = [[0,32,36]];
       enable(c,false);
       return {part:c,side,fallen:Infinity,origin:{x:0,y:0}};
     }));
@@ -532,10 +531,8 @@ export class PaperBattle extends PaperMotion {
 
   private *burn():Co {
     const {w,head:h,harbor} = this;
-    this.burning = w.t;
     h.data.action = '纸身烧尽';
     h.hp = 0;
-    h.data.paperBurned = true;
     w.sfx('boss:paper_burn');
     const begin = {x:h.x,y:h.y,angle:h.angle};
     const parts = [this.tail,...this.bodies.slice().reverse(),h];
@@ -572,6 +569,37 @@ export class PaperBattle extends PaperMotion {
     }
   }
 
+  // 火尽时收灯返巡。逆着来路仰头钻回云中，尾节沿真实关节跟上，留住未打掉的血量。
+  private *withdraw():Co {
+    const {w,head:h,harbor} = this;
+    const {x,y} = h, side = x<450 ? 1 : -1;
+    const parts = [h,...this.bodies,this.tail];
+    h.data.action = '熄灯返巡';
+    w.sfx('boss:paper_wind',{vol:.72});
+    w.say('纸龙','平静','灯油尽了。明早再来巡桥。',2.4);
+    for (;;) {
+      const age = w.t-this.burning;
+      const k = smooth(age/2.15);
+      const arc = w.brush.reducedMotion ? .25 : 1;
+      h.x = x+(450-x)*k+side*Math.sin(k*PI)*214*arc;
+      h.y = y+57*arc*Math.sin(Math.PI*clamp(age/.8,0,1))-(y+150)*smooth((age-.29)/1.78);
+      h.angle += angleDiff(h.angle,PI-side*.65*Math.cos(k*PI))*Math.min(1,w.dt*5);
+      this.pose(w.dt);
+      for (let i=0;i<parts.length;i++) {
+        const p = parts[i], out = age-i*.056;
+        p.glow = 0;
+        p.frame = 0;
+        const shade = smooth(out/.43);
+        p.tint = [1-.55*shade,1-.38*shade,1-.29*shade];
+        p.alpha = 1-smooth((out-.78)/.84);
+      }
+      harbor.ship.y -= w.dt*(64+130*k);
+      for (const c of harbor.covers) c.part.alpha = clamp(1-age*.71,0,1);
+      if (age>=2.27) break;
+      yield;
+    }
+  }
+
   *play():Co {
     const {head:h,w} = this;
     const start = h.data.startPhase ?? 1;
@@ -593,7 +621,12 @@ export class PaperBattle extends PaperMotion {
       h.run(this.settle());
       for (let n=start;n<=4;n++) {
         if (n===1) sayLine(w,'M1-PD-ROLL');
-        if (n===2) hailCloudShip(w,w.testOptions?.checkpoint==='SERPENT');
+        if (n===2) {
+          const pilot = this.harbor.ship.data.crew[0];
+          const practice = w.testOptions?.checkpoint==='SERPENT';
+          if (!practice && pilot>0) w.say('墨鸢','着急',CREW_ROLES[pilot]+'驾云梭去接人了，快帮他解开锁链！',3);
+          else hailCloudShip(w,practice);
+        }
         if (n===3) sayLine(w,'M1-PD-ORDER');
         const broken = yield* w.phase(h,{
           name:'纸龙 · '+PAPER_PHASES[n-1], hp:[534,470,256,640][n-1],time:[21,19,18,18][n-1],
@@ -607,12 +640,21 @@ export class PaperBattle extends PaperMotion {
             h.hp = 0;
             yield* w.wait(.72);
           }
+          w.chapterPath.cloudShip = {
+            armor:this.harbor.durability,
+            release:!broken ? 'delayed' : this.register.swift ? 'swift' : 'free',
+          };
           this.register.dispose();
           this.register = null;
         }
         if (n===4) h.data.bossResult = broken ? 'broken' : 'survived';
       }
-      yield* this.burn();
+      // 保留录制脚本读取的离场时钟和结算入口，两条路线由实际末段结果区分。
+      this.burning = w.t;
+      h.data.paperBurned = true;
+      if (w.chapterPath.cloudShip) w.chapterPath.cloudShip.armor = this.harbor.durability;
+      if (h.data.bossResult==='broken') yield* this.burn();
+      else yield* this.withdraw();
     } finally {
       h.data.cue = h.data.paperPen = h.data.paperCastTarget = undefined;
       this.register?.dispose();

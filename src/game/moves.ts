@@ -160,7 +160,7 @@ export class MoveSystem {
       this.resetInput();
       this.resetSerial = input.resetSerial;
     }
-    if (!p.alive || p.entering > 0 || this.w.brush.active || this.w.challengeState || this.w.trial) {
+    if (!p.alive || p.entering > 0 || this.w.brush.active || this.w.challengeState || this.w.trial || this.w.inheriting) {
       this.resetInput();
       this.counter = null;
       if (input.pressed('move') || input.pressed('guard')) this.say('出招暂不可用');
@@ -194,7 +194,7 @@ export class MoveSystem {
     const cd = this.remaining(move);
     if (cd > 0) { this.say(`${move.name} · 冷却 ${cd.toFixed(1)} 秒`); return; }
     if (move.id === 'assist' && !this.w.companions.canPursue()) { this.say('需赤燕或墨鸢'); return; }
-    if (p.ink < move.cost) { this.say(`墨不足 · 需要 ${Math.round(move.cost * 100)}%`); return; }
+    if (p.ink < this.cost(move)) { this.say(`墨不足 · 需要 ${Math.round(move.cost * 100)}%`); return; }
     if (move.id === 'guard' && !this.guardInRange) {
       this.resetInput();
       this.guardLead = GUARD_LEAD;
@@ -216,7 +216,8 @@ export class MoveSystem {
       this.say('已到边缘 · 换方向闪身');
       return;
     }
-    this.w.player.ink -= move.cost;
+    if (this.w.paperDecoy.freeMove) this.w.paperDecoy.spendMove();
+    else this.w.player.ink -= move.cost;
     this.readyAt.set(move.id, this.time + move.cooldown);
     this.execute(move);
     this.total++;
@@ -247,12 +248,15 @@ export class MoveSystem {
     if (!success) this.w.audio.sfx('menu_back');
   }
 
-  private remaining(m: ActiveMove): number { return Math.max(0, (this.readyAt.get(m.id) ?? 0) - this.time); }
+  private cost(m: ActiveMove): number { return this.w.paperDecoy.freeMove ? 0 : m.cost; }
+  private remaining(m: ActiveMove): number {
+    return this.w.paperDecoy.freeMove ? 0 : Math.max(0, (this.readyAt.get(m.id) ?? 0) - this.time);
+  }
 
   get guardInRange(): boolean {
     const { player: p, bullets, brush, trial, challengeState } = this.w;
     if (trial || challengeState || brush.active || !p.alive || p.entering > 0 ||
-        p.ink < GUARD.cost || this.remaining(GUARD) > 0) return false;
+        p.ink < this.cost(GUARD) || this.remaining(GUARD) > 0) return false;
     for (const b of bullets.list) {
       if (!b.dead && !b.hard && (b.x - p.x) ** 2 + (b.y - p.y) ** 2 < (GUARD_RADIUS + b.radius) ** 2) return true;
     }
@@ -261,14 +265,14 @@ export class MoveSystem {
 
   get hud() {
     const p = this.w.player;
-    const baseOk = p.alive && p.entering <= 0 && !this.w.brush.active && !this.w.challengeState && !this.w.trial;
+    const baseOk = p.alive && p.entering <= 0 && !this.w.brush.active && !this.w.challengeState && !this.w.trial && !this.w.inheriting;
     return {
       feedback: this.feedback,
       history: this.buffer.icons,
       quickId: quickMoveFor(this.quickChoice, this.w.input.device)?.id,
       guardPending: this.guardLead > 0,
       moves: ACTIVE_MOVES.map((m) => ({
-        id: m.id, name: m.name, input: m.input, cost: m.cost, cooldown: this.remaining(m),
+        id: m.id, name: m.name, input: m.input, cost: this.cost(m), cooldown: this.remaining(m),
         available: baseOk && (m.id !== 'assist' || this.w.companions.assistReady),
       })),
     };

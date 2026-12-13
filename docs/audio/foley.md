@@ -1,6 +1,6 @@
 # 飞行与救援拟音来源
 
-[成品目录](../../public/audio/sfx/organic/)共有 52 组、103 个 Ogg Vorbis 文件。全部以现场拟音或真实乐器的录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
+[成品目录](../../public/audio/sfx/organic/)共有 64 组、115 个 Ogg Vorbis 文件。全部以现场拟音或真实乐器的录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
 
 ## 剪辑和播放
 
@@ -15,7 +15,7 @@
 | 吞桥兽 | 叠合狮吼和犬类咆哮，起声处加入水花和扑翼。 |
 | 鲲化鹏 | 鲲低头时，木片和链节先扣紧，近处的入水声随后展开，水沫退去时露出换羽的摩擦声。鹏展翼和下扑分别取自两组鸟翼扑动，外套掠过和阵风补足气流，关节处保留木片与链节的轻响。 |
 | 架桥和过桥 | 木板先后落地，最后一块叠入闷击框鼓。每人上岸时先响木地板脚步，约 60 毫秒后拨弦，随后响起手持音条的余韵。按顺序原速播放 `safe_1`、`safe_2`、`safe_3`，三个音高已写入录音。 |
-| 运笔和蓄势 | 起落笔用真笔刷、钢笔、翻纸和泼水。运笔循环用 128 毫秒交叉淡化。慢动作和蓄势中倒放部分水声、拍翅或锣钹尾音，形成吸气般的渐强。 |
+| 运笔和蓄势 | 起落笔用真笔刷、钢笔、翻纸和泼水。运笔循环用 128 毫秒交叉淡化。行笔越快，摩擦声越亮、越响。停笔时让它淡出，竞渡时降低音量，留出接灯提示。慢动作和蓄势中倒放部分水声、拍翅或锣钹尾音，形成吸气般的渐强。 |
 | 飞身追击和一笔破阵 | 飞身用 `graze` 的衣袖、竹竿掠风，约 0.21 秒，独立于擦弹计时。破阵沿用 `slash` 的挥击与金属余响，空斩也能听见。若同一击切断纸龙锁链或划掉名签，优先保留断链或撕纸声。 |
 | 决死泼墨 | 单独播放 `warning` 中的锣。跳过前 155 毫秒的鼓点，响起 265 毫秒后迅速淡出。落笔、普通预警和慢动作都不会挡住决死提示。 |
 | 百灯竞渡 | 接灯是纸响、木块轻击和水花。收齐五灯才响筝弦，过完五阵时换成扫弦与排铃。 |
@@ -26,7 +26,7 @@
 
 离火用鼓点和纸刷落字。坎水起手用 `metamorph_dive`，第一、三字用 `water`。震雷第一、三字用 `ricochet`，第五字接 `explode_l` 的雷声。四个调用各自计时，避免普通战斗音效抢掉落笔的节拍。
 
-以下 19 段从本目录既有录音中再次剪辑混合，沿用下方两张来源表中的 CC0 录音。右栏给出取材的成品组，可据此查到原作者、原录音和许可。
+以下 19 段是五字泼墨和纸龙的初版剪辑，沿用下方两张来源表中的 CC0 录音。右栏给出取材的成品组，可据此查到原作者、原录音和许可。新版沿用这些剪辑，重剪的片段见下一节。
 
 | 成品组 | 动作和声音 | 所用录音组 |
 | --- | --- | --- |
@@ -44,6 +44,33 @@
 | `paper_cut_1` | 断链时一声金响 | `graze`、`slash`、`hit_armor`、`item`、`ricochet`、`counter_success` |
 | `paper_cut_2` | 划掉名签时的撕纸与木击 | `graze`、`menu_back`、`brush_release`、`shot_purple`、`hit`、`plank`、`lamp`、`brush_start` |
 | `paper_burn` | 以纸面摩擦、拍翼与碎纸声表现逐节烧尽，爆裂声由每节消散动作另行触发 | `shot_purple`、`brush_release`、`metamorph_wings`、`brush_loop`、`explode_boss`、`menu_back`、`laser_charge`、`menu_move`、`brush_start`、`shot_red`、`graze` |
+
+## 伙伴、救援和三幕收笔
+
+下表前 12 段为新增拟音，后 6 段为重剪。右栏均指本目录在 `4413b45` 的版本，同名表示保留原声中的部分动作。剪辑时分离近处的起音和远处的余响，各层独立调整频段，在 28、47、83、126 毫秒处混入同一片段的少量反射声。反射声已混入文件，播放时不用额外的混响器。
+
+| 成品 | 动作和声音 | 所用录音组 |
+| --- | --- | --- |
+| `bridge_break` | 吞桥兽双爪砸断旧桥，梁木裂开，碎木坠落 | `paper_grab`、`plank`、`explode_s`、`hit`、`explode_m`、`paper_cut` |
+| `guard` | 回墨护身接住来弹，袖风里两道金属声相扣 | `graze`、`hit_armor`、`seal`、`paper_open`、`ricochet` |
+| `counter` | 回身时笔锋逆扫，另留清脆的金响给反击成功 | `bullet_time`、`brush_loop`、`laser_charge`、`item` |
+| `assist` | 伙伴合击时双翼掠过，扣甲后带一声扫弦 | `metamorph_wings`、`graze`、`paper_open`、`hit_armor`、`rush`、`safe` |
+| `decoy` | 纸替身挡击时纸鳞翻开，碎纸从落印处飞散 | `paper_open`、`graze`、`hit_armor`、`paper_wind`、`paper_cut`、`seal`、`shot_purple`、`menu_move`、`shot_red` |
+| `cloud_tow` | 云梭拖桩，两次绷紧钩扣后带起水花 | `plank`、`hit_armor`、`paper_hook`、`item`、`paper_cut`、`ricochet`、`water` |
+| `paper_swift` | 纸龙掷印前撕卷，撕纸后约 160 毫秒响铃 | `paper_cut`、`paper_open`、`shot_red`、`counter_success`、`safe`、`ricochet`、`graze`、`menu_move` |
+| `boat_free` | 船工脱险，木船离岸，两次短促划桨 | `plank`、`hit`、`ending_oars`、`festival`、`safe`、`water` |
+| `light_street` | 引雷点亮一街，灯纸轻抖，筝弦与铃声依次上扬 | `lamp`、`festival`、`safe`、`medal` |
+| `join_wings` | 第一幕接回双翼，金属关节依次咬合，翅膀张开 | `paper_hook`、`hit_armor`、`plank`、`slash`、`seal`、`metamorph_wings`、`safe`、`graze`、`paper_wind` |
+| `return_names` | 第二幕划破封条，筝声从水面升起，一桨送还姓名 | `brush_release`、`paper_open`、`paper_cut`、`seal`、`water`、`extend`、`safe`、`ending_oars` |
+| `bind_sky` | 第三幕落印，锣声压住远雷，羽翼渐远 | `paper_wind`、`seal`、`warning`、`metamorph_wings`、`explode_boss`、`festival`、`safe` |
+| `menu_back` | 退回菜单，纸页拂过木面，带半声低弦 | `menu_move`、`menu_back`、`brush_loop`、`menu_ok` |
+| `mantra_start` | 起笔，纸面摩擦从鼓锣声中浮出 | `mantra_start`、`paper_open`、`warning`、`brush_loop`、`bullet_time` |
+| `mantra_hit_5` | 第五字落定，收短木击，放出金属余韵 | `mantra_hit`、`plank`、`seal`、`safe`、`shot_red` |
+| `bomb_red` | 火凤两次振翅，羽尖带起火纸声 | `metamorph_wings`、`paper_wind`、`bomb_red`、`shot_red`、`seal`、`brush_loop`、`paper_burn`、`bullet_time`、`graze` |
+| `bomb_blue` | 水龙翻身，近处水花退成桨波 | `ending_oars`、`water`、`bomb_blue`、`seal`、`metamorph_dive`、`shot_blue` |
+| `bomb_purple` | 雷阵先响金石，雷声由近及远滚开 | `paper_cut`、`hit_armor`、`bomb_purple`、`seal`、`explode_l`、`ricochet`、`warning`、`explode_boss` |
+
+断桥掉木入水复用 `water_1`，单独计时。三幕收笔和普通落印共享计时，避免一笔敲两次锣。撕卷与救船时，泛用的挥击和收笔声给动作结果让位。
 
 ## Freesound 录音
 

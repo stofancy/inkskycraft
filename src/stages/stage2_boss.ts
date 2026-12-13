@@ -198,19 +198,19 @@ function* breakMirrors(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
   },{opening:freeBoat(g,body,jewel,boat)});
 }
 
-// 收口仍然是三幕共用的一笔封印，落印后这颗珠子实际飞回刚才选的船。
+// 划开压在船家名字上的两道封条，珠子会飞回刚才选的船。
 function* returnHome(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
   boat.data.cue=body.data.cue=undefined;
   body.data.phase=6;
-  body.data.bodyPhase='圈住姓名珠';
+  body.data.bodyPhase='划破封条';
   g.caption('藏灯',`${body.data.dock<0?'西':'东'}岸的船在等。把名字送过去。`,2.4);
   jewel.invulnerable=jewel.data.decorative=true;
   jewel.data.weakWeapon='purple';jewel.data.weakLabel='姓名珠';
   jewel.alpha=1;jewel.glow=2;
   g.fork(jewel.tween('offX',0,.62));
   yield* jewel.tween('offY',330,.72,'outCubic');
-  while(!(yield* g.sealTarget(jewel,'还名一笔','圈住姓名珠，把名字送回灯舟'))){
-    g.caption('青璃','沿珠子外缘画一圈，收笔时接回起点。',2);
+  while(!(yield* g.sealTarget(jewel,'破契还名','竖划两道封条，把名字还给船家'))){
+    g.caption('青璃','从上往下，划过两道封条和中间的珠子。',2);
     yield* g.wait(1);
   }
   body.data.bodyPhase=jewel.data.weakWeapon=jewel.data.weakLabel=undefined;
@@ -258,6 +258,7 @@ export const Mirage:EnemyDef={
     if(start<=3)yield* releaseNames(g,e);
     g.chapterPath.dock=e.data.dock;
     const boat=spawnBoat(g,450+225*e.data.shellExit,680);
+    boat.data.lampBearer=!!g.chapterPath.riverLamp;
     if(start<=4)yield* holdPassage(g,e,jewel,boat);
     if(start<=5)yield* breakMirrors(g,e,jewel,boat);
     else {boat.x=450+e.data.dock*252;boat.y=566;}

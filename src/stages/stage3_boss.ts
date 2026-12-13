@@ -380,12 +380,14 @@ function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
         n.glow = 1.6;
         g.fx.charge(n.x, n.y, 90, .9, n.tint);
         if (!recovery) g.fork(arrayPressure(g, n, wing));
-        n.data.openRadius = recovery ? 310 : wing?.dead ? 440 : 335;
+        n.data.windGap = !recovery && wing?.dead;
+        n.data.openRadius = recovery ? 310 : n.data.windGap ? 440 : 335;
         yield* unlockEye(g, n);
       }
       // 停火补救会从尚未击破的这一枚继续，已打开的阵眼无需再解锁、再发动友印。
       if (n.invulnerable && !n.dead) {
         n.data.openHint = friendly ? '友印开锁，射击' : '已开，可退后射击';
+        if (friendly) n.data.allyLink = ally;
         n.data.openedAt = g.t;
         n.glow = 2.6;
         n.invulnerable = false;

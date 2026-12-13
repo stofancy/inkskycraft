@@ -252,11 +252,15 @@ export class CompanionSystem {
     // 手动合击、收笔连招也可能发生在两次 update 之间。
     if (power > 0) this.piloting = 3;
     if (kind === 'moyuan') this.gain(s);
-    if (!this.voiceCd) {
-      this.voiceCd = 6;
-      this.w.audio.sfx(`companion:${s.kind}`, { vol: 0.42, pan: clamp((s.x / 900) * 2 - 1, -0.6, 0.6) });
-    }
+    // 算珠飞行时可能已经捡到墨。等第一颗真的补入，才让算盘喊「补墨到位」。
+    if (kind !== 'suanpan') this.callOut(s);
     return true;
+  }
+
+  private callOut(s: CompanionState): void {
+    if (this.voiceCd) return;
+    this.voiceCd = 6;
+    this.w.audio.sfx(`companion:${s.kind}`, { pan: (s.x - 450) / 450 });
   }
 
   update(dt: number): void {
@@ -443,6 +447,7 @@ export class CompanionSystem {
       if (b.t >= ink.travel && !b.delivered) {
         b.delivered = true;
         if (this.refill(ink.ink, ink.stopInk)) {
+          this.callOut(s);
           this.gain(s);
           b.extra = s.level >= 2;
           if (s.level >= 3) {

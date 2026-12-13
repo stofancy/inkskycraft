@@ -1,5 +1,5 @@
 // 「一笔」：执笔后方向输入控制笔尖，鼠标可独立拖画。松开时划线为斩，闭环为封。
-import { clamp, dist2, extractLoops, pointInPoly, polyArea, polyBounds, segDist2, TAU } from '../core/math';
+import { clamp, closingPoint, dist2, extractLoops, pointInPoly, polyArea, polyBounds, segDist2, TAU } from '../core/math';
 import { CURVES } from '../ui/motion';
 import { firstArtOrigin } from '../art/first-art';
 import { PK } from '../gl/particles';
@@ -36,6 +36,7 @@ export class Brush {
   stamps: Stamp[] = [];
   private wdScratch = new Float32Array(1280);
   private readonly motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+  get reducedMotion(): boolean { return this.motionPreference.matches; }
   /** 本关封印计数（结算用）。 */
   sealed = 0;
 
@@ -51,7 +52,7 @@ export class Brush {
     return inp.pressed('brush') || !!(inp.buffered?.('brush', 110) && inp.down('brush'));
   }
 
-  // 只有必须闭环的题目附带描圈半径。锁芯和雷芯共用场上虚线圈的大小。
+  // 终章的首笔与场上范本相同，反推摇杆可从另一端落笔。
   private penOrigin(): [number, number, number?] {
     const { trial, bridge, player, input, enemies } = this.w;
     const left = input.axisX < 0;
@@ -62,9 +63,15 @@ export class Brush {
       const len = Math.hypot(input.axisX, input.axisY);
       return len ? [trial.x - input.axisX * 175 / len, trial.y - input.axisY * 175 / len] : [trial.x, trial.y + 175];
     }
+    if (trial?.linked) {
+      const end = trial.finale === 'wings' ? left : input.axisY < 0;
+      return [...trial.point(end ? 1 : 0), 1];
+    }
     if (trial) return [trial.x, trial.y - 135, 135];
     const lamp = this.w.race?.penOrigin(left);
     if (lamp) return lamp;
+    const line = bridge?.lifeline;
+    if (line) return left ? [line.toX, line.toY] : [line.x, line.y];
     const path = bridge?.firePath;
     if (path) {
       // 起笔跟随红线的剩余弹道，向左推时从右端落笔。
@@ -84,6 +91,7 @@ export class Brush {
       }
       if (d.cue === 'rope') return [(e.x + d.boatX) / 2, e.y + (input.axisY < 0 ? 135 : -135)];
       if (d.cue === 'riverSeal') return [e.x, e.y - 100, 100];
+      if (d.cue === 'sealDuel' && d.volley?.ally) return [e.x + (left ? 125 : -125), e.y];
       if (d.cue === 'pursuit' && !d.boarding) {
         // 两只追兵从左右向中间收网，先清掉一只也能从另一只外沿起笔。
         const live = (d.chasers as Enemy[]).filter(n => !n.dead);
@@ -126,7 +134,9 @@ export class Brush {
             this.pts[1] = this.nibY = y;
           }
         }
-        if (this.tracing) {
+        if (this.tracing && w.trial?.linked) {
+          [this.nibX, this.nibY] = w.trial.point(clamp((this.t - .16) / .97, 0, 1));
+        } else if (this.tracing) {
           // 按住不推方向才沿范本走笔。笔锋停在起点等松手，中途推方向可从当前笔尖续画。
           const radius = this.guideRadius;
           const a = clamp((this.t - .22) * 720 / radius, 0, TAU);
@@ -163,7 +173,7 @@ export class Brush {
 
   private canStart(): boolean {
     const { player: p, progression, trial } = this.w;
-    return !this.w.stageSealed && !this.active && (!trial || trial.resolved < 0) && p.alive && p.entering <= 0 &&
+    return !this.w.stageSealed && !this.w.inheriting && !this.active && (!trial || trial.resolved < 0) && p.alive && p.entering <= 0 &&
       p.deathbombT <= 0 && p.bombT <= 0 && p.ink >= progression.brushMods.minInk;
   }
 
@@ -471,6 +481,7 @@ export class Brush {
     if (slashed) w.ui.popup(pts[(n - 1) * 2], pts[(n - 1) * 2 + 1] - 30, `斩 ×${slashed}`, 'chain');
     // 成墙后由墙体接管这一笔，朱砂余迹和流体光点都不应盖住拦弹状态。
     if (!loops.length && !w.trial && w.riposte.wall(pts, bb)) this.strokes.pop();
+    w.mantra.aimStroke(pts, hitSet, loops);
     w.progression.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies, loops);
     w.shop.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies, loops);
     w.combos.record('brushRelease');
@@ -495,10 +506,10 @@ export class Brush {
       r.ribbonTop.strip(pts, this.wdScratch, RS.Brush, 1.24 + wet, .065 + wet * .36, .018, 1 - u, n);
     }
     if (this.active && this.pts.length >= 12) {
-      // 仅在接近闭环时点亮金色起点。
-      const sx = this.pts[0], sy = this.pts[1];
-      const ex = this.pts[this.pts.length - 2], ey = this.pts[this.pts.length - 1];
-      if (dist2(sx, sy, ex, ey) <= 14400) {
+      const anchor = closingPoint(this.pts);
+      if (anchor >= 0) {
+        const sx = this.pts[anchor], sy = this.pts[anchor + 1];
+        const ex = this.pts[this.pts.length - 2], ey = this.pts[this.pts.length - 1];
         r.bullets.add(sx, sy, 0, 15 + 5 * Math.sin(time * 20), 4, 2.4, 1.5, .35, 1, .85, .3);
         r.ribbonTop.line(ex, ey, sx, sy, 4.5, RS.Warn, 2.3, 1.4, 0.35, 0.75);
       }

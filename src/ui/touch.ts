@@ -1,6 +1,6 @@
 import type { Input } from '../core/input';
 import type { Action, HudState } from '../types';
-import { bombAction, spellTitle } from './mantra';
+import { bombAction, spellAim, spellTitle } from './mantra';
 
 const BUTTONS = [
   ['shoot', '射击'], ['weapon', '换色'], ['focus', '集中'], ['pause', '暂停'],
@@ -12,7 +12,8 @@ export function bindTouchMoves(root: HTMLElement) {
   const move = root.querySelector<HTMLButtonElement>('[data-touch=move]');
   const guard = root.querySelector<HTMLButtonElement>('[data-touch=guard]');
   const bomb = root.querySelector<HTMLButtonElement>('[data-touch=bomb]');
-  if (!move || !guard || !bomb) return;
+  const focus = root.querySelector<HTMLButtonElement>('[data-touch=focus]');
+  if (!move || !guard || !bomb || !focus) return;
   type Move = NonNullable<HudState['activeMoves']>['moves'][number];
   function paint(key: HTMLButtonElement, label: string, hint: string, state: string) {
     if (key.firstElementChild!.textContent !== label) key.firstElementChild!.textContent = label;
@@ -24,6 +25,7 @@ export function bindTouchMoves(root: HTMLElement) {
       if (m.cooldown > 0) return paint(key, label, (Math.ceil(m.cooldown * 10) / 10).toFixed(1) + '秒', 'cool');
       if (!m.available) return paint(key, label, '未就绪', 'off');
       if (hud.ink < m.cost) return paint(key, label, '墨不足', 'off');
+      if (hud.paperDecoy === 'active' && m.id !== 'guard') return paint(key, label, '下招免墨', 'near');
       if (m.id !== 'guard') return paint(key, label, '墨' + Math.round(m.cost * 100) + '%', 'ready');
       if (hud.activeMoves?.guardPending) return paint(key, label, '接弹中', 'ready');
       if (hud.guardInRange) return paint(key, label, '可反击', 'near');
@@ -32,13 +34,18 @@ export function bindTouchMoves(root: HTMLElement) {
     if (picked) show(move, picked, picked.name.slice(-2));
     else paint(move, '招式', '按指令', 'wait');
     if (shield) show(guard, shield, '护身');
+    const rescuing = (hud.deathbomb ?? 0) > 0;
     const action = bombAction(hud);
     const color = hud.casting ?? hud.weapon;
     if (bomb.dataset.spell !== color) bomb.dataset.spell = color;
-    if (action === '请老盾') paint(bomb, '请老盾', '不耗泼墨', 'near');
-    else if (action === '反制') paint(bomb, '泼墨', '免费反制', 'near');
+    const counter = !rescuing && hud.challenge?.action === 'focus';
+    const focusHint = focus.classList.contains('held') ? '松开再按' : '按下反制';
+    paint(focus, '集中', counter ? focusHint : '按住慢飞', counter ? 'near' : 'normal');
+    if (action === '自救') paint(bomb, '泼墨', '立即自救', 'urgent');
+    else if (action === '请老盾') paint(bomb, '请老盾', '不耗泼墨', 'near');
+    else if (action === '反制') paint(bomb, '反制', '不耗泼墨', 'near');
     else if (action === '泼墨中') paint(bomb, spellTitle(color).slice(-2), action, 'off');
-    else if (action === '泼墨') paint(bomb, '泼墨', spellTitle(color).slice(-2) + '·' + (hud.growth?.bomb ?? 1) + '级', 'armed');
+    else if (action === '泼墨') paint(bomb, '泼墨', spellTitle(color).slice(-2) + '·' + spellAim[color], 'armed');
     else paint(bomb, '泼墨', action, 'off');
   };
 }
@@ -62,10 +69,10 @@ export class TouchControls {
     this.deck.hidden = true;
     this.deck.innerHTML = `
       <div class="touch-steer" aria-label="滑动飞行" data-touch="stick">
-        <div class="touch-rose"><i></i></div><span>滑动飞行</span>
+        <div class="touch-rose" aria-hidden="true"><i></i></div><span>滑动飞行</span>
       </div>
       <div class="touch-keys">${BUTTONS.map(([id, label]) =>
-        `<button type="button" data-touch="${id}">${id === 'move' || id === 'guard' || id === 'bomb' ? `<b>${label}</b><small></small>` : label}</button>`).join('')}</div>`;
+        `<button type="button" data-touch="${id}">${id === 'move' || id === 'guard' || id === 'bomb' || id === 'focus' ? `<b>${label}</b><small></small>` : label}</button>`).join('')}</div>`;
     root.append(style, this.deck);
     this.stick = this.deck.querySelector('.touch-steer')!;
     this.deck.addEventListener('pointerdown', this.press);
@@ -87,11 +94,13 @@ export class TouchControls {
   }
 
   layout(w: number, h: number) {
-    const wings = this.active && w >= h && (w - h * .75) / 2 >= 150;
+    const side = (w - h * .75) / 2;
+    const wings = this.active && w >= h && side >= 150;
     this.root.classList.toggle('touch-wings', wings);
+    this.root.classList.toggle('manual-wing', wings && side < 193 && this.deck.classList.contains('manual'));
     const deckHeight = Math.min(112, Math.max(104, h * .15), h * .32);
     this.deck.style.setProperty('--deck-height', deckHeight + 'px');
-    if (wings) this.deck.style.setProperty('--wing', (w - h * .75) / 2 + 'px');
+    if (wings) this.deck.style.setProperty('--wing', side + 'px');
     this.bottom = this.active && !wings ? deckHeight : 0;
     const margin = this.bottom ? Math.min(122, h * .19, Math.max(68, h * .115)) : 0;
     return { bottom: this.bottom, margin };
@@ -118,7 +127,10 @@ export class TouchControls {
     if (this.stickId !== e.pointerId) return;
     const x = e.clientX - this.originX, y = e.clientY - this.originY;
     const dist = Math.hypot(x, y);
-    const gain = dist <= 4 ? 0 : Math.min(1, (dist - 4) / 25) / dist;
+    // 中心附近给拇指留出微调余量；从搓招方向阈值起保持原行程和满舵速度。
+    const tilt = Math.max(0, Math.min(1, (dist - 4) / 25));
+    const speed = tilt < .35 ? tilt * (.5 + tilt / .7) : tilt;
+    const gain = dist ? speed / dist : 0;
     this.steer(x * gain, y * gain);
     // 手指推过满舵后，反向滑动仍只需一个摇杆半径。
     if (dist > 29) {
@@ -131,6 +143,8 @@ export class TouchControls {
     this.input.steerTouch(x, y);
     this.stick.style.setProperty('--dx', x * 18 + 'px');
     this.stick.style.setProperty('--dy', y * 18 + 'px');
+    this.stick.classList.toggle('steering', !!(x || y));
+    if (x || y) this.stick.style.setProperty('--heading', Math.atan2(y, x) + 'rad');
   }
 
   private release = (e: PointerEvent) => {
@@ -220,10 +234,13 @@ const CSS = /* css */ `
 .touch-steer{width:35%;display:grid;place-content:center;justify-items:center;gap:3px;position:relative}
 .touch-steer span{color:#f1d198;font-size:.82em;letter-spacing:.12em;line-height:1}
 .touch-rose{position:relative;width:min(68px,calc(var(--deck-height) - 26px));aspect-ratio:1;border:1px solid #dcb75e84;border-radius:50%;
- background:radial-gradient(#e3ba6029 20%,transparent 65%),repeating-conic-gradient(#dcb75e99 0deg 3deg,transparent 3deg 45deg);display:grid;place-items:center}
-.touch-rose::before{content:"";position:absolute;inset:4px;border-radius:50%;background:#112022;border:1px solid #dcb75e3d}
-.touch-rose i{width:40%;aspect-ratio:1;border-radius:50%;border:1px solid #f8d59b;background:#ab3424;box-shadow:inset 0 0 0 3px #7d281f;
+ background:repeating-conic-gradient(from -2deg,#dcb75eae 0deg 4deg,transparent 4deg 45deg);display:grid;place-items:center}
+.touch-rose::before{content:"";position:absolute;inset:5px;border-radius:50%;background:#112022;border:1px solid #dcb75e62}
+.touch-rose i{display:grid;place-items:center;width:40%;aspect-ratio:1;border-radius:50%;border:1px solid #f8d59b;background:#922f22;box-shadow:inset 0 0 0 2px #6d231c;
   transform:translate(var(--dx,0),var(--dy,0));transition:transform .12s ease-out}
+.touch-rose i::after{content:"";width:68%;height:68%;background:var(--paper);clip-path:polygon(50% 4%,65% 46%,100% 77%,56% 64%,50% 100%,44% 64%,0 77%,35% 46%)}
+.touch-steer.steering .touch-rose::after{content:"";position:absolute;inset:-6px;transform:rotate(var(--heading));
+  background:#ffe1a7;clip-path:polygon(90% 38%,100% 50%,90% 62%,94% 50%)}
 .touch-steer.held i{transition:none;background:var(--red)}
 .touch-keys{width:65%;padding:5px 7px 6px 1px;display:grid;gap:4px;grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr}
 .touch-keys button{font:inherit;color:var(--paper);touch-action:none;border:1px solid #c2ab7659;border-radius:3px;
@@ -235,10 +252,13 @@ const CSS = /* css */ `
 .touch-keys button[data-state=ready]{color:#ffe1a7;border-color:var(--gold2);background:linear-gradient(#a570393d,#a6884f12)}
 .touch-keys button[data-state=near]{background:#155745;color:#e0fff2;border-color:#8cfad0;box-shadow:inset 0 0 9px #77f0b33b}
 .touch-keys button[data-state=near] small{color:#9fffe0}
+.touch-keys button[data-state=urgent]{background:#a42719;color:var(--paper);border:2px solid #ffdf97}
+.touch-keys button[data-state=urgent] small{color:#ffe0a6;font-weight:bold}
 .touch-keys button:is([data-state=off],[data-state=cool]){color:#aaa897;background:#121a1d}
 .touch-keys button[data-state=cool] small{font-variant-numeric:tabular-nums;color:#ffd697}
 .touch-keys button[data-state].held small{color:inherit}
-.touch-keys button[data-touch=pause]{color:var(--paper2);font-size:.88em}
+.touch-keys button[data-touch=pause]{color:var(--paper);font-size:.9em}
+.touch-keys button[data-touch=pause]::before{content:"";display:inline-block;width:.22em;height:.79em;margin-right:.32em;border-inline:.18em solid}
 .touch-keys button.held{color:#261208;background:#edcd8a;border-color:var(--paper)}
 .touch-keys [data-touch=shoot]{display:none}
 .touch-deck.manual .touch-keys{grid-template-columns:repeat(4,1fr)}
@@ -248,10 +268,20 @@ const CSS = /* css */ `
 .touch-wings .touch-steer,.touch-wings .touch-keys{width:min(320px,var(--wing));padding:4px;gap:3px}
 .touch-wings .touch-keys{background:#0e1516cd}
 @media(max-width:660px){
-  .touch-wings .touch-keys button[data-state] small{font-size:11px}
-  /* 手动射击占一列，给最长的「不耗泼墨」预留位置，切换施放状态不挪动其他按键。 */
-  .touch-wings .touch-deck.manual .touch-keys{grid-template-columns:repeat(3,1fr) minmax(46px,1fr)}
+  .touch-wings .touch-keys button[data-state] small{font-size:10px}
+  .touch-deck.manual .touch-keys button[data-touch=pause]::before{display:none}
 }
+/* 四列放不下 44px 触点时，手动射击独占上排，其他按钮仍在原位。 */
+.manual-wing .touch-deck.manual .touch-keys{align-self:end;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,44px)}
+.manual-wing .touch-deck.manual [data-touch=shoot]{grid-row:1;grid-column:1/-1}
+.manual-wing .host.r{padding-top:4px}
+.manual-wing .host.r .hud,.manual-wing .host.r .stock{gap:2px}
+.manual-wing .host.r .inkrow{flex-direction:row;justify-content:center;gap:4px}
+.manual-wing .host.r .ink{height:min(20vh,84px);width:min(20vh,84px);flex:none}
+.manual-wing .host.r .ink-state{display:none}
+.manual-wing .host.r .charge{font-size:10px}
+.manual-wing .host.r .riposte{font-size:12px;text-wrap:balance}
+.manual-wing .move-feedback-card{font-size:12px;line-height:1.28}
 @media(max-height:600px){
   .touch-wings .host{padding-top:10px}
   .touch-wings .quick-status{font-size:11px;line-height:1.15}

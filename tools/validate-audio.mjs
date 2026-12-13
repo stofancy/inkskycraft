@@ -32,9 +32,11 @@ try {
   await page.click('#music button');
   await page.evaluate(() => window.audioPreview.init());
   await page.waitForFunction(() => window.audioPreview.diagnostics().playing?.deck.el.currentTime > 0);
-  const { status, short, tracks, moyuan } = await page.evaluate(async () => {
+  const { status, short, tracks, moyuan, pcmMiB } = await page.evaluate(async () => {
     const { SFX_MATERIALS, MUSIC_IDS, VOICE_EVENTS } = await import('../src/audio/materials.ts');
-    return { status: window.audioPreview.diagnostics().status, short: SFX_MATERIALS.map(m => m.id),
+    const { status, buffers } = window.audioPreview.diagnostics();
+    const bytes = [...buffers.values()].reduce((n, b) => n + 4 * b.length * b.numberOfChannels, 0);
+    return { status, short: SFX_MATERIALS.map(m => m.id), pcmMiB: +(bytes / 1048576).toFixed(2),
       tracks: MUSIC_IDS, moyuan: VOICE_EVENTS['companion:moyuan'] };
   });
   assert.deepEqual(moyuan, ['moyuan-bind']);
@@ -171,6 +173,44 @@ try {
   await page.evaluate(() => window.audioPreview.setMusicPaused(false));
   await page.waitForFunction(() => window.audioPreview.diagnostics().playing?.id === 'race');
 
+  // 两曲交接时检查真实增益包络，录音本身的强弱不参与判定。
+  const blend = await page.evaluate(async () => {
+    const audio = window.audioPreview, samples = audio.diagnostics();
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const old = samples.playing.deck;
+    await wait(100);
+    audio.music('stage1', .52);
+    for (let i = 0; i < 300 && samples.playing.id !== 'stage1'; i++) await wait(12);
+    const next = samples.playing.deck;
+    let min = 1, max = 0, crossed = false;
+    for (let i = 0; i < 48; i++) {
+      const a = old.gain.gain.value, b = next.gain.gain.value;
+      const power = a * a + b * b;
+      min = Math.min(min, power);
+      max = Math.max(max, power);
+      if (a > .45 && b > .45) crossed = true;
+      await wait(12);
+    }
+    return { min, max, crossed };
+  });
+  assert.ok(blend.crossed && blend.min > .94 && blend.max < 1.06, JSON.stringify(blend));
+
+  // 晓山曲中途进断桥和纸龙战，只保留这首曲子的断点。
+  for (const id of ['raid', 'paper']) {
+    await page.evaluate(id => window.audioPreview.music(id, .05), id);
+    await page.waitForFunction(id => {
+      const samples = window.audioPreview.diagnostics();
+      return samples.playing?.id === id && samples.decks.get('stage1')?.el.paused;
+    }, {timeout: 8000}, id);
+    const resumed = await page.evaluate(() => {
+      const audio = window.audioPreview, samples = audio.diagnostics();
+      const { el } = samples.decks.get('stage1'), position = el.currentTime;
+      audio.music('stage1', .05);
+      return samples.playing.deck.el === el && position > .1 && el.currentTime >= position - .01;
+    });
+    assert.ok(resumed, id);
+  }
+
   // 逐一切曲，检查音源真实推进，切回上一曲时不能被旧的延迟停止误杀。
   for (const id of [...tracks.filter(id => !['title', 'boss'].includes(id)), 'title','stage1','title']) {
     await page.evaluate(id => window.audioPreview.music(id, .08), id);
@@ -180,6 +220,7 @@ try {
     }, {timeout: 8000}, id);
   }
   await page.waitForFunction(() => [...window.audioPreview.diagnostics().decks].every(([id,d]) => d.el.paused === (id !== 'title')));
+  await page.waitForFunction(() => window.audioPreview.diagnostics().decks.size === 1);
   const report = await page.evaluate(() => window.audioTest());
   assert.equal(report.split('\n').length, tracks.length + short.length + 1);
   assert.match(report.split('\n').at(-1), /PROBLEMS: none/);
@@ -197,6 +238,10 @@ try {
     samples.voice.addEventListener('ended', () => { stopped = true; });
     audio.setVolumes(.8, .7, .8, false);
     audio.setVolumes(.8, .7, .6);
+    // 先检验配音衰减已解除。随后合击有自己的控音，不能混作对白衰减。
+    audio.sfx('explode_s');
+    await wait(160);
+    const restored = [samples.G.musicFocus, samples.G.combatFocus].every(bus => bus.gain.value > .98);
     const start = samples.log.length;
     for (const id of Object.keys(VOICE_EVENTS)) audio.sfx(id);
     await Promise.resolve();
@@ -207,7 +252,6 @@ try {
     audio.sfx('explode_l');
     await wait(160);
     const events = samples.log.slice(afterMoves).map(e => e.event);
-    const restored = [samples.G.musicFocus, samples.G.combatFocus].every(bus => bus.gain.value > .98);
     audio.setVolumes(.8, .7, .8, true);
     audio.sfx('boss:tongque');
     const resumed = !!samples.voice;
@@ -215,7 +259,7 @@ try {
     await wait(60);
     return { stopped, actions, events, restored, resumed, titleSilent: !samples.voice, music: el.currentTime > from };
   });
-  assert.deepEqual(voice, { stopped: true, actions: ['graze_2', 'slash_2'], events: ['menu_ok', 'explode_l'],
+  assert.deepEqual(voice, { stopped: true, actions: ['guard_1', 'graze_2', 'assist_1', 'counter_1', 'slash_2'], events: ['menu_ok', 'explode_l'],
     restored: true, resumed: true, titleSilent: true, music: true });
 
   // 五字最快相隔 140 毫秒，末字和收印同时响。禁用配音仍应听到断链和划名签。
@@ -259,9 +303,49 @@ try {
   assert.deepEqual(battle.sounds, ['mantra_start_1', 'mantra_hit_1', 'mantra_hit_2', 'mantra_hit_3',
     'mantra_hit_4', 'mantra_hit_5', 'mantra_finale_1', 'paper_cut_1', 'paper_cut_2', 'extend_1', 'warning_1']);
 
+  // 关配音后，新学来的招式、救援和三次收卷均要听得清。收笔与结果同帧时留结果声。
+  const scenes = await page.evaluate(async () => {
+    const audio = window.audioPreview, samples = audio.diagnostics();
+    const start = samples.log.length;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    audio.setVolumes(.8, .7, .8, false);
+    for (const id of ['move:paper_decoy', 'boss:cloud_tow', 'boss:bridge_break', 'boss:bridge_splash', 'boss:light_street']) audio.sfx(id);
+    for (const id of ['boss:paper_swift', 'boss:boat_free', 'boss:join_wings', 'boss:return_names', 'boss:bind_sky']) {
+      await wait(300);
+      audio.sfx('brush_release');
+      audio.sfx('slash');
+      audio.sfx(id);
+      if (id !== 'boss:paper_swift') audio.sfx('counter_success');
+      if (id !== 'boss:paper_swift' && id !== 'boss:boat_free') audio.sfx('seal');
+      await Promise.resolve();
+    }
+    audio.setVolumes(.8, .7, .8, true);
+    return samples.log.slice(start).map(e => e.event);
+  });
+  assert.deepEqual(scenes, ['move:paper_decoy', 'boss:cloud_tow', 'boss:bridge_break', 'boss:bridge_splash', 'boss:light_street',
+    'boss:paper_swift', 'boss:boat_free', 'boss:join_wings', 'boss:return_names', 'boss:bind_sky']);
+
+  const pressure = await page.evaluate(async () => {
+    const audio = window.audioPreview, samples = audio.diagnostics();
+    const levels = [];
+    for (const speed of [260, 920, 0]) {
+      audio.setBrushLoop(true, speed);
+      await new Promise(resolve => setTimeout(resolve, 200));
+      const { filter, gain } = samples.brush;
+      levels.push([filter.frequency.value, gain.gain.value]);
+    }
+    audio.setBrushLoop(false);
+    return levels;
+  });
+  assert.ok(pressure[0][0] < pressure[1][0] && pressure[0][1] > 0 &&
+    pressure[0][1] < pressure[1][1] && pressure[2][1] < .002, JSON.stringify(pressure));
+
   // 竞渡暂停进度与标签页可见性相互独立。重开回到第一阵，曲终后切回页面也不能抢结算重播。
   await page.evaluate(() => window.audioPreview.music('race', .08));
-  await page.waitForFunction(() => window.audioPreview.diagnostics().playing.deck.el.currentTime > .4);
+  await page.waitForFunction(() => {
+    const song = window.audioPreview.diagnostics().playing;
+    return song?.id === 'race' && song.deck.el.currentTime > .4;
+  });
   const pausedAt = await page.evaluate(() => {
     window.audioPreview.setMusicPaused(true);
     return window.audioPreview.diagnostics().playing.deck.el.currentTime;
@@ -303,9 +387,38 @@ try {
   blockBoss = true;
   await page.evaluate(() => window.audioPreview.music('boss'));
   await page.waitForFunction(() => window.audioPreview.diagnostics().status['music:boss'] === 'failed');
+  blockBoss = false;
+  await page.evaluate(() => window.audioPreview.music('boss', .1));
+  await page.waitForFunction(() => window.audioPreview.diagnostics().playing?.id === 'boss');
+
+  // 算珠飞到之前得到补给时保持安静。实际送达才喊，二次补墨不重复喊。
+  const delivery = await page.evaluate(async () => {
+    const { CompanionSystem } = await import('../src/game/companion.ts');
+    const player = { alive: true, x: 160, y: 700, entering: 0, ink: .2 };
+    const sent = [];
+    const team = new CompanionSystem({ player, brush: {}, input: { down: () => false },
+      audio: { sfx: (id, opts) => sent.push([id, opts]) } }, { has: () => false });
+    team.team[3].level = 2;
+    team.burst('suanpan');
+    player.ink = .9;
+    team.update(.7);
+    const missed = sent.length;
+    team.resetStage();
+    player.ink = .2;
+    team.burst('suanpan');
+    team.update(.5);
+    const early = sent.length;
+    team.update(.15);
+    team.update(.65);
+    const audio = window.audioPreview, samples = audio.diagnostics();
+    samples.buffers.delete('suanpan-supply');
+    for (const [id, opts] of sent) audio.sfx(id, opts);
+    return { missed, early, delivered: sent.length, line: samples.log.at(-1).material };
+  });
+  assert.deepEqual(delivery, { missed: 0, early: 0, delivered: 1, line: 'suanpan-buff' });
   assert.equal(await page.evaluate(() => window.oscillators), 0);
   assert.deepEqual(errors, []);
-  console.log({ short: short.length, tracks: tracks.length, peaks, cues, failedTrack: 'boss', oscillators: 0 });
+  console.log({ short: short.length, tracks: tracks.length, pcmMiB, peaks, cues, blend, pressure, scenes, delivery, recoveredTrack: 'boss', oscillators: 0 });
 } finally {
   await browser.close();
 }

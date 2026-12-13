@@ -11,6 +11,7 @@ import { impactMap } from './impact-map';
 import { GOALS, readJourney, unfinishedStage, type Journey } from '../game/journey';
 import { loadHiScore } from '../core/settings';
 import { GUARDIAN_CSS, showGuardian } from './guardian';
+import { KEEPSAKE_CSS, paintJourney, downloadJourney } from './keepsake';
 import { journeyPanel, JOURNEY_CSS } from './journey';
 import { racePanel, RACE_CSS } from './lantern-race';
 import { RESULT_SCENES, revealResults } from './results-art';
@@ -23,7 +24,7 @@ import { defaultTestOptions, PRACTICE_MISSIONS, practiceWaveName } from '../game
 import { COMBO_MOVES } from '../game/combos';
 import { ACTIVE_MOVES, quickMoveFor } from '../game/moves';
 import { bindTouchMoves } from './touch';
-import { bombAction, mantraBook, spellControls, spellTitle } from './mantra';
+import { bombAction, mantraBook, spellAim, spellControls, spellTitle } from './mantra';
 
 const CN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -64,13 +65,48 @@ const DEFS = `<svg class="defs" xmlns="http://www.w3.org/2000/svg"><defs>
 const ICON_LIFE = '<svg viewBox="0 0 24 24"><path d="M12 1.5 14 9l8.5 7-8-1.6L12 22.5 9.5 14.400 1.500 16 10 9z" fill="#d8382a" stroke="#dcb75e" stroke-width="1.2" stroke-linejoin="round"/><path d="M12 5v9" stroke="#0b0908" stroke-width="1.6"/></svg>';
 const ICON_BOMB = '<svg viewBox="0 0 24 24"><path d="M12 1.500C12 1.500 4.500 10.500 4.500 15.500a7.500 7.500 0 0 0 15 0C19.500 10.500 12 1.500 12 1.500Z" fill="#14100e" stroke="#dcb75e" stroke-width="1.300"/><path d="M8.500 15a3.500 3.500 0 0 0 2.500 3.400" stroke="#efe6d2" stroke-width="1.400" fill="none" stroke-linecap="round" opacity=".7"/></svg>';
 
-// 一圈枯笔。外圈依次表示蓄势和追击倒计时，墨量始终在圈心。
+// 砚池水位对应笔墨。外圈逐格蓄势，十二格齐时倒计追击。
 const INK_SVG = `<svg viewBox="0 0 220 220" fill="none" aria-hidden="true">
+ <defs><clipPath id="ik-well"><circle cx="110" cy="110" r="87"/></clipPath>
+  <linearGradient id="ik-tide" x2="0" y2="1">
+   <stop stop-color="#245956"/><stop offset=".46" stop-color="#133932"/><stop offset="1" stop-color="#102422"/>
+  </linearGradient></defs>
+ <circle cx="110" cy="110" r="97" fill="#100f0c" opacity=".74"/>
+ <g clip-path="url(#ik-well)">
+  <g data-k="inkTide">
+   <path fill="url(#ik-tide)" d="M20 1Q54 -9 105 0T202 -1V194H20Z"/>
+   <path stroke="#83d6bc" opacity=".52" stroke-width="2.8" d="M20 1Q54 -9 105 0T202 -1"/>
+   <path stroke="#519486" opacity=".56" stroke-width="2" d="M20 9Q72 -2 112 7T202 5M136 17Q160 21 188 13"/>
+  </g>
+ </g>
  <path fill="currentColor" opacity=".34" d="M115 17C70 10 21 55 21 111C22 159 56 197 111 198C171 200 208 150 198 92C194 59 161 27 133 23C194 36 222 89 200 149C181 207 96 227 44 180C6 147 -1 79 43 38C67 17 95 9 115 17Z"/>
  <path stroke="currentColor" opacity=".48" d="M151 204C101 222 46 202 20 158M17 152Q12 144 10 125M72 24Q119 3 171 39M176 43Q203 66 204 101"/>
- <path data-k="arc" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" stroke-width="8" stroke="currentColor" d="M119 14C181 19 215 82 203 132C189 195 115 226 58 190C-14 143 7 24 109 14"/>
+ <circle data-k="arc" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" stroke-width="8" stroke="currentColor" cx="110" cy="110" r="96" transform="rotate(-90 110 110)"/>
+ <path fill="none" stroke="#221a10" stroke-width="10" stroke-dasharray="1 29" pathLength="360" d="M110 14a96 96 0 1 1 0 192a96 96 0 1 1 0 -192"/>
+ <circle cx="110" cy="110" r="88" stroke="currentColor" opacity=".95" stroke-width="4" pathLength="360" stroke-dasharray="1 29"/>
  <g fill="currentColor"><path d="M99 13l10 -7 8 7-8 7Z"/><circle cx="33" cy="43" r="2"/><circle cx="37" cy="36" r="1.4"/><circle cx="13" cy="139" r="3"/></g>
 </svg>`;
+
+const DECOY = `<svg viewBox="0 0 30 26" aria-hidden="true">
+ <path fill="currentColor" d="m1 6 12 4 7-9-1 10 9-5-5 11-6-1-4 9-3-9-6-2z"/>
+ <path d="m3 8 10 6 6-3-2 5m-7 0 3-2v10m10-7-3-3 6-6" fill="none" stroke="#5c3723" stroke-width="1.4"/>
+</svg>`;
+
+function pathRecord(s: HudState) {
+  if (s.returnGoal || s.race) return '';
+  if (s.stage === 2) {
+    if (s.fieldGoal === '横移选水道') return '<span>青灯避弹 · 金灯夺印</span>';
+    if (s.lane === 'shelter') return '青灯<span> · 单岸避弹</span>';
+    // 前一波夺到的印到下一处检查点才写入战果。入塔前看当场动作，首领战再报总数。
+    if (s.lane === 'bounty') return s.boss ? `<span>金灯 · </span>夺印 ×${s.riverSeals ?? 0}` : '金灯<span> · 夺印破塔</span>';
+  }
+  if (s.stage !== 3) return '';
+  const seal = ['卸甲', '回墨', '压阵'][s.skySeal ?? -1];
+  const [left, right] = s.brokenWings ?? [];
+  const wing = left && right ? '双翼已断' : left ? '左翼已断' : right ? '右翼已断' : '';
+  const detail = wing || ['破甲增伤', '每轮补墨', '挡风清弹'][s.skySeal ?? -1];
+  return seal ? seal + '印<span> · ' + detail + '</span>' : detail ?? '';
+}
 
 const MISSIONS: Record<number, { goal: string; record: string; max: number; aid: string; full: string }> = {
   1: { goal: '护送过桥', record: '过桥', max: GOALS[0], aid: '每救一人可拔一根供墨桩', full: '三人平安过桥' },
@@ -170,6 +206,7 @@ export function createUI(): GameUI & PresentationUI {
   let screenData: ScreenData = {};
   let baseData: ScreenData = {};
   let challengeState: HudState['challenge'] = null;
+  let pilotInput: InputState | undefined;
 
   // ------------------------------------------------ HUD
   const R: Record<string, HTMLElement> = {};
@@ -204,9 +241,10 @@ export function createUI(): GameUI & PresentationUI {
   <div class="brush-keys" data-k="brushKey"></div>
   <div class="riposte" data-k="riposte"></div>
  </div>
- <div class="stock"><div><span>生命</span><div class="icons" role="img" data-k="lives"></div></div>
-  <div><span>泼墨</span><div class="icons" role="img" data-k="bombs"></div></div>
-  <div class="mantra-cue" data-k="mantra"><kbd data-k="mantraKey"></kbd><b data-k="mantraName"></b><small data-k="mantraGrade"></small></div></div>
+ <div class="stock"><div><span>生命</span><div class="icons" role="img" data-k="lives"></div>
+   <div class="decoy" data-k="decoy" role="status" hidden>${DECOY}<small data-k="decoyLabel"></small></div></div>
+  <div><span>泼墨<sup data-k="stockLevel"></sup></span><div class="icons" role="img" data-k="bombs"></div></div>
+  <div class="mantra-cue" data-k="mantra" aria-live="polite" aria-atomic="true"><kbd data-k="mantraKey"></kbd><b data-k="mantraName"></b><small data-k="mantraGrade"></small></div></div>
  <div class="loadout"><div class="wseal w-red" data-k="wseal">朱</div>
   <div><div class="weapon"><span data-k="weaponName"></span><small data-k="switchKey"></small></div><div class="lat" role="img" data-k="lat">${'<i></i>'.repeat(8)}</div>
    <div class="mis" data-k="mis">追踪弹 <b data-k="missiles"></b></div></div></div>
@@ -232,7 +270,7 @@ export function createUI(): GameUI & PresentationUI {
     if (prev[k] === n) return;
     prev[k] = n;
     R[k].setAttribute('aria-label', String(n));
-    R[k].innerHTML = n > 4 ? `${svg}<b>×${n}</b>` : n > 0 ? svg.repeat(n) : '<b>—</b>';
+    R[k].innerHTML = n > 3 ? `${svg}<b>×${n}</b>` : n > 0 ? svg.repeat(n) : '<b>—</b>';
   }
   function toggle(k: string, el: HTMLElement, cls: string, on: boolean) {
     const key = k + cls;
@@ -249,7 +287,7 @@ export function createUI(): GameUI & PresentationUI {
       showGuardian(guardians, undefined);
       motion.clear(challengeEl); motion.clear(comboEl); motion.clear(bossEl); motion.clear(moveFeedbackEl);
       prev.moveFeedback = null; prev.challengeOn = false; prev.comboOn = false; prev.boss = false;
-      ik.classList.remove('challenging', 'bs', 'casting');
+      ik.classList.remove('challenging', 'bs', 'casting', 'rescuing');
       challengeEl.classList.remove('on'); comboEl.classList.remove('on'); moveFeedbackEl.classList.remove('on'); bossEl.classList.remove('on');
     }
   }
@@ -289,15 +327,18 @@ export function createUI(): GameUI & PresentationUI {
       R.chainClock.classList.toggle('fading', left < .27);
     }
     const mission = MISSIONS[s.stage];
-    const rescueKey = s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` : `${s.stage}/${s.rescued}/${s.returnGoal}/${s.fieldGoal}`;
+    const rescueKey = s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` :
+      `${s.stage}/${s.rescued}/${s.returnGoal}/${s.fieldGoal}/${s.lane}/${s.riverSeals}/${s.skySeal}/${s.brokenWings}/${!!s.boss}`;
     if (prev.rescueKey !== rescueKey) {
       prev.rescueKey = rescueKey;
+      const path = pathRecord(s);
       R.rescue.innerHTML = s.race ?
         `<div class="rescue-count">花灯 <b>${s.race.lit} / 100</b></div><div class="rescue-effect">第 ${s.race.group} 阵 ${s.race.previous === undefined ? "" : "· 上局 " + s.race.previous + " 盏"}</div>`
         : !mission || s.rescued === undefined ? ''
         : s.fieldGoal !== undefined ?
         `<div class="rescue-count field-goal"><strong>${esc(s.fieldGoal)}</strong>
-          <div class="field-record"><span>${mission.record}</span><b>${s.rescued}/${mission.max}</b>${lanterns(s.rescued, mission.max)}</div></div>`
+          <div class="field-record"><span>${mission.record}</span><b>${s.rescued}/${mission.max}</b>${lanterns(s.rescued, mission.max)}</div>
+          ${path ? '<div class="path-record">' + path + '</div>' : ''}</div>`
         : `<div class="rescue-count">${mission.goal} <b>${s.rescued} / ${mission.max}</b></div>${lanterns(s.rescued, mission.max)}
         <div class="rescue-effect">${esc(s.returnGoal ?? mission.aid)}</div>`;
     }
@@ -305,15 +346,33 @@ export function createUI(): GameUI & PresentationUI {
     setText('stageName', s.stageName);
     iconRow('lives', s.lives, ICON_LIFE);
     iconRow('bombs', s.bombs, ICON_BOMB);
+    if (prev.decoy !== s.paperDecoy) {
+      prev.decoy = s.paperDecoy;
+      R.decoy.hidden = !s.paperDecoy;
+      if (s.paperDecoy) {
+        R.decoy.dataset.state = s.paperDecoy;
+        R.decoy.setAttribute('aria-label', {
+          ready: '纸替身，首领战可挡一次致命伤', active: '纸替身已挡下攻击，下一招免墨', spent: '本战的纸替身已用过',
+        }[s.paperDecoy]);
+        setText('decoyLabel', {ready:'纸替身', active:'下一招免墨', spent:'替身已用'}[s.paperDecoy]);
+      }
+    }
     ik.classList.toggle('casting', !!s.casting);
     const color = s.casting ?? s.weapon;
     if (R.mantra.dataset.spell !== color) R.mantra.dataset.spell = color;
     const action = bombAction(s);
     const free = action === '请老盾' || action === '反制';
-    const usable = action === '泼墨' || free;
-    setText('mantraKey', !usable || device === 'touch' ? '' : device === 'gamepad' ? 'B' : 'X');
-    setText('mantraName', free || action === '先搭桥' ? action : spellTitle(color));
-    setText('mantraGrade', free ? '不耗泼墨' : action === '先搭桥' ? '' : usable || s.casting ? (s.growth?.bomb ?? 1) + '级' : action);
+    const rescue = action === '自救';
+    ik.classList.toggle('rescuing', rescue);
+    const usable = action === '泼墨' || free || rescue;
+    const locked = action === '松开稍候';
+    const grade = (s.growth?.bomb ?? 1) + '级';
+    setText('stockLevel', grade);
+    setText('mantraKey', (!usable && !locked) || device === 'touch' ? '' : device === 'gamepad' ? 'B' : 'X');
+    setText('mantraName', rescue ? '泼墨自救' : free || locked || action === '先搭桥' ? action : spellTitle(color));
+    setText('mantraGrade', free ? '不耗泼墨' : rescue ? '用 1 发' : locked || action === '先搭桥' ? '' : usable || s.casting ? grade + '·' + spellAim[color] : action);
+    toggle('mantra', R.mantra, 'free', free);
+    toggle('mantra', R.mantra, 'urgent', rescue);
     toggle('mantra', R.mantra, 'inactive', !usable && !s.casting);
     const rush = Math.max(0, Math.min(1, s.rush ?? 0));
     const charge = Math.max(0, Math.min(1, s.charge ?? 0));
@@ -321,7 +380,12 @@ export function createUI(): GameUI & PresentationUI {
     if (arc !== prev.arc) { prev.arc = arc; R.arc.style.strokeDashoffset = arc; }
     toggle('ink', R.inkrow, 'rushing', rush > 0);
     toggle('ink', R.inkrow, 'ready', s.inkReady);
-    setText('inkValue', `${Math.floor(Math.min(1, Math.max(0, s.ink)) * 100)}%`);
+    const percent = Math.floor(Math.min(1, Math.max(0, s.ink)) * 100);
+    if (prev.percent !== percent) {
+      prev.percent = percent;
+      R.inkTide.setAttribute('transform', 'translate(0 ' + (204 - 1.88 * percent) + ')');
+      setText('inkValue', percent + '%');
+    }
     setText('inkState', s.casting ? '泼墨中' : rush ? '返墨' : s.brushResult ?? (s.brushActive ? '运笔中' : s.inkReady ? '墨' : '回墨中'));
     setText('charge', rush ? `追击 ${(Math.ceil(rush * 50) / 10).toFixed(1)} 秒` : `蓄势 ${Math.round(charge * 12)} / 12`);
     if (prev.flightDevice !== device) {
@@ -414,7 +478,7 @@ export function createUI(): GameUI & PresentationUI {
     }
     if (comboOn) comboEl.classList.add('on');
 
-    challengeState = s.challenge;
+    challengeState = rescue ? null : s.challenge;
     renderChallenge();
 
     // Boss 血条 + 平滑 JS 延迟扣血白条状态机
@@ -466,7 +530,8 @@ export function createUI(): GameUI & PresentationUI {
     if (!c) return;
     const g = device === 'gamepad';
     const key = c.action === 'focus' ? (g ? 'LT' : 'Shift') : (g ? 'B（东）' : 'X');
-    const action = device === 'touch' ? `松开再按${c.action === 'focus' ? '集中' : '泼墨'}` : `松开再按 ${key} ${c.action === 'focus' ? '集中' : '反制'}`;
+    const press = pilotInput?.down(c.action) ? '松开再按' : device === 'touch' ? '点' : '按';
+    const action = press + (device === 'touch' ? '' : ` ${key} `) + (c.action === 'focus' ? '集中' : '反制');
     const note = c.action === 'bomb' ? '本次不耗泼墨' : '保持移动与射击';
     const markup = `${esc(c.title)}|${action}|${esc(c.hint)}|${note}`;
     if (prev.challengeMarkup !== markup) {
@@ -529,7 +594,8 @@ export function createUI(): GameUI & PresentationUI {
       const dockHeight = wings ? (viewport.h <= 600 ? 144 : 294) : Math.min(294, viewport.h * .48 - 8);
       const bottom = wings ? 116 : 0;
       set(dock, colInset, wings ? viewport.h - bottom - dockHeight : viewport.h * .52, colWidth, dockHeight);
-      set(movesDock, rect.x + rect.w + (sideR - colWidth) / 2, viewport.h - bottom - (wings ? 36 : 86), colWidth, wings ? 36 : 64);
+      const keyHeight = ik.classList.contains('manual-wing') ? 148 : bottom;
+      set(movesDock, rect.x + rect.w + (sideR - colWidth) / 2, viewport.h - keyHeight - (wings ? 36 : 86), colWidth, wings ? 36 : 64);
     }
     if (compact) {
       const top = banded ? 0 : rect.y, height = banded ? margin : rect.h;
@@ -1081,6 +1147,7 @@ export function createUI(): GameUI & PresentationUI {
         row.activate = () => row.adjust!(1);
       }
       const assists = h('div', 'practice-list assists', '<h2>辅助</h2>', main);
+      toggle(assists, 'paperDecoy', '纸替身', () => !!testOptions.paperDecoy, v => testOptions.paperDecoy = v);
       for (const [key, label] of [['god', '无敌'], ['fullInk', '墨量常满'], ['fullBombs', '泼墨常满']] as const) {
         toggle(assists, key, label, () => testOptions[key], v => testOptions[key] = v);
       }
@@ -1164,7 +1231,7 @@ export function createUI(): GameUI & PresentationUI {
       const fire = settings.autoFire ? '有敌人时自动射击' : '按住「射击」连续开火';
       const guide = [
         ['飞行', '左下滑动，松手停下'], ['射击', fire], ['一笔', '右手在战场拖画，松手落笔'],
-        ['集中', '按住慢飞，松手恢复'], ['护身', '亮绿反弹普通弹，接到才耗墨'], ['换色', '主炮和泼墨一起切换'],
+        ['集中', '按住慢飞，松手恢复'], ['护身', '显示「可反击」时点，接到才耗墨'], ['换色', '主炮和泼墨一起切换'],
         ['泼墨', '耗一发清弹，中弹即点自救'], [selectedMove()?.name.slice(-2) ?? '招式', selectedMove() ? '轻点出招，在暂停页换招' : '按方向指令后点按出招'],
       ];
       how.innerHTML = touch
@@ -1748,7 +1815,8 @@ export function createUI(): GameUI & PresentationUI {
   }
 
   // --- 尾声
-  function buildEnding({ savedByStage, finalScore }: ScreenData = {}) {
+  function buildEnding(data: ScreenData = {}) {
+    const { savedByStage, finalScore, signatures } = data;
     // 尾声用整幅画布。离开时由 clearScreen 将菜单放回竖向战场。
     ik.append(scr);
     scr.classList.add('end-screen');
@@ -1789,12 +1857,48 @@ export function createUI(): GameUI & PresentationUI {
       });
     }
     if (finalScore !== undefined) h('p', 'end-score', `最终得分 <b>${fmt(finalScore)}</b>`, copy);
-    const go = h('button', 'go', '返回标题', copy);
+    const actions = h('div', 'end-actions', '', copy);
+    const go = h('button', 'go', '返回标题', actions);
+    const menu: Row[] = [{ el: go, activate: () => ev.onQuitToTitle() }];
+    if (signatures?.some(p => p.length >= 4)) {
+      const view = h('button', 'view-scroll', '看画卷', actions);
+      menu.push({el:view, activate: () => {
+        const pane = h('section', 'keepsake', '<h2>一笔还乡</h2>', scr);
+        pane.setAttribute('aria-label', '本局画卷');
+        box.inert = true;
+        const paper = h('div', 'paper', '', pane);
+        const canvas = h('canvas', '', '', paper) as HTMLCanvasElement;
+        canvas.setAttribute('aria-label', title + '，三幕落笔与救援记录');
+        const hint = h('p', '', '正在展卷…', pane);
+        const footer = h('footer', '', '', pane);
+        const save = h('button', '', '保存画卷', footer) as HTMLButtonElement;
+        const back = h('button', '', '回到尾声', footer);
+        const close = () => {
+          pane.remove();
+          box.inert = false;
+          rows = menu;
+          idx = menu.findIndex(r => r.el === view);
+          onBack = () => ev.onQuitToTitle();
+          view.focus({preventScroll:true});
+        };
+        save.disabled = true;
+        paintJourney(canvas, data, title).then(() => {
+          save.disabled = false;
+          hint.textContent = '卷上留下了你亲手画的笔迹';
+        }).catch(() => {
+          paper.remove();
+          hint.textContent = '画卷未能载入，请返回尾声重试';
+        });
+        setMenu([{el:save,activate:() => { if (!save.disabled) downloadJourney(canvas,title); }}, {el:back,activate:close}], true);
+        onBack = close;
+      }});
+    }
     const credits = h('div', 'end-credits', `<a href="${publicURL('audio/credits.html')}" target="_blank" rel="noopener noreferrer">配乐与音效署名 ↗</a>
       <p>Musopen · Czech National Symphony Orchestra · RafaelCaro · xserra</p>`, box);
     const link = credits.querySelector('a')!;
     link.addEventListener('click', e => e.stopPropagation());
-    setMenu([{ el: go, activate: () => ev.onQuitToTitle() }, { el: credits, activate: () => link.click() }], true);
+    menu.push({ el: credits, activate: () => link.click() });
+    setMenu(menu, true);
     onBack = () => ev.onQuitToTitle();
     hint = h('p', 'end-hint', '', copy);
     hint.dataset.kind = 'ending';
@@ -1827,6 +1931,7 @@ export function createUI(): GameUI & PresentationUI {
     return false;
   }
   function menuInput(inp: InputState) {
+    pilotInput = inp;
     if (inp.device !== device) { device = inp.device; renderHint(); renderChallenge(); }
     if (cur === 'none' || cur === 'loading') return;
     const now = performance.now();
@@ -1864,7 +1969,7 @@ export function createUI(): GameUI & PresentationUI {
     ev = events;
     const st = document.createElement('style');
     // 保留指向内联滤镜的 url(#...)。字体和图案与游戏图集共用同一资源入口。
-    st.textContent = (CSS + RACE_CSS + JOURNEY_CSS + GUARDIAN_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
+    st.textContent = (CSS + RACE_CSS + JOURNEY_CSS + GUARDIAN_CSS + KEEPSAKE_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
       (_, path) => `url("${publicURL(path)}")`);
     root.appendChild(st);
     ik = h('div', 'ik', DEFS, root);

@@ -165,8 +165,12 @@ export class ParticleSystem {
   private staging: Float32Array;
   private stagingEnd: Float32Array;
   private bucketEnd: Float32Array;
+  // 桶内有效范围 [lo, hi)。重开只清截止时间，VBO 里还留着上一局的粒子。
+  private lo: Uint16Array;
+  private hi: Uint16Array;
   private pending = 0;
   private head = 0;
+  private lastOffset = 0;
   time = 0;
   sun: [number, number, number] = [-0.78, 0.12, 0.48];
   sunCol: [number, number, number] = [1, 0.98, 0.92];
@@ -177,6 +181,8 @@ export class ParticleSystem {
     this.capacity = Math.max(BUCKET, Math.ceil(capacity / BUCKET) * BUCKET);
     this.bucketEnd = new Float32Array(this.capacity / BUCKET);
     this.bucketEnd.fill(-1);
+    this.lo = new Uint16Array(this.bucketEnd.length);
+    this.hi = new Uint16Array(this.bucketEnd.length);
     this.prog = new Program(gl, VS, FS);
     this.vao = gl.createVertexArray()!;
     this.vbo = gl.createBuffer()!;
@@ -196,21 +202,29 @@ export class ParticleSystem {
   setCapacity(capacity: number): void {
     const gl = this.gl;
     const n = Math.max(1, Math.ceil(capacity / BUCKET));
-    const old = this.bucketEnd;
+    const old = this.bucketEnd, lo = this.lo, hi = this.hi;
     if (n === old.length) return;
     const next = gl.createBuffer()!;
     gl.bindBuffer(gl.COPY_READ_BUFFER, this.vbo);
     gl.bindBuffer(gl.COPY_WRITE_BUFFER, next);
     gl.bufferData(gl.COPY_WRITE_BUFFER, n * BUCKET * STRIDE, gl.DYNAMIC_DRAW);
-    // 从环形写指针向前，保留最近仍存活的桶。粒子留在显存里，不回读。
+    // 保留写指针前最近的一圈槽位。指针可能落在桶中间，首尾两段需分别迁移。
     this.bucketEnd = new Float32Array(n).fill(-1);
-    const end = Math.ceil(this.head / BUCKET), bytes = BUCKET * STRIDE;
-    for (let i = 1; i <= Math.min(old.length, n); i++) {
-      const src = (end - i + old.length) % old.length;
+    this.lo = new Uint16Array(n).fill(BUCKET);
+    this.hi = new Uint16Array(n);
+    const start = this.head - Math.min(old.length, n) * BUCKET;
+    for (let i = Math.floor(start / BUCKET); i * BUCKET < this.head; i++) {
+      const src = (i + old.length) % old.length;
       if (old[src] < this.time) continue;
-      const dst = (end - i + n) % n;
-      gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, src * bytes, dst * bytes, bytes);
-      this.bucketEnd[dst] = old[src];
+      const from = Math.max(lo[src], start - i * BUCKET);
+      const to = Math.min(hi[src], this.head - i * BUCKET);
+      if (from >= to) continue;
+      const dst = (i + n) % n;
+      gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER,
+        (src * BUCKET + from) * STRIDE, (dst * BUCKET + from) * STRIDE, (to - from) * STRIDE);
+      this.bucketEnd[dst] = Math.max(this.bucketEnd[dst], old[src]);
+      this.lo[dst] = Math.min(this.lo[dst], from);
+      this.hi[dst] = Math.max(this.hi[dst], to);
     }
     gl.bindBuffer(gl.COPY_READ_BUFFER, null);
     gl.bindBuffer(gl.COPY_WRITE_BUFFER, null);
@@ -218,6 +232,7 @@ export class ParticleSystem {
     gl.deleteBuffer(this.vbo);
     gl.bindVertexArray(null);
     this.vbo = next;
+    this.lastOffset = -1; // 换了缓冲，即便仍从第零个槽位绘制也要重设属性指针。
     this.capacity = n * BUCKET;
     this.head %= this.capacity;
     if (this.stagingEnd.length > this.capacity) {
@@ -277,12 +292,18 @@ export class ParticleSystem {
     while (n > 0) {
       const chunk = Math.min(n, this.capacity - this.head);
       gl.bufferSubData(gl.ARRAY_BUFFER, this.head * STRIDE, this.staging, src * FLOATS, chunk * FLOATS);
-      // 更新被写入槽位所属桶的最大存活截止时间
-      let slot = this.head;
-      for (let i = 0; i < chunk; i++, slot++) {
-        const b = slot >> 10;
-        const end = SE[src + i];
-        if (end > B[b]) B[b] = end;
+      // 按写入区间更新截止时间。已过期或整桶覆盖时，旧区间可以直接丢掉。
+      for (let i = 0; i < chunk;) {
+        const slot = this.head + i;
+        const b = Math.floor(slot / BUCKET), lo = slot % BUCKET;
+        const count = Math.min(chunk - i, BUCKET - lo);
+        const fresh = B[b] < this.time || count === BUCKET;
+        this.lo[b] = fresh ? lo : Math.min(this.lo[b], lo);
+        this.hi[b] = fresh ? lo + count : Math.max(this.hi[b], lo + count);
+        let end = fresh ? -1 : B[b];
+        for (let j = src + i; j < src + i + count; j++) if (SE[j] > end) end = SE[j];
+        B[b] = end;
+        i += count;
       }
       this.head = (this.head + chunk) % this.capacity;
       src += chunk;
@@ -303,16 +324,19 @@ export class ParticleSystem {
     const gl = this.gl;
     this.prog.use().set('uTime', now).set('uView', PLAY_W, PLAY_H).set('uSun', this.sun).set('uSunCol', this.sunCol).set('uAmb', this.amb);
     gl.bindVertexArray(this.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     // 合并连续活跃桶，仅绘制活跃区间
     let b = first;
     while (b < nb) {
       if (B[b] < now) { b++; continue; }
-      const start = b;
-      while (b < nb && B[b] >= now) b++;
-      const baseBytes = start * BUCKET * STRIDE;
-      const count = (b - start) * BUCKET;
-      for (let i = 0; i < 5; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, STRIDE, baseBytes + i * 16);
+      const start = b * BUCKET + this.lo[b];
+      b++;
+      while (b < nb && B[b] >= now && this.hi[b - 1] === BUCKET && this.lo[b] === 0) b++;
+      const count = (b - 1) * BUCKET + this.hi[b - 1] - start;
+      if (start !== this.lastOffset) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+        for (let i = 0; i < 5; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, STRIDE, start * STRIDE + i * 16);
+        this.lastOffset = start;
+      }
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
     }
     gl.bindVertexArray(null);

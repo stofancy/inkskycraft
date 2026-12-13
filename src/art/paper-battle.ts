@@ -3,8 +3,12 @@ import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
 import { clamp, lerp, TAU } from '../core/math';
 import type { PaperBattle } from '../stages/paper-battle';
-import { crossesChain, STAGGER } from '../stages/paper-harbor';
+import { cloudWings, crossesChain, STAGGER } from '../stages/paper-harbor';
 import { strikesRow, ROW_HALF, type PaperRegister } from '../stages/paper-register';
+import { artURL } from './images';
+import { drawCloudShip } from './paper-escort';
+import { drawPorterTorso } from './rescue-bridge';
+import type { CloudEscort } from '../stages/stage1_boss';
 
 type Ctx = CanvasRenderingContext2D;
 const amber = '#ffda7c', danger = '#ff8059', ivory = '#fff5d2', mint = '#85ffe4', ink = '#291b1e';
@@ -226,10 +230,72 @@ function chain(c:Ctx,b:PaperBattle) {
   if (link.damage>0) ring(c,ship.x,ship.y,81,mint,link.damage/STAGGER);
 }
 
+let parchment:HTMLImageElement | undefined;
+
+/** 让裂缝两侧沿同一条纸纤维分离。两枚名签另由战场精灵飞回各自的主人。 */
+function tearOrder(c:Ctx,r:PaperRegister) {
+  const t = r.tearProgress, open = 1-(1-t)**3;
+  if (t===1) return;
+  const {x,y}=r.scroll;
+  const arc = r.w.brush.reducedMotion ? .3 : 1;
+  for (const side of [-1,1]) {
+    c.save();
+    c.translate(x+side*(85+83*arc)*open,y+arc*(155*t*t-68*Math.sin(t*Math.PI)+side*19*open));
+    c.rotate(arc*side*(.21*open+.63*t));
+    c.globalAlpha = clamp((1-t)*2.35,0,1);
+    c.beginPath();
+    c.moveTo(side*155,-145);
+    for (let j=0;j<=32;j++) {
+      const kink = Math.sin(j*2.66)*7 + Math.cos(j*5.5)*3.8;
+      c.lineTo(12-j*.78+kink,j*9.1-145);
+    }
+    c.lineTo(side*155,146);
+    c.closePath();
+    c.clip();
+    if (parchment?.naturalWidth) c.drawImage(parchment,-152,-143,304,286);
+    else {
+      // 泼墨中途恢复页面、原画尚未解码时，保留纸边和卷轴的轮廓。
+      const paper=c.createLinearGradient(0,-115,0,115);
+      paper.addColorStop(0,'#ba8554'); paper.addColorStop(.18,'#ecd9b5');
+      paper.addColorStop(.5,'#fff1d4'); paper.addColorStop(.86,'#ead3ae'); paper.addColorStop(1,'#b88759');
+      c.fillStyle=paper; c.fillRect(-126,-115,252,230);
+      c.fillStyle='#533429'; c.fillRect(side*126-10,-137,20,274);
+      c.fillStyle='#996542'; c.fillRect(side*126-4,-134,6,268);
+      c.fillStyle=amber;
+      for(const y of [-119,116]) c.fillRect(side*126-10,y,20,3);
+    }
+    c.font='bold 27px InkskyFangsong,serif';
+    c.fillStyle='#9e301e'; c.fillText('查封令',0,-86);
+    c.lineWidth=9; c.strokeStyle='#b8291eda';
+    c.beginPath();
+    c.moveTo(-81,-47); c.lineTo(74,50); c.moveTo(85,-52); c.lineTo(-75,45);
+    c.stroke();
+    c.restore();
+  }
+  for (const row of r.rows) {
+    const p = row.part;
+    c.save();
+    c.translate(p.x,p.y);
+    c.rotate(p.angle);
+    c.scale(p.scaleX,p.scaleY);
+    c.globalAlpha = p.alpha;
+    c.fillStyle = '#39180e'; c.font='bold 29px InkskyFangsong,serif';
+    c.fillText(row.name,0,2);
+    c.restore();
+  }
+}
+
 function register(c:Ctx,w:World,r:PaperRegister) {
+  if (r.releasedAt<=w.t) return tearOrder(c,r);
   const {scroll,stamp} = r;
   c.font='bold 27px InkskyFangsong,serif';
   c.fillStyle='#9e301e'; c.fillText('查封令',scroll.x,scroll.y-86);
+  if (w.mantra.cast) {
+    c.font='bold 29px InkskyFangsong,serif';
+    c.fillStyle='#39180e';
+    for (const row of r.rows) if (row.part.hp>0) c.fillText(row.name,scroll.x,row.part.y+2);
+    return;
+  }
   const focus = r.rows.find(row=>row.part.hp>0);
   r.rows.forEach(({part:p,name,burnedAt},i)=>{
     const age=clamp((w.t-burnedAt)/.72,0,1);
@@ -237,6 +303,17 @@ function register(c:Ctx,w:World,r:PaperRegister) {
     const x=scroll.x,y=p.y;
     const ready=w.brush.active&&strikesRow(y,w.brush.pts);
     c.save();
+    if (i===0 && r.ship.data.crew.length) {
+      // 令上、船头和桥边是同一个人。
+      c.save();
+      c.translate(x-105,y);
+      c.globalAlpha=1-age;
+      c.beginPath(); c.arc(0,0,20,0,TAU);
+      c.fillStyle='#f8e3b4'; c.fill(); c.strokeStyle='#922b1b'; c.lineWidth=2.6; c.stroke();
+      c.translate(0,11); c.scale(.58,.58);
+      drawPorterTorso(c,r.ship.data.crew[0]);
+      c.restore();
+    }
     if ((i===r.lit||ready)&&age===0) {
       c.beginPath(); c.roundRect(x-84,y-26,168,52,7);
       c.strokeStyle=ready?mint:'#d73918';
@@ -308,26 +385,42 @@ function unroll(c:Ctx,p:Enemy) {
   c.restore();
 }
 
-export function drawPaperBattle(c:Ctx,w:World,e:Enemy) {
-  const b:PaperBattle|undefined = e.data.paperBattle;
-  if (!b) return;
-  const post = w.r.post, zoom = post.zoom + post.inkMode*.028;
-  c.save();
-  c.translate(450,600); c.scale(zoom,zoom); c.translate(-450-post.shake[0],-600-post.shake[1]);
+function paperDragon(c:Ctx,w:World,b:PaperBattle) {
+  const {ship,durability}=b.harbor;
+  const swift = b.register ? b.register.swift && b.register.tearProgress>.76 : w.chapterPath.cloudShip?.release==='swift';
+  drawCloudShip(c,w,ship,durability,swift);
   whiskers(c,b);
   if (b.enabled) {
     sleeve(c,b);
     if (b.phase!==3) scales(c,b);
     warning(c,b);
-    const {ship,durability}=b.harbor;
     if (b.phase===2||b.phase===3||durability<95) {
-      meter(c,ship.x,ship.y+61,108,durability/100,mint);
-      if (b.phase===2 && !b.harbor.chain) message(c,'云梭',ship.x,ship.y+86,mint);
+      const low = cloudWings(durability)===1;
+      meter(c,ship.x,ship.y+61,108,durability/100,low ? amber : mint);
+      c.fillStyle=ink; c.fillRect(ship.x-2,ship.y+59,4,10);
+      if (b.phase===2 && !b.harbor.chain) message(c,low?'云梭 · 一面帆':'云梭 · 两面帆',ship.x,ship.y+86,mint);
     }
     chain(c,b);
   }
   if (b.register) register(c,w,b.register);
-  if (b.burning>=0) for (const n of [e,...b.bodies,b.tail]) unroll(c,n);
+  if (b.burning>=0 && b.head.data.bossResult==='broken') for (const n of [b.head,...b.bodies,b.tail]) unroll(c,n);
+}
+
+export function drawPaperBattle(c:Ctx,w:World,e:Enemy) {
+  const b:PaperBattle|undefined = e.data.paperBattle;
+  const escort:CloudEscort|undefined = e.data.cloudEscort;
+  // 放线时就准备图集同源的卷轴，抢在第一印前撕令也能接上原画。
+  if (!parchment && b && b.phase<4) {
+    parchment = new Image();
+    parchment.src = artURL('art/bosses/ch1/register/scroll.png');
+  }
+  const post = w.r.post, zoom = post.zoom + post.inkMode*.028;
+  c.save();
+  c.translate(450,600); c.scale(zoom,zoom); c.translate(-450-post.shake[0],-600-post.shake[1]);
+  // 泼墨时只补出名签字样和被撕开的卷轴。
+  if (b?.register?.present && w.mantra.cast) register(c,w,b.register);
+  else if (b) paperDragon(c,w,b);
+  else if (escort) drawCloudShip(c,w,e,escort.ship.armor,escort.ship.release==='swift',escort);
   // 同一帧把覆盖机心与敌弹的笔迹让开。
   c.globalCompositeOperation='destination-out';
   c.fillStyle='#000'; c.beginPath();

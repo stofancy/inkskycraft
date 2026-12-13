@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const checks = ['mantra', 'paper', 'raid', 'direct-moves', 'brush-seals', 'drill-path', 'pilgrimage'];
+const checks = ['mantra', 'mantra-tactics', 'paper', 'inheritance', 'raid', 'lifeline',
+  'direct-moves', 'brush-seals', 'drill-path', 'trace', 'pilgrimage'];
 console.log('本次试玩源码', root);
 try {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -25,7 +26,7 @@ try {
   if (!url) throw Error('本地试玩服务没有提供地址');
   for (const check of checks) {
     console.log('\n检查', check);
-    const child = spawn(process.execPath, ['tools/validate-' + check + '.mjs', ...(check === 'drill-path' ? [] : [url])],
+    const child = spawn(process.execPath, ['tools/validate-' + check + '.mjs', ...(['drill-path','mantra-tactics'].includes(check) ? [] : [url])],
       { cwd: root, stdio: 'inherit' });
     const [code, signal] = await once(child, 'close');
     if (code !== 0) throw Error(check + ' 失败，退出原因 ' + (signal ?? code));

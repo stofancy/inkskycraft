@@ -40,6 +40,14 @@ try {
         chain: w.chain, pins: w.shop.state.sealCharges, stamps: brush.stamps.length };
     }
     const once = trace(1), retraced = trace(5);
+    // 最接近笔尖的是自己来时的线。它不能把前段真正包住目标的环挤掉。
+    setup();
+    const mark = w.spawn({sprite:'e_chariot', hp:2000, noCollide:true}, 450, 250);
+    draw([[120,200],[400,200],[500,200],[500,300],[400,300],[400,250]]);
+    const magnet = [brush.sealed, mark.hp < mark.maxHp];
+    setup();
+    draw([[120,200],[500,200],[500,300]]);
+    magnet.push(brush.stamps.length);
     setup('W2', 'W4');
     w.shop.state.sealCharges = 2;
     const a = heavy(300), b = heavy(600);
@@ -93,12 +101,13 @@ try {
     for (let i = 0; i < 12; i++) w.tick(1 / 60);
     const waiting = shield.active;
     for (let i = 0; i < 60; i++) w.tick(1 / 60);
-    return { once, retraced, split, overlap, refreshed, short, protectedTime, early, late, longer, waiting,
+    return { once, retraced, split, overlap, refreshed, magnet, short, protectedTime, early, late, longer, waiting,
       blocked: delayed.dead && !hard.dead && shield.count === 1 };
   });
   console.log(result);
   assert.deepEqual(errors, []);
   assert.deepEqual(result.retraced, result.once);
+  assert.deepEqual(result.magnet, [1,true,0]);
   assert.equal(result.once.hp, 672);
   assert.ok(Math.abs(result.once.burned - 35 * .85) < 1e-6);
   assert.deepEqual(result.split, [217,217,2,1]);

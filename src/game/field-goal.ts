@@ -20,7 +20,13 @@ export function fieldGoal(enemies: readonly Enemy[], now: number): string {
       case 'riverSeal': return d.ready ? '松手解锁' : '圈住锁芯';
       case 'pursuit': return d.boarding ? '靠近灯舟' : '击退追兵';
       case 'fork': return !d.passage.picked ? '横移选水道' : d.passage.path === 'shelter' ? '沿青岸走' : '击破领队';
-      case 'bounty': return '破阵夺金印';
+      case 'riverEscort': {
+        const run = d.crossing;
+        if (run?.taken && now - run.taken.at < .55) return `已夺${run.seals + 1}印`;
+        if (!run || run.leader.dead || run.taken || run.blocked) break;
+        return run.shield ? '船后反击' : '打领队夺印';
+      }
+      case 'bounty': return '打领队夺印';
       case 'haul':
         if (d.net.timeLeft > 0 && !d.net.sweep) return d.net.side < 0 ? '拉网去右岸' : '拉网去左岸';
         break;

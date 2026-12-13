@@ -6,6 +6,7 @@ import { publicURL } from '../core/assets';
 
 interface Deck {
   el: HTMLAudioElement;
+  source: MediaElementAudioSourceNode;
   gain: GainNode;
   stopTimer?: number;
 }
@@ -14,6 +15,18 @@ interface Track { deck: Deck; id: MusicId }
 
 type State = 'idle' | 'loading' | 'ready' | 'failed';
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+
+// 每四分之一段取一次正弦。两首曲子的总能量在交接时接近平稳，切歌中途再切也能接住当前音量。
+const FADE = [0, .382683, .707107, .92388, 1];
+function fadeDeck(gain: AudioParam, enter: boolean, t: number, duration: number) {
+  const from = gain.value;
+  gain.cancelScheduledValues(t);
+  gain.setValueAtTime(from, t);
+  for (let step = 1; step <= 4; step++) {
+    const level = enter ? from + (1 - from) * FADE[step] : from * FADE[4 - step];
+    gain.linearRampToValueAtTime(level, t + duration * step / 4);
+  }
+}
 
 /** 配乐原速流式播放。音效和配音只播放音频文件，暂未加载的声音直接跳过。 */
 export class SampleAudio {
@@ -27,7 +40,7 @@ export class SampleAudio {
   private readonly actionBus: GainNode;
   private voice?: AudioBufferSourceNode;
   private voiceGain?: GainNode;
-  private brush?: { src: AudioBufferSourceNode; gain: GainNode };
+  private brush?: { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; pressure: number };
   private oars?: { src: AudioBufferSourceNode; gain: GainNode };
   private sequence: Record<string, number> = {};
   private lastVoice = -10;
@@ -44,11 +57,11 @@ export class SampleAudio {
     // 开头的交互先就绪，避免几十个请求同时和第一首长曲抢带宽。
     const queue = SFX_MATERIALS.slice().sort((a, b) => priority(b.id) - priority(a.id));
     function priority(key: string) {
-      if (key === 'xiaoman-bridge') return 3;
-      if (key === 'xiaoman-cross') return 2;
+      if (/^(menu_|xiaoman-bridge|bridge_break_|water_1)/.test(key)) return 3;
+      if (/^(xiaoman-(cross|clear|return)|plank_|safe_|counter_fail_|laser_|roar_|brush_|shot_red_)/.test(key)) return 2;
       if (key.startsWith('mantra_hit_')) return 1; // 五个落字按顺序连用。
-      if (key === 'ending_oars_1') return -1;
-      return /^(menu_|roar_|brush_|shot_red_)/.test(key) ? 2 : key.endsWith('_1') ? 1 : 0;
+      if (/^(ending_oars|cloud_tow|paper_swift|boat_free|light_street|join_wings|return_names|bind_sky)_/.test(key)) return -1;
+      return key.endsWith('_1') ? 1 : 0;
     }
     const worker = async () => {
       for (let m = queue.shift(); m; m = queue.shift()) {
@@ -85,18 +98,47 @@ export class SampleAudio {
       const next = this.pending;
       if (next?.deck.el === el && !el.paused) this.crossfade(next, next.fade);
     };
-    el.onerror = () => {
-      this.status[material.id] = 'failed';
-      if (this.pending?.deck.el === el) this.pending = undefined;
-    };
-    el.src = publicURL(material.url);
     const ctx = this.G.ctx as AudioContext;
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    ctx.createMediaElementSource(el).connect(gain).connect(this.G.musicIn);
-    const deck = { el, gain };
+    const source = ctx.createMediaElementSource(el);
+    source.connect(gain).connect(this.G.musicIn);
+    const deck = { el, gain, source };
     this.decks.set(id, deck);
+    el.onerror = () => {
+      // 仅丢弃坏掉的播放器。旧曲继续响，同一场景下次进入时可恢复。
+      if (this.pending?.deck === deck) this.pending = undefined;
+      if (this.track?.deck === deck) this.track = null;
+      this.releaseDeck(id, deck);
+      this.releaseIdleDecks();
+      this.status[material.id] = 'failed';
+    };
+    el.src = publicURL(material.url);
     return deck;
+  }
+
+  private releaseDeck(id: MusicId, deck: Deck) {
+    const { el, source, gain } = deck;
+    clearTimeout(deck.stopTimer);
+    el.oncanplay = el.onplaying = el.onerror = null;
+    el.pause();
+    el.removeAttribute('src');
+    el.load();
+    source.disconnect();
+    gain.disconnect();
+    this.decks.delete(id);
+    this.status['music:' + id] = 'idle';
+  }
+
+  private get inDawnInterlude() { return this.track?.id === 'raid' || this.track?.id === 'paper'; }
+
+  private releaseIdleDecks() {
+    // 断桥和纸龙战后回到原乐句。离线混音用的是预解码缓存，无媒体播放器可回收。
+    for (const [id, deck] of this.decks) {
+      if (!deck.source || deck.stopTimer !== undefined || deck === this.track?.deck || deck === this.pending?.deck) continue;
+      if (id === 'stage1' && this.inDawnInterlude) continue;
+      this.releaseDeck(id, deck);
+    }
   }
 
   get playing() { return this.track; }
@@ -115,13 +157,7 @@ export class SampleAudio {
       const { id: stale, deck } = this.pending;
       this.pending = undefined;
       // 菜单中迅速改选时停止旧下载，避免占用带宽或稍后抢播。
-      const el = deck.el;
-      el.oncanplay = el.onplaying = el.onerror = null;
-      el.removeAttribute('src');
-      el.load();
-      deck.gain.disconnect();
-      this.decks.delete(stale);
-      this.status['music:' + stale] = 'idle';
+      this.releaseDeck(stale, deck);
     }
     // 竞渡重试要从头播放，哪怕同一首曲子正停在暂停页。
     if (id && id !== 'race' && this.track?.id === id && !this.track.deck.el.ended) return this.resumeMusic();
@@ -129,8 +165,9 @@ export class SampleAudio {
     const deck = this.deckFor(id);
     if (deck.el.error) return;
     clearTimeout(deck.stopTimer);
-    // 护送结束后续上晓山的乐句，避免重播刚听过的开头。
-    if (!(id === 'stage1' && this.track?.id === 'raid')) deck.el.currentTime = 0;
+    deck.stopTimer = undefined;
+    // 断桥护送或纸龙巡检结束后，接回晓山的乐句。
+    if (!(id === 'stage1' && this.inDawnInterlude)) deck.el.currentTime = 0;
     // 首次加载的曲目先静音起播。旧曲保持原音量，直到浏览器真正开始播放新曲。
     // 离线渲染的录音已全数解码，直接在当前音频帧交接。
     if (this.status['music:' + id] === 'loading') {
@@ -146,18 +183,16 @@ export class SampleAudio {
     this.pending = undefined;
     this.track = next;
     if (old && old !== next?.deck) {
-      const gain = old.gain.gain;
-      gain.cancelAndHoldAtTime?.(t) ?? gain.cancelScheduledValues(t);
-      gain.setTargetAtTime(0, t, dur / 4);
+      fadeDeck(old.gain.gain, false, t, dur);
       old.stopTimer = window.setTimeout(() => {
+        old.stopTimer = undefined;
         if (this.track?.deck !== old) old.el.pause();
+        this.releaseIdleDecks();
       }, (dur + .1) * 1000);
     }
     if (!next) return;
     const { deck, id } = next;
-    deck.gain.gain.cancelScheduledValues(t);
-    deck.gain.gain.setValueAtTime(0, t);
-    deck.gain.gain.linearRampToValueAtTime(1, t + dur);
+    fadeDeck(deck.gain.gain, true, t, dur);
     this.resumeMusic();
     this.record('music:' + id, 'music:' + id);
   }
@@ -186,21 +221,31 @@ export class SampleAudio {
       src.stop(t + .13);
       return;
     }
+    const pressure = Number.isFinite(speed) ? clamp(speed / 920, 0, 1) : 0;
     if (!this.brush) {
+      if (!pressure) return;
       const b = this.buffers.get('brush_loop_1');
       if (!b) return;
-      const src = ctx.createBufferSource(), gain = ctx.createGain();
+      const src = ctx.createBufferSource(), gain = ctx.createGain(), filter = ctx.createBiquadFilter();
       src.buffer = b;
       src.loop = true;
+      filter.type = 'lowpass';
+      filter.frequency.value = 1800;
+      filter.Q.value = -3;
       gain.gain.value = 0;
-      src.connect(gain).connect(this.actionBus);
-      src.onended = () => { src.disconnect(); gain.disconnect(); };
+      src.connect(filter).connect(gain).connect(this.actionBus);
+      src.onended = () => { src.disconnect(); filter.disconnect(); gain.disconnect(); };
       src.start();
-      this.brush = { src, gain };
+      this.brush = { src, filter, gain, pressure: 0 };
     }
+    // 慢描可听见贴纸的沙声，快划才放出笔锋的高频。停笔必须完全安静，乐队保持原速。
+    const brush = this.brush;
+    if (pressure === brush.pressure || (pressure > 0 && brush.pressure > 0 && Math.abs(pressure - brush.pressure) < .015)) return;
+    brush.pressure = pressure;
+    brush.filter.frequency.setTargetAtTime(1800 + 9400 * pressure, t, .034);
     // 竞渡靠每次触灯的声音指路，连续运笔的纸面摩擦退到后面。
-    const level = (this.pending ?? this.track)?.id === 'race' ? .14 : .42;
-    this.brush.gain.gain.setTargetAtTime(level * clamp(speed / 670, 0, 1), t, .025);
+    const level = (this.pending ?? this.track)?.id === 'race' ? .16 : .52;
+    brush.gain.gain.setTargetAtTime(level * Math.sqrt(pressure), t, .025);
   }
 
   stopVoice() {
@@ -222,7 +267,7 @@ export class SampleAudio {
     }
   }
 
-  private speak(id: string, variants: string[], level: number) {
+  private speak(id: string, variants: string[], level: number, pan: number) {
     const { ctx, heroBus } = this.G;
     const t = ctx.currentTime;
     const companion = id.startsWith('companion:');
@@ -230,7 +275,10 @@ export class SampleAudio {
     if (companion) {
       if (this.voice || t < this.G.mixUntil || t - this.lastCompanion < 10 || t - this.lastVoice < 4) return;
     } else if (!line && !id.startsWith('boss:') && t - this.lastCompanion > .05 && (this.voice || t - this.lastVoice < 4)) return;
-    const n = this.sequence[id] ?? 0;
+    // 一条口令暂时不可用时，仍可轮到同一动作的另一条。剧情对白不能拿别句补。
+    const first = this.sequence[id] ?? 0;
+    let n = first;
+    while (n < first + variants.length && !this.buffers.has(variants[n % variants.length])) n++;
     const key = variants[n % variants.length];
     const b = this.buffers.get(key);
     if (!b) return;
@@ -241,7 +289,7 @@ export class SampleAudio {
     if (this.voice) this.stopVoice();
     const src = ctx.createBufferSource(), gain = ctx.createGain();
     src.buffer = b;
-    gain.gain.value = level * (companion ? .74 : line ? 1 : .88);
+    gain.gain.value = level * (line ? 1 : .88);
     // 只给整句对白留空间。过桥时兽吼仍在，鲲说完最后一个字再放开入水声。
     if (line) {
       const p = this.actionBus.gain;
@@ -249,12 +297,19 @@ export class SampleAudio {
       p.setTargetAtTime(.53, t, .038);
       p.setTargetAtTime(1, t + Math.max(.1, b.duration - .2), .1);
     }
-    src.connect(gain).connect(heroBus);
+    src.connect(gain);
+    // 伙伴从出手的一翼喊话。对白和主角口令留在中间，避免触屏横持时偏到单侧。
+    const side = companion ? ctx.createStereoPanner() : null;
+    if (side) {
+      side.pan.value = Number.isFinite(pan) ? clamp(pan, -.42, .42) : 0;
+      gain.connect(side).connect(heroBus);
+    } else gain.connect(heroBus);
     this.voice = src;
     this.voiceGain = gain;
     src.onended = () => {
       src.disconnect();
       gain.disconnect();
+      side?.disconnect();
       if (this.voice === src) {
         this.voice = undefined;
         this.voiceGain = undefined;
@@ -269,7 +324,7 @@ export class SampleAudio {
     const level = clamp(opts.vol ?? 1, 0, 2);
     if (!Number.isFinite(level) || level <= 0) return;
     const voices = VOICE_EVENTS[id];
-    if (voiceEnabled && voices) this.speak(id, voices, level);
+    if (voiceEnabled && voices) this.speak(id, voices, level, opts.pan ?? 0);
     const effect = id as Effect, at = this.G.ctx.currentTime;
     // 落印有时排在收笔之后。次要声音等本轮动作处理完，仍按触发时间判断，避免慢帧漏掉叠声。
     if (yieldTo[effect]) queueMicrotask(() => this.playEffect(effect, level, opts, at));

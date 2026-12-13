@@ -5,6 +5,7 @@ import type { Enemy } from '../game/enemy';
 import type { InkTrial } from '../game/ink-trial';
 import type { World } from '../game/world';
 import { STORM } from '../stages/stage3_storm';
+import { SIGN_ATTACK, SIGN_RADIUS, type SignVolley } from '../stages/stage3_seals';
 import type { CloudWeb } from '../stages/stage3_web';
 import { drawBolt } from './storm-volley';
 import { drawSignOffer } from './kunpeng';
@@ -14,6 +15,7 @@ type Ctx = CanvasRenderingContext2D;
 type Label = (x: number, y: number, text: string, color: string) => void;
 type Arrow = (x: number, y: number, angle: number, color: string) => void;
 const ice = '#76faff', gold = '#ffdc83', red = '#ff9072', jade = '#8cffbc';
+const sealColors = [red, ice, '#f7acff'];
 
 function outline(c: Ctx, color: string, width = 4) {
   c.strokeStyle = '#182433dc'; c.lineWidth = width + 5; c.stroke();
@@ -28,6 +30,103 @@ function arc(c: Ctx, x: number, y: number, r: number, color: string, part = 1) {
 
 function clock(remaining: number) {
   return remaining < 3 ? ' ' + Math.ceil(remaining) + '秒' : '';
+}
+
+// 择印时在印下投出一次缩影。真正出招时红印已有两束光刃，青印、紫印分别标出
+// 锁定的扇面和卷到两侧的花瓣。只在将要射出的方向上画，保留中间的安全空隙。
+function pattern(c: Ctx, n: Enemy, w: World, aim: number, small: boolean) {
+  const sign = n.data.sign, color = sealColors[sign];
+  if (!small && sign === 0) return;
+  const start = SIGN_RADIUS + 11, length = small ? 52 : 285;
+  const pulse = (w.t * (small ? 1 : 1.42)) % 1;
+  c.save();
+  c.translate(n.x,n.y);
+  c.lineCap = 'round';
+  function ray(angle: number, dir = 0, edge = true) {
+    c.save();
+    c.rotate(angle);
+    const d = start + length*pulse;
+    const width = !sign ? 6 : small ? 2.6 : 1.4;
+    if (dir) {
+      // 花瓣匀速转弯，飞行半径随难度的弹速倍率一起变。只勾两侧边界，保留中间的视野。
+      const radius = SIGN_ATTACK.speed*w.difficulty.speed/SIGN_ATTACK.turn;
+      if (edge) {
+        c.beginPath();
+        c.arc(0,dir*radius,radius,dir*(start/radius-Math.PI/2),dir*((start+length)/radius-Math.PI/2),dir<0);
+        outline(c,color,width);
+      }
+      c.translate(radius*Math.sin(d/radius),dir*radius*(1-Math.cos(d/radius)));
+      c.rotate(dir*d/radius);
+    } else {
+      c.beginPath(); c.moveTo(start,0); c.lineTo(start+length,0);
+      outline(c,color,width);
+      c.translate(d,0);
+    }
+    c.beginPath();
+    if (sign === 2) c.ellipse(0,0,13,6,-.38,0,TAU);
+    else {
+      c.moveTo(12,0); c.lineTo(-7,sign ? 5 : 9); c.lineTo(-3,0);
+      c.lineTo(-7,sign ? -5 : -9); c.closePath();
+    }
+    c.lineWidth = 3; c.strokeStyle = '#301528'; c.stroke();
+    c.fillStyle = color; c.fill();
+    c.restore();
+  }
+  if (sign === 1) {
+    const count = Math.round(SIGN_ATTACK.rays*w.difficulty.count);
+    for (let i=0;i<count;i++) ray(aim+(i/(count-1)-.5)*SIGN_ATTACK.fan);
+  } else for (const d of [-1,1]) {
+    if (!sign) ray(Math.PI/2+d*SIGN_ATTACK.blades);
+    else {
+      const count = small ? 3 : Math.round(SIGN_ATTACK.petals*w.difficulty.count);
+      for(let i=0;i<count;i++) {
+        const angle = Math.PI/2+d*SIGN_ATTACK.petal+(i/(count-1)-.5)*SIGN_ATTACK.spread;
+        ray(angle,d,small || i===0 || i===count-1);
+      }
+    }
+  }
+  c.restore();
+}
+
+// 一束与所取之印同色的墨痕，一头系着随行的友印，另一头飞向敌印或同色阵眼。
+function echo(c: Ctx, ally: Enemy, n: Enemy, u: number) {
+  const color = sealColors[ally.data.skySeal];
+  const x = lerp(ally.x,n.x,u), y = lerp(ally.y,n.y,u);
+  c.save();
+  c.beginPath(); c.moveTo(ally.x,ally.y); c.lineTo(x,y);
+  outline(c,color,4);
+  c.translate(x,y); c.rotate(Math.PI/4);
+  c.beginPath(); c.rect(-21,-21,42,42);
+  c.fillStyle = '#191d31'; c.fill(); outline(c,color,6);
+  c.fillStyle = '#fff9bd'; c.fillRect(-6,-6,12,12);
+  c.restore();
+}
+
+function duel(c: Ctx, n: Enemy, w: World, label: Label) {
+  const { ally, aim, at, duration, counterAt }: SignVolley = n.data.volley;
+  const x = n.x + (n.x > 470 ? -225 : 225);
+  if (ally && counterAt != null) {
+    const u = clamp((w.t-counterAt)/SIGN_ATTACK.echo,0,1);
+    echo(c,ally,n,u);
+    arc(c,n.x,n.y,SIGN_RADIUS*(1-u)+20,gold);
+    label(x,n.y,'友印反击',gold);
+    return;
+  }
+  pattern(c,n,w,aim,false);
+  const canStrike = ally && (w.brush.active || w.player.ink >= w.progression.brushMods.minInk);
+  const color = sealColors[n.data.sign];
+  const remaining = clamp(1-(w.t-at)/duration,0,1);
+  const r = canStrike ? SIGN_RADIUS : 53;
+  arc(c,n.x,n.y,r,color,remaining);
+  if (canStrike) {
+    const dx = r+7+12*remaining;
+    c.beginPath(); c.moveTo(n.x-dx-19,n.y); c.lineTo(n.x-dx,n.y);
+    c.moveTo(n.x+dx,n.y); c.lineTo(n.x+dx+19,n.y); outline(c,gold,5);
+  }
+  if (canStrike) {
+    const prompt = w.input.device === 'touch' ? '划印反击' : w.input.device === 'gamepad' ? 'RT 横划反击' : 'C 横划反击';
+    label(x,n.y,prompt,gold);
+  } else label(x,n.y,n.data.sign === 1 ? '横移避开' : '穿过中缝',color);
 }
 
 // 与背景 streetHeight 的已点亮街区共用坐标。灯火从各自塔尖出发，在选中一侧合成援雷。
@@ -247,12 +346,18 @@ function drawArrayEye(c: Ctx, eye: Enemy, w: World, label: Label, arrow: Arrow) 
     c.strokeStyle = gold; c.lineWidth = 5; c.stroke();
     if (eye.data.inRing || w.brush.active || eye.data.recovery) {
       label(x, y + 123, w.brush.active ? '圈住阵眼' : eye.data.inRing ? '挪一步开锁' : '靠近或画圈开锁', gold);
+    } else if (eye.data.windGap) {
+      label(x, y + 123, '断翼后金圈扩大', gold);
     }
     return;
   }
 
   // 友印直接开启。普通印的锁环裂开，留下随实际受伤量缩短的青色血环。
   const age = w.t - eye.data.openedAt;
+  if (eye.data.allyLink && age < 1.15) {
+    if (age < SIGN_ATTACK.echo) echo(c,eye.data.allyLink,eye,age/SIGN_ATTACK.echo);
+    label(x, y + 123, '友印开锁', jade);
+  }
   if (radius && eye.data.openHint && age < .45) {
     const t = age / .45;
     c.save();
@@ -322,7 +427,14 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
   const post = w.r.post, zoom = post.zoom + post.inkMode * .028;
   c.translate(450, 600); c.scale(zoom, zoom); c.translate(-450 - post.shake[0], -600 - post.shake[1]);
   if (e.data.bodyPhase === 'revoke') {
+    if (e.parent?.data.offer) {
+      for (const n of e.parent.children) if (n.data.bodyPhase === 'revoke' && e.parent.data.offer.focus !== n) {
+        pattern(c,n,w,Math.PI/2,true);
+      }
+    }
     drawSignOffer(c, e, w);
+  } else if (e.data.cue === 'sealDuel') {
+    duel(c,e,w,label);
   } else if (e.data.cue === 'bolt') {
     drawBolt(c, e, w, label);
   } else if (e.data.cue === 'cloudWeb') {
@@ -344,7 +456,8 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
   c.globalCompositeOperation = 'destination-out';
   c.fillStyle = '#000';
   c.beginPath();
-  if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo' || e.data.cue === 'drumBeat') {
+  if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo' || e.data.cue === 'drumBeat' ||
+    e.data.cue === 'sealDuel' || e.data.bodyPhase === 'revoke' || (e.data.cue === 'arrayEye' && !e.invulnerable)) {
     c.arc(w.player.x, w.player.y, 42, 0, TAU);
   }
   for (const b of w.bullets.list) if (!b.dead) {

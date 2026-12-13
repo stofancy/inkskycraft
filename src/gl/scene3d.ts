@@ -731,71 +731,53 @@ interface SceneView {
   lightK?: number;
 }
 
-export class Scene3D {
-  private gl: GL;
-  private bake: Program | null = null;
-  private terrain: Program | null = null;
-  private fog: Program;
-  private comp: Program;
-  private hmap: Target | null = null;
-  private colTex: WebGLTexture | null = null;
-  private auxTex: WebGLTexture | null = null;
-  private depthRb: WebGLRenderbuffer | null = null;
-  private fbo: WebGLFramebuffer | null = null;
-  private fogT: Target;
-  private cloudTex: WebGLTexture;
+/** 同一渲染器每帧只绘制一幕。共享中间结果，着色器和模型实例仍由各幕持有。 */
+export class SceneTargets {
+  terrain?: TerrainTargets;
+  // 纯体积云直接线性采样，地形雾依赖最近邻取样做双边滤波。
+  volumeFog?: Target;
+
+  trimInactive(scene?: Bg3D): void {
+    if (!scene || scene.volumetricOnly) {
+      this.terrain?.resize(8, 8);
+      this.terrain?.fogT.resize(4, 4);
+    }
+    if (!scene?.volumetricOnly) this.volumeFog?.resize(4, 4);
+  }
+}
+
+function sceneTexture(gl: GL, linear = false): WebGLTexture {
+  const t = gl.createTexture()!;
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, linear ? gl.LINEAR : gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, linear ? gl.LINEAR : gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+
+class TerrainTargets {
+  readonly hmap: Target;
+  readonly fogT: Target;
+  readonly colTex: WebGLTexture;
+  readonly auxTex: WebGLTexture;
+  private readonly depthRb: WebGLRenderbuffer;
+  readonly fbo: WebGLFramebuffer;
+  readonly gridVao: WebGLVertexArrayObject;
+  readonly gridIdx: number;
+  heightOwner?: Scene3D;
   private w = 0;
   private h = 0;
-  private gridVao: WebGLVertexArrayObject | null = null;
-  private gridIdx = 0;
-  private models: ModelGpu[] = [];
-  private lightP = new Float32Array(MAX_LIGHTS * 4);
-  private lightC = new Float32Array(MAX_LIGHTS * 4);
-  private hasReflect = false;
-  private hmapInit = false;
-  private lastHy = 0;
-  private lastP1y = NaN;
-  private lastP1z = NaN;
-  private lastP1w = NaN;
-  scale: number;
-  fogSteps: number;
-  camS: number;
 
-  constructor(gl: GL, readonly def: Bg3D, quality: Quality3D) {
-    this.gl = gl;
-    this.camS = def.camS ?? CAM_S;
-    this.scale = quality === 'ultra' ? 1 : 0.75;
-    this.fogSteps = quality === 'ultra' ? 20 : 12;
-    this.cloudTex = getCloudTex(gl);
-    const pre = SCENE_HEAD + SCENE_LIB + def.glsl;
-
-    this.fog = new Program(gl, FS_TRI_VS, pre + (def.fogFS ?? FOG_FS));
-    this.fogT = new Target(gl, 4, 4, 'rgba16f', def.volumetricOnly ? gl.LINEAR : gl.NEAREST);
-
-    if (def.volumetricOnly) {
-      this.comp = new Program(gl, FS_TRI_VS, pre + VOL_COMP_FS.replace('//COMPHOOK', def.compHook ?? DEFAULT_HOOK));
-      return;
-    }
-
-    this.bake = new Program(gl, FS_TRI_VS, pre + BAKE_FS);
-    this.terrain = new Program(gl, pre + TERRAIN_VS, pre + TERRAIN_FS);
-    this.comp = new Program(gl, FS_TRI_VS, pre + COMP_FS.replace('//COMPHOOK', def.compHook ?? DEFAULT_HOOK));
+  constructor(private readonly gl: GL) {
+    this.fogT = new Target(gl, 4, 4, 'rgba16f', gl.NEAREST);
     this.hmap = new Target(gl, HM_W, HM_H, 'rgba16f', gl.LINEAR, gl.CLAMP_TO_EDGE);
     // y 方向设为 REPEAT 支持环形滚动
     gl.bindTexture(gl.TEXTURE_2D, this.hmap.tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
 
-    const mk = (linear: boolean): WebGLTexture => {
-      const t = gl.createTexture()!;
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, linear ? gl.LINEAR : gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, linear ? gl.LINEAR : gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      return t;
-    };
-    this.colTex = mk(true);
-    this.auxTex = mk(false);
+    this.colTex = sceneTexture(gl, true);
+    this.auxTex = sceneTexture(gl);
     this.depthRb = gl.createRenderbuffer()!;
     this.fbo = gl.createFramebuffer()!;
 
@@ -820,13 +802,76 @@ export class Scene3D {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
+  }
 
+  resize(w: number, h: number): void {
+    if (w === this.w && h === this.h) return;
+    this.w = w; this.h = h;
+    const gl = this.gl;
+    for (const t of [this.colTex, this.auxTex]) {
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    }
+    gl.bindRenderbuffer(gl.RENDERBUFFER, this.depthRb);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.colTex, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, this.auxTex, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depthRb);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (st !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Scene3D 帧缓冲不完整 0x' + st.toString(16));
+  }
+}
+
+export class Scene3D {
+  private gl: GL;
+  private bake: Program | null = null;
+  private terrain: Program | null = null;
+  private fog: Program;
+  private comp: Program;
+  private targets?: TerrainTargets;
+  private fogT!: Target;
+  private cloudTex: WebGLTexture;
+  private w = 0;
+  private h = 0;
+  private models: ModelGpu[] = [];
+  private lightP = new Float32Array(MAX_LIGHTS * 4);
+  private lightC = new Float32Array(MAX_LIGHTS * 4);
+  private hasReflect = false;
+  private lastHy = 0;
+  private lastP1y = NaN;
+  private lastP1z = NaN;
+  private lastP1w = NaN;
+  scale: number;
+  fogSteps: number;
+  camS: number;
+
+  constructor(gl: GL, readonly def: Bg3D, quality: Quality3D, private readonly shared = new SceneTargets()) {
+    this.gl = gl;
+    this.camS = def.camS ?? CAM_S;
+    this.scale = quality === 'ultra' ? 1 : 0.75;
+    this.fogSteps = quality === 'ultra' ? 20 : 12;
+    this.cloudTex = getCloudTex(gl);
+    const pre = SCENE_HEAD + SCENE_LIB + def.glsl;
+
+    this.fog = new Program(gl, FS_TRI_VS, pre + (def.fogFS ?? FOG_FS));
+
+    if (def.volumetricOnly) {
+      this.comp = new Program(gl, FS_TRI_VS, pre + VOL_COMP_FS.replace('//COMPHOOK', def.compHook ?? DEFAULT_HOOK));
+      return;
+    }
+
+    this.bake = new Program(gl, FS_TRI_VS, pre + BAKE_FS);
+    this.terrain = new Program(gl, pre + TERRAIN_VS, pre + TERRAIN_FS);
+    this.comp = new Program(gl, FS_TRI_VS, pre + COMP_FS.replace('//COMPHOOK', def.compHook ?? DEFAULT_HOOK));
     for (const m of def.models ?? []) {
       const instProg = new Program(gl, FS_TRI_VS, pre + m.place + INST_BAKE_FS);
-      const instA = mk(false);
+      const instA = sceneTexture(gl);
       gl.bindTexture(gl.TEXTURE_2D, instA);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, m.cols, m.rows, 0, gl.RGBA, gl.FLOAT, null);
-      const instB = mk(false);
+      const instB = sceneTexture(gl);
       gl.bindTexture(gl.TEXTURE_2D, instB);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, m.cols, m.rows, 0, gl.RGBA, gl.HALF_FLOAT, null);
       const instFbo = gl.createFramebuffer()!;
@@ -861,26 +906,16 @@ export class Scene3D {
 
   resize(playW: number, playH: number): void {
     const w = Math.max(8, Math.round(playW * this.scale)), h = Math.max(8, Math.round(playH * this.scale));
-    if (w === this.w && h === this.h) return;
     this.w = w; this.h = h;
     const fd = this.def.fogDiv ?? 2;
-    this.fogT.resize(Math.ceil(w / fd), Math.ceil(h / fd));
-    if (this.def.volumetricOnly) return;
-    const gl = this.gl;
-    for (const t of [this.colTex!, this.auxTex!]) {
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    if (this.def.volumetricOnly) {
+      this.fogT = this.shared.volumeFog ??= new Target(this.gl, 4, 4, 'rgba16f', this.gl.LINEAR);
+    } else {
+      this.targets = this.shared.terrain ??= new TerrainTargets(this.gl);
+      this.targets.resize(w, h);
+      this.fogT = this.targets.fogT;
     }
-    gl.bindRenderbuffer(gl.RENDERBUFFER, this.depthRb);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.colTex, 0);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, this.auxTex, 0);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depthRb);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
-    const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    if (st !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Scene3D 帧缓冲不完整 0x' + st.toString(16));
+    this.fogT.resize(Math.ceil(w / fd), Math.ceil(h / fd));
   }
 
   private common(p: Program, v: SceneView, n: number, withLights = true): void {
@@ -889,7 +924,7 @@ export class Scene3D {
       .set('uCam', 450, v.scroll + 600 - this.camS, CAM_Z).set('uCamS', this.camS)
       .set('uHRect', HM_X0, this.hy, HM_W, HM_H)
       .tex('uCloudTex', this.cloudTex, this.gl.TEXTURE_3D);
-    if (this.hmap) p.tex('uHmap', this.hmap.tex);
+    if (this.targets) p.tex('uHmap', this.targets.hmap.tex);
     if (withLights) {
       p.set('uLightP', this.lightP).set('uLightC', this.lightC).set('uLightN', n)
         .set('uLightBufK', v.lightTex ? (v.lightK ?? 1) : 0)
@@ -905,10 +940,11 @@ export class Scene3D {
     const p1z = p1[2], p1w = p1[3];
     const p1Changed = p1z !== this.lastP1z || p1w !== this.lastP1w;
     const delta = this.hy - this.lastHy;
-    if (this.hmapInit && !p1Changed && delta === 0) return false;
-
-    const full = !this.hmapInit || p1Changed || Math.abs(delta) >= HM_H - 8;
-    this.hmap!.bind();
+    // 另一幕可能在相同滚动位置绘制过，只有最后写入的场景能复用环形缓存。
+    const targets = this.targets!;
+    const full = targets.heightOwner !== this || p1Changed || Math.abs(delta) >= HM_H - 8;
+    if (!full && delta === 0) return false;
+    targets.hmap.bind();
     this.common(this.bake!, v, 0, false);
     if (full) {
       fullscreen(gl);
@@ -930,7 +966,7 @@ export class Scene3D {
       }
       gl.disable(gl.SCISSOR_TEST);
     }
-    this.hmapInit = true;
+    targets.heightOwner = this;
     this.lastHy = this.hy;
     this.lastP1z = p1z;
     this.lastP1w = p1w;
@@ -955,6 +991,7 @@ export class Scene3D {
       return;
     }
 
+    const targets = this.targets!;
     this.hy = Math.floor(v.scroll) + HM_Y0;
     const p1y = v.params[1][1];
     const p1yChanged = p1y !== this.lastP1y;
@@ -988,7 +1025,7 @@ export class Scene3D {
     }
 
     // 2. 光栅化（地形开启背面剔除）
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targets.fbo);
     gl.viewport(0, 0, this.w, this.h);
     gl.clearBufferfv(gl.COLOR, 0, CLR_COL0);
     gl.clearBufferfv(gl.COLOR, 1, CLR_AUX0);
@@ -1002,8 +1039,8 @@ export class Scene3D {
     const gy = Math.floor((v.scroll + GRID_Y0) / GRID_SP) * GRID_SP;
     this.common(this.terrain!, v, nl, true);
     this.terrain!.set('uGrid', GRID_X0, gy, GRID_SP, 0);
-    gl.bindVertexArray(this.gridVao);
-    gl.drawElements(gl.TRIANGLES, this.gridIdx, gl.UNSIGNED_INT, 0);
+    gl.bindVertexArray(targets.gridVao);
+    gl.drawElements(gl.TRIANGLES, targets.gridIdx, gl.UNSIGNED_INT, 0);
     gl.disable(gl.CULL_FACE);
 
     // 水面倒影
@@ -1041,14 +1078,14 @@ export class Scene3D {
     this.fogT.bind();
     this.common(this.fog, v, nl, true);
     this.fog.set('uFogRes', this.fogT.w, this.fogT.h).set('uSteps', this.fogSteps).set('uFogTop', this.def.fogTop ?? 240)
-      .tex('uAux', this.auxTex);
+      .tex('uAux', targets.auxTex);
     fullscreen(gl);
 
     // 4. 合成到 out
     out.bind();
     this.common(this.comp, v, 0, false);
     this.comp.set('uLine', Math.max(1, Math.round((this.h / 1200) * 0.55)))
-      .tex('uCol', this.colTex).tex('uAux', this.auxTex).tex('uFog', this.fogT.tex);
+      .tex('uCol', targets.colTex).tex('uAux', targets.auxTex).tex('uFog', this.fogT.tex);
     fullscreen(gl);
   }
 }

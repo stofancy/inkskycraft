@@ -43,7 +43,7 @@ const LINES: Record<string, Line> = {
   'M1-TQ-DIVE': ['chiyan', 'alarmed', '对准青桩，等红线一亮就往旁边闪！', 3],
   'M1-TQ-STRIP': ['chiyan', 'alarmed', '尾羽成剑了！打断剑柄！', 3],
   'M1-TQ-SHY': ['tongque', 'calm', '赤燕，帮我把胸前这两道锁解开。', 3],
-  'M1-TQ-RETRY': ['moyuan', 'calm', '绕齿轮画一圈，接回起点再松手。', 2],
+  'M1-TQ-RETRY': ['moyuan', 'calm', '从一侧羽根划过金心，连到另一边。', 2],
   'M1-END': ['xiaoman', 'calm', '铜雀让路了。师父，我去灯河查那批电池。', 3],
 };
 

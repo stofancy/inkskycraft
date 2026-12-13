@@ -2,6 +2,7 @@ import { clamp } from '../core/math';
 import type { HudState } from '../types';
 
 const scenes = {
+  PAPER: ['传招', '纸替身', '纸龙', '每场首领战挡一击　随后一招免墨'],
   SPARROW: ['晓山', '铜雀', '守晨', '打断翼根，让翼炮停火'],
   MIRAGE: ['灯河', '蜃', '藏灯', '瞄准双波纹里的实珠'],
   KUN: ['云垣', '鲲', '衡天', '击破一只眼，停掉一侧光柱'],
@@ -56,6 +57,24 @@ export const GUARDIAN_CSS = `
   .guardian-copy{left:6.6%}
   .guardian-copy header{font-size:2.5cqw}.guardian-copy h2{font-size:11.2cqw;line-height:1.15}
   .guardian-copy p{font-size:2.57cqw;letter-spacing:0}
+}
+.guardian-reveal[data-id=PAPER]{--accent:#ffda8c;--eye-x:45%;--eye-y:67%;z-index:15}
+.guardian-reveal[data-id=PAPER] i{width:1%;height:3%;border-radius:50%;background:#ffdf83;
+  left:calc(var(--eye-x) + var(--glint) * 3%);box-shadow:0 0 1.4cqw .4cqw #ffae42}
+.guardian-reveal[data-id=PAPER] i:after{width:680%;left:-290%}
+.guardian-reveal[data-id=PAPER] .guardian-paint{background:linear-gradient(0deg,#160d0bf5,transparent 33%),url('art/panoramas/inheritance.webp') center/cover}
+.guardian-reveal[data-id=PAPER] .guardian-copy{left:3.5%;right:3.5%;bottom:5%;top:auto;transform:none;display:flex;align-items:center;gap:1.4cqw}
+.guardian-reveal[data-id=PAPER] .guardian-copy header{font-size:1.5cqw;letter-spacing:.18em}
+.guardian-reveal[data-id=PAPER] .guardian-copy h2{font:600 3.95cqw/1.2 var(--font-body);letter-spacing:.08em}
+.guardian-reveal[data-id=PAPER] .guardian-copy p{font-size:1.91cqw;letter-spacing:.12em;padding:0;border:none;margin-left:auto}
+@media(max-aspect-ratio:11/10){
+  .guardian-reveal[data-id=PAPER]{--eye-x:38%}
+  .guardian-reveal[data-id=PAPER] section{width:100vw;left:0;aspect-ratio:1.72}
+  .guardian-reveal[data-id=PAPER] .guardian-paint{background-size:100% 100%,auto 100%;background-position:55% center}
+  .guardian-reveal[data-id=PAPER] .guardian-copy{justify-content:center;flex-direction:column;bottom:3%;gap:.3cqw}
+  .guardian-reveal[data-id=PAPER] .guardian-copy header{display:none}
+  .guardian-reveal[data-id=PAPER] .guardian-copy h2{font-size:6cqw}
+  .guardian-reveal[data-id=PAPER] .guardian-copy p{font-size:3.45cqw;margin-left:0;letter-spacing:.05em}
 }
 @media(prefers-reduced-motion:reduce){
   .guardian-reveal section{clip-path:none}

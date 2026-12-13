@@ -34,8 +34,20 @@ try {
       blank();
       g.toTitle();
       g.onTestStart({chapter,checkpoint,bossPhase,god:true,fullInk:true,companions:[],passives:[]});
+      // 末段直达默认只有一级火力。停在正中不追击会被铜雀拖到力竭，此处要实测主动击破的离场。
+      if (checkpoint==='SPARROW') {
+        for (let i=0;i<300 && w.bossE?.data.phaseCursor!==6;i++) step();
+        const tap = code => {
+          dispatchEvent(new KeyboardEvent('keydown',{code}));
+          dispatchEvent(new KeyboardEvent('keyup',{code}));
+          step();
+        };
+        tap('Digit3');
+        tap('KeyX');
+      }
       for(let i=0;i<2400 && w.trial?.kind!=='boss';i++) step();
       if(!w.trial) throw Error('未见落印目标 ' + w.currentCheckpoint);
+      if(w.bossE.data.exhausted) throw Error('铜雀仅耗尽，未击破返光');
       const {x,y} = w.trial;
       blank();
       w.brush.pointerDown(1,x,y+137);

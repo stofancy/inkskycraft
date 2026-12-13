@@ -36,6 +36,7 @@ export function sendBoats(g:G,targets:Enemy[],label:string) {
   g.caption('老盾',`${targets.length} 艘灯舟赶到了。船工帮你拆${label}！`,2.7);
   for(const [i,n] of targets.entries()){
     const boat=spawnBoat(g,n.x,1090);
+    boat.data.lampBearer=i+1===g.chapterPath.riverLamp;
     boat.alpha=0;
     boat.scaleX=boat.scaleY=.82;
     boat.run((function*():Co {

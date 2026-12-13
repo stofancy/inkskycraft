@@ -4,6 +4,7 @@ import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
 import { TIDE, type Ebb } from '../stages/stage2_tide';
 import { drawPaperKite, drawRiverFleet } from './river-fleet';
+import { cargo, drawBearer, drawTowerSeals } from './river-fork';
 import { PAL as P } from './style';
 
 type Ctx = CanvasRenderingContext2D;
@@ -107,12 +108,13 @@ function objectives(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
       const side = n.x < 450 ? '左' : '右';
       label(n.x, n.y + 93, chosen ? '再开' + side + '锁' : side + '渡口', color);
     } else if (partType === 'heart') {
-      aim(n, '射击塔心');
+      if (n.data.launch) drawTowerSeals(c,n,w);
+      aim(n, n.data.launch ? '金印截浪' : '射击塔心');
     }
   }
   // 船工的纸鸢沿用救舟后的动作。同一帧可有多船分别击中不同机关。
   for (const boat of w.enemies) {
-    if (!boat.dead && boat.data.cue === 'castOff' && (boat.data.escortTarget || w.t - boat.data.savedAt < 1.3))
+    if (!boat.dead && boat.data.cue === 'castOff' && (boat.data.lampBearer || boat.data.escortTarget || w.t - boat.data.savedAt < 1.3))
       drawRiverFleet(c, boat, w, label, arrow);
   }
 }
@@ -138,6 +140,8 @@ function wake(c: Ctx, boat: Enemy, target: Enemy, t: number) {
 }
 
 function tide(c: Ctx, boat: Enemy, w: World, label: Label, arrow: Arrow) {
+  drawBearer(c,boat,w);
+  if (boat.data.towerSeals) cargo(c,boat,boat.data.towerSeals);
   const { mode, progress, remaining, crew, counter, target } = boat.data;
   const x = boat.x, y = boat.y + TIDE.offset;
   if (mode === 'incoming') {
@@ -169,9 +173,11 @@ function tide(c: Ctx, boat: Enemy, w: World, label: Label, arrow: Arrow) {
 }
 
 function home(c: Ctx, boat: Enemy, w: World) {
-  const pearl: Enemy = boat.data.pearl;
+  const pearl: Enemy | undefined = boat.data.pearl;
   const t = w.real;
-  if (!pearl.dead) {
+  c.globalAlpha = boat.alpha;
+  drawBearer(c,boat,w);
+  if (pearl && !pearl.dead) {
     c.beginPath(); c.moveTo(pearl.x, pearl.y);
     c.quadraticCurveTo(boat.x, pearl.y - 54, boat.x, boat.y - 38);
     c.setLineDash([8, 15]); c.lineDashOffset = -t * 86;
@@ -179,7 +185,7 @@ function home(c: Ctx, boat: Enemy, w: World) {
   }
   for (let i = 0; i < 3; i++) {
     const age = (t * .75 + i / 3) % 1;
-    c.globalAlpha = (1 - age) * .82;
+    c.globalAlpha = (1 - age) * .82 * boat.alpha;
     c.beginPath(); c.ellipse(boat.x, boat.y + 24, 74 + 75 * age, 14 + 38 * age, 0, 0, TAU);
     c.strokeStyle = gold; c.lineWidth = 2.5; c.stroke();
   }
@@ -187,7 +193,8 @@ function home(c: Ctx, boat: Enemy, w: World) {
 
 export function drawRiverEncounter(c: Ctx, e: Enemy, w: World, marker: Label, arrow: Arrow) {
   const { cue, braces } = e.data;
-  if (cue !== 'riverBoss' && cue !== 'tide' && cue !== 'home' && cue !== 'lanternRun' && !braces)
+  const passage = cue === 'fork' || cue === 'riverEscort' || cue === 'riverSeal' || cue === 'castOff';
+  if (cue !== 'riverBoss' && cue !== 'tide' && cue !== 'home' && cue !== 'lanternRun' && !braces && !passage)
     return drawRiverFleet(c, e, w, marker, arrow);
 
   c.save();
@@ -208,7 +215,7 @@ export function drawRiverEncounter(c: Ctx, e: Enemy, w: World, marker: Label, ar
   for (const b of w.bullets.list) if (!b.dead) {
     c.moveTo(b.x + b.size + 7, b.y); c.arc(b.x, b.y, b.size + 7, 0, TAU);
   }
-  if (e.data.partType === 'lock' || cue === 'tide') {
+  if (e.data.partType === 'lock' || cue === 'tide' || passage) {
     c.moveTo(w.player.x + 29, w.player.y);
     c.ellipse(w.player.x, w.player.y, 29, 40, 0, 0, TAU);
   }

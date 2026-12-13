@@ -1,6 +1,6 @@
 // 鲲鹏共用三垣。亲取的一枚跟着玩家飞过化身演出，其余两枚留给衡天施招。
 import { extractLoops, pointInPoly, segDist2 } from '../core/math';
-import type { Co, G } from '../game/api';
+import type { Co, G, Laser } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { PI } from './stage3_enemies';
 
@@ -41,6 +41,19 @@ function* followPlayer(n: Enemy, g: G): Co {
 }
 
 export const SIGN_RADIUS = 89;
+
+// 选印时的缩影、出手前的空隙与真正的弹道共用角度。
+export const SIGN_ATTACK = {
+  blades: .29, fan: .9, rays: 7, petal: .7, petals: 8, speed: 165, spread: .92, turn: .1, echo: .42,
+} as const;
+
+export interface SignVolley {
+  at: number;
+  duration: number;
+  aim: number;
+  ally?: Enemy;
+  counterAt?: number;
+}
 
 export interface SignOffer {
   focus?: Enemy;
@@ -180,26 +193,66 @@ export function activate(g: G, body: Enemy, ally?: Enemy) {
   if (i === 2) g.clearBullets();
 }
 
-// 红印劈出双刃，中间可以穿行。青印追旧位，紫印向两边卷起，正下方留缝。
-export function* cast(g: G, n: Enemy): Co {
-  n.glow = 3;
-  g.fx.charge(n.x, n.y, 65, .72, n.tint);
-  const aim = g.aim(n.x, n.y);
-  if (n.data.sign === 0) {
-    for (const d of [-1, 1]) {
-      g.laser(n.x, n.y, PI / 2 + d * .29, { warn: 1.1, duration: .43, width: 16, color: 'red', follow: n });
+// 只有从鲲手里亲自夺印才能反制。必须在敌印出现后起笔，不能用上一笔连挡两次。
+function* windup(g: G, n: Enemy, volley: SignVolley, beams: Laser[]): Co {
+  const { brush } = g;
+  const pending = brush.active ? brush.pts : undefined;
+  let seen = brush.released;
+  while (!n.dead && g.t < volley.at + volley.duration) {
+    const stroke = brush.released;
+    if (volley.ally && stroke !== seen && stroke !== pending && g.player.alive && inkTargets([n], stroke, true).length) {
+      volley.counterAt = g.t;
+      for (const beam of beams) beam.kill();
+      if (n.parent) n.parent.data.hudHint = '敌印已破，追击本体';
+      g.sfx('counter_success');
+      g.fx.burst(volley.ally.x, volley.ally.y, 10, 90, volley.ally.tint);
+      yield* g.wait(SIGN_ATTACK.echo);
+      if (n.dead || !n.parent) return;
+      g.fx.shockwave(n.x, n.y, 196, 5, .43);
+      g.damage(n.parent, n.parent.maxHp * .09, n.x, n.y, true, 'ink');
+      return;
     }
-    yield* g.until(() => n.dead, 1.1 * g.difficulty.warn + .45);
+    seen = stroke;
+    yield;
+  }
+}
+
+// 红印劈出双刃，中间可以穿行。青印追旧位，紫印向两边卷起，正下方留缝。
+export function* cast(g: G, n: Enemy, ally?: Enemy): Co {
+  n.glow = 3;
+  const hostile = n.data.bodyPhase === 'hostile';
+  const red = n.data.sign === 0;
+  const warn = red ? 1.1 : hostile ? 1.02 : .72;
+  const duration = warn * g.difficulty.warn;
+  const aim = g.aim(n.x, n.y);
+  const beams: Laser[] = [];
+  if (red) {
+    for (const d of [-1, 1]) {
+      beams.push(g.laser(n.x, n.y, PI / 2 + d * SIGN_ATTACK.blades, { warn, duration: .43, width: 16, color: 'red', follow: n }));
+    }
+  }
+  if (hostile) {
+    const volley: SignVolley = { at: g.t, aim, duration, ally };
+    n.data.cue = 'sealDuel';
+    n.data.volley = volley;
+    yield* windup(g, n, volley, beams);
+    n.data.cue = undefined;
+    if (volley.counterAt != null) return;
   } else {
-    yield* g.until(() => n.dead, .72 * g.difficulty.warn);
-    if (n.dead) return;
+    // 阵眼阶段仍由原有开锁方式中断，不可划一笔直接消除。
+    g.fx.charge(n.x, n.y, 65, .72, n.tint);
+    yield* g.until(() => n.dead, duration);
+  }
+  if (n.dead) return;
+  if (red) yield* g.until(() => n.dead, .45);
+  else {
     g.sfx('enemy_shot_big');
     for (const d of [-1, 1]) {
       if (n.data.sign === 1) {
-        g.fan(n.x, n.y, aim, 7, .9, 190 + d * 44, { shape: 'rice', size: 10, color: 'cyan' });
+        g.fan(n.x, n.y, aim, SIGN_ATTACK.rays, SIGN_ATTACK.fan, 190 + d * 44, { shape: 'rice', size: 10, color: 'cyan' });
       } else {
-        g.fan(n.x, n.y, PI / 2 + d * .7, 8, .92, 165, {
-          shape: 'petal', color: 'magenta', angVel: d * .1, life: 6,
+        g.fan(n.x, n.y, PI / 2 + d * SIGN_ATTACK.petal, SIGN_ATTACK.petals, SIGN_ATTACK.spread, SIGN_ATTACK.speed, {
+          shape: 'petal', color: 'magenta', angVel: d * SIGN_ATTACK.turn, life: 6,
         });
       }
     }
@@ -215,10 +268,13 @@ export function* enemyTurn(g: G, body: Enemy, ally: Enemy | undefined, turn: num
   n.data.decorative = true;
   n.data.bodyPhase = 'hostile';
   n.data.weakLabel = n.data.weakWeapon = undefined;
+  const hint = body.data.hudHint;
+  body.data.hudHint = ['双刃之间有空隙', '青扇锁定，横移避开', '花瓣外卷，中间可过'][n.data.sign];
   try {
-    yield* cast(g, n);
+    yield* cast(g, n, ally);
     yield* n.tween('alpha', 0, .27);
   } finally {
+    body.data.hudHint = hint;
     g.remove(n);
   }
 }

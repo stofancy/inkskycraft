@@ -5,7 +5,7 @@ import type { World } from '../game/world';
 import { BOARD_RADIUS, ESCORT_TIME, FERRY, MOORING, type LanternRun } from '../stages/stage2_rescue';
 import { GATE, type ShoalRun } from '../stages/stage2_chase';
 import { FLOAT_RADIUS, type Haul } from '../stages/stage2_haul';
-import { drawBounty, drawPassage } from './river-fork';
+import { drawBearer, drawBounty, drawCrossing, drawPassage } from './river-fork';
 import { brushStroke, cueClock, pathFrom } from './style';
 
 type Ctx = CanvasRenderingContext2D;
@@ -109,6 +109,7 @@ function ferry(c: Ctx, e: Enemy, w: World, label: Marker, arrow: Arrow) {
 }
 
 function seal(c: Ctx, e: Enemy, w: World, label: Marker, arrow: Arrow) {
+  drawBearer(c,e.data.boat,w);
   const {x,y} = e, ready = e.data.ready;
   // 铜锁贯穿锁芯，完成闭环时锁舌弹起。
   c.save(); c.translate(x,y);
@@ -170,6 +171,7 @@ function pursuit(c: Ctx, e: Enemy, w: World, label: Marker, arrow: Arrow) {
 }
 
 function castOff(c: Ctx, e: Enemy, w: World) {
+  drawBearer(c,e,w);
   const t = w.t-e.data.savedAt;
   const {cutX,ropeX,ropeY,postX,savedX,savedY} = e.data;
   if (cutX !== undefined && t < .52) {
@@ -449,7 +451,10 @@ export function drawRiverFleet(c: Ctx, e: Enemy, w: World, marker: Marker, arrow
     marker(x,near ? y-112 : y,urgent ? message+' · '+Math.ceil(remaining) : message,urgent ? gold : color);
   };
   c.save();
-  if (cue === 'rope') moored(c,e,w,label,arrow);
+  if (cue === 'rope') {
+    drawBearer(c,e.data.boat,w);
+    moored(c,e,w,label,arrow);
+  }
   if (cue === 'ferry') ferry(c,e,w,label,arrow);
   if (cue === 'riverSeal') seal(c,e,w,label,arrow);
   if (cue === 'pursuit') pursuit(c,e,w,label,arrow);
@@ -457,6 +462,7 @@ export function drawRiverFleet(c: Ctx, e: Enemy, w: World, marker: Marker, arrow
   if (cue === 'lanternRun') lanternRun(c,e.data.run,w,label,arrow);
   if (cue === 'shoalRun') shoal(c,e.data.race,w,label,arrow);
   if (cue === 'fork') drawPassage(c,e.data.passage,w,label);
+  if (cue === 'riverEscort') drawCrossing(c,e.data.crossing,w,label,drawPaperKite);
   if (cue === 'bounty') drawBounty(c,e,w);
   if (cue === 'haul') drawHaul(c,e,w,label,arrow);
   c.restore();

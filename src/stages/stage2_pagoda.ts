@@ -3,6 +3,7 @@ import type { Enemy, EnemyDef } from '../game/enemy';
 import { core, dismantle, expose, finished, part, shield } from './stage2_locks';
 import { spawnBoat } from './stage2_rescue';
 import { sendBoats, tideVolleys } from './stage2_tide';
+import { SEAL_FLIGHT } from './stage2_fork';
 
 const Tier:EnemyDef={sprite:'m_pagoda_tier',hp:1,invulnerable:true,noCollide:true};
 
@@ -59,15 +60,35 @@ function* dropTiers(g:G,e:Enemy):Co {
   });
 }
 
+// 夺来的金印由灯舟掷回。每印打掉两成塔心，同时截住开场的一道水幕。
+function* returnSeals(g:G,heart:Enemy,boat:Enemy,count:number):Co {
+  for(let i=0;i<count;i++){
+    heart.data.launch={boat,at:g.t,left:count-i};
+    yield* g.wait(SEAL_FLIGHT);
+    if(heart.hp<=0)break;
+    g.sfx('boss_part',{vol:.72});
+    g.fx.shockwave(heart.x,heart.y,186,4,.38);
+    g.damage(heart,.2*heart.maxHp,heart.x,heart.y,true,'ink');
+  }
+  heart.data.launch=undefined;
+  boat.vy=215;
+  yield* boat.tween('alpha',0,.5);
+  if(!boat.dead)g.remove(boat);
+}
+
 // 塔心左右换岸。先回摆到射击位置，再把两道错开的水幕推下去，给玩家留换边时间。
-function* sluice(g:G,heart:Enemy):Co {
+function* sluice(g:G,heart:Enemy,boat:Enemy|undefined):Co {
+  const seals=g.chapterPath.riverSeals??0;
+  if(boat)g.fork(returnSeals(g,heart,boat,seals));
   for(let i=0;;i++){
     const d=i%2 ? 1 : -1;
     yield* heart.tween('offX',d*140,.82,'inOutSine');
-    heart.glow=2;
-    g.fx.charge(heart.x,heart.y,36,.64,[.3,1.25,1.45]);
+    if(i>0 || seals<2){
+      heart.glow=2;
+      g.fx.charge(heart.x,heart.y,36,.64,[.3,1.25,1.45]);
+    }
     yield* g.wait(.64);
-    for(let k=0;k<2;k++){
+    for(let k=i===0?seals:0;k<2;k++){
       g.fan(heart.x,heart.y,Math.PI/2-d*(.25+.3*k),8,1.56,136+k*14,
         {color:k ? 'violet' : 'cyan',shape:'petal'});
       yield* g.wait(.4);
@@ -86,19 +107,26 @@ export const Pagoda:EnemyDef={
     // 把檐层挂好再进场，拆开后的检查点直接显示裸露中轴。
     if(start<=1)yield* dropTiers(g,e);
     else yield* e.moveTo(450,222,1.15);
+    e.data.bank=g.chapterPath.pagodaBank=e.data.bank??g.chapterPath.pagodaBank??-1;
     yield* e.moveTo(450,300,.56);
     const heart=part(g,e,'core','blue','塔心',280,core);
     shield(heart);
     yield* heart.tween('offY',185,.42);
-    if(start<=2){
-      const boat=spawnBoat(g,450+(e.data.bank??-1)*225,680);
+    const seals=g.chapterPath.riverSeals??0;
+    const boat=start<=2||seals ? spawnBoat(g,450+e.data.bank*225,680) : undefined;
+    if(boat){
+      boat.data.lampBearer=!!g.chapterPath.riverLamp;
+      boat.data.towerSeals=seals;
+    }
+    if(boat && start<=2){
       e.data.bodyPhase='跟船推浪';
       yield* expose(g,e,heart,{hp:155,time:14,name:'开闸放潮'},()=>tideVolleys(g,heart,false),{boat});
-      g.remove(boat);
+      if(!seals)g.remove(boat);
     }
     e.data.bodyPhase='射击塔心';
     g.say('算盘','着急','天城拿船家的名字供电！连你师父的也在！',3);
-    yield* expose(g,e,heart,{hp:365,time:21,name:'取回原契'},()=>sluice(g,heart));
+    yield* expose(g,e,heart,{hp:365,time:21,name:'取回原契'},()=>sluice(g,heart,seals?boat:undefined));
+    if(boat&&!boat.dead)g.remove(boat);
     g.remove(heart);
   },
 };

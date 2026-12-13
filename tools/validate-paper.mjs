@@ -110,15 +110,18 @@ try {
     until(() => order.phase === 4, '停火后无法用射击补救', 1200);
 
     const last = start(4);
-    until(() => last.burning >= 0, '末段未开始烧解', 1200);
+    until(() => last.burning >= 0, '失控超时未撤走', 1200);
     check(!w.enemies.some(e => w.targetable(e)), '烧解阶段仍有锁定目标');
-    until(() => !w.bossE, '烧解未结束');
+    check(last.head.data.bossResult === 'survived', '停火等待不应得到大破奖励');
+    until(() => w.inheriting, '离场后未传授纸替身', 240);
+    check(!!w.paperDecoy.bond, '纸替身未学会');
+    until(() => !w.bossE, '传招演出未结束', 180);
     step();
     check(!w.enemies.some(e => e.info.id.startsWith('pd-')), '离场后仍残留纸龙部件');
     return casts;
   });
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({casts: result, cut: ['keyboard', 'pointer', 'shoot'], sealed: true, burned: true}));
+  console.log(JSON.stringify({casts: result, cut: ['keyboard', 'pointer', 'shoot'], sealed: true, withdrew: true, learned: true}));
 } finally {
   await browser.close();
 }

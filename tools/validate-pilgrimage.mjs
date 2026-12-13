@@ -2,6 +2,9 @@
 // 从空存档的标题开始。保留真实图集、碰撞、输入与菜单，只省略逐帧绘制和声音。
 // 这是可复跑的脚本路线，不能用来估计新手通关率或实际渲染帧率。
 import assert from 'node:assert/strict';
+import {mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
 import puppeteer from 'puppeteer-core';
 
 const url = new URL(process.argv[2] ?? 'http://127.0.0.1:5173/');
@@ -13,6 +16,7 @@ const browser = await puppeteer.launch({
 });
 try {
   const page = await browser.newPage();
+  if (url.protocol === 'file:') await page.setOfflineMode(true);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
@@ -23,17 +27,46 @@ try {
   await page.goto(url.href);
   await page.waitForFunction(() => window.__game?.state === 'title', { polling: 100, timeout: 60000 });
   const report = await page.evaluate(pilgrimage);
-  console.log(JSON.stringify(report, null, 2));
+  const ink = report.ending?.signatures;
+  console.log(JSON.stringify({...report, ending: report.ending && {...report.ending, signatures:ink?.map(p=>p.length/2)}}, null, 2));
   assert.deepEqual(errors, []);
   assert.equal(report.state, 'ending', '普通路线未抵达结局，检查最后一幕的事件与提示');
   assert.deepEqual(report.stages.map(s => s.stage), [1, 2, 3]);
   assert.deepEqual(report.ending.savedByStage, report.stages.map(s => s.rescued));
   assert.equal(report.ending.finalScore, report.stages.at(-1).total);
+  assert.ok(ink.length === 3 && ink.every(p => p.length >= 8 && p.length <= 192));
+  const spans = ink.map(p => [0,1].map(axis => {
+    const a = p.filter((_,i)=> i%2 === axis);
+    return Math.max(...a) - Math.min(...a);
+  }));
+  assert.ok(spans[0][0]>420 && spans[0][1]<5 && spans[1][0]<5 && spans[1][1]>300 && Math.min(...spans[2])>245);
   for (const s of report.stages) {
     assert.equal(s.encounters, s.expected, s.stageName + ' 遭遇数与关卡定义不符');
     assert.equal(s.total, s.score + s.bonus);
     assert.equal(s.noMiss, !s.deaths.length);
     assert.ok(s.seal && s.kills && s.strokes && s.choices.length, s.stageName + ' 缺少实战记录');
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'inksky-journey-'));
+  try {
+    const client = await page.createCDPSession();
+    await client.send('Browser.setDownloadBehavior', {behavior:'allow',downloadPath:dir});
+    const click = selector => page.$eval(selector, el => el.click());
+    await click('.view-scroll');
+    await page.waitForFunction(() => document.querySelector('.keepsake button:enabled:first-child'), {polling:50,timeout:7000});
+    await click('.keepsake button:first-child');
+    for (let i=0; i<80 && !(await readdir(dir)).some(f=>f.endsWith('.png')); i++) await new Promise(r=>setTimeout(r,50));
+    const name = (await readdir(dir)).find(f=>f.endsWith('.png'));
+    assert.ok(name, '画卷没有成功下载');
+    const png = await readFile(join(dir,name));
+    assert.equal(png.readUInt32BE(0),0x89504e47);
+    assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)], [2172,724]);
+    if (process.argv[3]) await writeFile(process.argv[3],png);
+    await click('.keepsake button:last-child');
+    assert.equal(await page.evaluate(() => !!document.querySelector('.end:not([inert]) .view-scroll.on')), true);
+    assert.deepEqual(errors, []);
+    console.log('下载成功', name, png.length);
+  } finally {
+    await rm(dir,{recursive:true,force:true});
   }
 } finally {
   await browser.close();
@@ -97,7 +130,12 @@ function pilgrimage() {
       if (Math.abs(y - p.y) > 22) direction.push(y < p.y ? 'ArrowUp' : 'ArrowDown');
     }
     if (w.trial) {
-      if (w.trial.elapsed > .8 && w.trial.resolved < 0) circle(w.trial, 130);
+      const s = w.trial;
+      if (s.elapsed > .8 && s.resolved < 0) {
+        if (s.finale === 'wings') line(s.x-246, s.y-15, s.x+246, s.y-15);
+        else if (s.finale === 'names') line(s.x, s.y-175, s.x, s.y+175);
+        else circle(s, 130);
+      }
       return;
     }
     if (w.bridge) {

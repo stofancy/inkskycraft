@@ -15,7 +15,12 @@ interface Cue {
 const shot = { gap: .28, rest: .32, gain: .55 };
 const impact = { gap: .27, rest: .19, gain: .66 };
 const pickups = { group: 'pickup', gap: .38, rest: .22, gain: .48 };
-const release: Cue = { group: 'bomb', gap: .6, gain: .84, foreground: true, focus: [.67, .36] };
+const release: Cue = { group: 'bomb', gap: .6, gain: .8, foreground: true, focus: [.8, .36] };
+// 一笔收卷与普通封印共用节流，避免圈住核心时再敲一次锣。
+const finale: Cue = { group: 'seal', gap: .24, gain: .81, foreground: true, focus: [.83, .38] };
+// 失控时十余节纸身接连脱落，保留大破和每一字的起音，纸屑只作远景。
+const cinders: Cue = { gap:.49, gain:.21 };
+const burningUnderSpell: Cue = { gap:2.8, gain:.46, foreground:true, focus:[2.23,.46] };
 const cues: Record<Clip, Cue> = {
   shot_red: shot, shot_blue: shot, shot_purple: shot,
   hit: impact, hit_armor: impact,
@@ -29,6 +34,11 @@ const cues: Record<Clip, Cue> = {
   bullet_time: { gap: .72, gain: .38 },
   slash: { gap: .2, gain: .61, foreground: true },
   seal: { gap: .24, gain: .81, foreground: true, focus: [.4, .44] },
+  join_wings: finale, return_names: finale, bind_sky: finale,
+  guard: { gap: .22, gain: .71, foreground: true },
+  counter: { gap: .25, gain: .64, foreground: true },
+  assist: { gap: .5, gain: .73, foreground: true, focus: [.28, .64] },
+  decoy: { gap: .65, gain: .91, foreground: true, focus: [.63, .32] },
   warning: { gap: .7, gain: .8, foreground: true, focus: [.75, .32] },
   bomb: { gap: .6, gain: .79, foreground: true, focus: [.65, .28] },
   bomb_red: release, bomb_blue: release, bomb_purple: release,
@@ -41,6 +51,11 @@ const cues: Record<Clip, Cue> = {
   paper_grab: { gap: .38, gain: .64 },
   paper_hook: { gap: .6, gain: .81, foreground: true, focus: [.47, .46] },
   paper_cut: { group: 'boss:paper_cut', gap: .18, gain: .83, foreground: true, focus: [.25, .57] },
+  paper_swift: { group: 'boss:paper_swift', gap: .62, gain: .97, foreground: true, focus: [.4, .43] },
+  bridge_break: { gap: .8, gain: .87, foreground: true },
+  cloud_tow: { gap: .71, gain: .76, foreground: true, focus: [.35, .55] },
+  boat_free: { group: 'boss:boat_free', gap: .52, gain: .87, foreground: true, focus: [.54, .47] },
+  light_street: { gap: .63, gain: .83, foreground: true, focus: [.6, .48] },
   paper_stamp: { gap: .52, gain: .76, foreground: true, focus: [.37, .47] },
   // 逐节烧尽时收住连续的小爆裂，龙头的最后一击由原有大爆炸发声。
   paper_burn: { gap: 2.8, gain: .79, foreground: true, focus: [2.23, .46] },
@@ -67,6 +82,7 @@ const cues: Record<Clip, Cue> = {
 
 // 共享录音也需区分危险预警与背景动作，避免敌方的密集攻击压掉玩家反馈。
 const overrides: Partial<Record<Effect, Cue>> = {
+  'boss:bridge_splash': { group: 'boss:bridge_splash', gap: .55, gain: .98, foreground: true },
   // 落字与拾取、挡弹共用音源，不能互相吞掉提示。
   mantra_swell: { group: 'mantra_swell', gap: .6, gain: .43, foreground: true, focus: [1.17,.42] },
   mantra_drop: { group: 'mantra_drop', gap: .15, gain: .48, foreground: true },
@@ -86,11 +102,12 @@ const overrides: Partial<Record<Effect, Cue>> = {
 };
 
 // 同一动作保留结果音。光束蓄力仍须独立预警。
+const cutOutcomes: Effect[] = ['boss:paper_cut', 'boss:paper_swift', 'boss:boat_free'];
 export const yieldTo: Partial<Record<Effect, Effect[]>> = {
-  brush_release: ['plank', 'festival', 'seal', 'boss:paper_cut'],
-  slash: ['boss:paper_cut'],
-  'move:cut': ['boss:paper_cut'],
-  counter_success: ['seal'],
+  brush_release: ['plank', 'festival', 'seal', ...cutOutcomes],
+  slash: ['seal', ...cutOutcomes],
+  'move:cut': cutOutcomes,
+  counter_success: ['seal', 'boss:boat_free'],
   laser_fire: ['thunder'],
 };
 
@@ -99,7 +116,9 @@ export class SoundDirector {
   private requested = new Map<string, number>();
 
   cue(id: Effect, key: Clip, now: number): Cue | undefined {
-    const spec = overrides[id] ?? cues[key];
+    const spec = key === 'explode_s' && now - (this.heard.get('paper_burn') ?? -Infinity) < 4.3 ? cinders
+      : key === 'paper_burn' && now - (this.heard.get('mantra_start') ?? -Infinity) < 1.7 ? burningUnderSpell
+      : overrides[id] ?? cues[key];
     const group = spec.group ?? key;
     const last = this.requested.get(group) ?? -Infinity;
     this.requested.set(group, now);

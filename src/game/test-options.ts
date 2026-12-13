@@ -15,6 +15,7 @@ export interface TestRunOptions {
   god: boolean;
   fullInk: boolean;
   fullBombs: boolean;
+  paperDecoy?: boolean;
   brushPower: number;
   bombLevel: number;
   companions: CompanionKind[];

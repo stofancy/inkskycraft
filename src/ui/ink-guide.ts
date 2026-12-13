@@ -1,6 +1,7 @@
 // 演出层直接用战场坐标，示范、玩家笔迹和实际判定点始终对齐。
 import { deckHeight, drawBridgeAnchor, drawRescueBridge, porterX } from '../art/rescue-bridge';
 import { hitMark } from './impact-map';
+import { NearShots } from './near-shots';
 import { drawRaceHud } from './lantern-race';
 import { drawConvoy } from '../art/convoy';
 import { drawPaperBattle } from '../art/paper-battle';
@@ -10,6 +11,7 @@ import { drawFeatherRain, drawSwordSweep } from '../art/sword-sweep';
 import { drawCommand } from '../art/command';
 import { drawRiverEncounter } from '../art/river-boss';
 import { drawInkLock } from '../art/ink-lock';
+import { drawFinale } from '../art/finale';
 import { drawStormCue, drawWingSeal } from '../art/storm';
 import { clamp, TAU } from '../core/math';
 import { BANKS, DECK, type InkTrial } from '../game/ink-trial';
@@ -58,12 +60,14 @@ function wash(c: Ctx, y: number, h: number, w: number) {
 function heading(c: Ctx, s: InkTrial, w: World) {
   const done = s.resolved >= 0, arrived = s.crossing >= 1;
   const final = s.target?.data.bodyPhase === 'final';
-  const title = !done ? s.title : final ? '双翼缚定' : arrived ? '三人平安上岸' :
+  const title = !done ? s.title : s.finale === 'wings' ? '双翼重连' : s.finale === 'names' ? '封条已破' :
+    final ? '双翼缚定' : arrived ? '三人平安上岸' :
     s.kind === 'bridge' && s.construction < 1 ? '墨迹成桥' : success[s.kind];
   const compact = w.r.playCss.w > innerWidth * .8;
   const y = s.target ? (compact ? (final ? 952 : 790) : 90) : 255;
   wash(c, y, 137, 820);
-  const glyph = s.kind === 'cut' ? '斩' : s.kind === 'bridge' ? '渡' : '封';
+  const glyph = s.finale === 'wings' ? '接' : s.finale === 'names' ? '还' :
+    s.kind === 'cut' ? '斩' : s.kind === 'bridge' ? '渡' : '封';
   const x = 450 - title.length * 23 - 35;
   c.save();
   c.translate(x, y - 26); c.rotate(-.09);
@@ -74,7 +78,9 @@ function heading(c: Ctx, s: InkTrial, w: World) {
   text(c, title, 483, y - 25, 45, gold, true);
   let line = s.instruction;
   if (done) {
-    if (final) line = w.rescued ? '天城停坠 · 下城亮起 ' + w.rescued + ' 条街的灯火' : '天城停住了，云海重见天光';
+    if (s.finale === 'wings') line = '晨光回到了铜雀胸口';
+    else if (s.finale === 'names') line = '船家和师父都能回家了';
+    else if (final) line = w.rescued ? '天城停坠 · 下城亮起 ' + w.rescued + ' 条街的灯火' : '天城停住了，云海重见天光';
     else if (s.assisted) line = '老盾代笔 · ' + (arrived ? '大家都回来了' : '这次我来，你看着桥工');
     else if (arrived) line = '桥工送来补给  ·  泼墨 ' + w.player.bombs + ' / 7';
     else if (s.kind === 'bridge') line = s.construction < 1 ? '木板沿着你的笔迹铺开' : '桥工正在过桥';
@@ -87,10 +93,12 @@ function heading(c: Ctx, s: InkTrial, w: World) {
   const held = w.brush.active, pad = w.input.device === 'gamepad';
   const error = s.errorUntil > s.elapsed;
   const loop = s.kind === 'boss' || s.kind === 'seal';
-  const controls = w.input.device === 'touch' ? '在战场上拖画，松手落笔' :
+  const controls = s.linked ? (w.input.device === 'touch' ? '一指沿金线划过，再松手' :
+    pad ? '按住 RT，连起三处后松手' : '沿金线拖画，或按住 C，连好再松手') :
+    w.input.device === 'touch' ? '在战场上拖画，松手落笔' :
     loop ? (pad ? '松开摇杆，按住 RT 描圈，合拢后松手' : '鼠标画圈，或只按住 C，圈合拢再松手') :
     pad ? '按住 RT，摇杆运笔，画完松开' : '鼠标拖画，或按住 C 用方向键运笔';
-  const feedback = w.brush.tracing && !s.ready ? '继续按住，等圈合拢' : held || error ? s.hint : controls;
+  const feedback = w.brush.tracing && !s.ready ? (s.linked ? '继续按住，等金线接通' : '继续按住，等圈合拢') : held || error ? s.hint : controls;
   const low = final && compact ? 1145 : s.target || s.kind === 'cut' ? 962 : 937;
   wash(c, low, 62, 812);
   text(c, feedback, 450, low + 1, held || error ? 32 : 28,
@@ -102,11 +110,60 @@ function heading(c: Ctx, s: InkTrial, w: World) {
   }
 }
 
-function demonstration(c: Ctx, s: InkTrial, active: boolean) {
-  const bridge = s.kind === 'bridge', cut = s.kind === 'cut';
-  const t = s.elapsed, u = Math.min(1, (t % 2.55) / 2);
+// 灯心是实际落笔点。顿笔、走笔、提锋，松开后留一拍给玩家看完整的墨线。
+function bridgeStroke(c: Ctx, s: InkTrial, w: World) {
+  const { active, reducedMotion } = w.brush;
+  const t = reducedMotion ? 1.35 : s.elapsed % 3.15;
+  const u = clamp((t - .33) / 1.63, 0, 1);
+  const lift = clamp((t - 2.13) / .37, 0, 1);
+  const [left, right] = BANKS, span = right - left;
+  // 同一条二次曲线的前 u 段，笔尖与墨痕在两头停留时也不会错位。
+  const x = left + span * u, y = DECK - 144 * u * (1 - u);
+  c.save();
+  if (!active) {
+    c.beginPath(); c.moveTo(left, DECK); c.quadraticCurveTo(left + span / 2, DECK - 72, right, DECK);
+    c.setLineDash([13,14]);
+    c.strokeStyle = ink; c.lineWidth = 9; c.stroke();
+    c.strokeStyle = white; c.lineWidth = 4; c.stroke();
+    c.setLineDash([]);
+    c.save();
+    c.globalAlpha = clamp((3.1 - t) * 2.6, 0, 1);
+    c.beginPath(); c.moveTo(left, DECK); c.quadraticCurveTo(left + span * u / 2, DECK - 72 * u, x, y);
+    c.strokeStyle = '#0e2827'; c.lineWidth = 19; c.stroke();
+    c.strokeStyle = '#36a993'; c.lineWidth = 11; c.stroke();
+    c.strokeStyle = jade; c.lineWidth = 3; c.stroke();
+    c.restore();
+    c.beginPath(); c.moveTo(443, DECK - 54); c.lineTo(466, DECK - 36); c.lineTo(443, DECK - 18);
+    c.strokeStyle = ink; c.lineWidth = 14; c.stroke();
+    c.strokeStyle = gold; c.lineWidth = 7; c.stroke();
+  }
+  BANKS.forEach((bx, i) => drawBridgeAnchor(c, bx, DECK, active && (s.ready || s.bank === i), reducedMotion ? 0 : s.elapsed));
+  if (!active && lift < 1) {
+    c.translate(x, y - lift * 55); c.rotate(.65);
+    c.globalAlpha = 1 - lift;
+    c.beginPath(); c.moveTo(0, -33); c.lineTo(0, -107);
+    c.strokeStyle = '#1b160e'; c.lineWidth = 19; c.stroke();
+    c.strokeStyle = '#c14c2d'; c.lineWidth = 12; c.stroke();
+    c.strokeStyle = gold; c.lineWidth = 4; c.stroke();
+    c.beginPath(); c.moveTo(-10,-37); c.lineTo(10,-37);
+    c.moveTo(-8,-99); c.lineTo(8,-99); c.stroke();
+    c.beginPath(); c.moveTo(0,0); c.quadraticCurveTo(-19,-12,-9,-33);
+    c.lineTo(9,-33); c.quadraticCurveTo(17,-21,0,0);
+    c.strokeStyle = '#17150e'; c.lineWidth = 6; c.stroke();
+    c.fillStyle = white; c.fill();
+    c.beginPath(); c.moveTo(0,0); c.quadraticCurveTo(-10,-6,-12,-20);
+    c.quadraticCurveTo(1,-15,10,-22); c.closePath(); c.fillStyle = '#142b28'; c.fill();
+    circle(c, 0, 0, 6, jade, 3);
+  }
+  c.restore();
+}
+
+function demonstration(c: Ctx, s: InkTrial, w: World) {
+  if (s.kind === 'bridge') return bridgeStroke(c, s, w);
+  const { active, reducedMotion } = w.brush;
+  const cut = s.kind === 'cut';
+  const t = reducedMotion ? 1.35 : s.elapsed, u = Math.min(1, (t % 2.55) / 2);
   const at = (k: number) => {
-    if (bridge) return [BANKS[0] + 430 * k, DECK - 36 * Math.sin(Math.PI * k)];
     if (cut) return [s.x, s.y + 175 - 350 * k];
     const a = (k - .25) * TAU;
     return [s.x + 135 * Math.cos(a), s.y + 135 * Math.sin(a)];
@@ -131,9 +188,7 @@ function demonstration(c: Ctx, s: InkTrial, active: boolean) {
     c.strokeStyle = gold; c.lineWidth = 8; c.stroke();
   }
   c.restore();
-  if (bridge) {
-    BANKS.forEach((x, i) => drawBridgeAnchor(c, x, DECK, active && (s.ready || s.bank === i), t));
-  } else if (!cut) {
+  if (!cut) {
     if (s.kind === 'seal') {
       circle(c, s.x, s.y, 32, '#8c2786a3');
       circle(c, s.x, s.y, 23, '#ffd3fa', 3);
@@ -336,12 +391,14 @@ function drawRaid(c: Ctx, w: World) {
     c.restore();
   }
   const built = s.resolved >= 0, active = w.brush.active;
-  if (!built && !raid.ending) demonstration(c, s, active);
+  if (raid.openingStrike) { c.restore(); return; }
+  if (!built && !raid.ending) demonstration(c, s, w);
   const guide = w.input.device === 'touch' ? '手指在战场向右画' : w.input.device === 'gamepad' ? '按住 RT 向右推摇杆' : '鼠标拖画或按住 C 向右画';
   let hint = '';
   if (raid.ending) hint = !w.rescued ? '桥工退守左岸' :
     w.returnTrip ? '本趟 ' + w.rescued + ' 人上岸' : w.rescued + ' 人上岸 · 将回援铜雀战';
   else if (!built && ((active && s.bank >= 0) || s.errorUntil > raid.time)) hint = s.hint;
+  else if (raid.lifeline) hint = raid.lifeline.ready ? '松手，拉起桥工！' : '从桥工手里连到右岸，拉他一把';
   else if (raid.returning) hint = '拦住了！火球正飞回去';
   else if (covered) hint = '墨墙已就位，等火球撞上来';
   else if (previewHint) hint = previewHint;
@@ -355,7 +412,8 @@ function drawRaid(c: Ctx, w: World) {
   else if (!e.dead) hint = '护送桥工到右岸';
   // 泼墨时仍显示射向桥工的火球路径，暂时收起常驻血条和画笔提示。
   if (hint && (!w.mantra.cast || raid.ending)) {
-    const h = Math.abs(w.player.y - 866) < 90 ? 1050 : 866;
+    const base = raid.lifeline ? 926 : 866;
+    const h = Math.abs(w.player.y - base) < 90 ? 1050 : base;
     wash(c, h, 53, Math.min(880, hint.length * 34 + 168));
     text(c, hint, 450, h, 32, covered ? jade : a ? white : gold, true);
     if (!active && raid.canAssist) {
@@ -398,7 +456,7 @@ function drawDeathbomb(c: Ctx, w: World) {
   c.save();
   c.translate(x, y);
   // 固定每道裂缝的分叉和飞墨，按剩余时间向外洇开。
-  const spread = 1 - left ** 5;
+  const spread = w.brush.reducedMotion ? 1 : 1 - left ** 5;
   for (let i = 0; i < 9; i++) {
     c.save();
     c.rotate(i * TAU / 9 + .21 * Math.cos(i * 4.5));
@@ -462,11 +520,14 @@ function drawDeathbomb(c: Ctx, w: World) {
 
 export class InkGuide {
   private ctx?: Ctx;
+  private readonly sight = new NearShots();
 
   render(w: World, playing: boolean) {
+    this.sight.render(w, playing, this.ctx?.canvas);
     const s = w.trial, rescue = w.player.deathbombT > 0;
-    // 结印到收招都给立绘、落字和神兽让位。靠施放状态自然恢复，保留仍在计时的救援与竞渡。
-    const cue = playing && !w.mantra.cast && !rescue && !s && !w.bridge ? w.enemies.find(e => !e.dead && (e.data.cue || e.data.bodyPhase === 'revoke') &&
+    // 收起施法中的操作提示，保留查封令上的名字与撕卷，以及仍在计时的救援与竞渡。
+    const cue = playing && !rescue && !s && !w.bridge ? w.enemies.find(e => !e.dead &&
+      (!w.mantra.cast || e.data.paperBattle?.register?.present) && (e.data.cue || e.data.bodyPhase === 'revoke') &&
       (e.data.cue !== 'castOff' || e.data.escortTarget || w.t-e.data.savedAt < 1.3)) : undefined;
     // 两排车共用一次示范。出招成功就收起整层，后排入场时不能重新挂出空画布。
     const mark = !w.player.alive && w.player.respawnT>.2 && w.player.respawnT<1.35 && w.lastImpact;
@@ -520,8 +581,10 @@ export class InkGuide {
     if (s.kind === 'bridge') drawRescueBridge(c, w.real, s.construction, s.crossing, s.stroke, s.reverse);
     if (s.kind === 'seal') drawRescueBridge(c, w.real, 0, 0, []);
     if (s.kind === 'cut') drawInkLock(c, s.elapsed, s.resolved);
-    if (s.resolved < 0) {
-      demonstration(c, s, w.brush.active);
+    if (s.linked) {
+      drawFinale(c, s, w);
+    } else if (s.resolved < 0) {
+      demonstration(c, s, w);
     } else if (s.target?.data.bodyPhase === 'final') {
       drawWingSeal(c, s, w.brush.released);
     }

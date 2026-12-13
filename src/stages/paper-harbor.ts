@@ -1,5 +1,6 @@
 // 云梭随朱雀留出的航道飞行。浮岛和桥面挡住纸龙的弹，龙头、爪和甩尾可撞碎掩体。
 import type { Enemy } from '../game/enemy';
+import type { G } from '../game/api';
 import type { World } from '../game/world';
 import type { Bullet } from '../game/bullets';
 import { clamp, approach, segDist2, segIntersect } from '../core/math';
@@ -19,6 +20,20 @@ interface Chain {
 }
 
 export const STAGGER = 82;
+// 两翼各撑一回青帆。船甲不足一半时，用余下桥板补一面。
+export const cloudWings = (armor:number) => armor>=50 ? 2 : 1;
+export const canopyWidth = (age:number) => 109*Math.sin(Math.PI/2*clamp(age/.74,0,1));
+export function underCanopy(p:G['player'], x:number, y:number, age:number) {
+  return p.alive && p.y>y+55 && Math.abs(p.x-x)<=canopyWidth(age);
+}
+export const CREW_ROLES = ['工头','老翁','少年'] as const;
+
+// 桥工按过桥时的红、绿、蓝衣辨认。旧进度只记人数，仍按原来的过桥顺序登船。
+export function cloudCrew(g:G) {
+  const landed = g.chapterPath.bridgeCrew ?? (1<<g.rescued)-1;
+  return [0,1,2].filter(i=>landed&(1<<i));
+}
+
 export function crossesChain(points:readonly number[],line:readonly number[]) {
   if (points.length < 4) return false;
   const x = points[0], y = points[1];
@@ -53,6 +68,7 @@ export class PaperHarbor {
 
   constructor(private w:World) {
     this.ship = this.prop('pd-ship',257,1220);
+    this.ship.data.crew = cloudCrew(w);
     this.kites = [-1,1].map(()=>this.prop('e_kite',0,0,.72));
     this.seen = w.brush.released;
     this.terrain();
@@ -140,7 +156,10 @@ export class PaperHarbor {
 
   hurt = (amount:number) => {
     if (!this.durability) return;
+    const wings = cloudWings(this.durability);
     this.durability = Math.max(0,this.durability-amount);
+    if (cloudWings(this.durability)<wings)
+      this.w.ui.popup(clamp(this.ship.x,172,728),this.ship.y-70,'船甲受损 · 剩一面帆','info');
     this.ship.flash = amount>1 ? .8 : .27;
     this.ship.tint = this.durability ? [1,.8,.76] : [.7,.58,.55];
     this.w.fx.burst(this.ship.x,this.ship.y,amount>1 ? 22 : 5,155,[1.8,.58,.22]);
@@ -200,7 +219,10 @@ export class PaperHarbor {
       w.clearBullets(true);
       w.sfx('boss:paper_cut',{take:1});
       w.fx.burst(c.line[12],c.line[13],26,185,[1.8,1.4,.6]);
+      const wings = cloudWings(this.durability);
       this.durability = Math.min(100,this.durability+10);
+      if (cloudWings(this.durability)>wings)
+        w.ui.popup(clamp(this.ship.x,172,728),this.ship.y-70,'补好船甲 · 两面青帆','chain');
       this.ship.tint = [1,1,1];
       w.fx.shockwave(this.ship.x,this.ship.y,115,5,.42);
     }

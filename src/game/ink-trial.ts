@@ -3,6 +3,7 @@ import type { Enemy } from './enemy';
 import type { World } from './world';
 
 export type Rescue = 'cut' | 'seal' | 'bridge';
+export type Finale = 'wings' | 'names' | 'sky';
 export const BANKS = [235, 665] as const;
 export const DECK = 760;
 const PROMPTS = {
@@ -37,6 +38,9 @@ export class InkTrial {
   ready = false;
   bank = -1;
   reverse = false;
+  /** 两端和正中的实物。触碰顺序由玩家决定，松手前不拆件。 */
+  contacts = 0;
+  encircled = false;
   stroke: number[] = [];
   hint = '';
   errorUntil = 0;
@@ -51,7 +55,18 @@ export class InkTrial {
     readonly title: string,
     readonly instruction: string,
     readonly target?: Enemy,
+    readonly finale?: Finale,
   ) {}
+
+  get linked() { return this.finale === 'wings' || this.finale === 'names'; }
+  /** 示范、手柄运笔和碰撞共用同一组端点。 */
+  point(t: number): [number, number] {
+    const k = t * 2 - 1;
+    if (this.finale === 'wings') return [this.x + k * 238, this.y - 42 * k * k];
+    if (this.finale === 'names') return [this.x + k * 22, this.y + k * 136];
+    const a = Math.PI * 2 * t;
+    return [this.x + 135 * Math.sin(a), this.y - 135 * Math.cos(a)];
+  }
 
   get x() { return this.target?.x ?? 450; }
   get y() { return this.target?.y ?? (this.kind === 'cut' ? 650 : this.kind === 'bridge' ? DECK : 610); }
@@ -63,6 +78,8 @@ export class InkTrial {
     this.idle = this.lastLength = this.errorUntil = 0;
     this.left = this.right = -1;
     this.bank = -1;
+    this.contacts = 0;
+    this.encircled = false;
     this.ready = false;
     this.hint = '';
   }
@@ -93,13 +110,35 @@ export class InkTrial {
       }
       this.ready = hit;
       this.hint = entered ? '穿过锁芯，继续向外划' : '让笔尖穿过红色锁芯';
+    } else if (this.linked) {
+      // 两端都能起笔。快速甩笔也会在 Brush.append 按每 16 个单位补点。
+      const previous = this.contacts;
+      this.contacts = 0;
+      for (let j = 0; j < 3; j++) {
+        const [x,y] = this.point(j / 2);
+        for (let i = 0; i < pts.length; i += 2) {
+          if (dist2(x,y,pts[i],pts[i+1]) <= (j === 1 ? 70 : 62) ** 2) {
+            this.contacts |= 1 << j;
+            break;
+          }
+        }
+      }
+      // 沿用旧版圈住核心的打法。成功时保留原笔迹，绝不替玩家补成示范线。
+      this.encircled = this.contacts !== 7 && extractLoops(pts).some(poly => pointInPoly(this.x, this.y, poly));
+      this.ready = this.contacts === 7 || this.encircled;
+      if (!this.ready && previous !== this.contacts) w.sfx('menu_move', { vol: .65, take: 1 });
+      const wings = this.finale === 'wings';
+      this.hint = (this.contacts & 5) === 5 ? '差一点，中间的金心也要碰到' :
+        !(this.contacts & 5) ? (wings ? '从一侧金羽连到另一侧' : '从一道封条划向另一道') :
+        wings ? '横过金心，接上另一侧羽根' : '穿过姓名珠，再划破另一道封条';
     } else {
       const loops = extractLoops(pts);
       this.ready = loops.some(poly => pointInPoly(this.x, this.y, poly));
       this.hint = loops.length ? '圈偏了，把发光的中心围进去' : '绕回起笔点，把圈合上';
     }
     if (this.ready) {
-      this.hint = this.kind === 'bridge' ? '松开，铺桥' : this.kind === 'cut' ? '松开，断锁' : '松开，落印';
+      this.hint = this.kind === 'bridge' ? '松开，铺桥' : this.kind === 'cut' ? '松开，断锁' :
+        this.finale === 'wings' ? '松手，接回双翼' : this.finale === 'names' ? '松手，送还名字' : '松开，落印';
       if (!wasReady) w.sfx('menu_move', { take: 2 });
     }
   }
@@ -120,6 +159,10 @@ export class InkTrial {
     if (this.kind === 'bridge') {
       this.reverse = this.right < this.left;
       this.stroke = deckPath(pts, this.left, this.right);
+    } else if (this.finale) {
+      this.stroke = pts;
+      const i = this.finale === 'wings' ? 0 : 1;
+      this.reverse = pts[i] > pts[pts.length - 2 + i];
     }
     this.finish(w);
     return true;
@@ -127,7 +170,13 @@ export class InkTrial {
 
   private finish(w: World) {
     this.resolved = 0;
-    w.sfx(this.kind === 'bridge' ? 'plank' : 'counter_success');
+    if (this.finale) {
+      w.sfx(this.finale === 'wings' ? 'boss:join_wings' : this.finale === 'names' ? 'boss:return_names' : 'boss:bind_sky');
+      for (const t of [.0, .5, 1]) {
+        const [x,y] = this.point(t);
+        w.fx.burst(x,y,9,150,this.finale === 'names' ? [.37,1.5,1.46] : [2.3,1.25,.25]);
+      }
+    } else w.sfx(this.kind === 'bridge' ? 'plank' : 'counter_success');
     if (this.kind === 'cut') {
       w.fx.shake(.3);
       w.sfx('slash');

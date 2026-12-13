@@ -27,6 +27,7 @@ function wake(w: World, x: number, y: number) {
 
 export function* returnGuardian(w: World, body: Enemy, kind: Departure): Co {
   const x = body.x, y = body.y, dive = kind === 'dive', lift = kind === 'lift';
+  const tired = kind === 'flight' && body.data.exhausted;
   const parts = [body, ...body.children.filter(e => !e.dead)].map(e => {
     e.stop();
     e.invulnerable = e.data.decorative = true;
@@ -43,6 +44,12 @@ export function* returnGuardian(w: World, body: Enemy, kind: Departure): Co {
       body.y = y - 26 * bow + 118 * rise;
     } else if (lift) {
       body.y = y + 44 * bow - 326 * rise;
+    } else if (tired) {
+      // 余力只够滑翔。先向下沉，迎着新生的光羽缓缓爬升。
+      const bank = ease(t / .77);
+      body.x = x - 236 * bank + 95 * rise;
+      body.y = y + 48 * bow - 426 * rise;
+      body.angle = 2.84 * bank;
     } else {
       // 朝下俯冲、侧倾回旋，掉头向右上方飞出画面。
       const turn = ease(t / .72);
@@ -58,7 +65,7 @@ export function* returnGuardian(w: World, body: Enemy, kind: Departure): Co {
       e.alpha = base * alpha;
       const side = e.mirror ? 1 : -1;
       if (wing) {
-        const beat = Math.sin(t * TAU * (lift ? 1.65 : 2.4));
+        const beat = tired ? .43 * Math.sin(t * TAU) : Math.sin(t * TAU * (lift ? 1.65 : 2.4));
         e.offRot = angle * (1 - rise) + side * .38 * beat;
         e.scaleX *= 1 - .26 * Math.max(beat, 0);
       } else if (e.def.sprite.endsWith('_shell')) {
@@ -68,12 +75,12 @@ export function* returnGuardian(w: World, body: Enemy, kind: Departure): Co {
     }
     if (!release && t >= .26) {
       release = true;
-      w.audio.sfx(dive ? 'item_ink' : 'rush', {vol: dive ? .94 : .62});
+      w.audio.sfx(dive ? 'item_ink' : tired ? 'boss:paper_wind' : 'rush', {vol: dive ? .94 : .62});
       if (dive) wake(w, x, y + 88);
-      else w.fx.shockwave(body.x, body.y, 480, 5, .92);
+      else if (!tired) w.fx.shockwave(body.x, body.y, 480, 5, .92);
     }
     if (release && !dive && t < .89) {
-      dust += w.dt * w.fx.density * (lift ? 150 : 90);
+      dust += w.dt * w.fx.density * (lift ? 150 : tired ? 28 : 90);
       while (dust >= 1) {
         dust--;
         const side = w.rng.range(-1, 1);

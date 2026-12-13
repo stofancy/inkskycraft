@@ -43,6 +43,9 @@ export const TAKES = {
   explode_s: 4, explode_m: 3, explode_l: 3, explode_boss: 1, slash: 3, graze: 3, item: 3,
   brush_start: 2, brush_release: 2, brush_loop: 1, menu_move: 2, menu_ok: 1, menu_back: 1,
   lamp: 3, festival: 3,
+  guard: 1, counter: 1, assist: 1, decoy: 1,
+  bridge_break: 1, paper_swift: 1, cloud_tow: 1, boat_free: 1, light_street: 1,
+  join_wings: 1, return_names: 1, bind_sky: 1,
   mantra_start: 1, mantra_hit: 5, mantra_finale: 1, bomb_red: 1, bomb_blue: 1, bomb_purple: 1,
   paper_wind: 1, paper_open: 2, paper_grab: 1, paper_hook: 1, paper_cut: 2, paper_stamp: 1, paper_burn: 1,
   metamorph_dive: 1, metamorph_wings: 1, ending_oars: 1,
@@ -53,7 +56,9 @@ export const TAKES = {
 export type Clip = keyof typeof TAKES;
 // 同一个出招事件可以同时带动作声和配音。只给有独立拟音的事件登记实录。
 export type Effect = Exclude<Sfx, `move:${string}` | `companion:${string}` | `boss:${string}` | `line:${string}`>
-  | 'move:dash' | 'move:cut' | 'move:deathbomb'
+  | 'move:dash' | 'move:cut' | 'move:guard' | 'move:counter' | 'move:assist' | 'move:deathbomb' | 'move:paper_decoy'
+  | 'boss:cloud_tow' | 'boss:boat_free' | 'boss:light_street' | 'boss:bridge_break' | 'boss:bridge_splash'
+  | 'boss:join_wings' | 'boss:return_names' | 'boss:bind_sky'
   | `boss:${Extract<Clip, `paper_${string}`>}`;
 export const EFFECTS: Record<Effect, Clip> = {
   shot_red: 'shot_red', shot_blue: 'shot_blue', shot_purple: 'shot_purple', missile: 'shot_purple',
@@ -62,12 +67,17 @@ export const EFFECTS: Record<Effect, Clip> = {
   graze: 'graze', item: 'item', item_bomb: 'item', item_ink: 'water', medal: 'medal',
   powerup: 'extend', weapon_change: 'slash',
   'move:dash': 'graze', 'move:cut': 'slash', 'move:deathbomb': 'warning',
+  'move:guard': 'guard', 'move:counter': 'counter', 'move:assist': 'assist', 'move:paper_decoy': 'decoy',
   mantra_start: 'mantra_start', mantra_hit: 'mantra_hit', mantra_finale: 'mantra_finale',
   mantra_swell: 'metamorph_dive', mantra_drop: 'water', mantra_metal: 'ricochet', mantra_thunder: 'explode_l',
   bomb: 'bomb', bomb_red: 'bomb_red', bomb_blue: 'bomb_blue', bomb_purple: 'bomb_purple',
   'boss:paper_wind': 'paper_wind', 'boss:paper_open': 'paper_open', 'boss:paper_grab': 'paper_grab',
   'boss:paper_hook': 'paper_hook', 'boss:paper_cut': 'paper_cut', 'boss:paper_stamp': 'paper_stamp',
   'boss:paper_burn': 'paper_burn',
+  'boss:paper_swift': 'paper_swift', 'boss:cloud_tow': 'cloud_tow',
+  'boss:boat_free': 'boat_free', 'boss:light_street': 'light_street',
+  'boss:bridge_break': 'bridge_break', 'boss:bridge_splash': 'water',
+  'boss:join_wings': 'join_wings', 'boss:return_names': 'return_names', 'boss:bind_sky': 'bind_sky',
   brush_start: 'brush_start', brush_release: 'brush_release', bullet_time: 'bullet_time',
   slash: 'slash', seal: 'seal', roar: 'roar', ricochet: 'ricochet', rush: 'rush',
   lamp: 'lamp', festival: 'festival',

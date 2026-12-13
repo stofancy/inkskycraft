@@ -196,6 +196,7 @@ export function* stormEncounter(g:G,kind:Storm,guards:EnemyDef[],index:number):C
   if(success){
     g.recordRescue();
     g.bg(5,g.rescued,.65);
+    g.sfx('boss:light_street');
     g.caption('',g.rescued===5 ? '五街齐亮 · 援雷传向两侧' : `蓄雷 ${g.rescued}/5 · 下城又亮起一条街`,2.2);
   }else{
     g.caption('墨鸢','这道雷散了。我们继续走。',2.2);

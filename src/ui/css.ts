@@ -83,16 +83,19 @@ const RAW = /* css */ `
 .field-record b{color:var(--paper);letter-spacing:0}
 .field-record .lanterns{margin:0;gap:.18em}
 .field-record .lantern{height:1.5em;margin:0}
+.path-record{color:#f6d497;letter-spacing:.04em;white-space:nowrap;font-size:.92em}
+.host.c .path-record span,.host.c .field-goal strong:not(:empty)~.path-record{display:none}
 .host.c .field-goal strong:empty{display:none}
 .host.c .field-record{font-size:.9em;gap:.25em}
 .rescue:empty,.riposte:empty{display:none}
 .inkrow{position:relative;display:flex;align-items:center;flex-direction:column;gap:7h;width:100%}
 .ink{position:relative;width:232h;height:232h;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6h}
 .ink svg{position:absolute;inset:0;width:100%;height:100%;color:var(--gold);overflow:visible}
+.ink>div{position:relative;text-shadow:0 1px 3px #080e0d,0 0 6px #080e0d}
 .ink [data-k="arc"]{transition:stroke-dashoffset .14s linear}
 .ink-value{font:700 51h/1.1 var(--font-number);font-variant-numeric:tabular-nums;color:var(--paper)}
 .ink-state{font:700 22h/1.25 var(--font-title);color:var(--paper2);letter-spacing:.12em}
-.ready .ink-state{color:var(--gold)}
+.ready .ink-state{color:#ffdb80}
 .charge{font-size:1em;color:var(--paper)}
 .rushing .ink svg{color:#f26847;filter:drop-shadow(0 0 4h #db3922aa)}
 .rushing .ink-state,.rushing .charge{color:#ff9e74;font-weight:700}
@@ -101,6 +104,18 @@ const RAW = /* css */ `
 .stock{display:grid;gap:12h;margin:10h 0 0 28h}
 .stock>div,.loadout{display:flex;align-items:center;gap:16h}
 .stock>div>span{letter-spacing:.14em;white-space:nowrap}
+.stock sup{display:none;letter-spacing:0;color:var(--gold);font:600 .8em var(--font-number)}
+.host.c .stock sup,.touch-wings .stock sup{display:inline;margin-left:.18em}
+.decoy:not([hidden]){display:flex;gap:.25em;align-items:center;color:#ffe0a3;white-space:nowrap}
+.decoy svg{width:1.45em;height:1.35em}
+.decoy small{font-size:.91em}
+.decoy[data-state=spent]{color:var(--paper2)}
+.decoy[data-state=spent] svg{opacity:.6;clip-path:polygon(0 0,50% 0,34% 66%,55% 47%,39% 100%,52% 100%,70% 38%,48% 54%,63% 0,100% 0,100% 100%,0 100%)}
+.decoy[data-state=active]{color:#96ffd4}
+.stock>div:has(.decoy:not([hidden])){gap:.38em}
+.host.c .decoy small,.touch-wings .decoy small{display:none}
+.host.c .decoy svg{width:1.2em}
+.host.c .stock>div:has(.decoy:not([hidden])){gap:.26em}
 .icons{display:flex;flex-wrap:wrap;gap:4h;min-height:24h;align-items:center}
 .icons svg{width:23h;height:23h;filter:drop-shadow(0 1px 2px #000a)}
 .icons b{font-size:18h;color:var(--gold)}

@@ -308,3 +308,102 @@ until(() => dragon()?.phase === 2);
 assert.equal(dragon().harbor.durability, 100);
 assert(dragon().claws.every(a => a.part.parent));
 console.log('纸龙落爪、钩船与查封令船甲和独立演武通过');
+
+// 金灯两岸可以任意漏一枚。故意不射塔心，分清落印造成的伤害和少掉的水幕。
+for (const mask of [0, 1, 2, 3]) {
+  enter(2, 'W43');
+  until(() => cue('fork') && !p.entering);
+  input.axisX = 1;
+  until(() => p.x > 660);
+  stop();
+  until(() => w.currentCheckpoint === 'W45');
+  for (let i = 0; i < 2; i++) {
+    until(() => cue('bounty')?.age > .65);
+    if (mask & (1 << i)) circle(cue('bounty'), 52);
+    until(() => w.currentCheckpoint === (i ? 'PAGODA' : 'W47'));
+  }
+  const seals = (mask & 1) + (mask >> 1);
+  assert.equal(w.chapterPath.riverSeals ?? 0, seals);
+  until(() => w.bossE?.data.partType === 'chain');
+  const parts = w.bossE.data.parts;
+  for (const n of [parts[1], parts[0], parts[2]]) if (!n.dead) {
+    until(() => p.ink >= Math.max(.37, w.progression.brushMods.minInk));
+    circle(n, 52);
+  }
+  until(() => cue('tide'));
+  assert.equal(cue('tide').x, 675);
+  input.axisY = -1;
+  until(() => p.y < 842);
+  stop();
+  until(() => w.activeBossPhase === 3 && !w.bossE.data.parts[0]?.invulnerable);
+  const heart = w.bossE.data.parts[0], started = w.t;
+  until(() => w.t >= started + 2.03);
+  assert(Math.abs(heart.hpFrac - (1 - .2 * seals)) < .002);
+  assert.equal(w.bullets.list.length, (2 - seals) * Math.round(8 * w.difficulty.count));
+}
+console.log('零印、左右单印和双印削塔通过');
+
+// 获救者转掌右岸水道。第二枚从拿到到过阵只入账一次，复练不得重复累计。
+saveBoat();
+until(() => cue('fork'));
+assert.equal(w.chapterPath.riverLamp, 1);
+input.axisX = -1;
+until(() => p.x < 239);
+stop();
+until(() => cue('bounty')?.age > .65);
+assert(cue('riverEscort').data.lampBearer);
+circle(cue('bounty'), 58);
+until(() => w.currentCheckpoint === 'W47' && cue('bounty')?.age > .65);
+drill(() => {
+  until(() => cue('bounty')?.age > .65);
+  assert.equal(w.chapterPath.riverSeals, 1);
+  assert(cue('riverEscort').data.lampBearer);
+  circle(cue('bounty'), 58);
+  until(() => cue('riverEscort')?.data.crossing.taken);
+  assert.equal(w.chapterPath.riverSeals, 1);
+});
+until(() => w.currentCheckpoint === 'PAGODA');
+assert.equal(w.chapterPath.riverSeals, 2);
+assert.equal(w.chapterPath.riverLamp, 1);
+console.log('右岸举灯人、夺印重练通过');
+
+// 同一笔有无友印的结果不同。对手蓄力出现之前的旧笔、划偏的笔都不能触发反击。
+function chooseAlly(index) {
+  direct(3, 'KUN', 3);
+  until(() => w.bossE?.data.offer, 720);
+  const sign = w.liveEnemies().find(n => n.data.sign === index);
+  if (sign) circle(sign, 75);
+  until(() => cue('sealDuel'));
+}
+function deflect(offset) {
+  const n = cue('sealDuel');
+  assert(w.brush.pointerDown(1, n.x-131, n.y+offset));
+  w.brush.pointerMove(1, n.x+127, n.y+offset, true);
+  tick();
+  until(() => !cue('sealDuel'));
+  return !!n.data.volley.counterAt;
+}
+for (const id of [undefined, 0, 1, 2]) {
+  chooseAlly(id);
+  const before = w.bossE.hp;
+  assert.equal(deflect(0), id !== undefined);
+  if (id !== undefined) {
+    assert(w.bossE.hp < before);
+    assert(w.lasers.every(l => l.dead));
+  }
+}
+chooseAlly(0);
+assert.equal(deflect(140), false);
+until(() => w.lasers.some(l => !l.dead));
+until(() => !w.lasers.some(l => !l.dead));
+const windup = w.t + .94;
+until(() => w.t >= windup);
+assert(!cue('sealDuel'));
+assert(w.brush.pointerDown(1, 330, 430));
+until(() => cue('sealDuel'));
+const duel = cue('sealDuel');
+assert(w.brush.active);
+w.brush.pointerMove(1, 575, 430, true);
+until(() => !cue('sealDuel'));
+assert(!duel.data.volley.counterAt);
+console.log('三种友印与无印、划偏、提前出招通过');

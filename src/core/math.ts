@@ -138,29 +138,35 @@ export function extractLoops(pts: ArrayLike<number>, minArea = 1500, closeDist =
     }
   }
 
-  // 2. 若未产生有效大环，尝试首尾闭合或末端磁吸回前段轨迹
-  if (loops.length === 0 && n >= 6) {
-    const ex = pts[(n - 1) * 2], ey = pts[(n - 1) * 2 + 1];
-    const close2 = closeDist * closeDist;
-    if (dist2(pts[0], pts[1], ex, ey) <= close2) {
-      const whole = Array.from(pts);
-      if (polyArea(whole) >= minArea) {
-        loops.push(whole);
-        return loops;
-      }
-    }
-    // 末端与轨迹前半段最接近点磁吸闭合（容错高速绕圈带起笔尾巴）
-    const snap2 = (closeDist * 0.85) ** 2;
-    let bestK = -1, bestD2 = snap2;
-    for (let k = 0; k <= n - 6; k++) {
-      const d2 = dist2(pts[k * 2], pts[k * 2 + 1], ex, ey);
-      if (d2 < bestD2) { bestD2 = d2; bestK = k; }
-    }
-    if (bestK >= 0) {
+  if (!loops.length) {
+    const anchor = closingPoint(pts, minArea, closeDist);
+    if (anchor >= 0) {
       const poly: number[] = [];
-      for (let k = bestK; k < n; k++) poly.push(pts[k * 2], pts[k * 2 + 1]);
-      if (polyArea(poly) >= minArea) loops.push(poly);
+      for (let k = anchor; k < pts.length; k++) poly.push(pts[k]);
+      loops.push(poly);
     }
   }
   return loops;
+}
+
+
+/** 预览与收笔共用的磁吸点，返回 x 在交错数组里的下标。笔尾自己附近的短线不能抢走真环。 */
+export function closingPoint(pts: ArrayLike<number>, minArea = 1500, closeDist = 120): number {
+  if (pts.length < 12) return -1;
+  const last = pts.length - 2, ex = pts[last], ey = pts[last + 1];
+  let best = -1, distance = (closeDist * .85) ** 2;
+  let area2 = 0, length = 0;
+  // 以终点为原点，从后往前累加有向面积。每个候选只用再算一个三角形。
+  for (let i = last - 2; i >= 0; i -= 2) {
+    const dx = pts[i] - ex, dy = pts[i + 1] - ey;
+    area2 += dx * (pts[i+3] - ey) - dy * (pts[i+2] - ex);
+    length += Math.sqrt(dist2(pts[i], pts[i+1], pts[i+2], pts[i+3]));
+    if (i > last - 10 || Math.abs(area2) < 2 * minArea) continue;
+    const d = dx * dx + dy * dy;
+    // 弯折斩拐一次弯，不能靠补上一条长斜线变成封印。
+    if (length * length < 4 * d) continue;
+    if (i === 0 && d <= closeDist * closeDist) return 0;
+    if (d < distance) { best = i; distance = d; }
+  }
+  return best;
 }

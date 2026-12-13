@@ -2,6 +2,7 @@
 import { clamp, extractLoops, lerp, pointInPoly } from '../core/math';
 import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
+import { CREW_ROLES } from './paper-harbor';
 
 type Point = { x:number; y:number };
 const X = 450, TOP = 259;
@@ -37,13 +38,19 @@ export class PaperRegister {
   private next:number;
   stamp:Enemy | null = null;
   private stampAt = 0;
+  releasedAt = Infinity;
+  get swift() { return this.releasedAt < Infinity && !this.stampAt; }
+  get tearProgress() { return clamp((this.w.t-this.releasedAt)/.72,0,1); }
+  get tearing() { return this.w.t>=this.releasedAt && this.tearProgress<1; }
+  // 召出神兽前仍能看见名签。神兽出手时只在确实撕令的瞬间叠画卷轴。
+  get present() { return this.tearing || this.left>0 && !this.w.mantra.cast?.released; }
   private order = 1;
   lit = -1;
   goal:Point = {x:X,y:900};
   progress = 0;
   landed = false;
   private trail: (Point & {at:number})[] = [];
-  get left() { return this.rows.filter(r=>!Number.isFinite(r.burnedAt)).length; }
+  get left() { return Number(this.rows[0].burnedAt===Infinity) + Number(this.rows[1].burnedAt===Infinity); }
 
   constructor(readonly w:World, readonly head:Enemy, readonly ship:Enemy, readonly hitShip:(amount:number)=>void) {
     this.start = w.t;
@@ -51,7 +58,8 @@ export class PaperRegister {
     this.seen = w.brush.released;
     this.scroll = w.spawn({sprite:'pd-scroll', hp:1, noCollide:true, invulnerable:true},X,TOP+143);
     this.scroll.data.decorative = true;
-    this.rows = ['云梭','朱雀'].map((name,i) => {
+    const pilot = CREW_ROLES[ship.data.crew[0]];
+    this.rows = [pilot ? '云梭·'+pilot : '云梭','朱雀'].map((name,i) => {
       const part = w.spawn({sprite:'pd-register',hp:128,radius:23,noCollide:true},X,tagY(i));
       part.phaseLock = true;
       part.data.contentRole = 'part';
@@ -168,9 +176,32 @@ export class PaperRegister {
         p.alpha = 1-curl;
       }
     }
-    if (cut) w.sfx('boss:paper_cut',{take:2});
+    if (cut && !this.left) {
+      this.releasedAt = w.t;
+      if (this.swift) {
+        w.sfx('boss:paper_swift');
+        w.say(this.ship.data.crew[0]===0 ? '工头' : '墨鸢','得意','印还没落，令就撕了！给你留壶墨！',2.6);
+        w.ui.popup(clamp(this.ship.x,172,728),this.ship.y-74,'抢先撕令 · 云梭备墨','chain');
+      }
+      w.fx.shockwave(X,TOP+143,206,5,.42);
+    }
+    if (cut && !this.swift) w.sfx('boss:paper_cut',{take:2});
+    if (this.releasedAt < Infinity) {
+      // 令撕成两半后，船签与人签各回原主。泼墨期间仍由场内精灵完成归还。
+      const k = smooth(this.tearProgress), arc = w.brush.reducedMotion ? .16 : 1;
+      this.scroll.alpha = Math.max(0,1-k*24);
+      for (let i=0;i<2;i++) {
+        const p = this.rows[i].part, dest = i ? w.player : this.ship;
+        const turn = i ? 1 : -1;
+        p.x = lerp(X,dest.x,k) + arc*turn*132*Math.sin(k*Math.PI);
+        p.y = lerp(tagY(i),dest.y,k) - arc*67*Math.sin(k*Math.PI);
+        p.angle = arc*turn*(.08+k*2.2);
+        p.scaleX = p.scaleY = 1-k*.72;
+        p.alpha = clamp((1-k)*4,0,1);
+      }
+    }
     head.hp = this.rows.reduce((total,r)=>total+r.part.hp,0);
-    head.data.hudHint = '横划或射掉名字 · 剩 ' + this.left + ' 行';
+    head.data.hudHint = this.left ? '横划或射掉名字 · 剩 ' + this.left + ' 行' : undefined;
     if (!this.left) head.data.paperPen = undefined;
     if (!armed) this.clearStamp(false);
     else if (this.stamp) this.attack(this.stamp);

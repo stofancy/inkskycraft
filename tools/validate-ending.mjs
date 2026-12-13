@@ -34,6 +34,9 @@ try {
     const score = await page.evaluate(saved => {
       const g = window.__game;
       g.onStart();
+      if (innerWidth === 390 || innerWidth === 1024) {
+        g.world.signatures = [[208,338,450,399,670,369], [], [454,345,565,464,455,568,311,462,450,345]];
+      }
       for (const [i, n] of saved.entries()) {
         g.world.recordRescue(n);
         g.toResults(g.stages[i]);
@@ -67,6 +70,29 @@ try {
     assert.equal(actual.target, '_blank');
     assert.match(actual.credits, /Musopen · Czech National Symphony Orchestra · RafaelCaro · xserra/);
     assert.equal(actual.overflow, false, width + ' 视口文字越界');
+    if (width === 1024 || width === 390) {
+      for (const input of ['keyboard','pointer']) {
+        if (input === 'keyboard') {
+          await page.keyboard.press('ArrowRight');
+          await page.waitForSelector('.view-scroll.on',{timeout:3500});
+          await page.keyboard.press('Enter');
+        } else await page.click('.view-scroll');
+        await page.waitForSelector('.keepsake button:first-child:enabled',{timeout:5000});
+        const view = await page.$eval('.keepsake',pane=>{
+          const paper = pane.querySelector('.paper');
+          const footer = pane.querySelector('footer').getBoundingClientRect();
+          paper.scrollLeft = paper.scrollWidth;
+          return [paper.scrollLeft > 0, footer.bottom <= innerHeight && footer.right <= innerWidth];
+        });
+        assert.deepEqual(view,[width === 390,true]);
+        if (input === 'keyboard') {
+          await page.screenshot({path:out+'/album-'+width+'.png'});
+          await page.keyboard.press('Escape');
+        } else await page.click('.keepsake button:last-child');
+        await page.waitForSelector('.end:not([inert]) .view-scroll.on',{timeout:3500});
+        assert.equal(await page.evaluate(()=>window.__game.state),'ending');
+      }
+    } else assert.equal(await page.$('.end-screen:not([aria-hidden]) .view-scroll'), null);
     if (key === 'Enter') {
       await page.keyboard.press('ArrowLeft');
       await page.waitForSelector('.end-credits.on');

@@ -10,14 +10,17 @@ const forms = {
 };
 
 export const spellTitle = (color: WeaponColor) => SPELL_THEMES[colors.indexOf(color)].title;
+export const spellAim = { red: '横扫', blue: '贯穿', purple: '追雷' } as const;
 export const spellControls = (device: InputState['device']) => device === 'touch' ? '点「换色」选招，点「泼墨」出招'
   : device === 'gamepad' ? 'Y 换色　B 泼墨' : 'V 换色　X 泼墨';
 
 /** 同一按键也用于免费搭桥和限时反制。键帽和触屏要与实际动作一致。 */
 export function bombAction(s: HudState) {
+  if ((s.deathbomb ?? 0) > 0 && s.bombs > 0) return '自救';
   if (s.challenge?.action === 'bomb') return '反制';
   if (s.casting) return '泼墨中';
   if (s.freeBridge !== undefined) return s.brushActive ? '先松笔' : s.freeBridge ? '请老盾' : '先搭桥';
+  if (s.bombLocked) return '松开稍候';
   if (s.bombBlocked) return '暂不可用';
   if (!s.bombs) return '已用尽';
   if (s.brushActive) return '先松笔';
@@ -34,17 +37,23 @@ export function mantraBook(level: number, device: InputState['device'], current?
   return '<div class="mantra-top"><b>三色泼墨 · ' + level + ' 级</b><span>' + bonus + '</span><span class="mantra-input">' + spellControls(device) + '</span></div>' +
     '<div class="mantra-list">' + colors.map((color, i) => '<div class="incantation" data-spell="' + color + '"' +
       (current === color ? ' aria-current="true"' : '') + '><i>' + pictures[i] + '</i><b>' + spellTitle(color) +
-      '</b><span>' + forms[color][grade] + '</span></div>').join('') + '</div>' +
-    (level < 5 ? '<p>击败首领，或用泼墨破敌消弹，三色一起升级。</p>' : '<p>三色已满级。</p>');
+      '</b><span>' + spellAim[color] + ' · ' + forms[color][grade] + '</span></div>').join('') + '</div>' +
+    '<p>横划接朱、竖划接青、圈封接紫，趁墨未干追打。' +
+    (level < 5 ? '击败首领或用泼墨破敌消弹，三色同升。' : '三色已满级。') + '</p>';
 }
 
 export const MANTRA_CSS = /* css */ `
 [data-spell=red]{--spell:#ffac7e}
 [data-spell=blue]{--spell:#92e6f4}
 [data-spell=purple]{--spell:#d6b1ff}
-.ik.casting :is(.fx,.boss-target,.combo-banner,.move-feedback-card){visibility:hidden}
+.ik:is(.casting,.rescuing) :is(.fx,.boss-target,.combo-banner,.move-feedback-card){visibility:hidden}
+.ik.rescuing :is(.qte,.brush-keys,.quick-status){visibility:hidden}
+.ik.rescuing .touch-keys button:not([data-touch=bomb],[data-touch=pause]){opacity:.48}
 .ik.casting .brush-keys{min-height:1.6em}
-.stock .mantra-cue{gap:.52em;color:var(--spell);white-space:nowrap}
+.stock .mantra-cue{gap:.42em;color:var(--spell);white-space:nowrap}
+.mantra-cue.free{color:#98f5d2}
+.mantra-cue.urgent{color:#ffbe94}
+.mantra-cue.urgent kbd{background:var(--red2);color:var(--paper)}
 .mantra-cue kbd{font:600 1em/1.28 var(--font-number);min-width:1.5em;text-align:center;
   border:1px solid currentColor;border-radius:3px}
 .mantra-cue kbd:empty,.host.c .mantra-cue,.touch-wings .host .mantra-cue,
@@ -64,7 +73,7 @@ export const MANTRA_CSS = /* css */ `
 .incantation{display:grid;gap:0 .38em;align-items:center;grid-template-columns:4.5em 1fr;padding:.4em 0;
   background:radial-gradient(ellipse at 8% 50%,color-mix(in srgb,var(--spell) 11%,transparent),transparent 76%)}
 .incantation b{align-self:end;font:600 1.25em/1.3 var(--font-title);color:var(--spell);white-space:nowrap}
-.incantation span{align-self:start;color:var(--paper);font-size:.93em;white-space:nowrap}
+.incantation span{align-self:start;color:var(--paper);font-size:.93em;text-wrap:balance}
 .incantation[aria-current=true]{box-shadow:inset 0 -1px var(--spell)}
 .incantation i{position:relative;width:100%;height:4.2em;grid-row:span 2}
 .incantation img{position:absolute;width:100%;height:100%;object-fit:contain}

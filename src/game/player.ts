@@ -227,7 +227,7 @@ export class Player {
       this.bank = approach(this.bank, steering ? 0 : inp.axisX, 11, realDt);
       // 选择友印和鲲鹏交接期间没有攻击目标。离场前按下的键也不留给下一段。
       if ((w.bombBlocked && !w.trial && !w.bridge) && inp.pressed('bomb')) inp.consume('bomb');
-      if (!w.bombBlocked && (inp.pressed('bomb') || (inp.buffered?.('bomb', 120) && this.bombT <= 0 && !w.brush.active))) {
+      if (!w.bombBlocked && !w.bombLocked && (inp.pressed('bomb') || (inp.buffered?.('bomb', 120) && this.bombT <= 0 && !w.brush.active))) {
         if (this.bombs > 0 && this.bombT <= 0 && !w.brush.active) {
           inp.consume?.('bomb');
           this.bomb();
@@ -235,7 +235,7 @@ export class Player {
       }
     }
     this.focusVis = approach(this.focusVis, this.focus || w.brush.active ? 1 : 0, 16, realDt);
-    this.firing = !w.trial && !w.stageSealed && !w.bridge?.waiting && !w.transforming
+    this.firing = !w.trial && !w.stageSealed && !w.bridge?.waiting && !w.transforming && !w.inheriting
       && (inp.down('shoot') || (this.autoFire && w.enemies.length > 0)) && this.entering <= 0;
     this.ink = Math.min(1, this.ink + realDt * 0.012);
     this.engineFx(realDt);
@@ -566,6 +566,10 @@ export class Player {
   /** 敌弹、激光、撞机共用一次判定。最后一架也能泼墨自救。 */
   onFatalHit(trace?: ImpactHistory): void {
     if (!this.alive || this.invuln > 0 || this.bombT > 0 || this.deathbombT > 0) return;
+    if (this.w.paperDecoy.intercept()) {
+      trace?.reset();
+      return;
+    }
     this.pendingImpact = trace;
     if (this.bombs <= 0) return this.die();
     const w = this.w;
@@ -736,7 +740,9 @@ export class Player {
         r.ribbonMid.line(x + side * 13, y + side * 13 * sn, x, y, 3.2, RS.Trail, 1.8, 1.65, 1.25, pulse);
       }
     }
-    const alpha = this.invuln > 0 ? .87 + .13 * Math.cos(time * 24) : 1;
+    // 青龙可能比通用无敌时间更长，金环与实际挡伤窗口同步。
+    const protectedTime = Math.max(this.invuln, this.bombT);
+    const alpha = protectedTime > 0 ? .87 + .13 * Math.cos(time * 24) : 1;
     const hull = this.hull ??= flightHull(this.sprite);
     r.shadows.push(r.atlas.get('player_shadow'), this.x, this.y, yaw, sx, sy, 0, 0, 0, 1, 1, 1, alpha);
     r.player.push(hull, this.x, this.y, visRot, sx, sy, frame, this.armorFlare * .14, 1, 1, 1, 1, alpha);
@@ -754,8 +760,8 @@ export class Player {
     }
 
     // 无敌柔光护罩环
-    if (this.invuln > 0) {
-      const fade = Math.min(1, this.invuln * 2.5);
+    if (protectedTime > 0) {
+      const fade = Math.min(1, protectedTime * 2.5);
       const rad = 34 + Math.sin(time * 14) * 2.5;
       for (let i = 0; i <= 24; i++) {
         const a = (i / 24) * 6.2831853 + time * 1.5;
@@ -776,7 +782,7 @@ export class Player {
         ringScratch[i * 2] = this.x + Math.cos(a) * gRad;
         ringScratch[i * 2 + 1] = this.y + Math.sin(a) * gRad;
       }
-      r.ribbonTop.strip(ringScratch.subarray(0, 50), 1.4, RS.InkHalo, .35, 1.4, 1.1, fv * (this.invuln > 0 ? .14 : .38));
+      r.ribbonTop.strip(ringScratch.subarray(0, 50), 1.4, RS.InkHalo, .35, 1.4, 1.1, fv * (protectedTime > 0 ? .14 : .38));
     }
 
     // 青光束
