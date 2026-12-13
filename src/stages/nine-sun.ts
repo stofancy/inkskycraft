@@ -1,5 +1,6 @@
 import type { Co, G } from '../game/api';
 import { signal } from '../art/nine-guide';
+import { coil } from './stage3_extra';
 import type { Enemy } from '../game/enemy';
 
 const down = Math.PI / 2;
@@ -70,16 +71,67 @@ function* eclipse(g: G, e: Enemy, counter:()=>void): Co {
   yield* g.wait(broken ? 1.18 : .65);
 }
 
-// 日冕。两翼同时卷起日珥，内缘向外弯，中路始终留给追击者。
-export function* sunDance(g: G, e: Enemy, side: number, counter:()=>void): Co {
+// 重舰的双炮。第一轮留中路，第二轮把整道缝移向太阳刚升起的一岸。
+// 展翼后再开火，射线不跟随换位。退场时立即收回预告与判定。
+function* broadside(g:G,e:Enemy,side:number):Co {
+  const warn=.92, duration=.38;
+  for (const shift of [0,side*100]) {
+    e.frame=1;
+    e.data.hudHint=shift ? (side>0 ? '双炮右移，跟入青缝' : '双炮左移，跟入青缝') : '重舰双炮，穿过中缝';
+    yield* e.moveTo(450+shift,shift ? 234 : 212,.49,'inOutQuad');
+    const shots=[-100,100].map(dx=>g.laser(e.x+dx,e.y+38,down,
+      {warn,duration,width:23,color:'amber'}));
+    const prep=warn*g.difficulty.warn;
+    signal(e,{kind:'gate',x:e.x,from:g.t,until:g.t+prep+duration});
+    try {
+      for (const dx of [-100,100]) g.fx.charge(e.x+dx,e.y+38,52,prep,[1.8,.58,.15]);
+      yield* g.wait(prep);
+      e.frame=2;
+      yield* g.wait(duration);
+    } finally {
+      for (const shot of shots) shot.kill();
+      signal(e);
+    }
+  }
+}
+
+// 磁环沿用前阵的弹道。蓄力时圈住鸟身能散掉尚未放飞的珠子，也可引到一边再回头。
+function* sunCoil(g:G,e:Enemy,side:number):Co {
+  for (const d of [side,-side]) {
+    e.frame=1;
+    e.data.hudHint='圈断磁环，或横移躲开';
+    yield* e.moveTo(450+d*158,248,.65,'inOutSine');
+    const mark=e.data.lastSealedAt, prep=coil(e,g,d);
+    if (prep) {
+      signal(e,{kind:'coil',x:g.player.x,y:g.player.y,from:g.t,until:g.t+prep});
+      yield* g.until(()=>e.data.lastSealedAt!==mark,prep);
+      signal(e);
+    }
+    e.frame=2;
+    if (e.data.lastSealedAt!==mark) {
+      g.fx.clearCharges();
+      g.sfx('counter_success',{vol:.54});
+      g.fx.shockwave(e.x,e.y,145,5,.37);
+      e.data.hudHint='磁环已散，追打金乌';
+    }
+    yield* g.wait(.33);
+  }
+  // 上一轮落向底边后，才让金乌放下一列可擦的日羽。
+  yield* g.wait(1.6/g.difficulty.speed);
+}
+
+// 天秤日冕。两翼同时卷起日珥，内缘向外弯，中路始终留给追击者。
+export function* sunDance(g: G, e: Enemy, side: number, counter:()=>void, rank?:string): Co {
   const { frame } = e;
   const { shotArmor, hudHint } = e.data;
   try {
     for (;; side = -side) {
       yield* sunrise(g, e, side);
       yield* eclipse(g, e, counter);
-      e.data.hudHint = '回中路，穿过双翼追打';
       e.data.shotArmor = .85;
+      if (rank==='重舰') { yield* broadside(g,e,side); continue; }
+      if (rank==='磁环') { yield* sunCoil(g,e,side); continue; }
+      e.data.hudHint = '回中路，穿过双翼追打';
       e.frame = 1;
       yield* e.moveTo(450, 220, .86, 'inOutQuad');
       e.frame = 2;

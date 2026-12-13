@@ -14,25 +14,48 @@ export function nineGoal(s:NonNullable<HudState['nine']>) {
   return '<div class="rescue-count'+(won?' nine-met':'')+'">'+count+'</div><div class="rescue-effect">'+tip+'</div>';
 }
 
+// 只拿同一阵号的上一局作对照。换阵后的全局纪录仍注明来源阵号。
+function comparison({run,previous,best,improved,ranked}:NineResult):string {
+  if (!ranked) return '调试局不计入纪录';
+  const record=improved && seals(run)>0;
+  if (previous && previous.marks.length) {
+    const stamp=seals(run)-seals(previous), gold=gilded(run)-gilded(previous);
+    const value=stamp || gold || run.score-previous.score;
+    const diff=fmt(Math.abs(value))+(stamp?' 印':gold?' 金':' 分');
+    return (record?'新纪录　':'')+(value ? '比上回'+(value>0?'多 ':'少 ')+diff : '与上回持平');
+  }
+  if (record) return '新纪录　阵号 '+plate(run.seed);
+  return best ? '最佳 '+plate(best.seed)+'　'+seals(best)+' 印 · '+gilded(best)+' 金 · '+fmt(best.score)+' 分'
+    : '依次比阵印、金印和得分';
+}
+
+function rematch({run,shortfall}:NineResult):string {
+  const miss=run.marks.indexOf(false);
+  if (miss>=0) {
+    const leg=nineRoute(run.seed)[Math.floor(miss/3)];
+    return '第'+(miss+1)+'阵 · '+(shortfall ? leg.waves[miss%3][1]+'还差 '+shortfall+' 架'
+      : '限时击败'+leg.guard);
+  }
+  if (run.marks.length<9) return '遇险时泼墨自救，保住连印';
+  const gold=run.gold.indexOf(false);
+  return gold<0 ? '' : '金印 · '+counters[gold];
+}
+
 export function ninePanel(scr:HTMLElement, diff:Difficulty, result?:NineResult) {
   const {last,best} = result ? {last:result.run,best:result.best} : nineRecords(diff);
   const run = result?.run;
   const count = run ? seals(run) : 0;
   const gold = run ? gilded(run) : 0;
   const title = !run ? '九阵试锋' : count===9 ? (gold===3 ? '三金九印' : '九印齐聚') : run.marks.length===9 ? '九阵已过' : '折戟第' + (run.marks.length+1) + '阵';
-  const missed = run?.gold.findIndex(g=>!g) ?? -1;
-  const record = result && !result.ranked ? '调试局不计入纪录'
-    : result?.improved && count>0 ? '新纪录　' + count + ' 印 · ' + gold + ' 金 · ' + fmt(run!.score) + ' 分'
-    : best ? '最佳　' + seals(best) + ' 印 · ' + gilded(best) + ' 金 · ' + fmt(best.score) + ' 分'
-    : '依次比阵印、金印和得分';
+  const tip=result ? rematch(result) : '';
   scr.classList.add('nine-panel');
   scr.innerHTML = `<section>
     <header>连战　·　${DIFFS[diff].name}<span>阵号 ${run ? plate(run.seed) : '<input aria-label="四位阵号" type="text" inputmode="numeric" maxlength="4" autocomplete="off" spellcheck="false">'}</span></header>
     <h2>${title}</h2>
     ${run ? `<p><b>${count}</b> / 9 印　${gold} 金　${fmt(run.score)} 分<br>擦弹 ${result.graze} 次　最高连击 ${result.chain}</p>`
-      : '<p>击破过半得印，阵主限时击败。<br>先破招再击败阵主，可得金印。</p>'}
+      : '<p>击破过半得印，限时击败阵主。<br>阵主随前阵变招，先破招再夺金。</p>'}
     <div class="nine-route"></div>
-    <aside>${record}${missed<0?'':'<div>金印 · '+counters[missed]+'</div>'}</aside>
+    <aside>${result ? comparison(result) : ''}${tip?'<div>'+tip+'</div>':''}</aside>
     <nav><button>${run?'同阵再战':'开　阵'}</button><button>${run?'换阵再战':'换一阵'}</button><button>返回标题</button></nav>
   </section>`;
   const [enter,change,back] = Array.from(scr.querySelectorAll('button'));
@@ -41,10 +64,18 @@ export function ninePanel(scr:HTMLElement, diff:Difficulty, result?:NineResult) 
   let seed = run?.seed ?? last?.seed ?? freshPlate();
   function draw() {
     if (code && document.activeElement!==code) code.value = plate(seed);
+    const history=run ?? (best?.seed===seed ? best : last?.seed===seed ? last : undefined);
+    if (!run) {
+      const r=history ?? best;
+      const source=r===best ? (history?'本阵最佳':'最佳 '+plate(best?.seed ?? 0)) : '上回';
+      scr.querySelector('aside')!.textContent=r && r.marks.length
+        ? source+'　'+seals(r)+' 印 · '+gilded(r)+' 金 · '+fmt(r.score)+' 分'
+        : '依次比阵印、金印和得分';
+    }
     chart.innerHTML = nineRoute(seed).map(({waves,name,guard},zone)=>{
       const rows = [waves[0][1],waves[1][1],guard].map((label,i)=>{
-        const mark = run?.marks[zone*3+i];
-        const rare = i===2 && run?.gold[zone];
+        const mark = history?.marks[zone*3+i];
+        const rare = i===2 && history?.gold[zone];
         const state = mark===undefined ? '' : rare ? 'won gilt' : mark ? 'won' : 'lost';
         return `<span class="${state}"><i aria-label="${mark===undefined?'待战':rare?'金印':mark?'得印':'失印'}"></i>${label}</span>`;
       });

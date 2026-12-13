@@ -89,6 +89,8 @@ try {
     await shot('00-title');
     const prior=await status();
     await open();
+    assert.equal(await page.$$eval(panel+' .won',x=>x.length),1);
+    assert.match(await page.$eval(panel+' aside',el=>el.textContent),/上回/);
     await shot('01-menu');
     await sizes('arrange');
     const layout=()=>page.$$eval(panel+' .nine-route div',rows=>rows.map(row=>row.textContent));
@@ -100,6 +102,7 @@ try {
       await step(2);
     };
     await edit('0000');
+    assert.equal(await page.$$eval(panel+' .won',x=>x.length),0,'其他阵号不应继承得印');
     assert.notDeepEqual(await layout(),first);
     await key('Escape');
     assert.deepEqual(await layout(),first);
@@ -127,6 +130,7 @@ try {
     const loss=await status();
     assert.equal(loss.state,'results');assert.equal(loss.records.last.seed,1745);
     assert.equal(loss.records.last.marks.length,0);
+    assert.match(await page.$eval(panel+' aside',el=>el.textContent),/比上回少 1 印/);
     await shot('03-defeat');
     await tap(action(1));
     assert.deepEqual((await status()).route,start.route);
@@ -185,16 +189,20 @@ try {
     await sizes('completed');
     const end=await status();
     assert.equal(end.state,'results');
+    assert.match(await page.$eval(panel+' aside',el=>el.textContent),/第2阵.*双炮还差 1 架/);
     assert.equal(end.records.best.score,end.score);
     assert.deepEqual(end.records.best.marks,[true,false,true,true,false,false,true,false,true]);
     assert.equal(await page.$$eval(panel+' .won',x=>x.length),5);
     assert.deepEqual(await others(),intact);
     await tap(action(2));
-    assert.notEqual((await status()).seed,1745);
+    const shuffled=await status();
+    assert.notEqual(shuffled.seed,1745);
+    assert.ok(shuffled.route.every((leg,i)=>leg.waves[1][0]!==start.route[i].waves[1][0]),'换阵再战应让三位阵主全部换招');
     await page.evaluate(()=>{const w=__game.world;w.player.lives=-1;frames(18);});
     const lost=await status();
     assert.deepEqual(lost.records.best,end.records.best);
     assert.deepEqual(lost.records.last.marks,[]);
+    assert.doesNotMatch(await page.$eval(panel+' aside',el=>el.textContent),/与上回|比上回/);
     await tap(action(3));
     assert.equal((await status()).state,'title');
     assert.deepEqual(await others(),intact);

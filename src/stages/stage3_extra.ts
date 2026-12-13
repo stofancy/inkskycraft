@@ -34,8 +34,9 @@ export const SwordCrane=ordinary('swordcrane','e_swordcrane',20,function*(e,g){
 export const ThunderRay:EnemyDef={name:'thunderray',sprite:'e_thunderray',hp:90,anim:10,score:2250,drops:'ink'};
 
 // 外圈紫珠先向内旋收，再沿起手时的方向解开。拆环或封印只消去还在旋转的珠子。
-function coil(e:Enemy,g:G,dir:number){
-  if(g.player.y<e.y+255)return;
+export function coil(e:Enemy,g:G,dir:number){
+  if(g.player.y<e.y+255)return 0;
+  const sealed=e.data.lastSealedAt;
   const n=1+Math.round(2*g.difficulty.intelligence);
   const delay=.78*g.difficulty.warn;
   const aim=g.aim(e.x,e.y);
@@ -46,7 +47,7 @@ function coil(e:Enemy,g:G,dir:number){
     g.shoot(e.x+Math.cos(angle)*125,e.y+Math.sin(angle)*125,target,370,{
       shape:'orb',color:'magenta',size:12,delay,
       update:b=>{
-        if(e.dead||e.sealed)return false;
+        if(e.dead||e.sealed||e.data.lastSealedAt!==sealed)return false;
         if(b.age>delay){b.update=undefined;return;}
         const t=b.age/delay,r=125-70*t;
         const a=angle+(target-angle)*t;
@@ -55,6 +56,7 @@ function coil(e:Enemy,g:G,dir:number){
       },
     });
   }
+  return delay;
 }
 export const MagnetRing=ordinary('magnetring','e_magnetring',70,function*(e,g){
   e.data.weakWeapon='purple';

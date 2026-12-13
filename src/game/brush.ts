@@ -95,7 +95,7 @@ export class Brush {
       if (e.dead) continue;
       const d = e.data;
       if (d.cue === 'nine') {
-        const target = d.tell?.kind==='lion' ? e : d.tell?.echo as Enemy | undefined;
+        const target = d.tell?.kind==='lion' || d.tell?.kind==='coil' ? e : d.tell?.echo as Enemy | undefined;
         if (target && !target.dead) return [target.x,target.y-90,90];
       }
       if (d.bloom!==undefined && d.charging) return [e.x,e.y-88,88];

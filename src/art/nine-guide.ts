@@ -6,6 +6,8 @@ import type { World } from '../game/world';
 type Tell =
   | { kind:'lion'; x:number; half:number; from:number; until:number }
   | { kind:'shadow'; echo:Enemy; from:number; until:number }
+  | { kind:'gate'; x:number; from:number; until:number }
+  | { kind:'coil'; x:number; y:number; from:number; until:number }
   | { kind:'sun'; x:number; from:number; until:number };
 
 export function signal(e:Enemy,tell?:Tell) {
@@ -47,6 +49,19 @@ export function drawNineGuide(c:CanvasRenderingContext2D,w:World,e:Enemy) {
     c.beginPath();
     c.moveTo(x-17,631);c.lineTo(x,650);c.lineTo(x+17,631);
     stroke(warn,4);
+  } else if (s.kind==='gate') {
+    const y=clamp(w.player.y-156,440,940);
+    for (const d of [-1,1]) {
+      c.beginPath();c.moveTo(s.x+d*66,y-14);c.lineTo(s.x+d*48,y);c.lineTo(s.x+d*66,y+14);
+      stroke(mint,4);
+    }
+  } else if (s.kind==='coil') {
+    c.beginPath();c.arc(e.x,e.y,94,-TAU/4,TAU*(.75-f));stroke('#dfa9ff',4);
+    const r=63-27*f;
+    for (let i=0;i<4;i++) {
+      const a=i*TAU/4;
+      c.beginPath();c.arc(s.x,s.y,r,a+.18,a+TAU/4-.18);stroke('#ff9166',4);
+    }
   } else if (s.kind==='shadow' && !s.echo.dead) {
     const x=s.echo.x,y=s.echo.y;
     c.globalAlpha=.87;

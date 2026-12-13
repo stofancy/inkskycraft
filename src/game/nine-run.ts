@@ -30,13 +30,13 @@ export function nineRoute(seed:number) {
   }));
 }
 
-/** 换阵时三个区域至少各换掉一组，避免不同阵号看起来完全相同。 */
+/** 三域都换掉第二支编队，这样三位阵主也各有一招会变。 */
 export function freshPlate(previous?: number): number {
   let seed = Math.floor(Math.random()*10000);
   if (previous === undefined) return seed;
   const old = nineRoute(previous);
   for (let n=0;n<10000;n++,seed=(seed+1)%10000) {
-    if (nineRoute(seed).every((leg,i) => leg.waves.some(([id],k)=>old[i].waves[k][0]!==id))) return seed;
+    if (nineRoute(seed).every((leg,i) => leg.waves[1][0]!==old[i].waves[1][0])) return seed;
   }
   return seed;
 }
@@ -50,6 +50,8 @@ export interface NineScore {
 export interface NineResult {
   run:NineScore;
   best?:NineScore;
+  previous?:NineScore;
+  shortfall?:number;
   improved:boolean;
   ranked:boolean;
   graze:number;
@@ -89,6 +91,7 @@ export class NineRun {
   defeated = 0;
   done = false;
   private streak = 0;
+  private shortfall?:number;
   constructor(private w:World, readonly seed:number) {
     this.route = nineRoute(seed);
     w.player.power = 3;
@@ -105,6 +108,7 @@ export class NineRun {
 
   private award(success:boolean) {
     const w = this.w;
+    if (!success && !this.marks.includes(false) && this.quota) this.shortfall=this.quota-this.defeated;
     this.marks.push(success);
     this.streak = success ? this.streak+1 : 0;
     if (success) {
@@ -151,6 +155,8 @@ export class NineRun {
 
   private *duel(zone:number, side:number):Co {
     const w = this.w, lord = realms[zone];
+    // 直接读取上一阵的编队，换阵和复战都不单独掷骰子。
+    const rank=this.route[zone].waves[1][1];
     this.quota = this.defeated = 0;
     let won = false;
     this.countered = false;
@@ -162,12 +168,12 @@ export class NineRun {
     const guard:EnemyDef = {
       sprite:lord.sprite,hp:lord.hp,radius:zone===1 ? 68 : 76,score:18000,
       hits:zone===2 ? [[-85,0,38],[85,0,38]] : zone===1 ? [[0,-62,28],[0,63,29]] : [[0,69,35]],
-      boss:{name:lord.guard,phases:1}, noCollide:zone!==0, invulnerable:true,
+      boss:{name:lord.guard+' · '+rank,phases:1}, noCollide:zone!==0, invulnerable:true,
       *ai(e,g) {
         e.data.decorative = true;
         yield* e.moveTo(450,260,1.16,'outCubic');
         e.data.decorative = e.invulnerable = false;
-        won = yield* g.phase(e, {hp:lord.hp,time:lord.time}, () => lord.dance(g,e,side,counter));
+        won = yield* g.phase(e, {hp:lord.hp,time:lord.time}, () => lord.dance(g,e,side,counter,rank));
         if (!won) {
           // 守过时限可以继续。阵主保住印退场，不播放击破或结算掉落。
           e.data.decorative = e.invulnerable = true;
@@ -211,13 +217,14 @@ export class NineRun {
 
   result():NineResult {
     const w = this.w;
-    const {best} = nineRecords(w.diffId);
+    const {last,best} = nineRecords(w.diffId);
     const run = {seed:this.seed,marks:this.marks.slice(),gold:this.gold.slice(),score:w.score};
     const improved = betterRun(run,best);
     if (w.ranked) {
       try { localStorage.setItem(key(w.diffId),JSON.stringify({last:run,best:improved?run:best})); }
       catch { /* 私密窗口仍可在结算页同阵再战 */ }
     }
-    return {run,best,improved,ranked:w.ranked,graze:w.graze,chain:w.maxChain};
+    const previous=last?.seed===this.seed ? last : undefined;
+    return {run,best,previous,shortfall:this.shortfall,improved,ranked:w.ranked,graze:w.graze,chain:w.maxChain};
   }
 }

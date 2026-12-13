@@ -5,10 +5,11 @@ import { runnerImport } from 'vite';
 globalThis.WebGL2RenderingContext = {};
 globalThis.matchMedia = () => ({ matches: false });
 const name = 'ninePatterns';
-const { module: { World, ALL_SPRITES, NineRun, betterRun, nineRoute, freshPlate, nineRecords } } = await runnerImport(name, {
+const { module: { World, ALL_SPRITES, BULLET_SHAPES, NineRun, betterRun, nineRoute, freshPlate, nineRecords } } = await runnerImport(name, {
   configFile: false, plugins: [{
     name, resolveId: id => id === name ? name : null,
     load: id => id !== name ? null : `
+      export { BULLET_SHAPES } from '/src/gl/bullets.ts';
       export { World } from '/src/game/world.ts';
       export { ALL_SPRITES } from '/src/art/index.ts';
       export { NineRun, betterRun, nineRoute, freshPlate, nineRecords } from '/src/game/nine-run.ts';
@@ -23,20 +24,21 @@ const renderer = new Proxy({
 }, { get: (o, k) => o[k] ?? quiet });
 console.error = (...args) => { throw args.find(a => a instanceof Error) ?? Error(args.join(' ')); };
 
-function start(zone, sprite) {
+function start(zone, sprite, seed=1745, difficulty='normal') {
   const input = { axisX: 0, axisY: 0, down: () => false, pressed: () => false, consume: () => false, weaponPick: () => null };
   const w = new World(renderer, quiet, quiet, input);
-  w.setDifficulty('normal');
+  w.setDifficulty(difficulty);
   w.newGame();
   w.resetStage();
   Object.assign(w.player, { x: 450, y: 980, entering: 0, invuln: 30, ink: 1, autoFire: false });
-  const run = w.nine = new NineRun(w, 1745);
+  const run = w.nine = new NineRun(w,seed);
   run.index = 3*zone + 2;
   w.stageIndex = zone + 1;
-  w.root.run(run.duel(zone, 1));
+  w.root.run(run.duel(zone,run.route[zone].side));
   const tick = () => w.tick(1 / 60);
   function until(test) {
-    while (!test() && w.t < 10) tick();
+    const end=w.t+10;
+    while (!test() && w.t<end) tick();
     assert(test(), sprite + ' ' + test);
   }
   until(() => w.bossPhaseLimit);
@@ -183,6 +185,85 @@ for (const when of ['换桩','抬头','起扑','落地']) {
   assert.equal(w.nine.gold[0],when==='换桩'||when==='抬头',when+'致死圈封');
 }
 console.log('醒狮横移边界、贴身与贴边、致死圈封通过');
+// 前一支编队会改变每位阵主的弹路。用真实阵号覆盖两侧先手。
+for (const difficulty of ['easy','normal','hard']) {
+  for (const seed of [20,424,38,9999]) {
+    const {w,e,until}=start(0,'guard_lion',seed,difficulty);
+    const leg=w.nine.route[0], rank=leg.waves[1][1];
+    assert(e.def.boss.name.endsWith(rank));
+    until(()=>w.bulletCount()>0);
+    const shots=w.bullets.list.filter(b=>!b.dead);
+    if (rank==='三环') {
+      assert.equal(shots.length,3);
+      assert(shots.every(b=>BULLET_SHAPES[b.shape]==='ring' && Math.abs(b.vx)<1e-6));
+      assert(shots.every(b=>Math.abs(b.x-(450+leg.side*120))>=119));
+    } else {
+      assert.equal(rank,'铜铃');
+      assert.equal(shots.length,1);
+      w.player.x=260;
+      until(()=>w.bullets.list.some(b=>BULLET_SHAPES[b.shape]==='big' && Math.abs(b.x-260)<1));
+    }
+    until(()=>e.data.charging);
+    sealLion(w,e);
+    until(()=>w.nine.countered);
+  }
+  for (const seed of [0,20,38,424]) for (const cut of [false,true]) {
+    const {w,e,until}=start(1,'guard_koi',seed,difficulty);
+    const rank=w.nine.route[1].waves[1][1];
+    assert(e.def.boss.name.endsWith(rank));
+    until(()=>e.data.tell?.echo);
+    const echo=e.data.tell.echo;
+    if (cut) sealLion(w,echo);
+    until(()=>e.data.shotArmor>1);
+    assert.equal(w.nine.countered,cut);
+    until(()=>e.data.hudHint==='准备换岸');
+    const shots=w.bullets.list.filter(b=>!b.dead);
+    if (rank==='纸伞') {
+      assert.equal(shots.filter(b=>BULLET_SHAPES[b.shape]==='needle').length,cut?0:2);
+      assert.equal(shots.filter(b=>b.angVel && BULLET_SHAPES[b.shape]==='petal').length,4);
+    } else {
+      assert.equal(rank,'蛛网');
+      assert.equal(shots.filter(b=>BULLET_SHAPES[b.shape]==='ring').length,cut?3:6);
+    }
+  }
+  for (const seed of [0,2,38,424]) for (const action of ['换位','不动','撤招']) {
+    const {w,e,until,tick,cancel}=start(2,'guard_sun',seed,difficulty);
+    const leg=w.nine.route[2], rank=leg.waves[1][1];
+    assert(e.def.boss.name.endsWith(rank));
+    until(()=>e.data.charging);
+    w.damage(e,31,e.x,e.y,true,'ink');
+    until(()=>e.data.tell?.kind==='coil' || e.data.tell?.kind==='gate');
+    const p=w.player;
+    p.invuln=0;
+    if (action==='撤招') {cancel();continue;}
+    if (rank==='重舰') {
+      const first=e.data.tell;
+      assert.equal(first.x,450);
+      assert.deepEqual(w.lasers.map(l=>l.x),[350,550]);
+      until(()=>e.data.tell?.kind==='gate' && e.data.tell!==first);
+      const gap=450+leg.side*100;
+      assert.equal(e.data.tell.x,gap);
+      assert.deepEqual(w.lasers.filter(l=>!l.dead).map(l=>l.x),[gap-100,gap+100]);
+      if (action==='换位') {
+        w.input.axisX=leg.side;
+        for(let i=0;i<14;i++)tick();
+        w.input.axisX=0;
+      }
+      until(()=>!e.data.tell || p.deathbombT>0);
+    } else {
+      assert.equal(rank,'磁环');
+      const spin=w.bullets.list.filter(b=>b.delay>0);
+      assert(spin.length>=3 && spin.every(b=>b.age<b.delay));
+      if (action==='换位') {
+        sealLion(w,e);
+        tick();tick();
+        assert(spin.every(b=>b.dead) && !w.nine.countered);
+      } else until(()=>p.deathbombT>0 || !p.alive);
+    }
+    assert.equal(!p.alive || p.deathbombT>0,action==='不动',rank+' '+difficulty+' '+action);
+  }
+}
+console.log('三档变阵通过，左右三环、双响换位、破影截针断网、双炮移缝、圈断磁环和撤招');
 const plain={seed:9,marks:[true,true,true],gold:[false,false,false],score:20000};
 const rare={...plain,gold:[true,false,false],score:2};
 assert(betterRun(rare,plain) && !betterRun(plain,rare));
@@ -196,7 +277,7 @@ const formations=new Set();
 for(let seed=0;seed<10000;seed++) {
   const a=nineRoute(seed), b=nineRoute(freshPlate(seed));
   for (const [zone,leg] of a.entries()) {
-    if (!leg.waves.some(([id],i)=>id!==b[zone].waves[i][0])) throw Error('同阵 '+seed);
+    if (leg.waves[1][0]===b[zone].waves[1][0]) throw Error('阵主没有换招 '+seed);
     for(const [id] of leg.waves) formations.add(zone+'-'+id);
   }
 }

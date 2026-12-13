@@ -23,13 +23,15 @@ npm run check:changed
 | 检查游戏资源 | `npm run lab -- test assets` | 清点运行时引用、文件头、摘要、图片尺寸与透明度，检查字体许可 |
 | 从标题到结局 | `npm run e2e` | 操作、输入切换、通关、重走旅途与结局 |
 | 分支或战斗机制有变动 | `npm run check:gameplay` | 核心玩法与普通难度通关 |
-| 火力、擦弹和回笔 | `npm run lab -- test firepower boss-builds graze brush-seals` | 实际命中、满级站桩时间、两套横斩搭配、金羽收放和近身接弹 |
+| 火力、擦弹和回笔 | `npm run lab -- test firepower boss-builds graze brush-seals` | 实际命中、四级与满级站桩时间、两套横斩搭配、金羽收放和近身接弹 |
 | 满级横扫 | `npm run lab -- test wave-pressure formations lantern-rank` | 三色横扫所有普通编队、基于实战碰撞遮罩统计发射与飞入下方四成的弹数、主动断阵和无伤通路 |
-| 短局连战 | `npm run lab -- test nine-patterns nine dry-nine --shots` | 三种破招、输入阵号、横竖屏、存档隔离和完整九阵试打 |
+| 短局连战 | `npm run lab -- test nine-patterns nine nine-plates dry-nine --shots` | 三位阵主变招、输入阵号、横竖屏、存档隔离、主动破招与三色站桩对照 |
 | 救桥和纸龙 | `npm run lab -- test bridge dragon --shots` | 多项合并去重，保留逐场证据。纸龙还会检查不同位置的出招机会 |
 | 检查工具本身 | `npm run test:tools` | 命令解析、版本、资源、进程、视频、字体、坏包等独立测试 |
 | 全量验收 | `npm run lab -- test all --keep-going` | 全部验证器、救桥首帧、录制预演、混音、构建版和单文件 |
 | 查有哪些入口 | `npm run lab -- list` | 组合、单项和录制脚本的实时清单 |
+
+调整武器、弹幕或首领前，先看[战斗实测](combat-balance.md)。常规检查抽测部分首领，完整对照还需跑 `--sweep`，观察不同距离、伙伴和移动后的结果。
 
 `check:changed` 合并暂存区、未暂存和未跟踪文件。用 `npm run check:changed -- --base HEAD~1` 覆盖最近一次提交，或传入已核对的分支名，从共同祖先开始计算差异。重命名检查新旧两端。只有文档改动或空工作区会提示未运行。选测按路径归组，改共享行为时应补跑对应场景。可用 `--plan` 预览。
 
