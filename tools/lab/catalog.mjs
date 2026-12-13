@@ -113,6 +113,8 @@ export function selectTests(paths) {
       rule(/\/stages\/stage[123](\.ts|_(enemies|extra|chase|convoy|stone|volley|web|haul))/,'formations','wave-pressure');
       rule(/\/(player|world|enemy|companion|progression|bullets|workshop)\.ts$/,'wave-pressure');
       rule(/stage1_boss/,'sparrow');
+      rule(/\/shot-pattern\.ts$/,'weapons','firepower','boss-builds','boss-pressure','nine-plates','wave-pressure','combat');
+      rule(/\/(test-options|shot-pattern)\.ts$/,'test-menu','file-test-menu','boss-movement');
       rule(/stage2(\.ts|_enemies)|field-goal\.ts/,'lantern-rank');
       rule(/\/(near-shots|touch)\.ts$/,'deathbomb','hit-view');
       rule(/\/main\.ts$/,'controls','input-handoff','touch');

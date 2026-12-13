@@ -1,5 +1,6 @@
 // 玩家「朱雀」：移动、倾斜、三色主武器、追踪墨矢、泼墨炸弹、决死回魂、死亡与重生。
-import { angleDiff, approach, clamp, deg } from '../core/math';
+import { angleDiff, approach, clamp } from '../core/math';
+import { BEAM_LOCK, beamRadius, FOCUS_SPREAD, RED_ANGLES, RED_COUNT, THUNDER_N, WEAPON_CYCLE, WING_ANGLES } from './shot-pattern';
 import { PK } from '../gl/particles';
 import { RS } from '../gl/ribbons';
 import { makeBolt, type Bolt } from './bolt';
@@ -50,20 +51,13 @@ function projectArc(src: number[], sx: number, sy: number, ex: number, ey: numbe
   return projectedArc;
 }
 
-// 每级加厚中羽，新羽从外侧加入。原有射线保持原位，避免升级令准星落空。
-const RED_COUNT = [3, 3, 5, 5, 7, 7, 9, 11];
-const RED_ANGLES = [0, 5, 11, 19, 26, 32].map(deg);
-const WING_ANGLES = [.35, 4.2, 10.5, 13.5, 16.5, 20, 24, 28, 32, 36, 40].map(deg);
-const BEAM_LOCK = .55;
 const BEAM_RELAY = .6;
 const BEAM_TOP = -60;
 const DEATHBOMB_WINDOW = { easy: .6, normal: .5, hard: .4 };
 const RESPAWN_BOMBS = 3;
-const THUNDER_N = [1, 1, 2, 2, 3, 3, 4, 5];
 const THUNDER_RANGE = 760;
 // 未锁定时三束短雷的相对落点，判定与绘制共用。
 const THUNDER_FAN = [[-70, -280], [0, -280], [70, -280]] as const;
-const WEAPON_CYCLE: readonly WeaponColor[] = ['red', 'blue', 'purple'];
 const WEAPON_COL: Record<WeaponColor, [number, number, number]> = {
   red: [2.2, 0.72, 0.16],
   blue: [0.14, 1.45, 1.05],
@@ -367,7 +361,7 @@ export class Player {
       const split = w.progression.has('R1');
       const volley: Volley = { split, hits: new Map() };
       const n = RED_COUNT[lv - 1];
-      const spread = this.focus ? .62 : 1;
+      const spread = this.focus ? FOCUS_SPREAD : 1;
       const g = this.gun('gun');
       const angles = split ? WING_ANGLES : RED_ANGLES;
       const center = 1.25 + (lv - 1) * .25;
@@ -540,7 +534,7 @@ export class Player {
     // 青光束：贯穿
     if (this.laserOn > 0 && this.weapon === 'blue' && this.firing) {
       const g = this.gun('gun');
-      const hw = (7 + lv * 2.2) * this.laserOn;
+      const hw = beamRadius(lv) * this.laserOn;
       const dps = (24 + (lv - 1) * 18 / 7) * (this.focus ? 1 : .82);
       this.beamEndY = BEAM_TOP;
       const endX = g.x + Math.tan(this.beamTilt) * (g.y - BEAM_TOP);
@@ -885,7 +879,7 @@ export class Player {
     // 青光束
     if (this.laserOn > 0) {
       const g = this.gun('gun');
-      const hw = (7 + this.power * 2.2) * this.laserOn;
+      const hw = beamRadius(this.power) * this.laserOn;
       const tanTilt = Math.tan(this.beamTilt), ey = this.beamEndY;
       const size = 9 + this.power * .5;
       const flow = w.brush.reducedMotion ? 0 : w.time;

@@ -85,6 +85,7 @@ try {
       g.onPause();
     });
     await delay(300);
+    assert.equal(await page.$('.scr.on:not([aria-hidden]) [data-action="edit-practice"]'), null, '失手练习沿用主线记录');
     await click('retry-practice');
     assert.deepEqual(await page.evaluate(()=>window.inspect()),setup);
     await page.evaluate(()=>__game.onQuitToTitle());

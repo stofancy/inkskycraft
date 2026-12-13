@@ -122,6 +122,21 @@ try {
   const retry = await tap(0);
   assert.ok(retry.state === 'playing' && retry.t < stopped.t && !retry.drawing);
 
+  // 手柄从暂停页调整演武行装。主炮行向左绕到雷弧，向上两次可直接到换装重试。
+  await tap(9); await delay(260);
+  await tap(13);
+  assert.match((await tap(13)).selected, /换装重试/);
+  assert.match((await tap(0)).selected, /主炮.*火羽/);
+  assert.match((await tap(14)).selected, /主炮.*雷弧/);
+  await tap(13);
+  assert.match((await tap(15)).selected, /火力.*二级/);
+  await tap(12); await tap(12);
+  assert.match((await tap(12)).selected, /换装重试/);
+  assert.equal((await tap(0)).state,'playing');
+  assert.deepEqual(await page.evaluate(()=>{
+    const w=__game.world;return [w.currentCheckpoint,w.player.weapon,w.player.power,w.player.missile];
+  }),['W01','purple',2,0],'手柄换装必须重回同一段');
+
   // 键盘刚按上，再用手柄向右 + R3，不能把两套输入拼成飞身追击。
   await practice();
   await page.keyboard.down('ArrowUp');

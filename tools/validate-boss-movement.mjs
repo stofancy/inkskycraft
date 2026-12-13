@@ -59,6 +59,32 @@ try {
         for(const code of held)press(code,false);
       }
 
+      // 远处的主雷仍能命中，但副雷够不到两翼。实际演武配置，松开集中沿中线前飞。
+      let wings;
+      if (diff==='normal') {
+        g.toTitle();
+        w.setDifficulty(diff);
+        g.onTestStart({chapter:1,checkpoint:'SPARROW',bossPhase:1,god:false,fullInk:false,fullBombs:false,
+          brushPower:1,bombLevel:1,weapon:'purple',power:4,missile:1,companions:[],passives:[]});
+        p.autoFire=true; p.y=990;
+        press('ShiftLeft',true);
+        until(()=>w.bossE&&w.bossPhaseLimit);
+        const b=w.bossE, at=w.t;
+        const parts=b.children.filter(e=>e.def.sprite==='b_sparrow_wing');
+        check(parts.length===2 && w.hud(60).boss.hint.includes('前飞'),'后排雷弧缺少断翼提示');
+        press('ShiftLeft',false);
+        hold('ArrowUp',54);
+        check(p.x===450 && Math.abs(p.y-612)<2 && !p.focus,'前飞距离或集中异常 '+[p.x,p.y,p.focus]);
+        let heart=false;
+        while(w.bossPhaseLimit&&b.data.phase===1&&b.hp>0&&w.t-at<17) {
+          tick();
+          check(safe(),'前飞连雷受击');
+          if (w.hud(60).boss?.hint?.includes('打红心')) heart=true;
+        }
+        wings=+(w.t-at).toFixed(2);
+        check(heart&&parts.every(e=>e.hp<=0)&&b.hp<=0,'未能断双翼并打破红心 '+[wings,b.hp,...parts.map(e=>e.hp)]);
+      }
+
       // 两张同色牌，默认伙伴。仍用方向键追打，保留判定，不能用受伤后的复飞撑过。
       function pursue(chapter,id,phase,power,missile,aim) {
         begin(chapter,id,phase,['R1','R4']);
@@ -203,7 +229,7 @@ try {
       }
       until(() => w.trial?.kind === 'boss', 600);
       check(safe(), '停火补救期间受击');
-      return { diff, locks,tower,hammers,lockWarning: warning.toFixed(2), featherWarning: warn.toFixed(2), gaze:gaze.toFixed(2), eyes: 3 };
+      return { diff, wings,locks,tower,hammers,lockWarning: warning.toFixed(2), featherWarning: warn.toFixed(2), gaze:gaze.toFixed(2), eyes: 3 };
     }, diff);
     console.log(result);
   }

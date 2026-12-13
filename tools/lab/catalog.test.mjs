@@ -100,6 +100,7 @@ test('关键模块选中自己的实战脚本，通关、机关和画面断言�
     'src/stages/test.ts':['test-menu','drill'],
     'src/ui/index.ts':['integration'],
     'src/game/player.ts':['piloting','combat','paper','firepower','graze'],
+    'src/game/shot-pattern.ts':['weapons','boss-pressure','boss-movement','firepower','wave-pressure','test-menu','file-test-menu'],
     'src/game/graze.ts':['graze','firepower','nine-plates'],
     'src/stages/nine-lion.ts':['nine-plates','nine-patterns','dry-nine'],
     'src/game/progression.ts':['progression','nine-patterns','nine-plates'],

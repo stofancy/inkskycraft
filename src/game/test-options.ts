@@ -1,4 +1,5 @@
 // 演武沿用关卡检查点和本局成长。招式 ID 与正式选牌共用。
+import type { WeaponColor } from '../types';
 import type { CompanionKind } from './companion';
 import { TEST_CHECKPOINTS, waveCheckpoint } from '../stages/checkpoints';
 import { STAGE1_ENCOUNTERS } from '../stages/stage1';
@@ -16,6 +17,9 @@ export interface TestRunOptions {
   fullInk: boolean;
   fullBombs: boolean;
   paperDecoy?: boolean;
+  weapon: WeaponColor;
+  power: number;
+  missile: number;
   brushPower: number;
   bombLevel: number;
   companions: CompanionKind[];
@@ -23,7 +27,7 @@ export interface TestRunOptions {
 }
 export function defaultTestOptions(): TestRunOptions {
   return { chapter: 1, checkpoint: 'start', bossPhase: 1, god: false, fullInk: false, fullBombs: false,
-    brushPower: 1, bombLevel: 1, companions: [], passives: [] };
+    weapon: 'red', power: 1, missile: 0, brushPower: 1, bombLevel: 1, companions: [], passives: [] };
 }
 
 const river = {

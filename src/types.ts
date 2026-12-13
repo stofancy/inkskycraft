@@ -177,6 +177,7 @@ export interface ScreenData {
   nine?: import('./game/nine-run').NineResult;
   retryLabel?: string;
   retryPractice?: () => void;
+  practiceGear?: import('./game/test-options').TestRunOptions;
   retryStage?: () => void;
   impact?: import('./game/impact').Impact;
   loss?: {

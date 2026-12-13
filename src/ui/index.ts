@@ -18,7 +18,8 @@ import { nineGoal, ninePanel, NINE_CSS } from './nine';
 import { racePanel, RACE_CSS } from './lantern-race';
 import { RESULT_SCENES, revealResults } from './results-art';
 import { relic } from './relics';
-import { passivePreview } from './passive-preview';
+import { firingPreview, passivePreview } from './passive-preview';
+import { WEAPON_CYCLE } from '../game/shot-pattern';
 import { TALENTS } from '../game/progression';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
 import { PAPER_PHASES } from '../stages/paper-battle';
@@ -454,7 +455,7 @@ export function createUI(): GameUI & PresentationUI {
       R.wseal.textContent = w[s.weapon];
       R.wseal.className = `wseal w-${s.weapon}`;
       R.lat.className = `lat w-${s.weapon}`;
-      R.weaponName.textContent = { red: '火羽', blue: '光束', purple: '雷弧' }[s.weapon];
+      R.weaponName.textContent = weaponNames[s.weapon];
       if (!first) motion.stamp(R.wseal);
     }
     if (prev.power !== s.power) {
@@ -1099,17 +1100,20 @@ export function createUI(): GameUI & PresentationUI {
   }
 
   // 三幕中的实际遭遇可直接开练，行装只在本页的演武中保留。
-  const testOptions = defaultTestOptions();
-  function buildTest(page: 'route' | 'gear' | 'talents' = 'route') {
+  let practice = defaultTestOptions();
+  const weaponNames = { red: '火羽', blue: '光束', purple: '雷弧' };
+  function buildTest(page: 'route' | 'gear' | 'talents' = 'route', draft?: typeof practice) {
+    const testOptions = draft ?? practice;
+    scr.scrollTop = 0;
     ik.append(scr);
     motion.clear(scr);
     scr.replaceChildren();
     scr.classList.add('practice-screen');
     const chapter = testOptions.chapter;
     const panel = h('section', 'practice-panel ' + page, '', scr);
-    const title = page === 'route' ? '演武' : page === 'gear' ? '演武准备' : '招式';
+    const title = page === 'route' ? '演武' : page === 'gear' ? draft ? '换装重试' : '演武准备' : '招式';
     const intro = page === 'route' ? '暂停可重试，演武不计入最高分。'
-      : page === 'gear' ? '只在演武中生效。' : '演武可同时练二选一的招式。进阶需搭配基础招式。';
+      : page === 'gear' ? draft ? '确认后从本段开头再战。' : '只在演武中生效。' : '演武可同时练二选一的招式。进阶需搭配基础招式。';
     h('header', '', '<h1>' + title + '</h1><p>' + intro + '</p>', panel);
     const main = h('div', 'practice-content', '', panel);
     const rs: Row[] = [];
@@ -1149,7 +1153,12 @@ export function createUI(): GameUI & PresentationUI {
       row.adjust = change;
       change(0);
     };
-    const back = () => buildTest();
+    const back = () => {
+      if (!draft) { buildTest(); return; }
+      show('pause', screenData, true);
+      focus(rows.findIndex(row => row.el.dataset.action === 'edit-practice'), false);
+      lockUntil = performance.now() + 150;
+    };
     let initialFocus = 0;
     if (page === 'route') {
       const scenes = h('div', 'practice-scenes', '', main);
@@ -1214,21 +1223,36 @@ export function createUI(): GameUI & PresentationUI {
       }
       const footer = h('div', 'practice-actions', '', panel);
       add(footer, 'gear', item('演武准备', () => buildTest('gear'),
-        '笔力 ' + testOptions.brushPower + ' · 泼墨 ' + testOptions.bombLevel + ' · 招式 ' + testOptions.passives.length + ' · 伙伴 ' + testOptions.companions.length));
+        weaponNames[testOptions.weapon] + ' ' + testOptions.power + ' · 追踪矢 ' + testOptions.missile +
+        ' · 笔 ' + testOptions.brushPower + ' · 泼 ' + testOptions.bombLevel));
       onBack = chapter === 4 ? () => select(3) : () => show('title', screenData, true);
       add(footer, 'back', item(chapter === 4 ? '返回第三幕' : '返回标题', onBack));
     } else if (page === 'gear') {
-      const levels = h('div', 'practice-list levels', '<h2>等级</h2>', main);
+      const levels = h('div', 'practice-list levels', '<h2>行装</h2>', main);
+      const pattern = h('section', 'firing-preview', '', main);
+      pattern.setAttribute('aria-label', '集中前后射路示意');
       const book = h('section', 'mantra-book', '', main);
-      for (const key of ['brushPower', 'bombLevel'] as const) {
-        const row = add(levels, key, item(key === 'brushPower' ? '笔力' : '泼墨', undefined, '等级'));
-        stepper(row, 5, testOptions[key] - 1, i => {
-          testOptions[key] = i + 1;
-          if (key === 'bombLevel') book.innerHTML = mantraBook(i + 1, device);
-          return CN[i + 1] + '级';
+      const paintShots = () => { pattern.innerHTML = firingPreview(testOptions, motion.reduced); };
+      const weapon = add(levels, 'weapon', item('主炮', undefined, '颜色'));
+      stepper(weapon, WEAPON_CYCLE.length, WEAPON_CYCLE.indexOf(testOptions.weapon), (i, changed) => {
+        testOptions.weapon = WEAPON_CYCLE[i];
+        if (changed) paintShots();
+        return weaponNames[testOptions.weapon];
+      });
+      weapon.activate = () => weapon.adjust!(1);
+      for (const [key, label, base, n] of [
+        ['power', '火力', 1, 8], ['missile', '追踪矢', 0, 5], ['brushPower', '笔力', 1, 5], ['bombLevel', '泼墨', 1, 5],
+      ] as const) {
+        const row = add(levels, key, item(label, undefined, '等级'));
+        stepper(row, n, testOptions[key] - base, (i, changed) => {
+          const level = testOptions[key] = i + base;
+          if (key === 'bombLevel') book.innerHTML = mantraBook(level, device);
+          else if (changed && key !== 'brushPower') paintShots();
+          return level ? CN[level] + (key === 'missile' ? '阶' : '级') : '不带';
         });
         row.activate = () => row.adjust!(1);
       }
+      paintShots();
       const assists = h('div', 'practice-list assists', '<h2>辅助</h2>', main);
       toggle(assists, 'paperDecoy', '纸替身', () => !!testOptions.paperDecoy, v => testOptions.paperDecoy = v);
       for (const [key, label] of [['god', '无敌'], ['fullInk', '墨量常满'], ['fullBombs', '泼墨常满']] as const) {
@@ -1245,8 +1269,14 @@ export function createUI(): GameUI & PresentationUI {
         });
       }
       const footer = h('div', 'practice-actions', '', panel);
-      add(footer, 'talents', item('选取招式', () => buildTest('talents'), '已学 ' + testOptions.passives.length + ' 式'));
-      add(footer, 'back', item('返回演武', back));
+      add(footer, 'talents', item('选取招式', () => buildTest('talents', draft), '已学 ' + testOptions.passives.length + ' 式'));
+      if (draft) {
+        add(footer, 'apply', item('换装重试', () => {
+          practice = draft;
+          ev.onTestStart?.(practice);
+        }));
+      }
+      add(footer, 'back', item(draft ? '返回暂停' : '返回演武', back));
       onBack = back;
     } else {
       for (const t of TALENTS) {
@@ -1257,7 +1287,7 @@ export function createUI(): GameUI & PresentationUI {
         row.el.querySelector('.mk')!.innerHTML = passiveIcon(t.id, t.icon);
         h('p', '', esc(t.description), row.el);
       }
-      onBack = () => buildTest('gear');
+      onBack = () => buildTest('gear', draft);
       add(panel, 'back', item('返回准备', onBack));
     }
     setMenu(rs);
@@ -1431,6 +1461,16 @@ export function createUI(): GameUI & PresentationUI {
       const retry = item(screenData.retryLabel ?? '重试本段', screenData.retryPractice);
       retry.el.dataset.action = 'retry-practice';
       rs.splice(1, 0, retry);
+      const gear = screenData.practiceGear;
+      if (gear) {
+        const edit = item('换装重试', () => {
+          clearScreen();
+          scr.classList.add('on');
+          buildTest('gear', structuredClone(gear));
+        });
+        edit.el.dataset.action = 'edit-practice';
+        rs.splice(2, 0, edit);
+      }
     }
     rs.forEach((r) => menu.appendChild(r.el));
     setMenu(rs);

@@ -29,6 +29,7 @@ import { Item, Items } from './items';
 import { Mantra } from './mantra';
 import { PaperDecoy } from './paper-decoy';
 import { Player } from './player';
+import { THUNDER_N } from './shot-pattern';
 import { ImpactHistory, type Impact } from './impact';
 import { Progression } from './progression';
 import { CompanionSystem } from './companion';
@@ -1099,6 +1100,11 @@ export class World implements G {
     let hint = b.data.hudHint ?? b.data.weakLabel;
     if (b.data.tell?.kind==='sun' && this.grazeBurst.feathers===3) {
       hint='三羽已齐，等日蚀再用';
+    } else if (active && b.def.sprite === 'b_sparrow_body' && b.data.phase === 1 && b.data.shotArmor < 1 &&
+        this.player.weapon === 'purple' && THUNDER_N[this.player.power - 1] > 1) {
+      // 收甲时后排常只能锁到一个目标。换色、收翼或断翼后，仍显示本来的破招提示。
+      hint = this.player.y > 820 ? '前飞到中场，松开集中'
+        : this.player.focus ? '松开集中，连雷断翼' : '连雷断翼，收翼打红心';
     } else if (this.stageIndex === 3 || this.stageIndex === 4) {
       const cue = this.enemies.find(e => !e.dead && (e.data.cue === 'arrayEye' ||
         (e.data.cue === 'lightning' && e.data.linkTo != null)));

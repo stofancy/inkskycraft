@@ -1,3 +1,6 @@
+import { BEAM_LOCK, beamRadius, FOCUS_SPREAD, RED_ANGLES, RED_COUNT, THUNDER_N, WING_ANGLES } from '../game/shot-pattern';
+import type { TestRunOptions } from '../game/test-options';
+
 // 小卷轴与战场同向。每张卡片的动作共用一条 SVG 时间轴，移除卡片即停止。
 // 坐标用 240 × 150，时间用百分比。静帧单独选取能看清攻击来向和命中结果的位置。
 const paper = '#fff1ca', gold = '#ffd578', fire = '#ff8051', jade = '#77ead1', sky = '#91ddf3', violet = '#dcbbff';
@@ -350,4 +353,63 @@ export function passivePreview(kind: string, icon: string, reduced = false): str
   const duration = kind === 'echo' || kind === 'chain' ? 3.2 : kind === 'split' ? 3.6 : 4;
   const body = scenes[kind]?.(new Scene(reduced, duration)) ?? at(120, 86, ship);
   return `<div class="passive-preview"><span>效果示意 · ${icon}</span><svg viewBox="0 0 240 150" aria-hidden="true" focusable="false"><g fill="none" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg></div>`;
+}
+
+// 演武准备。两张小图共用同一组战机位置，方便看清集中前后的变化。
+// 只让笔锋沿射路流动，不在菜单中启动战场或另一套帧循环。
+export function firingPreview(options: TestRunOptions, reduced: boolean): string {
+  const { weapon, power, missile, passives } = options;
+  const split = passives.includes('R1'), relay = passives.includes('B1');
+  const red = weapon === 'red', blue = weapon === 'blue';
+  const count = RED_COUNT[power - 1], targets = THUNDER_N[power - 1];
+  const number = red ? '火羽 ' + (split ? count * 2 : count) + ' 路' : blue ? '光束贯穿' : '雷弧锁 ' + targets + ' 敌';
+  const note = red ? split ? '松开扫两翼。集中后三羽同中一敌，炸出金花。' : '松开扫两翼。集中收拢火羽，瞄准亮起的弱点。'
+    : blue ? relay ? '集中横移，斜扫邻列。短时换靶保留金芯。'
+      : '对准同一目标集中 ' + BEAM_LOCK + ' 秒，光芯转金，伤害提高。'
+    : targets === 1 ? '飞近才能锁敌。三级起，松开集中能同时追击多敌。' : '飞近后松开集中，分雷打多敌。集中时首雷更强。';
+  const s = new Scene(reduced, 1.2);
+  function study(focus: boolean) {
+    let lines = '', foes = '';
+    if (red) {
+      const angles = split ? WING_ANGLES : RED_ANGLES;
+      const n = split ? count : (count + 1) / 2;
+      for (let i = 0; i < n; i++) {
+        const dx = (11 + 86 * Math.tan(angles[i])) * (focus ? FOCUS_SPREAD : 1);
+        const offset = split ? 1.4 + i * .8 : i * .7;
+        const x = i || split ? dx + offset : 0;
+        const d = 'M' + offset + ' 94L' + x.toFixed(2) + ' 11';
+        const ray = path(d, i ? fire : paper, (i ? 1.75 : 2.8 + power * .18) * (split ? .75 : 1));
+        lines += x ? mirrors(ray) : ray;
+      }
+      lines = '<g transform="translate(108 0)" stroke-dasharray="9 8">' + s.track('stroke-dashoffset', [[0, 0], [100, -68]]) + lines + '</g>';
+      for (const side of [-1, 0, 1]) foes += at(108 + side * 53, side ? 37 : 17, kite, .77);
+    } else if (blue) {
+      const dx = relay && focus ? 14 : 0;
+      const d = 'M108 94L' + (108 + dx) + ' 5';
+      lines = '<g opacity=".36">' + path(d, sky, beamRadius(power) * .86) + '</g>' + path(d, jade, 3.8);
+      if (focus) lines += '<g>' + s.track('opacity', [[0, .2], [46, 1], [90, 1], [100, .2]]) + path(d, gold, 2.5) + '</g>';
+      foes = at(108 + dx * .44, 54, kite, .75) + at(108 + dx * .86, 17, kite, .75);
+    } else {
+      const points = [[108, 60], [68, 35], [149, 30], [32, 14], [186, 59]];
+      for (let i = 0; i < targets; i++) {
+        const [x, y] = points[i], [from, start] = i === 0 ? [108, 94] : points[0];
+        const dx = x - from, dy = y - start;
+        const d = 'M' + from + ' ' + start + 'l' + (dx * .33 - 6) + ' ' + (dy * .42 - 4)
+          + 'l' + (dx * .18 + 10) + ' ' + (dy * .13 + 5) + 'L' + x + ' ' + y;
+        const size = focus && targets > 1 ? i ? 1.6 : 6 : 3.5;
+        lines += path(d, violet, size) + path(d, paper, size * .36);
+        foes += at(x, y, kite, .64);
+      }
+      lines = '<g>' + s.track('opacity', [[0,.75],[25,1],[53,.64],[82,1],[100,.75]]) + lines + '</g>';
+    }
+    let arrows = '';
+    for (let i = 0; i < missile; i++) {
+      arrows += path('M17 ' + (95 + i * 1.9) + 'Q' + (55 + i * 12) + ' 98 ' + (75 + i * 6) + ' 27', gold, 1.7);
+    }
+    if (arrows) lines += '<g transform="translate(108 0)" stroke-dasharray="6 22">' +
+      s.track('stroke-dashoffset', [[0, 0], [100, -84]]) + mirrors(arrows) + '</g>';
+    return '<figure><svg viewBox="0 0 216 125" aria-hidden="true" focusable="false"><g fill="none" stroke-linecap="round" stroke-linejoin="round">' +
+      foes + lines + at(108, 101, ship, .86) + '</g></svg><figcaption>' + (focus ? '按住集中' : '松开集中') + '</figcaption></figure>';
+  }
+  return study(false) + study(true) + '<div><b>' + number + (missile ? ' · 追踪矢 ' + missile * 2 + ' 支' : '') + '</b><p>' + note + '</p></div>';
 }

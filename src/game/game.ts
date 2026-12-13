@@ -17,6 +17,7 @@ import { TEST_CHECKPOINTS } from '../stages/checkpoints';
 import { FINAL_TEST_STAGE } from '../stages/stage3';
 import { TALENTS } from './progression';
 import { lossPractice, type TestRunOptions } from './test-options';
+import { WEAPON_CYCLE } from './shot-pattern';
 import { ACTIVE_MOVES } from './moves';
 import { COMPANION_UPGRADES } from './companion';
 
@@ -145,12 +146,19 @@ export class Game implements UIEvents {
   }
 
   onTestStart(options: TestRunOptions): void {
-    if (this.state !== 'title') return;
+    // 只有演武可以从暂停页换装重试。失手演练必须还原主线的行囊和援手。
+    if (this.state === 'paused' && this.testRun && !this.drill) {
+      const { chapter, checkpoint, bossPhase } = this.testRun;
+      options = { ...options, chapter, checkpoint, bossPhase };
+    } else if (this.state !== 'title') return;
     const entry = TEST_CHECKPOINTS[options.chapter]?.find((p) => p.id === options.checkpoint);
     if (!entry) return;
     const selected = structuredClone(options);
     selected.bossPhase = Math.max(1, Math.min(entry.phases ?? 1, Math.trunc(selected.bossPhase) || 1));
-    const level = (n: number) => Math.min(5, Math.max(1, Math.trunc(n) || 1));
+    const level = (n: number, max = 5, min = 1) => Math.min(max, Math.max(min, Math.trunc(n) || min));
+    if (!WEAPON_CYCLE.includes(selected.weapon)) selected.weapon = 'red';
+    selected.power = level(selected.power, 8);
+    selected.missile = level(selected.missile, 4, 0);
     selected.brushPower = level(selected.brushPower);
     selected.bombLevel = level(selected.bombLevel);
     selected.companions = [...new Set(selected.companions)].filter((k) => ['chiyan', 'laodun', 'moyuan', 'suanpan'].includes(k)).slice(0, 2);
@@ -183,6 +191,7 @@ export class Game implements UIEvents {
       settings: this.settings, moves: this.moveCards(), loadout: this.loadout(),
       impact: w.lastImpact, stopTrip: w.returnTrip?.finish,
       retryLabel: run ? '同阵重开' : undefined,
+      practiceGear: this.drill ? undefined : this.testRun ?? undefined,
       retryPractice: run ? () => { if (w.nine === run) this.onNineStart(run.seed); }
         : w.race ? () => this.onRaceStart() : this.testRun ? () => {
         if (this.state === 'paused' && this.testRun) this.beginPractice(this.testRun);
@@ -431,6 +440,9 @@ export class Game implements UIEvents {
         w.rescued = this.drill.rescued;
         w.chapterPath = structuredClone(this.drill.path);
       } else {
+        w.player.weapon = test.weapon;
+        w.player.power = test.power;
+        w.player.missile = test.missile;
         w.companions.setTestSelection(test.companions);
         w.progression.brushLevel = test.brushPower;
         w.progression.bombLevel = test.bombLevel;

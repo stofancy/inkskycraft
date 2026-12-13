@@ -1,6 +1,6 @@
 // 演武以三幅竖画选幕。常用练习直达，行装和招式另页展开。
 export const PRACTICE_CSS = /* css */ `
-.scr.practice-screen{position:absolute;z-index:20;overflow:auto;justify-content:safe center;
+.scr.practice-screen{position:absolute;z-index:20;overflow:auto;touch-action:pan-y;justify-content:safe center;
   background:linear-gradient(110deg,#09141ed4,#10171df5),url('art/panoramas/stage1-dawn.webp') center/cover}
 .practice-panel{flex:none;width:min(91vw,126vh,1380px);font-size:clamp(14px,min(1.85vh,1.5vw),22px);
   line-height:1.45;padding:1.2em 0;--line:#d5b5785c;--lit:#ffdc97}
@@ -43,14 +43,28 @@ export const PRACTICE_CSS = /* css */ `
 .practice-actions{margin-top:1.4em;padding:.85em 0;justify-content:space-between;border-block:1px solid var(--line)}
 .practice-actions .mi{gap:1.15em}.practice-actions .mi:first-child .ml{color:var(--lit)}
 .practice-panel .hint{position:static;margin-top:1.4em;opacity:1;font-size:.87em;letter-spacing:.08em;color:#cebea3}
-.practice-panel.gear{width:min(88vw,94vh,1010px)}
-.practice-panel.gear .practice-content{grid-template-columns:1fr 1fr;row-gap:1.25em;
-  grid-template-areas:"levels mates" "assists mates" "spell spell"}
+.practice-panel.gear{width:min(92vw,119vh,1270px);padding-block:.8em}
+.practice-panel.gear header{padding-bottom:.7em;margin-bottom:1em}
+.practice-panel.gear .practice-content{grid-template-columns:1.15fr .8fr 1fr;gap:1em 2.55em;
+  grid-template-areas:"levels assists mates" "study study study" "spell spell spell"}
+.practice-panel.gear .practice-actions{margin-top:.7em;padding:.56em 0}
+.practice-panel.gear .hint{margin-top:.9em}
+.practice-panel .levels .ms:has(+.practice-step){min-width:3.3em;text-align:center}
+.practice-panel .levels .mi{padding-inline:.4em;gap:.4em}
+.practice-panel .mi[data-practice=apply]{color:var(--lit);background-color:#8f311c69}
+.firing-preview{grid-area:study;display:grid;align-items:center;grid-template-columns:1fr 1fr 1.5fr;
+  border-top:1px solid var(--line);padding-top:.8em;gap:1em}
+.firing-preview figure{margin:0;display:flex;align-items:center;gap:.35em}
+.firing-preview svg{width:9.4em;max-width:66%;background:radial-gradient(ellipse,#15566151 0%,transparent 75%)}
+.firing-preview figcaption{color:#ddd0b1;letter-spacing:.06em;font-size:.93em}
+.firing-preview b{color:var(--lit);font-size:1.14em;letter-spacing:.08em}
+.firing-preview p{margin:.35em 0 0;line-height:1.56;color:#decfbb;text-wrap:balance}
+.practice-panel .practice-note{letter-spacing:0;padding:.35em .65em .85em}
 .practice-panel .levels{grid-area:levels}
 .practice-panel .assists{grid-area:assists}
 .practice-panel .mates{grid-area:mates}
 .practice-panel .mantra-book{grid-area:spell;margin-top:0}
-.practice-note{color:#d2cab8;padding:.35em 1.8em .85em}
+.practice-note{color:#d2cab8}
 .practice-panel.talents .practice-content{grid-template-columns:repeat(2,1fr);gap:.37em 1.7em}
 .practice-panel.talents .mi:not([data-practice=back]){display:grid;grid-template-columns:auto 1fr auto;gap:.18em .65em;
   border-bottom:1px solid var(--line);padding:.42em}
@@ -69,9 +83,17 @@ export const PRACTICE_CSS = /* css */ `
   .practice-panel header h1{font-size:2.1em}.practice-panel header p{font-size:.94em}
   .practice-panel .mi{min-height:2.56em}.practice-panel .mi+h2{margin-top:.5em}
   .practice-panel .mi .ms{font-size:.85em}
-  .practice-panel.gear .practice-content{grid-template-areas:"levels" "spell" "assists" "mates";gap:.7em}
+  .practice-panel.gear .practice-content{grid-template-areas:"levels" "study" "assists" "mates" "spell";gap:.7em}
+  .firing-preview{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6em}
+  .firing-preview figure{flex-direction:column}
+  .firing-preview svg{max-width:94%;width:10em}
+  .firing-preview div{grid-column:1/-1;text-align:center}
+  .firing-preview p{margin:.25em auto 0}
+  .practice-panel.gear .practice-actions{position:sticky;bottom:0;background:#0d1820;z-index:1;gap:.2em}
+  .practice-panel.gear .practice-list .mi{scroll-margin-block-end:5em}
+  .practice-panel.gear .practice-actions .mi{min-height:44px;font-size:1.07em;letter-spacing:.03em}
   .practice-panel :is(.assists,.mates){display:grid;grid-template-columns:repeat(2,1fr);gap:.1em .55em}
-  .practice-panel .assists{grid-template-columns:repeat(3,1fr)}
+  .practice-panel .assists{grid-template-columns:repeat(2,1fr)}
   .practice-panel :is(.assists,.mates) h2{grid-column:1/-1}
   .practice-panel :is(.assists,.mates) .mi{font-size:1.06em;letter-spacing:0;min-height:44px;padding:.25em;gap:.26em}
   .practice-panel .practice-note{grid-column:1/-1;padding:0;margin-top:-.1em}
@@ -86,12 +108,10 @@ export const PRACTICE_CSS = /* css */ `
 @media(max-width:740px) and (orientation:landscape){
   .practice-panel.gear{font-size:13px;width:94vw}
   .practice-panel.gear header{margin-bottom:.6em;padding-bottom:.5em}
-  .practice-panel.gear .practice-content{grid-template-columns:minmax(14em,.8fr) 1fr;
-    grid-template-areas:"levels spell" "assists spell" "mates mates";gap:.6em 1.6em}
-  .practice-panel .assists{grid-template-columns:1fr}
-  .practice-panel .mates{grid-template-columns:repeat(4,1fr)}
+  .practice-panel.gear .practice-content{grid-template-columns:minmax(16em,.9fr) 1.1fr;
+    grid-template-areas:"levels study" "assists mates" "spell spell";gap:.8em 1.5em}
+  .practice-panel :is(.assists,.mates){grid-template-columns:1fr}
   .practice-panel .levels .ms:has(+.practice-step){min-width:3.4em}
-  .practice-panel .mantra-book{padding-top:0;border:0}
 }
 @media(pointer:coarse){.practice-panel .hint{display:none}}
 `;

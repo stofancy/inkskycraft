@@ -68,6 +68,7 @@ try {
       bodyCount: w.contentStats.bodies, score: w.score, hiScore: w.hiScore, saved: localStorage.getItem('inksky.hiscore.v1'),
       boss: b ? { name: b.def.boss.name, phase: b.data.phase, start: b.data.startPhase } : null,
       options: g.testRun, ink: w.player.ink, bombs: w.player.bombs, invuln: w.player.invuln,
+      firing: [w.player.weapon, w.player.power, w.player.missile],
       companions: w.hud(60).companions.map(c => c.kind), passives: [...w.progression.talents.keys()],
       brushLevel: w.progression.brushLevel, bombLevel: w.progression.bombLevel, credits: w.shop.credits,
     };
@@ -136,6 +137,25 @@ try {
   }
   await choose('stage-1');
   await choose('gear');
+  const diagram = () => page.$eval(screen + '.firing-preview', e => ({
+    title:e.querySelector('b').textContent, note:e.querySelector('p').textContent, views:e.querySelectorAll('svg').length,
+    animated:e.querySelectorAll('animate,animateTransform').length,
+  }));
+  const first = await diagram();
+  assert.equal(first.title, '火羽 3 路');
+  assert.equal(first.views, 2);
+  assert.equal(first.animated, 0, '减动态时射路图不应播放');
+  await change('power', true);
+  await change('missile', true);
+  assert.equal((await diagram()).title, '火羽 11 路 · 追踪矢 8 支');
+  await shot('max-feathers');
+  await change('weapon');
+  assert.match((await diagram()).note, /0\.55 秒/);
+  await shot('beam');
+  await change('power');
+  await change('missile');
+  await change('weapon', true);
+  assert.deepEqual(await diagram(), first);
   await change('brushPower', true);
   await change('bombLevel');
   for (const name of ['god', 'fullInk', 'fullBombs', 'chiyan', 'laodun', 'moyuan']) await choose(name);
@@ -167,6 +187,7 @@ try {
   assert.deepEqual(s.companions, ['chiyan', 'laodun']);
   assert.deepEqual(s.passives, skills);
   assert.equal(s.brushLevel, 5);
+  assert.deepEqual(s.firing, ['red',1,0]);
   assert.equal(s.bombLevel, 2);
   await page.evaluate(() => { const p = window.__game.world.player; p.ink = .1; p.bombs = p.invuln = 0; });
   await ticks(1);
@@ -290,6 +311,46 @@ try {
       assert.equal(retry.boss?.phase, phase);
       assert.ok(retry.time < s.time);
       report.checks.push('演武准备、键盘重试保留铜雀第三阶段');
+
+      // 换装前取消不会改写重试点，确认才替换演武配置。上下移动和确认键仍可达。
+      const edit = screen + '[data-action="edit-practice"]';
+      await key('Escape');
+      await delay(260);
+      await key('ArrowDown'); await key('ArrowDown');
+      assert.ok(await page.$(edit + '.on'));
+      await key('Enter');
+      await change('weapon', true);
+      await choose('talents'); await choose('T1');
+      await key('Escape'); await key('Escape');
+      assert.ok(await page.$(edit + '.on'));
+      assert.deepEqual((await state()).options, retry.options, '取消换装不应修改演武');
+      await delay(260);
+      await page.click(edit);
+      assert.match((await diagram()).title, /火羽 6 路/);
+      await key('ArrowLeft');
+      for (let i=0; i<3; i++) await change('power');
+      await change('missile');
+      assert.equal((await diagram()).title,'雷弧锁 2 敌 · 追踪矢 2 支');
+      await shot('rearm');
+      await choose('apply');
+      assert.deepEqual((await state()).firing, ['purple',4,1]);
+      await ticks(60*5);
+      const again = await state();
+      assert.equal(again.checkpoint, 'SPARROW');
+      assert.equal(again.boss.start, 3);
+      assert.deepEqual(again.options.passives, skills);
+      await page.evaluate(() => Object.assign(__game.world.player, {power:2, weapon:'red', missile:0}));
+      await key('Escape');
+      await delay(260);
+      await page.click(screen + '[data-action="retry-practice"]');
+      assert.deepEqual((await state()).firing, ['purple',4,1]);
+      report.checks.push('换装预览、取消与同段重开，后续重试沿用新行装');
+      // 后续段沿用开头的配置，避免改变原来的伤害和时序。
+      await key('Escape'); await delay(260); await page.click(edit);
+      await change('weapon');
+      for (let i=0; i<3; i++) await change('power',true);
+      await change('missile',true); await choose('apply');
+      assert.deepEqual((await state()).firing, ['red',1,0]);
     }
   }
   await page.evaluate(() => { const g = window.__game; g.world.addScore(500000); g.toGameOver(); });
@@ -299,12 +360,14 @@ try {
   await ticks(30);
   s = await state();
   assert.equal(s.options, null);
+  assert.deepEqual(s.firing, ['red',1,0]);
   assert.equal(s.chapter, 1);
   assert.equal(s.companions.length, 4);
   assert.deepEqual(s.passives, []);
   assert.ok(s.ink < 1 && s.bombs < 7 && s.brushLevel === 1 && s.bombLevel === 1);
   await key('Escape');
   assert.equal(await page.$(screen + '[data-action="retry-practice"]'), null);
+  assert.equal(await page.$(screen + '[data-action="edit-practice"]'), null);
   await page.evaluate(() => { const g = window.__game; g.world.addScore(12345); g.onQuitToTitle(); });
   assert.equal((await state()).saved, '12345', '正式局仍可保存纪录');
   await title('演 武');
@@ -327,9 +390,28 @@ try {
   await title('演 武');
   await page.tap(selector('stage-3'));
   await routeShot('390');
+  await page.tap(selector('gear'));
+  await page.tap(selector('weapon') + ' .practice-step:last-of-type');
+  await page.tap(selector('power') + ' .practice-step:first-of-type');
+  await page.tap(selector('missile') + ' .practice-step:first-of-type');
+  assert.equal((await diagram()).title,'光束贯穿 · 追踪矢 8 支');
+  await shot('gear-390');
+  assert.ok(await page.$eval(screen + '.gear', el => el.scrollWidth<=el.clientWidth+1));
+  await page.tap(selector('back'));
   await page.tap(selector('W11'));
   await ticks(3);
   assert.equal((await state()).checkpoint, 'W11', '手机轻触直达引雷');
+  assert.deepEqual((await state()).firing, ['blue',8,4]);
+  await page.evaluate(()=>__game.onPause());
+  await delay(280);
+  await page.tap(screen + '[data-action="edit-practice"]');
+  await page.tap(selector('weapon') + ' .practice-step:last-of-type');
+  await shot('rearm-390');
+  await page.tap(selector('apply'));
+  assert.deepEqual((await state()).firing, ['purple',8,4]);
+  await page.evaluate(()=>__game.onQuitToTitle());
+  await title('开 始'); await ticks(3);
+  assert.deepEqual((await state()).firing, ['red',1,0], '换装不能带入主线');
   assert.deepEqual(errors, []);
   report.status = 'passed';
 } catch (e) {
