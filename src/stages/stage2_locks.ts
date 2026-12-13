@@ -76,7 +76,7 @@ export function shield(target:Enemy){
 
 // 直接命中同一颗塔心或实珠。断缆和射击镜架共用战斗阶段，超时后仍能完成未拆的机关。
 export function* expose(g:G,body:Enemy,target:Enemy,phase:PhaseOpts,attack:()=>Co,
-  opts:{boat?:Enemy;phantoms?:Enemy[];opening?:Generator<unknown,number,unknown>}={}):Co {
+  opts:{boat?:Enemy;phantoms?:Enemy[];opening?:Generator<unknown,number,unknown>;final?:boolean}={}):Co {
   const tower=target.def.sprite===core.sprite;
   const opening=opts.opening;
   const aim=tower ? '射击塔心' : opening ? '从灯舟一侧射击实珠' : '射击双波纹里的实珠';
@@ -136,6 +136,7 @@ export function* expose(g:G,body:Enemy,target:Enemy,phase:PhaseOpts,attack:()=>C
   const broken=yield* g.phase(body,phase,function*(){
     target.phaseLock=true;
     target.hp=target.maxHp=body.maxHp;
+    if(opts.final)body.data.finalLock=target;
     if(opts.boat){
       const turned=yield* turnTide(g,opts.boat,target,!tower);
       body.data.tideTurned=turned;

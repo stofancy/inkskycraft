@@ -82,16 +82,23 @@ async function boot(): Promise<void> {
   canvas.addEventListener('pointerdown', e => {
     if (game?.state !== 'playing' || e.button !== 0) return;
     const [x, y] = point(e);
-    if (x >= 0 && x <= 900 && y >= 0 && y <= 1200 && brush.pointerDown(e.pointerId, x, y)) {
+    if (x >= 0 && x <= 900 && y >= 0 && y <= 1200 && brush.pointerDown(e.pointerId, x, y, e.timeStamp)) {
       canvas.setPointerCapture(e.pointerId);
       unlock();
     }
   });
+  const dragPoint = (e: PointerEvent, end = false) => {
+    const [x, y] = point(e);
+    brush.pointerMove(e.pointerId, Math.max(0, Math.min(900, x)), Math.max(0, Math.min(1200, y)), end, e.timeStamp);
+  };
   const drag = (e: PointerEvent) => {
     if (game?.state !== 'playing') return brush.cancelPointer(e.pointerId);
     if (!brush.active) return;
-    const [x, y] = point(e);
-    brush.pointerMove(e.pointerId, Math.max(0, Math.min(900, x)), Math.max(0, Math.min(1200, y)), e.type === 'pointerup');
+    // 浏览器常把一帧内的多个笔尖位置合并。逐点还原转折，避免快画的弧线被切成直线。
+    const samples = e.type === 'pointermove' ? e.getCoalescedEvents?.() : undefined;
+    if (samples?.length) {
+      for (const sample of samples) dragPoint(sample);
+    } else dragPoint(e, e.type === 'pointerup');
   };
   canvas.addEventListener('pointermove', drag);
   canvas.addEventListener('pointerup', drag);
@@ -151,8 +158,9 @@ async function boot(): Promise<void> {
     if (document.hidden) release();
     resetClock();
   });
-  window.addEventListener('blur', resetClock);
-  window.addEventListener('focus', resetClock);
+  let lostFocus = false;
+  window.addEventListener('blur', () => { lostFocus = !document.hasFocus(); resetClock(); });
+  window.addEventListener('focus', () => { lostFocus = false; resetClock(); });
   window.addEventListener('pageshow', resetClock);
 
   const frame = (now: number) => {
@@ -160,6 +168,8 @@ async function boot(): Promise<void> {
       requestAnimationFrame(frame);
       return;
     }
+    // 并排窗口或点击地址栏时仍有动画帧，玩家却收不到按键。保留现场，回焦后手动续战。
+    if (lostFocus && game!.state === 'playing') game!.onPause();
     const dt = last === undefined ? 0 : Math.max(0, (now - last) / 1000);
     last = now;
     if (game!.world.mantra.cast) game!.world.mantra.observeFrameTime(dt * 1000);

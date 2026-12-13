@@ -34,7 +34,7 @@ try {
       const g = window.__game, w = g.world, i = g.input;
       for (let j = 0; j < n; j++) { i.poll(); g.update(1 / 60); }
       return {
-        state: g.state, device: i.device, ax: i.axisX, x: w.player.x, t: w.t,
+        state: g.state, device: i.device, ax: i.axisX, ay: i.axisY, x: w.player.x, t: w.t,
         bombs: w.player.bombs, drawing: w.brush.active, last: w.moves.lastId,
         selected: document.querySelector('.scr.on:not([aria-hidden]) .on')?.textContent,
       };
@@ -70,6 +70,25 @@ try {
   await step(1, neutral);
   assert.ok((await step(2, [-.7, 0])).ax < 0);
   assert.ok((await step(2, [-.25, 0])).ax < 0);
+
+  // 反向急停以最后按下的键为准，松开后仍能接回最初方向。两个方向同帧按下保持中立。
+  await step(1, neutral);
+  assert.equal((await step(1, [0, 0, 14, 15])).ax, 0);
+  assert.equal((await step(1, [0, 0, 15])).ax, 1);
+  assert.equal((await step(4, [0, 0, 14, 15])).ax, -1);
+  assert.equal((await step(1, [0, 0, 15])).ax, 1);
+  assert.equal((await step(1, [0, 0, 13])).ay, 1);
+  assert.equal((await step(2, [0, 0, 12, 13])).ay, -1);
+  assert.equal((await step(1, [0, 0, 13])).ay, 1);
+  await step(1, neutral);
+  for (const key of ['KeyA', 'KeyD', 'ArrowLeft']) await page.keyboard.down(key);
+  assert.equal((await step()).ax, -1);
+  await page.keyboard.up('ArrowLeft');
+  assert.equal((await step()).ax, 1);
+  await page.keyboard.up('KeyD');
+  assert.equal((await step()).ax, -1);
+  await page.keyboard.up('KeyA');
+  await step(1, neutral);
 
   // RT 执笔时切出。后台按 B、推摇杆，切回来不能扣泼墨或提交刚才那一笔。
   const held = await step(5, [-.4, 0, 7]);

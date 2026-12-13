@@ -43,10 +43,14 @@ try {
     const g = window.__game;
     const ctx = document.getElementById('ink-guide').getContext('2d');
     const fill = ctx.fillText;
-    let label = '';
-    ctx.fillText = (s,x,y) => { if (x === 450 && y >= 866) label = s; };
+    // 纠错在第一行，求助和撤离倒数另起一行。两行都要真实绘出并分别校验。
+    const lines = [];
+    ctx.fillText = (s,x,y,...args) => {
+      if (x === 450 && y >= 866) lines.push(s);
+      fill.call(ctx,s,x,y,...args);
+    };
     try { g.inkGuide.render(g.world, true); } finally { ctx.fillText = fill; }
-    return label;
+    return lines.join('\n');
   });
   const state = () => page.evaluate(()=>{
     const g=window.__game, w=g.world, b=w.bridge;
@@ -107,6 +111,8 @@ try {
   assert.match(await hint(),/松手/,'反向划过也能提示松手');
   await page.mouse.up();
   assert.match(await hint(),/已就位/,'蓄力时落笔应立即确认墨墙');
+  await tick(10);
+  assert.equal(await page.evaluate(()=>__game.world.bridge.attack?.ward),'shield','留墙后桥工应撑伞');
   await shot('04b-ready');
   await go(7.5); assert.match(await hint(),/已就位/);
   await go(7.95); assert.match(await hint(),/已就位/,'发射过渡不应重复提示横划');
@@ -218,6 +224,54 @@ try {
   assert.equal((await state()).returning,false);
   assert.equal((await state()).returned,count,'泼墨不能计为墨墙反击');
 
+  // 收笔和按住不放是两个结果。真拖画接火，球能在湿墨上停一拍，其余战斗时钟照走。
+  for(const release of [true,false]) {
+    await page.evaluate(()=>{
+      const w=__game.world;
+      w.setDifficulty('normal'); start(); w.player.autoFire=false;
+    });
+    await go(1.35);
+    await move(235,760); await page.mouse.down(); await move(490,710); await tick(6);
+    assert.equal((await state()).built,false,'悬梯跟手，松手前不成桥');
+    if(release) await shot('09-draft');
+    await move(665,760); await page.mouse.up();
+    await go(4.5);
+    const y=await page.evaluate(()=>{
+      const a=__game.world.bridge.firePath;
+      return a.y0+(a.y-a.y0)*.22;
+    });
+    await move(82,y); await page.mouse.down(); await move(812,y);
+    await tick(5);
+    assert.equal(await page.evaluate(()=>__game.world.bridge.attack?.ward),'aim','划过弹道，先支起伞骨');
+    if(release) await shot('09a-aim');
+    const catchAt=await page.evaluate(()=>{
+      const b=__game.world.bridge;
+      for(let i=0;i<250&&b.attack&&b.attack.ward!=='caught';i++) tick();
+      if(b.attack?.ward==='caught') return [b.firePath.x0,b.firePath.y0,b.time];
+    });
+    assert.ok(catchAt,'球到笔尖时出现收笔窗口');
+    assert.match(await hint(),/接住了.*松手反击/,'球已停在墨线上时应提示主动反击');
+    await tick(14);
+    const held=await page.evaluate(()=>{
+      const p=__game.world.bridge.firePath;
+      return [p.x0,p.y0];
+    });
+    assert.ok(Math.hypot(held[0]-catchAt[0],held[1]-catchAt[1])<.01,'湿墨应兜住火球');
+    if(release) {
+      await shot('09b-caught');
+      await page.mouse.up();
+      assert.ok(await page.evaluate(()=>__game.world.bridge.returningWithWings),'趁热提笔才会展翼');
+      assert.match(await hint(),/展翼反击/);
+      await tick(21); await shot('09c-wings');
+    } else {
+      await go(catchAt[2]+.34);
+      assert.ok(await page.evaluate(y=>__game.world.bridge.firePath?.y0>y,catchAt[1]),'超时后火球继续落向桥工');
+      assert.equal((await state()).returning,false,'一直按住不能自动回击');
+      await page.mouse.up();
+      assert.equal(await page.evaluate(()=>__game.world.bridge.returningWithWings),false,'迟到的普通拦截不展翼');
+    }
+  }
+
   // 静止目标隔离斩、封、护身和返墨，防止重复结算、穿透硬弹和跨关残留。
   await page.evaluate(()=>{
     const w=window.__game.world;
@@ -314,6 +368,15 @@ try {
   assert.equal((await state()).phase,'playing');
   assert.ok(await page.evaluate(()=>__game.world.bridge?.waiting));
   await page.evaluate(()=>start());
+  await go(15);
+  await draw([[423,389],[427,390]]);
+  const correction=await hint();
+  assert.match(correction,/一盏灯/,'误点空白仍给出重画提示');
+  assert.match(correction,/X.*搭桥.*1 秒后撤离/,'重画提示下仍应显示求助与原倒数');
+  assert.ok(await page.evaluate(()=>__game.world.bridge.withdrawIn<=1.01),'误点空白不能拖长静候');
+  await shot('08c-blank');
+  await go(16.1);
+  assert.equal((await state()).lost,3,'误点空白后仍按时撤离');
   await go(22);
   assert.equal((await state()).phase,'growth');
   assert.match(await outcome(),/0 \/ 3.*退回左岸/);
@@ -326,6 +389,11 @@ try {
   }),['playing',1,0,0,0,0,null],'重开不能继承空过的第一张牌或已取得分数');
   await tick(440);
   assert.ok(await page.evaluate(()=>__game.world.bridge?.waiting),'重开后再次进入护桥');
+  await draw([[421,389],[530,391]]);
+  assert.ok(await page.evaluate(()=>__game.world.bridge.withdrawIn>29),'实际拖笔但没碰到灯也可重试');
+  await tick(70);
+  await draw([[423,389],[427,390]]);
+  assert.ok(await page.evaluate(()=>__game.world.bridge.withdrawIn<29),'空点不能刷新已有的重试时间');
   await page.evaluate(()=>start());
   await go(1.4);
   const stock=()=>page.evaluate(()=>__game.world.player.bombs);
@@ -335,6 +403,7 @@ try {
   assert.equal(await stock(),bombs);
   await draw([[235,760],[246,760]]);
   assert.equal(await page.evaluate(()=>__game.world.bridge.plan.attempts),1,'只点一下灯也应反馈');
+  assert.ok(await page.evaluate(()=>__game.world.bridge.withdrawIn>29),'触灯后留足重试时间');
   await draw([[235,760],[381,760]]);
   assert.deepEqual(await page.evaluate(()=>{
     const w=__game.world;

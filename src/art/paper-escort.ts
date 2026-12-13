@@ -79,19 +79,22 @@ function insignia(c:Ctx, w:World, ship:Enemy, armor:number, swift:boolean, escor
     c.restore();
   }
   const crew:number[] = ship.data.crew;
-  const visible = ship.data.towing ? crew.length : Math.min(1,crew.length);
+  const visible = ship.data.towing || escort?.counter ? crew.length : Math.min(1,crew.length);
   for (let i=0;i<visible;i++) {
     const r = escort?.pull;
-    const pull = r?.index===i ? Math.sin(Math.PI*clamp((w.t-r.at)/.27,0,1)) : 0;
+    const sail = escort?.counter;
+    const pull = r?.index===i ? Math.sin(Math.PI*clamp((w.t-r.at)/.27,0,1)) :
+      sail?.rebound ? clamp(1-(w.t-sail.at-sail.warn)*4,0,1) : sail?.charge ?? 0;
     puller(c,(i-(visible-1)/2)*28,crew[i],pull,i===0,w.t);
   }
   c.restore();
 }
 
 export function drawCloudShip(c:Ctx,w:World,ship:Enemy,armor:number,swift:boolean,escort?:CloudEscort) {
-  const guard = escort?.guard;
-  if (guard && !guard.pillar.dead) {
-    const age = w.t-guard.at, y = guard.stopY, x = guard.pillar.x;
+  const guard = escort?.guard ?? escort?.counter;
+  const target = guard && ('pillar' in guard ? guard.pillar : guard.core);
+  if (guard && target && !target.dead) {
+    const age = w.t-guard.at, y = guard.stopY, x = 'pillar' in guard ? target.x : guard.x;
     const reduced = w.brush.reducedMotion;
     const strike = age<guard.warn || reduced ? 0 : Math.exp(-(age-guard.warn)*5);
     const width = canopyWidth(age);
@@ -101,12 +104,12 @@ export function drawCloudShip(c:Ctx,w:World,ship:Enemy,armor:number,swift:boolea
     // 绿影只落在船后，盾前仍有真正的光束判定。
     const joined = guard.rebound ?? underCanopy(w.player,x,y,age);
     const wake = c.createLinearGradient(0,52,0,605);
-    wake.addColorStop(0,joined?'#83ffd85e':'#33ecc746');
+    wake.addColorStop(0,joined?'#ffdf815e':'#33ecc746');
     wake.addColorStop(.4,joined?'#35cb9960':'#148c8436'); wake.addColorStop(1,'#40d7ae00');
     c.fillStyle=wake;
     c.beginPath(); c.moveTo(-width,55); c.lineTo(width,55);
     c.lineTo(width,605); c.lineTo(-width,605); c.fill();
-    for (let i=0;i<3;i++) {
+    for (let i=0;guard.rebound!==false && i<3;i++) {
       const t = ((reduced ? .18 : age*.81)+i/3)%1;
       c.save(); c.globalAlpha*=Math.sin(t*Math.PI)*.84;
       c.translate(0,165+(joined?1-t:t)*240);
@@ -136,26 +139,46 @@ export function drawCloudShip(c:Ctx,w:World,ship:Enemy,armor:number,swift:boolea
       c.beginPath(); c.arc(side*42,79,6,0,TAU);
       c.fillStyle='#67462b'; c.fill(); profile(c,gold,2);
       // 帆角坠穗随桅杆受力甩开。
-      const tassel = end+side*(Math.sin(age*8)*5+strike*13);
+      const tassel = end+side*(reduced ? 0 : Math.sin(age*8)*5+strike*13);
       c.beginPath(); c.moveTo(end,rim); c.lineTo(tassel,rim+24); profile(c,gold,1);
       c.beginPath(); c.moveTo(tassel-3,rim+12); c.lineTo(tassel+4,rim+12);
       c.lineTo(tassel+side*4,rim+32); c.closePath();
       c.fillStyle='#b52e1b'; c.fill(); c.lineWidth=1; c.strokeStyle=gold; c.stroke();
       if (guard.rebound) {
-        // 两道回光沿着主光柱外缘逆行，在原本的桩头汇合。
+        // 桩光沿原路逆行。断供后每盏亮灯各送一道光，合到铜雀的胸核。
+        if ('core' in guard && side<0 && escort?.guards===1) continue;
         const t = reduced ? 1 : clamp((age-guard.warn)/.5,0,1);
         c.beginPath();
+        let tipX = 0, tipY = 0;
         for (let j=0;j<=9;j++) {
           const u = t*j/9;
-          c.lineTo(side*(1-u)*(54+160*u), 13-(y-guard.pillar.y+13)*u);
+          tipX = (target.x-x)*u*u+side*(1-u)*(54+160*u);
+          tipY = 13-(y-target.y+13)*u;
+          c.lineTo(tipX,tipY);
         }
-        profile(c,jade,5);
+        profile(c,'core' in guard ? gold : jade,5);
         c.strokeStyle='#fff9cd'; c.lineWidth=1.7; c.stroke();
+        c.beginPath(); c.arc(tipX,tipY,7,0,TAU); c.fillStyle='#ffffdc'; c.fill();
       }
     }
     c.beginPath();
     c.moveTo(-width,rim); c.quadraticCurveTo(0,-rim,width,rim);
     profile(c,strike>.4?'#ffffff':jade,4+6*strike);
+    if (guard.rebound===undefined) {
+      // 帆尖外圈渐短。断供后，帆下合力的内圈跟随实际蓄力时长闭合。
+      c.translate(0,2);
+      c.beginPath(); c.arc(0,0,22,0,TAU);
+      c.fillStyle='#163d44'; c.fill(); profile(c,'#705035',2);
+      c.beginPath(); c.arc(0,0,22,-TAU/4,TAU*(.75-clamp(age/guard.warn,0,1)));
+      profile(c,joined?gold:jade,4);
+      if ('charge' in guard && guard.charge>0) {
+        c.beginPath(); c.arc(0,0,14,-TAU/4,TAU*(guard.charge-.25));
+        c.strokeStyle='#fff7bd'; c.lineWidth=4; c.stroke();
+      }
+      if (!joined) c.rotate(Math.PI);
+      c.beginPath(); c.moveTo(-7,3); c.lineTo(0,-4); c.lineTo(7,3);
+      profile(c,joined?gold:jade,3);
+    }
     c.restore();
   }
   insignia(c,w,ship,armor,swift,escort);

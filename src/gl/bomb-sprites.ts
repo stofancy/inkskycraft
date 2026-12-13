@@ -157,41 +157,56 @@ export class BombSprites {
     this.strips.length = 0;
   }
   private drawStrips(top: boolean): void {
-    const gl = this.gl,
-      keep: BombStrip[] = [];
-    gl.bindVertexArray(this.svao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.svbo);
-    const p = this.sprog.use();
-    for (const st of this.strips) {
+    const gl = this.gl, strips = this.strips;
+    let keep = 0, texture: WebGLTexture | undefined;
+    for (let i = 0; i < strips.length; i++) {
+      const st = strips[i];
       if (!!st.top !== top) {
-        keep.push(st);
+        strips[keep++] = st;
         continue;
       }
       const t = this.tex.get(st.tex);
       if (!t) continue;
+      if (!texture) {
+        gl.bindVertexArray(this.svao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.svbo);
+        this.sprog.use();
+      }
+      if (texture !== t) {
+        texture = t;
+        this.sprog.tex('uTex', t);
+      }
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, st.data, 0, st.count * 10);
-      p.set('uG', st.glow ?? 0);
-      p.tex('uTex', t);
+      this.sprog.set('uG', st.glow ?? 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, st.count * 2);
     }
-    this.strips = keep;
+    strips.length = keep;
+    if (texture) gl.bindVertexArray(null);
   }
   draw(time: number, top = false): void {
-    const gl = this.gl;
+    if (!this.strips.length && !this.list.length) return;
+    const gl = this.gl, list = this.list, p = this.prog;
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (this.strips.length) this.drawStrips(top);
-    if (!this.list.length) return;
-    gl.bindVertexArray(this.vao);
-    const p = this.prog.use();
-    const keep: BombSprite[] = [];
-    for (const s of this.list) {
+    // 前后层原地保序分流。只在本次绘制中复用相邻火羽、卦位的纹理绑定。
+    let keep = 0, texture: WebGLTexture | undefined;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
       if (!!s.top !== top) {
-        keep.push(s);
+        list[keep++] = s;
         continue;
       }
       const t = this.tex.get(s.tex);
       if (!t) continue;
+      if (!texture) {
+        gl.bindVertexArray(this.vao);
+        p.use();
+      }
+      if (texture !== t) {
+        texture = t;
+        p.tex('uTex', t).set('uMode', s.tex.startsWith('zhu') ? 1 : 0);
+      }
       const cell = s.cell ?? -1,
         at = ATLAS[s.tex],
         atlas = !!at && cell >= 0;
@@ -209,15 +224,14 @@ export class BombSprites {
         s.xwin ? s.xwin[1] : 0,
       )
         .set('uClip', s.clip ?? 0)
-        .set('uMode', s.tex.startsWith('zhu') ? 1 : 0)
         .set('uP', s.x, s.y, s.w, s.h)
         .set('uQ', s.ax ?? 0.5, s.ay ?? 0.5, s.rot ?? 0, s.flip ? 1 : 0)
         .set('uC', u0, v0, du, dv)
         .set('uE', s.alpha, s.glow ?? 0, s.wob ?? 0.012, time)
         .set('uF', s.scroll ?? 0, s.seed ?? 0, u0, du);
-      p.tex('uTex', t);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
-    this.list = keep;
+    list.length = keep;
+    if (texture) gl.bindVertexArray(null);
   }
 }

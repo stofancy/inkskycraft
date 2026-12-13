@@ -34,7 +34,13 @@ const PAD_MAP: readonly (readonly Action[])[] = [
   ['up'], ['down'], ['left'], ['right'],
 ];
 const DPAD = 0xf000;
-interface PadState { held: number; blocked: number; moving: boolean; centerStick: boolean }
+interface PadState { held: number; blocked: number; moving: boolean; centerStick: boolean; x: number; y: number }
+
+/** 十字键从反向切回时沿用仍按着的键。同帧收到两个相反方向时没有先后，保持中立。 */
+function padAxis(held: number, fresh: number, last: number): number {
+  if (held !== 3) return held === 1 ? -1 : held === 2 ? 1 : 0;
+  return fresh === 0 ? last : fresh === 1 ? -1 : fresh === 2 ? 1 : 0;
+}
 
 /** 键盘、触屏和手柄统一输入，含方向冲突处理、120ms 输入缓冲与武器、招式直选。 */
 export class Input implements InputState {
@@ -46,9 +52,6 @@ export class Input implements InputState {
   private pressedNow = new Set<Action>();
   /** 最近按下时间戳（performance.now() ms），支撑输入缓冲。 */
   private pressedAt = new Map<Action, number>();
-  /** Last-Input-Priority SOCD：后按的对向方向优先，松开回退到仍按住的原方向。 */
-  private lastH: -1 | 1 = 1;
-  private lastV: -1 | 1 = 1;
   /** 1/2/3 直选武器边沿触发。 */
   private queuedWeapon: WeaponColor | null = null;
   private directWeapon: WeaponColor | null = null;
@@ -85,18 +88,11 @@ export class Input implements InputState {
       if (move) this.tapped.add('move');
       if (move || (acts?.includes('move') && !this.queuedMove)) {
         this.queuedMove = { id: move, axisX: 0, axisY: 0 };
-        this.readKeyboard(new Set(), this.queuedMove);
+        this.readKeyboard(this.queuedMove);
       }
       if (acts) {
         this.keys.add(e.code);
-        for (let i = 0; i < acts.length; i++) {
-          const a = acts[i];
-          this.tapped.add(a);
-          if (a === 'left') this.lastH = -1;
-          else if (a === 'right') this.lastH = 1;
-          else if (a === 'up') this.lastV = -1;
-          else if (a === 'down') this.lastV = 1;
-        }
+        for (const a of acts) this.tapped.add(a);
       }
       this.gesture();
     });
@@ -172,16 +168,18 @@ export class Input implements InputState {
     }
   }
 
-  private readKeyboard(held: Set<Action>, axes: { axisX: number; axisY: number }): void {
+  private readKeyboard(axes: { axisX: number; axisY: number }, held?: Set<Action>): void {
+    // Set 保持按下顺序。松开第三个方向键后还原前一个键，兼容 A、D 与方向键混用。
+    axes.axisX = axes.axisY = 0;
     for (const k of this.keys) {
-      const acts = KEYMAP[k];
-      if (acts) for (let i = 0; i < acts.length; i++) held.add(acts[i]);
+      for (const a of KEYMAP[k]) {
+        held?.add(a);
+        if (a === 'left') axes.axisX = -1;
+        else if (a === 'right') axes.axisX = 1;
+        else if (a === 'up') axes.axisY = -1;
+        else if (a === 'down') axes.axisY = 1;
+      }
     }
-    // Last-Input-Priority SOCD：同时按住左右/上下时取后按方向，彻底消除急停锁死
-    const L = held.has('left'), R = held.has('right');
-    const U = held.has('up'), D = held.has('down');
-    axes.axisX = L && R ? this.lastH : R ? 1 : L ? -1 : 0;
-    axes.axisY = U && D ? this.lastV : D ? 1 : U ? -1 : 0;
   }
 
   poll(): void {
@@ -189,7 +187,7 @@ export class Input implements InputState {
     this.prev = this.cur;
     this.cur = tmp;
     this.cur.clear();
-    this.readKeyboard(this.cur, this);
+    this.readKeyboard(this, this.cur);
     let ax = this.axisX, ay = this.axisY;
 
     if (this.touchX || this.touchY) { ax = this.touchX; ay = this.touchY; }
@@ -209,7 +207,7 @@ export class Input implements InputState {
       for (let pi = 0; pi < pads.length; pi++) {
         const gp = pads[pi];
         if (!gp || !gp.connected) { this.pads[pi] = undefined; continue; }
-        const state = this.pads[pi] ??= { held: 0, blocked: 0, moving: false, centerStick: false };
+        const state = this.pads[pi] ??= { held: 0, blocked: 0, moving: false, centerStick: false, x: 0, y: 0 };
         let held = 0;
         const btns = gp.buttons;
         for (let mi = 0; mi < PAD_MAP.length; mi++) {
@@ -221,7 +219,10 @@ export class Input implements InputState {
         if (steering) state.blocked |= held & DPAD;
         state.blocked &= held;
         held &= ~state.blocked;
-        let fresh = !!(held & ~state.held);
+        const added = held & ~state.held;
+        let fresh = !!added;
+        state.x = padAxis(held >> 14 & 3, added >> 14 & 3, state.x);
+        state.y = padAxis(held >> 12 & 3, added >> 12 & 3, state.y);
         state.held = held;
         for (let mi = 0; mi < PAD_MAP.length; mi++) if (held & (1 << mi)) {
           for (const a of PAD_MAP[mi]) this.cur.add(a);
@@ -243,17 +244,15 @@ export class Input implements InputState {
           if (sy < -0.5) this.cur.add('up');
           if (sy > 0.5) this.cur.add('down');
         } else {
-          if (held & (1 << 14)) ax = -1;
-          if (held & (1 << 15)) ax = 1;
-          if (held & (1 << 12)) ay = -1;
-          if (held & (1 << 13)) ay = 1;
+          if (held & 0xc000) ax = state.x;
+          if (held & 0x3000) ay = state.y;
         }
         state.moving = moving;
         if (fresh) { this.use('gamepad'); this.gesture(); }
       }
     }
-    const m = Math.hypot(ax, ay);
-    if (m > 1) { ax /= m; ay /= m; }
+    const m2 = ax * ax + ay * ay;
+    if (m2 > 1) { const inv = 1 / Math.sqrt(m2); ax *= inv; ay *= inv; }
     this.axisX = ax;
     this.axisY = ay;
 

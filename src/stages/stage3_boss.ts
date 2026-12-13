@@ -4,7 +4,7 @@ import type { Enemy, EnemyDef } from '../game/enemy';
 import { extractLoops, pointInPoly } from '../core/math';
 import { PI } from './stage3_enemies';
 import { stormSupport, strikePart } from './stage3_extra';
-import { activate, cast, chooseSign, enemyTurn, heldSign, mark, Node, sign } from './stage3_seals';
+import { activate, cast, chooseSign, enemyTurn, heldSign, mark, Node, sign, unpinWing } from './stage3_seals';
 import { dive, takeFlight } from './stage3_metamorph';
 
 const Eye: EnemyDef = { sprite: 'b_kun_eye', hp: 165, score: 2500, noCollide: true, drops: 'ink' };
@@ -22,6 +22,7 @@ function pair(g: G, body: Enemy, def: EnemyDef, socket: string, color: string, l
   const part: EnemyDef = {
     ...def,
     onDeath(n) {
+      unpinWing(g,n);
       g.fx.shockwave(n.x, n.y, 315, 9, .55);
       g.clearBullets();
       if (parts.every(p => p.dead)) body.hp = 0;
@@ -262,7 +263,17 @@ function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
   yield* enemyTurn(g, body, ally, 1, 174);
   for (let k = 0; ; k++) {
     const w = wings[k % 2];
-    if (!w.dead) {
+    if (!w.dead && w.data.pin) {
+      const d = w.mirror ? 1 : -1;
+      body.data.weakLabel = (d < 0 ? '左翼' : '右翼') + '被封，趁机追击';
+      // 翼被按住时向下折，撤掉这一拍的风、光束和羽刃。印跟着振动，挣开后才恢复。
+      const pin: Enemy = w.data.pin;
+      g.fork(pin.tween('offY', 54, .28, 'outQuad'));
+      yield* w.tween('offRot', d*.29, .28, 'outQuad');
+      yield* g.until(()=>w.dead,.86);
+      unpinWing(g,w);
+      body.data.weakLabel = '断翼，打开一侧风路';
+    } else if (!w.dead) {
       const d = w.mirror ? 1 : -1;
       w.glow = 2.25;
       g.fork(body.tween('angle', d * .07, .63));
@@ -355,6 +366,7 @@ function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
     n.invulnerable = n.data.decorative = true;
     return n;
   });
+  body.data.finalLock = nodes[nodes.length - 1];
   let index = 0;
   function* expose(recovery: boolean): Co {
     for (; index < nodes.length; index++) {
@@ -419,6 +431,7 @@ function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
 }
 
 function* bindCity(g: G, body: Enemy, wings: Enemy[]): Co {
+  body.data.finalStroke = true;
   body.data.phase = 3;
   body.data.bodyPhase = 'seal';
   body.data.weakWeapon = undefined;
@@ -547,6 +560,7 @@ export const Peng: EnemyDef = {
     e.invulnerable = e.data.decorative = true;
     e.data.weakWeapon = undefined;
     for (const w of wings) {
+      unpinWing(g,w);
       w.invulnerable = w.data.decorative = true;
       w.data.weakLabel = w.data.weakWeapon = undefined;
       w.glow = 1;

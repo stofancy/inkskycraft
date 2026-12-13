@@ -543,6 +543,45 @@ export const KUNPENG_SPRITES: SpriteDef[] = [
   { id: 'preview_peng', w: 960, h: 480, draw: c => previewPeng(c, false), glow: c => previewPeng(c, true) },
 ];
 
+// 翼根和长羽取自鹏的肩甲轮廓。手势先从中间掠到一侧，再把印钉在那一翼上。
+function previewWings(c: Ctx, y: number, t: number) {
+  c.save();
+  c.translate(450, y);
+  c.textBaseline = 'middle'; c.textAlign = 'center';
+  c.font = 'bold 28px serif';
+  c.lineWidth = 8; c.strokeStyle = ink; c.strokeText('横划敌印，封住同侧翼',0,0);
+  c.fillStyle = light; c.fillText('横划敌印，封住同侧翼',0,0);
+  const target = Math.floor(t / 1.4) % 2 ? 1 : -1;
+  for (const d of [-1,1]) {
+    const k = d===target ? Math.min(1,t%1.4/.68) : 0;
+    c.save(); c.scale(d,1);
+    c.translate(274,0);
+    c.rotate(.21*k);
+    c.beginPath(); c.moveTo(-31,-7); c.quadraticCurveTo(-2,-14,57,-38);
+    c.lineTo(30,-7); c.lineTo(49,-12); c.lineTo(17,12); c.lineTo(31,14);
+    c.quadraticCurveTo(-13,40,-31,-7);
+    c.fillStyle = k===1 ? gold : '#9eacc6'; c.fill();
+    c.lineWidth = 4; c.strokeStyle = ink; c.stroke();
+    c.beginPath(); c.moveTo(-19,0); c.lineTo(34,-19);
+    c.moveTo(-13,6); c.lineTo(14,2); c.lineWidth = 3; c.stroke();
+    c.restore();
+    c.save(); c.scale(d,1);
+    c.beginPath(); c.moveTo(155,0); c.lineTo(223,0);
+    c.moveTo(211,-9); c.lineTo(223,0); c.lineTo(211,9);
+    c.lineWidth = 8; c.strokeStyle = ink; c.stroke();
+    c.lineWidth = 3; c.strokeStyle = gold; c.stroke();
+    if (k) {
+      c.translate(156+115*k,-16*Math.sin(k*Math.PI));
+      c.rotate(Math.PI/4);
+      c.fillStyle = '#9c241c'; c.fillRect(-12,-12,24,24);
+      c.strokeStyle = light; c.strokeRect(-12,-12,24,24);
+      c.fillStyle = gold; c.fillRect(-4,-4,8,8);
+    }
+    c.restore();
+  }
+  c.restore();
+}
+
 // 三垣择一。外环等于实际停驻半径，战机入圈后金色进度沿环走满才生效。
 export function drawSignOffer(c: Ctx, e: Enemy, w: World) {
   const body = e.parent, cue: SignOffer = body?.data.offer;
@@ -597,6 +636,8 @@ export function drawSignOffer(c: Ctx, e: Enemy, w: World) {
     c.restore();
   }
   const y = e.y + 189;
+  // 先让飞行员看清选印操作，驻足查看时才示范化鹏后的回击。
+  if (!done && e.age > 2.4 && Math.abs(w.player.y-y-82)>75) previewWings(c,y+82,e.age-2.4);
   c.translate(450, y);
   c.font = 'bold 33px serif';
   const width = c.measureText(cue.prompt).width / 2 + 74;

@@ -25,7 +25,7 @@ import { defaultTestOptions, PRACTICE_MISSIONS, practiceWaveName } from '../game
 import { COMBO_MOVES } from '../game/combos';
 import { ACTIVE_MOVES, quickMoveFor } from '../game/moves';
 import { bindTouchMoves } from './touch';
-import { bombAction, mantraBook, spellAim, spellControls, spellTitle } from './mantra';
+import { actionWindow, bombCue, mantraBook, spellAim, spellControls, spellTitle } from './mantra';
 
 const CN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -217,8 +217,7 @@ export function createUI(): GameUI & PresentationUI {
   let bossTrail = 1;
   let bossTrailHold = 0;
   let lastHudAt = 0;
-  let qteClockEl: HTMLElement | null = null;
-  let qteRingEl: SVGElement | null = null;
+  const passiveSlots: { id: string; el: HTMLElement; triggers: number; active: boolean }[] = [];
 
   function buildHud() {
     hostL = h('div', 'host l', '', ik);
@@ -242,7 +241,7 @@ export function createUI(): GameUI & PresentationUI {
  </div>
  <div class="stock"><div><span>生命</span><div class="icons" role="img" data-k="lives"></div>
    <div class="decoy" data-k="decoy" role="status" hidden>${DECOY}<small data-k="decoyLabel"></small></div></div>
-  <div><span>泼墨<sup data-k="stockLevel"></sup></span><div class="icons" role="img" data-k="bombs"></div></div>
+  <div><span data-k="stockLabel">泼墨<sup data-k="stockLevel"></sup></span><span class="stock-action" data-k="stockAction" role="status"></span><div class="icons" role="img" data-k="bombs"></div></div>
   <div class="mantra-cue" data-k="mantra" aria-live="polite" aria-atomic="true"><kbd data-k="mantraKey"></kbd><b data-k="mantraName"></b><small data-k="mantraGrade"></small></div></div>
  <div class="loadout"><div class="wseal w-red" data-k="wseal">朱</div>
   <div><div class="weapon"><span data-k="weaponName"></span><small data-k="switchKey"></small></div><div class="lat" role="img" data-k="lat">${'<i></i>'.repeat(8)}</div>
@@ -250,6 +249,12 @@ export function createUI(): GameUI & PresentationUI {
  <div class="partners" data-k="partners"></div>
  <div class="quick-status" data-k="quick"></div>
  <div class="passive-dock" data-k="passiveDock"></div></div>`;
+    challengeEl.ariaHidden = 'true';
+    challengeEl.innerHTML = `<div class="qte-copy"><div class="qte-title" data-k="qteTitle"></div>
+ <div class="qte-action" data-k="qteAction" role="status"></div><div class="qte-hint" data-k="qteHint"></div>
+ <div class="qte-note" data-k="qteNote"></div></div>
+ <div class="qte-clock"><svg viewBox="0 0 80 80"><circle class="qte-track" cx="40" cy="40" r="34"/>
+ <circle class="qte-ring" data-k="qteRing" cx="40" cy="40" r="34" pathLength="100"/></svg><b data-k="qteText"></b></div>`;
     for (const e of ik.querySelectorAll<HTMLElement>('[data-k]')) R[e.dataset.k!] = e;
     R.flightControls.querySelector('button')!.addEventListener('click', () => ev.onPause?.());
     movesDock = h('div', 'moves-dock off', '', ik);
@@ -286,7 +291,11 @@ export function createUI(): GameUI & PresentationUI {
       showGuardian(guardians, undefined);
       motion.clear(challengeEl); motion.clear(comboEl); motion.clear(bossEl); motion.clear(moveFeedbackEl);
       prev.moveFeedback = null; prev.challengeOn = false; prev.comboOn = false; prev.boss = false;
-      ik.classList.remove('challenging', 'bs', 'casting', 'rescuing');
+      challengeState = null;
+      challengeEl.ariaHidden = 'true';
+      toggle('hud', ik, 'casting', false);
+      toggle('hud', ik, 'rescuing', false);
+      ik.classList.remove('challenging', 'bs');
       challengeEl.classList.remove('on'); comboEl.classList.remove('on'); moveFeedbackEl.classList.remove('on'); bossEl.classList.remove('on');
     }
   }
@@ -322,8 +331,12 @@ export function createUI(): GameUI & PresentationUI {
     }
     if (chain) {
       const left = s.chainLeft ?? 0;
-      R.chainClock.style.setProperty('--left', left.toFixed(3));
-      R.chainClock.classList.toggle('fading', left < .27);
+      const value = left.toFixed(3);
+      if (prev.chainLeft !== value) {
+        prev.chainLeft = value;
+        R.chainClock.style.setProperty('--left', value);
+        toggle('chain', R.chainClock, 'fading', left < .27);
+      }
     }
     const mission = MISSIONS[s.stage];
     const rescueKey = s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` :
@@ -353,23 +366,26 @@ export function createUI(): GameUI & PresentationUI {
         R.decoy.setAttribute('aria-label', {
           ready: '纸替身，首领战可挡一次致命伤', active: '纸替身已挡下攻击，下一招免墨', spent: '本战的纸替身已用过',
         }[s.paperDecoy]);
-        setText('decoyLabel', {ready:'纸替身', active:'下一招免墨', spent:'替身已用'}[s.paperDecoy]);
+        if (s.paperDecoy !== 'active') setText('decoyLabel', s.paperDecoy === 'ready' ? '纸替身' : '替身已用');
       }
     }
-    ik.classList.toggle('casting', !!s.casting);
-    const color = s.casting ?? s.weapon;
-    if (R.mantra.dataset.spell !== color) R.mantra.dataset.spell = color;
-    const action = bombAction(s);
-    const free = action === '请老盾' || action === '反制';
-    const rescue = action === '自救';
-    ik.classList.toggle('rescuing', rescue);
-    const usable = action === '泼墨' || free || rescue;
-    const locked = action === '松开稍候';
-    const grade = (s.growth?.bomb ?? 1) + '级';
-    setText('stockLevel', grade);
-    setText('mantraKey', (!usable && !locked) || device === 'touch' ? '' : device === 'gamepad' ? 'B' : 'X');
-    setText('mantraName', rescue ? '泼墨自救' : free || locked || action === '先搭桥' ? action : spellTitle(color));
-    setText('mantraGrade', free ? '不耗泼墨' : rescue ? '用 1 发' : locked || action === '先搭桥' ? '' : usable || s.casting ? grade + '·' + spellAim[color] : action);
+    const cue = bombCue(s, device, !!pilotInput?.down('bomb'));
+    const { color, key: bombKey, link, free, rescue, usable } = cue;
+    toggle('hud', ik, 'casting', !!s.casting);
+    toggle('hud', ik, 'rescuing', rescue);
+    const accent = link?.color ?? color;
+    if (prev.spell !== accent) {
+      prev.spell = accent;
+      R.mantra.dataset.spell = R.stockAction.dataset.spell = accent;
+    }
+    setText('stockLevel', (s.growth?.bomb ?? 1) + '级');
+    setText('mantraKey', bombKey);
+    setText('mantraName', cue.name);
+    setText('mantraGrade', cue.detail);
+    setText('stockAction', (bombKey ? bombKey + ' ' : '') + cue.compact);
+    actionWindow(R.mantra, compact ? undefined : link?.remaining);
+    actionWindow(R.stockAction, compact && device !== 'touch' ? link?.remaining : undefined);
+    actionWindow(R.decoy, !rescue && s.paperDecoy === 'active' ? s.paperDecoyLeft : undefined);
     toggle('mantra', R.mantra, 'free', free);
     toggle('mantra', R.mantra, 'urgent', rescue);
     toggle('mantra', R.mantra, 'inactive', !usable && !s.casting);
@@ -387,15 +403,19 @@ export function createUI(): GameUI & PresentationUI {
     }
     setText('inkState', s.casting ? '泼墨中' : rush ? '返墨' : s.brushResult ?? (s.brushActive ? '运笔中' : s.inkReady ? '墨' : '回墨中'));
     setText('charge', rush ? `追击 ${(Math.ceil(rush * 50) / 10).toFixed(1)} 秒` : `蓄势 ${Math.round(charge * 12)} / 12`);
-    if (prev.flightDevice !== device) {
+    // 直达战场时首帧绘制可能早于首次输入采样，不能把默认键盘当成实际设备。
+    if (pilotInput && prev.flightDevice !== device) {
       const fly = device === 'gamepad' ? '左摇杆飞行' : 'WASD 飞行';
       const pause = device === 'gamepad' ? 'Start' : 'Esc';
       // 无侧栏的键鼠、手柄首局借用原通知位，保留整张画面的落笔范围。
-      if (compact && !prev.flightDevice && device !== 'touch' && !noticeL.querySelector('.battle-notice')) {
-        notice(fly + '　' + pause + ' 暂停', 3.5);
+      const previous = noticeL.querySelector('.flight-notice');
+      if (previous) motion.remove(previous);
+      if (compact && (!prev.flightDevice || previous) && device !== 'touch' && !noticeL.querySelector('.battle-notice')) {
+        notice(fly + '　' + pause + ' 暂停', 3.5).classList.add('flight-notice');
       }
       prev.flightDevice = device;
       R.flightControls.hidden = device === 'touch';
+      hostR.classList.toggle('touch-input', device === 'touch');
       setText('flyKey', fly);
       setText('pauseKey', pause);
       setText('switchKey', device === 'touch' ? '' : device === 'gamepad' ? 'Y 换色' : 'V 换色');
@@ -403,11 +423,16 @@ export function createUI(): GameUI & PresentationUI {
     const brushHint = device === 'touch' ? '滑动左侧摇杆，在战场画墨' : device === 'gamepad' ? '按住 RT 用摇杆运笔' : '鼠标拖画或 C + 方向键';
     const guard = s.activeMoves?.moves.find(m => m.id === 'guard');
     const guardKey = device === 'touch' ? '点按' : device === 'gamepad' ? 'L3' : 'E';
-    const hint = s.activeMoves?.guardPending ? '护身 · 等待普通弹' : s.guardInRange ? guardKey + ' 护身 · 反弹身边敌弹' :
+    const hint = s.activeMoves?.guardPending ? '护身 · 等待普通弹' :
+      s.guardInRange ? guardKey + (s.guardRefund ? ' 护身 · 反弹返墨' : ' 护身 · 反弹身边敌弹') :
       guard && guard.cooldown > 0 ? '护身冷却 ' + (Math.ceil(guard.cooldown * 10) / 10).toFixed(1) + ' 秒' :
       s.inkReady ? brushHint : '擦弹、击破可回墨';
     setText('brushKey', s.casting ? '' : s.brushActive ? '松开落笔' : hint);
-    setText('riposte', s.ripostes ? `反击 ${fmt(s.ripostes)} 枚` : '');
+    toggle('brush', R.brushKey, 'refund', !!s.guardRefund);
+    if (prev.ripostes !== s.ripostes) {
+      prev.ripostes = s.ripostes;
+      setText('riposte', s.ripostes ? `反击 ${fmt(s.ripostes)} 枚` : '');
+    }
     // 当前武器与火力
     if (prev.weapon !== s.weapon) {
       const first = prev.weapon === undefined;
@@ -437,23 +462,39 @@ export function createUI(): GameUI & PresentationUI {
       prev.partners = partnerKey;
       R.partners.innerHTML = partners.map((p) => `<div class="partner effect-on" data-companion="${esc(p.kind ?? '')}">${esc(p.name)} · ${esc(p.role ?? '')} ${Math.ceil(p.active!)}秒${p.role === '挡弹' ? ` · ${p.count ?? 0}/6` : ''}</div>`).join('');
     }
-    const passiveKey = (s.passives ?? []).map((p) => `${p.id}:${p.timer > 0}:${p.triggers}`).join('|');
-    if (prev.passives !== passiveKey) {
-      prev.passives = passiveKey;
-      R.passiveDock.innerHTML = (s.passives ?? []).map((p) => `<div class="passive-status ${p.timer > 0 ? 'triggered' : ''}" data-passive="${esc(p.id)}"><span class="passive-icon" aria-label="${esc(p.name)}">${passiveIcon(p.id, p.icon)}</span></div>`).join('');
-      for (const el of R.passiveDock.querySelectorAll('.triggered')) motion.pulse(el);
+    // 只在天赋本身变化时重建图标。某一枚触发，不能让其他仍在计时的图标再闪一次。
+    const passives = s.passives ?? [];
+    for (let i = 0; i < passives.length; i++) {
+      const p = passives[i], active = p.timer > 0;
+      let slot = passiveSlots[i];
+      if (slot?.id !== p.id) {
+        const el = h('div', 'passive-status', `<span class="passive-icon" aria-label="${esc(p.name)}">${passiveIcon(p.id, p.icon)}</span>`);
+        el.dataset.passive = p.id;
+        if (slot) slot.el.replaceWith(el);
+        else R.passiveDock.appendChild(el);
+        slot = passiveSlots[i] = { id: p.id, el, triggers: 0, active: false };
+      }
+      if (active && (!slot.active || slot.triggers !== p.triggers)) motion.pulse(slot.el);
+      if (slot.active !== active) slot.el.classList.toggle('triggered', active);
+      slot.active = active;
+      slot.triggers = p.triggers;
     }
+    while (passiveSlots.length > passives.length) passiveSlots.pop()!.el.remove();
 
     // 出招表保留在暂停页，实战只提示本次结果。
     const active = s.activeMoves;
     const directDash = !active?.quickId && device === 'keyboard' && !s.bombBlocked && !s.casting;
     const quick = active?.moves.find(m => m.id === (directDash ? 'dash' : active.quickId));
-    if (device === 'touch') (touchMoves ??= bindTouchMoves(ik))?.(s, quick, guard);
+    if (device === 'touch') (touchMoves ??= bindTouchMoves(ik))?.(s, cue, quick, guard);
     const key = device === 'gamepad' ? 'R3' : device === 'touch' ? '招' : directDash ? 'Q' : 'F';
+    if (s.paperDecoy === 'active') {
+      const shortcut = s.guardInRange ? guardKey : quick?.available && quick.id !== 'guard' ? key : '';
+      setText('decoyLabel', device !== 'touch' && shortcut ? shortcut + ' 免墨' : compact ? '一招免墨' : '下一招免墨');
+    }
     const wait = quick && quick.cooldown > 0 ? ` · ${Math.ceil(quick.cooldown)}秒` : '';
     setText('quick', quick ? `${key}　${quick.name}${wait}` : '');
     toggle('quickReady', R.quick, 'ready', !!quick && quick.available && !wait && s.ink >= quick.cost);
-    movesDock.hidden = !active;
+    if (prev.movesHidden !== !active) { prev.movesHidden = !active; movesDock.hidden = !active; }
     // 单键成功已有机旁题字和按键冷却。仅让未标在按键上的指令招及失败原因占用消息位。
     let feedback = active?.feedback ?? '';
     if (feedback && (device === 'touch' || !compact)) {
@@ -472,10 +513,9 @@ export function createUI(): GameUI & PresentationUI {
       prev.combo = s.combo; prev.comboOn = comboOn;
       if (comboOn) comboEl.textContent = `被动连携 · ${s.combo}`;
       motion.clear(comboEl);
-      if (comboOn) motion.enter(comboEl, 'sweep');
+      if (comboOn) { comboEl.classList.add('on'); motion.enter(comboEl, 'sweep'); }
       else if (comboEl.classList.contains('on')) motion.exit(comboEl, () => { comboEl.classList.remove('on'); comboEl.textContent = ''; });
     }
-    if (comboOn) comboEl.classList.add('on');
 
     challengeState = rescue ? null : s.challenge;
     renderChallenge();
@@ -522,27 +562,25 @@ export function createUI(): GameUI & PresentationUI {
     const challengeOn = !!c && hudVis;
     if (prev.challengeOn !== challengeOn) {
       prev.challengeOn = challengeOn; motion.clear(challengeEl);
+      challengeEl.ariaHidden = String(!challengeOn);
+      ik.classList.toggle('challenging', challengeOn);
       if (challengeOn) { challengeEl.classList.add('on'); motion.enter(challengeEl); }
-      else motion.exit(challengeEl, () => challengeEl.classList.remove('on'));
+      else if (challengeEl.classList.contains('on')) motion.exit(challengeEl, () => challengeEl.classList.remove('on'));
     }
-    ik.classList.toggle('challenging', !!c && hudVis);
-    if (!c) return;
+    if (!c || !hudVis) return;
     const g = device === 'gamepad';
     const key = c.action === 'focus' ? (g ? 'LT' : 'Shift') : (g ? 'B（东）' : 'X');
-    const press = pilotInput?.down(c.action) ? '松开再按' : device === 'touch' ? '点' : '按';
+    const press = (pilotInput?.down(c.action) ? '松开再' : '') + (device === 'touch' ? '点' : '按');
     const action = press + (device === 'touch' ? '' : ` ${key} `) + (c.action === 'focus' ? '集中' : '反制');
     const note = c.action === 'bomb' ? '本次不耗泼墨' : '保持移动与射击';
-    const markup = `${esc(c.title)}|${action}|${esc(c.hint)}|${note}`;
-    if (prev.challengeMarkup !== markup) {
-      prev.challengeMarkup = markup;
-      challengeEl.innerHTML = `<div class="qte-copy"><div class="qte-title">${esc(c.title)}</div><div class="qte-action">${esc(action)}</div><div class="qte-hint">${esc(c.hint)}</div><div class="qte-note">${note}</div></div><div class="qte-clock"><svg viewBox="0 0 80 80"><circle class="qte-track" cx="40" cy="40" r="34"/><circle class="qte-ring" cx="40" cy="40" r="34" pathLength="100"/></svg><b></b></div>`;
-      qteClockEl = challengeEl.querySelector('.qte-clock b') as HTMLElement;
-      qteRingEl = challengeEl.querySelector('.qte-ring') as SVGElement;
-    }
+    setText('qteTitle', c.title);
+    setText('qteAction', action);
+    setText('qteHint', c.hint);
+    setText('qteNote', note);
     const remaining = Math.max(0, c.remaining);
-    const remText = remaining.toFixed(1);
-    if (qteClockEl && prev.qteText !== remText) { prev.qteText = remText; qteClockEl.textContent = remText; }
-    if (qteRingEl) qteRingEl.style.strokeDashoffset = (100 * (1 - Math.min(1, remaining / Math.max(0.01, c.duration)))).toFixed(2);
+    setText('qteText', (Math.ceil(remaining * 10) / 10).toFixed(1));
+    const offset = (100 * (1 - Math.min(1, remaining / Math.max(0.01, c.duration)))).toFixed(2);
+    if (prev.qteOffset !== offset) { prev.qteOffset = offset; R.qteRing.style.strokeDashoffset = offset; }
     toggle('qte', challengeEl, 'urgent', remaining < 0.8);
   }
 
@@ -666,6 +704,7 @@ export function createUI(): GameUI & PresentationUI {
     const old = noticeL.querySelector('.battle-notice'); if (old) motion.remove(old);
     const d = h('div', 'battle-notice', esc(text), noticeL);
     motion.life(d, Math.max(1, duration), 'float', () => motion.remove(d));
+    return d;
   }
   const silhouette = '<svg viewBox="0 0 96 128" aria-hidden="true"><path d="M22 126c-2-23 9-34 19-39v-9c-10-7-16-19-15-31 0-18 8-30 23-30s23 12 23 30c1 12-5 24-15 31v9c10 5 21 16 19 39Z" fill="currentColor"/><path d="M28 43c-3-20 5-35 22-35 14 0 23 11 22 31l-14-9-10 9-10-7Z" fill="#211c18"/></svg>';
   let capTimer = 0;
@@ -1233,8 +1272,8 @@ export function createUI(): GameUI & PresentationUI {
           KEYS.filter(([a]) => a !== '暂停').map(([a, k, g]) => `<div class="a">${a}</div><div class="k">${a === '一笔' ? '鼠标拖画 / C + 方向' : k}</div><div class="g">${a === '一笔' ? 'RT + 摇杆' : g}</div>`).join('') +
           '<div class="a">招式</div><div class="k">Q 追击 / 4–7 / F 或 U</div><div class="g">R3（暂停可选招）</div>';
       p.querySelector('.brush-lessons span')!.textContent = touch
-        ? '左手飞行，右手画线。划过补给就能收回，松手留墙拦弹。'
-        : '按住执笔键，方向控制笔尖。划过补给就能收回，松手留墙拦弹。';
+        ? '划过补给可收回，松手留墙拦弹。带斜线的硬弹不能反弹。'
+        : '按住执笔键，方向控笔。划过补给可收回，松手留墙拦弹。带斜线的硬弹不能反弹。';
       p.querySelector('.spell-advice')!.textContent = touch ? '击败首领或泼墨消弹，三色同升。'
         : '换色换大招。泼墨消弹伤敌，中弹立刻泼墨可自救。';
     }
@@ -1426,7 +1465,7 @@ export function createUI(): GameUI & PresentationUI {
     p.insertAdjacentHTML('beforeend', `<div class="how"></div>
 <div class="brush-lessons">
   <div><b>斩</b><span></span></div>
-  <div><b>返</b><span>画圈收弹反击。拦截或圈住 12 枚敌弹，可回满墨并自动追击 5 秒。近身一枚算两枚。</span></div>
+  <div><b>返</b><span>画圈反击。拦截或圈住 12 枚弹，回满墨并追击 5 秒。近身算两枚。擦弹后护身反弹，返一半耗墨。</span></div>
   <div><b>渡</b><span>一笔连起两岸的灯，横划红线拦火球。护送一人过桥得一万分。</span></div>
   <div><b>泼</b><span><span class="spell-advice"></span>
     <span class="spell-names">${(['red', 'blue', 'purple'] as const).map(color =>

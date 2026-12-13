@@ -106,6 +106,24 @@ try {
   assert.ok(!s.active && !s.released && !s.built && s.ink === initial.ink, '失焦不提交');
   const r = await page.evaluate(() => window.__game.r.playCss);
   const point = (x, y) => page.mouse.move(r.x + x * r.w / 900, r.y + y * r.h / 1200);
+  // 用真实按下取得指针捕获，模拟浏览器把一次快折笔压到同一帧内。
+  await point(235, 760);
+  await page.mouse.down();
+  const turn = await page.evaluate(() => {
+    const w = window.__game.world, r = w.r.playCss, canvas = document.getElementById('gl');
+    const pointerId = w.brush.pointer;
+    const sample = (x,y) => new PointerEvent('pointermove', { pointerId, pointerType: 'mouse', buttons: 1,
+      clientX: r.x + r.w * x / 900, clientY: r.y + r.h * y / 1200 });
+    const event = sample(665,760);
+    Object.defineProperty(event, 'getCoalescedEvents', {value: () => [sample(450,614), sample(665,760)]});
+    canvas.dispatchEvent(event);
+    const pts = w.brush.pts;
+    const minY = Math.min(...pts.filter((_, i) => i % 2));
+    canvas.dispatchEvent(new PointerEvent('pointercancel', {pointerId}));
+    return [minY, w.brush.active, w.player.ink];
+  });
+  await page.mouse.up();
+  assert.ok(Math.abs(turn[0]-614) < 2 && !turn[1] && turn[2] === initial.ink, '快折笔应保留中途拐点，取消应退墨');
   await point(235, 760);
   await page.mouse.down();
   await keys(true, 'ArrowRight');

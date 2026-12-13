@@ -10,7 +10,7 @@ function scripts(prefix, omit) {
 
 export const recordings = scripts('record-', ['game']);
 export const checks = scripts('validate-', ['moves-expanded','expansion','offline']);
-export const logic = ['art-load','atlas','boss-waves','drill-path','impact','mantra-tactics','progression','shop'];
+export const logic = ['art-load','atlas','boss-waves','drill-path','impact','mantra-tactics','progression','shop','shore-wing'];
 const offline = ['smoke','pilgrimage','mantra','paper','inheritance','lifeline','test-menu'].map(s => 'file-' + s);
 export const groups = {
   daily: ['typecheck','logic','assets','smoke','pilgrimage'],
@@ -100,8 +100,14 @@ export function selectTests(paths) {
       if (ids.size === 1) add('daily','gameplay');
       // 专项用例覆盖通关脚本快进或跳过的路径。共享模块仍保留上面的核心回归。
       rule(/\/guardian\.ts$|stage[123]_boss/,'guardian');
-      rule(/stage3_(metamorph|boss)|kunpeng/,'metamorph');
-      rule(/stage2_fork|river-fork|\/gl\/river\.ts$/,'river-path');
+      rule(/stage3_(metamorph|boss|seals)|kunpeng/,'metamorph');
+      rule(/stage2_(fork|tide|boss)|river-(fork|boss)|\/gl\/river\.ts$/,'river-path');
+      rule(/stage2_(tide|boss|locks)|stage3_(seals|boss)|river-boss|kunpeng/,'shore-wing');
+      rule(/\/(input|paper-decoy|touch)\.ts$/,'direct-moves');
+      rule(/\/(bolt|thunder|ribbons|player)\.ts$/,'weapons');
+      rule(/\/(near-shots|touch)\.ts$/,'deathbomb','hit-view');
+      rule(/\/main\.ts$/,'controls','input-handoff','touch');
+      rule(/\/gl\/(util|fluid|ribbons|bomb-sprites)\.ts$/,'mantra','dry-mantra');
       rule(/\/impact(-map)?\.ts$/,'impact','hit-view');
       rule(/\/(settings|moves|input)\.ts$/,'quick');
       rule(/\/(input|commands|player)\.ts$/,'piloting');

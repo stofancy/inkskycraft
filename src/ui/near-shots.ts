@@ -6,6 +6,8 @@ const HALF = SIZE / 2;
 
 export class NearShots {
   private ctx?: CanvasRenderingContext2D;
+  private scale = 0;
+  private position = '';
 
   render(w: World, playing: boolean, guide?: HTMLCanvasElement) {
     const p = w.player, shots = w.closeShots;
@@ -29,8 +31,12 @@ export class NearShots {
     const y = 600 + (p.y - 600 - post.shake[1]) * zoom;
     const size = Math.round(SIZE * Math.min(2, Math.max(1, scale * devicePixelRatio)));
     if (layer.width !== size) layer.width = layer.height = size;
-    layer.style.width = SIZE * scale + 'px';
-    layer.style.transform = `translate(${rect.x + (x - HALF) * scale}px,${rect.y + (y - HALF) * scale}px)`;
+    if (scale !== this.scale) {
+      this.scale = scale;
+      layer.style.width = SIZE * scale + 'px';
+    }
+    const position = `translate(${rect.x + (x - HALF) * scale}px,${rect.y + (y - HALF) * scale}px)`;
+    if (position !== this.position) layer.style.transform = this.position = position;
     c.clearRect(0, 0, size, size);
     c.save();
     c.translate(size / 2, size / 2);
@@ -48,13 +54,18 @@ export class NearShots {
       c.globalAlpha = alpha;
       c.beginPath();
       c.arc(dx, dy, b.radius, 0, 2 * Math.PI);
-      // 短尾只标实际来向，悬停弹没有方向。内缘沿真实半径，不盖住弹芯。
-      if (b.speed > 0 && b.delay <= 0) {
+      // 硬弹在真实半径内加一道斜杠，弱色觉下也能与普通弹区分。
+      if (b.hard) {
+        const d = b.radius * Math.SQRT1_2;
+        c.moveTo(dx - d, dy + d); c.lineTo(dx + d, dy - d);
+      }
+      // delay 是起飞时刻，经过它才开始移动。已起飞的延时弹也要显示来向。
+      if (b.speed > 0 && b.age > b.delay) {
         c.moveTo(dx - b.dx * b.radius, dy - b.dy * b.radius);
         c.lineTo(dx - b.dx * (b.radius + 10), dy - b.dy * (b.radius + 10));
       }
       c.strokeStyle = '#191114'; c.lineWidth = 5; c.stroke();
-      c.strokeStyle = '#fff2c1'; c.lineWidth = 2; c.stroke();
+      c.strokeStyle = b.hard ? '#ffba63' : '#fff2c1'; c.lineWidth = b.hard ? 2.6 : 2; c.stroke();
     }
     if (nearest) {
       c.globalAlpha = nearest;
@@ -63,6 +74,6 @@ export class NearShots {
       c.fillStyle = '#fffced'; c.fill();
     }
     c.restore();
-    layer.hidden = !nearest;
+    if (layer.hidden !== !nearest) layer.hidden = !nearest;
   }
 }

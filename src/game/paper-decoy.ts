@@ -3,6 +3,8 @@ import type { Renderer } from '../gl/renderer';
 import type { HudState } from '../types';
 import type { World } from './world';
 
+const FREE_SECONDS = 2.4;
+
 export interface PaperBond {
   /** 最近一次展开替身的首领。复练同一场的后续招式时不可凭空再领。 */
   spentAt: string;
@@ -33,11 +35,13 @@ export class PaperDecoy {
   }
   leave() { this.encounter = ''; }
 
-  get freeMove() {
-    return !this.used && !!this.encounter && this.w.real - this.blockedAt < 2.4;
+  get freeMoveLeft() {
+    if (this.used || !this.encounter) return 0;
+    return clamp(1 - (this.w.playTime - this.blockedAt) / FREE_SECONDS, 0, 1);
   }
+  get freeMove() { return this.freeMoveLeft > 0; }
   get shielding() {
-    return this.encounter ? clamp(Math.min(this.w.player.invuln, 1.45 - (this.w.real - this.blockedAt)) / .38, 0, 1) : 0;
+    return this.encounter ? clamp(Math.min(this.w.player.invuln, 1.45 - (this.w.playTime - this.blockedAt)) / .38, 0, 1) : 0;
   }
   spendMove() { this.used = true; }
   get state(): HudState['paperDecoy'] {
@@ -49,7 +53,7 @@ export class PaperDecoy {
   intercept(): boolean {
     if (!this.bond || this.state !== 'ready') return false;
     const w = this.w, p = w.player;
-    this.blockedAt = w.real;
+    this.blockedAt = w.playTime;
     this.bond.spentAt = this.encounter;
     this.x = p.x; this.y = p.y;
     this.side = p.x < 450 ? 1 : -1;
@@ -69,7 +73,7 @@ export class PaperDecoy {
     const state = this.state;
     const w = this.w, p = w.player;
     if (!state || !p.alive || w.mantra.cast || w.trial || w.arrivalActive) return;
-    const age = w.real - this.blockedAt;
+    const age = w.playTime - this.blockedAt;
     const reduced = w.brush.reducedMotion;
     if (age > 1.16) {
       // 纸符跟在机身尾缘，在集中飞行时让出机心与周边弹道。

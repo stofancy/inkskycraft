@@ -82,6 +82,9 @@ export interface HudState {
   deathbomb?: number;
   bombLocked?: boolean;
   paperDecoy?: 'ready' | 'spent' | 'active';
+  /** 替身免墨、笔画接招的实际剩余时间占比。 */
+  paperDecoyLeft?: number;
+  strokeLink?: { color: WeaponColor; remaining: number };
   returnGoal?: string;
   /** 场上当前可做的事。空串只展示战果，未提供时沿用救援面板。 */
   fieldGoal?: string;
@@ -100,6 +103,7 @@ export interface HudState {
   /** 墨量是否足够发动一笔。 */
   inkReady: boolean;
   guardInRange?: boolean;
+  guardRefund?: boolean;
   /** 主武器等级 1..8。 */
   power: number;
   weapon: WeaponColor;

@@ -152,12 +152,14 @@ function* wingVolley(g: G, { body, wings, core, tail }: SparrowParts): Co {
   }
 }
 
-// 查封令上获释的云梭会再来。绑住桩的是桥工，船甲只挡光，不替没过桥的人拆桩。
+// 查封令上获释的云梭会再来。桥工拉走供墨桩，船甲决定能张几面帆。
+type Sail = { at: number; warn: number; stopY: number; rebound?: boolean };
 export interface CloudEscort {
   ship: NonNullable<G['chapterPath']['cloudShip']>;
   guards: number;
   pull?: { index: number; at: number };
-  guard?: { pillar: Enemy; at: number; warn: number; stopY: number; rebound?: boolean };
+  guard?: Sail & { pillar: Enemy };
+  counter?: Sail & { core: Enemy; x: number; charge: number };
 }
 
 function* depart(g: G, boat: Enemy): Co {
@@ -168,12 +170,12 @@ function* depart(g: G, boat: Enemy): Co {
 }
 
 function* intercept(g:G, boat:Enemy, escort:CloudEscort): Co {
-  const guard = escort.guard;
+  const guard = escort.guard ?? escort.counter;
   if (!guard) return;
-  const {x,y} = boat, dx = guard.pillar.x-x;
+  const {x,y} = boat, dx = ('pillar' in guard ? guard.pillar.x : guard.x)-x;
   const bank = Math.max(-.65, Math.min(.65, dx/500));
   // 玩家半途打掉全部供墨桩时立即转入返航，不让旧航线和返航同时推船。
-  while (escort.guard===guard) {
+  while (escort.guard===guard || escort.counter===guard) {
     const t = Math.min(1,(g.t-guard.at)/.68), k = t*t*(3-2*t);
     boat.x = x + dx*k;
     boat.y = y + (guard.stopY+88-y)*k;
@@ -181,6 +183,43 @@ function* intercept(g:G, boat:Enemy, escort:CloudEscort): Co {
     if (t===1) break;
     yield;
   }
+}
+
+// 全救或抢先断供后，玩家可继续在中路射击，也可短暂偏航到帆下，把余光合到铜雀胸口。
+// 与开甲和后续弹幕并行，未跟船也能照常拾墨。切阶段时由本招的协程作用域一并收走。
+function* returnLight(g:G, boat:Enemy, escort:CloudEscort, body:Enemy, core:Enemy): Co {
+  const left = g.player.x<=450;
+  const sail: NonNullable<CloudEscort['counter']> = {
+    core, at:g.t, x:left ? 250 : 650, stopY:593, warn:2.05*g.difficulty.warn, charge:0,
+  };
+  escort.counter = sail;
+  body.data.hudHint = left ? '飞到左侧青帆下，合力回击' : '飞到右侧青帆下，合力回击';
+  g.fork(intercept(g,boat,escort));
+  while (g.t-sail.at < sail.warn) {
+    const age = g.t-sail.at;
+    const joined = age>=.65 && underCanopy(g.player,sail.x,sail.stopY,age);
+    sail.charge = joined ? Math.min(1,sail.charge+g.dt/.32) : 0;
+    if (sail.charge===1) {
+      const power = escort.guards;
+      sail.warn = age;
+      sail.rebound = true;
+      body.data.hudHint = power===2 ? '双帆合击' : '青帆回击';
+      boat.flash = .55;
+      g.sfx('ricochet',{pan:left ? -.4 : .4});
+      g.fx.shockwave(boat.x,sail.stopY,152,6,.38);
+      yield* g.wait(.5);
+      escort.guards = 0;
+      g.sfx('counter_success');
+      g.fx.burst(core.x,core.y,22*power,194,[.73,1.86,1.5]);
+      g.fx.shockwave(core.x,core.y,100+72*power,7,.46);
+      g.damage(body,body.maxHp*.08*power,core.x,core.y,false,'ink');
+      break;
+    }
+    yield;
+  }
+  escort.counter = undefined;
+  body.data.hudHint = undefined;
+  yield* depart(g,boat);
 }
 
 // 每位获救的桥工拉走一根供墨桩。玩家抢先击破的桩不重复结算。
@@ -192,9 +231,10 @@ function* cutSupply(g: G, { body, core }: SparrowParts): Co {
   const escort: CloudEscort | undefined = ship && { ship, guards: cloudWings(ship.armor) };
   // 上一轮的桩弹可能早已越过帆顶。云梭换列时，展开的帆影也要把它们扫净。
   const sweep = (b: Bullet) => {
-    const guard = escort?.guard;
-    if (!guard || guard.pillar.dead || b.y < guard.stopY - b.radius) return;
-    if (Math.abs(b.x - guard.pillar.x) > canopyWidth(g.t-guard.at)) return;
+    const guard = escort?.guard ?? escort?.counter;
+    if (!guard || b.y < guard.stopY - b.radius || ('pillar' in guard && guard.pillar.dead)) return;
+    const x = 'pillar' in guard ? guard.pillar.x : guard.x;
+    if (Math.abs(b.x-x) > canopyWidth(g.t-guard.at)) return;
     g.fx.burst(b.x,b.y,6,68,[.43,1.85,1.65],.27);
     return false;
   };
@@ -268,6 +308,7 @@ function* cutSupply(g: G, { body, core }: SparrowParts): Co {
           escort.guards--;
           // 云梭自会遮光。发射时玩家也在帆下，合力把那一束打回去。
           guard.rebound = underCanopy(g.player,guard.pillar.x,guard.stopY,g.t-guard.at);
+          body.data.hudHint = guard.rebound ? '借光回击' : '挡住了';
           g.sfx(guard.rebound ? 'ricochet' : 'plank',{pan:(boat.x-450)/510});
           g.fx.burst(boat.x,guard.stopY,18,145,[.43,1.85,1.65]);
           g.fx.shockwave(boat.x,guard.stopY,132,5,.38);
@@ -293,9 +334,8 @@ function* cutSupply(g: G, { body, core }: SparrowParts): Co {
     }
     body.data.hudHint = undefined;
     if (boat && escort?.guards && !boat.dead) {
-      // 三人到齐或玩家已抢先断供，余下的云梭支援改为补墨。
       g.drop('ink',boat.x,boat.y+86);
-      g.fork(depart(g,boat));
+      g.fork(returnLight(g,boat,escort,body,core));
     }
     heart(core, 2);
     body.data.weakLabel = '供墨中断';
@@ -606,10 +646,12 @@ export const Sparrow: EnemyDef = {
     }
     e.data.weakWeapon = 'purple';
     e.data.weakLabel = '圈住紫弹反击';
+    e.data.finalLock = e;
     const broken = yield* phase({ hp: 390, time: 11, name: '返光' }, finalVolley);
     e.data.exhausted = !broken;
 
     // 胸核从原挂点脱出。重画时保留同一枚齿轮。
+    e.data.finalStroke = true;
     e.invulnerable = true;
     e.data.weakWeapon = e.data.weakLabel = undefined;
     for (const w of wings) {

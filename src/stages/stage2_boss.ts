@@ -2,7 +2,7 @@ import type { Co, G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { cutMooring, spawnBoat } from './stage2_rescue';
 import { dismantle, expose, finished, lockHint, mark, part, pearl, shield } from './stage2_locks';
-import { sendBoats, tideVolleys } from './stage2_tide';
+import { escortPearl, sendBoats, tideVolleys } from './stage2_tide';
 
 export { Pagoda } from './stage2_pagoda';
 
@@ -92,14 +92,19 @@ function* hinges(g:G,body:Enemy,shells:Enemy[]):Co {
   });
 }
 
-// 第三、四艘船从后方拆锁。玩家先打开的楼锁决定姓名珠的归岸，和接潮入口分别记下。
+// 中楼补墨。选岸前援船只拆中楼，玩家开过中楼时就保留船只，等首个边锁被击破。
 function* releaseNames(g:G,body:Enemy):Co {
   const locks=[-1,0,1].map((d,i)=>part(g,body,[d*239,d?198:267],'purple',['西楼','中楼','东楼'][i],145));
-  let chosen=false;
-  body.data.bodyPhase='射开三座楼锁';
+  body.data.dockChosen=false;
+  body.data.bodyPhase='先开左楼或右楼选岸';
+  let middleSent=false;
+  if(g.rescued>2)g.fork((function*():Co{
+    yield* g.wait(2.65);
+    if(body.data.dockChosen || finished(locks[1]))return;
+    middleSent=true;
+    sendBoats(g,[locks[1]],'楼锁',3);
+  })());
   yield* dismantle(g,body,locks,'lock',{hp:435,time:20,name:'解开三楼名册'},function*(){
-    const far=g.player.x<450 ? locks[2] : locks[0];
-    sendBoats(g,[locks[1],far].slice(0,Math.max(0,g.rescued-2)),'楼锁');
     // 弹体一生成就有碰撞。先让锁芯蓄紫光，开火前被击破的那一路直接空出来。
     const warn=.68*g.difficulty.warn;
     try{
@@ -122,10 +127,16 @@ function* releaseNames(g:G,body:Enemy):Co {
       for(const n of locks){n.glow=1;n.data.volley=undefined;}
     }
   },(n,i)=>{
-    if(!chosen && !n.data.byBoat){
-      chosen=true;
-      body.data.dock=i-1 || body.data.shellExit;
-      g.drop('ink',n.x,n.y+190);
+    if(i===1)g.drop('ink',n.x,n.y+190);
+    else if(!body.data.dockChosen && !n.data.byBoat){
+      body.data.dockChosen=true;
+      body.data.dock=i-1;
+      const first=middleSent ? 4 : 3;
+      if(g.rescued>=first){
+        const pending=middleSent ? [locks[2-i]] : [locks[1],locks[2-i]];
+        sendBoats(g,pending.filter(lock=>!finished(lock)).slice(0,g.rescued-first+1),'楼锁',first);
+      }
+      g.caption('船工',body.data.dock===body.data.shellExit?'退潮后躲到我船后，船篷能挡弹！':'我去对岸等你。退潮后，从河心向我拉绳！',2.8);
     }
     g.fx.burst(n.x,n.y,18,144,[.45,1.3,1.46]);
   });
@@ -181,25 +192,21 @@ function* freeBoat(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Generator<unknown,numb
   yield* boat.moveTo(450+dock*245,665,.8);
   const cut=yield* unmoor(g,body,boat);
   body.data.rescueBoost=cut;body.data.rescueSide=dock;
-  g.fork(boat.moveTo(450+dock*252,566,1));
+  const same=dock===body.data.shellExit;
+  g.fork(boat.moveTo(450+dock*(same?159:252),same?681:566,.76));
   body.data.bodyPhase='从灯舟这侧追打实珠';
   return cut ? .32 : 0;
 }
 
 function* breakMirrors(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
-  const dock=body.data.dock as number;
-  yield* expose(g,body,jewel,{hp:555,time:29,name:'灯舟开路'},function*(){
-    for(let i=0;;i++){
-      yield* jewel.tween('offX',dock*(i%2 ? 38 : 111),.83);
-      g.fan(450-dock*215,410,DOWN-dock*.1,7,1.12,156,{shape:'rice',color:'violet'});
-      g.fan(jewel.x,jewel.y,DOWN+dock*.25,4,.82,168,{shape:'petal',color:'cyan',delay:.38});
-      yield* g.wait(1.65/g.difficulty.aggression);
-    }
-  },{opening:freeBoat(g,body,jewel,boat)});
+  yield* expose(g,body,jewel,{hp:555,time:29,name:'灯舟开路'},
+    ()=>escortPearl(g,body,jewel,boat),{opening:freeBoat(g,body,jewel,boat),final:true});
+  g.fork(boat.moveTo(450+body.data.dock*252,566,.6));
 }
 
 // 划开压在船家名字上的两道封条，珠子会飞回刚才选的船。
 function* returnHome(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
+  body.data.finalStroke=true;
   boat.data.cue=body.data.cue=undefined;
   body.data.phase=6;
   body.data.bodyPhase='划破封条';

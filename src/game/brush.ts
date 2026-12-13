@@ -26,6 +26,7 @@ export class Brush {
   private spds: number[] = [];
   private t = 0;
   private pointer: number | null = null;
+  private sampleTime = 0;
   private nibX = 0;
   private nibY = 0;
   private awaitingDirection = false;
@@ -173,20 +174,24 @@ export class Brush {
 
   private canStart(): boolean {
     const { player: p, progression, trial } = this.w;
-    return !this.w.stageSealed && !this.w.inheriting && !this.active && (!trial || trial.resolved < 0) && p.alive && p.entering <= 0 &&
+    return !this.w.stageSealed && !this.w.inheriting && !this.active && (trial ? trial.resolved < 0 : !this.w.awaitingSeal) && p.alive && p.entering <= 0 &&
       p.deathbombT <= 0 && p.bombT <= 0 && p.ink >= progression.brushMods.minInk;
   }
 
-  pointerDown(id: number, x: number, y: number): boolean {
+  pointerDown(id: number, x: number, y: number, time = 0): boolean {
     if (!this.canStart()) return false;
     this.pointer = id;
+    this.sampleTime = time;
     this.start(x, y);
     return true;
   }
 
-  pointerMove(id: number, x: number, y: number, end = false): void {
+  pointerMove(id: number, x: number, y: number, end = false, time = 0): void {
     if (this.pointer !== id) return;
-    this.append(x, y, 1 / 60);
+    const before = this.pts.length;
+    this.append(x, y, time > this.sampleTime ? (time - this.sampleTime) / 1000 : 1 / 60);
+    // 过滤掉微小抖动后，压感和摩擦声都从上一个真正落下的点算速度。
+    if (this.pts.length !== before) this.sampleTime = time;
     if (end && this.active) this.release();
   }
 

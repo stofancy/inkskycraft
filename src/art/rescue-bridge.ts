@@ -12,7 +12,12 @@ function ease(n: number) {
   return u*u*(3-2*u);
 }
 const slate = '#233236', pine = '#283831', sun = '#ffdf92';
-export interface BridgeWarning { worker: number; x: number; elapsed: number; windup: number }
+export interface BridgeWarning {
+  worker: number; x: number; elapsed: number; windup: number;
+  ward?: 'aim' | 'shield' | 'caught';
+  wardAt?: number;
+}
+const shielded = (a: BridgeWarning) => a.ward === 'shield' || a.ward === 'caught';
 
 function shape(c: Ctx, points: Pt[], color: string, width = 0) {
   const path = pathFrom(points);
@@ -402,14 +407,15 @@ export function deckHeight(pts: readonly number[], x: number): number {
 function warningTrail(c: Ctx, crossing: number, a: BridgeWarning) {
   const from=porterX(a.worker,crossing);
   const front=lerp(from,a.x,unit(a.elapsed/(a.windup*.62)));
+  const safe=shielded(a);
   const board=(face:Pt[])=>{
     const x=(face[0][0]+face[1][0])*.5;
     if (x<from-9 || x>a.x+9) return;
     c.save();
     c.globalAlpha*=.45+.55*unit((front+10-x)/18);
-    shape(c,face,'#e5290ddb');
-    line(c,[face[0],face[1]],'#ff6b31',5);
-    line(c,[face[0],face[3]],'#72261b',1.8);
+    shape(c,face,safe?'#166550d9':'#e5290ddb');
+    line(c,[face[0],face[1]],safe?'#74ffd4':a.ward?'#ffe183':'#ff6b31',5);
+    line(c,[face[0],face[3]],safe?'#19483d':'#72261b',1.8);
     if (x<=front && (front-x<24 || Math.cos((front-x)*.065+a.elapsed*8)>.4)) {
       line(c,[face[0],face[1]],'#fff1a2',3.4);
     }
@@ -430,6 +436,10 @@ function warningTrail(c: Ctx, crossing: number, a: BridgeWarning) {
 function fuse(c: Ctx, crossing: number, pts: readonly number[], a: BridgeWarning) {
   const from=porterX(a.worker,crossing), to=a.x;
   if (to<=from) return;
+  if (shielded(a)) {
+    wash(c,from,deckHeight(pts,from)-65,102,128,'#3dfdcc82');
+    return;
+  }
   const front=lerp(from,to,ease(a.elapsed/(a.windup*.66)));
   const n=Math.ceil((front-from)/8), pulse=a.elapsed*12;
   const tongue:Pt[]=[], base:Pt[]=[];
@@ -441,13 +451,53 @@ function fuse(c: Ctx, crossing: number, pts: readonly number[], a: BridgeWarning
   }
   shape(c,[...base,...tongue.reverse()],'#ef3a0ac7');
   line(c,base,'#ffe195',3);
-  wash(c,from,deckHeight(pts,from)-40,68,76,'#ff330cac');
+  wash(c,from,deckHeight(pts,from)-40,68,76,a.ward?'#ffb53e9f':'#ff330cac');
   for(let i=0;i<11;i++) {
     const age=(i*.381+a.elapsed*1.5)%1;
     const x=lerp(from,front,(i*.617+age*.31)%1);
     const y=deckHeight(pts,x)-44*age;
     line(c,[[x,y],[x+4,y-8]],i%2?'#f74913cc':'#ffffb6cc',2.4*(1-age)+.4);
   }
+}
+
+// 先把绳梯从接触到的灯下扯出。每条篾片对应一块桥板，收笔前始终悬在桥下。
+function draftSpan(c: Ctx, pts: readonly number[]) {
+  let origin=0, side=0, x=0, y=DECK, next=1;
+  const cable:Pt[]=[];
+  const step=(RIGHT-LEFT)/26;
+  for (let i=0;i<pts.length;i+=2) {
+    const px=pts[i], py=pts[i+1];
+    if (!origin) {
+      if (Math.hypot(px-LEFT,py-DECK)<66) origin=LEFT;
+      else if (Math.hypot(px-RIGHT,py-DECK)<66) origin=RIGHT;
+      else continue;
+      side=origin===LEFT?1:-1;
+      x=origin;
+      cable.push([x,y+29]);
+    }
+    const other=side===1?RIGHT:LEFT;
+    const landed=Math.hypot(px-other,py-DECK)<66;
+    const end=landed?other:clamp(px,LEFT,RIGHT);
+    if ((end-x)*side<1) continue;
+    const limit=Math.min(80,(end-LEFT)*.65,(RIGHT-end)*.65);
+    const height=DECK+clamp(py-DECK,-limit,limit);
+    while(next<=26 && (end-origin)*side>=next*step) {
+      const bx=origin+side*next*step;
+      const by=lerp(y,height,(bx-x)/(end-x))+29;
+      const lath:Pt[]=[[bx-side*4,by-14],[bx,by+12]];
+      line(c,lath,'#142c29d0',11);
+      line(c,lath,'#deae64',6);
+      line(c,[[bx,by+6],[bx+side*4,by+12]],sun,2);
+      next++;
+    }
+    x=end; y=height;
+    cable.push([x,y+29]);
+    if (landed) break;
+  }
+  if (cable.length<2) return 0;
+  line(c,cable,'#152c29',9); line(c,cable,'#7bffda',4);
+  wash(c,x,y+27,52,44,'#98ffdbeb');
+  return Math.abs(x-origin)/(RIGHT-LEFT);
 }
 
 function crossingSpan(c: Ctx, t: number, p: number, pts: readonly number[], reverse: boolean,
@@ -540,6 +590,8 @@ export interface BridgeLifeline {
   toX: number; toY: number;
   until: number;
   contacts: number;
+  tension: number;
+  straining?: boolean;
   readonly ready: boolean;
   pulledAt?: number;
 }
@@ -613,22 +665,35 @@ export { torso as drawPorterTorso, lamp as drawBridgeLamp };
 
 // 失足者举灯，右岸抛绳。只给未接通的方向留一列断续的高光，松手后实体绳吃紧。
 function lifeline(c: Ctx, lineState: BridgeLifeline, t:number, x:number, y:number) {
-  const {toX,toY,ready,pulledAt,until}=lineState;
+  const {toX,toY,ready,pulledAt,until,tension,straining}=lineState;
   if (pulledAt===undefined && t>=until) return;
   const pulled=pulledAt===undefined?0:unit((t-pulledAt)/HAUL_TIME);
   const lit=ready || pulledAt!==undefined;
   const mid=(x+toX)*.5;
+  const sag=(y+toY)*.5+(lit?Math.sin(pulled*TAU)*8:(1-tension)*(35+6*Math.sin(17*t)));
   const arc=new Path2D();
   arc.moveTo(x,y);
-  arc.quadraticCurveTo(mid,(y+toY)*.5+(lit?Math.sin(pulled*TAU)*8:35+6*Math.sin(17*t)), toX,toY);
+  arc.quadraticCurveTo(mid,sag,toX,toY);
   c.save();
   c.globalAlpha*=unit((1-pulled)*3);
-  if(!lit) {c.setLineDash([16,13]);c.lineDashOffset=-t*227;}
+  const reverse=lineState.contacts===2;
+  if(!lit) {c.setLineDash([16,13]);c.lineDashOffset=(reverse?1:-1)*t*227;}
   c.strokeStyle=P.ink; c.lineWidth=13; c.stroke(arc);
   c.strokeStyle=lit?'#69ffd1':'#ffed91'; c.lineWidth=7; c.stroke(arc);
   c.setLineDash([]);
   if(lit) {
     c.strokeStyle='#faffcf'; c.lineWidth=1.7; c.stroke(arc);
+  } else if (tension>0) {
+    // 从实际触到的那一头收紧。笔锋沿绳子走到哪里，青色实绳就接到哪里。
+    const sx=reverse?toX:x, sy=reverse?toY:y, endY=reverse?y:toY;
+    const cy=lerp(sy,sag,tension);
+    const bx=lerp(sx,reverse?x:toX,tension), by=lerp(cy,lerp(sag,endY,tension),tension);
+    c.beginPath(); c.moveTo(sx,sy); c.quadraticCurveTo(lerp(sx,mid,tension),cy,bx,by);
+    c.strokeStyle=P.ink; c.lineWidth=13; c.stroke();
+    c.strokeStyle='#58ffcc'; c.lineWidth=8; c.stroke();
+    c.strokeStyle='#fff8b4'; c.lineWidth=2; c.stroke();
+    wash(c,bx,by,44,46,'#fff7baf5');
+    oval(c,bx,by,8,7,'#faffc8');
   }
   // 右端的铜套环固定在驿亭木柱上。左端钩住桥工手里仍在发亮的灯。
   for (const [cx,cy,bit] of [[x,y,1],[toX,toY,2]]) {
@@ -647,8 +712,37 @@ function lifeline(c: Ctx, lineState: BridgeLifeline, t:number, x:number, y:numbe
   if(pulledAt===undefined) {
     c.beginPath(); c.arc(x,y,35,-Math.PI/2,TAU*unit((until-t)/GRIP_TIME)-Math.PI/2);
     c.strokeStyle='#4d1715'; c.lineWidth=6; c.stroke();
-    c.strokeStyle='#ff7754'; c.lineWidth=3; c.stroke();
+    c.strokeStyle=straining?'#ffdf78':'#ff7754'; c.lineWidth=straining?5:3; c.stroke();
   }
+  c.restore();
+}
+
+// 还在试笔时桥工先支起半把油纸伞。墨墙接得住火球，伞面才完全撑开。
+function shelter(c: Ctx, open: number, safe: boolean, t: number) {
+  c.save();
+  c.translate(17,-41);
+  c.rotate(-.25+.1*(1-open)+Math.sin(t*8)*.036);
+  const crown= -61+9*(1-open);
+  const shaft:Pt[]=[[0,3],[0,crown-6]];
+  line(c,shaft,P.ink,5); line(c,shaft,P.gold,2);
+  const rim=(i:number):Pt=>[i*13*open,crown+16+Math.abs(i)*2+18*(1-open)];
+  const cap:Pt=[0,crown];
+  const colors=safe?['#16705d','#2c9e82','#56d6ac']:['#925121','#d88430','#efb44f'];
+  for(let i=-4;i<4;i++){
+    const a=rim(i), b=rim(i+1);
+    const fold:Pt=[(a[0]+b[0])*.5,(a[1]+b[1])*.5-2.5];
+    const edge:Pt[]=[a,fold,b];
+    shape(c,[cap,...edge],colors[(Math.abs(i+1)+2)%3],1.8);
+    line(c,[cap,a],'#ffe19b',1);
+    line(c,edge,safe?'#beffdd':sun,2.1);
+  }
+  line(c,[rim(-4),cap,rim(4)],P.ink,2.8);
+  oval(c,0,crown,4,2.6,sun);
+  const [x,y]=rim(-4);
+  const tail=x-5+Math.sin(t*12)*4;
+  line(c,[[x,y],[tail,y+14]],P.ink,3.2);
+  line(c,[[x,y],[tail,y+14]],P.cinnabar,1.8);
+  oval(c,tail,y+14,2.5,3,sun);
   c.restore();
 }
 
@@ -674,7 +768,7 @@ function lostLamp(c: Ctx, tie: BridgeLifeline, elapsed: number) {
 
 // 三种独立动作共用一副骨架。追火时护灯，失足时攀住桥沿，落脚仍采样玩家画出的坡度。
 function porter(c: Ctx, i: number, t: number, crossing: number, pts: readonly number[],
-  retreat?: PorterRetreat, warning?: BridgeWarning, lowering = 0) {
+  retreat?: PorterRetreat, warning?: BridgeWarning, lowering = 0, tug = 0) {
   const start=porterX(i,0), finish=porterX(i,1);
   const tie=retreat?.line;
   const caught=tie?.pulledAt;
@@ -692,7 +786,7 @@ function porter(c: Ctx, i: number, t: number, crossing: number, pts: readonly nu
   const x=start+distance-34*fallen;
   const deck=deckHeight(pts,x);
   const air=Math.sin(pulled*Math.PI);
-  const y=deck+Math.min(87,868-deck)*fallen-44*air;
+  const y=deck+Math.min(87,868-deck)*fallen*(1-.22*(tie?.tension??0))-44*air;
   const walking=unit(Math.min(distance,finish-x)/23)*(1-fallen)*(1-air);
   const stride=distance*TAU/(failed?-88:74)+i*1.2;
   const arrival=crossing-.74-i*.11;
@@ -702,7 +796,9 @@ function porter(c: Ctx, i: number, t: number, crossing: number, pts: readonly nu
   const bow=lift*Math.sin(Math.PI*unit((arrival-.036)/.045));
   const salute=i===1?ease((arrival-.044)/.019)*release:0;
   const duck=failed ? Math.max(unit(elapsed*12)*unit(2.6-elapsed*10),unit((44-distance)/44)*unit(elapsed*6)) : 0;
-  const fear=warning?Math.sin(warning.elapsed*12):0;
+  const safe=!!warning && shielded(warning);
+  const shade=warning?.ward ? ease((warning.elapsed-(warning.wardAt??0))/.13) : 0;
+  const fear=warning&&!safe?Math.sin(warning.elapsed*12):0;
   const sway=Math.sin(3*t+i*2.2);
   const idle=(retreat?1-ease(elapsed/.22):1)*unit((.02+i*.11-crossing)/.02);
   const hail=idle*ease((t-BREAK_TIME-.08)/.52);
@@ -728,13 +824,13 @@ function porter(c: Ctx, i: number, t: number, crossing: number, pts: readonly nu
     line(c,[knee,[sx,sy-5]],'#c1aa86',3);
     line(c,[foot,[sx+5,sy-2]],P.ink,5);
   }
-  const tilt=(failed ? .3 : .13)*walking+.43*bow+.44*duck+.23*protect-.18*flinch-.14*fallen-.12*air;
-  const carryX=lerp(25+3*Math.sin(stride)*walking-8*hail,22,protect);
+  const tilt=(failed ? .3 : .13)*walking+.43*bow+.44*duck+(safe ? .05 : .23)*protect-.18*flinch-.14*fallen-.12*air+.25*tug;
+  const carryX=lerp(25+3*Math.sin(stride)*walking-8*hail+16*tug,22,protect);
   const carryY=lerp(-53+walking*10+3*sway+bounce-24*hail-(i===0?16:9)*wave,hip-8,protect);
   const lx=lerp(lerp(carryX,tie?(tie.x-x)/scale:0,fallen),(16+2*sway)*facing/scale,lift);
   const ly=lerp(lerp(carryY,(tie?(tie.y-y)/scale:0),fallen),(640-deck)/scale,lift);
   const glow=warning?50+fear*8:29+lift*15+bow*17+wave*12;
-  if(!dropped) wash(c,lx,ly-2,glow,glow,warning?'#ff230edf':failed?'#ffac2144':'#ffac21bd');
+  if(!dropped) wash(c,lx,ly-2,glow,glow,safe?'#3dffc9c9':warning?'#ff230edf':failed?'#ffac2144':'#ffac21bd');
   const arm=(side:number,wrist:Pt)=>{
     const shoulder:Pt=[side*4+Math.sin(tilt)*18,hip-Math.cos(tilt)*18];
     const elbow:Pt=[lerp(shoulder[0],wrist[0],.5)+side*5,lerp(shoulder[1],wrist[1],.5)+6];
@@ -748,7 +844,7 @@ function porter(c: Ctx, i: number, t: number, crossing: number, pts: readonly nu
   const ask=i===2?wave:unit(wave*.45+release);
   const handX=lerp(-12-12*swing+17*bow,-14+Math.sin(t*11)*9,ask);
   const handY=lerp(hip+2+4*swing-12*bow,-69,ask);
-  if(!reach && !salute && (protect<=0 || failed)) arm(-1,[handX,handY]);
+  if(!reach && !salute && !warning?.ward && (protect<=0 || failed)) arm(-1,[handX,handY]);
   c.save();
   c.translate(0,hip); c.rotate(tilt);
   const scarf:Pt[]=[[-5,-23],[-18,-21+4*sway],[-28,-16+6*Math.sin(t*6+i)]];
@@ -773,10 +869,13 @@ function porter(c: Ctx, i: number, t: number, crossing: number, pts: readonly nu
   if(!dropped) {
     const opacity=c.globalAlpha;
     if(failed) c.globalAlpha*=1-.7*unit(elapsed*3);
-    lamp(c,lx,ly,warning?32+2*fear:24+lift*5+wave*3,t+i,!!warning||lift>.8);
+    lamp(c,lx,ly,warning?32+2*fear:24+lift*5+wave*3,t+i,!!warning&&!safe||lift>.8);
     c.globalAlpha=opacity;
   }
-  if(protect>0 && !failed) arm(-1,[lerp(handX,lx-4,protect),lerp(handY,ly+8,protect)]);
+  if(warning?.ward) {
+    shelter(c,safe ? .56+.44*shade : .22+.34*shade,safe,t);
+    arm(-1,[17,-41]);
+  } else if(protect>0 && !failed) arm(-1,[lerp(handX,lx-4,protect),lerp(handY,ly+8,protect)]);
   c.restore();
   if(tie && !failed) lifeline(c,tie,t,x+lx*scale,y+ly*scale);
 }
@@ -807,12 +906,19 @@ export function drawRescueBridge(
   const hanging=ease(snapped/.15);
   brokenCable(ctx,snapped,hanging*unit(1-p*4),reverse);
   brokenCable(ctx,snapped,hanging*unit(4-p*4),!reverse);
+  let tug=0;
+  if(p<.32 && stroke.length>=4) {
+    const opacity=1-ease(p/.32);
+    ctx.save(); ctx.globalAlpha*=opacity;
+    tug=opacity*draftSpan(ctx,stroke);
+    ctx.restore();
+  }
   if(p===1) finishedSpan(ctx,stroke,reverse,crossing,warning);
   else if(p>0) crossingSpan(ctx,time,p,stroke,reverse);
   if(warning) fuse(ctx,crossing,stroke,warning);
   for(let i=2;i>=0;i--) {
     porter(ctx,i,time,crossing,stroke,retreat[i], warning?.worker===i?warning:undefined,
-      lowering?.worker===i?lowering.until-time:0);
+      lowering?.worker===i?lowering.until-time:0,i===0?tug:0);
   }
   if(p>0 && p<.29) {
     ctx.globalAlpha*=1-ease(p/.29);

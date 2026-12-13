@@ -1,6 +1,8 @@
 // 泼墨：起手 15 点、五字各 20 点、神兽／雷轮各 40 点、接触每拍 16 点、收尾 40 点。
 // 形态决定路线和攻击次数。同一波命中龙身多节时，共用的血条只扣一次。
-import { drawBaguaFrame, drawSealStrike, drawStrokeLock, drawThunder, guaPos, type FormPose } from './mantra-forms';
+import {
+  drawBaguaFrame, drawGlyphTrail, drawSealStrike, drawStrokeLock, drawThunder, drawWhirlpool, guaPos, type FormPose,
+} from './mantra-forms';
 import { BIRD_TARGETS, WING_SPAN, birdPoint, tailPoint, wingTip, type BirdPose } from './mantra-bird';
 import { Ease, clamp, pointInPoly, smoothstep } from '../core/math';
 import { Route } from './mantra-route';
@@ -12,6 +14,9 @@ import type { World } from './world';
 import type { Enemy } from './enemy';
 
 const LAND = [0.26, 0.44, 0.6, 0.74, 0.95]; // 字落定时刻
+const LINK_WINDOW = .9; // 战斗实秒，含顿帧，暂停时保留
+// 接招的首字抢在墨浪前落下，第五字后多留一拍读完整题字。化形、收招与无敌时长不变。
+const LINK_LAND = [.14, .31, .46, .6, .86];
 const DROP = 0.11; // 字砸下用时
 const SHAKE = [3, 4, 5, 6, 12]; // 落定震屏（像素）
 // 给第五字留一拍完整题字，然后四字依次收进神兽，敕字最后融入。
@@ -62,20 +67,24 @@ const LETTERS: Record<WeaponColor, [number, number][]> = {
 };
 
 interface Letter {
+  at: number;
   origin: [number, number];
   /** undefined 还没落笔，null 表示落笔时场上没有目标。 */
   aim?: [number, number] | null;
-  /** 横斩或纵贯确实打中远处同一排的敌机时才留笔锋。 */
+  /** 横斩、纵贯实际命中的范围。接招单体命中时也留一记短锋。 */
   span?: [number, number];
+  /** 只有圈封引雷实际跳到邻机时才画这条雷弧。 */
+  arc?: [number, number];
 }
 
-function letters(w: World): Letter[] {
+function letters(w: World, timing: readonly number[]): Letter[] {
   const { weapon, x, y } = w.player;
   const cx = clamp(x, 314, PLAY_W - 314);
   // 中段起手时改在翼下落敕，避让机心。
   const below = weapon === 'red' && y > 460 && y < 840;
   const cy = below ? clamp(y + 130, 710, 890) : y >= 840 ? Math.max(720, y - 166) : clamp(y + 246, 766, PLAY_H - 144);
   const group: Letter[] = LETTERS[weapon].map(([dx, dy], i) => ({
+    at: timing[i],
     origin: [cx + dx, cy + (below && i === 4 ? 180 : dy)],
   }));
   // 刚圈封时，红印还会留在场上。起手只整体挪一次，随后飞行也不会带着字抖动。
@@ -176,6 +185,7 @@ export interface Cast {
   burning: Map<Enemy, number>;
   glyphs: Letter[];
   guided?: Enemy;
+  arcHits?: Set<Enemy>;
   attacks: Attack[];
   route: Route | null;
   anchor: [number, number];
@@ -221,11 +231,32 @@ export class Mantra {
     return e.data.paperOwner ?? e;
   }
 
+  private get linkBlocked(): boolean {
+    const w = this.w;
+    return !w.player.alive || w.player.entering > 0 || w.bombBlocked || !!(w.bridge || w.challengeState || w.race || w.returnTrip) ||
+      w.enemies.some(e => !e.dead && e.def.boss);
+  }
+
+  private activeAim() {
+    const aim = this.inkAim, w = this.w;
+    if (!aim || w.playTime >= aim.until || w.brush.active || this.linkBlocked ||
+      !canLink(aim.target) || !w.targetable(aim.target)) return;
+    return aim;
+  }
+
+  /** 换色仍可接招。HUD 和场上的笔锋共用目标与倒计时。 */
+  get strokeLink(): { color: WeaponColor; remaining: number } | undefined {
+    const w = this.w;
+    if (!this.inkAim || !w.player.bombs || w.player.deathbombT > 0 || w.bombLocked) return;
+    const aim = this.activeAim();
+    if (aim) return { color: aim.color, remaining: clamp((aim.until - w.playTime) / LINK_WINDOW, 0, 1) };
+  }
+
   /** 横斩接朱雀、纵贯接青龙、闭环接紫微。只取这一笔确实击中的活口，成墙也能接招。 */
   aimStroke(pts: readonly number[], slashed: ReadonlySet<Enemy>, loops: readonly number[][]): void {
     this.inkAim = undefined;
     const w = this.w;
-    if (!w.player.alive || !w.player.bombs || w.bombBlocked || w.bridge || w.challengeState || w.race || w.returnTrip) return;
+    if (!w.player.bombs || this.linkBlocked) return;
     const dx = Math.abs(pts[0] - pts[pts.length - 2]), dy = Math.abs(pts[1] - pts[pts.length - 1]);
     let color: WeaponColor;
     if (loops.length) color = 'purple';
@@ -235,7 +266,6 @@ export class Mantra {
     const newSealUntil = loops.length ? w.t + w.progression.brushMods.sealDuration : 0;
     let target: Enemy | undefined;
     for (const e of w.enemies) {
-      if (!e.dead && e.def.boss) return;
       if (!canLink(e) || !w.targetable(e) || (target && target.hp >= e.hp)) continue;
       // 重圈可以续封，但没有新一击。只认本次重击和本次闭环，避免捡到上一笔的目标。
       if (loops.length) {
@@ -243,7 +273,7 @@ export class Mantra {
       } else if (!slashed.has(e)) continue;
       target = e;
     }
-    if (target) this.inkAim = { color, target, until: w.real + .9 };
+    if (target) this.inkAim = { color, target, until: w.playTime + LINK_WINDOW };
   }
 
   private damage(e: Enemy, points: number, hit: Set<Enemy>, x = e.x, y = e.y): void {
@@ -521,10 +551,14 @@ export class Mantra {
   /** 粒子按真实时间设计，换算成世界时间下的参数，使慢放期间看上去仍按真实速度运动。 */
   private em(p: ParticleSpec): void {
     if (this.degraded && Math.random() < 0.5) return;
+    // 折返留下的火星和水沫曾比脱身保护多活半秒。让尾迹随收招淡去，给重新读弹留出时间。
+    const left = this.w.player.bombT;
+    if (left <= 0) return;
+    if (left < .35) p.a = (p.a ?? 1) * smoothstep(0, .35, left);
     const k = Math.max(0.1, this.timeScale);
     p.vx = (p.vx ?? 0) / k;
     p.vy = (p.vy ?? 0) / k;
-    p.life *= k;
+    p.life = Math.min(p.life, left + .1) * k;
     p.drag = (p.drag ?? 0) / k;
     p.grav = (p.grav ?? 0) / (k * k);
     p.spin = (p.spin ?? 0) / k;
@@ -550,6 +584,9 @@ export class Mantra {
     if (this.cast) this.clear();
     this.degraded = false;
     this.slowFrames = 0;
+    // Player.bomb 已扣掉本发，最后一发同样可以接招。
+    const aim = this.activeAim();
+    const guided = aim?.color === p.weapon ? aim.target : undefined;
     p.bombT = TOTAL;
     this.cast = {
       color: p.weapon,
@@ -563,8 +600,9 @@ export class Mantra {
       trail: [[], [], [], [], []],
       carry: { spiral: 0, spark: 0, flame: 0, wv: 0, tail: 0 },
       burning: new Map(),
-      glyphs: letters(w),
-      guided: this.inkAim?.color === p.weapon && this.inkAim.until > w.real ? this.inkAim.target : undefined,
+      glyphs: letters(w, guided ? LINK_LAND : LAND),
+      guided,
+      arcHits: guided && p.weapon === 'purple' ? new Set() : undefined,
       attacks: [],
       route: null,
       anchor: [0, 0],
@@ -1027,9 +1065,7 @@ export class Mantra {
     const c = this.cast,
       w = this.w;
     if (!c) {
-      const aim = this.inkAim;
-      if (aim && (w.real >= aim.until || w.brush.active || w.bombBlocked || !w.player.alive ||
-        !canLink(aim.target) || !w.targetable(aim.target))) this.inkAim = undefined;
+      if (this.inkAim && !this.activeAim()) this.inkAim = undefined;
       return;
     }
     if (!w.player.alive) {
@@ -1047,10 +1083,9 @@ export class Mantra {
           : 1);
     const T = c.age;
     for (let i = 0; i < 5; i++)
-      if (c.glyphs[i].aim === undefined && T >= LAND[i] - DROP) {
-        const targets = this.targets();
-        const target = c.guided && canLink(c.guided) && targets.includes(c.guided) && !this.owner(targets[0]).def.boss
-          ? c.guided : targets[0];
+      if (c.glyphs[i].aim === undefined && T >= c.glyphs[i].at - DROP) {
+        if (c.guided && (!canLink(c.guided) || !w.targetable(c.guided) || this.linkBlocked)) c.guided = undefined;
+        const target = c.guided ?? this.targets()[0];
         c.glyphs[i].aim = target ? [target.x, target.y] : null;
       }
     p.bombT = Math.max(0, TOTAL - T);
@@ -1058,7 +1093,7 @@ export class Mantra {
 
     // 字落定
     for (let i = 0; i < 5; i++)
-      if (!c.landed[i] && T >= LAND[i]) {
+      if (!c.landed[i] && T >= c.glyphs[i].at) {
         c.landed[i] = true;
         c.level = i + 1;
         this.land(c, i);
@@ -1264,10 +1299,16 @@ export class Mantra {
     // 一个字只有一次判定。落点沿横向或纵向连到同阵敌机，不扩大首领、机关或挂件的受击区。
     const across = c.color === 'red';
     let lo = across ? gx : gy, hi = lo;
+    // 圈封接紫微：每字从封印向圈外最近的一架引雷，整组五字不重复跳同一架。
+    let arc: Enemy | undefined, range = 320;
     for (const e of w.enemies) {
       if (!w.targetable(e)) continue;
-      if (Math.hypot(e.x - gx, e.y - gy) <= 120 + e.radius) {
+      const distance = Math.hypot(e.x - gx, e.y - gy);
+      if (distance <= 120 + e.radius) {
         this.damage(e, 20, hitKey, gx, gy);
+      } else if (c.arcHits && distance < range && canLink(e) && !c.arcHits.has(e)) {
+        arc = e;
+        range = distance;
       } else if (c.color !== 'purple' && letter.aim && canLink(e) &&
         Math.abs(across ? e.y - gy : e.x - gx) <= 48 + e.radius) {
         const along = across ? e.x : e.y;
@@ -1276,7 +1317,13 @@ export class Mantra {
         this.damage(e, 20, hitKey, across ? e.x : gx, across ? gy : e.y);
       }
     }
-    if (hi > lo) letter.span = [lo, hi];
+    const guidedHit = c.guided && hitKey.has(c.guided);
+    if (hi > lo || (guidedHit && c.color !== 'purple')) letter.span = [lo, hi];
+    if (guidedHit && arc && c.arcHits && !this.linkBlocked && w.targetable(arc)) {
+      c.arcHits.add(arc);
+      letter.arc = [arc.x, arc.y];
+      this.damage(arc, 20, hitKey);
+    }
     c.shakeAmp = SHAKE[i];
     c.shakeAt = c.age;
     if (i === 4) w.moves.hitstop(0.06);
@@ -1592,10 +1639,13 @@ export class Mantra {
   /** 每帧持续发射：螺旋吸入、光晕、字上火星、朱雀火星、火墙与着火敌机。 */
   private emitContinuous(c: Cast, dt: number, T: number): void {
     const p = this.w.player;
+    // 减少动态效果时保留实体、字与命中点，只减掉周围的涡流、火星和密集火雨。
+    const reduced = this.w.brush.reducedMotion;
+    const ambientDt = reduced ? .4 * dt : dt;
     // 能量光晕随字数升档
     if (T < RELEASE) {
       const lv = c.level,
-        e = 1 + 0.25 * Math.sin(T * 30);
+        e = reduced ? 1 : 1 + 0.25 * Math.sin(T * 30);
       const pulse = T >= CHARGE ? 1 + 5 * (T - CHARGE) : 1;
       const k = 0.45 + 0.1 * lv;
       this.em({
@@ -1623,7 +1673,7 @@ export class Mantra {
     }
     // 螺旋吸入
     if (T >= 0.08 && T < CHARGE) {
-      c.carry.spiral += SPIRAL_RATE[c.level] * dt;
+      c.carry.spiral += SPIRAL_RATE[c.level] * ambientDt;
       while (c.carry.spiral >= 1) {
         c.carry.spiral--;
         const arm = Math.floor(Math.random() * 5),
@@ -1649,7 +1699,7 @@ export class Mantra {
     }
     // 字上沿冒火星
     if (T < FLY0[0] + 0.1) {
-      c.carry.spark += 46 * dt * c.level;
+      c.carry.spark += 46 * ambientDt * c.level;
       while (c.carry.spark >= 1) {
         c.carry.spark--;
         const i = Math.floor(Math.random() * c.level);
@@ -1672,7 +1722,7 @@ export class Mantra {
     // 朱雀的火星
     if (c.color === 'red' && T >= 1.2 && T < Math.min(c.fade0, c.finishAt)) {
       const pose = this.birdPose(T);
-      c.carry.flame += 600 * dt;
+      c.carry.flame += 600 * ambientDt;
       while (c.carry.flame >= 1) {
         c.carry.flame--;
         const k = Math.random() < 0.5 ? -1 : 1,
@@ -1716,7 +1766,7 @@ export class Mantra {
     // 朱雀尾：边缘冒火星，尾端散成黑烟
     if (c.color === 'red' && T >= 1.3 && T < Math.min(c.fade0, c.finishAt)) {
       const pose = this.birdPose(T);
-      c.carry.tail += 260 * dt;
+      c.carry.tail += 260 * ambientDt;
       while (c.carry.tail >= 1) {
         c.carry.tail--;
         const s2 = rr(0.2, 1),
@@ -1757,7 +1807,7 @@ export class Mantra {
     // 青龙与八卦圈的火花（水光碎沫、电火花）
     if (c.color !== 'red' && T >= 1.0 && T < Math.min(c.fade0 + 0.2, c.finishAt)) {
       const fp = this.formPose(T);
-      c.carry.flame += (c.color === 'blue' ? 520 : 380) * dt;
+      c.carry.flame += (c.color === 'blue' ? 520 : 380) * ambientDt;
       while (c.carry.flame >= 1) {
         c.carry.flame--;
         let x: number, y: number;
@@ -1865,7 +1915,7 @@ export class Mantra {
               a: 0.35,
               kind: PK.Dot,
             });
-          if (k % 2 && !coil && !this.w.brush.reducedMotion)
+          if (k % 2 && !coil && !reduced)
             this.em({
               x: x + rr(-spread, spread),
               y,
@@ -1884,7 +1934,7 @@ export class Mantra {
     }
     // 朱 3 级火羽雨：凤炸开后火羽从上方落满全屏
     if (c.rainAt > 0 && T >= c.rainAt && T < c.finishAt + 0.1) {
-      c.carry.tail += 90 * dt;
+      c.carry.tail += 90 * ambientDt;
       while (c.carry.tail >= 1) {
         c.carry.tail--;
         this.em({
@@ -1934,8 +1984,7 @@ export class Mantra {
     }
   }
 
-  /** 全屏墨浪：原样移植 V1/V2 player.updateBomb（main/v2 相同）。u 按 2.6 秒基准，从起手（0.15s）起算；
-   *  墨浪自下而上扫 55% 行程，前 60% 时间每帧 9 团墨流体、墨滴。叶片与花瓣改用翻转叶形，数量取 V1 的零头。 */
+  /** 全屏墨浪按 2.6 秒基准，从起手（0.15s）起算；墨浪自下而上扫 55% 行程。 */
   private wave(dt: number): void {
     const w = this.w,
       c = this.cast!;
@@ -1944,11 +1993,13 @@ export class Mantra {
     if (u < 0) return;
     const waveY = PLAY_H + 80 - Math.min(1, u / 0.55) * (PLAY_H + 300);
     if (u < 0.6) {
-      for (let i = 0; i < 9; i++) {
-        const x = (i + 0.5) * (PLAY_W / 9) + (Math.random() - 0.5) * 60;
-        w.r.fluid.splat({ x, y: waveY, r: 55, vx: (Math.random() - 0.5) * 300, vy: -1100, ink: this.th.waveInk });
+      const compact = w.brush.reducedMotion || this.degraded;
+      const cols = compact ? 5 : 9;
+      for (let i = 0; i < cols; i++) {
+        const x = (i + 0.5) * (PLAY_W / cols) + (Math.random() - 0.5) * 60;
+        w.r.fluid.splat({ x, y: waveY, r: compact ? 72 : 55, vx: (Math.random() - 0.5) * 300, vy: -1100, ink: this.th.waveInk });
       }
-      const n = Math.round(14 * w.fx.density * Math.min(1, dt * 60));
+      const n = Math.round((compact ? 6 : 14 * w.fx.density) * Math.min(1, dt * 60));
       for (let i = 0; i < n; i++) {
         const x = Math.random() * PLAY_W;
         this.em({
@@ -1977,19 +2028,25 @@ export class Mantra {
     const c = this.cast,
       r = this.w.r;
     if (!c) {
-      const aim = this.inkAim;
-      if (!aim) return;
-      const remaining = aim.until - this.w.real;
-      if (remaining > 0 && this.w.player.alive && this.w.targetable(aim.target) &&
-        !this.w.brush.active && !this.w.bombBlocked && this.w.player.weapon === aim.color) {
-        const radius = aim.target.radius + (aim.color === 'purple' ? 26 : 48);
-        drawStrokeLock(r.ribbonMid, aim.color, aim.target.x, aim.target.y, radius, remaining);
+      const aim = this.inkAim, link = this.strokeLink;
+      if (aim && link) {
+        const e = aim.target;
+        drawStrokeLock(r.ribbonMid, link.color, e.x, e.y, e.radius, link.remaining,
+          this.w.player.weapon === link.color, this.w.brush.reducedMotion);
       }
       return;
     }
     const T = c.age,
       S = r.spell,
       reduced = this.w.brush.reducedMotion;
+    // 接上时留住原来的笔锋，随首字合拢，击中后向外洇开。
+    const first = c.glyphs[0];
+    if (c.guided && T < first.at + .14 && (c.landed[0] || this.w.targetable(c.guided))) {
+      const t = T - first.at;
+      const spread = reduced ? 0 : -20 * smoothstep(0, first.at, T) + 60 * smoothstep(0, .14, t);
+      drawStrokeLock(r.ribbonMid, c.color, first.aim?.[0] ?? c.guided.x, first.aim?.[1] ?? c.guided.y,
+        c.guided.radius + spread, 1, true, reduced, 1 - smoothstep(0, .14, t));
+    }
     // 机身可能被神兽或横幅盖住。沿用慢飞的顶层机心，显示当前可以移动的位置。
     const player = this.w.player;
     if (!player.focus) {
@@ -1997,7 +2054,8 @@ export class Mantra {
       const scale = player.hitR / mark.radius;
       r.top.push(mark, player.x, player.y, 0, scale, scale, 0, 0, 0, 2, 2, 2);
     }
-    r.fluidReal = T >= WAVE0 - 0.1;
+    // 字与流体同层，抢先落下的首字也要在当帧绘出，避免积到下一帧叠影。
+    r.fluidReal = T >= Math.min(WAVE0 - .1, first.at - DROP);
     // 压暗背景（只乘亮度，不去色），火焰才有深色底可以透出来
     r.mantraDim = 1 - 0.62 * smoothstep(0, 0.2, T) * (1 - smoothstep(1.9, 2.4, T));
     // 屏幕震动：落定瞬间按各字力度，随后衰减
@@ -2023,15 +2081,20 @@ export class Mantra {
       lv = c.level,
       fp = col === 'red' ? null : this.formPose(T);
     for (let i = 0; i < 5; i++) {
-      if (T < LAND[i] - DROP) continue;
+      const { at, origin, aim, span, arc } = c.glyphs[i];
+      if (T < at - DROP) continue;
       const base = i === 4 ? GLYPH_LAST : GLYPH;
-      const u = clamp((T - (LAND[i] - DROP)) / DROP, 0, 1);
+      const u = clamp((T - (at - DROP)) / DROP, 0, 1);
       const entry = reduced ? 1 : 1.86;
       let size = base * (u < 1 ? entry + (1 - entry) * backOut(u) : 1);
       let alpha = u < 1 ? Math.min(1, u * 2.5) : 1;
-      if (u >= 1) size *= 1 + 0.07 * Math.exp(-(T - LAND[i]) * 25);
-      const { origin, aim, span } = c.glyphs[i];
-      if (aim) drawSealStrike(r.ribbonMid, col, i, origin, aim, span, T - LAND[i], reduced);
+      if (u >= 1) size *= 1 + 0.07 * Math.exp(-(T - at) * 25);
+      if (aim) drawSealStrike(r.ribbonMid, col, i, origin, aim, span, T - at, reduced);
+      if (aim && arc && T < at + .18) {
+        const a = 1 - smoothstep(.03, .18, T - at);
+        if (reduced || this.degraded) r.ribbonMid.line(...aim, ...arc, 5, RS.Glow, 1.5, .4, 2.5, a);
+        else drawThunder(r.ribbonMid, arc[0], arc[1], i + 1, T, a, aim);
+      }
       let [x, y] = origin;
       let dx = 0,
         dy = -1,
@@ -2063,39 +2126,7 @@ export class Mantra {
       // 结印：字后拖火焰丝带
       const tr = c.trail[i];
       if (tr.length > 2 && T >= FLY0[i]) {
-        const n = tr.length;
-        for (const off of reduced || this.degraded ? [0] : [-1, 0, 1]) {
-          const pts: number[] = [],
-            ws: number[] = [];
-          tr.forEach(([px, py], k) => {
-            const f = k / (n - 1);
-            const wob = Math.sin(k * 0.9 + T * 25 + off * 2) * 9 * (1 - f) * off;
-            pts.push(px + wob, py + wob * 0.4);
-            ws.push((k === 0 ? 0 : 1) * (off === 0 ? 26 : 15) * f * (size / base));
-          });
-          if (off === 0) {
-            const dk =
-              col === 'blue' ? [0.004, 0.03, 0.045] : col === 'purple' ? [0.03, 0.008, 0.06] : [0.07, 0.01, 0.006];
-            r.ribbonMid.strip(
-              pts,
-              ws.map((x) => x * 1.5),
-              RS.InkArrow,
-              dk[0],
-              dk[1],
-              dk[2],
-              0.6 * alpha,
-            );
-          }
-          r.ribbonMid.strip(
-            pts,
-            ws,
-            col === 'blue' ? RS.WaterBody : col === 'purple' ? RS.SparkBolt : RS.AuraFire,
-            1,
-            1,
-            1,
-            alpha,
-          );
-        }
+        drawGlyphTrail(r.ribbonMid, col, tr, T, size / base, alpha, reduced || this.degraded);
       }
     }
     // 火墙（蓝为水幕）只跟着第一趟向上的神兽
@@ -2128,16 +2159,7 @@ export class Mantra {
         if (v && T >= v.start) {
           const u = clamp((T - v.start) / (v.end - v.start), 0, 1),
             fade = 1 - smoothstep(c.fade0, c.fade0 + 0.25, T);
-          for (const [rad, wd] of [
-            [250, 34],
-            [150, 24],
-          ]) {
-            const ring = Array.from({ length: 33 }, (_, k) => {
-              const ang = (k * Math.PI) / 16 + T * (rad > 200 ? 5 : -7);
-              return [PLAY_W / 2 + Math.cos(ang) * rad * (1.3 - 0.3 * u), 600 + Math.sin(ang) * rad * (1.3 - 0.3 * u)];
-            }).flat();
-            r.ribbonMid.strip(ring, wd, RS.WaterBody, 1, 1, 1, 0.6 * u * fade);
-          }
+          drawWhirlpool(r.ribbonMid, PLAY_W / 2, 600, T, u, fade);
         }
       }
     } else {

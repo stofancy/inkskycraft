@@ -38,6 +38,13 @@ function text(c: Ctx, label: string, x: number, y: number, size: number, color: 
   c.fillText(label, x, y);
 }
 
+// 求助和反制都只认新按键，按住上一段的按键不会自动触发。
+function callForHelp(w: World) {
+  const touch = w.input.device === 'touch';
+  const press = w.input.down('bomb') ? (touch ? '松开再点' : '松开再按') : (touch ? '点' : '按');
+  return press + (touch ? '「请老盾」' : w.input.device === 'gamepad' ? ' B 请老盾' : ' X 请老盾');
+}
+
 // 一笔横墨托住题签，两端留飞白。
 function wash(c: Ctx, y: number, h: number, w: number) {
   const shade = c.createLinearGradient(450 - w / 2, 0, 450 + w / 2, 0);
@@ -105,8 +112,7 @@ function heading(c: Ctx, s: InkTrial, w: World) {
     held && s.ready ? jade : error ? '#ffb498' : white, true);
   if (!held && s.canAssist) {
     wash(c, low + 68, 40, 540);
-    const ask = w.input.device === 'touch' ? '点「请老盾」' : (pad ? '按 B' : '按 X') + ' 请老盾';
-    text(c, ask + '代笔 · 无奖励', 450, low + 68, 23, gold);
+    text(c, callForHelp(w) + '代笔 · 无奖励', 450, low + 68, 27, gold);
   }
 }
 
@@ -399,7 +405,8 @@ function drawRaid(c: Ctx, w: World) {
     w.returnTrip ? '本趟 ' + w.rescued + ' 人上岸' : w.rescued + ' 人上岸 · 将回援铜雀战';
   else if (!built && ((active && s.bank >= 0) || s.errorUntil > raid.time)) hint = s.hint;
   else if (raid.lifeline) hint = raid.lifeline.ready ? '松手，拉起桥工！' : '从桥工手里连到右岸，拉他一把';
-  else if (raid.returning) hint = '拦住了！火球正飞回去';
+  else if (raid.returning) hint = raid.returningWithWings ? '展翼反击！扫开紫弹' : '拦住了！火球正飞回去';
+  else if (active && a?.ward === 'caught') hint = '接住了！松手反击';
   else if (covered) hint = '墨墙已就位，等火球撞上来';
   else if (previewHint) hint = previewHint;
   else if (path) hint = active ? '划过红线，松开留下墨墙' : '横划红线，把火球打回去';
@@ -417,7 +424,7 @@ function drawRaid(c: Ctx, w: World) {
     wash(c, h, 53, Math.min(880, hint.length * 34 + 168));
     text(c, hint, 450, h, 32, covered ? jade : a ? white : gold, true);
     if (!active && raid.canAssist) {
-      const ask = w.input.device === 'touch' ? '点「请老盾」搭桥' : (w.input.device === 'gamepad' ? '按 B' : '按 X') + ' 请老盾搭桥';
+      const ask = callForHelp(w) + '搭桥';
       const time = raid.withdrawIn <= 7 ? ` · ${Math.ceil(raid.withdrawIn)} 秒后撤离` : ' · 不耗泼墨';
       const msg = ask + time;
       wash(c, h + 62, 48, 186 + msg.length * 30);
@@ -506,7 +513,9 @@ function drawDeathbomb(c: Ctx, w: World) {
     c.strokeStyle = gold; c.lineWidth = 6; c.stroke();
   }
   const touch = input.device === 'touch';
-  text(c, touch ? '点' : '按', -147, 1, 42, white, true);
+  const held = input.down('bomb');
+  const press = touch ? '点' : '按';
+  text(c, held ? '再' + press : press, -154, 1, held ? 37 : 42, white, true);
   c.save();
   c.translate(touch ? -53 : -74, -1); c.rotate(-.05);
   const width = touch ? 108 : 69;
@@ -521,6 +530,7 @@ function drawDeathbomb(c: Ctx, w: World) {
 export class InkGuide {
   private ctx?: Ctx;
   private readonly sight = new NearShots();
+  private layout?: World['r']['playCss'];
 
   render(w: World, playing: boolean) {
     this.sight.render(w, playing, this.ctx?.canvas);
@@ -535,7 +545,7 @@ export class InkGuide {
     const lesson = teaching ? firstArtLesson(w) : undefined;
     const hasCue = teaching ? !!lesson : !!cue;
     if (!playing || (!mark && !rescue && !s && !hasCue && !w.bridge && !w.race)) {
-      if (this.ctx) this.ctx.canvas.hidden = true;
+      if (this.ctx && !this.ctx.canvas.hidden) this.ctx.canvas.hidden = true;
       return;
     }
     if (!this.ctx) {
@@ -556,15 +566,20 @@ export class InkGuide {
       this.ctx = layer.getContext('2d')!;
     }
     const c = this.ctx, layer = c.canvas, rect = w.r.playCss;
-    layer.hidden = false;
-    layer.style.pointerEvents = rescue && w.input.device === 'touch' ? 'auto' : 'none';
+    if (layer.hidden) layer.hidden = false;
+    const pointer = rescue && w.input.device === 'touch' ? 'auto' : 'none';
+    if (layer.style.pointerEvents !== pointer) layer.style.pointerEvents = pointer;
     const scale = clamp(rect.h * devicePixelRatio / 1200, 1, 2);
     if (layer.height !== Math.round(1200 * scale)) {
       layer.width = Math.round(900 * scale);
       layer.height = Math.round(1200 * scale);
       c.setTransform(layer.width / 900, 0, 0, layer.height / 1200, 0, 0);
     }
-    Object.assign(layer.style, { left: rect.x+'px', top: rect.y+'px', width: rect.w+'px', height: rect.h+'px' });
+    // 渲染器每次重排都会换一份 playCss。动画和倒计时照常逐帧绘制。
+    if (this.layout !== rect) {
+      this.layout = rect;
+      Object.assign(layer.style, { left: rect.x+'px', top: rect.y+'px', width: rect.w+'px', height: rect.h+'px' });
+    }
     c.clearRect(0, 0, 900, 1200);
     c.textBaseline = 'middle'; c.textAlign = 'center'; c.lineCap = c.lineJoin = 'round';
     if (rescue) return drawDeathbomb(c, w);

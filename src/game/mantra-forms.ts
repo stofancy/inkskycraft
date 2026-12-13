@@ -1,4 +1,4 @@
-// 八卦阵的卦位与分叉雷弧。
+// 画笔追击、五字结印和神兽的轨迹。
 import { RS, type RibbonBatch } from '../gl/ribbons';
 import { clamp, smoothstep } from '../core/math';
 import type { WeaponColor } from '../types';
@@ -24,16 +24,66 @@ export function guaPos(p: FormPose, k: number, extra = 0): [number, number] {
 // strip 同步拷入顶点缓冲。各条笔迹依次提交，弧线和卦环可共用临时点列。
 const stroke = new Float32Array(2 * 65);
 const widths = new Float32Array(65);
+const TRAIL_INK: Record<WeaponColor, [number, number, number]> = {
+  red: [.07, .01, .006], blue: [.004, .03, .045], purple: [.03, .008, .06],
+};
 
-/** 一笔接泼墨的落点。横、竖两组笔锋或两瓣环线，留空中间的机体。 */
-export function drawStrokeLock(
-  b: RibbonBatch, color: WeaponColor, x: number, y: number, radius: number, remaining: number,
+// 火与水的着色器自带颜色。减少动态效果时用静态紫光代替逐帧闪动的电弧。
+function strokeStyle(color: WeaponColor, compact: boolean): RS {
+  if (color === 'red') return RS.AuraFire;
+  if (color === 'blue') return RS.WaterBody;
+  return compact ? RS.Glow : RS.SparkBolt;
+}
+
+/** 五字收拢时每字至多三条线，共用点列和宽度，避开化形瞬间的临时数组。 */
+export function drawGlyphTrail(
+  b: RibbonBatch, color: WeaponColor, tr: number[][], T: number, scale: number, alpha: number, compact: boolean,
 ): void {
-  const alpha = smoothstep(0, .2, remaining);
+  const n = tr.length, limit = compact ? 0 : 1;
+  const style = strokeStyle(color, compact);
+  for (let off = -limit; off <= limit; off++) {
+    for (let k = 0; k < n; k++) {
+      const f = k / (n - 1);
+      const wob = off ? Math.sin(k * .9 + T * 25 + off * 2) * 9 * (1 - f) * off : 0;
+      stroke[2 * k] = tr[k][0] + wob;
+      stroke[2 * k + 1] = tr[k][1] + wob * .4;
+      widths[k] = (off === 0 ? 39 : 15) * f * scale;
+    }
+    if (!off) {
+      b.strip(stroke, widths, RS.InkArrow, ...TRAIL_INK[color], .6 * alpha, n);
+      for (let i = 0; i < n; i++) widths[i] /= 1.5;
+    }
+    b.strip(stroke, widths, style, 1.5, .4, 2.5, alpha, n);
+  }
+}
+
+/** 青龙末趟，两圈激流反向收拢。 */
+export function drawWhirlpool(b: RibbonBatch, x: number, y: number, T: number, u: number, fade: number): void {
+  if (fade * u <= 0) return;
+  for (let i = 0; i < 2; i++) {
+    const r = (i ? 150 : 250) * (1.3 - .3 * u);
+    for (let k = 0; k <= 32; k++) {
+      const angle = k * Math.PI / 16 + T * (i ? -7 : 5);
+      stroke[2 * k] = x + Math.cos(angle) * r;
+      stroke[2 * k + 1] = y + Math.sin(angle) * r;
+    }
+    b.strip(stroke, i ? 24 : 34, RS.WaterBody, 1, 1, 1, .6 * u * fade, 33);
+  }
+}
+
+/** 横、竖两组笔锋或两瓣环线。对色时合拢点亮，彩墨随剩余时间缩短，墨底保留完整轮廓。 */
+export function drawStrokeLock(
+  b: RibbonBatch, color: WeaponColor, x: number, y: number, body: number, remaining: number,
+  matched: boolean, reduced: boolean, opacity = 1,
+): void {
+  const alpha = opacity * smoothstep(0, .1, remaining);
+  if (alpha <= .01) return;
   const ring = color === 'purple';
-  const style = color === 'red' ? RS.AuraFire : ring ? RS.SparkBolt : RS.WaterBody;
-  for (const side of [-1, 1]) {
-    const n = ring ? 16 : 6;
+  const radius = body + (ring ? 26 : 48) + (matched ? 0 : 14);
+  const style = strokeStyle(color, reduced);
+  const n = ring ? 20 : 10;
+  const end = Math.ceil(n * remaining), cut = end - n * remaining;
+  for (let side = -1; side <= 1; side += 2) {
     for (let i = 0; i <= n; i++) {
       const u = 2 * i / n - 1;
       const along = ring ? radius * Math.cos(1.32 * u) : radius + 19 * Math.abs(u);
@@ -43,7 +93,14 @@ export function drawStrokeLock(
       widths[i] = 2 + (ring ? 4 : 8) * (1 - u * u);
     }
     b.strip(stroke, ring ? 9 : 13, RS.Calligraphy, .04, .01, .03, alpha, n + 1);
-    b.strip(stroke, widths, style, 1, 1, 1, alpha, n + 1);
+    // 最后一段截到当前时刻，避免倒计时在角上整段跳动。
+    if (remaining < 1) {
+      b.strip(stroke, widths, style, 1, .4, 2, alpha * .22, n + 1);
+      const j = end * 2;
+      stroke[j] += (stroke[j - 2] - stroke[j]) * cut;
+      stroke[j + 1] += (stroke[j - 1] - stroke[j + 1]) * cut;
+    }
+    b.strip(stroke, widths, style, 1, .4, 2, alpha * (matched ? 1 : .55), end + 1);
   }
 }
 
@@ -54,12 +111,12 @@ export function drawSealStrike(
 ): void {
   if (t < -.11 || t >= .22) return;
   const [x, y] = aim;
-  const style = color === 'red' ? RS.AuraFire : color === 'blue' ? RS.WaterBody : RS.SparkBolt;
+  const style = strokeStyle(color, reduced);
   const dx = x - from[0], dy = y - from[1];
   const travel = smoothstep(-.11, 0, t);
   const tail = smoothstep(0, .13, t);
   if (reduced && t < .13) {
-    b.line(from[0], from[1], x, y, 4, style, 1, 1, 1, .55 * travel * (1 - tail));
+    b.line(from[0], from[1], x, y, 4, style, 1, .4, 2, .55 * travel * (1 - tail));
   } else if (travel > tail) {
     const n = 16;
     for (let i = 0; i <= n; i++) {
@@ -75,10 +132,12 @@ export function drawSealStrike(
   const across = color === 'red';
   const f = clamp(t / .22, 0, 1);
   const a = 1 - f * f;
+  const center = across ? x : y;
+  const spread = reduced ? 1 : 1 - .65 * (1 - clamp(t / .07, 0, 1)) ** 3;
   const n = 24;
   for (let i = 0; i <= n; i++) {
     const u = i / n;
-    const along = span[0] - 80 + (span[1] - span[0] + 160) * u;
+    const along = center + (span[0] - 80 - center + (span[1] - span[0] + 160) * u) * spread;
     const off = reduced ? 0 : Math.sin((u * 4 + f) * Math.PI + index) * (4 + f * 6);
     stroke[2 * i] = across ? along : x + off;
     stroke[2 * i + 1] = across ? y + off : along;

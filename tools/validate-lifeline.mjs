@@ -43,7 +43,7 @@ try {
     await page.evaluate(async () => { __game.render(); await nextFrame(); });
     await page.screenshot({ path: out + '/' + name + '.png' });
   };
-  for (const device of ['timeout', 'mouse', 'keyboard', 'gamepad', 'touch']) {
+  for (const device of ['timeout', 'mouse', 'last-second', 'keyboard', 'gamepad', 'touch']) {
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: device === 'keyboard' ? 'reduce' : 'no-preference' }]);
     await page.evaluate(() => start());
     await tick(15);
@@ -97,7 +97,28 @@ try {
       console.log(device, '过期笔迹、单端和迟到均无效，只有少年登岸');
       continue;
     }
-    if (device === 'keyboard') {
+    if (device === 'last-second') {
+      await page.evaluate(until => {
+        const b = __game.world.bridge;
+        for (let i = 0; i < 160 && until - b.time > .1; i++) tick();
+      }, line.until);
+      await page.mouse.move(...at(toX, toY));
+      await page.mouse.down();
+      await page.mouse.move(...at(toX + (x - toX) * .6, y));
+      await tick(10);
+      const hold = await page.evaluate(() => __game.world.bridge.lifeline);
+      assert.ok(hold?.straining && hold.contacts === 2 && hold.tension > .5 && !hold.ready,
+        '倒拉过半只延时，不自动救人');
+      await shot('03c-grip');
+      await page.evaluate(until => {
+        const b = __game.world.bridge;
+        for (let i = 0; i < 160 && b.time < until + .04; i++) tick();
+      }, line.until);
+      assert.equal(await page.evaluate(() => __game.world.bridge.lifeline?.until), hold.until,
+        '只延一次，过了原期限仍可松手');
+      await page.mouse.move(...at(x, y));
+      await page.mouse.up();
+    } else if (device === 'keyboard') {
       await page.keyboard.down('c'); await tick(2);
       await page.keyboard.down('ArrowRight'); await tick(23);
       await page.keyboard.up('ArrowRight'); await tick(1);

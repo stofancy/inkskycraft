@@ -2,7 +2,7 @@
 import { lerp, TAU } from '../core/math';
 import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
-import { TIDE, type Ebb } from '../stages/stage2_tide';
+import { LANDING, TIDE, type Ebb, type Landing } from '../stages/stage2_tide';
 import { drawPaperKite, drawRiverFleet } from './river-fleet';
 import { cargo, drawBearer, drawTowerSeals } from './river-fork';
 import { PAL as P } from './style';
@@ -68,6 +68,93 @@ function chain(c: Ctx, n: Enemy, body: Enemy) {
   c.restore();
 }
 
+// 楼锁上方先亮出船篷和绳结，开锁时再在同一舷画出实物。字签避开下方扇弹。
+function dockChoice(c:Ctx, body:Enemy, n:Enemy, label:Label) {
+  const d=Math.sign(n.x-450);
+  if(!d){
+    label(n.x,n.y-104,'中楼补墨','#cfeeff');
+    return;
+  }
+  const cross=d!==body.data.shellExit;
+  const color=cross?gold:jade;
+  label(n.x,n.y-104,cross?'对岸拉珠':'同岸挡弹',color);
+  c.beginPath();
+  if(cross){
+    c.moveTo(n.x-36,n.y-59);
+    c.bezierCurveTo(n.x+30,n.y-59,n.x,n.y-86,n.x-11,n.y-62);
+    c.bezierCurveTo(n.x-20,n.y-38,n.x+17,n.y-43,n.x+8,n.y-63);
+    c.lineTo(n.x+36,n.y-59);
+  }else{
+    c.moveTo(n.x-41,n.y-53);c.quadraticCurveTo(n.x,n.y-83,n.x+41,n.y-53);
+    c.lineTo(n.x,n.y-46);c.closePath();c.fillStyle='#194848';c.fill();
+  }
+  rim(c,color,4);
+}
+
+function landing(c:Ctx, path:Landing, jewel:Enemy, w:World, label:Label, arrow:Arrow) {
+  const {boat,side,guarding,hooked,pull,rammedAt}=path;
+  const {half,stern,bow,start,end,y}=LANDING;
+  if(path.sameBank){
+    const x=boat.x;
+    const flash=Math.max(0,1-(w.t-(path.hitAt??-1))/.32);
+    c.save();
+    c.globalAlpha=guarding?1:.55;
+    c.fillStyle=guarding?'#56f4c82a':'#56f4c810';
+    c.fillRect(x-half,stern,half*2,1200-stern);
+    // 进带后，两侧水帘从篷顶垂到屏幕下方。斜射的弹在触帘处溅开。
+    if(guarding){
+      c.fillStyle='#73ffda50';
+      for(const side of [-1,1]){
+        const edge=x+side*half;
+        c.fillRect(edge-4,bow,8,1200-bow);
+        c.beginPath();c.moveTo(edge,bow);c.lineTo(edge,1200);
+        c.strokeStyle=jade;c.lineWidth=2;c.stroke();
+      }
+    }
+    c.setLineDash([24,16]);
+    c.beginPath();
+    if(guarding){c.moveTo(x-half,stern);c.lineTo(x+half,stern);}
+    else{c.moveTo(x-half,1190);c.lineTo(x-half,stern);c.lineTo(x+half,stern);c.lineTo(x+half,1190);}
+    rim(c,jade,3);c.setLineDash([]);
+    c.beginPath();c.moveTo(x-half,bow);c.lineTo(x+half,bow);c.lineTo(x,bow+38);c.closePath();
+    c.fillStyle=guarding?'#2ea38fb8':'#14435b8c';c.fill();
+    for(let i=-2;i<3;i++){c.moveTo(x,bow+38);c.lineTo(x+i*half/3,bow);}
+    rim(c,jade,3);
+    if(flash && path.hitX!=null && path.hitY!=null){
+      c.globalAlpha=flash;
+      c.beginPath();c.arc(path.hitX,path.hitY,8+21*(1-flash),0,TAU);
+      c.strokeStyle='#fff9db';c.lineWidth=4*flash;c.stroke();
+    }
+    c.restore();
+    if(!guarding)arrow(x,stern+64,Math.PI/2,jade);
+    label(450-side*86,stern+72,guarding?'船篷挡弹':'飞到船后',jade);
+    return;
+  }
+  const post=450+side*end;
+  if(rammedAt){
+    if(w.t-rammedAt<1.12)label(450,715,'撞珠破浪',gold);
+    return;
+  }
+  const x=450+side*end*pull;
+  c.save();
+  c.beginPath();c.moveTo(boat.x-side*48,boat.y+8);c.lineTo(post,y);c.lineTo(x,y);
+  c.quadraticCurveTo(x,jewel.y+193+62*(1-pull),jewel.x,jewel.y+46);
+  rim(c,'#b47d32',7);
+  c.setLineDash([11,9]);c.lineDashOffset=-w.t*85;c.strokeStyle=gold;c.lineWidth=4;c.stroke();c.setLineDash([]);
+  if(!hooked){
+    c.setLineDash([13,12]);c.beginPath();
+    c.moveTo(450-start,1190);c.lineTo(450-start,stern);c.lineTo(450+start,stern);c.lineTo(450+start,1190);
+    rim(c,gold,2);c.setLineDash([]);
+  }
+  ring(c,post,y,29,gold);ring(c,x,y,42,hooked?jade:gold);
+  for(let step=0;step<3;step++){
+    const f=(w.t*.88+step/3)%1;
+    if(f*end>pull*end+46 && f*end<end-30)arrow(450+side*f*end,y,side<0?Math.PI:0,gold);
+  }
+  c.restore();
+  label(450-side*196,y,hooked?(side<0?'向左拉绳':'向右拉绳'):'飞到河心',gold);
+}
+
 function objectives(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
   const { partType, pearl } = e.data;
   const parts: Enemy[] = e.data.parts;
@@ -86,7 +173,10 @@ function objectives(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
       rim(c, jade, 3);
     }
     c.globalAlpha = 1;
-    aim(pearl, '射击实珠');
+    if(e.data.landing){
+      if(pearl.data.volley)volley(c,pearl,w);
+      landing(c,e.data.landing,pearl,w,label,arrow);
+    }else aim(pearl, '射击实珠');
   }
   for (const n of parts) {
     if (n.dead || n.sealed > 0) continue;
@@ -103,7 +193,8 @@ function objectives(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
       }
       rim(c, color, 3);
     }
-    if (partType === 'hinge') {
+    if(partType==='lock' && !e.data.dockChosen) dockChoice(c,e,n,label);
+    else if (partType === 'hinge') {
       const chosen = parts.some(other => other.dead || other.sealed > 0);
       const side = n.x < 450 ? '左' : '右';
       label(n.x, n.y + 93, chosen ? '再开' + side + '锁' : side + '渡口', color);
@@ -215,7 +306,7 @@ export function drawRiverEncounter(c: Ctx, e: Enemy, w: World, marker: Label, ar
   for (const b of w.bullets.list) if (!b.dead) {
     c.moveTo(b.x + b.size + 7, b.y); c.arc(b.x, b.y, b.size + 7, 0, TAU);
   }
-  if (e.data.partType === 'lock' || cue === 'tide' || passage) {
+  if (e.data.partType === 'lock' || e.data.landing || cue === 'tide' || passage) {
     c.moveTo(w.player.x + 29, w.player.y);
     c.ellipse(w.player.x, w.player.y, 29, 40, 0, 0, TAU);
   }

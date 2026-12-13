@@ -102,12 +102,29 @@ try {
     const {x, y} = r.stamp;
     draw(t => [x + 95*Math.cos(t*2*Math.PI), y + 95*Math.sin(t*2*Math.PI)]);
     check(!r.stamp && r.left === 2, '圈大印应只解除本次追击');
+    const spent = p.ink;
+    check(r.returning && !r.returning.repair && !w.targetable(r.returning.part), '满甲截印没有回墨或仍有危险判定');
+    until(() => !r.returning, '印没有飞回朱雀', 48);
+    check(p.ink>spent+.15, '回墨未生效');
     hold(21, 'KeyC', 'ArrowLeft');
     check(r.left === 1, '横划应只消掉对应名字');
     until(() => !order.enabled, '查封令到时未能停火', 1250);
     check(r.left === 1 && !r.stamp && !w.bulletCount(), '停火后必须保留剩余目标');
     p.autoFire = true;
     until(() => order.phase === 4, '停火后无法用射击补救', 1200);
+    check(w.chapterPath.cloudShip?.release==='delayed', '超时补救误判为抢先撕令');
+
+    // 先让船真实挨一次大印。落印后圈残影无效，下一次原地按住 C 可夺印补船甲。
+    const damaged = start(3), ledger = damaged.register;
+    until(() => ledger.lit===0 && ledger.landed, '官印没有拍到云梭', 850);
+    const hit = ledger.stamp, dent = damaged.harbor.durability;
+    draw(t => [hit.x+85*Math.cos(t*2*Math.PI),hit.y+85*Math.sin(t*2*Math.PI)]);
+    check(dent<=75 && !ledger.returning, '圈落地残影不应修船');
+    until(() => ledger.lit===1 && ledger.progress>.1, '缺少下一次夺印机会', 450);
+    hold(61,'KeyC');
+    check(ledger.left===2 && ledger.returning?.repair, '按住画笔未能夺印，或误消名字');
+    until(() => !ledger.returning, '印没有飞回云梭', 48);
+    check(damaged.harbor.durability>dent+20, '截印未能补甲');
 
     const last = start(4);
     until(() => last.burning >= 0, '失控超时未撤走', 1200);
@@ -118,10 +135,28 @@ try {
     until(() => !w.bossE, '传招演出未结束', 180);
     step();
     check(!w.enemies.some(e => e.info.id.startsWith('pd-')), '离场后仍残留纸龙部件');
+
+    // 演武直达铜雀第二段，预置此前三名桥工与船甲。开帆后的选择完全由方向键完成。
+    for (const [armor, join, expected] of [[49,true,.08],[50,true,.16],[100,false,0]]) {
+      g.toTitle();
+      g.onTestStart({chapter:1,checkpoint:'SPARROW',bossPhase:2,god:true,companions:[],passives:[]});
+      p.autoFire=false;
+      w.recordRescue(3);
+      w.chapterPath.cloudShip = {armor,release:'free'};
+      const escort = () => w.enemies.find(e=>!e.dead && e.data.cloudEscort)?.data.cloudEscort;
+      until(() => escort()?.counter, '桥工断供后没有余帆', 600);
+      const sail = escort().counter, body = w.bossE, before = body.hp;
+      check(!w.liveEnemies().some(e=>e.data.weakLabel==='供墨桩'), '桥工未能断供');
+      if (join) hold(28, sail.x<p.x ? 'ArrowLeft' : 'ArrowRight');
+      until(() => !escort()?.counter, '余帆未收起');
+      check(!!sail.rebound===join && Math.abs((before-body.hp)/body.maxHp-expected)<.001, '余帆合击判定或伤害有误');
+      until(() => !escort(), '云梭没有返航');
+      check(w.chapterPath.cloudShip.armor===armor && !body.data.hudHint, '合击残留船甲消耗或操作提示');
+    }
     return casts;
   });
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({casts: result, cut: ['keyboard', 'pointer', 'shoot'], sealed: true, withdrew: true, learned: true}));
+  console.log(JSON.stringify({casts: result, cut: ['keyboard', 'pointer', 'shoot'], sealed:true, caught:true, sails:[1,2,0], withdrew:true, learned:true}));
 } finally {
   await browser.close();
 }

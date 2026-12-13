@@ -1,7 +1,7 @@
-import { BREAK_TIME, deckHeight, GRIP_TIME, HAUL_TIME, porterX, type BridgeLifeline, type PorterRetreat } from '../art/rescue-bridge';
+import { BREAK_TIME, deckHeight, GRIP_TIME, HAUL_TIME, porterX, type BridgeLifeline, type BridgeWarning, type PorterRetreat } from '../art/rescue-bridge';
 import { clamp, lerp, segDist2, smoothstep } from '../core/math';
 import type { Bullet } from './bullets';
-import { BridgeReturn, drawBreach, drawEmbers } from './bridge-return';
+import { BridgeReturn, drawBreach, drawEmbers, drawPinions } from './bridge-return';
 import type { Enemy } from './enemy';
 import { BANKS, DECK, rescueTrial } from './ink-trial';
 import { sayLine } from '../stages/dialogue1';
@@ -26,17 +26,15 @@ function contacts(line: BridgeLifeline, pts: readonly number[]) {
   return hit;
 }
 
-interface Attack {
-  worker: number;
+interface Attack extends BridgeWarning {
   source: Enemy;
-  windup: number;
   flight: number;
-  elapsed: number;
   launchX: number;
   launchY: number;
-  x: number;
   y: number;
   track?: (b: Bullet) => void;
+  // 只认触到这颗火球的那一笔。超时、取消、换笔都不可二次兜住同一球。
+  pocket?: { stroke: readonly number[]; u: number; until: number; duration: number };
 }
 
 /** 蓄力和飞行共用同一条弹道。时间均为从当前帧起算的战斗秒数。 */
@@ -59,6 +57,8 @@ export class BridgeRaid {
   private readonly pawSpan: number;
   readonly retreat: (PorterRetreat | undefined)[] = [];
   private landed = 0;
+  private retryAt?: number;
+  private draft?: { pen: readonly number[]; sample: number[]; frame: number };
   private calledAcross = false;
   private nextFan = Infinity;
   private nextAttack = Infinity;
@@ -113,11 +113,12 @@ export class BridgeRaid {
   }
   get canAssist() { return this.waiting && (this.time >= 4 || this.plan.canAssist); }
   get withdrawIn() {
-    // 主线只缩短还没落笔的静候。试过一笔、专程练桥或回来接人，都留足重试时间。
-    const retry = this.plan.attempts > 0 || this.w.returnTrip || this.w.testOptions?.checkpoint === 'RAID';
-    return Math.max(0, (retry ? 30 : 16) - this.plan.idle);
+    // 按下就会重置试笔状态。独立记住真正拖笔或点灯的时刻，误点空白只给提示。
+    const retry = this.retryAt !== undefined || this.w.returnTrip || this.w.testOptions?.checkpoint === 'RAID';
+    return Math.max(0, (this.retryAt ?? 0) + (retry ? 30 : 16) - this.time);
   }
   get returning() { return !!this.rebound; }
+  get returningWithWings() { return !!this.rebound?.wings; }
   get exposed() { return !this.beast.dead && !this.ending && this.time < this.exposedUntil; }
   get awaitingAttack() { return !this.beast.dead && Number.isFinite(this.nextAttack); }
 
@@ -155,7 +156,9 @@ export class BridgeRaid {
     s.inspect(this.w, pts);
     if (!s.ready) {
       s.attempts++;
-      s.idle = 0;
+      if (s.bank >= 0 || pts.some((x, i) => !(i % 2) && Math.hypot(x - pts[0], pts[i + 1] - pts[1]) >= 24)) {
+        this.retryAt = this.time;
+      }
       this.w.player.ink = 1;
       if (s.bank >= 0) {
         s.hint = '只点亮一岸，试着一笔连过两盏灯';
@@ -243,7 +246,10 @@ export class BridgeRaid {
       return false;
     }
     this.attack = undefined;
-    this.rebound = new BridgeReturn(b, a.source, a.source === this.beast);
+    const pocket = a.pocket, stroke = w.brush.released;
+    const swing = pocket && pocket.stroke === stroke && this.time <= pocket.until
+      ? (stroke[stroke.length - 2] < stroke[0] ? -1 : 1) : 0;
+    this.rebound = new BridgeReturn(b, a.source, a.source === this.beast, swing);
     w.moves.hitstop(.05);
     w.sfx('counter_success', { pan: (b.x - 450) / 550 });
     w.fx.shockwave(b.x, b.y, 185, 8, .38);
@@ -273,9 +279,9 @@ export class BridgeRaid {
 
   private flyBack(dt: number, shot: BridgeReturn) {
     const source = shot.source, w = this.w;
-    shot.age += dt;
     // 爪已被其它攻击拆掉时，回敬就此结束。绝不改追另一只爪或下一波敌人。
     if (this.canHit(source)) {
+      shot.advance(dt, w, this.beast.id);
       if (shot.age < shot.duration) return;
       const x = shot.tx, y = shot.ty;
       this.recoil = .61;
@@ -337,6 +343,7 @@ export class BridgeRaid {
     const y = Math.min(DECK + 15, deckHeight(this.plan.stroke, x) - 17);
     this.lifeline = back.line = {
       worker: a.worker, x: x + 25, y, toX: 838, toY: y, until: this.time + GRIP_TIME, contacts: 0,
+      tension: 0,
       get ready() { return this.contacts === 3; },
     };
     // 不把上一笔留墙当成这次救人。一笔横拉有足够的墨，场上的弹幕仍然正常移动。
@@ -353,7 +360,18 @@ export class BridgeRaid {
     if (!line) return;
     const brush = w.brush;
     line.contacts = brush.active ? contacts(line, brush.pts) : 0;
+    // 从任一端往另一端拖，绳子随笔锋拉紧。到期前拉过半程就多给一次收笔的时间。
+    const reach = line.toX - line.x;
+    const tip = brush.pts[brush.pts.length - 2];
+    line.tension = line.ready ? 1 : !line.contacts || Math.abs(brush.pts[brush.pts.length - 1] - line.y) > 74
+      ? 0 : clamp((line.contacts === 1 ? tip - line.x : line.toX - tip) / reach, 0, 1);
+    if (!line.straining && line.tension >= .5 && this.time < line.until && line.until - this.time < .11) {
+      line.straining = true;
+      line.until += .18;
+      this.nextAttack = Math.max(this.nextAttack, line.until + .04);
+    }
     if (this.lineStroke !== brush.released && contacts(line, brush.released) === 3) {
+      line.tension = 1;
       line.pulledAt = this.time;
       w.sfx('plank', { pan: .55 });
       w.fx.burst(line.x, line.y, 13, 97, [.26, 1.74, 1.26], .32);
@@ -368,6 +386,33 @@ export class BridgeRaid {
     this.lineStroke = undefined;
   }
 
+  // 提前留墙能稳稳挡下；按住横笔直到球压上来，趁湿翻笔，可以让回击沿笔势扫开扇弹。
+  // 兜球只改变这颗球的位移，不暂停桥工、玩家或其余弹幕。错过收笔时机仍在原定时间落桥。
+  private brace(a: Attack) {
+    const path = this.firePath;
+    if (!path) return;
+    const { brush, riposte, fx } = this.w;
+    const prev = a.ward;
+    a.ward = undefined;
+    if (Number.isFinite(riposte.wallCrossing(path))) a.ward = 'shield';
+    else if (a.pocket && this.time < a.pocket.until && brush.pts === a.pocket.stroke) a.ward = 'caught';
+    else if (brush.active) {
+      const line = riposte.previewWall(brush.pts, path);
+      if (typeof line === 'object' && line.ready) {
+        a.ward = 'aim';
+        const remaining = Math.hypot(path.x - path.x0, path.y - path.y0);
+        if (a.track && !a.pocket && path.flight > .1 && remaining * line.u <= 23) {
+          const duration = Math.min(.24, path.flight * .47);
+          a.pocket = { stroke: brush.pts, u: 1 - path.flight / a.flight, until: this.time + duration, duration };
+          a.ward = 'caught';
+          fx.burst(path.x0, path.y0, 12, 117, [.15, 1.95, 1.45], .22);
+          if (!brush.reducedMotion) fx.impulse(0, 2.5);
+        }
+      }
+    }
+    if (prev !== a.ward) a.wardAt = a.elapsed;
+  }
+
   private attackStep(dt: number, a: Attack) {
     const w = this.w;
     a.elapsed += dt;
@@ -380,7 +425,12 @@ export class BridgeRaid {
       const x = a.launchX, y = a.launchY;
       // 以更新函数标识这次攻击，绝不跨帧持有池内可复用的弹体。
       a.track = b => {
-        const u = Math.min(1, b.age / a.flight);
+        let u = Math.min(1, b.age / a.flight);
+        const p = a.pocket;
+        if (p) {
+          if (w.brush.pts !== p.stroke || !w.brush.active) p.until = Math.min(this.time, p.until);
+          u = lerp(p.u, u, smoothstep(p.until, p.until + p.duration, this.time));
+        }
         b.x = lerp(x, a.x, u);
         b.y = lerp(y, a.y, u);
       };
@@ -412,7 +462,6 @@ export class BridgeRaid {
     if (s.resolved < 0) {
       w.player.ink = Math.min(1, w.player.ink + dt * .08);
       if (w.brush.active) s.inspect(w, w.brush.pts);
-      else s.idle += dt;
       // X 的缓冲不得带到随后的战斗。
       const asked = w.input.pressed('bomb');
       if (asked) w.input.consume('bomb');
@@ -442,6 +491,7 @@ export class BridgeRaid {
     this.haul();
     if (this.attack) this.attackStep(dt, this.attack);
     else if (!e.dead && !this.returning && this.time >= this.nextAttack) this.warn();
+    if (this.attack) this.brace(this.attack);
     this.canSealFan = this.sealWindow();
     for (let i = 0; i < 3; i++) {
       // 绳索只把人拉回队伍，仍要跟着自己的灯走到驿亭才能记分。
@@ -472,19 +522,31 @@ export class BridgeRaid {
   draw() {
     const s = this.plan;
     // 路程抵达 100% 之后，第三个人仍有时间挂灯、回身招手。
+    const { brush } = this.w;
+    const preview = this.waiting && brush.active && s.bank >= 0;
+    // 河面按战斗时间降频；运笔慢放时另外按真实时间采样，避免绳梯跳着追笔。
+    if (preview) {
+      const frame = Math.floor(this.w.real * 30);
+      if (!this.draft || this.draft.pen !== brush.pts || (this.draft.frame !== frame && this.draft.sample.length !== brush.pts.length)) {
+        this.draft = { pen: brush.pts, sample: brush.pts.slice(), frame };
+      }
+    } else this.draft = undefined;
     this.w.r.drawRiver(this.time, this.construction, Math.max(0, (s.resolved - BUILD_TIME) / CROSS_TIME),
-      s.stroke, s.reverse, this.retreat, this.alpha, this.attack);
+      this.draft?.sample ?? s.stroke, s.reverse, this.retreat, this.alpha, this.attack);
     const a = this.attack;
     if (a) {
       const path = this.firePath;
       const reduced = this.w.brush.reducedMotion;
-      if (!a.track) {
+      if (a.ward === 'caught' && a.pocket && path) {
+        const k = clamp(1 - (a.pocket.until - this.time) / a.pocket.duration, 0, 1);
+        drawPinions(this.w.r, path.x0, path.y0, -Math.PI / 2, reduced ? 64 : 48 + 34 * Math.sin(Math.PI * k), k * 4, reduced);
+      } else if (!a.track) {
         drawEmbers(this.w.r, a.source.x, a.source.y + 86, 0, 1, a.elapsed, a.elapsed / a.windup, reduced);
       } else if (path) {
         drawEmbers(this.w.r, path.x0, path.y0, a.x - a.launchX, a.y - a.launchY, a.elapsed - a.windup, -1, reduced);
       }
     }
-    this.rebound?.draw(this.w.r);
+    this.rebound?.draw(this.w.r, brush.reducedMotion);
     if (this.exposed) {
       const p = this.beast.anchor('core');
       drawBreach(this.w.r, p.x, p.y, 54 + 5 * Math.sin(this.time * 12), this.time);

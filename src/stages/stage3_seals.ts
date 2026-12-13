@@ -193,6 +193,51 @@ export function activate(g: G, body: Enemy, ally?: Enemy) {
   if (i === 2) g.clearBullets();
 }
 
+// 化鹏后，横划方向决定把截住的敌印掷向哪一翼。短笔、纵划、画圈或该翼已断，仍反击本体。
+function deflectTo(n: Enemy, stroke: readonly number[]) {
+  const x = stroke.at(-2)!, dx = x - stroke[0], dy = stroke.at(-1)! - stroke[1];
+  if (Math.abs(dx) < 96 || Math.abs(dx) < Math.abs(dy) || (stroke[0] - n.x) * (x - n.x) > 0) return;
+  if (extractLoops(stroke).some(loop => pointInPoly(n.x, n.y, loop))) return;
+  return n.parent?.children.find(p => p.data.bodyPhase === 'wing' && p.mirror === (dx > 0) && !p.dead && !p.invulnerable);
+}
+
+export function unpinWing(g: G, wing: Enemy) {
+  const pin: Enemy | undefined = wing.data.pin;
+  if (!pin) return;
+  g.remove(pin);
+  wing.data.pin = undefined;
+}
+
+// 直接把刚才正蓄力的那枚印钉在翼面上，不额外生成敌机或掉落。再次击中同一翼会破翼。
+function* pinWing(g: G, n: Enemy, wing: Enemy): Generator<unknown, boolean, unknown> {
+  const body = n.parent!, side = wing.mirror ? 1 : -1;
+  const from = n.offY, dx = wing.x - body.x, dy = wing.y - body.y;
+  const start = g.t;
+  n.data.cue = n.data.linkTo = undefined;
+  for (;;) {
+    const u = Math.min(1, (g.t - start) / .34);
+    n.offX = dx * u;
+    n.offY = from + (dy - from) * u - Math.sin(Math.PI * u) * 74;
+    n.offRot = side * PI * u;
+    n.scaleX = n.scaleY = 1.55 - .36 * u;
+    if (u === 1) break;
+    yield;
+  }
+  if (wing.dead) return false;
+  unpinWing(g, wing);
+  g.fx.burst(wing.x, wing.y, 17, 156, n.tint);
+  g.fx.shockwave(wing.x, wing.y, 176, 5, .45);
+  g.sfx('boss_part', {pan: side * .63, vol: .75});
+  g.damage(wing, wing.maxHp * .75, wing.x, wing.y, true, 'ink');
+  if (!wing.dead) {
+    n.glow = 1.6;
+    n.data.pinned = true;
+    n.data.bodyPhase = 'wingSeal';
+    wing.data.pin = n;
+  }
+  return true;
+}
+
 // 只有从鲲手里亲自夺印才能反制。必须在敌印出现后起笔，不能用上一笔连挡两次。
 function* windup(g: G, n: Enemy, volley: SignVolley, beams: Laser[]): Co {
   const { brush } = g;
@@ -203,12 +248,14 @@ function* windup(g: G, n: Enemy, volley: SignVolley, beams: Laser[]): Co {
     if (volley.ally && stroke !== seen && stroke !== pending && g.player.alive && inkTargets([n], stroke, true).length) {
       volley.counterAt = g.t;
       for (const beam of beams) beam.kill();
-      if (n.parent) n.parent.data.hudHint = '敌印已破，追击本体';
+      const wing = deflectTo(n, stroke);
+      if (n.parent) n.parent.data.hudHint = wing ? (wing.mirror ? '封右翼' : '封左翼') : '敌印已破，追击本体';
       g.sfx('counter_success');
       g.fx.burst(volley.ally.x, volley.ally.y, 10, 90, volley.ally.tint);
       yield* g.wait(SIGN_ATTACK.echo);
       if (n.dead || !n.parent) return;
       g.fx.shockwave(n.x, n.y, 196, 5, .43);
+      if (wing && !wing.dead && (yield* pinWing(g,n,wing))) return;
       g.damage(n.parent, n.parent.maxHp * .09, n.x, n.y, true, 'ink');
       return;
     }
@@ -270,11 +317,13 @@ export function* enemyTurn(g: G, body: Enemy, ally: Enemy | undefined, turn: num
   n.data.weakLabel = n.data.weakWeapon = undefined;
   const hint = body.data.hudHint;
   body.data.hudHint = ['双刃之间有空隙', '青扇锁定，横移避开', '花瓣外卷，中间可过'][n.data.sign];
+  if (ally && body.children.some(p => !p.dead && p.data.bodyPhase === 'wing'))
+    body.data.hudHint = '横划封同侧翼，圈印击心';
   try {
     yield* cast(g, n, ally);
-    yield* n.tween('alpha', 0, .27);
+    if (!n.data.pinned) yield* n.tween('alpha', 0, .27);
   } finally {
     body.data.hudHint = hint;
-    g.remove(n);
+    if (!n.data.pinned) g.remove(n);
   }
 }

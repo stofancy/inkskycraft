@@ -4,7 +4,7 @@ import type { World } from '../game/world';
 import { clamp, lerp, TAU } from '../core/math';
 import type { PaperBattle } from '../stages/paper-battle';
 import { cloudWings, crossesChain, STAGGER } from '../stages/paper-harbor';
-import { strikesRow, ROW_HALF, type PaperRegister } from '../stages/paper-register';
+import { strikesRow, ROW_HALF, STAMP_RADIUS, type PaperRegister } from '../stages/paper-register';
 import { artURL } from './images';
 import { drawCloudShip } from './paper-escort';
 import { drawPorterTorso } from './rescue-bridge';
@@ -109,9 +109,22 @@ function sleeve(c:Ctx,b:PaperBattle) {
 
 // 激活的攻击部位一圈朱红，两节供穿行的软纸反向收边。
 function scales(c:Ctx,b:PaperBattle) {
-  const {w,bodies,phase,move} = b;
+  const {w,head,bodies,phase,move} = b;
   const weave = (move==='wall'||move==='coil') && (b.warning||b.active) && phase!==3;
   const pulse = .5+.5*Math.cos(w.t*7);
+  // 张口时瞄准龙首能多伤六成。两瓣金箔贴住龙颊，扑击路线仍由红线指向旧机位。
+  if (head.frame===2 && !head.invulnerable) {
+    const inset = w.brush.reducedMotion ? 0 : 8*pulse;
+    c.save(); c.translate(head.x,head.y); c.rotate(head.angle);
+    for (const side of [-1,1]) {
+      c.beginPath();
+      c.moveTo(side*(99+inset),-25);
+      c.quadraticCurveTo(side*(114+inset),10,side*(92+inset),46);
+      outline(c,amber,3);
+      arrow(c,side*(91+inset),11,-side,ivory);
+    }
+    c.restore();
+  }
   for (let i=0;i<bodies.length;i++) {
     const n=bodies[i], {x,y,scaleX:s} = n;
     if (n.data.danger) {
@@ -352,6 +365,17 @@ function register(c:Ctx,w:World,r:PaperRegister) {
     }
     c.restore();
   });
+  if (r.returning) {
+    const p = r.returning.part;
+    c.save();
+    c.translate(p.x,p.y);
+    c.rotate(p.angle);
+    c.scale(p.scaleX,p.scaleY);
+    // 空中夺印后，红色落点消失，青金箔随原印回到船翼或朱雀。
+    c.beginPath(); c.roundRect(-47,-47,94,94,13); outline(c,mint,5);
+    c.beginPath(); c.roundRect(-39,-39,78,78,9); outline(c,amber,2);
+    c.restore();
+  }
   if (!stamp) return;
   c.save(); c.globalAlpha=stamp.alpha;
   const {goal,progress:t}=r, x=goal.x, y=goal.y;
@@ -360,7 +384,23 @@ function register(c:Ctx,w:World,r:PaperRegister) {
   c.save(); c.setLineDash([8,11]); c.lineDashOffset=-w.t*61; ring(c,x,y,radius+13,amber); c.restore();
   meter(c,stamp.x,stamp.y-71*stamp.scaleY,116,stamp.hpFrac,danger);
   const left=stamp.x>450;
-  if (!r.landed) message(c,r.lit===1?'侧移避印':'圈印护船',clamp(x+(left?-171:171),85,815),y-52);
+  if (r.canTrace) {
+    // 红圈是即将砸下的位置，笔尖要去截住上方真印。青弧和手柄描画半径一致。
+    c.save(); c.translate(stamp.x,stamp.y);
+    for (let i=0;i<2;i++) {
+      c.rotate(Math.PI);
+      c.beginPath(); c.arc(0,0,STAMP_RADIUS,-.69,.69); outline(c,mint,2.5);
+      c.beginPath(); c.moveTo(69,40); c.lineTo(62,51); c.lineTo(75,47);
+      outline(c,mint,3);
+    }
+    c.restore();
+  }
+  if (!r.landed) {
+    const path = w.brush.pts;
+    const ready = w.brush.tracing && path.length>30 && Math.hypot(path[0]-path[path.length-2],path[1]-path[path.length-1])<25;
+    const hint = ready ? '松手夺印' : r.lit===1 ? '侧移避印' : '圈印护船';
+    message(c,hint,clamp(x+(left?-171:171),85,815),y-52,ready?mint:ivory);
+  }
   c.restore();
 }
 

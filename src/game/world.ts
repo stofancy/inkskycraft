@@ -114,6 +114,8 @@ export class World implements G {
   dt = 1 / 60;
   time = 0;
   real = 0;
+  /** 只在实战中按实秒推进。顿帧仍能出招，读菜单和决死冻结不消耗接招时间。 */
+  playTime = 0;
   timeScale = 1;
   /** 戏剧性短慢放（如 Boss 击破终爆、化鹏变身），独立于执笔子弹时间。 */
   dramaSlow = 0;
@@ -151,7 +153,13 @@ export class World implements G {
   get bombLocked() { return this.releaseBomb > 0; }
   get bombBlocked(): boolean {
     return !!(this.trial || this.stageSealed || this.challengeState?.action === 'bomb' || this.bridge?.waiting || this.bridge?.plan.resolved === 0
-      || this.transforming || this.bossE?.data.offer || this.inheriting);
+      || this.transforming || this.bossE?.data.offer || this.awaitingSeal || this.inheriting);
+  }
+  /** 读最后一个目标本身的血量，覆盖回位、退场、交心和重试。停火后仍有目标就允许补射。 */
+  get awaitingSeal(): boolean {
+    const phase = this.bossE?.data;
+    const lock: Enemy | undefined = phase?.finalLock;
+    return !!phase?.finalStroke || !!lock && (lock.dead || lock.hp <= 0);
   }
   get transforming(): boolean { return !!this.bossE?.data.metamorph; }
   private bossPhases = 0;
@@ -310,6 +318,7 @@ export class World implements G {
       p.update(realDt, 0);
       return;
     }
+    this.playTime += realDt;
     // 免费动作按下时只允许当前场景读取这次输入。进入下一帧可能已经没有原来的场景。
     if (this.bombBlocked && (this.input.pressed('bomb') || this.input.down('bomb'))) this.releaseBomb = .18;
     else if (this.releaseBomb > 0 && !this.input.down('bomb')) this.releaseBomb = Math.max(0, this.releaseBomb - realDt);
@@ -1052,6 +1061,7 @@ export class World implements G {
 
   hud(fps: number): HudState {
     const p = this.player;
+    const guard = this.moves.guardOpportunity;
     const finished = this.trial && this.trial.resolved >= 0 ? this.trial : null;
     return {
       race: this.race ? {group:this.race.index+1, lit:this.race.lit, previous:this.race.previous[this.race.index]} : undefined,
@@ -1081,11 +1091,13 @@ export class World implements G {
       riverSeals: this.chapterPath.riverSeals,
       deathbomb: p.deathbombT / p.deathbombWindow,
       paperDecoy: this.paperDecoy.state,
+      paperDecoyLeft: this.paperDecoy.freeMoveLeft,
+      strokeLink: this.mantra.strokeLink,
       bombLocked: this.bombLocked && !this.bombBlocked,
-      bombBlocked: this.bombBlocked,
+      bombBlocked: this.bombBlocked || !p.alive || p.entering > 0,
       freeBridge: this.bridge?.waiting ? this.bridge.canAssist : this.trial?.canAssist && this.trial.resolved < 0 ? true : undefined,
       growth: { brush: this.progression.brushLevel, bomb: this.progression.bombLevel, talents: this.progression.talents.size },
-      guardInRange: this.moves.guardInRange, activeMoves: this.moves.hud,
+      guardInRange: !!guard, guardRefund: guard === 'refund', activeMoves: this.moves.hud,
       combo: this.combos.lastTimer > 0 ? this.combos.lastName : '',
     };
   }

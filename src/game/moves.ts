@@ -7,7 +7,7 @@ import type { World } from './world';
 
 export interface ActiveMove extends Command { id: MoveId; name: string; input: string; effect: string; cost: number; cooldown: number }
 
-const GUARD: ActiveMove = { id: 'guard', name: '回墨护身', sequence: [2, 2, 8, 8], input: '↓ ↓ ↑ ↑', window: 1.4, cost: 0.18, cooldown: 6, effect: '反弹身边普通弹，最多提前 0.3 秒按。接到才耗墨，硬弹与激光仍需躲避' };
+const GUARD: ActiveMove = { id: 'guard', name: '回墨护身', sequence: [2, 2, 8, 8], input: '↓ ↓ ↑ ↑', window: 1.4, cost: 0.18, cooldown: 6, effect: '提前 0.3 秒可接普通弹，接到才耗墨。擦弹后反弹返一半墨。躲开硬弹和激光' };
 const CUT: ActiveMove = { id: 'cut', name: '一笔破阵', sequence: [2, 3, 6], input: '↓ ↘ →', window: 1.2, cost: 0.12, cooldown: 4, effect: '前方笔锋造成 55 点墨伤害，清开一条弹路' };
 
 export const ACTIVE_MOVES: readonly ActiveMove[] = [
@@ -40,6 +40,7 @@ interface Counter { left: number; angle: number }
 
 const GUARD_RADIUS = 155;
 const GUARD_LEAD = .3;
+const EARLY_PRESS = .12;
 const DASH_RANGE = 160;
 const DASH_TIME = .18;
 const DASH_GRACE = .12;
@@ -50,6 +51,8 @@ export class MoveSystem {
   readonly buffer = new DirectionBuffer();
   quickChoice: Settings['quickMove'] = 'auto';
   private guardLead = 0;
+  private guardFree = false;
+  private queued?: { move: ActiveMove; aim?: Aim };
   private time = 0;
   private readonly readyAt = new Map<string, number>();
   private visuals: Visual[] = [];
@@ -69,7 +72,12 @@ export class MoveSystem {
 
   constructor(readonly w: World) {}
 
-  resetInput(): void { this.buffer.clear(); this.guardLead = 0; }
+  resetInput(): void {
+    this.buffer.clear();
+    this.guardLead = 0;
+    this.guardFree = false;
+    this.queued = undefined;
+  }
 
   resetStage(): void {
     this.resetInput();
@@ -95,6 +103,12 @@ export class MoveSystem {
   get hitstopRemaining(): number { return this.stopLeft; }
   hitstop(seconds: number): void { this.stopLeft = Math.max(this.stopLeft, seconds); }
   get counterRemaining(): number { return this.counter?.left ?? 0; }
+
+  private get canUse(): boolean {
+    const w = this.w;
+    return w.player.alive && w.player.entering <= 0 && !w.player.deathbombT && !w.brush.active && !w.challengeState &&
+      !w.trial && !w.inheriting && !w.awaitingSeal && !w.stageSealed && !w.transforming;
+  }
 
   private commandMove(): ActiveMove {
     const move = SORTED_MOVES.find(m => this.buffer.matches(m, this.time));
@@ -160,7 +174,7 @@ export class MoveSystem {
       this.resetInput();
       this.resetSerial = input.resetSerial;
     }
-    if (!p.alive || p.entering > 0 || this.w.brush.active || this.w.challengeState || this.w.trial || this.w.inheriting) {
+    if (!this.canUse) {
       this.resetInput();
       this.counter = null;
       if (input.pressed('move') || input.pressed('guard')) this.say('出招暂不可用');
@@ -168,9 +182,17 @@ export class MoveSystem {
     }
     this.buffer.sample(directionFromAxes(input.axisX, input.axisY), this.time);
     // 护身可以略早按。等弹期间只有范围提示，反弹、耗墨、顿帧和冷却都在接到时结算。
-    if (this.guardLead > 0 && !input.pressed('move')) {
-      if (this.guardInRange) {
-        this.cast(GUARD);
+    const press = input.pressed('move') || input.pressed('guard');
+    if (this.guardLead > 0 && !press) {
+      // 替身最后一瞬按下的免墨护身，等弹时免墨消失，不能改成付费。
+      if (this.guardFree && !this.w.paperDecoy.freeMove) {
+        this.resetInput();
+        this.say('免墨已尽 · 未扣墨', true);
+        return;
+      }
+      const guard = this.guardOpportunity;
+      if (guard) {
+        this.cast(GUARD, undefined, guard === 'refund');
         return;
       }
       this.guardLead -= realDt;
@@ -180,11 +202,18 @@ export class MoveSystem {
       }
       return;
     }
+    if (!press && !this.queued) return;
+    // 提前输入保留按下时的招式和朝向。冷却归零后只尝试一次，新的指令可随时覆盖。
+    let move = this.queued?.move ?? GUARD;
+    let aim = this.queued?.aim;
+    if (press) {
+      this.queued = undefined;
+      this.guardLead = 0;
+      move = GUARD;
+      aim = undefined;
+    }
     // E / L3 始终护身。闪避时刚好经过出招方向也不会误触突进。
-    let move = GUARD;
-    let aim: Aim | undefined;
-    if (!input.pressed('guard')) {
-      if (!input.pressed('move')) return;
+    if (press && !input.pressed('guard')) {
       const key = input.movePick?.();
       const quick = quickMoveFor(key?.id ?? this.quickChoice, input.device);
       move = quick ?? this.commandMove();
@@ -192,12 +221,21 @@ export class MoveSystem {
       if (quick?.id === 'dash') aim = key && (key.axisX || key.axisY) ? key : input;
     }
     const cd = this.remaining(move);
-    if (cd > 0) { this.say(`${move.name} · 冷却 ${cd.toFixed(1)} 秒`); return; }
+    if (cd > 1e-6) {
+      if (cd > EARLY_PRESS) { this.say(`${move.name} · 冷却 ${cd.toFixed(1)} 秒`); return; }
+      if (press && p.ink >= this.cost(move)) {
+        this.queued = { move, aim: aim && { axisX: aim.axisX, axisY: aim.axisY } };
+      } else if (press) this.say(`墨不足 · 需要 ${Math.round(move.cost * 100)}%`);
+      return;
+    }
+    this.queued = undefined;
     if (move.id === 'assist' && !this.w.companions.canPursue()) { this.say('需赤燕或墨鸢'); return; }
     if (p.ink < this.cost(move)) { this.say(`墨不足 · 需要 ${Math.round(move.cost * 100)}%`); return; }
-    if (move.id === 'guard' && !this.guardInRange) {
+    const guard = move.id === 'guard' ? this.guardOpportunity : undefined;
+    if (move.id === 'guard' && !guard) {
       this.resetInput();
       this.guardLead = GUARD_LEAD;
+      this.guardFree = this.w.paperDecoy.freeMove;
       return;
     }
     // 由实际出手的伙伴演示追击、缚敌和护送，避免题字先报成功。
@@ -207,22 +245,23 @@ export class MoveSystem {
       return;
     }
 
-    this.cast(move, aim);
+    this.cast(move, aim, guard === 'refund');
   }
 
-  private cast(move: ActiveMove, aim?: Aim): void {
+  private cast(move: ActiveMove, aim?: Aim, refund = false): void {
     this.resetInput();
     if (move.id === 'dash' && !this.startDash(aim)) {
       this.say('已到边缘 · 换方向闪身');
       return;
     }
     if (this.w.paperDecoy.freeMove) this.w.paperDecoy.spendMove();
-    else this.w.player.ink -= move.cost;
+    else this.w.player.ink -= move.cost * (refund ? .5 : 1);
     this.readyAt.set(move.id, this.time + move.cooldown);
     this.execute(move);
     this.total++;
     this.lastId = move.id;
-    this.say(`${move.name}！`, true);
+    if (refund) this.w.player.triggerFlare();
+    this.say(refund ? '擦弹反击 · 返墨 9%' : `${move.name}！`, true);
   }
 
   private startDash(aim?: Aim): boolean {
@@ -253,19 +292,21 @@ export class MoveSystem {
     return this.w.paperDecoy.freeMove ? 0 : Math.max(0, (this.readyAt.get(m.id) ?? 0) - this.time);
   }
 
-  get guardInRange(): boolean {
-    const { player: p, bullets, brush, trial, challengeState } = this.w;
-    if (trial || challengeState || brush.active || !p.alive || p.entering > 0 ||
-        p.ink < this.cost(GUARD) || this.remaining(GUARD) > 0) return false;
+  /** 先躲过再回击。只奖励还在反弹范围内的擦弹，一次护身最多返还一半实付墨量。 */
+  get guardOpportunity(): 'catch' | 'refund' | undefined {
+    const { player: p, bullets } = this.w;
+    if (!this.canUse || p.ink < this.cost(GUARD) || this.remaining(GUARD) > 1e-6) return;
+    let nearby = false;
     for (const b of bullets.list) {
-      if (!b.dead && !b.hard && (b.x - p.x) ** 2 + (b.y - p.y) ** 2 < (GUARD_RADIUS + b.radius) ** 2) return true;
+      if (b.dead || b.hard || (b.x - p.x) ** 2 + (b.y - p.y) ** 2 >= (GUARD_RADIUS + b.radius) ** 2) continue;
+      if (b.grazed && !this.w.paperDecoy.freeMove) return 'refund';
+      nearby = true;
     }
-    return false;
+    return nearby ? 'catch' : undefined;
   }
 
   get hud() {
-    const p = this.w.player;
-    const baseOk = p.alive && p.entering <= 0 && !this.w.brush.active && !this.w.challengeState && !this.w.trial && !this.w.inheriting;
+    const baseOk = this.canUse;
     return {
       feedback: this.feedback,
       history: this.buffer.icons,

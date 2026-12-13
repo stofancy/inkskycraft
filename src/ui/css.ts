@@ -100,12 +100,18 @@ const RAW = /* css */ `
 .rushing .ink svg{color:#f26847;filter:drop-shadow(0 0 4h #db3922aa)}
 .rushing .ink-state,.rushing .charge{color:#ff9e74;font-weight:700}
 .brush-keys{line-height:1.6;text-wrap:balance;text-align:center}
+.brush-keys.refund{color:#9fffe0}
 .riposte{font-size:1.1em;letter-spacing:.12em;color:var(--gold)}
 .stock{display:grid;gap:12h;margin:10h 0 0 28h}
 .stock>div,.loadout{display:flex;align-items:center;gap:16h}
 .stock>div>span{letter-spacing:.14em;white-space:nowrap}
-.stock sup{display:none;letter-spacing:0;color:var(--gold);font:600 .8em var(--font-number)}
-.host.c .stock sup,.touch-wings .stock sup{display:inline;margin-left:.18em}
+.stock sup{margin-left:.18em;letter-spacing:0;color:var(--gold);font:600 .8em var(--font-number)}
+.stock-action{display:none}
+/* 无触控按键的竖屏，把当前动作放回库存这一行，给战场和对白留足原来的空间。 */
+.host.c:not(.touch-input) [data-k=stockLabel]{display:none}
+.host.c:not(.touch-input) .stock-action{display:inline-block;color:var(--spell);font-size:.94em}
+.stock:has(.mantra-cue.free) .stock-action{color:#98f5d2}
+.stock:has(.mantra-cue.inactive) .stock-action{color:var(--paper2)}
 .decoy:not([hidden]){display:flex;gap:.25em;align-items:center;color:#ffe0a3;white-space:nowrap}
 .decoy svg{width:1.45em;height:1.35em}
 .decoy small{font-size:.91em}
@@ -116,6 +122,9 @@ const RAW = /* css */ `
 .host.c .decoy small,.touch-wings .decoy small{display:none}
 .host.c .decoy svg{width:1.2em}
 .host.c .stock>div:has(.decoy:not([hidden])){gap:.26em}
+.ik:not(.rescuing) .host.c:not(.touch-input) .stock>div:has(.decoy:not([hidden])[data-state=active])>span,
+.host.c:not(.touch-input) .decoy[data-state=active] svg{display:none}
+.host.c:not(.touch-input) .decoy[data-state=active] small{display:block}
 .icons{display:flex;flex-wrap:wrap;gap:4h;min-height:24h;align-items:center}
 .icons svg{width:23h;height:23h;filter:drop-shadow(0 1px 2px #000a)}
 .icons b{font-size:18h;color:var(--gold)}
@@ -147,6 +156,7 @@ const RAW = /* css */ `
 .host.c .ink-value{font-size:27u;margin:0}
 .host.c .charge{font-size:14u}.host.c .riposte{position:absolute;top:12u;right:108u;font-size:15u;letter-spacing:0;width:90u;text-align:center;text-wrap:balance}
 .host.c .stock{gap:2u;width:156u;margin:0}.host.c .stock>div{justify-content:flex-end;gap:8u}
+.compact:not(.banded) .host.c .stock{width:194u}
 .host.c .stock>div>span{letter-spacing:0}
 .host.c .icons{gap:2u;justify-content:flex-end}.host.c .icons svg{width:23u;height:23u}
 .host.c .loadout{position:absolute;right:133u;top:51u;padding:0}.host.c .wseal{width:36u;height:36u;font-size:25u}
@@ -540,6 +550,7 @@ const RAW = /* css */ `
 .banded .host.c.r .hud{right:.8em;display:grid;grid-template-columns:6.6em 5.8em;column-gap:.7em;align-content:center;align-items:center}
 .banded .host.c .stock{gap:.1em;width:auto}
 .banded .host.c .stock>div{justify-content:start;gap:.45em;font-size:.86em;line-height:1.45}
+.banded .host.c:not(.touch-input) .stock>div{gap:.2em}
 .banded .host.c .icons{gap:0;min-height:0}
 .banded .host.c .icons svg{width:1.15em;height:1.15em}
 .banded .host.c .icons b{font-size:1em}

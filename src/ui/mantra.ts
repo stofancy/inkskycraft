@@ -3,6 +3,7 @@ import { publicURL } from '../core/assets';
 import type { HudState, InputState, WeaponColor } from '../types';
 
 const colors = ['red', 'blue', 'purple'] as const;
+const switches = {red:'换朱', blue:'换青', purple:'换紫'};
 const forms = {
   red: ['振翅上冲', '展翼上冲更宽', '折返俯冲', '三冲洒下火羽'],
   blue: ['破浪直上', '折返再冲', '换道穿屏三次', '三冲后盘成漩涡'],
@@ -27,6 +28,61 @@ export function bombAction(s: HudState) {
   return '泼墨';
 }
 
+/** 普通泼墨才提示追打。键盘可直切，手柄和触屏依次轮换朱、青、紫。 */
+export function bombCue(s: HudState, device: InputState['device'], held: boolean) {
+  const action = bombAction(s);
+  const color = s.casting ?? s.weapon;
+  const rescue = action === '自救', free = action === '请老盾' || action === '反制';
+  const locked = action === '松开稍候';
+  const usable = action === '泼墨' || free || rescue;
+  const link = action === '泼墨' && s.strokeLink && s.strokeLink.remaining > 0 ? s.strokeLink : undefined;
+  const target = link?.color ?? color;
+  const steps = link ? (colors.indexOf(target) - colors.indexOf(color) + colors.length) % colors.length : 0;
+  const swap = steps > 0;
+  const follow = link ? '接' + spellTitle(target).slice(-2) : '';
+  const switchTo = swap ? switches[target] : '';
+  let key = '';
+  if (device !== 'touch' && (usable || locked)) {
+    if (swap) key = device === 'keyboard' ? String(colors.indexOf(target) + 1) : steps > 1 ? 'Y×2' : 'Y';
+    else key = device === 'gamepad' ? 'B' : 'X';
+  }
+  const again = held && (free || rescue);
+  let name: string = action, detail = '', compact: string = action;
+  if (free || rescue) {
+    if (rescue) name = '泼墨自救';
+    detail = again ? '松开再按' : free ? '不耗泼墨' : '用 1 发';
+    if (again) compact = '松开';
+  } else if (locked) {
+    compact = held ? '松开' : '稍候';
+    if (!held) name = '稍候再按';
+    detail = s.bombs ? '泼墨 · 1 发' : '已用尽';
+  } else if (swap) {
+    compact = name = switchTo;
+    detail = follow;
+  } else if (action === '泼墨' || action === '泼墨中') {
+    name = follow || spellTitle(color);
+    detail = s.casting ? '泼墨中' : spellAim[color] + ' · 1 发';
+    if (follow) compact = follow;
+  } else if (action === '暂不可用') compact = '不可用';
+  return { action, color, free, rescue, usable, key, name, detail, compact, again, link, swap, steps, follow, switchTo };
+}
+export type BombCue = ReturnType<typeof bombCue>;
+
+// 时间由实战提供。暂停、慢动作和提前出手时，细线随对应的操作一起停下或消失。
+export function actionWindow(el: HTMLElement, left?: number) {
+  if (left === undefined) {
+    if (el.classList.contains('ink-window')) {
+      el.classList.remove('ink-window');
+      el.style.removeProperty('--remaining');
+    }
+    return;
+  }
+  const value = Math.max(0, Math.min(left, 1)).toFixed(3);
+  if (el.style.getPropertyValue('--remaining') === value) return;
+  el.style.setProperty('--remaining', value);
+  if (!el.classList.contains('ink-window')) el.classList.add('ink-window');
+}
+
 /** 两处共用同一份墨谱。图取自实战分件，四级起形态不再变，五级继续增伤。 */
 export function mantraBook(level: number, device: InputState['device'], current?: WeaponColor) {
   const grade = Math.min(level - 1, 3);
@@ -47,7 +103,7 @@ export const MANTRA_CSS = /* css */ `
 [data-spell=blue]{--spell:#92e6f4}
 [data-spell=purple]{--spell:#d6b1ff}
 .ik:is(.casting,.rescuing) :is(.fx,.boss-target,.combo-banner,.move-feedback-card){visibility:hidden}
-.ik.rescuing :is(.qte,.brush-keys,.quick-status){visibility:hidden}
+.ik.rescuing :is(.qte,.brush-keys,.quick-status,.decoy){visibility:hidden}
 .ik.rescuing .touch-keys button:not([data-touch=bomb],[data-touch=pause]){opacity:.48}
 .ik.casting .brush-keys{min-height:1.6em}
 .stock .mantra-cue{gap:.42em;color:var(--spell);white-space:nowrap}
@@ -61,6 +117,13 @@ export const MANTRA_CSS = /* css */ `
 .mantra-cue b{font-size:1.12em;font-weight:500}
 .mantra-cue small{color:var(--paper);font-size:.96em}
 .mantra-cue.inactive{color:var(--paper2)}
+.ink-window{position:relative}
+.ink-window::after{content:"";position:absolute;pointer-events:none;inset:auto 0 -.15em;height:max(2px,.12em);
+  background:currentColor;transform-origin:left;transform:scaleX(var(--remaining))}
+.stock .mantra-cue.ink-window{justify-self:start}
+.mantra-cue.ink-window kbd{background:var(--spell);color:#180d11;border-color:var(--spell)}
+.touch-keys .ink-window::after{left:3px;right:3px;bottom:1px}
+.touch-keys .ink-window[data-state=armed]::after{background:var(--spell)}
 .weapon small{color:var(--paper2);letter-spacing:0;font-size:.78em;margin-left:.82em}
 .spell-names{display:flex;gap:1em;flex-wrap:wrap;row-gap:0}
 .spell-names span{color:var(--spell);white-space:nowrap}

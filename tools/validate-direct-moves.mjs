@@ -90,6 +90,60 @@ try {
   assert.equal((await press('KeyQ')).total, 2);
   near((await tick(18)).y, 740);
 
+  // 提前 6 帧按键，松手后照原方向只冲一次。不能跨暂停，也不能被旧输入夺走新出招。
+  const almostReady = async () => {
+    await reset();
+    await press('KeyQ');
+    const early = await tick(293);
+    assert.ok(early.cooldown > .11 && early.cooldown < .12);
+    await keys.down('ArrowRight'); await keys.press('KeyQ'); await keys.up('ArrowRight');
+    const queued = await tick();
+    assert.equal(queued.total, 1); near(queued.x, 450);
+    assert.ok(queued.ink >= early.ink, '排队阶段不得扣墨');
+  };
+  await almostReady();
+  assert.equal((await tick(5)).total, 1);
+  const replay = await tick(24);
+  assert.equal(replay.total, 2); near(replay.x, 610); near(replay.y, 740);
+  await almostReady();
+  await press('Digit4');
+  const superseded = await tick(25);
+  assert.equal(superseded.total, 2); assert.equal(superseded.id, 'cut'); near(superseded.x, 450);
+  await almostReady();
+  const pause = () => page.evaluate(() => {
+    const g = window.__game;
+    g.onPause();
+    for (let j = 0; j < 180; j++) { g.input.poll(); g.update(1 / 60); }
+    g.onResume();
+  });
+  await pause();
+  assert.equal((await tick(25)).total, 1);
+
+  // 暂停看招式表三秒后仍可用免费追击。临近失效时提前护身，超时绝不改成付费。
+  const protect = () => page.evaluate(() => {
+    const w = window.__game.world;
+    w.paperDecoy.learn(); w.paperDecoy.enter('SPARROW');
+    if (!w.paperDecoy.intercept()) throw Error('替身未展开');
+    return w.hud(60).paperDecoyLeft;
+  });
+  await reset({ink: 0});
+  near(await protect(), 1);
+  await tick(12);
+  const left = await page.evaluate(() => window.__game.world.hud(60).paperDecoyLeft);
+  await pause();
+  near(await page.evaluate(() => window.__game.world.hud(60).paperDecoyLeft), left);
+  const free = await press('KeyQ');
+  assert.equal(free.total, 1); assert.ok(free.ink < .01);
+  await reset();
+  await protect();
+  await tick(138);
+  await press('KeyE');
+  await tick(8);
+  await page.evaluate(() => window.__game.world.shoot(450, 820, 0, 0));
+  const unpaid = await tick(3);
+  assert.equal(unpaid.total, 0); near(unpaid.ink, 1);
+  await page.evaluate(() => { window.__game.world.paperDecoy.leave(); });
+
   // 同帧松开方向和出招也要保住方向。斜向与直向总路程相同。
   await reset();
   await keys.down('KeyA'); await keys.down('KeyS'); await keys.press('Digit5');
@@ -132,6 +186,39 @@ try {
   await page.evaluate(() => window.__game.world.shoot(450, 820, 0, 0));
   await keys.press('KeyQ'); await keys.press('KeyE');
   paid(await tick(), 'guard', .82);
+
+  // 擦过机心的弹必须还在圈内。一次反弹多枚只退一次，免墨、硬弹和离圈均无额外收益。
+  const graze = async (hard = false) => {
+    await page.evaluate(hard => {
+      const w = window.__game.world;
+      for (const x of [428, 472]) w.shoot(x, 900, 0, 0, {hard});
+    }, hard);
+    return tick();
+  };
+  const guardState = () => page.evaluate(() => {
+    const w = window.__game.world, hud = w.hud(60);
+    return [hud.guardInRange, hud.guardRefund, w.bullets.list.filter(b => !b.dead && b.grazed).length];
+  });
+  await reset({ink: .5});
+  const grazed = await graze();
+  assert.deepEqual(await guardState(), [true, true, 2]);
+  const reversal = await press('KeyE');
+  paid(reversal, 'guard', grazed.ink + .012 / 60 - .09);
+  assert.match(reversal.feedback, /返墨/);
+  assert.deepEqual(await guardState(), [false, false, 0]);
+  await reset({ink: .5});
+  await graze(true);
+  assert.deepEqual((await guardState()).slice(0, 2), [false, false]);
+  await reset({ink: .5});
+  await graze();
+  await page.evaluate(() => { for (const b of window.__game.world.bullets.list) b.y -= 240; });
+  assert.deepEqual(await guardState(), [false, false, 2]);
+  await reset({ink: .5});
+  const beforeFree = await graze();
+  await protect();
+  assert.deepEqual(await guardState(), [true, false, 2]);
+  paid(await press('KeyE'), 'guard', beforeFree.ink + .012 / 60);
+  await page.evaluate(() => window.__game.world.paperDecoy.leave());
 
   // 搓招按住末方向时继续向前冲，结束后恢复正常碰撞。
   await reset();

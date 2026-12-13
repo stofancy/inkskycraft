@@ -1,6 +1,6 @@
 import type { Input } from '../core/input';
 import type { Action, HudState } from '../types';
-import { bombAction, spellAim, spellTitle } from './mantra';
+import { actionWindow, spellAim, spellTitle, type BombCue } from './mantra';
 
 const BUTTONS = [
   ['shoot', '射击'], ['weapon', '换色'], ['focus', '集中'], ['pause', '暂停'],
@@ -13,40 +13,52 @@ export function bindTouchMoves(root: HTMLElement) {
   const guard = root.querySelector<HTMLButtonElement>('[data-touch=guard]');
   const bomb = root.querySelector<HTMLButtonElement>('[data-touch=bomb]');
   const focus = root.querySelector<HTMLButtonElement>('[data-touch=focus]');
-  if (!move || !guard || !bomb || !focus) return;
+  const weapon = root.querySelector<HTMLButtonElement>('[data-touch=weapon]');
+  if (!move || !guard || !bomb || !focus || !weapon) return;
   type Move = NonNullable<HudState['activeMoves']>['moves'][number];
-  function paint(key: HTMLButtonElement, label: string, hint: string, state: string) {
-    if (key.firstElementChild!.textContent !== label) key.firstElementChild!.textContent = label;
-    if (key.lastElementChild!.textContent !== hint) key.lastElementChild!.textContent = hint;
-    if (key.dataset.state !== state) key.dataset.state = state;
+  function button(key: HTMLButtonElement) {
+    const title = key.firstElementChild!, note = key.lastElementChild!;
+    let lastLabel = title.textContent, lastHint = note.textContent, lastState: string;
+    return (label: string, hint: string, state: string) => {
+      if (lastLabel !== label) title.textContent = lastLabel = label;
+      if (lastHint !== hint) note.textContent = lastHint = hint;
+      if (lastState !== state) key.dataset.state = lastState = state;
+    };
   }
-  return (hud: HudState, picked?: Move, shield?: Move) => {
-    function show(key: HTMLButtonElement, m: Move, label: string) {
-      if (m.cooldown > 0) return paint(key, label, (Math.ceil(m.cooldown * 10) / 10).toFixed(1) + '秒', 'cool');
-      if (!m.available) return paint(key, label, '未就绪', 'off');
-      if (hud.ink < m.cost) return paint(key, label, '墨不足', 'off');
-      if (hud.paperDecoy === 'active' && m.id !== 'guard') return paint(key, label, '下招免墨', 'near');
-      if (m.id !== 'guard') return paint(key, label, '墨' + Math.round(m.cost * 100) + '%', 'ready');
-      if (hud.activeMoves?.guardPending) return paint(key, label, '接弹中', 'ready');
-      if (hud.guardInRange) return paint(key, label, '可反击', 'near');
-      paint(key, label, '等来弹', 'wait');
+  const moveKey = button(move), guardKey = button(guard), focusKey = button(focus);
+  const bombKey = button(bomb), weaponKey = button(weapon);
+  return (hud: HudState, cue: BombCue, picked?: Move, shield?: Move) => {
+    const freeMove = hud.paperDecoy === 'active' && !cue.rescue;
+    function show(paint: typeof moveKey, m: Move, label: string) {
+      if (m.cooldown > 0) return paint(label, (Math.ceil(m.cooldown * 10) / 10).toFixed(1) + '秒', 'cool');
+      if (!m.available) return paint(label, '未就绪', 'off');
+      if (hud.ink < m.cost) return paint(label, '墨不足', 'off');
+      if (m.id !== 'guard') return freeMove ? paint(label, '下招免墨', 'near') : paint(label, '墨' + Math.round(m.cost * 100) + '%', 'ready');
+      if (hud.activeMoves?.guardPending) return paint(label, '接弹中', 'ready');
+      if (hud.guardInRange) return paint(label, freeMove ? '免墨反弹' : hud.guardRefund ? '反弹返墨' : '可反击', 'near');
+      paint(label, '等来弹', 'wait');
     }
-    if (picked) show(move, picked, picked.name.slice(-2));
-    else paint(move, '招式', '按指令', 'wait');
-    if (shield) show(guard, shield, '护身');
-    const rescuing = (hud.deathbomb ?? 0) > 0;
-    const action = bombAction(hud);
-    const color = hud.casting ?? hud.weapon;
+    if (picked) show(moveKey, picked, picked.name.slice(-2));
+    else moveKey('招式', '按指令', 'wait');
+    if (shield) show(guardKey, shield, '护身');
+    actionWindow(move, freeMove && picked?.available ? hud.paperDecoyLeft : undefined);
+    actionWindow(guard, freeMove && hud.guardInRange ? hud.paperDecoyLeft : undefined);
+    const { action, color, link, swap, rescue } = cue;
     if (bomb.dataset.spell !== color) bomb.dataset.spell = color;
-    const counter = !rescuing && hud.challenge?.action === 'focus';
-    const focusHint = focus.classList.contains('held') ? '松开再按' : '按下反制';
-    paint(focus, '集中', counter ? focusHint : '按住慢飞', counter ? 'near' : 'normal');
-    if (action === '自救') paint(bomb, '泼墨', '立即自救', 'urgent');
-    else if (action === '请老盾') paint(bomb, '请老盾', '不耗泼墨', 'near');
-    else if (action === '反制') paint(bomb, '反制', '不耗泼墨', 'near');
-    else if (action === '泼墨中') paint(bomb, spellTitle(color).slice(-2), action, 'off');
-    else if (action === '泼墨') paint(bomb, '泼墨', spellTitle(color).slice(-2) + '·' + spellAim[color], 'armed');
-    else paint(bomb, '泼墨', action, 'off');
+    const counter = !rescue && hud.challenge?.action === 'focus';
+    focusKey('集中', counter ? focus.classList.contains('held') ? '松开再按' : '按下反制' : '按住慢飞', counter ? 'near' : 'normal');
+    if (swap) {
+      if (weapon.dataset.spell !== link!.color) weapon.dataset.spell = link!.color;
+      weaponKey(cue.switchTo, cue.steps > 1 ? '点两次' : cue.follow, 'armed');
+    } else weaponKey('换色', '', 'normal');
+    if (rescue) bombKey('泼墨', cue.again ? '松开再点' : '立即自救', 'urgent');
+    else if (cue.free) bombKey(action, cue.again ? '松开再点' : '不耗泼墨', 'near');
+    else if (action === '泼墨中') bombKey(spellTitle(color).slice(-2), action, 'off');
+    else if (action === '泼墨' && link && !swap) bombKey(cue.follow, '泼墨·1发', 'armed');
+    else if (action === '泼墨') bombKey('泼墨', spellTitle(color).slice(-2) + '·' + spellAim[color], swap ? 'normal' : 'armed');
+    else bombKey('泼墨', cue.name, 'off');
+    actionWindow(weapon, swap ? link?.remaining : undefined);
+    actionWindow(bomb, rescue ? hud.deathbomb : !swap ? link?.remaining : undefined);
   };
 }
 
@@ -59,6 +71,7 @@ export class TouchControls {
   private originX = 0;
   private originY = 0;
   private active = false;
+  private manual = false;
   bottom = 0;
 
   constructor(private root: HTMLElement, private input: Input) {
@@ -72,7 +85,7 @@ export class TouchControls {
         <div class="touch-rose" aria-hidden="true"><i></i></div><span>滑动飞行</span>
       </div>
       <div class="touch-keys">${BUTTONS.map(([id, label]) =>
-        `<button type="button" data-touch="${id}">${id === 'move' || id === 'guard' || id === 'bomb' || id === 'focus' ? `<b>${label}</b><small></small>` : label}</button>`).join('')}</div>`;
+        `<button type="button" data-touch="${id}">${id === 'shoot' || id === 'pause' ? label : `<b>${label}</b><small></small>`}</button>`).join('')}</div>`;
     root.append(style, this.deck);
     this.stick = this.deck.querySelector('.touch-steer')!;
     this.deck.addEventListener('pointerdown', this.press);
@@ -85,11 +98,12 @@ export class TouchControls {
 
   sync(playing: boolean, autoFire: boolean): boolean {
     const active = playing && this.input.device === 'touch';
-    if (this.active === active) return false;
+    if (this.active === active && (!active || this.manual === !autoFire)) return false;
     if (!active) this.clear();
     this.active = active;
+    this.manual = !autoFire;
     this.deck.hidden = !active;
-    this.deck.classList.toggle('manual', !autoFire);
+    this.deck.classList.toggle('manual', this.manual);
     return true;
   }
 
@@ -97,7 +111,7 @@ export class TouchControls {
     const side = (w - h * .75) / 2;
     const wings = this.active && w >= h && side >= 150;
     this.root.classList.toggle('touch-wings', wings);
-    this.root.classList.toggle('manual-wing', wings && side < 193 && this.deck.classList.contains('manual'));
+    this.root.classList.toggle('manual-wing', wings && side < 193 && this.manual);
     const deckHeight = Math.min(112, Math.max(104, h * .15), h * .32);
     this.deck.style.setProperty('--deck-height', deckHeight + 'px');
     if (wings) this.deck.style.setProperty('--wing', side + 'px');
@@ -246,13 +260,15 @@ const CSS = /* css */ `
 .touch-keys button{font:inherit;color:var(--paper);touch-action:none;border:1px solid #c2ab7659;border-radius:3px;
   background:linear-gradient(#c5ac7426,#a6884f0a);letter-spacing:.04em;-webkit-tap-highlight-color:transparent}
 .touch-keys button[data-state=armed]{background:color-mix(in srgb,var(--spell) 20%,#0d1013);color:#fff3da;border-color:var(--spell)}
-.touch-keys button[data-state=armed] small{color:var(--spell)}
 .touch-keys button[data-state]{padding:0;line-height:1.1;white-space:nowrap}
 .touch-keys button[data-state] small{display:block;margin-top:2px;font-size:clamp(10px,3vw,13px);letter-spacing:0;color:#d9c9a6}
+.touch-keys button[data-state=armed] small{color:var(--spell)}
+.touch-keys button[data-state] small:empty{display:none}
+.touch-keys [data-touch=weapon][data-state=normal] b{font-weight:inherit}
 .touch-keys button[data-state=ready]{color:#ffe1a7;border-color:var(--gold2);background:linear-gradient(#a570393d,#a6884f12)}
 .touch-keys button[data-state=near]{background:#155745;color:#e0fff2;border-color:#8cfad0;box-shadow:inset 0 0 9px #77f0b33b}
 .touch-keys button[data-state=near] small{color:#9fffe0}
-.touch-keys button[data-state=urgent]{background:#a42719;color:var(--paper);border:2px solid #ffdf97}
+.touch-keys button[data-state=urgent],.touch-keys button[data-state=urgent].held{background:#a42719;color:var(--paper);border:2px solid #ffdf97}
 .touch-keys button[data-state=urgent] small{color:#ffe0a6;font-weight:bold}
 .touch-keys button:is([data-state=off],[data-state=cool]){color:#aaa897;background:#121a1d}
 .touch-keys button[data-state=cool] small{font-variant-numeric:tabular-nums;color:#ffd697}

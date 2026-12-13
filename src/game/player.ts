@@ -21,6 +21,26 @@ interface Shot {
 /** 放电几何与其端点共存；重选目标不会改变缓存链条的拓扑。 */
 interface ThunderBolt extends Bolt { from: Enemy | null; to: Enemy | null }
 
+// 雷弧和光晕在调用中就写入各自的顶点缓冲。主干、支线轮用同一块暂存，长度始终等于本条路径。
+const projectedArc: number[] = [], glowWidth: number[] = [];
+
+function glow(w: number[], scale: number) {
+  glowWidth.length = w.length;
+  for (let i = 0; i < w.length; i++) glowWidth[i] = w[i] * scale;
+  return glowWidth;
+}
+
+function projectArc(src: number[], sx: number, sy: number, ex: number, ey: number, anchor?: number) {
+  projectedArc.length = src.length;
+  const last = src.length - 2;
+  for (let i = 0; i <= last; i += 2) {
+    const u = anchor ?? i / last;
+    projectedArc[i] = src[i] + sx + (ex - sx) * u;
+    projectedArc[i + 1] = src[i + 1] + sy + (ey - sy) * u;
+  }
+  return projectedArc;
+}
+
 // 新羽从外侧加入，原有射线保持原位。偶数级加厚中羽，避免升级令准星落空。
 const RED_COUNT = [3, 3, 5, 5, 7, 7, 9, 11];
 const RED_ANGLES = [0, 5, 11, 19, 26, 32].map(deg);
@@ -235,7 +255,7 @@ export class Player {
       }
     }
     this.focusVis = approach(this.focusVis, this.focus || w.brush.active ? 1 : 0, 16, realDt);
-    this.firing = !w.trial && !w.stageSealed && !w.bridge?.waiting && !w.transforming && !w.inheriting
+    this.firing = !w.trial && !w.stageSealed && !w.bridge?.waiting && !w.transforming && !w.awaitingSeal && !w.inheriting
       && (inp.down('shoot') || (this.autoFire && w.enemies.length > 0)) && this.entering <= 0;
     this.ink = Math.min(1, this.ink + realDt * 0.012);
     this.engineFx(realDt);
@@ -860,40 +880,26 @@ export class Player {
       const grp = this.bolts[gi];
       for (let bi = 0; bi < grp.length; bi++) {
         const b = grp[bi];
-        let t = b.trunk, branches = b.branches;
-        if (gi === 0) {
-          const pts = t.pts, last = pts.length - 2;
-          const { from, to } = b;
-          const sx = (from ? from.x : g.x) - pts[0], sy = (from ? from.y + from.radius * 0.65 : g.y) - pts[1];
-          const ex = to ? to.x - pts[last] : sx, ey = to ? to.y + to.radius * 0.65 - pts[last + 1] : sy;
-          const move = (p: number[], u?: number): number[] => {
-            const out = new Array<number>(p.length);
-            const denom = Math.max(1, (p.length >> 1) - 1);
-            for (let i = 0; i < p.length; i += 2) {
-              const f = u ?? (i >> 1) / denom;
-              out[i] = p[i] + sx + (ex - sx) * f;
-              out[i + 1] = p[i + 1] + sy + (ey - sy) * f;
-            }
-            return out;
-          };
-          branches = b.branches.map((br) => ({ pts: move(br.pts, br.attachFrac ?? 0.5), w: br.w }));
-          t = { pts: move(pts), w: t.w };
-        }
-        const phase = this.boltT * 12 + bi * 2.7;
+        const { trunk, branches, from, to } = b;
         if (gi > 0) {
-          r.ribbonMid.strip(t.pts, t.w.map((x) => x * 2.3), RS.Glow, 0.25, 0.035, 0.6, 0.11);
+          r.ribbonMid.strip(trunk.pts, glow(trunk.w, 2.3), RS.Glow, 0.25, 0.035, 0.6, 0.11);
           continue;
         }
-        r.ribbonMid.strip(t.pts, t.w.map((x) => x * 3.8), RS.Glow, 0.33, 0.06, 0.78, 0.28);
-        r.thunder.path(t.pts, t.w, 1, phase);
+        const src = trunk.pts, last = src.length - 2;
+        const sx = (from ? from.x : g.x) - src[0], sy = (from ? from.y + from.radius * .65 : g.y) - src[1];
+        const ex = to ? to.x - src[last] : sx, ey = to ? to.y + to.radius * .65 - src[last + 1] : sy;
+        const phase = this.boltT * 12 + bi * 2.7;
+        const pts = projectArc(src, sx, sy, ex, ey);
+        r.ribbonMid.strip(pts, glow(trunk.w, 3.8), RS.Glow, 0.33, 0.06, 0.78, 0.28);
+        r.thunder.path(pts, trunk.w, 1, phase);
+        for (let i = 4; i < pts.length - 4; i += 10) {
+          r.lights.add(pts[i], pts[i + 1], 130, 0.32, 0.14, 0.68);
+        }
         for (let j = 0; j < branches.length; j++) {
           const br = branches[j];
-          r.ribbonMid.strip(br.pts, br.w.map((x) => x * 3), RS.Glow, 0.35, 0.06, 0.8, 0.17);
-          r.thunder.path(br.pts, br.w, 0.8, phase + j * 1.6, true);
-        }
-        const n = t.pts.length >> 1;
-        for (let i = 2; i < n - 2; i += 5) {
-          r.lights.add(t.pts[i * 2], t.pts[i * 2 + 1], 130, 0.32, 0.14, 0.68);
+          const fork = projectArc(br.pts, sx, sy, ex, ey, br.attachFrac ?? .5);
+          r.ribbonMid.strip(fork, glow(br.w, 3), RS.Glow, .35, .06, .8, .17);
+          r.thunder.path(fork, br.w, .8, phase + j * 1.6, true);
         }
       }
     }

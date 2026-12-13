@@ -47,6 +47,7 @@ try {
     assert.equal(s.total, s.score + s.bonus);
     assert.equal(s.noMiss, !s.deaths.length);
     assert.ok(s.seal && s.kills && s.strokes && s.choices.length, s.stageName + ' 缺少实战记录');
+    assert.ok(s.sealLock, s.stageName + ' 亮心期间缺少误按检查');
   }
   const dir = await mkdtemp(join(tmpdir(), 'inksky-journey-'));
   try {
@@ -185,6 +186,7 @@ function pilgrimage() {
   }
 
   let stage, started, checkpoint;
+  const finalPhases = { SPARROW: 6, MIRAGE: 5, PENG: 2 };
   const stamp = (id = w.currentCheckpoint) => Math.round((frame - started) / 6) / 10 + 's ' + id;
   confirm();
   while (frame < 60 * 1200 && g.state !== 'ending') {
@@ -207,8 +209,20 @@ function pilgrimage() {
       const keys = [...direction];
       if (p.weapon !== 'red') keys.push('Digit1');
       if (p.deathbombT > 0 && p.deathbombT < .3) keys.push('KeyX');
-      const { alive, bombT } = p, saved = w.rescued;
+      // 从最后一段血条归零开始测，不能只在保护标志生效后才计时。铜雀撑过时限也会交心。
+      const boss = w.bossE;
+      const finished = boss && boss.data.phase >= finalPhases[checkpoint] && boss.hp <= 0;
+      const handingOver = (finished || w.awaitingSeal) && !w.trial && !w.stageSealed && !p.deathbombT;
+      if (handingOver) {
+        if (!w.bombBlocked || w.moves.hud.moves.some(m => m.available)) throw Error('亮心前可误放招式 ' + stamp());
+        if (frame % 4 === 0) {
+          stage.sealLock = (stage.sealLock ?? 0) + 1;
+          keys.push('KeyX', 'KeyQ');
+        }
+      }
+      const { alive, bombT, bombs } = p, saved = w.rescued, moves = w.moves.total;
       tick(keys);
+      if (handingOver && (p.bombs < bombs || w.moves.total > moves)) throw Error('亮心前误放泼墨或招式 ' + stamp());
       if (alive && !p.alive) stage.deaths.push(stamp());
       if (bombT <= 0 && p.bombT > 0) stage.bombs++;
       // 同一帧可以完成任务并转入下一场遭遇。救援归入步进前的关卡。

@@ -115,6 +115,19 @@ try {
     sim = 0;
     tick(); tick(); g.render(); g.render();
     check(sim > 0 && sim < 2 / 60 && Math.abs(sim - (w.time - t)) < 1e-8, '录制慢放与流体步长不符');
+    // 切到并排应用但游戏仍可见。失焦期间不能走战斗时钟，回焦后等玩家主动继续。
+    const beforeBlur = w.playTime;
+    Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
+    dispatchEvent(new Event('blur'));
+    run(step);
+    run(1500);
+    check(g.state === 'paused' && w.playTime === beforeBlur, '失焦后仍在战斗');
+    delete document.hasFocus;
+    dispatchEvent(new Event('focus'));
+    run(step); run(300);
+    check(g.state === 'paused' && w.playTime === beforeBlur, '回焦时战斗自行开始');
+    tap('Escape'); run(step); run(step);
+    check(g.state === 'playing' && w.playTime > beforeBlur, '主动继续后未恢复');
     check(gl.getError() === gl.NO_ERROR, 'WebGL 错误');
     return results;
   });

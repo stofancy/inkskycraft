@@ -405,8 +405,11 @@ export class PaperBattle extends PaperMotion {
     else if ((this.warning||this.active) && move==='tail') h.data.hudHint = '避开龙尾，飞入青线间';
     else if ((this.warning||this.active) && (move==='wall'||move==='coil')) h.data.hudHint = '从淡青色龙节间穿过';
     else if (this.warning && move==='claw') h.data.hudHint = '离开爪下红圈';
-    else if (this.warning && (move==='cloud'||move==='bite')) h.data.hudHint = '避开龙口扑击';
-    else h.data.hudHint = phase===4 ? '失控 · 全身可打' : '瞄准龙头或发亮的灯节';
+    else if (this.shadow) h.data.hudHint = '纸龙潜云 · 离开原位';
+    else if ((this.warning||this.active) && (move==='cloud'||move==='bite')) h.data.hudHint = '避开龙口扑击';
+    else if (move==='fire' && h.frame===2) h.data.hudHint = '张口时射龙首，多伤六成';
+    else if (phase===4) h.data.hudHint = this.w.t-this.phaseAt>12 ? '击破夺宝 · 撑过也能学招' : '失控 · 全身可打';
+    else h.data.hudHint = '瞄准龙头或发亮的灯节';
   }
 
   private fight() {
@@ -514,7 +517,7 @@ export class PaperBattle extends PaperMotion {
       this.harbor.nextHook = w.t;
       for (const a of this.claws) a.part.data.paperOwner = h;
     }
-    if (phase===3) this.register = new PaperRegister(w,h,this.harbor.ship,this.harbor.hurt);
+    if (phase===3) this.register = new PaperRegister(w,h,this.harbor);
     if (phase===4) {
       w.music('raid', .48);
       w.sfx('boss:paper_open');

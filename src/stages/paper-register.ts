@@ -1,12 +1,13 @@
-// 查封令和大印都是实物。名字可逐个射断，也可横划除名。圈印只破当次追击。
+// 横划或射断名字可除名。圈住悬空的官印能截下当次追击，把印上的金箔贴回云梭。
 import { clamp, extractLoops, lerp, pointInPoly } from '../core/math';
 import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
-import { CREW_ROLES } from './paper-harbor';
+import { CREW_ROLES, type PaperHarbor } from './paper-harbor';
 
 type Point = { x:number; y:number };
 const X = 450, TOP = 259;
-export const ROW_HALF = 82;
+export const ROW_HALF = 82, STAMP_RADIUS = 80;
+const FLIGHT = .67;
 const tagY = (i:number) => TOP + 108 + i * 62;
 const smooth = (t:number) => t * t * (3 - 2 * t);
 
@@ -37,6 +38,8 @@ export class PaperRegister {
   private seen:readonly number[];
   private next:number;
   stamp:Enemy | null = null;
+  returning: (Point & {part:Enemy; at:number; repair:boolean}) | null = null;
+  get ship() { return this.harbor.ship; }
   private stampAt = 0;
   releasedAt = Infinity;
   get swift() { return this.releasedAt < Infinity && !this.stampAt; }
@@ -51,14 +54,24 @@ export class PaperRegister {
   landed = false;
   private trail: (Point & {at:number})[] = [];
   get left() { return Number(this.rows[0].burnedAt===Infinity) + Number(this.rows[1].burnedAt===Infinity); }
+  get canTrace() { return !!this.stamp && !this.landed && this.w.t-this.stampAt>=FLIGHT; }
 
-  constructor(readonly w:World, readonly head:Enemy, readonly ship:Enemy, readonly hitShip:(amount:number)=>void) {
+  private get hint() {
+    if (!this.left) return;
+    if (!this.canTrace) return '横划或射掉名字 · 剩 ' + this.left + ' 行';
+    const action = this.harbor.durability<100 ? '圈印补甲' : '圈印回墨';
+    const device = this.w.input.device;
+    if (device==='touch') return action + ' · 横划除名';
+    return (device==='gamepad' ? '原地按住 RT ' : '原地按住 C ') + action;
+  }
+
+  constructor(readonly w:World, readonly head:Enemy, readonly harbor:PaperHarbor) {
     this.start = w.t;
     this.next = w.t + 1.4;
     this.seen = w.brush.released;
     this.scroll = w.spawn({sprite:'pd-scroll', hp:1, noCollide:true, invulnerable:true},X,TOP+143);
     this.scroll.data.decorative = true;
-    const pilot = CREW_ROLES[ship.data.crew[0]];
+    const pilot = CREW_ROLES[this.ship.data.crew[0]];
     this.rows = [pilot ? '云梭·'+pilot : '云梭','朱雀'].map((name,i) => {
       const part = w.spawn({sprite:'pd-register',hp:128,radius:23,noCollide:true},X,tagY(i));
       part.phaseLock = true;
@@ -69,6 +82,9 @@ export class PaperRegister {
       return {part,name,burnedAt:Infinity};
     });
     head.data.paperPen = (left:boolean) => {
+      // 印离开卷面后，单独按住画笔就能描一圈。带方向起笔仍按原来的顺序横划名字。
+      if (this.stamp && this.canTrace && !w.input.axisX && !w.input.axisY)
+        return [clamp(this.stamp.x,STAMP_RADIUS,900-STAMP_RADIUS),this.stamp.y-STAMP_RADIUS,STAMP_RADIUS];
       const row = this.rows.find(r=>!Number.isFinite(r.burnedAt));
       return [X+(left?108:-108), row?.part.y ?? tagY(0)];
     };
@@ -94,33 +110,62 @@ export class PaperRegister {
     w.sfx('warning',{vol:.55});
   }
 
-  private clearStamp(counter:boolean) {
+  private clearStamp(outcome:'break'|'catch'|'expire') {
     const {w,stamp} = this;
     if (!stamp) return;
-    if (counter) {
+    if (outcome==='catch') {
+      // 圈中时笔锋可能已经将大印打到零血。原印转为无碰撞的饰件，杜绝再被子弹或泼墨选中。
+      stamp.data.decorative = stamp.invulnerable = stamp.def.noCollide = true;
+      stamp.tint = [.52,1.95,1.75];
+      this.returning = {part:stamp,x:stamp.x,y:stamp.y,at:w.t,repair:this.harbor.durability<100};
+      w.fx.burst(stamp.x,stamp.y,18,145,[.54,1.85,1.42]);
+    } else if (outcome==='break') {
       w.fx.explosion(stamp.x,stamp.y,'m','fire');
       w.fx.burst(stamp.x,stamp.y,24,210,[1.8,.9,.25]);
       w.fx.shockwave(stamp.x,stamp.y,170,7,.42);
       w.sfx('boss_part');
-      w.clearBullets(true);
     }
-    w.remove(stamp);
+    if (outcome!=='catch') w.remove(stamp);
+    if (outcome!=='expire') w.clearBullets(true);
     this.stamp = this.head.data.stampHit = null;
     this.lit = -1;
     this.next = w.t + 2.25;
   }
 
+  private returnStamp() {
+    const r = this.returning;
+    if (!r) return;
+    const {w} = this, {part:p,repair} = r, dest = repair ? this.ship : w.player;
+    const k = smooth(clamp((w.t-r.at)/.52,0,1));
+    const arc = w.brush.reducedMotion ? 0 : Math.sin(k*Math.PI);
+    p.x = lerp(r.x,dest.x,k) + (r.x>450 ? -41 : 41)*arc;
+    p.y = lerp(r.y,dest.y,k) - 105*arc;
+    p.angle = 1.2*arc;
+    p.scaleX = p.scaleY = 1.15-.95*Math.sqrt(k);
+    p.alpha = 1-.6*k;
+    if (k<1) return;
+    w.remove(p);
+    this.returning = null;
+    if (repair) this.harbor.repair(25,true);
+    else {
+      w.player.ink = Math.min(1,w.player.ink+.25);
+      w.ui.popup(clamp(dest.x,142,758),dest.y-80,'圈印回墨','chain');
+    }
+    w.sfx(repair ? 'plank' : 'item_ink',{pan:(dest.x-450)/550});
+    w.fx.burst(dest.x,dest.y,21,123,[.58,1.72,1.35]);
+  }
+
   private attack(stamp:Enemy) {
     const {w,ship} = this;
     if (stamp.hp <= 0 || this.rows[this.lit].part.hp <= 0) {
-      this.clearStamp(true);
+      this.clearStamp('break');
       return;
     }
     const age = w.t-this.stampAt;
     const center = this.lit === 1 ? w.player : ship;
     const lock = 1.25, warn = 1.45 * w.difficulty.warn;
     if (age < lock) this.goal = {x:center.x,y:center.y};
-    const k = smooth(clamp(age/.67,0,1)), start = stamp.data.start;
+    const k = smooth(clamp(age/FLIGHT,0,1)), start = stamp.data.start;
     this.progress = clamp((age-lock)/warn,0,1);
     const drop = smooth(clamp((age-lock-warn)/.18,0,1));
     stamp.x = lerp(start.x,this.goal.x,k);
@@ -138,14 +183,14 @@ export class PaperRegister {
       w.fx.impulse(0,8);
       w.fx.shockwave(stamp.x,stamp.y,230,9,.55);
       w.fx.burst(stamp.x,stamp.y,25,185,[1.7,.53,.21]);
-      if (this.lit === 0 && Math.hypot(stamp.x-ship.x,stamp.y-ship.y)<94) this.hitShip(25);
+      if (this.lit === 0 && Math.hypot(stamp.x-ship.x,stamp.y-ship.y)<94) this.harbor.hurt(25);
     }
     // 大印只在落地瞬间有撞击，决死和回看沿用正常机体判定。
     stamp.def.noCollide = this.lit !== 1 || elapsed >= .14;
     if (elapsed > .14) {
       stamp.alpha = clamp(1-(elapsed-.14)/.45,0,1);
       stamp.data.decorative = true;
-      if (!stamp.alpha) this.clearStamp(false);
+      if (!stamp.alpha) this.clearStamp('expire');
     }
   }
 
@@ -155,7 +200,8 @@ export class PaperRegister {
     if (stroke !== this.seen) {
       this.seen = stroke;
       const loops = extractLoops(stroke,1500,120);
-      if (this.stamp && loops.some(poly=>this.trail.some(p=>pointInPoly(p.x,p.y,poly)))) this.clearStamp(true);
+      if (this.stamp && loops.some(poly=>this.trail.some(p=>pointInPoly(p.x,p.y,poly))))
+        this.clearStamp(this.landed ? 'break' : 'catch');
       if (!loops.length) for (const {part} of this.rows)
         if (part.hp > 0 && strikesRow(part.y,stroke)) part.hp = 0;
     }
@@ -201,15 +247,20 @@ export class PaperRegister {
       }
     }
     head.hp = this.rows.reduce((total,r)=>total+r.part.hp,0);
-    head.data.hudHint = this.left ? '横划或射掉名字 · 剩 ' + this.left + ' 行' : undefined;
-    if (!this.left) head.data.paperPen = undefined;
-    if (!armed) this.clearStamp(false);
+    this.returnStamp();
+    if (!armed) this.clearStamp('expire');
     else if (this.stamp) this.attack(this.stamp);
     else if (w.t >= this.next && this.left) this.throwStamp();
+    head.data.hudHint = this.hint;
+    if (!this.left) head.data.paperPen = undefined;
   }
 
   dispose() {
-    this.clearStamp(false);
+    this.clearStamp('expire');
+    if (this.returning) {
+      this.w.remove(this.returning.part);
+      this.returning = null;
+    }
     this.head.data.objective = false;
     this.head.data.paperPen = undefined;
     for (const row of this.rows) this.w.remove(row.part);

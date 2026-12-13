@@ -143,8 +143,15 @@ try {
       r.impact.feather = (_, y, angle, size, color) => {
         if (color === 'blue' && y < gun.y) tips.push(y - size * Math.cos(angle));
       };
-      r.thunder.path = (pts, _w, _a, _t, branch) => {
-        if (!branch) arcs.push([pts[0], pts[1], ...pts.slice(-2)]);
+      let trunk;
+      r.thunder.path = (pts, widths, _a, _t, branch) => {
+        if (pts.length !== widths.length * 2) throw Error('紫电使用了上条路径的尾点');
+        if (!branch) {
+          trunk = Array.from(pts);
+          arcs.push([pts[0], pts[1], ...pts.slice(-2)]);
+        } else if (!trunk?.some((x, i) => !(i % 2) && Math.abs(x - pts[0]) < 1e-6 && Math.abs(trunk[i + 1] - pts[1]) < 1e-6)) {
+          throw Error('紫电支线脱离主干');
+        }
       };
       p.draw(r, w.real);
       return { rays, tips, arcs };

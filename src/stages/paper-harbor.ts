@@ -154,7 +154,7 @@ export class PaperHarbor {
     ship.angle = Math.sin(w.t*2)*.04;
   }
 
-  hurt = (amount:number) => {
+  hurt(amount:number) {
     if (!this.durability) return;
     const wings = cloudWings(this.durability);
     this.durability = Math.max(0,this.durability-amount);
@@ -164,7 +164,19 @@ export class PaperHarbor {
     this.ship.tint = this.durability ? [1,.8,.76] : [.7,.58,.55];
     this.w.fx.burst(this.ship.x,this.ship.y,amount>1 ? 22 : 5,155,[1.8,.58,.22]);
     if (amount>1 || !this.durability) this.w.sfx('counter_fail');
-  };
+  }
+
+  repair(amount:number, byStamp = false) {
+    const before = this.durability;
+    this.durability = Math.min(100,before+amount);
+    this.ship.tint = [1,1,1];
+    const restored = cloudWings(this.durability)>cloudWings(before);
+    if (restored || byStamp) {
+      const text = restored ? '补好船甲 · 两面青帆' : '圈印补甲 +' + (this.durability-before);
+      this.w.ui.popup(clamp(this.ship.x,172,728),this.ship.y-70,text,'chain');
+    }
+    this.w.fx.shockwave(this.ship.x,this.ship.y,115,5,.42);
+  }
 
   cast(f:PaperMotion,claw:Enemy) {
     const {w,ship} = this;
@@ -219,12 +231,7 @@ export class PaperHarbor {
       w.clearBullets(true);
       w.sfx('boss:paper_cut',{take:1});
       w.fx.burst(c.line[12],c.line[13],26,185,[1.8,1.4,.6]);
-      const wings = cloudWings(this.durability);
-      this.durability = Math.min(100,this.durability+10);
-      if (cloudWings(this.durability)>wings)
-        w.ui.popup(clamp(this.ship.x,172,728),this.ship.y-70,'补好船甲 · 两面青帆','chain');
-      this.ship.tint = [1,1,1];
-      w.fx.shockwave(this.ship.x,this.ship.y,115,5,.42);
+      this.repair(10);
     }
     f.unhook();
   }

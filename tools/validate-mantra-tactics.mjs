@@ -80,15 +80,34 @@ const shapes = {
   purple: Array.from({ length: 33 }, (_, i) => [650 + 96 * Math.cos(i * Math.PI / 16), 680 + 96 * Math.sin(i * Math.PI / 16)]),
 };
 function ticks(w, count) { for (let i = 0; i < count; i++) w.tick(1 / 60); }
-function firstHit(w, expected) {
+function firstHit(w, expected, linked = false) {
   const hp = expected.hp;
   w.player.bomb();
-  ticks(w, 17);
+  assert.equal(w.hud(60).strokeLink, undefined);
+  ticks(w, 9);
+  assert.equal(w.mantra.cast.landed[0], linked); // 0.15 秒只有接招已落首字
+  ticks(w, 8);
   assert.deepEqual(w.mantra.cast.glyphs[0].aim, [expected.x, expected.y]);
   assert.ok(expected.hp < hp - 15 * Chariot.armor);
 }
 
 for (const [color, shape] of Object.entries(shapes)) {
+  // 异色落笔后仍能看见换色提示。暂停时 Game.idle 仅推进背景实钟，回到战斗后还剩半窗。
+  const w = practice(colors[(colors.indexOf(color) + 1) % 3]);
+  unit(w, Chariot, 250, 200);
+  const target = unit(w, Chariot, 650, 680);
+  stroke(w, shape);
+  assert.deepEqual(w.hud(60).strokeLink, { color, remaining: 1 });
+  ticks(w, 24);
+  w.moves.hitstop(.06);
+  ticks(w, 3); // 这三帧也消耗接招窗口
+  const before = w.hud(60).strokeLink;
+  assert.ok(Math.abs(before.remaining - .5) < 1e-6);
+  w.real += 3;
+  assert.deepEqual(w.hud(60).strokeLink, before);
+  w.player.setWeapon(color);
+  firstHit(w, target, true);
+
   for (const mode of ['guided', 'other', 'dry', 'reset', 'miss', 'destroyed', 'mission', 'boss']) {
     const w = practice(color);
     let automatic = unit(w, Chariot, 250, 200);
@@ -111,7 +130,8 @@ for (const [color, shape] of Object.entries(shapes)) {
       w.resetStage();
       automatic = unit(w, Chariot, 250, 200);
     }
-    firstHit(w, mode === 'guided' ? target : automatic);
+    if (mode !== 'guided' && mode !== 'other') assert.equal(w.hud(60).strokeLink, undefined, mode);
+    firstHit(w, mode === 'guided' ? target : automatic, mode === 'guided');
   }
 }
 
@@ -138,6 +158,26 @@ function openingHits(color, wait) {
 for (const color of colors) {
   assert.equal(openingHits(color, 12), color === 'purple' ? 1 : 4);
   assert.equal(openingHits(color, 60), 0);
+}
+
+// 紫微五字从落点向外引雷。近处机关、挂件、护送目标和远处敌机只吃起手墨浪。
+{
+  const w = practice('purple');
+  const target = unit(w, Chariot, 650, 680);
+  const far = unit(w, Kite, 250, 680);
+  const part = unit(w, Kite, 650, 875, 'part');
+  const prop = unit(w, Kite, 465, 680, 'prop');
+  const linked = unit(w, Kite, 475, 630);
+  linked.data.linkTo = target.id;
+  const second = unit(w, Kite, 445, 530);
+  const first = unit(w, Kite, 455, 805);
+  stroke(w, shapes.purple);
+  w.player.bomb();
+  ticks(w, 59);
+  const arcs = w.mantra.cast.glyphs.map(g => g.arc).filter(Boolean);
+  assert.deepEqual(arcs, [[first.x, first.y], [second.x, second.y]]);
+  for (const e of [first, second]) assert.equal(e.maxHp - e.hp, (15 + 20) * Kite.armor);
+  for (const e of [far, part, prop, linked]) assert.equal(e.maxHp - e.hp, 15 * Kite.armor);
 }
 
 // 在封印中重新圈一次可以续封，但不能拿上次重击过的目标引雷。
@@ -167,4 +207,4 @@ for (const color of ['red', 'blue']) {
   assert.equal(sideHp - prop.hp, 15 * Kite.armor);
   assert.equal(part.hp, prop.hp);
 }
-console.log('三色五级、横纵追击、闭环定点、换色与过期回退、单次命中和部件保护通过');
+console.log('三色五级、横纵追击、圈封引雷、异色提示、暂停续接、过期回退、单次命中和部件保护通过');
