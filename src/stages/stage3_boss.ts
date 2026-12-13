@@ -1,9 +1,9 @@
 // 第三幕 · 鲲鹏。双眼决定吸口，双鳍决定风力，首破的一印一直随玩家飞到天城。
 import type { Co, G, Laser } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
-import { extractLoops, pointInPoly } from '../core/math';
+import { clamp, extractLoops, pointInPoly } from '../core/math';
 import { PI } from './stage3_enemies';
-import { stormSupport, strikePart } from './stage3_extra';
+import { FIN_WAVE, stormSupport, strikePart } from './stage3_storm';
 import { activate, cast, chooseSign, enemyTurn, heldSign, mark, Node, sign, unpinWing } from './stage3_seals';
 import { dive, takeFlight } from './stage3_metamorph';
 
@@ -183,6 +183,22 @@ function* opening(g: G, body: Enemy, parts: Enemy[], kind: '鳍' | '翼'): Co {
   yield* g.wait(.4);
 }
 
+// 只在抬鳍时读一次高度，浪尖穿过当时高度的中线，始终留出鳍下的通道。
+// 过弦的切线比弦方向少半个圆心角。挪动整排浪尖，避免额外补一弹把间隙挤死。
+function crest(g: G, n: Enemy) {
+  const { speed, turn, angle, spread, count } = FIN_WAVE;
+  const rays = Math.round(count * g.difficulty.count);
+  const step = spread / (rays - 1);
+  let first = angle - spread / 2, lead = -1;
+  if (g.difficulty.intelligence) {
+    const dx = Math.abs(n.x - 450), dy = Math.max(310, g.player.y - n.y);
+    const tangent = Math.atan2(dx, dy) - Math.asin(Math.hypot(dx, dy) * turn / (2 * speed));
+    lead = clamp(Math.round((tangent - first) / step), 0, rays - 1);
+    first = clamp(tangent - lead * step, .09, .19);
+  }
+  return { angles: Array.from({ length: rays }, (_, i) => first + i * step), lead };
+}
+
 function* fins(g: G, body: Enemy): Co {
   const fins = pair(g, body, Fin, 'finL', 'blue', '引雷卸鳍', 'fin');
   yield* g.phase(body, { hp: 850, time: 24, name: '双鳍掀潮' }, function* () {
@@ -194,15 +210,40 @@ function* fins(g: G, body: Enemy): Co {
         yield* g.wait(.6);
         continue;
       }
-      // 掀起的那一鳍拍出三排浪。雷柱出现时浪头已经分开，沿鳍下方留出引雷通道。
-      n.glow = 2.4;
+      // 双鳍齐拍时中路避浪，单鳍翻起时浪尖转向河心，鳍下留给玩家引雷。
       const d = n.mirror ? 1 : -1;
-      yield* n.tween('offRot', -d * .25, .65);
-      yield* n.tween('offRot', d * .16, .25, 'inQuad');
+      const start = g.t;
+      n.glow = 2.4;
+      body.data.weakLabel = '圈亮鳍截浪，或去鳍下引雷';
+      n.data.cue = 'finWave';
+      const wave = n.data.wave = { start, side: d, ...crest(g, n) };
+      try {
+        yield* n.tween('offRot', -d * .25, .65);
+        yield* n.tween('offRot', d * .16, .25, 'inQuad');
+      } finally {
+        n.data.cue = n.data.wave = undefined;
+        body.data.weakLabel = '引雷，或射断鱼鳍';
+      }
       if (n.dead) continue;
+      const stopped = () => n.data.lastSealedAt >= start;
       g.fx.impulse?.(0, 5);
-      for (let j = 0; j < 3 && !n.dead; j++) {
+      for (let j = 0; j < 2 && !n.dead && !stopped(); j++) {
         g.fan(n.x, n.y, PI / 2 + d * .7, 6, .83, 165 + 25 * j, { shape: 'petal', color: 'cyan' });
+        yield* g.wait(.22);
+      }
+      if (n.dead) continue;
+      if (stopped()) {
+        g.sfx('counter_success');
+        g.fx.shockwave(n.x, n.y, 190, 7, .42);
+        body.data.weakLabel = '截住了，飞进青线引雷';
+      } else {
+        const { speed, turn } = FIN_WAVE;
+        for (const [i, angle] of wave.angles.entries()) {
+          g.shoot(n.x, n.y, PI / 2 + d * angle, speed, {
+            shape: 'crystal', size: 16, color: i === wave.lead ? 'white' : 'cyan',
+            angVel: d * turn * g.difficulty.speed,
+          });
+        }
         yield* g.wait(.22);
       }
       if (n.dead) continue;

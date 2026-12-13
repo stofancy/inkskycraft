@@ -347,6 +347,38 @@ for (const x of [335, 565, 174, 408, 492, 726, 450]) {
   assert.equal(path.rammedAt, undefined);
 }
 
+// 鲲开场的两道小浪避中路。单拍的弧浪可提前圈停，横移后它仍应沿起势时的弧线过中。
+for (const action of ['seal','late','watch']) {
+  phase(3,'KUN',2);
+  p.y=915;
+  until(()=>cue('finWave'));
+  const fin=cue('finWave'),{angles,side,lead}=fin.data.wave;
+  assert(angles.length===4&&lead>=0);
+  const tips=()=>w.bullets.list.filter(b=>!b.dead&&BULLET_SHAPES[b.shape]==='crystal');
+  const petals=()=>w.bullets.list.filter(b=>b.age<.3&&BULLET_SHAPES[b.shape]==='petal');
+  if(action!=='watch'){
+    if(action==='late')until(()=>petals().length);
+    circle(fin);
+    until(()=>{
+      assert(!tips().length,'圈鳍后最后一排仍出膛');
+      if(action==='seal')assert(!petals().length,'提前圈鳍后仍在拍浪');
+      return cue('lightning');
+    },170);
+    assert(fin.data.lastSealedAt>0);
+    continue;
+  }
+  input.axisY=-1;
+  for(let i=0;i<16;i++)tick();
+  stop();
+  until(()=>tips().length,150);
+  assert.equal(tips().length,angles.length);
+  for(const [i,b] of tips().entries())assert(Math.abs(b.angle-Math.PI/2-side*angles[i])<.01);
+  const white=tips()[lead];
+  assert(white.r>1&&Math.abs(white.angVel)>.1);
+  until(()=>Math.abs(white.x-450)<5,180);
+  assert(Math.abs(white.y-915)<22&&Math.abs(white.y-p.y)>75,'弧浪追着新高度转了');
+}
+
 const wings = () => w.liveEnemies().filter(n => n.def.sprite === 'b_peng_wing');
 function chooseSeal(take = true) {
   phase(3, 'KUN', 3);
@@ -395,4 +427,4 @@ chooseSeal(false);
 const miss = counter(-1);
 assert(!miss.wing && wings().every(wing => wing.hpFrac === 1), '未夺印不能横投');
 assert(miss.seal.data.volley.counterAt == null && w.bullets.list.length > 0, '未夺印时敌印仍应正常出招');
-console.log('蜃延迟选岸、双向拉珠、六点跟船无伤及鹏左右投印、断翼继承、圈印、未夺印均通过。');
+console.log('蜃双环、选岸、拉珠、跟船、鲲圈鳍截浪及鹏左右投印、断翼继承、圈印、未夺印均通过。');

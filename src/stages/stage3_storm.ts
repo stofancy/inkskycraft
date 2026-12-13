@@ -4,6 +4,8 @@ import type { Enemy, EnemyDef } from '../game/enemy';
 
 // 与雷线画面共用逻辑像素，判定取机心。光束满宽时 World.collide 使用 width × .6 加机心半径。
 export const STORM={half:26,linkRadius:65,sealRadius:100} as const;
+// 鳍拍下时卷回的浪尖。转速与弹速同乘难度系数，预告的圆弧在各难度下都成立。
+export const FIN_WAVE={speed:360,turn:.24,angle:.34,spread:.44,count:6} as const;
 const width=(STORM.half-3.2)/.6;
 export type Storm='single'|'fork'|'link'|'relay'|'seal';
 const lanes:Record<Storm,number[]>={

@@ -4,7 +4,7 @@ import type { Laser } from '../game/api';
 import type { Enemy } from '../game/enemy';
 import type { InkTrial } from '../game/ink-trial';
 import type { World } from '../game/world';
-import { STORM } from '../stages/stage3_storm';
+import { FIN_WAVE, STORM } from '../stages/stage3_storm';
 import { SIGN_ATTACK, SIGN_RADIUS, type SignVolley } from '../stages/stage3_seals';
 import type { CloudWeb } from '../stages/stage3_web';
 import { drawBolt } from './storm-volley';
@@ -210,6 +210,30 @@ function drawGaze(c: Ctx, body: Enemy, w: World, arrow: Arrow) {
     }
     c.restore();
   }
+}
+
+function drawFinWave(c: Ctx, n: Enemy, w: World) {
+  const { start, side, lead, angles } = n.data.wave;
+  const t = clamp((w.t - start) / .9, 0, 1);
+  const f = FIN_WAVE, r = f.speed / f.turn;
+  c.save();
+  c.translate(n.x, n.y);
+  // 由同一条圆弧取样浪尖。让出鳍下的引雷通道，只勾出半截去势。
+  c.scale(-side, 1);
+  arc(c, 0, 0, 84, gold, 1 - t);
+  for (const [i, a] of angles.entries()) {
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    const b = a + (100 + (i === lead ? 490 : 266) * t) / r;
+    c.globalAlpha = i === lead ? 1 : .75;
+    c.beginPath();
+    c.arc(x, -y, r, Math.PI - a - 90 / r, Math.PI - b, true);
+    outline(c, i === lead ? '#fff8ed' : ice, i === lead ? 5 : 3.5);
+    const u = x - Math.cos(b) * r, v = Math.sin(b) * r - y;
+    c.beginPath();
+    c.ellipse(u, v, 13, 6, Math.PI / 2 - b, 0, TAU);
+    outline(c, '#ebffff', 3);
+  }
+  c.restore();
 }
 
 function drawHammerFork(c: Ctx, hammer: Enemy, w: World, arrow: Arrow) {
@@ -489,6 +513,8 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
     drawArrayEye(c, e, w, label, arrow);
   } else if (e.data.cue === 'whaleGaze') {
     drawGaze(c, e, w, arrow);
+  } else if (e.data.cue === 'finWave') {
+    drawFinWave(c, e, w);
   } else if (e.data.cue === 'hammerFork') {
     drawHammerFork(c, e, w, arrow);
   } else if (e.data.cue === 'drumBeat') {
@@ -506,7 +532,8 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
   c.globalCompositeOperation = 'destination-out';
   c.fillStyle = '#000';
   c.beginPath();
-  if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo' || e.data.cue === 'drumBeat' || e.data.cue === 'hammerFork' || e.data.cue === 'whaleGaze' ||
+  if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo' || e.data.cue === 'drumBeat' ||
+      e.data.cue === 'finWave' || e.data.cue === 'hammerFork' || e.data.cue === 'whaleGaze' ||
     e.data.cue === 'sealDuel' || e.data.bodyPhase === 'revoke' || (e.data.cue === 'arrayEye' && !e.invulnerable)) {
     c.arc(w.player.x, w.player.y, 42, 0, TAU);
   }
