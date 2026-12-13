@@ -5,14 +5,14 @@ import { runnerImport } from 'vite';
 globalThis.WebGL2RenderingContext = {};
 globalThis.matchMedia = () => ({ matches: false });
 const name = 'ninePatterns';
-const { module: { World, ALL_SPRITES, BULLET_SHAPES, NineRun, betterRun, nineRoute, freshPlate, nineRecords } } = await runnerImport(name, {
+const { module: { World, ALL_SPRITES, BULLET_SHAPES, NineRun, betterRun, nineRoute, freshPlate, nineRecords, studySlot, studySeed } } = await runnerImport(name, {
   configFile: false, plugins: [{
     name, resolveId: id => id === name ? name : null,
     load: id => id !== name ? null : `
       export { BULLET_SHAPES } from '/src/gl/bullets.ts';
       export { World } from '/src/game/world.ts';
       export { ALL_SPRITES } from '/src/art/index.ts';
-      export { NineRun, betterRun, nineRoute, freshPlate, nineRecords } from '/src/game/nine-run.ts';
+      export { NineRun, betterRun, nineRoute, freshPlate, nineRecords, studySlot, studySeed } from '/src/game/nine-run.ts';
     `,
   }],
 });
@@ -285,12 +285,17 @@ assert(betterRun(rare,plain) && !betterRun(plain,rare));
 assert(betterRun({...plain,marks:[...plain.marks,true]},rare));
 assert(betterRun({...rare,score:3},rare) && !betterRun(rare,rare));
 globalThis.localStorage={getItem:()=>JSON.stringify({best:{...plain,marks:[false,true,'false']},last:{...plain,gold:[true,true,true]}})};
-assert.deepEqual(nineRecords('normal'),{last:{...plain,gold:rare.gold},best:undefined});
+assert.deepEqual(nineRecords('normal'),{last:{...plain,gold:rare.gold},best:undefined,study:Array(9).fill(null)});
 globalThis.localStorage={getItem:()=>{throw Error('禁用存储')}};
-assert.deepEqual(nineRecords('normal'),{});
+assert.deepEqual(nineRecords('normal'),{study:Array(9).fill(null)});
 const formations=new Set();
 for(let seed=0;seed<10000;seed++) {
   const a=nineRoute(seed), b=nineRoute(freshPlate(seed));
+  const slot=studySlot(seed);
+  assert.equal(studySeed(slot,seed),seed);
+  const other=studySeed(slot,seed+1,seed);
+  assert.equal(studySlot(other),slot);
+  assert.ok(nineRoute(other).every((leg,i)=>leg.waves[0][0]!==a[i].waves[0][0]),'同招换阵头阵未变 '+seed);
   for (const [zone,leg] of a.entries()) {
     if (leg.waves[1][0]===b[zone].waves[1][0]) throw Error('阵主没有换招 '+seed);
     for(const [id] of leg.waves) formations.add(zone+'-'+id);
@@ -368,6 +373,7 @@ for (const seed of [1745,38,0,20]) {
     step(63);
     if(zone)assert.equal(preview(pts).length,0,'冷却中不预告锦鲤');
     assert.equal(boss.maxHp-boss.hp,9,'同一轮只命中首领一次 '+gift.name);
+    assert.equal(n.contact,zone?3:1);
     assert.equal(balls.filter(b=>b.dead).length,4,'消弹须共享四发上限 '+gift.name);
     assert.ok(!balls[0].dead && !balls[1].dead,'不能抹掉硬弹或预备弹');
     step(160);
@@ -379,6 +385,40 @@ for (const seed of [1745,38,0,20]) {
     w.remove(boss);
     w.clearThreats(false);
   }
+  step(160);
+  n.contact=0;
+  p.setWeapon(p.weapon==='red'?'blue':'red');
+  moves.onBrushRelease([100,120,250,120,320,140,352,160]);
+  step(83);
+  assert.equal(n.contact,0,'空放两招不能入谱');
+  for(const t of moves.learned()) assert.equal(moves.timesUsed(t.id),3);
+  const slot=studySlot(seed);
+  const store=new Map();
+  const read=k=>store.get(k)??null;
+  const save=(k,v)=>store.set(k,v);
+  globalThis.localStorage={getItem:read,setItem:save};
+  w.ranked=true;w.setDifficulty('normal');
+  n.contact=3;
+  assert.equal(n.result().inscribed,false,'未打完九阵');
+  n.done=true;n.marks.push(true,true,true);
+  n.contact=1;
+  assert.equal(n.result().inscribed,false,'只命中一招');
+  n.contact=3;
+  globalThis.localStorage.setItem=()=>{throw Error('只读')};
+  assert.equal(n.result().inscribed,false,'写入失败不报入谱');
+  globalThis.localStorage.setItem=save;
+  assert.equal(n.result().inscribed,true);
+  assert.deepEqual(nineRecords('normal').study[slot],{seed,gold:false});
+  assert.equal(nineRecords('hard').study[slot],null);
+  n.gold.fill(true);
+  globalThis.localStorage.getItem=()=>{throw Error('不可读')};
+  assert.equal(n.result().inscribed,false);
+  globalThis.localStorage.getItem=read;
+  assert.deepEqual(nineRecords('normal').study[slot],{seed,gold:false},'读失败不能覆盖');
+  assert.equal(n.result().inscribed,true);
+  n.gold.fill(false);
+  assert.equal(n.result().inscribed,false);
+  assert.deepEqual(nineRecords('normal').study[slot],{seed,gold:true},'金印不能降级');
   w.newGame();w.resetStage();
   assert.equal(moves.learned().length,0,'回到主线应收走阵主招式');
   assert.ok(moves.claimChoice(1,1));

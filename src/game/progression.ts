@@ -513,6 +513,7 @@ export class Progression {
             for (const b of this.w.bullets.list) {
               if(b.dead || b.hard || b.age<=b.delay || segDist2(b.x,b.y,e.x,e.y,x,y)>(b.radius+20)**2) continue;
               this.w.bulletToGold(b);
+              if (b.dead) this.w.nine?.recordContact(e.gift.form);
               if(++e.gift.cleared===4)break;
             }
           }
@@ -525,7 +526,9 @@ export class Progression {
             e.seen.add(key);
             const power = e.cut ? cutPower(target,this.w.t,e.cut) : 1;
             const damage = brush ? e.damage * power * brushImpact(target) : first ? 12 : e.gift && key.def.boss ? 9 : e.damage;
+            const hp=target.hp;
             this.w.damage(target, damage, target.x, target.y, true, brush ? 'ink' : 'neutral');
+            if (e.gift && target.hp<hp) this.w.nine?.recordContact(e.gift.form);
             this.w.fx.hit(target.x, target.y, e.color, chain && !first ? 10 : 6);
             if (chain && e.seen.size === 2) this.w.audio.sfx('thunder', { vol: .28 });
           }

@@ -15,6 +15,7 @@ import { GUARDIAN_CSS, showGuardian } from './guardian';
 import { KEEPSAKE_CSS, paintJourney, downloadJourney } from './keepsake';
 import { journeyPanel, JOURNEY_CSS } from './journey';
 import { nineGoal, ninePanel, NINE_CSS } from './nine';
+import { nineStudy, NINE_STUDY_CSS } from './nine-study';
 import { racePanel, RACE_CSS } from './lantern-race';
 import { RESULT_SCENES, revealResults } from './results-art';
 import { relic } from './relics';
@@ -152,7 +153,7 @@ const KEYS: [string, string, string][] = [
 const keyRows = (g: boolean) => KEYS.map(([a, k, p], i) => `<div class="kr${i === 3 ? ' kb' : ''}"><span class="ka">${a}</span><span class="kk">${g ? p : k}</span></div>`).join('');
 const MOVE_KEYS = { guard: 'E', cut: '4', dash: 'Q / 5', assist: '6', counter: '7' };
 
-interface Row { el: HTMLElement; disabled?: boolean; activate?: () => void; adjust?: (d: number) => void }
+interface Row { el: HTMLElement; disabled?: boolean; activate?: () => void; adjust?: (d: number) => void; preview?: () => void }
 
 class Digits {
   private spans: HTMLElement[] = [];
@@ -342,13 +343,13 @@ export function createUI(): GameUI & PresentationUI {
       }
     }
     const mission = MISSIONS[s.stage];
-    const rescueKey = s.nine ? `nine/${s.nine.wave}/${s.nine.seals}/${s.nine.quota}/${s.nine.defeated}/${s.nine.countered}/${s.nine.gold}/${s.nine.order}` :
+    const rescueKey = s.nine ? `nine/${s.nine.wave}/${s.nine.seals}/${s.nine.quota}/${s.nine.defeated}/${s.nine.countered}/${s.nine.gold}/${s.nine.order}/${s.nine.contact}/${s.passives?.length}` :
       s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` :
       `${s.stage}/${s.rescued}/${s.returnGoal}/${s.fieldGoal}/${s.lane}/${s.riverSeals}/${s.skySeal}/${s.brokenWings}/${!!s.boss}`;
     if (prev.rescueKey !== rescueKey) {
       prev.rescueKey = rescueKey;
       const path = pathRecord(s);
-      R.rescue.innerHTML = s.nine ? nineGoal(s.nine)
+      R.rescue.innerHTML = s.nine ? nineGoal(s.nine, s.passives?.filter(t => t.gesture).length === 2)
         : s.race ?
         `<div class="rescue-count">花灯 <b>${s.race.lit} / 100</b></div><div class="rescue-effect">第 ${s.race.group} 阵 ${s.race.previous === undefined ? "" : "· 上局 " + s.race.previous + " 盏"}</div>`
         : !mission || s.rescued === undefined ? ''
@@ -501,6 +502,12 @@ export function createUI(): GameUI & PresentationUI {
         slot = passiveSlots[i] = { id: p.id, el, triggers: 0, active: false };
       }
       if (p.gesture) {
+        const met=!!((s.nine?.contact??0) & (p.gesture==='换色'?1:2));
+        if (slot.el.classList.contains('connected')!==met) {
+          slot.el.classList.toggle('connected', met);
+          slot.el.firstElementChild!.setAttribute('aria-label',p.name + (met?'，已命中':''));
+          if(met) motion.pulse(slot.el);
+        }
         const label=slot.el.lastElementChild!;
         const text=active ? p.gesture : Math.ceil(p.timer)+' 秒';
         if (label.textContent!==text) label.textContent=text;
@@ -987,17 +994,35 @@ export function createUI(): GameUI & PresentationUI {
       case 'test': buildTest(); break;
       case 'nine': {
         ik.append(scr);
-        const panel = ninePanel(scr, data?.difficulty ?? curDiff, data?.nine);
-        onBack = data?.nine ? () => ev.onQuitToTitle() : () => show('title', screenData, true);
-        setMenu([
-          { el:panel.enter, activate:() => ev.onNineStart?.(panel.seed) },
-          { el:panel.change, activate:() => {
-            panel.shuffle();
-            if (data?.nine) ev.onNineStart?.(panel.seed);
-            else focus(0,false);
-          }},
-          { el:panel.back, activate:onBack },
-        ],true);
+        const difficulty = data?.difficulty ?? curDiff;
+        function arrange(seed?:number) {
+          scr.classList.remove('study-open');
+          scr.scrollTop = 0;
+          const panel = ninePanel(scr, difficulty, data?.nine, seed);
+          onBack = data?.nine ? () => ev.onQuitToTitle() : () => show('title', screenData, true);
+          const open = () => {
+            const study = nineStudy(scr, difficulty, panel.seed, panel.study, motion.reduced);
+            onBack = () => arrange(panel.seed);
+            const grid = study.cells.map((el, i) => ({
+              el, preview: () => study.select(i), activate: () => { study.select(i); focus(9, false); },
+            }));
+            setMenu([...grid, { el:study.enter, activate:() => ev.onNineStart?.(study.seed) },
+              {el:study.change, activate:study.shuffle}, {el:study.back, activate:onBack}]);
+            focus(study.initial, false);
+          };
+          setMenu([
+            { el:panel.enter, activate:() => ev.onNineStart?.(panel.seed) },
+            { el:panel.change, activate:() => {
+              panel.shuffle();
+              if (data?.nine) ev.onNineStart?.(panel.seed);
+              else focus(0,false);
+            }},
+            { el:panel.back, activate:onBack },
+            { el:panel.book, activate:open },
+          ],true);
+          if(seed!==undefined) focus(3,false);
+        }
+        arrange();
         break;
       }
       case 'race': {
@@ -2072,7 +2097,14 @@ export function createUI(): GameUI & PresentationUI {
       return;
     }
     const n = rows.length;
-    if (n) {
+    if (n && scr.classList.contains('study-open')) {
+      if (up || dn || lf || rt) {
+        const i = up || dn ? (idx + n + (up ? -3 : 3)) % n
+          : idx - idx%3 + (idx%3 + (lf ? 2 : 1)) % 3;
+        focus(i, true);
+        rows[i].preview?.();
+      }
+    } else if (n) {
       const both = cur === 'continue' || cur === 'gameover' || cur === 'race' || cur === 'nine' || cur === 'journey' || cur === 'results';
       const prevK = horizontal ? lf || (both && up) : cur === 'growth' ? up || lf : up;
       const nextK = horizontal ? rt || (both && dn) : cur === 'growth' ? dn || rt : dn;
@@ -2093,7 +2125,7 @@ export function createUI(): GameUI & PresentationUI {
     ev = events;
     const st = document.createElement('style');
     // 保留指向内联滤镜的 url(#...)。字体和图案与游戏图集共用同一资源入口。
-    st.textContent = (CSS + RACE_CSS + NINE_CSS + JOURNEY_CSS + GUARDIAN_CSS + KEEPSAKE_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
+    st.textContent = (CSS + RACE_CSS + NINE_CSS + NINE_STUDY_CSS + JOURNEY_CSS + GUARDIAN_CSS + KEEPSAKE_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
       (_, path) => `url("${publicURL(path)}")`);
     root.appendChild(st);
     ik = h('div', 'ik', DEFS, root);

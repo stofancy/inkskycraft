@@ -23,7 +23,7 @@ export function playNine(seed=1745,learn=true) {
   g.onNineStart(seed);
   const n=w.nine;
   const pattern=[];
-  let eclipse=0;
+  let eclipse=0, redUntil=0;
   rec.advance=steps=>{
     for(let i=0;i<steps;i++){
       frame++;
@@ -98,6 +98,12 @@ export function playNine(seed=1745,learn=true) {
         }
         aim=n.countered ? b?.x??450 : shade?.x??450-n.route[1].side*220;
         focus=Math.abs(p.x-aim)<46;
+        // 铜铃撞空时把第一响留给真鲤。换红散射一秒，第二响时跟上换岸。
+        if(learn && n.countered && !(n.contact&1) && b && w.targetable(b) &&
+            Math.abs(p.x-b.x)<50 && w.progression.passiveHud().some(t=>t.gesture==='换色' && !t.timer)){
+          redUntil=frame+60;
+        }
+        if(frame<redUntil)gun=1;
       }else if(wave===8){
         gun=3;
         // 第一轮在翼内擦三羽。留半拍看清日蚀锁线，再以紫电回击。第二轮横移穿出光束。
@@ -106,6 +112,15 @@ export function playNine(seed=1745,learn=true) {
         eclipse=b?.data.charging?eclipse+1:0;
         if(n.countered&&eclipse>24)aim=450;
         focus=eclipse>=51 && w.grazeBurst.ready;
+        // 杂兵已经被主炮扫光时，等金乌收翼再借鲤。镜鱼瞄对岸，纸伞从下方起笔。
+        if(learn && n.countered && !(n.contact&2) && b && w.targetable(b)
+            && !pen && p.ink>.44 && frame-lastCut>100){
+          const art=w.progression.passiveHud().find(t=>t.gesture==='收笔' && !t.timer);
+          if(art){
+            const x=art.id==='nine-twin'?900-b.x:b.x, y=b.y+(art.id==='nine-parasol'?135:0);
+            stroke(22,k=>[Math.min(883,Math.max(17,x-135+270*k)),y+18*Math.sin(k*Math.PI)]);
+          }
+        }
       }
       // 残机吃紧时用决死泼墨自救，保留约 0.2 秒反应时间。仍消耗实际库存。
       const rescue=p.lives<=1 && p.deathbombT>0 && p.deathbombT<p.deathbombWindow-.2;
@@ -130,6 +145,6 @@ export function playNine(seed=1745,learn=true) {
     }
     return false;
   };
-  rec.stats=()=>({route:n.seed,pattern,score:w.score,graze:w.graze,lives:p.lives,stamps:n.marks,gold:n.gold,
+  rec.stats=()=>({route:n.seed,contact:n.contact,pattern,score:w.score,graze:w.graze,lives:p.lives,stamps:n.marks,gold:n.gold,
     skills:w.progression.passiveHud().map(({id,name,triggers})=>({id,name,triggers}))});
 }

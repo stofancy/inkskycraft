@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {mkdirSync} from 'node:fs';
 import {prepareRecording, recordingBrowser} from './record-game.mjs';
+import {playNine} from './lab/nine-player.mjs';
 
 const url = process.argv[2] ?? 'http://127.0.0.1:5173/';
 const out = process.argv[3];
@@ -35,7 +36,7 @@ try {
       const key='inksky.nine.v1.normal';
       window.status9=()=>({
         state:g.state,index:w.nine?.index,seed:w.nine?.seed,route:w.nine?.route,stamp:w.nine?.marks,
-        lives:p.lives,bombs:p.bombs,power:p.power,high:w.hiScore,score:w.score,
+        lives:p.lives,bombs:p.bombs,power:p.power,autoFire:p.autoFire,high:w.hiScore,score:w.score,
         wave:w.hud(60).nine,records:JSON.parse(localStorage.getItem(key)),
       });
       window.otherScores=()=>Object.fromEntries(['journey','hiscore','race'].map(k=>[k,localStorage.getItem('inksky.'+k+'.v1.normal')]));
@@ -106,6 +107,26 @@ try {
     assert.notDeepEqual(await layout(),first);
     await key('Escape');
     assert.deepEqual(await layout(),first);
+    const book=panel+' .study-link';
+    const pair=i=>panel+' [data-pair="'+i+'"]';
+    const movePair=()=>page.$eval(panel+' .pair-result',el=>el.innerText);
+    if(mobile) await tap(book); else {await key('ArrowLeft'); await key('Enter');}
+    assert.equal(await page.$$eval(panel+' [data-pair]',cells=>cells.length),9);
+    assert.match(await movePair(),/1745/);
+    if(mobile)await tap(pair(4));else{await key('ArrowDown');await key('ArrowRight');}
+    assert.equal(await page.$eval(pair(4),el=>el.getAttribute('aria-pressed')),'true');
+    const pairNames=()=>page.$$eval(panel+' .pair-art b',rows=>rows.map(el=>el.textContent));
+    assert.deepEqual(await pairNames(),['三环开道','青伞翻浪']);
+    const previous=await movePair();
+    await shot('01-study');
+    await sizes('study');
+    if(mobile) await tap(action(2));else{await key('Enter');await key('ArrowRight');await key('Enter');}
+    assert.deepEqual(await pairNames(),['三环开道','青伞翻浪']);
+    assert.notEqual(await movePair(),previous);
+    if(mobile) await tap(action(3));else await key('Escape');
+    assert.deepEqual(await layout(),first,'看过招谱后应回到原阵');
+    assert.equal(await page.$eval(panel+' input',s=>s.value),'1745');
+    if(!mobile)await key('ArrowRight');
     if(mobile)await tap(action(2));else{await key('ArrowRight');await key('Enter');}
     const next=await layout();
     assert.ok(next.length===3 && next.every((v,i)=>v!==first[i]),'换阵需改变每一域的阵容');
@@ -214,7 +235,15 @@ try {
     assert.deepEqual(lost.records.best,end.records.best);
     assert.deepEqual(lost.records.last.marks,[]);
     assert.doesNotMatch(await page.$eval(panel+' aside',el=>el.textContent),/与上回|比上回/);
-    await tap(action(3));
+    await tap(book);
+    await tap(pair(8));
+    const trialSeed=await page.$eval(action(1),el=>Number(el.textContent.slice(-4)));
+    await tap(action(1));
+    const trial=await status();
+    assert.equal(trial.seed,trialSeed);
+    assert.deepEqual(trial.route.slice(0,2).map(leg=>leg.waves[1][1]),['铜铃','蛛网']);
+    assert.equal(await page.evaluate(()=>__game.world.progression.talents.size),0,'从招谱开阵不能提前授招');
+    await page.evaluate(()=>{__game.onQuitToTitle();frames(30);});
     assert.equal((await status()).state,'title');
     assert.deepEqual(await others(),intact);
     const check=await page.evaluate(()=>{
@@ -262,6 +291,32 @@ try {
     assert.ok(won.stamp[1] && won.wave.defeated<won.wave.quota && won.wave.countered,'未收令 '+JSON.stringify(won.wave));
     await shot('10-order-success');
     if(!mobile)await padLessons(page);
+    // 圈令与手柄定向检查关掉了自动射击。按本页入场时的设置恢复，再试正常的一局。
+    await page.evaluate(auto=>{
+      __game.onQuitToTitle();
+      __game.world.ranked=true;
+      __game.world.player.autoFire=auto;
+      frames(30);
+    },prior.autoFire);
+    await page.evaluate(playNine,1745);
+    const match=await page.evaluate(()=>{
+      const r=window.recorder;
+      for(let i=0;i<1000;i++)if(r.advance(12))break;
+      r.syncAnimations();
+      return r.stats();
+    });
+    assert.equal(match.contact,3,JSON.stringify(match));
+    const entry=(await status()).records.study[0];
+    assert.equal(entry.seed,1745);
+    assert.match(await page.$eval(panel+' aside',el=>el.textContent),entry.gold?/招谱描金/:/新招入谱/);
+    await shot('11-award');
+    await tap(book);
+    assert.equal(await page.$eval(pair(0)+' i',el=>el.textContent),entry.gold?'金':'印');
+    await shot('12-practice');
+    await tap(action(3));
+    await tap(action(3));
+    assert.equal((await status()).state,'title');
+    assert.deepEqual(await others(),intact);
     assert.deepEqual(errors,[]);
     console.log(view.width,'九阵试锋',end.records.best);
     await page.close();

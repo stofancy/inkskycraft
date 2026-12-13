@@ -11,7 +11,7 @@ import { riverEncounter, STAGE2_ENCOUNTERS } from '../stages/stage2';
 import { skyEncounter, STAGE3_ENCOUNTERS } from '../stages/stage3';
 import type { Enemy, EnemyDef } from './enemy';
 import type { World } from './world';
-import { lessonFor } from './nine-arts';
+import { lessonFor, NINE_ARTS, type Borrowed } from './nine-arts';
 
 const realms = [
   { name:'晓山', guard:'醒狮', sprite:'guard_lion', hp:470, time:20, dance:lionDance, music:'raid',
@@ -31,6 +31,32 @@ export function nineRoute(seed:number) {
   }));
 }
 
+// 两位阵主各取第二支编队的传招。行列与选牌共用同一份次序。
+function studyPair(route:ReturnType<typeof nineRoute>) {
+  return route.slice(0,2).map(leg=>lessonFor(leg.waves[1][1])!);
+}
+
+function pairSlot([lion,koi]:ReturnType<typeof studyPair>):number {
+  return NINE_ARTS.indexOf(lion)*3 + (NINE_ARTS.indexOf(koi)-3);
+}
+
+export function studySlot(seed:number):number {
+  return pairSlot(studyPair(nineRoute(seed)));
+}
+
+/** 同招换阵时保留前两位阵主的传招，三域头阵都换一支编队。 */
+export function studySeed(slot:number,from:number,previous?:number):number {
+  if (!Number.isInteger(slot) || slot<0 || slot>=9) throw RangeError('招谱格号越界');
+  let seed=Number.isInteger(from) ? (from%10000+10000)%10000 : 0;
+  const prior=previous===undefined ? undefined : nineRoute(previous);
+  for (let i=0;i<10000;i++,seed=(seed+1)%10000) {
+    const route=nineRoute(seed);
+    if (pairSlot(studyPair(route))!==slot) continue;
+    if (!prior || route.every((leg,i)=>leg.waves[0][0]!==prior[i].waves[0][0])) return seed;
+  }
+  throw Error('没有对应的九阵阵号');
+}
+
 /** 三域都换掉第二支编队，这样三位阵主也各有一招会变。 */
 export function freshPlate(previous?: number): number {
   let seed = Math.floor(Math.random()*10000);
@@ -48,7 +74,17 @@ export interface NineScore {
   gold:boolean[];
   score:number;
 }
+export interface StudyMark { seed:number; gold:boolean }
+interface NineBook {
+  best?:NineScore;
+  last?:NineScore;
+  study:(StudyMark|null)[];
+}
 export interface NineResult {
+  study:(StudyMark|null)[];
+  inscribed:boolean;
+  saved:boolean;
+  contact?:number;
   run:NineScore;
   best?:NineScore;
   previous?:NineScore;
@@ -75,11 +111,23 @@ function readScore(v?:NineScore): NineScore | undefined {
       gold:[0,1,2].map(i=>!!v.marks[i*3+2] && v.gold?.[i]===true)};
 }
 
-export function nineRecords(diff:Difficulty): {best?:NineScore; last?:NineScore} {
-  try {
-    const book = JSON.parse(localStorage.getItem(key(diff)) ?? '{}');
-    return {best:readScore(book?.best), last:readScore(book?.last)};
-  } catch { return {}; }
+function readBook(diff:Difficulty):NineBook|undefined {
+  let raw;
+  try { raw=localStorage.getItem(key(diff)); }
+  catch { return; } // 无法读取时，结算也不应用空册覆盖旧记录。
+  let book:Partial<NineBook>|undefined;
+  try { book=JSON.parse(raw??'{}'); } catch { /* 损坏的存档按空册处理 */ }
+  const study=Array.from({length:9},(_,slot)=>{
+    const mark=Array.isArray(book?.study) ? book.study[slot] : null;
+    if (!mark || !Number.isInteger(mark.seed) || mark.seed<0 || mark.seed>=10000 ||
+        typeof mark.gold!=='boolean' || studySlot(mark.seed)!==slot) return null;
+    return {seed:mark.seed,gold:mark.gold};
+  });
+  return {best:readScore(book?.best),last:readScore(book?.last),study};
+}
+
+export function nineRecords(diff:Difficulty):NineBook {
+  return readBook(diff) ?? {study:Array(9).fill(null)};
 }
 
 // 领队倒下时，追击溃散的僚机和直接收令都能得印。令牌本身不能被火力吃掉。
@@ -87,6 +135,7 @@ export interface CommandSeal { x:number; y:number; r:number; from:number; until:
 
 export class NineRun {
   readonly route: ReturnType<typeof nineRoute>;
+  private readonly lessons:ReturnType<typeof studyPair>;
   readonly marks:boolean[] = [];
   readonly gold=[false,false,false];
   countered=false;
@@ -94,12 +143,14 @@ export class NineRun {
   quota = 0;
   defeated = 0;
   done = false;
+  contact = 0;
   private streak = 0;
   private shortfall?:number;
   private dropped?:CommandSeal;
   private drawing?:{pts:number[]; count:number; ready:boolean};
   constructor(private w:World, readonly seed:number) {
     this.route = nineRoute(seed);
+    this.lessons=studyPair(this.route);
     w.player.power = 3;
     w.player.missile = 1;
     w.player.ink = 1;
@@ -110,7 +161,13 @@ export class NineRun {
   /** 取实际击破的阵主，守过时限仍能用原有三张牌。 */
   get lesson() {
     if (this.index%3!==2 || this.index===8 || !this.marks[this.index]) return;
-    return lessonFor(this.route[Math.floor(this.index/3)].waves[1][1]);
+    return this.lessons[Math.floor(this.index/3)];
+  }
+
+  // 只记本阵所授的招式。多道笔锋或一次消掉多发弹都只点亮一位。
+  recordContact(form:Borrowed['form']) {
+    if (form===this.lessons[0].form) this.contact |= 1;
+    if (form===this.lessons[1].form) this.contact |= 2;
   }
 
   defeat(e:Enemy) {
@@ -154,7 +211,7 @@ export class NineRun {
   }
 
   get hud() {
-    return {wave:this.index+1, quota:this.quota, defeated:this.defeated, order:!!this.order,
+    return {wave:this.index+1, quota:this.quota, defeated:this.defeated, order:!!this.order, contact:this.contact,
       seals:this.marks.filter(Boolean).length, countered:this.countered, gold:this.gold.filter(Boolean).length};
   }
 
@@ -270,14 +327,29 @@ export class NineRun {
 
   result():NineResult {
     const w = this.w;
-    const {last,best} = nineRecords(w.diffId);
+    const book=readBook(w.diffId);
+    const {last,best}=book??{};
+    let study:NineBook['study']=book?.study??Array(9).fill(null);
+    let inscribed=false,saved=false;
+    const contact=this.lessons.every(a=>w.progression.has(a.id)) ? this.contact : undefined;
     const run = {seed:this.seed,marks:this.marks.slice(),gold:this.gold.slice(),score:w.score};
     const improved = betterRun(run,best);
-    if (w.ranked) {
-      try { localStorage.setItem(key(w.diffId),JSON.stringify({last:run,best:improved?run:best})); }
-      catch { /* 私密窗口仍可在结算页同阵再战 */ }
+    if (w.ranked && book) {
+      const next=study.slice();
+      const slot=pairSlot(this.lessons);
+      const gold=seals(run)===9 && gilded(run)===3;
+      if (this.done && contact===3 &&
+          (!study[slot] || (gold && !study[slot].gold))) {
+        next[slot]={seed:this.seed,gold};
+      }
+      try {
+        localStorage.setItem(key(w.diffId),JSON.stringify({last:run,best:improved?run:best,study:next}));
+        saved=true;
+        inscribed=next[slot]!==study[slot];
+        study=next;
+      } catch { /* 私密窗口仍可在结算页同阵再战 */ }
     }
     const previous=last?.seed===this.seed ? last : undefined;
-    return {run,best,previous,shortfall:this.shortfall,improved,ranked:w.ranked,graze:w.graze,chain:w.maxChain};
+    return {run,best,previous,study,inscribed,saved,contact,shortfall:this.shortfall,improved,ranked:w.ranked,graze:w.graze,chain:w.maxChain};
   }
 }

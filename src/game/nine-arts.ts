@@ -14,11 +14,11 @@ const gifts = {
 } as const;
 type Rank = keyof typeof gifts;
 type Form = typeof gifts[Rank][0];
-type Gift = Talent & { rank:Rank; form:Form; lion:boolean };
+type Gift = Talent & { rank:Rank; form:Form; lion:boolean; action:string };
 export const NINE_ARTS: Gift[] = (Object.keys(gifts) as Rank[]).map(rank=>{
   const [form,name,icon,action]=gifts[rank];
   const lion=rank==='双炮' || rank==='三环' || rank==='铜铃';
-  return {id:'nine-'+form,name,icon,rank,form,lion,preview:form,max:1,
+  return {id:'nine-'+form,name,icon,rank,form,lion,action,preview:form,max:1,
     route:(lion?'醒狮':'照水鲤')+' · '+rank,
     description:action+'可消四枚普通弹，隔 3 秒再用。'};
 });

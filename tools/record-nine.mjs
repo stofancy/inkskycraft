@@ -9,3 +9,4 @@ assert.deepEqual(result.stamps,Array(9).fill(true));
 assert.deepEqual(result.gold,[true,true,true]);
 assert.deepEqual(result.skills.map(t=>t.id),['nine-brocade','nine-twin']);
 assert.ok(result.skills.every(t=>t.triggers>0));
+assert.equal(result.contact,3,'两招都要命中或消弹');

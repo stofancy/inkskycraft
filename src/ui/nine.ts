@@ -1,22 +1,24 @@
 import type { HudState } from '../types';
 import { DIFFS, type Difficulty } from '../core/difficulty';
-import { freshPlate, gilded, nineRecords, nineRoute, plate, seals, type NineResult } from '../game/nine-run';
+import { freshPlate, gilded, nineRecords, nineRoute, plate, seals, studySlot, type NineResult } from '../game/nine-run';
 
 const fmt = (score:number) => score.toLocaleString('en-US');
 
 const counters = ['横移引扑或圈封醒狮','在紫影回击前击碎它','三羽回击金乌的日蚀'];
-export function nineGoal(s:NonNullable<HudState['nine']>) {
+export function nineGoal(s:NonNullable<HudState['nine']>, both = false) {
   const won = s.quota && s.defeated>=s.quota;
   const count = s.quota ? s.countered ? '收令 <b>得印</b>' : won ? '达标 <b>'+s.defeated+' 架</b>' : '击破 <b>'+s.defeated+' / '+s.quota+'</b>'
     : '阵印 <b>'+s.seals+' / 9</b>';
-  const tip = s.order ? '或圈住令牌得印' : s.quota ? '已得 ' + s.seals + ' 印 · ' + s.gold + ' 金'
+  const pair = ['换色出狮招，收笔出鲤招','狮招已中，收笔出鲤招','鲤招已中，换色出狮招','狮招、鲤招都已命中'];
+  const tip = s.order ? '或圈住令牌得印' : s.quota && both ? pair[s.contact] : s.quota ? '已得 ' + s.seals + ' 印 · ' + s.gold + ' 金'
     : s.countered ? '破招 · 击破得金印' : counters[Math.floor((s.wave-1)/3)];
   return '<div class="rescue-count'+(won?' nine-met':'')+'">'+count+'</div><div class="rescue-effect">'+tip+'</div>';
 }
 
 // 只拿同一阵号的上一局作对照。换阵后的全局纪录仍注明来源阵号。
-function comparison({run,previous,best,improved,ranked}:NineResult):string {
+function comparison({run,previous,best,improved,ranked,saved}:NineResult):string {
   if (!ranked) return '调试局不计入纪录';
+  if (!saved) return '本机未能保存纪录和招谱';
   const record=improved && seals(run)>0;
   if (previous && previous.marks.length) {
     const stamp=seals(run)-seals(previous), gold=gilded(run)-gilded(previous);
@@ -29,7 +31,7 @@ function comparison({run,previous,best,improved,ranked}:NineResult):string {
     : '依次比阵印、金印和得分';
 }
 
-function rematch({run,shortfall}:NineResult):string {
+function rematch({run,shortfall,contact,saved}:NineResult):string {
   const miss=run.marks.indexOf(false);
   if (miss>=0) {
     const leg=nineRoute(run.seed)[Math.floor(miss/3)];
@@ -38,30 +40,36 @@ function rematch({run,shortfall}:NineResult):string {
   }
   if (run.marks.length<9) return '遇险时泼墨自救，保住连印';
   const gold=run.gold.indexOf(false);
-  return gold<0 ? '' : '金印 · '+counters[gold];
+  if (gold>=0) return '金印 · '+counters[gold];
+  if (saved && contact!==undefined && contact!==3)
+    return ['两招落空 · 贴近敌阵再换色、收笔','鲤招落空 · 收笔前让鱼影穿过敌阵','狮招落空 · 对准来敌再换色'][contact];
+  return '';
 }
 
-export function ninePanel(scr:HTMLElement, diff:Difficulty, result?:NineResult) {
-  const {last,best} = result ? {last:result.run,best:result.best} : nineRecords(diff);
+export function ninePanel(scr:HTMLElement, diff:Difficulty, result?:NineResult, initial?:number) {
+  const {last,best,study} = result ? {last:result.run,best:result.best,study:result.study} : nineRecords(diff);
   const run = result?.run;
   const count = run ? seals(run) : 0;
   const gold = run ? gilded(run) : 0;
   const title = !run ? '九阵试锋' : count===9 ? (gold===3 ? '三金九印' : '九印齐聚') : run.marks.length===9 ? '九阵已过' : '折戟第' + (run.marks.length+1) + '阵';
-  const tip=result ? rematch(result) : '';
+  const tip = result ? rematch(result) : '';
+  const award = result?.inscribed ? (study[studySlot(result.run.seed)]?.gold ? '招谱描金' : '新招入谱') + ' · ' +
+    study.filter(Boolean).length + ' / 9' : '';
   scr.classList.add('nine-panel');
   scr.innerHTML = `<section>
-    <header>连战　·　${DIFFS[diff].name}<span>阵号 ${run ? plate(run.seed) : '<input aria-label="四位阵号" type="text" inputmode="numeric" maxlength="4" autocomplete="off" spellcheck="false">'}</span></header>
+    <header>连战　·　${DIFFS[diff].name}<span>阵号 ${run ? plate(run.seed) : '<input aria-label="四位阵号" type="text" inputmode="numeric" maxlength="4" autocomplete="off" spellcheck="false">'}</span><button type="button" class="study-link" aria-label="打开九阵招谱">招谱 ${study.filter(Boolean).length}/9</button></header>
     <h2>${title}</h2>
     ${run ? `<p><b>${count}</b> / 9 印　${gold} 金　${fmt(run.score)} 分<br>擦弹 ${result.graze} 次　最高连击 ${result.chain}</p>`
       : '<p>击破过半得印，限时击败阵主。<br>阵主随前阵变招，先破招再夺金。</p>'}
     <div class="nine-route"></div>
-    <aside>${result ? comparison(result) : ''}${tip?'<div>'+tip+'</div>':''}</aside>
+    <aside>${result ? comparison(result) : ''}${award?'<em>'+award+'</em>':''}${tip?'<div>'+tip+'</div>':''}</aside>
     <nav><button>${run?'同阵再战':'开　阵'}</button><button>${run?'换阵再战':'换一阵'}</button><button>返回标题</button></nav>
   </section>`;
-  const [enter,change,back] = Array.from(scr.querySelectorAll('button'));
+  const [enter,change,back] = Array.from(scr.querySelectorAll<HTMLButtonElement>('nav button'));
+  const book = scr.querySelector<HTMLButtonElement>('.study-link')!;
   const chart = scr.querySelector<HTMLElement>('.nine-route')!;
   const code = scr.querySelector('header input') as HTMLInputElement | null;
-  let seed = run?.seed ?? last?.seed ?? freshPlate();
+  let seed = run?.seed ?? initial ?? last?.seed ?? freshPlate();
   function draw() {
     if (code && document.activeElement!==code) code.value = plate(seed);
     const history=run ?? (best?.seed===seed ? best : last?.seed===seed ? last : undefined);
@@ -100,7 +108,7 @@ export function ninePanel(scr:HTMLElement, diff:Difficulty, result?:NineResult) 
     code.addEventListener('blur',()=>{code.value=plate(seed);});
   }
   draw();
-  return {enter,change,back,get seed(){return seed;},shuffle(){seed=freshPlate(seed);if(!run)draw();}};
+  return {enter,change,back,book,study,get seed(){return seed;},shuffle(){seed=freshPlate(seed);if(!run)draw();}};
 }
 
 export const NINE_CSS = `
@@ -109,11 +117,16 @@ export const NINE_CSS = `
   color:#faeacb;font:400 min(1.44vw,2.45vh)/1.75 var(--font-body)}
 .nine-panel section{width:21em;margin:3vh 0 3vh 5.6vw;text-align:left;text-shadow:0 1px 6px #08171e}
 .nine-panel header{color:#ffcd83;font-size:.94em;letter-spacing:.15em;display:flex;align-items:center;gap:.9em}
-.nine-panel header:before{content:'';width:2em;height:1px;background:#daa75d}
+.nine-panel .study-link{flex:none;min-height:44px;height:2.6em;padding:0 .68em;
+  border-color:#eeb76e9e;background:#311a13b5;color:#ffdd8f;white-space:nowrap;letter-spacing:.08em}
+.nine-panel .study-link:after{content:' ›';font-size:1.2em}
+.nine-panel header .study-link{margin-left:auto}
+.nine-panel header{white-space:nowrap}
 .nine-panel header span{font-size:.9em;letter-spacing:.08em;border-left:1px solid #ffd99a78;padding-left:1em;line-height:1.1}
 .nine-panel input{font:500 1.14em/1.25 var(--font-number);letter-spacing:.1em;text-align:center;
   color:#ffdda1;width:4em;padding:.2em;background:#0618207d;border:0;border-bottom:1px solid #eab668aa;user-select:text}
 .nine-panel input:focus{outline:1px solid #fbc479}
+.nine-panel aside em{display:inline-block;font-style:normal;font-size:.9em;color:#ffdf8f;letter-spacing:.02em;margin-left:.75em}
 .nine-panel aside div{color:#b4e8d7;font-size:.9em}
 .rescue-count.nine-met,.rescue-count.nine-met b{color:#a5f1cb}
 .nine-panel h2{font:600 3.55em/1.35 var(--font-title);letter-spacing:.095em;margin:.08em 0 .24em;color:#ffe1aa}
@@ -154,8 +167,7 @@ export const NINE_CSS = `
   .scr.nine-panel{font-size:min(4.1vw,2.12vh);justify-content:flex-start;align-items:center;
     background:linear-gradient(transparent 20%,#09171c 39%),url('art/panoramas/nine.webp') 94% 0/auto 39% no-repeat,#09171c}
   .nine-panel section{width:21em;margin:33vh 0 3vh;text-align:center}
-  .nine-panel header{justify-content:center}
-  .nine-panel header:before{display:none}
+  .nine-panel header{justify-content:center;gap:.72em}
   .nine-panel input{font-size:max(16px,1.12em)}
   .nine-panel h2{font-size:3em;margin:0 0 .18em}
 }
