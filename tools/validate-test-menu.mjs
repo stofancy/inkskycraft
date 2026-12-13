@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const url = process.argv[2] ?? 'http://127.0.0.1:4173/';
+const offline = new URL(url).protocol === 'file:';
 const out = resolve(process.argv[3] ?? '.shots/practice');
 mkdirSync(out, { recursive: true });
 const errors = [];
@@ -19,6 +20,7 @@ const browser = await puppeteer.launch({
 });
 try {
   const page = await browser.newPage();
+  if (offline) await page.setOfflineMode(true);
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' || /INVALID_OPERATION|INVALID_FRAMEBUFFER/.test(m.text())) errors.push(m.text()); });
   page.on('response', r => { if (r.status() >= 400) errors.push(r.status() + ' ' + r.url()); });
@@ -88,7 +90,13 @@ try {
   await page.setViewport({ width: 1440, height: 900 });
   await boot();
   report.bundle = await page.evaluate(() => [...document.scripts].map(s => s.src).filter(Boolean));
-  assert.ok(report.bundle.some(s => /\/assets\//.test(s)), '需验收正式构建');
+  if (offline) {
+    assert.deepEqual(report.bundle, [], '离线版不可依赖外部脚本');
+    assert.ok(await page.evaluate(() => !navigator.onLine &&
+      document.getElementById('audio/music/paper.ogg')?.dataset.mime === 'audio/ogg'), '缺少离线版纸龙配乐');
+  } else {
+    assert.ok(report.bundle.some(s => /\/assets\//.test(s)), '需验收正式构建');
+  }
   await title('演 武');
   await routeShot('1440');
   await key('ArrowRight');
@@ -204,7 +212,8 @@ try {
   }
 
   const bosses = [
-    [1, 'SERPENT', 1, 6], [1, 'SPARROW', 3, 11], [2, 'MIRAGE', 1, 6],
+    [1, 'SERPENT', 1, 6], [1, 'SERPENT', 2, 5], [1, 'SERPENT', 3, 5],
+    [1, 'SPARROW', 3, 11], [2, 'MIRAGE', 1, 6],
     [1, 'SERPENT'], [1, 'SPARROW'], [2, 'PAGODA'], [2, 'MIRAGE'],
     [3, 'LEIGONG'], [3, 'KUN'], [3, 'PENG'], [4, 'KUN'], [4, 'PENG'],
   ];
@@ -213,6 +222,12 @@ try {
     const last = await page.$eval(selector(id) + ' .ms', el => Number(el.textContent.match(/\/\s*(\d+)/)[1]));
     if (!phase) await change(id, true);
     else for (let i = 1; i < phase; i++) await change(id);
+    if (id === 'SERPENT') {
+      const names = ['巡检', '钩船', '查封令', '失控'];
+      assert.equal(last, names.length, '纸龙四段都应在演武入口可选');
+      assert.equal(await page.$eval(selector(id) + ' .ml', el => el.textContent),
+        '纸龙 · ' + names[(phase ?? last) - 1], '演武入口应显示实际招式');
+    }
     if (id === 'SPARROW' && phase === 3) {
       await choose('gear');
       await choose('back');

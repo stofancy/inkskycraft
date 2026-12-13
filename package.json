@@ -8,6 +8,7 @@
     "build": "npm run fonts:subset && tsc --noEmit -p . && vite build",
     "offline": "node tools/pack-offline.mjs",
     "typecheck": "tsc --noEmit -p .",
+    "check:gameplay": "node tools/check-gameplay.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "shot": "node tools/shot.mjs",
     "play": "bash play.sh",

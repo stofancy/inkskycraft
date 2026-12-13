@@ -46,7 +46,17 @@ npm run dev
 
 执笔时战场减速。按键执笔时方向控制笔尖，用鼠标画时还能用键盘飞行。遇到必须闭环的锁芯、金芯或首领落印，也可以放开方向键，只按住 C 或手柄 RT 描圈，看到「松手」提示再放开。触屏右下方可换色、集中、护身和泼墨，关闭自动射击后会出现射击键。
 
-键盘和手柄默认先输入方向指令再出招。打开「暂停 → 单键出招」可以固定一招，触屏初始为「一笔破阵」。招式的方向、墨耗和冷却时间见「操作说明 → 进阶出招表」。
+键盘可按 E 护身、4 破阵、Q 或 5 沿飞行方向突进、6 伙伴合击、7 回身反击。键盘和手柄也可以先输入方向指令再出招。打开「暂停 → 单键出招」可以固定一招，触屏初始为「一笔破阵」。招式的方向、墨耗和冷却时间见「操作说明 → 进阶出招表」。
+
+## 三色泼墨和纸龙
+
+按 1、2、3 选火羽、光束或雷弧，再按 X 或 K 泼墨。手柄用 Y 换色、B 泼墨。触屏点「换色」和「泼墨」。一级就能唤出火凤、水龙或八卦雷阵。四级达到完整形态，五级的基础伤害比一级高 40%。
+
+![朱雀火凤展翼、青龙卷浪、八卦阵落雷](docs/showcase/ink-bridge/mantra.jpg)
+
+从标题页进「演武」，选第一幕，在「纸龙」一行按左右键切换阶段。先看龙爪要落在哪里。它钩住云梭时，横划锁链救船。遇到「查封令」，圈住大印只能挡下这一次，还要划掉或射穿卷轴上两行名字。进入「失控」，整条龙都可以打。
+
+![纸龙四段，巡检、钩船、查封令、失控](docs/showcase/ink-bridge/paper-dragon.jpg)
 
 ## 三幕旅程
 
@@ -75,9 +85,14 @@ npm run preview
 
 构建输出到 `dist/`，预览默认使用 [4173 端口](http://127.0.0.1:4173/)。仓库附带字体子集。改动中文文案后，可在 Linux 或 WSL 下用 Python 3 运行 `npm run fonts:setup`，再运行 `npm run fonts:subset` 更新字形。
 
-用 `npm run dev` 启动开发服务后，在另一个终端按需检查护桥、触屏和三幕流程。可用 `CHROME_PATH` 指定本机 Chrome 或 Chromium。三幕通跑使用自动操作和无敌模式，截图与报告写入 `.shots/`。
+可用 `CHROME_PATH` 指定本机 Chrome 或 Chromium。换分支后先运行 `npm run check:gameplay`。它会显示源码位置和当前提交，从该目录启动独立服务，验证三色五级泼墨、纸龙、护桥、快捷出招、圈封、失手复练，再用普通难度空存档、脚本操作和默认射击通关，关闭无敌。详见[版本核对和实战盘点](docs/gameplay-review.md)。
+
+也可以用 `npm run dev` 启动开发服务后，在另一个终端按需运行以下检查。最后一项用无敌和自动操作检查沿途关卡。
 
 ```bash
+node tools/validate-mantra.mjs http://127.0.0.1:5173/
+node tools/validate-paper.mjs http://127.0.0.1:5173/
+node tools/validate-drill-path.mjs
 node tools/validate-raid.mjs http://127.0.0.1:5173/
 node tools/validate-touch.mjs http://127.0.0.1:5173/
 node tools/validate-expansion.mjs http://127.0.0.1:5173/
@@ -89,14 +104,17 @@ node tools/validate-expansion.mjs http://127.0.0.1:5173/
 
 - 配乐选用 Musopen 的管弦乐录音，含 Czech National Symphony Orchestra 的演奏。古琴、琴箫和京剧锣鼓录音来自 RafaelCaro 与 xserra。原曲、剪辑说明及许可见[配乐与音效署名](public/audio/credits.html)，游戏尾声也可打开试听。
 - 战场拟音取自 Freesound 和 Versilian Studios 的 Versilian Community Sample Library，详见[录音来源与用途](docs/audio/foley.md)。
-- 小满、工头、衡天的 15 段中文配音使用 MiniMax Speech 2.8 HD 生成，另保留项目已有的 9 段配音。可在设置里单独关闭[配音](docs/audio/dialogue.md)。
+- 纸龙前三段沿用项目的 `boss-zhilong.ogg`，第四段接回断桥的管弦乐。纸龙旧曲的独立作者信息和对外分发许可待核。
+- 小满、工头、衡天的 15 段中文配音使用 MiniMax Speech 2.8 HD 生成，还启用了项目已有的 8 段配音。可在设置里单独关闭[配音](docs/audio/dialogue.md)。
 - 字体许可见[朱雀仿宋](assets/fonts/Zhuque-OFL.txt)和 [Noto Serif CJK](assets/fonts/Noto-OFL.txt)。
 
 项目整体尚未声明授权。转载、分发或商用前请联系作者，第三方素材遵循各自许可。
 
 ## 截图来源
 
-本页的[四张新截图](docs/showcase/ink-bridge/)来自 `codex/ink-bridge` 工作区的本地 Vite 构建，使用 Chromium 以 1440 × 900 截取。标题使用默认设置，三幕画面取自普通难度演武，开启无敌并模拟操作，依次为吞桥兽、蜃第三阶段和鹏第一阶段。
+[本页截图](docs/showcase/ink-bridge/)来自 `codex/ink-bridge` 本地构建。标题和三幕画面使用 Chromium 以 1440 × 900 截取。标题使用默认设置，三幕画面取自普通难度演武，开启无敌并模拟操作，依次为吞桥兽、蜃第三阶段和鹏第一阶段。
+
+[三色泼墨](tools/record-mantra.mjs)和[四段纸龙](tools/record-paper-dragon.mjs)的两组连图从普通难度演武录像中截取战场区域。分段起练，使用脚本操作，无伙伴，关闭无敌。
 
 ## 历史资料
 
