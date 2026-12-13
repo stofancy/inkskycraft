@@ -96,6 +96,39 @@ function* hinges(g:G,body:Enemy,shells:Enemy[]):Co {
   });
 }
 
+// 东西两楼照出同一个倒影。两环从不同距离同时穿过旧机位，先开任一侧就能让这对倒影消散。
+function* crossing(g:G,body:Enemy,left:Enemy,right:Enemy):Co {
+  const x=g.player.x, y=g.player.y, warn=.92*g.difficulty.warn;
+  const linked=()=>!finished(left)&&!finished(right);
+  const hint='开一侧楼锁，截断双环';
+  const pair=[left,right];
+  body.data.hudHint=hint;
+  for(const n of pair){
+    const dx=x-n.x, dy=y-n.y;
+    n.data.volley={start:g.t,warn,angle:Math.atan2(dy,dx),cross:Math.hypot(dx,dy)};
+  }
+  try{
+    yield* g.until(()=>!linked(),warn);
+    if(!linked())return;
+    g.sfx('enemy_shot_big');
+    for(const n of pair){
+      const {angle,cross}=n.data.volley;
+      const color=n===left?'cyan':'magenta';
+      g.shoot(n.x,n.y,angle,cross/1.15,{shape:'ring',color,size:19,
+        update:b=>{
+          if(linked())return;
+          g.fx.burst(b.x,b.y,7,84,[.5,1.54,1.42]);
+          return false;
+        }});
+      n.data.volley=undefined;
+    }
+    yield* g.wait(2.45/g.difficulty.aggression-warn);
+  }finally{
+    for(const n of pair)n.data.volley=undefined;
+    if(body.data.hudHint===hint)body.data.hudHint=lockHint('lock',body.data.parts.filter((n:Enemy)=>!finished(n)).length,true);
+  }
+}
+
 // 中楼补墨。选岸前援船只拆中楼，玩家开过中楼时就保留船只，等首个边锁被击破。
 function* releaseNames(g:G,body:Enemy):Co {
   const locks=[-1,0,1].map((d,i)=>part(g,body,[d*239,d?198:267],'purple',['西楼','中楼','东楼'][i],145));
@@ -113,6 +146,11 @@ function* releaseNames(g:G,body:Enemy):Co {
     const warn=.68*g.difficulty.warn;
     try{
       for(let k=0;;k++){
+        if(k%2 && !body.data.dockChosen && g.player.alive && g.player.y>locks[0].y+160
+            && !finished(locks[0]) && !finished(locks[2])){
+          yield* crossing(g,body,locks[0],locks[2]);
+          continue;
+        }
         for(const [i,n] of locks.entries())if(!finished(n)){
           n.data.volley={start:g.t,warn,angle:DOWN-(i-1)*.28,spread:.88,count:5};
         }

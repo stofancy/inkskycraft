@@ -26,6 +26,24 @@ function ring(c: Ctx, x: number, y: number, radius: number, color: string, fract
 function volley(c: Ctx, n: Enemy, w: World, ebb?: Ebb) {
   const { start, warn } = ebb ?? n.data.volley;
   const t = Math.min(1, (w.t - start) / warn);
+  if (!ebb && n.data.volley.cross) {
+    const {angle,cross}=n.data.volley;
+    const color=n.x<450?'#80faff':'#ff9ded';
+    c.save();
+    c.translate(n.x,n.y);
+    c.rotate(angle);
+    ring(c,0,0,lerp(86,43,t),color);
+    c.setLineDash([17,13]);
+    c.lineDashOffset=-t*60;
+    c.beginPath();
+    c.moveTo(58,0);c.lineTo(cross-49,0);
+    c.moveTo(cross+49,0);c.lineTo(cross+151,0);
+    rim(c,color,4);
+    c.setLineDash([]);
+    ring(c,lerp(63,cross-60,t),0,13,color);
+    c.restore();
+    return;
+  }
   const rays = ebb?.angles.length ?? Math.round(n.data.volley.count * w.difficulty.count);
   c.save();
   c.translate(n.x, n.y);

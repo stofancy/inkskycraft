@@ -218,6 +218,42 @@ for (const tower of [true, false]) {
 }
 console.log('塔心与实珠开瓣截浪、错过与下一轮发弹、击破清理通过');
 
+// 双环同时交会在预警时的机位。任一边锁被拆，已经出膛的环也要散掉。
+for (const action of ['move','west','east']) {
+  phase(2,'MIRAGE',3);
+  p.x=544;
+  until(()=>w.bossE?.data.parts?.[0].data.volley?.cross);
+  const body=w.bossE.data,[west,,east]=body.parts;
+  const rings=()=>w.bullets.list.filter(b=>!b.dead&&BULLET_SHAPES[b.shape]==='ring');
+  const goal={x:p.x,y:p.y};
+  for(const n of [west,east]){
+    const v=n.data.volley;
+    assert(v.warn>.9&&Math.abs(v.angle-w.aim(n.x,n.y))<.001);
+  }
+  if(action==='west'){
+    circle(west,72);
+    until(()=>west.dead);
+    for(let i=0;i<85;i++)tick();
+    assert(!rings().length && body.dock===-1 && !east.data.volley?.cross);
+    continue;
+  }
+  input.axisX=-1;
+  for(let i=0;i<18;i++)tick();
+  stop();
+  until(()=>rings().length===2,90);
+  if(action==='east'){
+    circle(east,72);
+    until(()=>east.dead);
+    tick();
+    assert(!rings().length&&body.dock===1);
+  }else{
+    // 离两条原先的弹道都足够远，确保只验证交点，不依赖机体保护。
+    assert(Math.abs(goal.x-p.x)>100);
+    until(()=>rings().length===2&&rings().every(b=>Math.hypot(goal.x-b.x,goal.y-b.y)<9),110);
+    assert(!body.dockChosen,'移动不应代替选岸');
+  }
+}
+
 function landing(shore, dock, wait = 0, openMiddle = false) {
   phase(2, 'MIRAGE', 2);
   // 满编船队负责第四段反潮，免去此处圈珠的残墨伤害，便于单独测量撞击。
