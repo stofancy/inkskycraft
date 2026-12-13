@@ -109,6 +109,7 @@ export function selectTests(paths) {
       rule(/\/(bolt|thunder|ribbons|player)\.ts$/,'weapons');
       rule(/\/(enemy|player|progression|world|companion|graze|brush|riposte)\.ts$|stage[123]_boss|stage2_(locks|tide|pagoda)|stage3_(leigong|seals|storm)|paper-(battle|register)/,'firepower','boss-builds','boss-pressure');
       rule(/\/(graze|world|player|touch|input)\.ts$/,'graze');
+      rule(/\/(bullets|world|moves|shop|brush|graze|riposte|stage[123](_enemies|_extra)?)\.ts$/,'dry-counterplay');
       rule(/\/(graze|player|brush|stage[123](_enemies|_extra)?)\.ts$/,'nine-plates');
       rule(/\/stages\/stage[123](\.ts|_(enemies|extra|chase|convoy|stone|volley|web|haul))/,'formations','wave-pressure');
       rule(/\/(player|world|enemy|companion|progression|bullets|workshop)\.ts$/,'wave-pressure');
