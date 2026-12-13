@@ -75,9 +75,10 @@ function row(step) {
       assets.join('') + '</div></details>':'') + '</section>';
 }
 
-export function html({revision:r,command,started,steps,ms,sourceChanged,ok}) {
+export function html({revision:r,command,options,started,steps,ms,sourceChanged,ok}) {
   const count = steps.filter(s=>s.status==='passed').length;
-  const title = '墨空 · ' + command + '　' + count + ' / ' + steps.length;
+  const part = options?.part ? ' · 第 ' + options.part + ' 批（原计划 ' + options.scope.length + ' 项）' : '';
+  const title = '墨空 · ' + command + part + '　' + count + ' / ' + steps.length;
   const failures = steps.filter(s=>['failed','blocked','cancelled'].includes(s.status)).map(s=>'<a href="#'+esc(s.id)+'">'+esc(s.id)+'</a>');
   return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
     esc(title) + '</title><style>' +

@@ -6,15 +6,15 @@ import { changes, root } from './environment.mjs';
 import { planSlices, sliceArgs } from './slice.mjs';
 
 const flags = ['plan','keep-going','shots','bench','offline','dry','keyframes','compact','video','help'];
-const params = ['base','timeout','out','frames','cast',...sliceArgs];
+const params = ['base','timeout','out','frames','cast','part',...sliceArgs];
 const keys = {
-  test:['shots','bench'], changed:['base','shots','bench'], record:['offline','dry','keyframes','compact','video'],
-  scenes:[], scene:['frames','size','cast'], slice:sliceArgs, remix:[], retry:[], compare:[], doctor:[], list:[], help:[],
+  test:['shots','bench','part'], changed:['base','shots','bench'], record:['offline','dry','keyframes','compact','video'],
+  scenes:[], scene:['frames','size','cast'], slice:sliceArgs, remix:[], retry:[], compare:[], coverage:[], doctor:[], list:[], help:[],
 };
 export const usage = [
   'npm test                                      日常检查，含真实输入和普通难度通关',
   'npm run lab -- list | doctor | scenes                  检查清单或诊断环境',
-  'npm run lab -- test [组名或检查名 ...] [--shots] [--bench]',
+  'npm run lab -- test [组名或检查名 ...] [--shots] [--bench] [--part 1/4]',
   'npm run lab -- changed [--base REF]           暂存、未暂存、未跟踪和可选的分支差异',
   'npm run lab -- scene 1:RAID 1:SERPENT:3 [--frames 1,60] [--size 1440x900,390x844] [--cast red]',
   'npm run lab -- record <片名 ...|all> [--dry|--keyframes|--compact|--video] [--offline]',
@@ -22,6 +22,7 @@ export const usage = [
   'npm run lab -- slice <透明 PNG 或目录 ...> --grid 4x4 [--size 256 --fps 12 --anchor bottom]',
   'npm run lab -- retry <上次报告目录或 report.json>   仅重跑失败和未完成的任务及其依赖',
   'npm run lab -- compare <前一轮目录> <后一轮目录>   对比实拍画面、通关结果和耗时',
+  'npm run lab -- coverage <首批目录> <复跑目录 ...>   核对同一版本的分批结果与遗漏',
   '通用参数  --plan 查看计划，--keep-going 继续独立项，--timeout 每步秒数，--out 输出父目录',
 ].join('\n');
 
@@ -87,6 +88,10 @@ export function parse(args, cwd = root, replay = false) {
     if (positionals.length !== 2 || Object.keys(v).some(k=>k!=='out')) throw Error('compare 需要两份报告路径，可指定 --out 输出父目录');
     return {command,inputs:positionals,out:v.out};
   }
+  if (command === 'coverage') {
+    if (positionals.length < 2 || Object.keys(v).some(k=>k!=='out')) throw Error('coverage 需要首批报告与至少一份后续报告，可指定 --out 输出父目录');
+    return {command,inputs:positionals,out:v.out};
+  }
   const allowed = new Set([...keys[command],'plan','keep-going','timeout','out']);
   for (const f of Object.keys(v)) if (!allowed.has(f)) throw Error(command + ' 不支持 --' + f);
   if (['doctor','list','changed','scenes'].includes(command) && positionals.length) throw Error('多余的参数 ' + positionals.join(', '));
@@ -121,6 +126,15 @@ export function parse(args, cwd = root, replay = false) {
   } else if (command === 'scene') steps = scenePlan(names,options);
   else if (command === 'record') steps = recordPlan(names,options);
   else steps = planTests(names.length ? names : ['daily']);
+  if (v.part !== undefined) {
+    const [index,count]=v.part.split('/').map(Number);
+    if (!/^[1-9]\d*\/[1-9]\d*$/.test(v.part) || index>count || count>steps.length)
+      throw Error('分批格式为 1/4，批次数不能超过计划总项数 ' + steps.length);
+    options.part=v.part;
+    options.scope=steps.map(({id,target})=>({id,target}));
+    // 交错分配耗时用例。每批都独立完成必要的准备，绝不引用另一批的构建产物。
+    steps=planTests(steps.filter((_,i)=>i%count===index-1).map(s=>s.id));
+  }
   return {command,steps,reasons,options,keepGoing:!!v['keep-going'],dryPlan:!!v.plan,out:v.out};
 }
 

@@ -79,6 +79,22 @@ npm run lab -- test package
 
 普通 `npm run build` 仍写入项目 `dist/`。`npm run offline -- /tmp/墨空.html` 可指定单个本机 HTML。更新中文文本后用 `npm run fonts:subset`，字集、字库、配置、脚本与输出校验一致会跳过生成。没有字体工具时沿用已提交子集并提示缺字。
 
+## 长回归分批运行
+
+如果运行窗口短，用 `--part 1/4` 到 `--part 4/4` 交错分配用例。每批只构建自己需要的产物，必要依赖会重复执行，汇总时按检查名去重。用 `--plan` 可以先看每批的范围。
+
+```bash
+RUNSET=".shots/lab/full-$(date +%Y%m%d-%H%M%S)"
+for i in 1 2 3 4; do
+  npm run lab -- test all --part "$i/4" --keep-going --out "$RUNSET"
+done
+npm run lab -- coverage "$RUNSET"/*-test-*
+```
+
+也可以分别运行这四条命令。若某一批被强行终止，重复这一批的命令，保留相同的输出父目录。普通失败可用 `npm run lab -- retry "$FAILED" --out "$RUNSET"`。再执行最后一行汇总，点击条目可回到各批原图和日志。
+
+`coverage` 只合并同一工作目录、分支、干净提交和相同工具环境、采样选项的检查报告。自动按开始时间排序，第一批决定范围，分批报告保留完整清单。同名检查用最后一次实际执行的结果。遗漏、失败或只有未正常结束批次的记录时，页面会提示未完成，命令返回非零。开发中有未提交改动仍可单独运行和复跑，用 `compare` 查看不同版本的结果。
+
 ## 失败复跑和前后对比
 
 每批写入 `.shots/lab/` 下独立目录，用 `--out 路径` 可改输出父目录。打开 `index.html` 查看截图、视频、日志和耗时，`report.json` 供脚本读取。对比页引用原来的两组图片，保留两轮目录才可查看。

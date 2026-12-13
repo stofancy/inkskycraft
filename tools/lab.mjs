@@ -13,6 +13,11 @@ async function main(args) {
   if (command === 'help') return console.log(usage);
   if (command === 'list') return list();
   if (command === 'compare') return (await import('./lab/compare.mjs')).compare(inputs,out);
+  if (command === 'coverage') {
+    const result = (await import('./lab/coverage.mjs')).coverage(inputs,out);
+    if (!result.ok) process.exitCode = 1;
+    return;
+  }
   if (command === 'scenes') return (await import('./lab/scene.mjs')).listScenes();
   const env = environment();
   console.log(describe(selected));
@@ -21,6 +26,7 @@ async function main(args) {
     return;
   }
   if (reasons) for (const [file,ids] of Object.entries(reasons)) console.log(' ',file,'→',ids.join(', '));
+  if (options.part) console.log('第 ' + options.part + ' 批，原计划 ' + options.scope.length + ' 项，当前批次包含所需依赖');
   if (!steps.length) return console.log('没有匹配的变更，未运行任何测试。比较已提交内容可加 --base <分支名>');
   console.log(steps.length + ' 项',steps.map(s=>s.id).join(' → '));
   if (dryPlan) return;
