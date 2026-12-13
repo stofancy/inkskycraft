@@ -59,6 +59,20 @@ test('批量切图只处理当前目录的 PNG，报告重跑只挑失败项',t=
 });
 
 const pillow = spawnSync('python3',['-c','import PIL'],{stdio:'ignore'}).status === 0;
+test('保留图片尺寸，文件头正确但正文损坏或全透明也会失败',{skip:pillow ? false:'需 Pillow'},t=>{
+  const dir=tmp(t);
+  const clear=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=','base64');
+  writeFileSync(join(dir,'clear.png'),clear);
+  writeFileSync(join(dir,'broken.png'),clear.subarray(0,35));
+  copyFileSync(join(root,'public/art/ui/ink-brush-v2.png'),join(dir,'brush.png'));
+  const report=audit(['clear.png','broken.png','brush.png'],dir);
+  assert.equal(report.decodedImages,1);
+  assert.ok(report.files['brush.png'].size.every(n=>n>0));
+  assert.equal(report.errors.length,2);
+  assert.match(report.errors[0],/clear\.png.*全透明/);
+  assert.match(report.errors[1],/broken\.png.*图片检查失败/);
+});
+
 test('差异报告分别识别相同图、增删、尺寸和资源内容变化',{skip:pillow ? false:'需 Pillow'},t=>{
   const dir=tmp(t);
   const a=join(dir,'甲'),b=join(dir,'乙');

@@ -12,12 +12,15 @@ npm run check:changed
 
 `npm run dev` 保留热更新。需要全屏试玩时可在带桌面的 Linux 或 WSL 环境运行 `npm run play`。它构建游戏，以固定的独立用户目录和 4173 端口保留存档。窗口关闭后退出预览，端口已占用时直接报错。
 
+已有本机预览可用 `npm run shot -- "$URL" .shots/page.png` 单独截图。截取关卡拼图可用 `node tools/tour.mjs "${URL}?stage=1&autofire=1&bot=1" .shots/tour.png 1,3,5`。两条命令都需要核对所用的预览地址，在 WSL 默认使用软件渲染，设置 `SHOT_NOVK=0` 可指定 Vulkan。页面报错时保留现场并返回非零状态。
+
 ## 按改动选检查
 
 | 任务 | 命令 | 主要覆盖 |
 | --- | --- | --- |
 | 日常开发 | `npm test` | 类型、逻辑、资源、真实键鼠开局和普通难度通关 |
 | 只跑逻辑 | `npm run lab -- test logic` | 图集、攻防、成长、商店、波次和演武入口，不启动浏览器 |
+| 检查游戏资源 | `npm run lab -- test assets` | 清点运行时引用、文件头、摘要、图片尺寸与透明度，检查字体许可 |
 | 从标题到结局 | `npm run e2e` | 操作、输入切换、通关、重走旅途与结局 |
 | 分支或战斗机制有变动 | `npm run check:gameplay` | 固定 11 项核心玩法检查 |
 | 救桥和纸龙 | `npm run lab -- test bridge dragon --shots` | 多项合并去重，保留逐场证据。纸龙还会检查不同位置的出招机会 |
@@ -27,10 +30,13 @@ npm run check:changed
 
 `check:changed` 合并暂存区、未暂存和未跟踪文件。用 `npm run check:changed -- --base HEAD~1` 覆盖最近一次提交，或传入已核对的分支名，从共同祖先开始计算差异。重命名检查新旧两端。只有文档改动或空工作区会提示未运行。选测按路径归组，改共享行为时应补跑对应场景。可用 `--plan` 预览。
 
+选测会补上通关脚本容易跳过的专项检查。修改 `src/ui/guardian.ts` 会检查首领入场提示，修改 `src/stages/stage3_metamorph.ts` 会重放鲲化鹏，修改 `src/game/impact.ts` 会验证失手回看。单独复现可以用 `npm run lab -- test guardian metamorph hit-view`。
+
 大部分检查默认省略可选截图，招式检查按固定时钟逐步运行，保存关键动作。`--shots` 增加完整连续帧和其余可选截图。`--bench` 运行对应脚本中耗时的性能采样，如 `npm run lab -- test moves sheets --bench`。软件光栅化结果仅用于同环境对比，不能推断实机帧率。
 
 ## 看懂测试结果
 
+- `assets` 和 `build` 使用同一份运行资源清单。安装支持 WebP 的 Pillow 后会逐张解码 PNG 与 WebP，拦截损坏和整张透明的图片，把宽高写入 `assets.json`。缺少解码支持时保留文件头、摘要与构建副本比对，报告会标明跳过。切图和对比仍需要 Pillow。
 - `smoke` 在浏览器中用真实键鼠点击开始、切换光束、右移、拖画、验证配乐、暂停、恢复、二次确认回标题。不修改战斗状态。
 - `pilgrimage` 从空存档、默认射击和普通难度开始，固定种子 1745，保留碰撞和掉命，脚本操作三幕，下载本局画卷。跳过逐帧渲染和声音。检查 `journey.json` 和 `journey.png`。
 - `expansion` 在本轮构建版用无敌、自动射击和脚本操作分别跑三档难度，核对首领阶段、救援、商店与结局。`expansion-hard` 等名称可单独运行。

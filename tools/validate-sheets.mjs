@@ -76,6 +76,12 @@ try {
   await scene.evaluate(() => {
     const g=window.__game;
     window.drawSheet=g.render.bind(g);
+    window.loadSheetBackground=async stage=>{
+      g.r.setBackground('stage'+stage);
+      // 暂停后不会再自动重绘。等异步纹理上传完成再取这一帧。
+      await g.r.landscape?.decode();
+      if(!g.r.panoramaReady) throw new Error('未加载第 '+stage+' 幕全景');
+    };
     g.render=()=>{};
   });
   for (const t of [0,.0625,.1875,.3125,.5,.75,1,1.25,1.5,2,3,4,5]) {
@@ -93,13 +99,18 @@ try {
   await scene.evaluate(()=>{window.__sheets.seek(.3125);window.__sheets.setDeform(false);window.drawSheet()});
   await page.screenshot({path:`${out}/deform-off.png`});
   for(const stage of [2,3]){
-    await scene.evaluate(s=>{window.__game.r.setBackground(`stage${s}`);window.drawSheet();if(window.__game.r.gl.getError()!==0)throw new Error('背景切换 WebGL 错误')},stage);
+    await scene.evaluate(async s=>{
+      await window.loadSheetBackground(s);
+      window.drawSheet();
+      if(window.__game.r.gl.getError()!==0) throw new Error('背景切换 WebGL 错误');
+    },stage);
     await page.screenshot({path:`${out}/gallery-stage${stage}.png`});
   }
   await page.setViewport({width:900,height:1200});
   await scene.evaluate(async()=>{
     await new Promise(requestAnimationFrame);
-    window.__game.r.setBackground('stage1');window.__sheets.setDeform(true);window.__sheets.seek(.3125);window.drawSheet();
+    await window.loadSheetBackground(1);
+    window.__sheets.setDeform(true);window.__sheets.seek(.3125);window.drawSheet();
   });
   await page.screenshot({path:`${out}/gallery-900x1200.png`});
   await page.setViewport({width:1600,height:1000});

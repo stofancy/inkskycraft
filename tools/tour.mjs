@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { findChrome } from './lab/environment.mjs';
+import { captureFlags, findChrome, logCaptureErrors } from './lab/environment.mjs';
 
 const [url, out, times, cols = '4', cellW = '300'] = process.argv.slice(2);
 const ts = times.split(',').map(Number);
@@ -15,15 +15,14 @@ mkdirSync(dirname(out),{recursive:true});
 const browser = await puppeteer.launch({
   executablePath: findChrome(),
   headless: true,
-  args: [...(process.env.SHOT_NOVK ? ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] : ['--use-angle=vulkan', '--enable-features=Vulkan']), '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--no-first-run', '--window-size=1200,900'],
+  args: [...captureFlags(), '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--no-first-run', '--window-size=1200,900'],
 });
 let tmp;
 try {
   tmp = mkdtempSync(join(tmpdir(),'inksky-tour-'));
   const page = await browser.newPage();
   await page.setViewport({ width: 1200, height: 900 });
-  page.on('console', (m) => { const t = m.type(); if (t === 'error' || t === 'warn') { const x = m.text(); if (!x.includes('GPU stall') && !x.includes('CONTEXT_LOST')) console.log(`[${t}]`, x.slice(0, 500)); } });
-  page.on('pageerror', (e) => console.log('[pageerror]', String(e.message).slice(0, 500)));
+  logCaptureErrors(page);
   await page.goto('about:blank');
   await new Promise((r) => setTimeout(r, 2000));
   await page.goto(url, { waitUntil: 'load' });

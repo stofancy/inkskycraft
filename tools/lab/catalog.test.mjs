@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -15,6 +15,8 @@ function scratch(t) {
   return cwd;
 }
 const ids = steps => steps.map(s=>s.id);
+const localGit = cwd => (...args) => execFileSync('git',['-c','core.hooksPath=/dev/null','-c','commit.gpgsign=false',
+  '-c','user.name=Ink','-c','user.email=ink@example.invalid',...args],{cwd,stdio:'pipe'});
 
 test('所有检查均可执行一次。打包、三档预览、单文件检查按依赖排序', () => {
   const plan = planTests(['all','package','gameplay','all']);
@@ -50,8 +52,7 @@ test('传参使用独立输出位置，验证器脚本均存在，不会意外�
 
 test('变更选择合并分支、索引、工作区、新文件及重命名两端，支持中文和空格', t => {
   const cwd = scratch(t);
-  const git = (...args) => execFileSync('git',['-c','core.hooksPath=/dev/null','-c','commit.gpgsign=false',
-    '-c','user.name=Ink','-c','user.email=ink@example.invalid',...args],{cwd,stdio:'pipe'});
+  const git = localGit(cwd);
   git('init','-q'); mkdirSync(join(cwd,'src/game'),{recursive:true});
   const put = (name,content) => writeFileSync(join(cwd,name),content);
   put('src/game/bridge-raid.ts','a');
@@ -83,6 +84,58 @@ test('只改文档不跑浏览器，未知模块回归核心玩法，改辅助�
   assert.ok(names(['src/ui/illustrations.ts']).includes('assets'));
   assert.ok(names(['tools/lab/scene.mjs']).includes('scene-1-RAID'));
   assert.ok(!names(['src/game/shop.ts']).includes('paper'));
+});
+
+test('关键模块选中自己的实战脚本，通关、机关和画面断言相互补充', () => {
+  const cases = {
+    'src/ui/guardian.ts':['guardian','smoke'],
+    'src/game/impact.ts':['hit-view','impact','pilgrimage'],
+    'src/stages/stage3_metamorph.ts':['metamorph','boss-waves'],
+    'src/stages/stage2_fork.ts':['river-path'],
+    'src/stages/test.ts':['test-menu','drill'],
+    'src/ui/index.ts':['integration'],
+    'src/game/player.ts':['piloting','combat','paper'],
+    'src/main.ts':['cadence'],
+    'src/core/input.ts':['quick','controls'],
+    'src/core/animation.ts':['sheets','pipeline'],
+    'src/gl/sprites.ts':['sprite-depth'],
+    'src/game/brush.ts':['seal-motion','raid'],
+    'public/art/sheets/player/aligned/sheet.png':['sheets','assets'],
+  };
+  for (const [file,wanted] of Object.entries(cases)) {
+    const selected=ids(planTests(selectTests([file])[file]));
+    for (const name of wanted) assert.ok(selected.includes(name),file+' → '+name);
+  }
+  assert.ok(!selectTests(['src/game/trace.ts'])['src/game/trace.ts'].includes('race'));
+});
+
+test('执行中修改源码会使整批失效，复跑覆盖原本成功的检查并留存两份报告', t => {
+  const cwd=scratch(t),git=localGit(cwd);
+  const tool = name => join(cwd,'tools',name);
+  mkdirSync(tool(''));
+  cpSync(join(root,'tools/lab'),tool('lab'),{recursive:true});
+  cpSync(join(root,'tools/lab.mjs'),tool('lab.mjs'));
+  writeFileSync(join(cwd,'.gitignore'),'.shots/\n');
+  writeFileSync(tool('validate-atlas.mjs'),'');
+  writeFileSync(tool('validate-art-load.mjs'),"import fs from 'node:fs'; if (!fs.existsSync('art.ts')) fs.writeFileSync('art.ts','new');");
+  git('init','-q'); git('add','.'); git('commit','-qm','start');
+  const run = (...args) => {
+    const result=spawnSync(process.execPath,[tool('lab.mjs'),...args],{cwd,encoding:'utf8',timeout:10000});
+    const dir=result.stdout?.match(/本次输出 (.*)/)?.[1];
+    assert.ok(dir,result.error?.message ?? result.stderr);
+    return {status:result.status,dir,report:JSON.parse(readFileSync(join(dir,'report.json'),'utf8'))};
+  };
+  const before=run('test','atlas','art-load');
+  assert.equal(before.status,1);
+  assert.deepEqual(before.report.changes,['art.ts']);
+  assert.equal(before.report.ok,false);
+  assert.ok(before.report.steps.every(s=>s.status==='passed'));
+  const after=run('retry',before.dir);
+  assert.equal(after.status,0);
+  assert.equal(after.report.ok,true);
+  assert.deepEqual(ids(after.report.steps),['atlas','art-load']);
+  assert.notEqual(before.dir,after.dir);
+  assert.ok(existsSync(join(before.dir,'index.html')));
 });
 
 test('报告仅提供合法名称和模式，重跑不继承输出路径、命令或旧地址', t => {

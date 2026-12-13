@@ -56,11 +56,12 @@ function enter({chapter,point,bossPhase,cast}) {
   return {ticks:rec.frame,state:g.state,phase:w.bossE?.data.phase,checkpoint:w.currentCheckpoint,track:rec.track};
 }
 
-function capture(stride) {
+async function capture(stride) {
   const g = window.__game, w = g.world, rec = window.recorder;
-  rec.capture(stride);
+  await rec.capture(stride);
   if (g.r.gl.isContextLost() || g.r.gl.getError()) throw Error('画面绘制出错');
   return {state:g.state,seconds:w.t,checkpoint:w.currentCheckpoint,phase:w.bossE?.data.phase,
+    background:g.r.bgId,panoramaReady:g.r.panoramaReady,
     boss:w.bossE?.def.sprite,hp:w.bossE?.hp,cast:w.mantra.cast?.color,lives:w.player.lives,
     x:w.player.x,y:w.player.y,score:w.score,rescued:w.rescued,area:g.r.playCss};
 }

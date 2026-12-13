@@ -1,8 +1,8 @@
-// 用无头 Chrome（NVIDIA GPU / Vulkan）打开页面并截图，同时输出控制台错误与警告。
+// 无头 Chrome 截图，报错保留现场并返回非零。WSL 默认软件渲染，SHOT_NOVK=0 指定 Vulkan。
 // 用法: node tools/shot.mjs <url> <out.png> [waitMs=1500] [width=900] [height=1200] [dpr=1]
 // 环境变量 SHOT_EVAL: 截图前在页面里执行的 JS（可 await）。SHOT_FULL=1 截整页。
 import puppeteer from 'puppeteer-core';
-import { findChrome } from './lab/environment.mjs';
+import { captureFlags, findChrome, logCaptureErrors } from './lab/environment.mjs';
 
 const [url, out = '.shots/shot.png', wait = '1500', w = '900', h = '1200', dpr = '1'] = process.argv.slice(2);
 if (!url) { console.error('usage: node tools/shot.mjs <url> <out.png> [waitMs] [w] [h] [dpr]'); process.exit(1); }
@@ -13,13 +13,12 @@ const browser = await puppeteer.launch({
   executablePath: findChrome(),
   headless: !process.env.SHOT_HEADFUL,
   dumpio: !!process.env.SHOT_DUMPIO,
-  args: [...(process.env.SHOT_DUMPIO ? ['--enable-logging=stderr', '--v=0'] : []), ...(process.env.SHOT_NOVK ? [] : ['--use-angle=vulkan', '--enable-features=Vulkan']), '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--no-first-run', `--window-size=${w},${h}`],
+  args: [...(process.env.SHOT_DUMPIO ? ['--enable-logging=stderr', '--v=0'] : []), ...captureFlags(), '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--no-first-run', `--window-size=${w},${h}`],
 });
 try {
   const page = await browser.newPage();
   await page.setViewport({ width: +w, height: +h, deviceScaleFactor: +dpr });
-  page.on('console', (m) => { const t = m.type(); const txt = m.text(); if ((t === 'error' || t === 'warn' || t === 'warning') && !txt.includes('CONTEXT_LOST_WEBGL')) console.log(`[${t}]`, txt.slice(0, 2000)); });
-  page.on('pageerror', (e) => console.log('[pageerror]', String(e.message).slice(0, 2000)));
+  logCaptureErrors(page);
   // headless Chrome 刚启动时 GPU 通道会重建一次，过早创建的 WebGL 上下文会丢失；先空载预热
   await page.goto('about:blank');
   await new Promise((r) => setTimeout(r, +(process.env.SHOT_WARM ?? 2000)));

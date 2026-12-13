@@ -90,7 +90,7 @@ export function selectTests(paths) {
       rule(/brush|ink-|trace/,'bridge','brush-seals','direct-moves','deathbomb');
       rule(/moves|combo/,'moves','direct-moves','chain','weapons');
       rule(/shop|progression|items/,'shop','progression','journey','pilgrimage');
-      rule(/race|companion|departure/,'race','companion-growth','companions','departures');
+      rule(/(?:^|[-/])race|companion|departure/,'race','companion-growth','companions','departures');
       rule(/journey|return-trip|field-goal/,'e2e','retry');
       rule(/input|control|test-options|checkpoint/,'controls','input-handoff','trace','touch','test-menu','drill');
       rule(/\/audio\/|credits/,'assets','audio','smoke','offline');
@@ -98,6 +98,21 @@ export function selectTests(paths) {
       rule(/\/ui\/|index\.html$|\.css$/,'assets','e2e','test-menu','touch','rest','raid');
       rule(/\/stages\//,'boss-waves','boss-movement','drill-path','pilgrimage','expansion-normal');
       if (ids.size === 1) add('daily','gameplay');
+      // 专项用例覆盖通关脚本快进或跳过的路径。共享模块仍保留上面的核心回归。
+      rule(/\/guardian\.ts$|stage[123]_boss/,'guardian');
+      rule(/stage3_(metamorph|boss)|kunpeng/,'metamorph');
+      rule(/stage2_fork|river-fork|\/gl\/river\.ts$/,'river-path');
+      rule(/\/impact(-map)?\.ts$/,'impact','hit-view');
+      rule(/\/(settings|moves|input)\.ts$/,'quick');
+      rule(/\/(input|commands|player)\.ts$/,'piloting');
+      rule(/\/(player|bullets|bolt|enemy|world|mantra)\.ts$|stage3_seals/,'combat');
+      rule(/\/(main|game|fluid)\.ts$/,'cadence');
+      rule(/\/(world|dialogue\d+)\.ts$|\/ui\/index\.ts$/,'integration');
+      rule(/\/stages\/test\.ts$/,'test-menu','drill');
+      rule(/\/(brush|ink-trial|ink-bursts|spell|motion)\.ts$/,'seal-motion');
+      rule(/\/(sprites|scene3d|renderer)\.ts$/,'sprite-depth');
+      rule(/\/sheets[./]|\/(playback|animation)\.ts$/,'sheets');
+      rule(/pipeline[./]|\/(animation|renderer|thunder)\.ts$/,'pipeline');
     }
     if (/vite\.config|package-lock|^tsconfig/.test(file)) add('daily','release');
     if (!ids.size) add('daily','gameplay');

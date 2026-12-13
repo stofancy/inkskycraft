@@ -184,9 +184,17 @@ async function install({music, dry}) {
     get frame() { return filmed; },
     get track() { return track; },
     key: (code, down) => dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', {code})),
-    capture(stride) {
+    async capture(stride) {
       const done = this.advance(stride);
-      if (!dry) { g.render(); syncAnimations(); }
+      if (!dry) {
+        // 固定步进可能在一次调用内完成切幕，给异步纹理留出加载时间，不改变游戏时钟。
+        if (g.r.landscape) {
+          await g.r.landscape.decode();
+          if (!g.r.panoramaReady) throw Error('全景尚未上传 ' + g.r.bgId);
+        }
+        g.render();
+        syncAnimations();
+      }
       return {done, end: filmed};
     },
     result() {

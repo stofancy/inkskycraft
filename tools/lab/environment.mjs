@@ -1,7 +1,7 @@
 // 从脚本定位工作区。无依赖也能诊断，目录层次中不要猜测另一份游戏的端口或版本。
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, release } from 'node:os';
 import { delimiter, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,6 +49,24 @@ export function environment() {
   return { chrome, ffmpeg, node: process.version, taskset: process.platform === 'linux' && program('taskset') };
 }
 
+// WSL 无头浏览器未必能创建 Vulkan 的 WebGL2 上下文。旧截图工具仍支持显式选择渲染器。
+export function captureFlags(env = process.env) {
+  const software = env.SHOT_NOVK == null ? /microsoft/i.test(release()) : env.SHOT_NOVK !== '0';
+  return software ? ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] : ['--use-angle=vulkan','--enable-features=Vulkan'];
+}
+
+export function logCaptureErrors(page) {
+  const report = (kind,text) => {
+    if (kind !== 'warning' && kind !== 'warn') process.exitCode = 1;
+    console.log('[' + kind + ']',String(text).slice(0,2000));
+  };
+  page.on('pageerror', error => report('pageerror',error.message));
+  page.on('console', message => {
+    if (['warn','warning','error'].includes(message.type()) && !/GPU stall|CONTEXT_LOST_WEBGL/.test(message.text()))
+      report(message.type(),message.text());
+  });
+}
+
 export function diagnose(env) {
   const has = path => existsSync(join(root, path));
   const check = (name, ok, hint) => console.log('  ' + name + '  ' + (ok ? '✓ ' + (ok === true ? '' : ok) : '缺少，' + hint));
@@ -61,7 +79,7 @@ export function diagnose(env) {
   check('浏览器', env.chrome, '指定可执行的 CHROME_PATH，可用本机 Playwright 的 Chromium');
   check('录制与拼图', env.ffmpeg, '指定 FFMPEG_PATH，逻辑验证和录制预演不需要');
   check('字体生成', python(join(root,'.venv/bin/python'), 'import fontTools, brotli'), 'npm run fonts:setup，字集未变可沿用已提交资源');
-  check('切图', python('python3','import PIL'), '系统 python3 需要 Pillow');
+  check('切图和图片解码', python('python3','from PIL import Image, features; assert features.check("webp")'), '系统 python3 需要支持 WebP 的 Pillow');
   check('处理器限额', env.taskset, '本平台无 taskset，仍按顺序执行');
   return !!(env.chrome && deps && nodeOk);
 }
