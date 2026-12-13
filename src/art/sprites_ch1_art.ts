@@ -3,7 +3,7 @@ import type { SpriteDef } from './types';
 import { spriteFrames } from './images';
 
 interface SheetMeta { columns: number; rows: number; count: number; fps: number; mode: 'loop' | 'once' | 'pingpong'; frameSize: number[]; anchorPixel: number[] }
-const metas = import.meta.glob('/public/art/{player/xiaoman,player/zhuque/*,enemies/ch1/*}/sheet.json', { eager: true, import: 'default' }) as Record<string, SheetMeta>;
+const metas = import.meta.glob('/public/art/{player/zhuque/*,enemies/ch1/*}/sheet.json', { eager: true, import: 'default' }) as Record<string, SheetMeta>;
 
 // 现有第一章敌人 -> 新敌机家族（按外形就近）。
 export const ENEMY_ART: Record<string, string> = {
@@ -26,7 +26,7 @@ function apply(def: SpriteDef, dir: string, size: number, count?: number): boole
   def.sheet = { image: `art/${dir}/sheet.png`, columns: m.columns, rows: m.rows, count: count ?? m.count, fps: m.fps, mode: m.mode };
   def.w = def.h = size;
   def.frames = def.sheet.count;
-  delete def.image; delete def.imageScale;
+  delete def.image; delete def.imageScale; delete def.glow;
   def.pivot = [(m.anchorPixel[0] / m.frameSize[0] - .5) * size, (m.anchorPixel[1] / m.frameSize[1] - .5) * size];
   spriteFrames(def);
   return true;

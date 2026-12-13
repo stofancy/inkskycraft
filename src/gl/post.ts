@@ -149,7 +149,7 @@ export class Post {
     this.pComp = new Program(gl, FS_TRI_VS, COMPOSITE);
   }
 
-  resize(w: number, h: number, levels = 7): void {
+  resize(w: number, h: number, levels = 5): void {
     let cw = Math.max(1, w >> 1), ch = Math.max(1, h >> 1);
     for (let i = 0; i < levels; i++) {
       if (!this.chain[i]) this.chain[i] = new Target(this.gl, cw, ch, 'rgba16f');
@@ -164,19 +164,21 @@ export class Post {
     const gl = this.gl;
     gl.disable(gl.BLEND);
     let src: Target = scene;
+    this.pDown.use();
     for (let i = 0; i < this.chain.length; i++) {
       const dst = this.chain[i];
       dst.bind();
-      this.pDown.use().set('uTexel', 1 / src.w, 1 / src.h).set('uThreshold', i === 0 ? this.threshold : -1).tex('uSrc', src.tex);
+      this.pDown.set('uTexel', 1 / src.w, 1 / src.h).set('uThreshold', i === 0 ? this.threshold : -1).tex('uSrc', src.tex);
       fullscreen(gl);
       src = dst;
     }
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
+    this.pUp.use().set('uRadius', 1);
     for (let i = this.chain.length - 2; i >= 0; i--) {
       const s = this.chain[i + 1], d = this.chain[i];
       d.bind();
-      this.pUp.use().set('uTexel', 1 / s.w, 1 / s.h).set('uRadius', 1).tex('uSrc', s.tex);
+      this.pUp.set('uTexel', 1 / s.w, 1 / s.h).tex('uSrc', s.tex);
       fullscreen(gl);
     }
     gl.disable(gl.BLEND);
@@ -186,22 +188,23 @@ export class Post {
   /** 把 scene 后处理后画到当前帧缓冲的视口 (x,y,w,h)（像素，原点左下）。 */
   render(scene: Target, time: number, vx: number, vy: number, vw: number, vh: number): void {
     const gl = this.gl;
-    const bloom = this.bloom(scene);
+    const bloomTex = this.bloomStr > 0.001 ? this.bloom(scene).tex : scene.tex;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(vx, vy, vw, vh);
     const n = Math.min(16, this.waves.length);
+    const wb = this.waveBuf, ww = this.waveW;
     for (let i = 0; i < n; i++) {
-      const w = this.waves[i];
-      this.waveBuf.set([w.x, w.y, w.r, w.strength], i * 4);
-      this.waveW[i] = w.width;
+      const w = this.waves[i], o = i * 4;
+      wb[o] = w.x; wb[o + 1] = w.y; wb[o + 2] = w.r; wb[o + 3] = w.strength;
+      ww[i] = w.width;
     }
     this.pComp.use()
-      .set('uWaves', this.waveBuf).set('uWaveW', this.waveW).set('uWaveN', n)
+      .set('uWaves', wb).set('uWaveW', ww).set('uWaveN', n)
       .set('uBloomStr', this.bloomStr).set('uCA', this.ca).set('uFlash', this.flash).set('uFlashCol', this.flashCol)
-      .set('uMantraInk',this.mantraInk).set('uInkMode', this.inkMode).set('uVignette', this.vignette).set('uBrushShade', this.brushShade).set('uTime', time)
+      .set('uMantraInk', this.mantraInk).set('uInkMode', this.inkMode).set('uVignette', this.vignette).set('uBrushShade', this.brushShade).set('uTime', time)
       .set('uShake', this.shake).set('uZoom', this.zoom).set('uExposure', this.exposure)
       .set('uLift', this.lift).set('uGain', this.gain).set('uSat', this.sat).set('uRes', vw, vh)
-      .tex('uScene', scene.tex).tex('uBloom', bloom.tex);
+      .tex('uScene', scene.tex).tex('uBloom', bloomTex);
     fullscreen(gl);
   }
 }

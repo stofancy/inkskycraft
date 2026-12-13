@@ -35,9 +35,11 @@ export class ChapterCrawl {
   private elapsed = 0;
   private travel = 0;
   private height = 0;
+  private lastOpacity = '';
+  private onResize = () => { this.height = window.innerHeight; this.travel = this.height + this.text.offsetHeight + 500; };
   readonly duration = 30;
   constructor(chapter: number) {
-    const story = CHAPTERS[chapter - 1];
+    const story = CHAPTERS[chapter - 1] ?? CHAPTERS[0];
     this.root.className = 'chapter-crawl';
     Object.assign(this.root.style, {
       position: 'fixed', inset: '0', zIndex: '50', overflow: 'hidden',
@@ -69,16 +71,17 @@ export class ChapterCrawl {
     const hint = document.createElement('div'); hint.textContent = '任意键跳过';
     Object.assign(hint.style, { position: 'absolute', bottom: '4%', width: '100%', textAlign: 'center', fontSize: '16px', letterSpacing: '.25em', color: '#e6dec2aa' });
     plane.append(this.text); view.append(plane); this.root.append(view, hint); document.body.append(this.root);
-    this.height = window.innerHeight;
-    this.travel = this.height + this.text.offsetHeight + 500;
+    this.onResize();
+    window.addEventListener('resize', this.onResize);
     this.update(0);
   }
   update(dt: number): boolean {
     this.elapsed += dt;
     const progress = Math.min(1, this.elapsed / this.duration);
-    this.text.style.transform = `translateY(${this.height - progress * this.travel}px)`;
-    this.root.style.opacity = String(Math.min(1, this.elapsed / .8, (this.duration - this.elapsed) / 1.5));
+    this.text.style.transform = `translate3d(0,${(this.height - progress * this.travel).toFixed(1)}px,0)`;
+    const op = Math.min(1, this.elapsed / 0.8, (this.duration - this.elapsed) / 1.5).toFixed(3);
+    if (op !== this.lastOpacity) { this.lastOpacity = op; this.root.style.opacity = op; }
     return this.elapsed >= this.duration;
   }
-  dispose(): void { this.root.remove(); }
+  dispose(): void { window.removeEventListener('resize', this.onResize); this.root.remove(); }
 }

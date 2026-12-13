@@ -52,7 +52,8 @@ void main(){
   float outer = step(R, r);
   float ringOn = uFade;
 
-  // 环内：淡紫填充和流动电纹
+  // 环内：淡紫填充和流动电纹；超出最远电弧半径的四角像素提前丢弃
+  if (r > R + 82.0) discard;
   float inside = smoothstep(R + 2.0, R - 14.0, r);
   float n1 = vn(vP * 0.045 + vec2(uTime * 1.3, -uTime * 0.9)), n2 = vn(vP * 0.09 + vec2(-uTime * 1.7, uTime * 1.1) + 4.0);
   float vein = pow(max(0.0, 1.0 - abs(n1 * 2.0 - 1.0) * 3.2), 3.0) + 0.6 * pow(max(0.0, 1.0 - abs(n2 * 2.0 - 1.0) * 4.0), 3.0);

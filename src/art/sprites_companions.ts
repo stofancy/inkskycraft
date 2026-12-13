@@ -24,7 +24,7 @@ for (const def of companionSprites) {
  const meta=sheets[`/public/art/companions/${kind}/sheet.json`] as {columns:number;rows:number;count:number;fps:number;mode:'loop'|'once'|'pingpong';frameSize:number[];anchorPixel:number[]} | undefined;
  if (!meta) continue;
  def.sheet={image:`art/companions/${kind}/sheet.png`,columns:meta.columns,rows:meta.rows,count:meta.count,fps:meta.fps,mode:meta.mode};
- def.frames=meta.count;delete def.image;delete def.imageScale;
+ def.frames=meta.count;delete def.image;delete def.imageScale;delete def.glow;
  def.pivot=[(meta.anchorPixel[0]/meta.frameSize[0]-.5)*def.w,(meta.anchorPixel[1]/meta.frameSize[1]-.5)*def.h];
 }
 

@@ -79,14 +79,6 @@ export function plate(ctx: Ctx, pts: Pt[], o: PlateOpts = {}): Path2D {
   return p;
 }
 
-export function plateP(ctx: Ctx, p: Path2D, bb: BBox, o: PlateOpts = {}): Path2D {
-  const base = o.base ?? PAL.bronze;
-  litFill(ctx, p, bb, o.light ?? base, base, o.dark ?? PAL.ink2, { seed: o.seed, wear: o.wear, wearN: o.wearN, blots: o.blots, mid: o.mid });
-  bevel(ctx, p, o.hi ?? 'rgba(255,240,205,0.35)', o.lo ?? 'rgba(0,0,0,0.38)', o.bevelD ?? 1.1, (o.edgeW ?? 2) * 0.8);
-  if (o.edge !== 'none') inkOutline(ctx, p, o.edgeW ?? 1.8, o.edge ?? PAL.ink, (o.seed ?? 3) + 1);
-  return p;
-}
-
 export function line(ctx: Ctx, pts: Pt[], color: string, w = 1, alpha = 1): void {
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -116,12 +108,6 @@ export function dots(ctx: Ctx, pts: Pt[], r: number, color: string, hiColor = 'r
     ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.35, r * 0.4, 0, 7); ctx.fill();
   }
   ctx.restore();
-}
-
-export function dotsAlong(a: Pt, b: Pt, n: number): Pt[] {
-  const o: Pt[] = [];
-  for (let i = 0; i < n; i++) { const t = n === 1 ? 0.5 : i / (n - 1); o.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
-  return o;
 }
 
 /** 羽毛：从 (x0,y0) 到 (x1,y1)，宽 w，底色 + 边缘 + 中轴线。 */
@@ -168,15 +154,6 @@ export function neonPath(ctx: Ctx, p: Path2D, color: string, w = 1.6): void {
   ctx.restore();
 }
 
-export function glowFill(ctx: Ctx, p: Path2D, color: string, alpha = 1): void {
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = color;
-  ctx.fill(p);
-  ctx.restore();
-}
-
 /** 圆形宝石/核心（draw 层）：暗边框 + 径向渐变 + 高光点。 */
 export function orb(ctx: Ctx, x: number, y: number, r: number, c0: string, c1: string, rim: string = PAL.ink): void {
   ctx.save();
@@ -200,8 +177,6 @@ export function softShadow(ctx: Ctx, p: Path2D, dx = 1.5, dy = 2, alpha = 0.35):
   ctx.fill(p);
   ctx.restore();
 }
-
-export function mirrorPts(pts: Pt[]): Pt[] { return pts.map(([x, y]) => [-x, y] as Pt); }
 
 /** 绕 (cx,cy) 旋转绘制。 */
 export function rotated(ctx: Ctx, cx: number, cy: number, ang: number, fn: () => void): void {

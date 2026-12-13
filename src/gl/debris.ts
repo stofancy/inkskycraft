@@ -1,7 +1,7 @@
 // 实体爆炸碎片：不规则斜切甲片、金属断面、三轴翻滚与透视抛射。
 import { PLAY_H, PLAY_W } from '../types';
 import type { ExplosionPalette } from '../game/api';
-import { Program, Target, FS_TRI_VS, fullscreen, type GL } from './util';
+import { DepthTarget, Program, Target, FS_TRI_VS, fullscreen, type GL } from './util';
 
 const MAX = 256, STRIDE = 13;
 const VS = `#version 300 es
@@ -120,18 +120,16 @@ export class DebrisSystem {
   amb: V3 = [0.62,0.64,0.68];
   private prog: Program;
   private comp: Program;
-  private target: Target;
-  private depth: WebGLRenderbuffer;
+  private target: DepthTarget;
   private vao: WebGLVertexArrayObject;
   private vbo: WebGLBuffer;
   private pieces: Piece[] = [];
   private data = new Float32Array(MAX * 120 * STRIDE);
 
-  constructor(readonly gl: GL) {
+  constructor(readonly gl: GL, sharedDepth?: DepthTarget) {
     this.prog = new Program(gl,VS,FS);
     this.comp = new Program(gl,FS_TRI_VS,COMP);
-    this.target = new Target(gl,8,8,'rgba16f');
-    this.depth = gl.createRenderbuffer()!;
+    this.target = sharedDepth ?? new DepthTarget(gl, 'rgba16f');
     this.vao = gl.createVertexArray()!;
     this.vbo = gl.createBuffer()!;
     gl.bindVertexArray(this.vao);
@@ -167,62 +165,61 @@ export class DebrisSystem {
 
   clear(): void { this.pieces.length=0; }
 
-  /** 内部深度只控制碎块互相遮挡；结束时重新绑定 scene 并恢复深度、剔除与混合状态。 */
+  /** 复用共享 DepthTarget，零 GL 同步查询、原地压缩与标量矩阵展开。 */
   draw(time: number, scene: Target): void {
-    this.pieces=this.pieces.filter(p=>time-p.t0<p.life && time-p.t0>-0.5);
-    if(!this.pieces.length) return;
-    let offset=0;
-    for(const p of this.pieces) {
-      const age=time-p.t0;
-      if(age<0) continue;
-      const drag=(1-Math.exp(-1.05*age))/1.05;
-      const center: V3=[p.origin[0]+p.velocity[0]*drag,p.origin[1]+p.velocity[1]*drag-92*age*age,p.origin[2]+p.velocity[2]*drag-36*age*age];
-      const rx=p.rotation[0]+p.spin[0]*age, ry=p.rotation[1]+p.spin[1]*age, rz=p.rotation[2]+p.spin[2]*age;
-      const cx=Math.cos(rx),sx=Math.sin(rx),cy=Math.cos(ry),sy=Math.sin(ry),cz=Math.cos(rz),sz=Math.sin(rz);
-      const m=[cz*cy,cz*sy*sx-sz*cx,cz*sy*cx+sz*sx,sz*cy,sz*sy*sx+cz*cx,sz*sy*cx-cz*sx,-sy,cy*sx,cy*cx];
-      const fade=Math.min(1,Math.max(0,(p.life-age)/0.5));
-      for(let i=0;i<p.mesh.length;i+=7) {
-        const x=p.mesh[i],y=p.mesh[i+1],z=p.mesh[i+2],nx=p.mesh[i+3],ny=p.mesh[i+4],nz=p.mesh[i+5];
-        this.data[offset++]=center[0]+m[0]*x+m[1]*y+m[2]*z;
-        this.data[offset++]=center[1]+m[3]*x+m[4]*y+m[5]*z;
-        this.data[offset++]=center[2]+m[6]*x+m[7]*y+m[8]*z;
-        this.data[offset++]=m[0]*nx+m[1]*ny+m[2]*nz;
-        this.data[offset++]=m[3]*nx+m[4]*ny+m[5]*nz;
-        this.data[offset++]=m[6]*nx+m[7]*ny+m[8]*nz;
-        this.data[offset++]=x;this.data[offset++]=y;this.data[offset++]=z;
-        this.data[offset++]=p.mesh[i+6];this.data[offset++]=age;this.data[offset++]=fade;this.data[offset++]=p.palette;
+    const ps = this.pieces;
+    let w = 0;
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i], dt = time - p.t0;
+      if (dt < p.life && dt > -0.5) ps[w++] = p;
+    }
+    ps.length = w;
+    if (!w) return;
+    let offset = 0;
+    const D = this.data;
+    for (let k = 0; k < w; k++) {
+      const p = ps[k], age = time - p.t0;
+      if (age < 0) continue;
+      const drag = (1 - Math.exp(-1.05 * age)) / 1.05;
+      const age2 = age * age;
+      const c0 = p.origin[0] + p.velocity[0] * drag;
+      const c1 = p.origin[1] + p.velocity[1] * drag - 92 * age2;
+      const c2 = p.origin[2] + p.velocity[2] * drag - 36 * age2;
+      const rx = p.rotation[0] + p.spin[0] * age, ry = p.rotation[1] + p.spin[1] * age, rz = p.rotation[2] + p.spin[2] * age;
+      const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
+      const m0 = cz * cy, m1 = cz * sy * sx - sz * cx, m2 = cz * sy * cx + sz * sx;
+      const m3 = sz * cy, m4 = sz * sy * sx + cz * cx, m5 = sz * sy * cx - cz * sx;
+      const m6 = -sy, m7 = cy * sx, m8 = cy * cx;
+      const fade = Math.min(1, Math.max(0, (p.life - age) * 2));
+      const meshArr = p.mesh, pal = p.palette;
+      for (let i = 0; i < meshArr.length; i += 7) {
+        const x = meshArr[i], y = meshArr[i + 1], z = meshArr[i + 2];
+        const nx = meshArr[i + 3], ny = meshArr[i + 4], nz = meshArr[i + 5];
+        D[offset++] = c0 + m0 * x + m1 * y + m2 * z;
+        D[offset++] = c1 + m3 * x + m4 * y + m5 * z;
+        D[offset++] = c2 + m6 * x + m7 * y + m8 * z;
+        D[offset++] = m0 * nx + m1 * ny + m2 * nz;
+        D[offset++] = m3 * nx + m4 * ny + m5 * nz;
+        D[offset++] = m6 * nx + m7 * ny + m8 * nz;
+        D[offset++] = x; D[offset++] = y; D[offset++] = z;
+        D[offset++] = meshArr[i + 6]; D[offset++] = age; D[offset++] = fade; D[offset++] = pal;
       }
     }
-    if(!offset) return;
-    const gl=this.gl, depthTest=gl.isEnabled(gl.DEPTH_TEST),cull=gl.isEnabled(gl.CULL_FACE),blend=gl.isEnabled(gl.BLEND);
-    const depthMask=gl.getParameter(gl.DEPTH_WRITEMASK) as boolean,depthFunc=gl.getParameter(gl.DEPTH_FUNC) as number;
-    const clearDepth=gl.getParameter(gl.DEPTH_CLEAR_VALUE) as number;
-    const bs=gl.getParameter(gl.BLEND_SRC_RGB),bd=gl.getParameter(gl.BLEND_DST_RGB),as=gl.getParameter(gl.BLEND_SRC_ALPHA),ad=gl.getParameter(gl.BLEND_DST_ALPHA);
-    const eq=gl.getParameter(gl.BLEND_EQUATION_RGB),aeq=gl.getParameter(gl.BLEND_EQUATION_ALPHA);
-    if(this.target.w!==scene.w || this.target.h!==scene.h) {
-      this.target.resize(scene.w,scene.h);
-      gl.bindRenderbuffer(gl.RENDERBUFFER,this.depth);
-      gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,scene.w,scene.h);
-      gl.bindFramebuffer(gl.FRAMEBUFFER,this.target.fbo);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,this.depth);
-      gl.bindRenderbuffer(gl.RENDERBUFFER,null);
-    }
-    this.target.bind([0,0,0,0]);
-    gl.depthMask(true);gl.clearDepth(1);gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);gl.disable(gl.CULL_FACE);gl.disable(gl.BLEND);
-    this.prog.use().set('uSun',this.sun).set('uSunCol',this.sunCol).set('uAmb',this.amb);
-    gl.bindVertexArray(this.vao);gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);
-    gl.bufferSubData(gl.ARRAY_BUFFER,0,this.data,0,offset);
-    gl.drawArrays(gl.TRIANGLES,0,offset/STRIDE);
-    gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.disable(gl.CULL_FACE);
-    scene.bind();gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-    this.comp.use().tex('uTex',this.target.tex);fullscreen(gl);
-    gl.bindVertexArray(null);
-    gl.depthMask(depthMask);gl.depthFunc(depthFunc);gl.clearDepth(clearDepth);
-    if(depthTest) gl.enable(gl.DEPTH_TEST);else gl.disable(gl.DEPTH_TEST);
-    if(cull) gl.enable(gl.CULL_FACE);else gl.disable(gl.CULL_FACE);
-    gl.blendFuncSeparate(bs,bd,as,ad);gl.blendEquationSeparate(eq,aeq);
-    if(blend) gl.enable(gl.BLEND);else gl.disable(gl.BLEND);
+    if (!offset) return;
+    const gl = this.gl;
+    this.target.ensure(scene.w, scene.h);
+    this.target.bindClear();
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
+    this.prog.use().set('uSun', this.sun).set('uSunCol', this.sunCol).set('uAmb', this.amb);
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, 0, offset);
+    gl.drawArrays(gl.TRIANGLES, 0, offset / STRIDE);
+    gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
     scene.bind();
+    gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    this.comp.use().tex('uTex', this.target.tex);
+    fullscreen(gl);
+    gl.bindVertexArray(null);
   }
 }

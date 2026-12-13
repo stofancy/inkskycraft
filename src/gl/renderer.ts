@@ -19,13 +19,13 @@ import { ParticleSystem } from './particles';
 import { Post } from './post';
 import { RibbonBatch, RibbonRenderer, RS } from './ribbons';
 import { GpuTimer, Lights, Scene3D } from './scene3d';
-import { SpriteRenderer, type SpriteLayer } from './sprites';
+import { SPRITE_FLOATS, SpriteRenderer, type SpriteLayer } from './sprites';
 import { ThunderSystem } from './thunder';
 import { LeichiSystem } from './leichi';
 import { ImpactSystem } from './impact';
 import { InkBursts } from './ink-bursts';
 import { MoveTitles } from './move-titles';
-import { FS_TRI_VS, Program, Target, fullscreen, type GL } from './util';
+import { DepthTarget, FS_TRI_VS, Program, Target, fullscreen, type GL } from './util';
 
 /** 各关日光（屏幕空间：x 右，y 上，z 朝向观者；与 scene3d 各关 sunDir() 一致），供火球与碎片受光。 */
 const SUN: Record<string, { dir: [number, number, number]; col: [number, number, number]; amb: [number, number, number] }> = {
@@ -72,8 +72,8 @@ export class Renderer {
   /** 泼墨墨浪期间让流体按真实时间推进。 */
   fluidReal=false;
   mantraZoom=1;mantraInk=0;mantraDim=1;mantraShake:[number,number]=[0,0];
-  /** 弹光缓冲（1/4 分辨率 HDR）：弹幕、激光、爆炸的柔光，供 3D 背景采样。 */
-  lightBuf!: LightBuffer;
+  /** 弹光缓冲（1/4 分辨率 HDR）：仅在 3D 背景启用时按需分配，避免 2D 背景白占显存。 */
+  lightBuf: LightBuffer | null = null;
   /** 弹光缓冲进入 3D 背景光照的强度。 */
   lightBufK = 0.6;
   /** 玩家子弹的光色（随武器切换）。 */
@@ -105,6 +105,9 @@ export class Renderer {
   }
   quality: 'high' | 'ultra' = 'ultra';
   private lastReal = 0;
+  private reducedMotion = false;
+  private sharedDepth!: DepthTarget;
+  private bgTarget!: Target;
   scene!: Target;
   private mantraWash!:Program;
   private frameProg!: Program;
@@ -156,13 +159,19 @@ export class Renderer {
     this.partHigh = new ParticleSystem(gl, ultra ? 524288 : 196608);
     this.playerFx = new ParticleSystem(gl, 800);
     this.fireballs = new FireballSystem(gl);
-    this.debris = new DebrisSystem(gl);
-    this.thunder = new ThunderSystem(gl);
+    this.sharedDepth = new DepthTarget(gl, 'rgba16f');
+    this.debris = new DebrisSystem(gl, this.sharedDepth);
+    this.thunder = new ThunderSystem(gl, this.sharedDepth);
     this.leichi = new LeichiSystem(gl);
     this.impact = new ImpactSystem(gl);
     this.fireballs.quality = 1;
-    this.fireballs.scale = 1;
-    this.lightBuf = new LightBuffer(gl);
+    this.fireballs.scale = 0.5;
+    // 构造期缓存 reduced-motion 媒体查询，消除每帧 matchMedia 开销
+    if (typeof matchMedia === 'function') {
+      const mq = matchMedia('(prefers-reduced-motion: reduce)');
+      this.reducedMotion = mq.matches;
+      mq.addEventListener?.('change', (e) => { this.reducedMotion = e.matches; });
+    }
     this.ground = new SkyGroundLayer(this.atlas);
     this.shadows = this.sprites.layer();
     this.air = this.sprites.layer();
@@ -180,6 +189,7 @@ export class Renderer {
 precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),1.);}`);
     this.frameProg = new Program(gl, FS_TRI_VS, FRAME_HEADER + FRAME_FRAG);
     this.scene = new Target(gl, 4, 4, 'rgba16f');
+    this.bgTarget = new Target(gl, 4, 4, 'rgba16f');
     onProgress(0.9);
     // 预编译所有背景，避免关卡切换时卡顿
     for (const id of Object.keys(BACKGROUNDS)) this.bgProgs(id);
@@ -228,8 +238,8 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
   setQuality(q: 'high' | 'ultra'): void {
     if (q === this.quality) return;
     this.quality = q;
-    this.fireballs.quality = 1;
-    this.fireballs.scale = 1;
+    this.fireballs.quality = q === 'ultra' ? 1 : 0.8;
+    this.fireballs.scale = 0.5;
     this.fireballs.resize(this.playPx.w, this.playPx.h);
     for (const p of this.bgs.values()) p.s3?.setQuality(q);
     this.resizeBg();
@@ -270,6 +280,10 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     if (!this.scene) return;
     const P = this.bgProgs(this.bgId);
     P.s3?.resize(this.playPx.w, this.playPx.h);
+    const sc = P.def.scale ?? 1;
+    if (sc < 0.99 && this.bgTarget) {
+      this.bgTarget.resize(Math.max(16, Math.round(this.playPx.w * sc)), Math.max(16, Math.round(this.playPx.h * sc)));
+    }
   }
 
   private setBgUniforms(p: Program, w: number, h: number, time: number, scroll: number, beat: number, flash: number): void {
@@ -290,21 +304,36 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
 
     const tm = this.timer;
     if (tm && tm.only === 'frame') tm.begin('frame');
+    const realDt = Math.min(1 / 30, Math.max(0, real - this.lastReal));
+    this.lastReal = real;
     // 顿帧期间墨浪仍按真实时间注入，暂停时 real 不前进。
-    this.fluid.step(this.mantraDim<1||this.fluidReal?Math.min(1/30,Math.max(0,real-this.lastReal)):fluidDt);
+    this.fluid.step(this.mantraDim < 1 || this.fluidReal ? realDt : fluidDt);
     // 1. 背景
     gl.disable(gl.BLEND);
     if (tm && tm.only === 'bg') tm.begin('bg');
     if (P.s3) {
-      this.collectLights(real);
+      if (!this.lightBuf) { this.lightBuf = new LightBuffer(gl); this.lightBuf.resize(this.playPx.w, this.playPx.h); }
+      this.collectLights(realDt);
       this.buildLightBuf(time);
       P.s3.render(this.scene, { time, scroll, beat, flash: bgFlash, params: this.bgParams, lightTex: this.lightBuf.target.tex, lightK: this.lightBufK }, this.lights);
       this.lights.endFrame();
-    } else {
-      const bgT = this.scene;
-      bgT.bind();
-      this.setBgUniforms(P.bg!, bgT.w, bgT.h, time, scroll, beat, bgFlash);
-      fullscreen(gl);
+    } else if (P.bg) {
+      // 尊重背景声明的 scale（如 0.65 / 0.5）：低分渲染再硬件双线性放大进 scene，直省 58%~75% 云海片元填充
+      const sc = P.def.scale ?? 1;
+      if (sc < 0.99) {
+        const bw = Math.max(16, Math.round(this.scene.w * sc)), bh = Math.max(16, Math.round(this.scene.h * sc));
+        this.bgTarget.resize(bw, bh);
+        this.bgTarget.bind();
+        this.setBgUniforms(P.bg, bw, bh, time, scroll, beat, bgFlash);
+        fullscreen(gl);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.bgTarget.fbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.scene.fbo);
+        gl.blitFramebuffer(0, 0, bw, bh, 0, 0, this.scene.w, this.scene.h, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+      } else {
+        this.scene.bind();
+        this.setBgUniforms(P.bg, this.scene.w, this.scene.h, time, scroll, beat, bgFlash);
+        fullscreen(gl);
+      }
     }
     if (tm && tm.only === 'bg') tm.end();
 
@@ -361,20 +390,33 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     S.draw(this.top);
     gl.disable(gl.BLEND);
 
-    // 边框（整张画布），然后游戏区后处理
+    // 边框（仅当窗口存在左右留边时绘制），然后游戏区后处理
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    const cw = this.canvas.width, ch = this.canvas.height;
     const pp = this.playPx;
-    const flipY = this.canvas.height - pp.y - pp.h;
-    this.frameProg.use().set('uRes', this.canvas.width, this.canvas.height)
-      .set('uPlay', pp.x, flipY, pp.w, pp.h).set('uTime', real).set('uBeat', beat).set('uTint', this.tint).set('uFlash', bgFlash * 0.3);
-    fullscreen(gl);
-    const zoom=this.post.zoom,shake=this.post.shake,reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.post.zoom=zoom*(reduced?1:this.mantraZoom);this.post.shake=reduced?[0,0]:[shake[0]+this.mantraShake[0],shake[1]+this.mantraShake[1]];this.post.mantraInk=this.mantraInk;
+    const flipY = ch - pp.y - pp.h;
+    if (pp.x > 0 || pp.y > 0 || pp.w < cw || pp.h < ch) {
+      gl.viewport(0, 0, cw, ch);
+      this.frameProg.use().set('uRes', cw, ch)
+        .set('uPlay', pp.x, flipY, pp.w, pp.h).set('uTime', real).set('uBeat', beat).set('uTint', this.tint).set('uFlash', bgFlash * 0.3);
+      fullscreen(gl);
+    }
+    const zoom = this.post.zoom, shake = this.post.shake, reduced = this.reducedMotion;
+    this.post.zoom = zoom * (reduced ? 1 : this.mantraZoom);
+    if (reduced) { this.post.shake = [0, 0]; }
+    else if (this.mantraShake[0] || this.mantraShake[1]) { this.post.shake = [shake[0] + this.mantraShake[0], shake[1] + this.mantraShake[1]]; }
+    this.post.mantraInk = this.mantraInk;
     this.post.render(this.scene, real, pp.x, flipY, pp.w, pp.h);
-    this.post.zoom=zoom;this.post.shake=shake;
+    this.post.zoom = zoom; this.post.shake = shake;
 
-    for (const l of [this.ground, this.shadows, this.air, this.shots, this.shotArt, this.player, this.items, this.top]) l.clear();
+    this.ground.clear();
+    this.shadows.clear();
+    this.air.clear();
+    this.shots.clear();
+    this.shotArt.clear();
+    this.player.clear();
+    this.items.clear();
+    this.top.clear();
     this.ribbonGround.clear();
     this.ribbonMid.clear();
     this.ribbonPlayer.clear();
@@ -388,14 +430,17 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
 
   /** 弹光缓冲：把敌弹、玩家子弹、激光、火球画成柔光斑（背景之前）。 */
   private buildLightBuf(time: number): void {
-    const LB = this.lightBuf;
+    const LB = this.lightBuf!;
     const B = this.bullets, BD = B.data;
     for (let i = 0; i < B.count; i++) {
       const o = i * 12, a = BD[o + 9] * 0.5;
       LB.blob(BD[o], BD[o + 1], BD[o + 3] * 3.4 + 10, BD[o + 5] * a, BD[o + 6] * a, BD[o + 7] * a);
     }
     const sl = this.shotLight;
-    for (const S of [this.shots, this.shotArt]) for (let i = 0, SD = S.data; i < S.count; i++) LB.blob(SD[i * 16], SD[i * 16 + 1], 46, sl[0] * 0.3, sl[1] * 0.3, sl[2] * 0.3);
+    for (let sIdx = 0; sIdx < 2; sIdx++) {
+      const S = sIdx === 0 ? this.shots : this.shotArt;
+      for (let i = 0, SD = S.data; i < S.count; i++) LB.blob(SD[i * SPRITE_FLOATS], SD[i * SPRITE_FLOATS + 1], 46, sl[0] * 0.3, sl[1] * 0.3, sl[2] * 0.3);
+    }
     const beams = (b: RibbonBatch): void => b.scanSegments(RS.Beam, (ax, ay, bx, by, r, g, bl, a) => {
       if (a >= 0.3) LB.seg(ax, ay, bx, by, 70, r * a * 0.5, g * a * 0.5, bl * a * 0.5);
     });
@@ -406,10 +451,9 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
   }
 
   /** 推进衰减光，并从光带（激光）与玩家子弹层推出本帧的动态光源。 */
-  private collectLights(real: number): void {
+  private collectLights(realDt: number): void {
     const L = this.lights;
-    L.tick(Math.min(0.1, Math.max(0, real - this.lastReal)));
-    this.lastReal = real;
+    L.tick(realDt);
     // 激光：沿线段每 ~240 单位一盏
     const beams = (b: RibbonBatch, k: number): void => {
       b.scanSegments(RS.Beam, (ax, ay, bx, by, r, g, bl, a) => {
@@ -426,9 +470,12 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     beams(this.ribbonTop, 0.35);
     // 枪口光：最靠近玩家（y 最大）的两发玩家子弹
     let y1 = -1e9, x1 = 0, y2 = -1e9, x2 = 0;
-    for (const S of [this.shots, this.shotArt]) for (let i = 0, D = S.data; i < S.count; i++) {
-      const x = D[i * 16], y = D[i * 16 + 1];
-      if (y > y1) { y2 = y1; x2 = x1; y1 = y; x1 = x; } else if (y > y2) { y2 = y; x2 = x; }
+    for (let sIdx = 0; sIdx < 2; sIdx++) {
+      const S = sIdx === 0 ? this.shots : this.shotArt;
+      for (let i = 0, D = S.data; i < S.count; i++) {
+        const x = D[i * SPRITE_FLOATS], y = D[i * SPRITE_FLOATS + 1];
+        if (y > y1) { y2 = y1; x2 = x1; y1 = y; x1 = x; } else if (y > y2) { y2 = y; x2 = x; }
+      }
     }
     if (y1 > -1e8) L.add(x1, y1, 110, 0.45, 0.28, 0.18);
     if (y2 > -1e8) L.add(x2, y2, 110, 0.3, 0.19, 0.12);

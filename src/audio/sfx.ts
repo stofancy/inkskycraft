@@ -35,10 +35,6 @@ function noise(G: Graph, o: Out, t0: number, p: P, x: NOpt) {
 function notes(G: Graph, o: Out, t: number, p: P, ms: number[], gap: number, x: Partial<TOpt>) {
   ms.forEach((m, i) => tone(G, o, t, { ...p, pitch: p.pitch }, { f: mtof(m), dur: 0.3, vol: 0.2, ...x, at: i * gap }));
 }
-const rumble = (G: Graph, o: Out, t: number, p: P, dur: number, vol: number, at = 0) => {
-  noise(G, o, t, p, { f: 500, f2: 60, dur, vol, type: 'lowpass', q: 0.7, a: 0.004, wet: 0.2, at, pan: 0 });
-  tone(G, o, t, p, { f: 90, f2: 30, dur: dur * 0.8, vol: vol * 1.2, at, pan: 0, type: 'sine' });
-};
 
 const FX: Partial<Record<Sfx, Fn>> = {
   // 朱：拨弦刀口和窄铜脊，短释放留出每一轮羽刃之间的空隙。
@@ -143,6 +139,9 @@ export const SFX_LIMITS: Partial<Record<Sfx, { gap: number; max: number; life: n
   slash: { gap: 0.05, max: 3, life: 0.3 }, seal: { gap: 0.1, max: 2, life: 1.5 }, menu_move: { gap: 0.03, max: 2, life: 0.06 },
   item_power:{gap:.05,max:3,life:.23},item_bomb:{gap:.05,max:3,life:.23},item_ink:{gap:.05,max:3,life:.23},item_medal:{gap:.05,max:3,life:.23},
   workship_hit:{gap:.1,max:2,life:.35},bomb_land:{gap:.08,max:3,life:.8},boss_part:{gap:.08,max:2,life:.9},
+  mantra_hit:{gap:.06,max:4,life:.4},bomber_release:{gap:.12,max:2,life:.45},
+  bomb_red:{gap:.4,max:1,life:1.5},bomb_blue:{gap:.4,max:1,life:1.5},bomb_purple:{gap:.4,max:1,life:1.5},
+  companion_q:{gap:.15,max:2,life:.6},companion_e:{gap:.15,max:2,life:.6},companion_r:{gap:.3,max:1,life:1.2},
   thunder: { gap: 0.3, max: 2, life: 2.3 }, laser_charge: { gap: 0.5, max: 1, life: 1.2 }, laser_fire: { gap: 0.3, max: 2, life: 1 },
   boss_phase:{gap:.30,max:1,life:1.05}, bomb:{gap:.5,max:1,life:1.85}, brush_release:{gap:.13,max:2,life:.48},
   warning: { gap: 1, max: 1, life: 1.3 }, powerup: { gap: 0.1, max: 2, life: 0.8 },

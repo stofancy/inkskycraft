@@ -1,6 +1,6 @@
 import type { World } from '../game/world';
 import type { CompanionState } from '../game/companion';
-import type { BulletStyle } from '../game/bullets';
+import type { Bullet, BulletStyle } from '../game/bullets';
 import type { DamageSource } from '../types';
 import type { Enemy } from '../game/enemy';
 import { segDist2 } from '../core/math';
@@ -32,6 +32,7 @@ export class PaperBattle {
  private heading=PI/2;private speed=0;private lastGoal:Point|null=null;
  release:Enemy[]=[];releaseT=0;
  impacts:{x:number;y:number;at:number}[]=[];blocked=0;destroyed=0;clock=0;
+ private readonly blockBullet = (b: Bullet) => this.block(b);
  constructor(readonly w:World,readonly head:Enemy,readonly rig:Rig){
   for(const [sprite,x,y,scale,rx,ry] of [
    ['sky_rock-large-pine',205,520,1.1,86,100],['sky_rock-large-root',720,680,1.15,82,95],
@@ -132,7 +133,12 @@ export class PaperBattle {
    const mouth=h.anchor('mouth');this.crash(mouth.x,mouth.y,65);this.hitSegment(mouthBefore,mouth,58);
   }else if(this.active&&this.move==='wall'){this.crash(h.x,h.y,80);this.hitSegment(old,h,64);}
   this.barrage();
-  this.peakBullets=Math.max(this.peakBullets,this.w.bullets.list.filter(b=>!b.dead&&b.x>=0&&b.x<=900&&b.y>=0&&b.y<=1200).length);
+  let visBullets = 0;
+  for (let i = 0; i < this.w.bullets.list.length; i++) {
+   const b = this.w.bullets.list[i];
+   if (!b.dead && b.x >= 0 && b.x <= 900 && b.y >= 0 && b.y <= 1200) visBullets++;
+  }
+  if (visBullets > this.peakBullets) this.peakBullets = visBullets;
  }
  /** 出招开头的飞行方向，起手前的路线按它收尾。 */
  private lead():Point {
@@ -205,9 +211,8 @@ export class PaperBattle {
  private bullet(x:number,y:number,a:number,speed:number,style:BulletStyle){
   if(x<20||x>880||y<40||y>1140)return;
   // 留出画面阅读空间；只限制纸龙新发出的弹，不清除已在场上的弹。
-  const live=this.w.bullets.list.filter(b=>!b.dead).length;
-  if(live>=112)return;
-  this.w.shoot(x,y,a,speed,{...style,update:b=>this.block(b)});
+  if(this.w.bullets.countAlive()>=112)return;
+  this.w.shoot(x,y,a,speed,{...style,update:this.blockBullet});
  }
  private barrage(){
   if(this.shadow||this.w.bossCombat.freeze)return;
@@ -324,14 +329,28 @@ export class PaperBattle {
   }
  }
  updateTerrain(){
-  // 已飞出的敌弹也受掩体保护；新灯火在子弹移动回调里检查。
-  for(const b of this.w.bullets.list)if(!b.dead)this.block(b);
-  this.rubble=this.rubble.filter(r=>{
-   const t=this.clock-r.at,p=r.part;if(t>4||p.dead){if(!p.dead)this.w.remove(p);return false;}
-   p.x=r.x+r.vx*t;p.y=r.y-100*t+135*t*t;p.angle=t*r.vx*.025;
-   if(t>.55)this.hitCircle(p.x,p.y,19);return true;
-  });
-  this.impacts=this.impacts.filter(i=>this.clock-i.at<1.1);
+  // 已飞出的非纸龙敌弹也受掩体保护；纸龙子弹由 blockBullet 回调单次检查，消除同帧重复计算。
+  const L = this.w.bullets.list;
+  for (let i = 0; i < L.length; i++) {
+   const b = L[i];
+   if (!b.dead && b.update !== this.blockBullet) this.block(b);
+  }
+  let rw = 0;
+  for (let i = 0; i < this.rubble.length; i++) {
+   const r = this.rubble[i];
+   const t = this.clock - r.at, p = r.part;
+   if (t > 4 || p.dead) { if (!p.dead) this.w.remove(p); continue; }
+   p.x = r.x + r.vx * t; p.y = r.y - 100 * t + 135 * t * t; p.angle = t * r.vx * .025;
+   if (t > .55) this.hitCircle(p.x, p.y, 19);
+   this.rubble[rw++] = r;
+  }
+  this.rubble.length = rw;
+  let iw = 0;
+  for (let i = 0; i < this.impacts.length; i++) {
+   const imp = this.impacts[i];
+   if (this.clock - imp.at < 1.1) this.impacts[iw++] = imp;
+  }
+  this.impacts.length = iw;
  }
  svg():string {
   let s='';

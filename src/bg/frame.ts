@@ -8,9 +8,11 @@ import { BG_LIB } from './lib';
 export const FRAME_FRAG = BG_LIB + `
 void main() {
   vec2 px = vUv * uRes;
-  float u = uPlay.w / 900.0;                 // 像素 / 逻辑单位
+  float xl = uPlay.x, xr = uPlay.x + uPlay.z;
+  // 游戏区内部后续会被 post.render 全量覆盖，直接 discard 省 65%+ 边框着色开销
+  if (px.x >= xl && px.x <= xr && px.y >= uPlay.y && px.y <= uPlay.y + uPlay.w) discard;
+  float u = uPlay.z / 900.0;                 // 像素 / 逻辑单位
   vec2 lp = px / u;                          // 逻辑坐标（纹理不随窗口尺寸变粗细）
-  float xl = uPlay.x, xr = uPlay.x + uPlay.w;
   float dEdge = px.x < xl ? xl - px.x : px.x - xr;   // 到游戏区边缘的外向距离（像素）
   float du = dEdge / u;                              // 逻辑单位
   float panelW = max(xl, 1.0);
@@ -44,10 +46,7 @@ void main() {
   float g1 = smoothstep(w1, w1 * 0.4, abs(dEdge - 4.0 * u));
   float g2 = smoothstep(w2, w2 * 0.4, abs(dEdge - 10.0 * u));
   float gl = exp(-max(dEdge - 4.0 * u, 0.0) / (16.0 * u)) * 0.5;
-  float inside = step(xl, px.x) * step(px.x, xr);
   vec3 goldL = hexc(0xe0b95a) * (0.55 + 0.45 * vnoise(vec2(lp.y * 0.08, 3.0)));
-  col += (goldL * g1 * 0.55 + gold * g2 * 0.22 + gold * gl * 0.05) * pulse * (1.0 - inside);
-  // 游戏区内侧留一点暗色，避免露底时突兀
-  col = mix(col, vec3(0.004), inside);
+  col += (goldL * g1 * 0.55 + gold * g2 * 0.22 + gold * gl * 0.05) * pulse;
   fragColor = vec4(col, 1.0);
 }`;

@@ -2,6 +2,7 @@
 import { Program, type GL } from './util';
 import { PLAY_W, PLAY_H, type WeaponColor } from '../types';
 import { RibbonBatch, RS } from './ribbons';
+import { publicURL } from '../core/assets';
 export const VOLUME_CAP = 256;
 export enum MV { Fire, Smoke, Mist, Glow, Wave, Drop, Ink, WaterArm, Flash }
 const COLORS: Record<WeaponColor, [number, number, number]> = {
@@ -93,21 +94,27 @@ export class MantraVolumes {
   gl.bindTexture(gl.TEXTURE_2D,this.smoke);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,0]));
   for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-  const image=new Image();image.src='/art/vfx/ink-smoke-v1.png';
-  void image.decode().then(()=>{gl.bindTexture(gl.TEXTURE_2D,this.smoke);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,0);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,0);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);this.smokeReady=true;});
+  const image=new Image();image.src=publicURL('art/vfx/ink-smoke-v1.png');
+  void image.decode().then(()=>{gl.bindTexture(gl.TEXTURE_2D,this.smoke);gl.pixelStorei(gl.UNPACK_ROW_LENGTH,0);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,0);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,0);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);this.smokeReady=true;});
   this.p=new Program(gl,VS,FS);this.vao=gl.createVertexArray()!;this.vbo=gl.createBuffer()!;
   gl.bindVertexArray(this.vao);gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);gl.bufferData(gl.ARRAY_BUFFER,this.data.byteLength,gl.DYNAMIC_DRAW);
   for(let i=0;i<3;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,48,i*16);gl.vertexAttribDivisor(i,1);}gl.bindVertexArray(null);
  }
  add(kind:MV,x:number,y:number,rx:number,ry:number,color:WeaponColor,alpha:number,time:number,seed=0,rot=0):void{
   if(alpha<=0||rx<=0||ry<=0||this.count>=VOLUME_CAP)return;
-  const c=COLORS[color];
-  this.data.set([x,y,rx,ry,rot,time,kind,seed,...c,alpha],this.count++*12);this.peak=Math.max(this.peak,this.count);
+  const c=COLORS[color],D=this.data,o=this.count++*12;
+  D[o]=x;D[o+1]=y;D[o+2]=rx;D[o+3]=ry;D[o+4]=rot;D[o+5]=time;D[o+6]=kind;D[o+7]=seed;
+  D[o+8]=c[0];D[o+9]=c[1];D[o+10]=c[2];D[o+11]=alpha;
+  if(this.count>this.peak)this.peak=this.count;
  }
- draw():void{if(!this.count)return;const gl=this.gl;this.p.use().tex('smoke',this.smoke).set('smokeReady',this.smokeReady?1:0);gl.bindVertexArray(this.vao);gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);gl.bufferSubData(gl.ARRAY_BUFFER,0,this.data.subarray(0,this.count*12));gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,this.count);gl.bindVertexArray(null);this.clear();}
+ draw():void{if(!this.count)return;const gl=this.gl;this.p.use().tex('smoke',this.smoke).set('smokeReady',this.smokeReady?1:0);gl.bindVertexArray(this.vao);gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);gl.bufferSubData(gl.ARRAY_BUFFER,0,this.data,0,this.count*12);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,this.count);gl.bindVertexArray(null);this.clear();}
  clear():void{this.count=0;}
 }
+let boltWBuf=new Float32Array(64);
 // 宽辉光内嵌雷芯；分叉同样有厚度，几何末端收尖。
 export function mantraBolt(b:RibbonBatch,pts:number[],width:number,alpha:number):void{
- b.strip(pts,Array.from({length:pts.length/2},(_,i)=>width*(i===pts.length/2-1?.08:.5+.5*Math.abs(Math.sin(i*2.7)))),RS.MantraLightning,1.05,.18,2.25,alpha);
+ const n=pts.length>>1;
+ if(n>boltWBuf.length)boltWBuf=new Float32Array(n*2);
+ for(let i=0;i<n;i++)boltWBuf[i]=width*(i===n-1?.08:.5+.5*Math.abs(Math.sin(i*2.7)));
+ b.strip(pts,boltWBuf,RS.MantraLightning,1.05,.18,2.25,alpha,n);
 }

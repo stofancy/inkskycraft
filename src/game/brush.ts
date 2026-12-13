@@ -1,5 +1,5 @@
-// 鼠标运笔：起笔位置优先，再识别闭环与已解锁笔形。
-import { clamp, pointInPoly, polyArea, segDist2, segIntersect } from '../core/math';
+// 鼠标运笔：起笔位置优先，再识别闭环（含毛刺滤除与磁吸闭合）与已解锁笔形。
+import { clamp, dist2, extractLoops, pointInPoly, polyArea, polyBounds, segDist2 } from '../core/math';
 import { PK } from '../gl/particles';
 import type { Renderer } from '../gl/renderer';
 import { BrushPaths } from './brush-paths';
@@ -20,11 +20,20 @@ const SLASH_LIFE = .25;
 interface Stroke { pts: number[]; t: number; dur: number; route:boolean; color:WeaponColor }
 interface Stamp { x: number; y: number; scale: number; t: number; rot: number; reduced: boolean; color:WeaponColor; radius:number; white:boolean }
 
+let wdScratch = new Float32Array(512);
+let darkScratch = new Float32Array(512);
+const RING_SCRATCH = new Float32Array(82);
+function ensureScratch(n: number): void {
+  if (wdScratch.length < n) { wdScratch = new Float32Array(n); darkScratch = new Float32Array(n); }
+}
+
 export class Brush {
   active = false;
   /** 关卡机制要求划线时（纸龙查封令）：不耗墨，墨为 0 也能起笔。 */
   free = false;
   pts: number[] = [];
+  private spds: number[] = [];
+  private smoothSpeed = 0;
   private t = 0;
   private releaseProtection = 0;
   readonly paths:BrushPaths;
@@ -69,52 +78,74 @@ export class Brush {
     const w = this.w, p = w.player, inp = w.input;
     if(w.bossCombat.inputLocked)return;
     if (this.active) {
-      const points=inp.pointerSamples.splice(0);points.push(inp.pointer.x,inp.pointer.y);
-      for(let i=0;i<points.length;i+=2)this.sample(points[i],points[i+1]);
-      if(!inp.down('brush'))this.sample(inp.pointer.x,inp.pointer.y,true);
-      if (!inp.down('brush') || (p.ink <= 0&&!w.escort?.rescuing&&!this.free) || this.length>=this.power.maxLength || !p.alive) this.release();
+      const beforeLen = this.length;
+      const points = inp.pointerSamples.splice(0); points.push(inp.pointer.x, inp.pointer.y);
+      for (let i = 0; i < points.length; i += 2) this.sample(points[i], points[i + 1]);
+      if (!inp.down('brush')) this.sample(inp.pointer.x, inp.pointer.y, true);
+      const stepDist = this.length - beforeLen;
+      const instSpeed = realDt > 1e-4 ? stepDist / realDt : 0;
+      this.smoothSpeed += (instSpeed - this.smoothSpeed) * Math.min(1, realDt * 18);
+      if (!inp.down('brush') || (p.ink <= 0 && !w.escort?.rescuing && !this.free) || this.length >= this.power.maxLength || !p.alive) this.release();
+      else w.audio.setBrushLoop?.(true, this.smoothSpeed);
     }
-    if(!this.active)inp.pointerSamples.length=0;
-    this.colors.update(realDt,w.dt);this.paths.update(w.dt);
-    for (const s of this.strokes) s.t += realDt;
-    this.strokes = this.strokes.filter((s) => s.t < s.dur);
-    for (const s of this.stamps) s.t += realDt;
-    this.stamps = this.stamps.filter((s) => s.t < 1.6);
-    for (const s of this.slashes) s.t += realDt;
-    this.slashes = this.slashes.filter((s) => s.t < SLASH_LIFE);
+    if (!this.active) inp.pointerSamples.length = 0;
+    this.colors.update(realDt, w.dt); this.paths.update(w.dt);
+    let sw = 0;
+    for (let i = 0; i < this.strokes.length; i++) {
+      const s = this.strokes[i]; s.t += realDt;
+      if (s.t < s.dur) this.strokes[sw++] = s;
+    }
+    this.strokes.length = sw;
+    let stw = 0;
+    for (let i = 0; i < this.stamps.length; i++) {
+      const s = this.stamps[i]; s.t += realDt;
+      if (s.t < 1.6) this.stamps[stw++] = s;
+    }
+    this.stamps.length = stw;
+    let slw = 0;
+    for (let i = 0; i < this.slashes.length; i++) {
+      const s = this.slashes[i]; s.t += realDt;
+      if (s.t < SLASH_LIFE) this.slashes[slw++] = s;
+    }
+    this.slashes.length = slw;
   }
 
   private sample(x:number,y:number,force=false):void {
     const n=this.pts.length,lx=this.pts[n-2],ly=this.pts[n-1],d=Math.hypot(x-lx,y-ly);if(d===0||(!force&&d<STEP))return;
     const p=this.w.player,cost=this.w.allSkills||this.w.escort?.rescuing||this.free?0:INK_PER_UNIT*this.w.progression.brushMods.costScale;
     const length=Math.min(d,this.power.maxLength-this.length,(cost?p.ink/cost:Infinity));if(length<=0)return;
-    const count=Math.max(1,Math.ceil(length/STEP));for(let i=1;i<=count;i++)this.pts.push(lx+(x-lx)/d*length*i/count,ly+(y-ly)/d*length*i/count);
+    const count=Math.max(1,Math.ceil(length/STEP));
+    const sp = Math.min(1, d / 48);
+    for (let i = 1; i <= count; i++) {
+      this.pts.push(lx + (x - lx) / d * length * i / count, ly + (y - ly) / d * length * i / count);
+      this.spds.push(sp);
+    }
     this.length+=length;p.ink=Math.max(0,p.ink-length*cost);
-    this.w.r.fluid.splat({x:this.pts.at(-2)!,y:this.pts.at(-1)!,r:9,ink:[.02,.02,.02,.6]});
+    this.w.r.fluid.splat({x:this.pts[this.pts.length-2],y:this.pts[this.pts.length-1],r:9,ink:[.02,.02,.02,.6]});
   }
   private start(): void {
     const p=this.w.player,queued=this.w.input.pointerSamples,at=queued.length>=2?{x:queued[0],y:queued[1]}:this.w.input.pointer;
-    this.active=true;this.t=0;this.length=0;this.releaseProtection=0;this.pts=[at.x,at.y];
+    this.active=true;this.t=0;this.length=0;this.releaseProtection=0;this.pts=[at.x,at.y];this.spds=[0];this.smoothSpeed=0;
     const candidates:{kind:'player'|'chiyan'|'laodun';distance:number}[]=[];
     const distance=Math.hypot(at.x-p.x,at.y-p.y);if(distance<=50)candidates.push({kind:'player',distance});
     for(const s of this.w.companions.team)if(s.kind==='chiyan'||s.kind==='laodun'){const d=Math.hypot(at.x-s.x,at.y-s.y);if(d<=50)candidates.push({kind:s.kind,distance:d});}
     this.origin=candidates.sort((a,b)=>a.distance-b.distance)[0]?.kind??null;
     if(this.w.brushPower>1)this.w.progression.trigger('bili',at.x,at.y);
     if(this.w.escort?.rescuing)this.origin=null;
-    this.w.audio.sfx('brush_start');this.w.audio.sfx('brush_loop',{vol:.5});
+    this.w.audio.sfx('brush_start');this.w.audio.setBrushLoop?.(true, 0);
   }
 
   cancel(): void {
-    this.w.audio.stopSfx?.('brush_loop');
+    this.w.audio.setBrushLoop?.(false);
     this.active = false;
-    this.pts = [];this.releaseProtection=0;
+    this.pts = []; this.spds = []; this.smoothSpeed = 0; this.releaseProtection = 0;
   }
 
   private release(): void {
-    this.w.audio.stopSfx?.('brush_loop');this.w.audio.sfx('brush_release');
+    this.w.audio.setBrushLoop?.(false); this.w.audio.sfx('brush_release');
     this.active = false;
     const pts = this.pts;
-    this.pts = [];
+    this.pts = []; this.spds = []; this.smoothSpeed = 0;
     if(this.length<40){this.releaseProtection=0;return;}
     if(this.w.player.alive&&this.length>=120)this.releaseProtection=.3;
     this.strokes.push({ pts, t: 0, dur: 0.9,route:!!this.origin,color:this.w.player.weapon });
@@ -149,39 +180,23 @@ export class Brush {
       }
     }
 
-    // ---- 封：自交闭环 ----
-    const loops: number[][] = [];
-    let i = 0;
-    while (i < n - 3) {
-      let found = false;
-      for (let j = n - 2; j >= i + 2; j--) {
-        const t = segIntersect(
-          pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2], pts[i * 2 + 3],
-          pts[j * 2], pts[j * 2 + 1], pts[j * 2 + 2], pts[j * 2 + 3],
-        );
-        if (t >= 0) {
-          const ix = pts[i * 2] + (pts[i * 2 + 2] - pts[i * 2]) * t;
-          const iy = pts[i * 2 + 1] + (pts[i * 2 + 3] - pts[i * 2 + 1]) * t;
-          const poly = [ix, iy];
-          for (let k = i + 1; k <= j; k++) poly.push(pts[k * 2], pts[k * 2 + 1]);
-          loops.push(poly);
-          i = j + 1;
-          found = true;
-          break;
-        }
+    // ---- 封：自交闭环（跳过小毛刺，支持尾部磁吸闭合）+ 人手大直径留口/绕心 300° 容差 ----
+    const loops = extractLoops(pts, 6000, 64);
+    // 若未命中自交或磁吸，保留人手大直径比例容差与绕心 300° 兜底（严格守 >=0.45 宽高比以保护横/竖识别）
+    if (!loops.length && n > 12) {
+      const b = polyBounds(pts);
+      const width = b.maxX - b.minX, height = b.maxY - b.minY, diameter = Math.max(width, height);
+      const cx = (b.minX + b.maxX) * 0.5, cy = (b.minY + b.maxY) * 0.5;
+      let turn = 0;
+      for (let k = 1; k < n; k++) {
+        const before = Math.atan2(pts[k * 2 - 1] - cy, pts[k * 2 - 2] - cx);
+        const after = Math.atan2(pts[k * 2 + 1] - cy, pts[k * 2] - cx);
+        turn += Math.atan2(Math.sin(after - before), Math.cos(after - before));
       }
-      if (!found) i++;
-    }
-    // 人手留口：直径比例容差，或绕几何中心转过约300度（抖动容差15度）。
-    // 正反转抵消，细长笔画保留横/竖识别；闭合后仍以目标当前中心入圈结算。
-    if (n > 12) {
-      let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
-      for(let k=0;k<n;k++){minX=Math.min(minX,pts[k*2]);maxX=Math.max(maxX,pts[k*2]);minY=Math.min(minY,pts[k*2+1]);maxY=Math.max(maxY,pts[k*2+1]);}
-      const width=maxX-minX,height=maxY-minY,diameter=Math.max(width,height),cx=(minX+maxX)/2,cy=(minY+maxY)/2;
-      let turn=0;
-      for(let k=1;k<n;k++){const before=Math.atan2(pts[k*2-1]-cy,pts[k*2-2]-cx),after=Math.atan2(pts[k*2+1]-cy,pts[k*2]-cx);turn+=Math.atan2(Math.sin(after-before),Math.cos(after-before));}
-      const gap=Math.hypot(pts[0]-pts[n*2-2],pts[1]-pts[n*2-1]);
-      if(Math.min(width,height)>=diameter*.45&&(gap<=diameter*.4||Math.abs(turn)>=Math.PI*(300-15)/180))loops.push(pts.slice());
+      const gap = Math.hypot(pts[0] - pts[n * 2 - 2], pts[1] - pts[n * 2 - 1]);
+      if (Math.min(width, height) >= diameter * 0.45 && (gap <= diameter * 0.4 || Math.abs(turn) >= Math.PI * (300 - 15) / 180)) {
+        if (polyArea(pts) >= 6000) loops.push(pts.slice());
+      }
     }
 
     const closed=loops.some(poly=>polyArea(poly)>=6000);
@@ -294,54 +309,80 @@ export class Brush {
   draw(r: Renderer, time: number): void {
     this.colors.draw();
 
-    const cin=BRUSH_COLORS[this.w.player.weapon];
+    const cin = BRUSH_COLORS[this.w.player.weapon];
     if (this.active && this.pts.length >= 4) {
-      const n = this.pts.length / 2;
-      const wd = new Float32Array(n);
+      const n = this.pts.length >> 1;
+      ensureScratch(n);
+      const wd = wdScratch;
       for (let i = 0; i < n; i++) {
         const head = Math.min(1, i / 5), tail = Math.min(1, (n - 1 - i) / 3 + 0.35);
-        wd[i] = HALF_W * (0.35 + 0.65 * head) * tail * (0.9 + 0.1 * Math.sin(i * 0.7 + time * 10));
+        // 速度压感：慢笔沉厚、快笔收锋
+        const press = 1.15 - 0.38 * (this.spds[i] ?? 0);
+        wd[i] = HALF_W * press * (0.35 + 0.65 * head) * tail * (0.9 + 0.1 * Math.sin(i * 0.7 + time * 10));
       }
-      r.ribbonTop.strip(this.pts, wd, RS.Brush, cin[0], cin[1], cin[2], 1);
-      // 起点提示：回到这里即可闭合
+      r.ribbonTop.strip(this.pts, wd, RS.Brush, cin[0], cin[1], cin[2], 1, n);
+      // 起点提示与临近磁吸闭合引导线
       const pulse = 0.6 + 0.4 * Math.sin(time * 12);
       r.bullets.add(this.pts[0], this.pts[1], 0, 10 * pulse + 6, 4, 1.8, 0.3, 0.1, 1, 0.8, 0.3);
+      if (n >= 8 && !this.origin) {
+        const ex = this.pts[(n - 1) * 2], ey = this.pts[(n - 1) * 2 + 1];
+        let bestI = -1, bestD2 = 82 * 82;
+        for (let i = 0; i <= n - 7; i++) {
+          const d2 = dist2(ex, ey, this.pts[i * 2], this.pts[i * 2 + 1]);
+          if (d2 < bestD2) { bestD2 = d2; bestI = i; }
+        }
+        if (bestI >= 0) {
+          const tx = this.pts[bestI * 2], ty = this.pts[bestI * 2 + 1];
+          const k = 1 - Math.sqrt(bestD2) / 82;
+          r.ribbonTop.line(ex, ey, tx, ty, 2.5 + k * 2.5, RS.Warn, 2.2, 1.75, 0.65, 0.4 + 0.55 * k);
+          r.bullets.add(tx, ty, 0, 9 + k * 6, 4, 2.2, 1.7, 0.5, 1, 0.9, 0.4);
+        }
+      }
     }
-    for (const s of this.strokes) {
-      const cin=BRUSH_COLORS[s.color];
+    for (let si = 0; si < this.strokes.length; si++) {
+      const s = this.strokes[si];
+      const sc = BRUSH_COLORS[s.color];
       const u = s.t / s.dur;
-      if(s.route){r.ribbonTop.strip(s.pts,2,RS.InkTrail,.05,.06,.06,.35*(1-u));continue;}
-      const n = s.pts.length / 2;
-      const wd = new Float32Array(n);
+      if (s.route) { r.ribbonTop.strip(s.pts, 2, RS.InkTrail, .05, .06, .06, .35 * (1 - u)); continue; }
+      const n = s.pts.length >> 1;
+      ensureScratch(n);
+      const wd = wdScratch;
       for (let i = 0; i < n; i++) {
         const head = Math.min(1, i / 5), tail = Math.min(1, (n - 1 - i) / 5);
         wd[i] = HALF_W * (1 + 0.6 * (1 - u)) * (0.3 + 0.7 * Math.min(head, tail));
       }
       const hot = Math.max(0, 1 - u * 6);
-      r.ribbonTop.strip(s.pts, wd, RS.Brush, cin[0] + hot * 2, cin[1] + hot * 1.6, cin[2] + hot, 1 - u * u);
+      r.ribbonTop.strip(s.pts, wd, RS.Brush, sc[0] + hot * 2, sc[1] + hot * 1.6, sc[2] + hot, 1 - u * u, n);
     }
-    for (const s of this.slashes) {
-      const n = s.pts.length / 2, u = s.t / SLASH_LIFE;
-      const wd = new Float32Array(n), dark = new Float32Array(n);
+    for (let si = 0; si < this.slashes.length; si++) {
+      const s = this.slashes[si];
+      const n = s.pts.length >> 1, u = s.t / SLASH_LIFE;
+      ensureScratch(n);
+      const wd = wdScratch, dark = darkScratch;
       for (let i = 0; i < n; i++) {
         const taper = Math.sin(Math.PI * (i + .5) / n) ** .6;
         wd[i] = HALF_W * .75 * (1 - u * .7) * taper;
         dark[i] = wd[i] * 2.1;
       }
-      r.ribbonTop.strip(s.pts, dark, RS.InkArrow, .03, .025, .035, .75 * (1 - u));
-      r.ribbonTop.strip(s.pts, wd, RS.Brush, 2.6, 2.6, 2.8, Math.min(1, (1 - u) * 1.6));
+      r.ribbonTop.strip(s.pts, dark, RS.InkArrow, .03, .025, .035, .75 * (1 - u), n);
+      r.ribbonTop.strip(s.pts, wd, RS.Brush, 2.6, 2.6, 2.8, Math.min(1, (1 - u) * 1.6), n);
     }
-    for (const s of this.stamps) {
-      const scale=s.scale*(s.reduced?1:1+.6*(1-clamp(s.t/.1,0,1)));
-      const a=Math.min(1,(1.6-s.t)/.5);
-      const color=BRUSH_COLORS[s.color];
-      const radius=s.radius*(s.reduced?1:1-.2*clamp(s.t/.1,0,1));
-      const ring:number[]=[];for(let i=0;i<=40;i++){const q=i/40*Math.PI*2;ring.push(s.x+Math.cos(q)*radius,s.y+Math.sin(q)*radius);}
-      r.ribbonTop.strip(ring,7,RS.InkArrow,.035,.025,.04,a*.65);
-      r.ribbonTop.strip(ring,3,RS.InkHalo,...color,a*.8);
-      if(s.white&&s.t<.15){r.bullets.add(s.x,s.y,0,s.radius,0,2,2,2,.55,0,0);s.white=false;}
-      const stampAlpha=Math.max(0,1-Math.max(0,s.t-.1)/.1);
-      r.top.add('fx_seal',{x:s.x,y:s.y,rot:s.rot,sx:scale,sy:scale,alpha:stampAlpha*.92,glow:.35,flash:!s.reduced&&s.t<.1?.6:0});
+    for (let si = 0; si < this.stamps.length; si++) {
+      const s = this.stamps[si];
+      const scale = s.scale * (s.reduced ? 1 : 1 + .6 * (1 - clamp(s.t / .1, 0, 1)));
+      const a = Math.min(1, (1.6 - s.t) / .5);
+      const color = BRUSH_COLORS[s.color];
+      const radius = s.radius * (s.reduced ? 1 : 1 - .2 * clamp(s.t / .1, 0, 1));
+      for (let i = 0; i <= 40; i++) {
+        const q = i / 40 * Math.PI * 2;
+        RING_SCRATCH[i * 2] = s.x + Math.cos(q) * radius;
+        RING_SCRATCH[i * 2 + 1] = s.y + Math.sin(q) * radius;
+      }
+      r.ribbonTop.strip(RING_SCRATCH, 7, RS.InkArrow, .035, .025, .04, a * .65, 41);
+      r.ribbonTop.strip(RING_SCRATCH, 3, RS.InkHalo, color[0], color[1], color[2], a * .8, 41);
+      if (s.white && s.t < .15) { r.bullets.add(s.x, s.y, 0, s.radius, 0, 2, 2, 2, .55, 0, 0); s.white = false; }
+      const stampAlpha = Math.max(0, 1 - Math.max(0, s.t - .1) / .1);
+      r.top.add('fx_seal', { x: s.x, y: s.y, rot: s.rot, sx: scale, sy: scale, alpha: stampAlpha * .92, glow: .35, flash: !s.reduced && s.t < .1 ? .6 : 0 });
     }
     this.paths.draw();
   }

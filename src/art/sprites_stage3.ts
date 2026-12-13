@@ -775,22 +775,11 @@ export const STAGE3_SPRITES: SpriteDef[] = [
   { id: 'e_drum', w: 64, h: 64, radius: 22, draw: drawDrumDrone, glow: glowDrumDrone },
   { id: 'e_lancer', w: 46, h: 76, radius: 14, draw: drawLancer, glow: glowLancer },
   { id: 'e_wingfort', w: 180, h: 130, radius: 55, draw: drawWingfort, glow: glowWingfort, anchors: { gun1: WF_GUNS[0], gun2: WF_GUNS[1], gun3: WF_GUNS[2], gun4: WF_GUNS[3] } },
-  { id: 'm_leigong', w: 320, h: 280, radius: 90, draw: drawLeigong, glow: glowLeigong, anchors: { hammerL: [-LG_HAMMER[0], LG_HAMMER[1]], hammerR: [LG_HAMMER[0], LG_HAMMER[1]], core: LG_C } },
-  {
-    id: 'b_kun_body', w: 520, h: 720, radius: 180, draw: drawKunBody, glow: glowKunBody,
-    anchors: {
-      finL: KUN_FIN_L, eyeL: KUN_EYE_L, mouth: KUN_MOUTH, blow: KUN_BLOW,
-      gun1: KUN_GUNS[0], gun2: KUN_GUNS[1], gun3: KUN_GUNS[2], gun4: KUN_GUNS[3], gun5: KUN_GUNS[4], gun6: KUN_GUNS[5],
-    },
-  },
-  { id: 'b_kun_fin', w: 200, h: 260, radius: 70, draw: drawKunFin, glow: glowKunFin, anchors: { root: KUN_FIN_ROOT } },
-  { id: 'b_kun_eye', w: 70, h: 70, radius: 30, draw: drawKunEye, glow: glowKunEye },
   { id: 'b_peng_body', w: 300, h: 380, radius: 90, draw: drawPengBody, glow: glowPengBody, anchors: { wingL: PENG_WING_L, core: [0, 20], beak: [0, 187] } },
   {
     id: 'b_peng_wing', w: 380, h: 300, radius: 110, draw: drawPengWing, glow: glowPengWing,
     anchors: { root: PENG_WING_ROOT, gun1: PW_GUNS[0], gun2: PW_GUNS[1], gun3: PW_GUNS[2] },
   },
-  { id: 'b_peng_core', w: 110, h: 110, radius: 46, draw: drawPengCore, glow: glowPengCore },
   { id: 'preview_kun', w: 800, h: 740, draw: (c) => previewKun(c, false), glow: (c) => previewKun(c, true) },
   { id: 'preview_peng', w: 960, h: 480, draw: (c) => previewPeng(c, false), glow: (c) => previewPeng(c, true) },
 ];

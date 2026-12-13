@@ -4,12 +4,21 @@ import { PK, type ParticleSpec } from '../gl/particles';
 import { RS, type RibbonBatch } from '../gl/ribbons';
 import type { WeaponColor } from '../types';
 import { MainGun } from './maingun';
+const RING_SCRATCH = new Float32Array(98);
 export const AURA_COLORS:Record<WeaponColor,[number,number,number]>={red:[1.8,.32,.045],purple:[.75,.26,1.7],blue:[.08,1.05,.92]};
-export function auraLine(batch:RibbonBatch,points:number[],width:number,color:readonly number[],alpha=.55,style=RS.Glow):void{
- for(let i=2;i<points.length;i+=2){batch.line(points[i-2],points[i-1],points[i],points[i+1],width,style,color[0],color[1],color[2],alpha);if(style===RS.Glow||style===RS.Trail)batch.line(points[i-2],points[i-1],points[i],points[i+1],Math.max(.7,width*.22),RS.AuraArc,color[0],color[1],color[2],alpha*.72);}
+export function auraLine(batch:RibbonBatch,points:ArrayLike<number>,width:number,color:readonly number[],alpha=.55,style=RS.Glow,count = points.length >> 1):void{
+ if(count<2)return;
+ batch.strip(points,width,style,color[0],color[1],color[2],alpha,count);
+ if(style===RS.Glow||style===RS.Trail)batch.strip(points,Math.max(.7,width*.22),RS.AuraArc,color[0],color[1],color[2],alpha*.72,count);
 }
 export function auraRing(batch:RibbonBatch,x:number,y:number,rx:number,ry:number,color:readonly number[],alpha=.5,phase=0,width=2):void{
- const pts:number[]=[];for(let i=0;i<=48;i++){const a=i/48*Math.PI*2;pts.push(x+Math.cos(a+phase)*rx,y+Math.sin(a+phase)*ry);}auraLine(batch,pts,width,color,alpha);
+ const step = Math.PI * 2 / 48;
+ for(let i=0;i<=48;i++){
+  const a=i*step+phase;
+  RING_SCRATCH[i*2]=x+Math.cos(a)*rx;
+  RING_SCRATCH[i*2+1]=y+Math.sin(a)*ry;
+ }
+ auraLine(batch,RING_SCRATCH,width,color,alpha,RS.Glow,49);
 }
 // 机身效果只写入专用 GPU 环形缓冲。发射后保留世界坐标，横移自然留下尾迹。
 export class Aura {
@@ -37,7 +46,10 @@ export class Aura {
   const w=this.w,p=w.player,fx=w.r.playerFx;
   if(!p.alive){if(this.ready||this.active)this.clear();return;}
   this.time+=dt;fx.time=this.time;fx.clearZone=[p.x,p.y,12];
-  this.lives=this.lives.filter(v=>v.end>this.time);this.active=this.lives.length;
+  let lw = 0;
+  for (let i = 0; i < this.lives.length; i++) { const v = this.lives[i]; if (v.end > this.time) this.lives[lw++] = v; }
+  this.lives.length = lw;
+  this.active = lw;
   if(!this.ready){this.color=p.weapon;this.ready=true;}
   if(this.color!==p.weapon){
    this.color=p.weapon;this.burst=.15;this.jump=0;fx.retireBefore=this.time;
@@ -46,13 +58,29 @@ export class Aura {
   }
   this.burst=Math.max(0,this.burst-dt);if(dt<=0)return;
   this.gun.update(dt);
-  this.bolts=this.bolts.filter(b=>(b.left-=dt)>0);this.jump+=dt;
-  // 保留紫色原有的近身跳雷伤害与普通敌弹清除规则。
+  let bw = 0;
+  for (let i = 0; i < this.bolts.length; i++) { const b = this.bolts[i]; if ((b.left -= dt) > 0) this.bolts[bw++] = b; }
+  this.bolts.length = bw;
+  this.jump+=dt;
+  // 保留紫色原有的近身跳雷伤害与普通敌弹清除规则（零数组分配水塘抽样）。
   if(this.color==='purple'&&this.jump>=1.5){
    this.jump%=1.5;
-   const candidates=[...w.enemies.filter(e=>w.targetable(e)&&Math.hypot(e.x-p.x,e.y-p.y)<=150),...w.bullets.list.filter(b=>!b.dead&&!b.hard&&b.delay<=0&&Math.hypot(b.x-p.x,b.y-p.y)<=150)];
-   const target=candidates[Math.floor(Math.random()*candidates.length)];
-   if(target){this.bolt(p.x,p.y,target.x,target.y,.18);if('hp'in target)w.damage(target,8,target.x,target.y,true,'purple');else{target.dead=true;w.fx.gold(target.x,target.y);}w.audio.sfx('thunder',{vol:.2});}
+   const r2 = 150 * 150;
+   let picked: (typeof w.enemies)[number] | (typeof w.bullets.list)[number] | null = null;
+   let seen = 0;
+   for (let i = 0; i < w.enemies.length; i++) {
+    const e = w.enemies[i];
+    if (!w.targetable(e)) continue;
+    const dx = e.x - p.x, dy = e.y - p.y;
+    if (dx * dx + dy * dy <= r2 && Math.random() * (++seen) < 1) picked = e;
+   }
+   for (let i = 0; i < w.bullets.list.length; i++) {
+    const b = w.bullets.list[i];
+    if (b.dead || b.hard || b.delay > 0) continue;
+    const dx = b.x - p.x, dy = b.y - p.y;
+    if (dx * dx + dy * dy <= r2 && Math.random() * (++seen) < 1) picked = b;
+   }
+   if(picked){this.bolt(p.x,p.y,picked.x,picked.y,.18);if('hp'in picked)w.damage(picked,8,picked.x,picked.y,true,'purple');else{picked.dead=true;w.fx.gold(picked.x,picked.y);}w.audio.sfx('thunder',{vol:.2});}
   }
   // 低画质按已有密度下降；长帧只补最多 50ms 的发射量，避免恢复时堆满粒子。
   const span=Math.min(dt,.05),level=.55+.45*(p.power-1)/3,density=Math.min(1,w.fx.density);

@@ -1,5 +1,6 @@
 // P4 B 批：数字键主动技能。持续时间与冷却使用真实战斗秒，菜单暂停不推进。
 import { HeavyCannon, CANNON_NAMES } from './heavy-cannon';
+import { publicURL } from '../core/assets';
 import { angleDiff, clamp, segDist2 } from '../core/math';
 import { CURVES } from '../ui/motion';
 import { PK } from '../gl/particles';
@@ -41,6 +42,10 @@ export class Skills {
  private mirrorAge=0;private pearls=0;
  private valveLeft=0;private rodAfter=0;
  private readiness=new Map<SkillId,boolean>();
+ private readonly slotsCache: SkillSlot[] = SKILL_IDS.map(id => ({
+  id, name: SKILL_RULES[id].name, key: SKILL_RULES[id].key, icon: publicURL(`art/icons/skills/${id}.png`),
+  cooldown: 0, cooldownMax: SKILL_RULES[id].cooldown, ready: false, visible: false, active: 0,
+ }));
  get mirrorPosition(){const p=this.w.player;let x=PLAY_W-p.x;if(Math.abs(x-p.x)<240)x=p.x<=PLAY_W/2?p.x+240:p.x-240;return{x:clamp(x,26,874),y:p.y};}
  constructor(readonly w:World){this.echo=new Player(w,true);this.cannon=new HeavyCannon(w);}
  get boosted(){return this.boostLeft>0;}
@@ -70,8 +75,8 @@ export class Skills {
   this.mirrorLeft=this.mirrorLeft<=dt+1e-9?0:this.mirrorLeft-dt;this.shieldLeft=this.shieldLeft<=dt+1e-9?0:this.shieldLeft-dt;this.mirrorFlash=Math.max(0,this.mirrorFlash-dt);
   if(mirrored&&!this.mirrorLeft)this.endMirror();if(rod&&!this.shieldLeft)this.rodAfter=.3;
   this.valveLeft=Math.max(0,this.valveLeft-dt);this.rodAfter=Math.max(0,this.rodAfter-dt);
-  if(readInput&&this.w.player.alive&&this.w.player.entering<=0)for(const id of SKILL_IDS)if(this.w.input.pressed(`skill${SKILL_RULES[id].key}` as 'skill1'))this.use(id);
-  for(const slot of this.slots()){if(this.w.player.alive&&this.w.player.entering<=0&&slot.visible&&slot.ready&&!this.readiness.get(slot.id as SkillId)&&['zhongpao','shenying','bilei'].includes(slot.id))this.w.audio.sfx('skill_unlock',{vol:.45});this.readiness.set(slot.id as SkillId,slot.ready);}
+  if(readInput&&this.w.player.alive&&this.w.player.entering<=0)for(const id of SKILL_IDS){const act=`skill${SKILL_RULES[id].key}` as 'skill1';if(this.w.input.buffered(act)&&this.use(id))this.w.input.consume(act);}
+  for(const slot of this.slots()){if(this.w.player.alive&&this.w.player.entering<=0&&slot.visible&&slot.ready&&!this.readiness.get(slot.id as SkillId)&&(slot.id==='zhongpao'||slot.id==='shenying'||slot.id==='bilei'))this.w.audio.sfx('skill_unlock',{vol:.45});this.readiness.set(slot.id as SkillId,slot.ready);}
  }
  use(id:SkillId):boolean{
   const p=this.w.player,w=this.w,rules=SKILL_RULES[id];
@@ -102,37 +107,60 @@ export class Skills {
   this.updateDecoys(realDt);
   if(this.mirrorLeft>0){this.mirrorAge+=realDt;this.echo.syncEcho(p);const pos=this.mirrorPosition,k=CURVES.cubic(clamp(this.mirrorAge/.3,0,1));this.echo.x=p.x+(pos.x-p.x)*k;this.echo.y=p.y;this.echo.updateEcho(dt);}
   this.cannon.update(dt>0?realDt:0);
-  for(const shot of this.returns){
-   const x=shot.x,y=shot.y;
-   if(shot.homing){if(!shot.target||!w.targetable(shot.target))shot.target=this.nearest(shot.x,shot.y,new Set());if(!shot.target){shot.y=-500;continue;}const angle=Math.atan2(shot.target.y-shot.y,shot.target.x-shot.x),speed=Math.hypot(shot.vx,shot.vy);shot.vx=Math.cos(angle)*speed;shot.vy=Math.sin(angle)*speed;}
-   shot.x+=shot.vx*dt;shot.y+=shot.vy*dt;
-   const e=w.shotHit(shot.x,shot.y,5,x,y);
-   if(e){this.deal(e,shot.damage);shot.y=-500;}
+  let rw = 0;
+  for (let i = 0; i < this.returns.length; i++) {
+   const shot = this.returns[i];
+   const x = shot.x, y = shot.y;
+   if (shot.homing) {
+    if (!shot.target || !w.targetable(shot.target)) shot.target = this.nearest(shot.x, shot.y, null);
+    if (!shot.target) continue;
+    const angle = Math.atan2(shot.target.y - shot.y, shot.target.x - shot.x), speed = Math.hypot(shot.vx, shot.vy);
+    shot.vx = Math.cos(angle) * speed; shot.vy = Math.sin(angle) * speed;
+   }
+   shot.x += shot.vx * dt; shot.y += shot.vy * dt;
+   const e = w.shotHit(shot.x, shot.y, 5, x, y);
+   if (e) { this.deal(e, shot.damage); continue; }
+   if (shot.x > -80 && shot.x < 980 && shot.y > -80 && shot.y < 1280) this.returns[rw++] = shot;
   }
-  this.returns=this.returns.filter(s=>s.x>-80&&s.x<980&&s.y>-80&&s.y<1280);
-  this.arcs=this.arcs.filter(a=>(a.left-=realDt)>0);this.flashes=this.flashes.filter(f=>(f.left-=realDt)>0);
+  this.returns.length = rw;
+  let aw = 0;
+  for (let i = 0; i < this.arcs.length; i++) { const a = this.arcs[i]; if ((a.left -= realDt) > 0) this.arcs[aw++] = a; }
+  this.arcs.length = aw;
+  let fw = 0;
+  for (let i = 0; i < this.flashes.length; i++) { const f = this.flashes[i]; if ((f.left -= realDt) > 0) this.flashes[fw++] = f; }
+  this.flashes.length = fw;
 
  }
  updateUnlocks(realDt:number):void {const w=this.w,p=w.player;
-  for(const u of this.unlocks){const old=u.age;u.age+=realDt;if(old<1&&u.age>=1){this.arrivalTimes[u.id]=w.presentationTime;w.ui.popup(p.x,p.y-60,`${SKILL_RULES[u.id].name} 已解锁`,'info',`skill:unlock:${u.id}`);}}
-  this.unlocks=this.unlocks.filter(u=>u.age<1.8);
+  let uw = 0;
+  for (let i = 0; i < this.unlocks.length; i++) {
+   const u = this.unlocks[i], old = u.age; u.age += realDt;
+   if (old < 1 && u.age >= 1) { this.arrivalTimes[u.id] = w.presentationTime; w.ui.popup(p.x, p.y - 60, `${SKILL_RULES[u.id].name} 已解锁`, 'info', `skill:unlock:${u.id}`); }
+   if (u.age < 1.8) this.unlocks[uw++] = u;
+  }
+  this.unlocks.length = uw;
  }
  private updateDecoys(dt:number):void {
   const w=this.w;
-  for(const d of this.decoys){const oldX=d.x,oldY=d.y;d.age+=dt;d.left=Math.max(0,d.expires-w.real);if(d.left<=1e-9||d.hits>=14)d.rushing=true;
-   if(d.age<.25){const k=CURVES.cubic(d.age/.25);d.x=d.fromX+(d.openX-d.fromX)*k;d.y=d.fromY+(d.openY-d.fromY)*k;continue;}
+  let dw = 0;
+  for (let i = 0; i < this.decoys.length; i++) {
+   const d = this.decoys[i];
+   const oldX=d.x,oldY=d.y;d.age+=dt;d.left=Math.max(0,d.expires-w.real);if(d.left<=1e-9||d.hits>=14)d.rushing=true;
+   if(d.age<.25){const k=CURVES.cubic(d.age/.25);d.x=d.fromX+(d.openX-d.fromX)*k;d.y=d.fromY+(d.openY-d.fromY)*k;this.decoys[dw++]=d;continue;}
    if(d.rushing){
-    const target=this.nearest(d.x,d.y,new Set());
+    const target=this.nearest(d.x,d.y,null);
     if(target){const dx=target.x-d.x,dy=target.y-d.y,dist=Math.hypot(dx,dy),k=Math.min(1,1200*dt/Math.max(.001,dist));d.x+=dx*k;d.y+=dy*k;
      if(w.hitSegment(target,oldX,oldY,d.x,d.y,24)||dist<=target.radius+24){this.explodeDecoy(d);d.left=-1;}}
     else{this.explodeDecoy(d);d.left=-1;}
+    if (d.left >= 0) this.decoys[dw++] = d;
     continue;
    }
    const p=w.player,b=this.pickBullet(d);let tx=clamp(p.x+d.dx,26,874),ty=Math.max(30,p.y+d.dy),speed=700;
    if(b){tx=b.x;ty=b.y;speed=1500;}
    const dx=tx-d.x,dy=ty-d.y,dist=Math.hypot(dx,dy);if(dist>1e-6){const k=Math.min(1,speed*dt/dist);d.x+=dx*k;d.y+=dy*k;}
+   if (d.left >= 0) this.decoys[dw++] = d;
   }
-  this.decoys=this.decoys.filter(d=>d.left>=0);
+  this.decoys.length = dw;
  }
  /** 各管一个方向：左右扇区各占一侧，前方扇区朝上；挑离主角最近的普通敌弹。 */
  private pickBullet(d:Decoy):Bullet|null{
@@ -147,32 +175,88 @@ export class Skills {
  }
  private explodeDecoy(d:Decoy):void {const w=this.w;w.fx.explosion(d.x,d.y,'m','fire');w.fx.shockwave(d.x,d.y,120,4,.3);w.audio.sfx('explode_m');for(let i=0;i<20;i++)w.fx.emit({x:d.x,y:d.y,vx:(Math.random()-.5)*240,vy:(Math.random()-.5)*240,life:.6,size:5,sizeEnd:0,r:.8,g:.65,b:.35,kind:PK.Shard});for(const e of w.enemies)if(w.targetable(e,true)&&Math.hypot(e.x-d.x,e.y-d.y)<=120+e.radius)this.deal(e,220);}
  private endMirror():void {const w=this.w,e=this.echo;for(let i=0;i<20;i++)w.fx.emitHigh({x:e.x,y:e.y,vx:(Math.random()-.5)*180,vy:(Math.random()-.5)*130,life:.65,size:15,sizeEnd:48,r:.55,g:.75,b:.85,a:.65,kind:PK.Smoke});
-  for(let i=0;i<this.pearls;i++){const a=i*Math.PI*2/Math.max(1,this.pearls),target=this.nearest(e.x,e.y,new Set());if(target)this.returns.push({x:e.x+Math.cos(a)*72,y:e.y+Math.sin(a)*72,vx:Math.cos(a)*700,vy:Math.sin(a)*700,homing:true,target,damage:45});}this.pearls=0;
+  for(let i=0;i<this.pearls;i++){const a=i*Math.PI*2/Math.max(1,this.pearls),target=this.nearest(e.x,e.y,null);if(target)this.returns.push({x:e.x+Math.cos(a)*72,y:e.y+Math.sin(a)*72,vx:Math.cos(a)*700,vy:Math.sin(a)*700,homing:true,target,damage:45});}this.pearls=0;
  }
- private nearest(x:number,y:number,seen:ReadonlySet<number>):Enemy|null{return this.w.enemies.filter(e=>!seen.has(e.id)&&this.w.targetable(e)&&e.x>=0&&e.x<=PLAY_W&&e.y>=0&&e.y<=PLAY_H).sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0]??null;}
+ private nearest(x:number,y:number,seen:ReadonlySet<number>|null):Enemy|null{
+  let best: Enemy | null = null, bd2 = Infinity;
+  for (let i = 0; i < this.w.enemies.length; i++) {
+   const e = this.w.enemies[i];
+   if (seen?.has(e.id) || e.x < 0 || e.x > PLAY_W || e.y < 0 || e.y > PLAY_H || !this.w.targetable(e)) continue;
+   const dx = e.x - x, dy = e.y - y, d2 = dx * dx + dy * dy;
+   if (d2 < bd2) { bd2 = d2; best = e; }
+  }
+  return best;
+ }
  private deal(e:Enemy,amount:number):void{const before=e.hp;this.w.damage(e,amount,e.x,e.y,true,'neutral');this.stats.damage+=Math.max(0,before-e.hp);}
  /** 子弹移动后、玩家碰撞前做扫掠拦截，高速弹也会命中替身与盾。 */
  intercept():void{
   const w=this.w,p=w.player;
-  for(const b of w.bullets.list){
-   if(b.dead||b.hard||b.age<b.delay)continue;
-   const ax=b.prevX,ay=b.prevY,bx=b.x,by=b.y;
-   if(this.shieldLeft>0){
-    const steps=Math.max(1,Math.ceil(Math.hypot(bx-ax,by-ay)/4));let point:{x:number;y:number}|null=null;
-    for(let i=0;i<=steps;i++){const x=ax+(bx-ax)*i/steps,y=ay+(by-ay)*i/steps;if(Math.hypot(x-p.x,y-p.y)<=this.shieldRadius+b.radius){point={x,y};break;}}
-    if(point){
-     const {x,y}=point;b.dead=true;this.stats.reflected++;
-     const e=w.enemies.filter(e=>w.targetable(e)&&Math.hypot(e.x-x,e.y-y)<=300).sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0];
-     if(e){this.arcs.push({pts:[x,y,(x+e.x)/2+14,(y+e.y)/2-10,e.x,e.y],left:.16});this.deal(e,15);w.fx.hit(e.x,e.y,[.6,1.2,1.8],3);}
-     this.flashes.push({x,y,left:.14});w.fx.burst(x,y,8,110,[.8,1.1,1.9],.2);continue;
+  const hasShield = this.shieldLeft > 0, hasDecoys = this.decoys.length > 0, hasMirror = this.mirrorLeft > 0;
+  if (!hasShield && !hasDecoys && !hasMirror) return;
+  const bodyR = p.sprite.w * .22;
+  for (let bi = 0; bi < w.bullets.list.length; bi++) {
+   const b = w.bullets.list[bi];
+   if (b.dead || b.hard || b.age < b.delay) continue;
+   const ax = b.prevX, ay = b.prevY, bx = b.x, by = b.y;
+   if (hasShield) {
+    const sr = this.shieldRadius + b.radius, sr2 = sr * sr;
+    if (segDist2(p.x, p.y, ax, ay, bx, by) <= sr2) {
+     const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 0.25));
+     let hx = bx, hy = by;
+     for (let i = 0; i <= steps; i++) {
+      const x = ax + (bx - ax) * i / steps, y = ay + (by - ay) * i / steps;
+      const dx = x - p.x, dy = y - p.y;
+      if (dx * dx + dy * dy <= sr2) { hx = x; hy = y; break; }
+     }
+     b.dead = true; this.stats.reflected++;
+     let bestE: Enemy | null = null, bestD2 = 300 * 300;
+     for (let ei = 0; ei < w.enemies.length; ei++) {
+      const e = w.enemies[ei];
+      if (!w.targetable(e)) continue;
+      const dx = e.x - hx, dy = e.y - hy, d2 = dx * dx + dy * dy;
+      if (d2 <= bestD2) { bestD2 = d2; bestE = e; }
+     }
+     if (bestE) { this.arcs.push({ pts: [hx, hy, (hx + bestE.x) / 2 + 14, (hy + bestE.y) / 2 - 10, bestE.x, bestE.y], left: .16 }); this.deal(bestE, 15); w.fx.hit(bestE.x, bestE.y, [.6, 1.2, 1.8], 3); }
+     this.flashes.push({ x: hx, y: hy, left: .14 }); w.fx.burst(hx, hy, 8, 110, [.8, 1.1, 1.9], .2);
+     continue;
     }
    }
-   for(const d of this.decoys)if(d.hits<14&&segDist2(d.x,d.y,ax,ay,bx,by)<(p.sprite.w*.22+b.radius)**2){b.dead=true;d.hits++;this.stats.decoyHits++;w.fx.burst(b.x,b.y,5,70,[1.5,.6,.12],.15);if(d.hits===14)d.rushing=true;break;}
-   if(!b.dead&&this.mirrorLeft>0&&segDist2(this.echo.x,this.echo.y,ax,ay,bx,by)<(p.sprite.w*.22+b.radius)**2){b.dead=true;this.mirrorFlash=.12;this.pearls=Math.min(20,this.pearls+1);w.fx.shockwave(this.echo.x,this.echo.y,75,1.5,.25);}
-
+   const br2 = (bodyR + b.radius) ** 2;
+   for (let di = 0; di < this.decoys.length; di++) {
+    const d = this.decoys[di];
+    if (d.hits < 14 && segDist2(d.x, d.y, ax, ay, bx, by) < br2) {
+     b.dead = true; d.hits++; this.stats.decoyHits++; w.fx.burst(b.x, b.y, 5, 70, [1.5, .6, .12], .15);
+     if (d.hits === 14) d.rushing = true;
+     break;
+    }
+   }
+   if (!b.dead && hasMirror && segDist2(this.echo.x, this.echo.y, ax, ay, bx, by) < br2) {
+    b.dead = true; this.mirrorFlash = .12; this.pearls = Math.min(20, this.pearls + 1); w.fx.shockwave(this.echo.x, this.echo.y, 75, 1.5, .25);
+   }
   }
  }
- slots():SkillSlot[]{return SKILL_IDS.map(id=>({id,name:id==='zhongpao'?CANNON_NAMES[this.cannon.color??this.w.player.weapon]:SKILL_RULES[id].name,key:SKILL_RULES[id].key,icon:`/art/icons/skills/${id}.png`,cooldown:this.cooldowns[id],cooldownMax:SKILL_RULES[id].cooldown*(id==='zhongpao'?1:this.w.skillCooldownScale),ready:id==='zhongpao'?this.cannonCharges>0&&!this.cannon.active:this.cooldowns[id]===0,visible:this.unlocked.has(id)&&!this.unlocks.some(u=>u.id===id&&u.age<1),active:id==='chaifa'?this.boostLeft:id==='shenying'?this.mirrorLeft:id==='bilei'?this.shieldLeft:0,value:id==='zhongpao'?`${this.cannonCharges}/${this.cannonMaxCharges} 发`:undefined,fill:id==='zhongpao'?1-this.cooldowns.zhongpao/SKILL_RULES.zhongpao.cooldown:undefined,unlocking:this.unlocks.some(u=>u.id===id&&u.age>=1)}));}
+ slots(): SkillSlot[] {
+  const out = this.slotsCache;
+  const cdScale = this.w.skillCooldownScale;
+  for (let i = 0; i < SKILL_IDS.length; i++) {
+   const id = SKILL_IDS[i], slot = out[i];
+   let pendingUnlock = false, unlocking = false;
+   for (let j = 0; j < this.unlocks.length; j++) {
+    const u = this.unlocks[j];
+    if (u.id === id) { if (u.age < 1) pendingUnlock = true; else unlocking = true; }
+   }
+   slot.name = id === 'zhongpao' ? CANNON_NAMES[this.cannon.color ?? this.w.player.weapon] : SKILL_RULES[id].name;
+   slot.cooldown = this.cooldowns[id];
+   slot.cooldownMax = SKILL_RULES[id].cooldown * (id === 'zhongpao' ? 1 : cdScale);
+   slot.ready = id === 'zhongpao' ? this.cannonCharges > 0 && !this.cannon.active : this.cooldowns[id] === 0;
+   slot.visible = this.unlocked.has(id) && !pendingUnlock;
+   slot.active = id === 'chaifa' ? this.boostLeft : id === 'shenying' ? this.mirrorLeft : id === 'bilei' ? this.shieldLeft : 0;
+   slot.value = id === 'zhongpao' ? `${this.cannonCharges}/${this.cannonMaxCharges} 发` : undefined;
+   slot.fill = id === 'zhongpao' ? 1 - this.cooldowns.zhongpao / SKILL_RULES.zhongpao.cooldown : undefined;
+   slot.unlocking = unlocking;
+  }
+  return out;
+ }
  draw():void{
   const w=this.w,p=w.player,r=w.r;
   for(const d of this.decoys){const k=clamp(d.age/.25,0,1),sx=.7*Math.max(.06,Math.abs(Math.cos((1-k)*Math.PI*2))),rot=Math.sin(w.real*2+d.vx)*.12;

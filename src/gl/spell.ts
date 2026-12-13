@@ -3,6 +3,7 @@
 import { PLAY_H, PLAY_W } from '../types';
 import { BombSprites } from './bomb-sprites';
 import { FS_TRI_VS, Program, fullscreen, type GL } from './util';
+import { publicURL } from '../core/assets';
 
 /** 三色招式：0 朱、1 青、2 紫。字形遮罩、招式名、边光色、暗底色。 */
 export const SPELL_THEMES = [
@@ -274,11 +275,11 @@ export class SpellLayer {
     // 立绘异步加载，未到时画 1x1 透明。
     this.upload(this.portraitTex, null, false);
     const img = new Image();
-    img.src = '/art/portraits/xiaoman/smug.png';
+    img.src = publicURL('art/portraits/xiaoman/smug.png');
     img.decode().then(() => this.upload(this.portraitTex, img, false)).catch((e) => console.warn('立绘加载失败', e));
     ['zhu', 'blue', 'purple'].forEach((n, i) => {
       const t = gl.createTexture()!; this.ultTex.push(t); this.upload(t, null, false);
-      const im = new Image(); im.src = `/art/portraits/xiaoman/ult-${n}.png`;
+      const im = new Image(); im.src = publicURL(`art/portraits/xiaoman/ult-${n}.png`);
       im.decode().then(() => { this.upload(t, im, true); this.ultOk[i] = true; }).catch(() => { /* 缺图沿用旧立绘 */ });
     });
     this.refreshBrushMasks();
@@ -287,6 +288,7 @@ export class SpellLayer {
   private upload(tex: WebGLTexture, src: TexImageSource | null, mip: boolean): void {
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
     if (src) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
@@ -323,25 +325,29 @@ export class SpellLayer {
     this.upload(tex, c, false);
   }
 
-  /** 毛笔字贴图出现后换上；每 20 秒最多重试一次。 */
+  /** 毛笔字贴图批量加载后整批只上传 1 次纹理与 mipmap，全部就位后释放 CPU 画布。 */
   refreshBrushMasks(): void {
     const now = performance.now();
     SPELL_THEMES.forEach((th, t) => {
       const m = this.masks[t];
       if (m.loaded.size === 5 || now - m.lastTry < 20000) return;
       m.lastTry = now;
-      th.files.forEach(async (name, i) => {
-        if (m.loaded.has(i)) return;
-        try {
-          const img = new Image();
-          img.src = `/art/lettering/mantra/${name}.png`;
-          await img.decode();
-          m.loaded.add(i); this.source[t][i] = 'brush';
-          const ctx = m.canvas.getContext('2d')!;
-          ctx.clearRect(i * 256, 0, 256, 256);
-          ctx.drawImage(img, i * 256, 0, 256, 256);
+      void Promise.allSettled(th.files.map(async (name, i) => {
+        if (m.loaded.has(i)) return false;
+        const img = new Image();
+        img.src = publicURL(`art/lettering/mantra/${name}.png`);
+        await img.decode();
+        m.loaded.add(i);
+        this.source[t][i] = 'brush';
+        const ctx = m.canvas.getContext('2d')!;
+        ctx.clearRect(i * 256, 0, 256, 256);
+        ctx.drawImage(img, i * 256, 0, 256, 256);
+        return true;
+      })).then((res) => {
+        if (res.some((r) => r.status === 'fulfilled' && r.value)) {
           this.upload(m.tex, m.canvas, true);
-        } catch { /* 文件还没有，沿用系统字体遮罩 */ }
+          if (m.loaded.size === 5) m.canvas.width = m.canvas.height = 0;
+        }
       });
     });
   }
@@ -374,10 +380,10 @@ export class SpellLayer {
     const n = this.glyphs.length;
     if (!n) return;
     for (let i = 0; i < n; i++) {
-      const g = this.glyphs[i];
-      this.A.set([g.x, g.y, g.size, g.cell], i * 4);
-      this.B.set([g.dx, g.dy, g.stretch, g.alpha], i * 4);
-      this.C.set([g.heat, g.flash, g.spread, g.cell * 1.7 + 0.3], i * 4);
+      const g = this.glyphs[i], o = i * 4;
+      this.A[o] = g.x; this.A[o + 1] = g.y; this.A[o + 2] = g.size; this.A[o + 3] = g.cell;
+      this.B[o] = g.dx; this.B[o + 1] = g.dy; this.B[o + 2] = g.stretch; this.B[o + 3] = g.alpha;
+      this.C[o] = g.heat; this.C[o + 1] = g.flash; this.C[o + 2] = g.spread; this.C[o + 3] = g.cell * 1.7 + 0.3;
     }
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.progGlyph.use().set('uA', this.A).set('uB', this.B).set('uC', this.C).set('uTime', time).set('uTheme', this.theme).tex('uMask', this.masks[this.theme].tex);

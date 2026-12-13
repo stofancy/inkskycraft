@@ -198,9 +198,11 @@ export class Fluid {
   private splats = new Float32Array(4096 * FLOATS);
   private nSplats = 0;
   private dyeSplats = 0;
+  private activeT = 0;
+  private texel: [number, number] = [0, 0];
   simW = 0; simH = 0; dyeW = 0; dyeH = 0;
   curlK = 18;
-  iterations = 24;
+  iterations = 14;
   /** 墨向下漂移速度（单位/秒，随滚动速度设置）。 */
   drift = 40;
   inkDecay = 0.3;
@@ -209,9 +211,11 @@ export class Fluid {
   opacity = 1;
 
   constructor(readonly gl: GL, quality: 'high' | 'ultra') {
-    const [sw, dw] = quality === 'ultra' ? [288, 1350] : [144, 600];
+    const [sw, dw] = quality === 'ultra' ? [256, 900] : [144, 600];
+    this.iterations = quality === 'ultra' ? 14 : 10;
     this.simW = sw; this.simH = Math.round(sw * 4 / 3);
     this.dyeW = dw; this.dyeH = Math.round(dw * 4 / 3);
+    this.texel = [1 / this.simW, 1 / this.simH];
     const L = gl.LINEAR;
     this.vel = new DoubleTarget(gl, this.simW, this.simH, 'rg16f', L);
     this.pres = new DoubleTarget(gl, this.simW, this.simH, 'r16f', gl.NEAREST);
@@ -248,29 +252,36 @@ export class Fluid {
     const o = this.nSplats++ * FLOATS, D = this.splats;
     D[o] = s.x / PLAY_W; D[o + 1] = 1 - s.y / PLAY_H; D[o + 2] = s.r; D[o + 3] = s.radial ? 1 : 0;
     D[o + 4] = s.vx ?? 0; D[o + 5] = s.radial ? 0 : -(s.vy ?? 0); D[o + 6] = 0; D[o + 7] = 0;
-    const ink = s.ink ?? [0, 0, 0, 0];
-    D[o + 8] = ink[0] * ink[3]; D[o + 9] = ink[1] * ink[3]; D[o + 10] = ink[2] * ink[3]; D[o + 11] = ink[3];
-    const g = s.glow ?? [0, 0, 0];
-    D[o + 12] = g[0]; D[o + 13] = g[1]; D[o + 14] = g[2]; D[o + 15] = 0;
-    if (s.ink || s.glow) this.dyeSplats++;
+    const ink = s.ink;
+    if (ink) { D[o + 8] = ink[0] * ink[3]; D[o + 9] = ink[1] * ink[3]; D[o + 10] = ink[2] * ink[3]; D[o + 11] = ink[3]; }
+    else { D[o + 8] = 0; D[o + 9] = 0; D[o + 10] = 0; D[o + 11] = 0; }
+    const g = s.glow;
+    if (g) { D[o + 12] = g[0]; D[o + 13] = g[1]; D[o + 14] = g[2]; D[o + 15] = 0; }
+    else { D[o + 12] = 0; D[o + 13] = 0; D[o + 14] = 0; D[o + 15] = 0; }
+    if (ink || g) { this.dyeSplats++; this.activeT = 12; }
+    else if (this.activeT < 2) this.activeT = 2;
   }
 
   clear(): void {
     for (const t of [this.vel, this.pres, this.ink, this.glow]) { t.read.bind([0, 0, 0, 0]); t.write.bind([0, 0, 0, 0]); }
     this.nSplats = 0;
+    this.dyeSplats = 0;
+    this.activeT = 0;
   }
 
-  private pass(p: Program, target: Target): void {
+  private pass(target: Target): void {
     target.bind();
-    p.use();
     fullscreen(this.gl);
   }
 
   step(dt: number): void {
     const gl = this.gl;
     if (dt <= 0) return;
+    // 无墨/速度注入且已自然衰减完毕时进入休眠，彻底免去静默期每帧 34 个全屏 pass
+    if (!this.nSplats && this.activeT <= 0) return;
+    this.activeT = Math.max(0, this.activeT - dt);
     gl.disable(gl.BLEND);
-    const texel = [1 / this.simW, 1 / this.simH];
+    const tx = this.texel[0], ty = this.texel[1];
     // 注入
     if (this.nSplats) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.splatVbo);
@@ -279,11 +290,15 @@ export class Fluid {
       gl.blendFunc(gl.ONE, gl.ONE);
       this.pSplat.use().set('uWorld', PLAY_W, PLAY_H);
       gl.bindVertexArray(this.splatVao);
-      const targets: [Target, number][] = [[this.vel.read, 0]];
-      if (this.dyeSplats) targets.push([this.ink.read, 1], [this.glow.read, 2]);
-      for (const [t, id] of targets) {
-        t.bind();
-        this.pSplat.set('uTarget', id);
+      this.vel.read.bind();
+      this.pSplat.set('uTarget', 0);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nSplats);
+      if (this.dyeSplats) {
+        this.ink.read.bind();
+        this.pSplat.set('uTarget', 1);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nSplats);
+        this.glow.read.bind();
+        this.pSplat.set('uTarget', 2);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nSplats);
       }
       gl.bindVertexArray(null);
@@ -292,42 +307,44 @@ export class Fluid {
       this.dyeSplats = 0;
     }
     // 涡量
-    this.pCurl.use().set('uTexel', texel).tex('uVel', this.vel.read.tex);
-    this.pass(this.pCurl, this.curl);
-    this.pVort.use().set('uTexel', texel).set('uCurlK', this.curlK).set('uDt', dt).tex('uVel', this.vel.read.tex).tex('uCurl', this.curl.tex);
-    this.pass(this.pVort, this.vel.write);
+    this.pCurl.use().set('uTexel', tx, ty).tex('uVel', this.vel.read.tex);
+    this.pass(this.curl);
+    this.pVort.use().set('uTexel', tx, ty).set('uCurlK', this.curlK).set('uDt', dt).tex('uVel', this.vel.read.tex).tex('uCurl', this.curl.tex);
+    this.pass(this.vel.write);
     this.vel.swap();
-    // 投影
-    this.pDiv.use().set('uTexel', texel).tex('uVel', this.vel.read.tex);
-    this.pass(this.pDiv, this.div);
+    // 投影（压力循环外一次性绑定 program，免循环内重复 useProgram）
+    this.pDiv.use().set('uTexel', tx, ty).tex('uVel', this.vel.read.tex);
+    this.pass(this.div);
     this.pScale.use().set('uK', 0.8).tex('uSrc', this.pres.read.tex);
-    this.pass(this.pScale, this.pres.write);
+    this.pass(this.pres.write);
     this.pres.swap();
-    this.pPres.use().set('uTexel', texel).tex('uDiv', this.div.tex);
+    this.pPres.use().set('uTexel', tx, ty).tex('uDiv', this.div.tex);
     for (let i = 0; i < this.iterations; i++) {
       this.pPres.tex('uP', this.pres.read.tex);
-      this.pass(this.pPres, this.pres.write);
+      this.pass(this.pres.write);
       this.pres.swap();
     }
-    this.pGrad.use().set('uTexel', texel).set('uDamp', Math.exp(-this.velDamp * dt)).tex('uP', this.pres.read.tex).tex('uVel', this.vel.read.tex);
-    this.pass(this.pGrad, this.vel.write);
+    this.pGrad.use().set('uTexel', tx, ty).set('uDamp', Math.exp(-this.velDamp * dt)).tex('uP', this.pres.read.tex).tex('uVel', this.vel.read.tex);
+    this.pass(this.vel.write);
     this.vel.swap();
     // 平流
     this.pAdvect.use().set('uWorld', PLAY_W, PLAY_H).set('uDt', dt).set('uDrift', 0, 0).set('uDecay', 1).set('uClampA', 0)
       .tex('uVel', this.vel.read.tex).tex('uSrc', this.vel.read.tex);
-    this.pass(this.pAdvect, this.vel.write);
+    this.pass(this.vel.write);
     this.vel.swap();
     this.pAdvect.set('uDrift', 0, -this.drift).set('uDecay', Math.exp(-this.inkDecay * dt)).set('uClampA', 1)
       .tex('uVel', this.vel.read.tex).tex('uSrc', this.ink.read.tex);
-    this.pass(this.pAdvect, this.ink.write);
+    this.pass(this.ink.write);
     this.ink.swap();
     this.pAdvect.set('uDecay', Math.exp(-this.glowDecay * dt)).set('uClampA', 0).tex('uSrc', this.glow.read.tex);
-    this.pass(this.pAdvect, this.glow.write);
+    this.pass(this.glow.write);
     this.glow.swap();
+    if (this.activeT <= 0) this.clear();
   }
 
   /** 把墨与光合成进当前绑定的目标（需预乘混合）。 */
   composite(time: number, glowMul = 1): void {
+    if (this.activeT <= 0) return;
     this.pComp.use()
       .set('uTexel', 1 / this.dyeW, 1 / this.dyeH)
       .set('uOpacity', this.opacity)
