@@ -62,6 +62,12 @@ export function playNine(seed=1745,learn=true) {
         const lead=flock.reduce((best,e)=>!best||e.y>best.y?e:best,null);
         if(lead)aim=lead.x;
         gun=wave<3?1:wave<6?2:3;
+        const order=n.order;
+        if(order&&!pen&&p.ink>.36&&order.until-w.t>0.22){
+          const {x,y,r}=order;
+          stroke(36,k=>[x+r*Math.sin(2*Math.PI*k),y-r*Math.cos(2*Math.PI*k)]);
+          if(pen)log('圈令',wave+1,n.defeated,n.quota);
+        }
         if(lead&&!pen&&p.ink>.64 && frame-lastCut>100){
           const row=flock.filter(e=>Math.abs(e.y-lead.y)<92);
           if(row.length>=2 || elapsed>90){
@@ -116,6 +122,7 @@ export function playNine(seed=1745,learn=true) {
       const row=pattern.at(-1);
       if(row && row.seal===undefined && n.marks.length>=row.wave){
         row.seal=n.marks[row.wave-1];
+        if(wave%3!==2 && n.countered)row.order=true;
         row.battle=+(w.t-row.t).toFixed(2);
         row.lives=p.lives;
         row.gold=!!n.gold[Math.floor((row.wave-1)/3)];

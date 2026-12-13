@@ -7,9 +7,9 @@ const fmt = (score:number) => score.toLocaleString('en-US');
 const counters = ['横移引扑或圈封醒狮','在紫影回击前击碎它','三羽回击金乌的日蚀'];
 export function nineGoal(s:NonNullable<HudState['nine']>) {
   const won = s.quota && s.defeated>=s.quota;
-  const count = s.quota ? won ? '达标 <b>'+s.defeated+' 架</b>' : '击破 <b>'+s.defeated+' / '+s.quota+'</b>'
+  const count = s.quota ? s.countered ? '收令 <b>得印</b>' : won ? '达标 <b>'+s.defeated+' 架</b>' : '击破 <b>'+s.defeated+' / '+s.quota+'</b>'
     : '阵印 <b>'+s.seals+' / 9</b>';
-  const tip = s.quota ? '已得 ' + s.seals + ' 印 · ' + s.gold + ' 金'
+  const tip = s.order ? '或圈住令牌得印' : s.quota ? '已得 ' + s.seals + ' 印 · ' + s.gold + ' 金'
     : s.countered ? '破招 · 击破得金印' : counters[Math.floor((s.wave-1)/3)];
   return '<div class="rescue-count'+(won?' nine-met':'')+'">'+count+'</div><div class="rescue-effect">'+tip+'</div>';
 }

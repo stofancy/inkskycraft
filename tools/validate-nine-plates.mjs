@@ -57,9 +57,13 @@ async function trial(difficulty,gun=0,learn=true) {
           }
           throw Error('九阵没有结束 '+__game.state+' '+__game.world.currentCheckpoint);
         });
-        assert.ok(stats.cleared && stats.stamps.length===9,'未打过九阵 '+difficulty+' '+seed);
-        assert.ok(stats.stamps.filter(Boolean).length>=8,'错过两枚以上的印 '+difficulty+' '+seed);
-        assert.deepEqual(stats.gold,[true,true,true],'阵主无法夺金 '+difficulty+' '+seed);
+        const detail=difficulty+' '+seed+' '+stats.stamps.map(v=>Number(v)).join('')+' 余命 '+stats.lives;
+        assert.ok(stats.cleared && stats.stamps.length===9,'未打过九阵 '+detail);
+        assert.ok(stats.stamps.filter(Boolean).length>=8,'错过两枚以上的印 '+detail);
+        assert.deepEqual(stats.gold,[true,true,true],'阵主无法夺金 '+detail);
+        if(learn && difficulty==='normal' && seed===9999) {
+          assert.ok(stats.pattern[6].order && stats.pattern[6].seal,'击破战鼓后未收令');
+        }
         assert.equal(stats.skills.length,2);
         for(const art of stats.skills){
           assert.equal(art.id.startsWith('nine-'),learn,difficulty+' '+seed+' 选招有误 '+art.name);

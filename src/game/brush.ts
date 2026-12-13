@@ -69,6 +69,8 @@ export class Brush {
   private penOrigin(): [number, number, number?] {
     const { trial, bridge, player, input, enemies } = this.w;
     const left = input.axisX < 0;
+    const order=this.w.nine?.order;
+    if (order && !input.axisX && !input.axisY) return [order.x, order.y-order.r, order.r];
     if (trial?.kind === 'bridge' || (bridge && bridge.plan.resolved < 0)) {
       return [BANKS[left ? 1 : 0], DECK];
     }
@@ -265,6 +267,7 @@ export class Brush {
     this.startInk = this.w.player.ink;
     this.quietIn = 0;
     this.pts = [x, y];
+    this.w.nine?.startStroke(this.pts);
     this.spds = [0];
     this.w.audio.sfx('brush_start', this.w.race ? { vol: .38 } : undefined);
     this.w.audio.sfx('bullet_time', { vol: 0.45 });
@@ -526,6 +529,8 @@ export class Brush {
     // 成墙后由墙体接管这一笔，朱砂余迹和流体光点都不应盖住拦弹状态。
     if (!loops.length && !w.trial && w.riposte.wall(pts, bb)) this.strokes.pop();
     w.mantra.aimStroke(pts, hitSet, loops);
+    // 一笔圈中领队时，当笔也能接住刚落下的令。
+    w.nine?.collectOrder(pts,loops);
     w.progression.onBrushRelease(pts, credit, erased + sealedBullets, sealedEnemies, loops, cut);
     w.shop.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies, loops);
     w.combos.record('brushRelease');

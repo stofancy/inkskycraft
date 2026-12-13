@@ -227,6 +227,40 @@ try {
     });
     assert.deepEqual(check.records,lost.records);
     assert.equal(check.mode,undefined);assert.equal(check.stage,1);assert.equal(check.gl,0);
+    // 钟舟提前被击破、击落数尚未达标。检查键盘走笔和触屏手画都能收令。
+    const pos=await page.evaluate(()=>{
+      const g=__game, w=g.world;
+      g.onQuitToTitle();g.onNineStart(9999);
+      w.player.autoFire=false;w.player.invuln=100;
+      untilState('钟舟入场',()=>w.nine.index===1 && w.enemies.some(e=>e.def.sprite==='e_bellboat' && !e.dead && e.y>135));
+      const a=w.enemies.find(e=>e.def.sprite==='e_bellboat' && !e.dead);
+      w.damage(a,9999,a.x,a.y,true,'purple');
+      frames(14);
+      const o=w.nine.order,{x,y,w:width,h:height}=g.r.playCss;
+      return {o,x,y,width,height};
+    });
+    assert.ok(pos.o);
+    await shot('08-order');
+    if(mobile){
+      const cdp=await page.createCDPSession();
+      const finger=(type,...pts)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:pts});
+      const circle=k=>({x:Math.round(pos.x+(pos.o.x+pos.o.r*Math.sin(k*Math.PI/6))*pos.width/900),
+        y:Math.round(pos.y+(pos.o.y-pos.o.r*Math.cos(k*Math.PI/6))*pos.height/1200),id:1});
+      await finger('touchStart',circle(0));
+      for(let i=1;i<=12;i++){await finger('touchMove',circle(i));await step(2);}
+      await shot('09-order-release');
+      await finger('touchEnd');
+      await cdp.detach();
+    }else{
+      await page.keyboard.down('KeyC');await step(61);
+      assert.ok(await page.evaluate(()=>__game.world.brush.tracing));
+      await shot('09-order-release');
+      await page.keyboard.up('KeyC');
+    }
+    await step(8);
+    const won=await status();
+    assert.ok(won.stamp[1] && won.wave.defeated<won.wave.quota && won.wave.countered,'未收令 '+JSON.stringify(won.wave));
+    await shot('10-order-success');
     if(!mobile)await padLessons(page);
     assert.deepEqual(errors,[]);
     console.log(view.width,'九阵试锋',end.records.best);

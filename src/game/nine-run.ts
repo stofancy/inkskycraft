@@ -1,6 +1,6 @@
 // 九阵试锋。每域两道敌阵、一场对决。只抽阵容与先手，画面粒子和前一局的随机数不参与抽阵。
 import type { Difficulty } from '../core/difficulty';
-import { Rng } from '../core/math';
+import { clamp, extractLoops, pointInPoly, Rng } from '../core/math';
 import { Scope, type Co } from '../core/tasks';
 import { lionDance } from '../stages/nine-lion';
 import { koiDance } from '../stages/nine-koi';
@@ -9,7 +9,7 @@ import { retreat } from '../stages/retreat';
 import { mountainEncounter, STAGE1_ENCOUNTERS } from '../stages/stage1';
 import { riverEncounter, STAGE2_ENCOUNTERS } from '../stages/stage2';
 import { skyEncounter, STAGE3_ENCOUNTERS } from '../stages/stage3';
-import type { EnemyDef } from './enemy';
+import type { Enemy, EnemyDef } from './enemy';
 import type { World } from './world';
 import { lessonFor } from './nine-arts';
 
@@ -82,6 +82,9 @@ export function nineRecords(diff:Difficulty): {best?:NineScore; last?:NineScore}
   } catch { return {}; }
 }
 
+// 领队倒下时，追击溃散的僚机和直接收令都能得印。令牌本身不能被火力吃掉。
+export interface CommandSeal { x:number; y:number; r:number; from:number; until:number }
+
 export class NineRun {
   readonly route: ReturnType<typeof nineRoute>;
   readonly marks:boolean[] = [];
@@ -93,6 +96,8 @@ export class NineRun {
   done = false;
   private streak = 0;
   private shortfall?:number;
+  private dropped?:CommandSeal;
+  private drawing?:{pts:number[]; count:number; ready:boolean};
   constructor(private w:World, readonly seed:number) {
     this.route = nineRoute(seed);
     w.player.power = 3;
@@ -108,8 +113,48 @@ export class NineRun {
     return lessonFor(this.route[Math.floor(this.index/3)].waves[1][1]);
   }
 
+  defeat(e:Enemy) {
+    if (!this.quota || this.marks.length>this.index) return;
+    this.defeated++;
+    if (this.defeated>=this.quota || this.countered) return;
+    const key=e.def.sprite;
+    if (key!=='e_drum' && key!=='e_bellboat' && key!=='e_junk') return;
+    this.dropped={x:clamp(e.x,110,790),y:clamp(e.y,130,850),r:84,from:this.w.t,until:this.w.t+2.7};
+    if (this.w.brush.active) this.startStroke(this.w.brush.pts);
+  }
+
+  private orderFor(pts:number[]) {
+    if (this.countered || this.defeated>=this.quota || !this.dropped) return;
+    if (this.w.t<this.dropped.until || this.drawing?.pts===pts) return this.dropped;
+  }
+
+  get order() { return this.orderFor(this.w.brush.pts); }
+
+  // 倒计时内起笔就能画完这一笔。松手、取消后画笔会替换整条点列，新的一笔不能续期。
+  startStroke(pts:number[]) {
+    this.drawing=this.order ? {pts,count:0,ready:false} : undefined;
+  }
+
+  get orderReady() {
+    const o=this.order, d=this.drawing;
+    if (!o || !d || d.pts!==this.w.brush.pts) return false;
+    if (d.count!==d.pts.length) {
+      d.count=d.pts.length;
+      d.ready=extractLoops(d.pts).some(loop=>pointInPoly(o.x,o.y,loop));
+    }
+    return d.ready;
+  }
+
+  collectOrder(pts:number[],loops:number[][]) {
+    const o=this.orderFor(pts);
+    this.drawing=undefined;
+    if (!o || !loops.some(loop=>pointInPoly(o.x,o.y,loop))) return;
+    this.countered=true;
+    this.w.fx.shockwave(o.x,o.y,196,5,.42);
+  }
+
   get hud() {
-    return {wave:this.index+1, quota:this.quota, defeated:this.defeated,
+    return {wave:this.index+1, quota:this.quota, defeated:this.defeated, order:!!this.order,
       seals:this.marks.filter(Boolean).length, countered:this.countered, gold:this.gold.filter(Boolean).length};
   }
 
@@ -122,7 +167,7 @@ export class NineRun {
       const golden = this.countered && !this.quota;
       w.addScore(this.streak * 2500 + (golden ? 12500 : 0));
       w.sfx('counter_success',{vol:.58});
-      w.ui.popup(450,420,golden ? '夺得金印' : this.streak===1 ? '得印' : '连得 ' + this.streak + ' 印','chain');
+      w.ui.popup(450,420,golden ? '夺得金印' : this.countered ? '收令 · 夺印' : this.streak===1 ? '得印' : '连得 ' + this.streak + ' 印','chain');
     } else w.ui.popup(450,420,this.index===8 ? '未得印' : '失印 · 下一阵','info');
   }
 
@@ -152,9 +197,10 @@ export class NineRun {
     // 领队招来的跟随攻击有独立协程。下阵入场前一并收走，防止追击跨场。
     const scope = new Scope(w.root);
     scope.run((function* () { yield* wave; ended = true; })());
-    yield* w.until(()=>ended);
+    yield* w.until(()=>this.countered || (ended && !this.order));
     scope.cancel();
-    this.award(this.defeated >= this.quota);
+    this.dropped=this.drawing=undefined;
+    this.award(this.countered || this.defeated >= this.quota);
     w.clearThreats(false);
     yield* retreat(w,.24);
     yield* w.wait(.64);

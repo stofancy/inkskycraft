@@ -1,7 +1,33 @@
 // 画在攻击实际落点。只标下一次可操作的位置，不遮住来弹和机心。
 import { clamp, TAU } from '../core/math';
+import type { CommandSeal } from '../game/nine-run';
 import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
+
+// 指挥令的外圈是笔迹范本，内圈从十二点起逐渐退去。文字在横屏和窄屏都留在战场内。
+export function drawCommandSeal(c:CanvasRenderingContext2D,w:World,o:CommandSeal) {
+  const {x,y,r}=o, now=w.t;
+  const traced=w.nine?.orderReady;
+  const left=clamp((o.until-now)/(o.until-o.from),0,1);
+  const accent=traced?'#adffe1':left<.3?'#ffb061':'#ffe18a';
+  const point=w.input.device==='touch';
+  const text=traced?'松手得印':w.brush.active||point?'圈令得印':w.input.device==='gamepad'?'按住 RT 圈令':'圈令或按住 C';
+  c.save();
+  c.translate(x,y);
+  c.beginPath();c.arc(0,0,r,0,TAU);c.setLineDash([16,12]);
+  c.strokeStyle='#291710c9';c.lineWidth=8;c.stroke();
+  c.strokeStyle=accent;c.lineWidth=3.4;c.stroke();c.setLineDash([]);
+  c.beginPath();c.arc(0,0,56,-Math.PI/2,TAU*left-Math.PI/2);
+  c.strokeStyle='#231a12';c.lineWidth=10;c.stroke();c.strokeStyle=accent;c.lineWidth=5;c.stroke();
+  c.beginPath();c.moveTo(0,-47);c.lineTo(35,-22);c.lineTo(35,30);c.lineTo(0,44);c.lineTo(-35,30);c.lineTo(-35,-22);c.closePath();
+  c.fillStyle=traced?'#164841':'#8c2919';c.fill();c.lineWidth=3;c.stroke();
+  c.textAlign='center';c.textBaseline='middle';c.font='bold 45px InkskyFangsong,serif';
+  c.fillStyle='#fff0b6';c.fillText('令',0,2);
+  const tx=clamp(x,126,774)-x;
+  c.font='bold 30px InkskyFangsong,serif';c.strokeStyle='#0c191b';c.lineWidth=8;
+  c.strokeText(text,tx,r+28);c.fillStyle=accent;c.fillText(text,tx,r+28);
+  c.restore();
+}
 
 type Tell =
   | { kind:'lion'; x:number; half:number; from:number; until:number }

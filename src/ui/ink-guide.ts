@@ -2,7 +2,7 @@
 import { deckHeight, drawBridgeAnchor, drawRescueBridge, porterX } from '../art/rescue-bridge';
 import { hitMark } from './impact-map';
 import { NearShots } from './near-shots';
-import { drawNineGuide } from '../art/nine-guide';
+import { drawCommandSeal, drawNineGuide } from '../art/nine-guide';
 import { drawRaceHud } from './lantern-race';
 import { drawConvoy } from '../art/convoy';
 import { drawPaperBattle } from '../art/paper-battle';
@@ -554,7 +554,8 @@ export class InkGuide {
     const mark = !w.player.alive && w.player.respawnT>.2 && w.player.respawnT<1.35 && w.lastImpact;
     const teaching = cue?.data.cue === 'firstArt';
     const lesson = teaching ? firstArtLesson(w) : undefined;
-    const hasCue = teaching ? !!lesson : !!cue;
+    const order=playing && !w.mantra.cast && w.nine?.order;
+    const hasCue = teaching ? !!lesson : !!(cue || order);
     if (!playing || (!mark && !rescue && !s && !hasCue && !w.bridge && !w.race)) {
       if (this.ctx && !this.ctx.canvas.hidden) this.ctx.canvas.hidden = true;
       return;
@@ -601,7 +602,11 @@ export class InkGuide {
     if (w.race) return drawRaceHud(c, w.race);
     if (w.bridge) return drawRaid(c, w);
     if (lesson) return drawFirstArt(c, w, lesson);
-    if (!s) return fieldCue(c, cue!, w);
+    if (!s) {
+      if (cue) fieldCue(c, cue, w);
+      if (order) drawCommandSeal(c, w, order);
+      return;
+    }
     c.fillStyle = s.target ? '#09171344' : '#fae6b51a';
     c.fillRect(0, 0, 900, 1200);
     if (s.kind === 'bridge') drawRescueBridge(c, w.real, s.construction, s.crossing, s.stroke, s.reverse);

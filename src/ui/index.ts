@@ -341,7 +341,7 @@ export function createUI(): GameUI & PresentationUI {
       }
     }
     const mission = MISSIONS[s.stage];
-    const rescueKey = s.nine ? `nine/${s.nine.wave}/${s.nine.seals}/${s.nine.quota}/${s.nine.defeated}/${s.nine.countered}/${s.nine.gold}` :
+    const rescueKey = s.nine ? `nine/${s.nine.wave}/${s.nine.seals}/${s.nine.quota}/${s.nine.defeated}/${s.nine.countered}/${s.nine.gold}/${s.nine.order}` :
       s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` :
       `${s.stage}/${s.rescued}/${s.returnGoal}/${s.fieldGoal}/${s.lane}/${s.riverSeals}/${s.skySeal}/${s.brokenWings}/${!!s.boss}`;
     if (prev.rescueKey !== rescueKey) {

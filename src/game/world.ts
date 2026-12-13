@@ -776,9 +776,13 @@ export class World implements G {
     if (e.parent?.def.boss) this.audio.sfx('boss_part', { vol: 0.85, pan: clamp((e.x / PLAY_W) * 2 - 1, -0.8, 0.8) });
     const pts = Math.floor((e.def.score ?? Math.min(e.def.hp * 10, 20000)) * this.multiplier);
     this.addScore(pts);
-    if (!this.returnTrip && pts >= 3000) this.ui.popup(e.x, e.y - 20, pts.toLocaleString(), 'score');
     this.kills++;
-    if (this.nine?.quota && !e.parent && e.data.contentRole === 'normal') this.nine.defeated++;
+    if (this.nine && !e.parent && e.data.contentRole === 'normal') this.nine.defeat(e);
+    if (!this.returnTrip && pts >= 3000) {
+      const order=this.nine?.order;
+      const x=order && Math.abs(order.x-e.x)<140 ? order.x+(order.x<450 ? 166 : -166) : e.x;
+      this.ui.popup(x, e.y - 20, pts.toLocaleString(), 'score');
+    }
     // 机群独立计数。炮台、挂件和首领不能占掉本该掉矢的那一次击破。
     if (!e.parent && !e.def.boss && e.data.contentRole === 'normal' && ++this.squadKills % 45 === 0
       && this.player.missile < Math.min(4, this.stageIndex + 1)) this.drop('missile', e.x, e.y);

@@ -25,7 +25,7 @@ npm run check:changed
 | 分支或战斗机制有变动 | `npm run check:gameplay` | 核心玩法与普通难度通关 |
 | 火力、擦弹和回笔 | `npm run lab -- test firepower boss-builds graze brush-seals` | 实际命中、四级与满级站桩时间、两套横斩搭配、金羽收放和近身接弹 |
 | 满级横扫 | `npm run lab -- test wave-pressure formations lantern-rank` | 三色横扫所有普通编队、基于实战碰撞遮罩统计发射与飞入下方四成的弹数、主动断阵和无伤通路 |
-| 短局连战 | `npm run lab -- test nine-patterns nine nine-plates dry-nine --shots` | 三位阵主变招、六招传承、输入阵号、手柄和触屏换色与收笔、存档隔离、主动破招与三色站桩对照 |
+| 短局连战 | `npm run lab -- test nine-patterns nine nine-plates dry-nine --shots` | 三位阵主变招、六招传承、压线圈令和取消、输入阵号、手柄和触屏换色与收笔、存档隔离、主动破招与三色站桩对照 |
 | 救桥和纸龙 | `npm run lab -- test bridge dragon --shots` | 多项合并去重，保留逐场证据。纸龙还会检查不同位置的出招机会 |
 | 检查工具本身 | `npm run test:tools` | 命令解析、版本、资源、进程、视频、字体、坏包等独立测试 |
 | 全量验收 | `npm run lab -- test all --keep-going` | 全部验证器、救桥首帧、录制预演、混音、构建版和单文件 |

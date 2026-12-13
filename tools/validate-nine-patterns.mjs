@@ -60,7 +60,7 @@ function start(zone, sprite, seed=1745, difficulty='normal') {
   return { w, e, until, tick, cancel };
 }
 
-function sealLion(w, e) {
+function drawSeal(w, e) {
   const { x, y } = e;
   assert(w.brush.pointerDown(1, x - 60, y - 60));
   w.brush.pointerMove(1, x + 60, y - 60);
@@ -76,7 +76,7 @@ for (const action of ['取消', '破招', '放行']) {
     until(() => e.data.charging);
     if (action === '取消') cancel();
     else {
-      if (stop) sealLion(w, e);
+      if (stop) drawSeal(w, e);
       until(() => e.data.shotArmor > 1);
       assert.equal(w.nine.countered, stop, '圈狮触发金印');
       assert.equal(e.y < 450, stop, '圈狮头应截住下扑');
@@ -179,7 +179,7 @@ for (const when of ['换桩','抬头','起扑','落地']) {
   if (when==='起扑') until(()=>!e.data.tell);
   if (when==='落地') until(()=>e.data.shotArmor>1);
   w.damage(e,e.hp-70,e.x,e.y,true,'ink');
-  sealLion(w,e);
+  drawSeal(w,e);
   assert.equal(e.hp,0);
   until(()=>w.nine.marks.length);
   assert.equal(w.nine.gold[0],when==='换桩'||when==='抬头',when+'致死圈封');
@@ -204,7 +204,7 @@ for (const difficulty of ['easy','normal','hard']) {
       until(()=>w.bullets.list.some(b=>BULLET_SHAPES[b.shape]==='big' && Math.abs(b.x-260)<1));
     }
     until(()=>e.data.charging);
-    sealLion(w,e);
+    drawSeal(w,e);
     until(()=>w.nine.countered);
   }
   for (const seed of [0,20,38,424]) for (const cut of [false,true]) {
@@ -213,7 +213,7 @@ for (const difficulty of ['easy','normal','hard']) {
     assert(e.def.boss.name.endsWith(rank));
     until(()=>e.data.tell?.echo);
     const echo=e.data.tell.echo;
-    if (cut) sealLion(w,echo);
+    if (cut) drawSeal(w,echo);
     until(()=>e.data.shotArmor>1);
     assert.equal(w.nine.countered,cut);
     until(()=>e.data.hudHint==='准备换岸');
@@ -255,7 +255,7 @@ for (const difficulty of ['easy','normal','hard']) {
       const spin=w.bullets.list.filter(b=>b.delay>0);
       assert(spin.length>=3 && spin.every(b=>b.age<b.delay));
       if (action==='换位') {
-        sealLion(w,e);
+        drawSeal(w,e);
         tick();tick();
         assert(spin.every(b=>b.dead) && !w.nine.countered);
       } else until(()=>p.deathbombT>0 || !p.alive);
@@ -371,3 +371,69 @@ for (const seed of [1745,38,0,20]) {
 }
 assert.equal(learned.size,6);
 console.log('六招传承、三秒冷却、第二响换线、鱼影预告与落点、四弹上限与主线隔离通过');
+
+// 9999 的三支编队都能直接收令。先只打领队，不补击溃散的僚机。
+for(const [index,sprite] of [[1,'e_bellboat'],[3,'e_junk'],[6,'e_drum']]) {
+  for(const action of ['圈令','令外落笔','过期','击破过半','压线起笔','取消重画']){
+    const input={axisX:0,axisY:0,down:()=>false,pressed:()=>false,consume:()=>false,weaponPick:()=>null};
+    const w=new World(renderer,quiet,quiet,input);
+    w.setDifficulty('normal');w.newGame();w.resetStage();
+    Object.assign(w.player,{x:450,y:1020,entering:0,invuln:60,autoFire:false});
+    const n=w.nine=new NineRun(w,9999);
+    const zone=Math.floor(index/3);
+    w.stageIndex=zone+1;n.index=index;
+    n.marks.push(...Array(index).fill(true));
+    const [id]=n.route[zone].waves[index%3];
+    w.root.run(n.squad(zone,id,n.route[zone].side));
+    const captain=()=>w.enemies.find(e=>!e.dead && e.def.sprite===sprite && e.y>=108);
+    for(let i=0;i<260&&!captain();i++)w.tick(1/60);
+    const e=captain();
+    assert.ok(e,sprite+' 没有入场');
+    w.damage(e,9999,e.x,e.y,true,'purple');
+    const order=n.order;
+    assert.equal(n.defeated,1);
+    assert.ok(order,sprite+' 缺少令牌');
+    if(action==='圈令')drawSeal(w,order);
+    if(action==='压线起笔'||action==='取消重画'){
+      const {x,y,r}=order;
+      while(w.t<order.until-.035)w.tick(1/60);
+      assert.ok(w.brush.pointerDown(1,x,y-r));
+      for(let i=1;i<=24;i++){
+        w.brush.pointerMove(1,x+r*Math.sin(i*Math.PI/12),y-r*Math.cos(i*Math.PI/12));
+        w.tick(1/60);
+      }
+      assert.ok(w.t>order.until && n.orderReady,'压线起笔仍应显示松手提示');
+      if(action==='取消重画'){
+        w.brush.interrupt();
+        assert.equal(n.order,undefined,'取消后不能重复延长收令时间');
+        drawSeal(w,order);
+      }else w.brush.pointerMove(1,x,y-r,true);
+    }
+    if(action==='令外落笔')drawSeal(w,{x:450,y:825});
+    let expired=false;
+    for(let i=0;i<700&&n.marks.length===index;i++){
+      if(action==='击破过半' && n.defeated<n.quota){
+        const a=w.enemies.find(a=>!a.dead&&a.data.contentRole==='normal'&&!a.parent&&w.targetable(a));
+        if(a)w.damage(a,9999,a.x,a.y,true,'purple');
+        if(n.defeated>=n.quota)assert.equal(n.order,undefined);
+      }
+      w.tick(1/60);
+      if(action==='过期' && !expired && w.t>order.until){
+        expired=true;
+        assert.equal(n.order,undefined);
+        drawSeal(w,order);
+      }
+    }
+    const captured=action==='圈令'||action==='压线起笔';
+    assert.equal(n.marks[index],captured||action==='击破过半',sprite+' '+action);
+    assert.equal(n.countered,captured);
+    assert.equal(n.gold.some(Boolean),false,'普通阵不能算阵主的金印');
+    if(captured)assert.ok(n.defeated<n.quota && w.player.ink<1,'需实际耗墨夺印');
+    if(action==='过期')assert.ok(expired);
+    for(let i=0;i<180;i++)w.tick(1/60);
+    assert.equal(n.marks.length,index+1);
+    assert.equal(n.order,undefined);
+    assert.ok(!w.enemies.some(e=>!e.dead && e.data.contentRole==='normal'),'收令后不能续刷后排');
+  }
+}
+console.log('钟舟、货船、战鼓的圈令、圈外、过期、压线起笔、取消重画、追击过半与撤阵清理通过');
