@@ -1,0 +1,215 @@
+// 九阵试锋。先从标题实按入口、换阵和重试，再固定战况验证计印、转场和独立纪录。
+import assert from 'node:assert/strict';
+import {mkdirSync} from 'node:fs';
+import {prepareRecording, recordingBrowser} from './record-game.mjs';
+
+const url = process.argv[2] ?? 'http://127.0.0.1:5173/';
+const out = process.argv[3];
+if (out) mkdirSync(out,{recursive:true});
+const browser = await recordingBrowser();
+const panel = '.scr.on.nine-panel:not([aria-hidden])';
+const action = n=>panel+' nav button:nth-child('+n+')';
+try {
+  for (const mobile of [false,true]) {
+    const page = await browser.newPage();
+    const view = mobile ? {width:390,height:844,hasTouch:true,isMobile:true} : {width:1440,height:900};
+    const errors = await prepareRecording(page,url,view,{seed:1745});
+    await page.evaluate(()=>{
+      const g=window.__game, w=g.world, p=w.player, rec=window.recorder;
+      window.frames=n=>{
+        rec.syncAnimations();
+        for(let i=0;i<n;i++){
+          rec.tick();
+          if(i%12===0)rec.syncAnimations();
+        }
+        rec.syncAnimations();
+      };
+      window.untilState=(label,ok,max=5000)=>{
+        for(let i=0;i<max;i++){
+          if(ok())return;
+          rec.tick();
+          if (i%12===0) rec.syncAnimations();
+        }
+        throw Error('未到 '+label+' '+[g.state,w.currentCheckpoint,w.t,p.lives,w.bossE?.hp,g.world.restLabel]);
+      };
+      const key='inksky.nine.v1.normal';
+      window.status9=()=>({
+        state:g.state,index:w.nine?.index,seed:w.nine?.seed,route:w.nine?.route,stamp:w.nine?.marks,
+        lives:p.lives,bombs:p.bombs,power:p.power,high:w.hiScore,score:w.score,
+        wave:w.hud(60).nine,records:JSON.parse(localStorage.getItem(key)),
+      });
+      window.otherScores=()=>Object.fromEntries(['journey','hiscore','race'].map(k=>[k,localStorage.getItem('inksky.'+k+'.v1.normal')]));
+      localStorage.setItem('inksky.journey.v1.normal', JSON.stringify({next:1,saved:[3,0,0],start:w.captureStageStart()}));
+      localStorage.setItem('inksky.hiscore.v1.normal','1200');
+      localStorage.setItem('inksky.race.v1.normal',JSON.stringify({last:{groups:Array(20).fill(3),score:5010,lit:60}}));
+      localStorage.setItem(key,JSON.stringify({last:{seed:1745,marks:[true,false],score:15700}}));
+      rec.advance=n=>{frames(n);return true;};
+      frames(55);
+    });
+    const status=()=>page.evaluate(()=>status9());
+    const others=()=>page.evaluate(()=>otherScores());
+    const intact=await others();
+    const step=n=>page.evaluate(n=>frames(n),n);
+    const tap=async sel=>{if(mobile)await page.tap(sel);else await page.click(sel);await step(18);};
+    const key=async code=>{
+      await page.keyboard.down(code); await step(2);
+      await page.keyboard.up(code); await step(16);
+    };
+    const shot=async id=>{
+      if(!out) return;
+      await page.evaluate(async()=>{await document.fonts.ready;await recorder.capture(0);});
+      await page.screenshot({path:out+'/'+view.width+'-'+id+'.png'});
+    };
+    const live='.scr.on:not([aria-hidden]) ';
+    async function sizes(name) {
+      if(!mobile)return;
+      for(const [width,height] of [[320,568],[568,320],[844,390],[768,1024]]){
+        await page.setViewport({...view,width,height});
+        await step(3);
+        const bounds = await page.evaluate(({name,live,panel})=>{
+          const box=s=>document.querySelector(s).getBoundingClientRect();
+          const target=name==='title'?box(live+'.title-menu .mi:last-child'):box(panel+' nav');
+          const bottom=name==='title'?box(live+'.hint').top:innerHeight;
+          return [Math.floor(target.left),Math.ceil(target.right),Math.floor(target.top),Math.ceil(target.bottom),Math.floor(bottom)];
+        },{name,live,panel});
+        assert.ok(bounds[0]>=0 && bounds[1]<=width && bounds[2]>0 && bounds[3]<=bounds[4],name+' '+width+' 越界 '+bounds);
+        if(out)await page.screenshot({path:out+'/'+width+'-'+name+'.png'});
+      }
+      await page.setViewport(view);
+      await step(3);
+    }
+    await sizes('title');
+    const open=async()=> {
+      const selector=live+'.title-menu .mi:nth-last-child(2)';
+      assert.equal(await page.$eval(selector,el=>el.textContent.trim()),'九阵试锋');
+      if(mobile) await tap(selector);
+      else {await key('ArrowUp');await key('ArrowUp');await key('Enter');}
+      assert.equal(await page.$eval(panel+' input',s=>s.value),'1745');
+    };
+    await shot('00-title');
+    const prior=await status();
+    await open();
+    await shot('01-menu');
+    await sizes('arrange');
+    const layout=()=>page.$$eval(panel+' .nine-route div',rows=>rows.map(row=>row.textContent));
+    const first=await layout();
+    const edit = async value => {
+      await page.focus(panel+' input');
+      await page.$eval(panel+' input',el=>el.select());
+      await page.keyboard.type(value);
+      await step(2);
+    };
+    await edit('0000');
+    assert.notDeepEqual(await layout(),first);
+    await key('Escape');
+    assert.deepEqual(await layout(),first);
+    if(mobile)await tap(action(2));else{await key('ArrowRight');await key('Enter');}
+    const next=await layout();
+    assert.ok(next.length===3 && next.every((v,i)=>v!==first[i]),'换阵需改变每一域的阵容');
+    if(mobile)await tap(action(3));else await key('Escape');
+    await open();
+    if(mobile)await tap(action(1));else {await edit('1745');await key('Enter');}
+    await step(84);
+    if (out) await page.evaluate(()=>__game.render());
+    await step(10);
+    const start=await status();
+    assert.equal(start.state,'playing');assert.equal(start.seed,1745);
+    assert.equal(start.wave.wave,1);assert.ok(start.wave.quota>0);
+    assert.equal(start.power,3);assert.equal(start.bombs,2);
+    await shot('02-squad');
+    await key('Escape');
+    assert.equal((await status()).state,'paused');
+    const retry=live+'[data-action="retry-practice"]';
+    assert.equal(await page.$eval(retry,b=>b.textContent.trim()),'同阵重开');
+    await tap(retry);
+    assert.deepEqual((await status()).route,start.route);
+    await page.evaluate(()=>{__game.world.player.lives=-1;frames(25);});
+    const loss=await status();
+    assert.equal(loss.state,'results');assert.equal(loss.records.last.seed,1745);
+    assert.equal(loss.records.last.marks.length,0);
+    await shot('03-defeat');
+    await tap(action(1));
+    assert.deepEqual((await status()).route,start.route);
+    // 以下仅固定受击与伤害，不代替真人难度。每域第一阵刚达标、第二阵只差一架。
+    for(let zone=0;zone<3;zone++){
+      const entry=await page.evaluate(zone=>{
+        const g=__game, w=g.world, n=w.nine, p=w.player;
+        p.autoFire=false;p.invuln=300;
+        untilState('阵主',()=>{
+          if(n.index===zone*3+2) return w.bossE && !w.bossE.invulnerable;
+          for(const e of w.liveEnemies()){
+            if(n.defeated>=n.quota-(n.index%3===1?1:0))break;
+            if(w.targetable(e)&&!e.parent&&e.data.contentRole==='normal')w.damage(e,9999,e.x,e.y,true,'ink');
+          }
+          return false;
+        });
+        const enemy=w.bossE;
+        g.render();
+        recorder.syncAnimations();
+        untilState('蓄力',()=>zone===1 ? enemy.children.some(c=>!c.dead && c.frame===1) : !!enemy.data.charging);
+        g.render();
+        recorder.syncAnimations();
+        frames(8);
+        return {name:enemy.def.sprite,active:w.hud(60).boss,marks:n.marks.slice(-2)};
+      },zone);
+      assert.deepEqual(entry.marks,[true,false]);
+      assert.equal(entry.name,['guard_lion','guard_koi','guard_sun'][zone]);
+      assert.ok(entry.active?.timer>0);
+      assert.equal(entry.active.timerKind,'offer');
+      await shot('04-guard-'+zone);
+      const readout=await page.evaluate(()=>{
+        const opacity=s=>Number(getComputedStyle(document.querySelector(s)).opacity);
+        return [opacity('.host.l'),opacity('.boss'),document.querySelector('.boss-target').textContent];
+      });
+      assert.ok(readout[0]>.9 && readout[1]>.9 && readout[2].length>0, '阵主提示未显示 '+readout);
+      await step([71,93,145][zone]);
+      await shot('05-guard-'+zone);
+      await page.evaluate(zone=>{
+        const g=__game,w=g.world,b=w.bossE;
+        if(zone!==1)w.damage(b,9999,b.x,b.y,true,'ink');
+        untilState('过阵',()=>g.state===(zone===2?'results':'growth'),2300);
+        frames(30);
+      },zone);
+      const s=await status();
+      assert.equal(s.stamp.length,3*(zone+1));
+      assert.equal(s.stamp.at(-1),zone!==1);
+      assert.equal(s.high,prior.high);
+      if(zone<2){
+        await shot('06-choice-'+zone);
+        assert.ok(s.power>=(zone===0?4:6));
+        await tap(live+'.rest-panel .choice-card');
+        assert.equal((await status()).state,'playing');
+      }
+    }
+    await shot('07-result');
+    await sizes('completed');
+    const end=await status();
+    assert.equal(end.state,'results');
+    assert.equal(end.records.best.score,end.score);
+    assert.deepEqual(end.records.best.marks,[true,false,true,true,false,false,true,false,true]);
+    assert.equal(await page.$$eval(panel+' .won',x=>x.length),5);
+    assert.deepEqual(await others(),intact);
+    await tap(action(2));
+    assert.notEqual((await status()).seed,1745);
+    await page.evaluate(()=>{const w=__game.world;w.player.lives=-1;frames(18);});
+    const lost=await status();
+    assert.deepEqual(lost.records.best,end.records.best);
+    assert.deepEqual(lost.records.last.marks,[]);
+    await tap(action(3));
+    assert.equal((await status()).state,'title');
+    assert.deepEqual(await others(),intact);
+    const check=await page.evaluate(()=>{
+      const g=__game, w=g.world;
+      w.ranked=false;g.onNineStart(1506);frames(60);
+      w.player.lives=-1;frames(30);
+      const records=status9().records;
+      g.onQuitToTitle();g.onStart();frames(5);
+      return {records,mode:w.nine?.seed,gl:g.r.gl.getError(),stage:w.stageIndex};
+    });
+    assert.deepEqual(check.records,lost.records);
+    assert.equal(check.mode,undefined);assert.equal(check.stage,1);assert.equal(check.gl,0);
+    assert.deepEqual(errors,[]);
+    console.log(view.width,'九阵试锋',end.records.best);
+    await page.close();
+  }
+}finally{await browser.close();}

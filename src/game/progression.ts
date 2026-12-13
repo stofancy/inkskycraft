@@ -1,7 +1,7 @@
 import type { Renderer } from '../gl/renderer';
 import { RS } from '../gl/ribbons';
 import type { World } from './world';
-import { brushImpact, salvoTarget, type Enemy } from './enemy';
+import { brushImpact, cutPower, salvoTarget, type Cut, type Enemy } from './enemy';
 import { clamp, extractLoops, segDist2, pointInPoly, polyBounds, type PolyBounds } from '../core/math';
 
 export type DamageSource = 'red' | 'blue' | 'purple' | 'ink' | 'companion' | 'neutral';
@@ -34,6 +34,7 @@ const ringScratch = new Float32Array((RING_N + 1) * 2);
 interface Field { x: number; y: number; r: number; t: number; damage: number; clear: boolean; source: DamageSource; follow?: boolean; pin?: boolean }
 // 每次扫过独立记命中，避免折返时同一目标被同一次斩击反复结算。
 interface Echo {
+  cut?: Cut;
   pts: number[]; t: number; duration: number; damage: number; seen: Set<Enemy>;
   length: number; distance: number; next: number; x: number; y: number; color: [number, number, number]; style: RS;
 }
@@ -268,13 +269,13 @@ export class Progression {
     this.sweep(path, 0, .18, 24, [1.15, .55, 2], RS.Bolt);
   }
 
-  private sweep(pts: number[], delay: number, duration: number, damage: number, color: Echo['color'], style = RS.Calligraphy): void {
+  private sweep(pts: number[], delay: number, duration: number, damage: number, color: Echo['color'], style = RS.Calligraphy, cut?:Cut): void {
     let length = 0;
     for (let i = 2; i < pts.length; i += 2) length += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
-    this.echoes.push({ pts, t: -delay, duration, damage, seen: new Set(), length, distance: 0, next: 2, x: pts[0], y: pts[1], color, style });
+    this.echoes.push({ pts, cut, t: -delay, duration, damage, seen: new Set(), length, distance: 0, next: 2, x: pts[0], y: pts[1], color, style });
   }
 
-  onBrushRelease(pts: number[], hits = 0, erased = 0, sealed = 0, loops?: number[][], force = 1): void {
+  onBrushRelease(pts: number[], hits = 0, erased = 0, sealed = 0, loops?: number[][], cut?: Cut): void {
     const effective = hits + sealed + Math.min(8, erased * 0.15);
     if (effective > 0) {
       this.grant('brush', effective * 2);
@@ -289,9 +290,9 @@ export class Progression {
     if (this.has('W1') && !loops.length) {
       const reverse: number[] = [];
       for (let i = pts.length - 2; i >= 0; i -= 2) reverse.push(pts[i], pts[i + 1]);
-      const damage = 70 * this.brushMods.damageScale * force;
-      this.sweep(reverse, 0.16, 0.39, damage, [2.2, 1.26, 0.26]);
-      if (double) this.sweep(pts.slice(), 0.62, 0.34, damage, [2.2, 0.64, 0.15]);
+      const damage = 70 * this.brushMods.damageScale;
+      this.sweep(reverse, 0.16, 0.39, damage, [2.2, 1.26, 0.26], RS.Calligraphy, cut);
+      if (double) this.sweep(pts.slice(), 0.62, 0.34, damage, [2.2, 0.64, 0.15], RS.Calligraphy, cut);
       this.trigger('W1');
     } else if (this.has('W2') && loops.length) {
       for (const poly of loops) {
@@ -448,7 +449,8 @@ export class Progression {
             const chain = e.style === RS.Bolt;
             const first = chain && !e.seen.size;
             e.seen.add(key);
-            const damage = brush ? e.damage * brushImpact(target) : first ? 12 : e.damage;
+            const power = e.cut ? cutPower(target,this.w.t,e.cut) : 1;
+            const damage = brush ? e.damage * power * brushImpact(target) : first ? 12 : e.damage;
             this.w.damage(target, damage, target.x, target.y, true, brush ? 'ink' : 'neutral');
             this.w.fx.hit(target.x, target.y, e.color, chain && !first ? 10 : 6);
             if (chain && e.seen.size === 2) this.w.audio.sfx('thunder', { vol: .28 });

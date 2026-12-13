@@ -16,7 +16,8 @@ export interface SpriteSheet extends PlaybackSpec {
   image: string;
   columns: number;
   rows: number;
-  /** 每格上下各去掉的全透明源像素数，保留中心与图案大小。 */
+  /** 每格左右、上下各去掉的全透明源像素数，逻辑宽高按相同比例换算。 */
+  trimX?: number;
   trimY?: number;
 }
 

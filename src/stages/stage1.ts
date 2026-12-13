@@ -214,7 +214,7 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
   }
 }
 
-function* encounter(g: G, index: number): Co {
+export function* mountainEncounter(g: G, index: number): Co {
   const { bodies, formation, leader, main, escort } = STAGE1_ENCOUNTERS[index];
   const count = Math.round(bodies * g.difficulty.enemyCount);
   const start = g.t;
@@ -293,7 +293,7 @@ export const STAGE1: StageDef = {
           else if (wave.formation === 'shield') {
             yield* shieldPass(g, index, wave, stone);
             stone = undefined;
-          } else yield* encounter(g, index);
+          } else yield* mountainEncounter(g, index);
         }
         if (index === 0) yield* saveWorkers(g);
         if (g.seekingCheckpoint) continue;

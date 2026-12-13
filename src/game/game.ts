@@ -10,6 +10,7 @@ import type { StageDef } from '../stages/types';
 import type { GameAudio, GameUI, Loadout, ScreenData, Settings, StageResult, UIEvents } from '../types';
 import { InkGuide } from '../ui/ink-guide';
 import { missedVisits, ReturnTrip } from './return-trip';
+import { NineRun } from './nine-run';
 import { LanternRace } from './lantern-race';
 import { World } from './world';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
@@ -60,7 +61,7 @@ export class Game implements UIEvents {
     this.world.hiScore = loadHiScore(this.world.diffId);
     // 调试器可能在第一帧后清掉开局参数，开局时一次判定。
     this.world.ranked = !(debug.stage !== undefined || debug.god || debug.bot || debug.power || debug.weapon || debug.skip);
-    this.world.onGameOver = () => { if (!this.world.race && !this.world.returnTrip) this.toContinue(); };
+    this.world.onGameOver = () => { if (!this.world.race && !this.world.nine && !this.world.returnTrip) this.toContinue(); };
     this.world.debugAuto = !!debug.bot;
     this.world.onMilestone = (label) => this.openMilestone(label);
     this.stages = STAGES.length ? STAGES : [TEST_STAGE];
@@ -91,6 +92,32 @@ export class Game implements UIEvents {
     this.input.consume('brush');
     w.restoreStageStart(resume.start);
     this.startStage(resume.next);
+  }
+
+  onNineStart(seed: number): void {
+    const w = this.world;
+    if (this.state !== 'title' && !(w.nine && (this.state === 'paused' || this.state === 'results'))) return;
+    if (!Number.isInteger(seed) || seed < 0 || seed > 9999) return;
+    w.newGame();
+    w.resetStage();
+    this.restoreStage = this.loss = undefined;
+    this.audio.setMusicPaused(false);
+    w.stageIndex = 1;
+    w.stageName = '九阵试锋';
+    w.nine = new NineRun(w, seed);
+    w.root.run(w.nine.play());
+    this.resumeBattle();
+  }
+
+  private endNine(nine: NineRun): void {
+    const w = this.world;
+    this.state = 'results';
+    w.brush.interrupt();
+    this.audio.setBrushLoop?.(false);
+    this.audio.setSlowmo(0);
+    this.audio.music(nine.done ? 'clear' : 'gameover', .6);
+    if (nine.done) this.audio.sfx('stage_clear');
+    this.ui.screen('nine', { nine:nine.result(), difficulty:w.diffId });
   }
 
   onRaceStart(): void {
@@ -140,21 +167,24 @@ export class Game implements UIEvents {
   }
 
   private saveRecord(): void {
-    if (!this.testRun && !this.world.race && this.world.ranked) saveHiScore(this.world.hiScore, this.world.diffId);
+    if (!this.testRun && !this.world.race && !this.world.nine && this.world.ranked) saveHiScore(this.world.hiScore, this.world.diffId);
   }
 
   onPause(): void {
     if (this.state !== 'playing') return;
     const w = this.world;
     this.state = 'paused';
-    if (w.race) this.audio.setMusicPaused(true);
+    const run = w.nine;
+    if (w.race || run) this.audio.setMusicPaused(true);
     w.moves.resetInput();
     w.brush.interrupt();
     this.audio.setBrushLoop?.(false);
     this.ui.screen('pause', {
       settings: this.settings, moves: this.moveCards(), loadout: this.loadout(),
       impact: w.lastImpact, stopTrip: w.returnTrip?.finish,
-      retryPractice: w.race ? () => this.onRaceStart() : this.testRun ? () => {
+      retryLabel: run ? '同阵重开' : undefined,
+      retryPractice: run ? () => { if (w.nine === run) this.onNineStart(run.seed); }
+        : w.race ? () => this.onRaceStart() : this.testRun ? () => {
         if (this.state === 'paused' && this.testRun) this.beginPractice(this.testRun);
       } : undefined,
     });
@@ -163,7 +193,7 @@ export class Game implements UIEvents {
 
   onResume(): void {
     if (this.state !== 'paused') return;
-    if (this.world.race) this.audio.setMusicPaused(false);
+    if (this.world.race || this.world.nine) this.audio.setMusicPaused(false);
     this.resumeBattle();
   }
 
@@ -199,7 +229,7 @@ export class Game implements UIEvents {
 
   onResultsDone(): void {
     if (this.state !== 'results') return;
-    if (this.testRun || this.world.race) { this.toTitle(); return; }
+    if (this.testRun || this.world.race || this.world.nine) { this.toTitle(); return; }
     if (this.stageIdx + 1 < this.stages.length) this.startStage(this.stageIdx + 1);
     else this.toEnding();
   }
@@ -299,9 +329,10 @@ export class Game implements UIEvents {
     const restore = this.restoreStage;
     const drill = this.testRun;
     this.ui.screen('growth', {
-      choiceTitle: bridge ? '晓山护桥 · ' + crew + ' / 3' : label,
+      choiceTitle: w.nine ? '九阵试锋 · 已得 ' + w.nine.hud.seals + ' 印' : bridge ? '晓山护桥 · ' + crew + ' / 3' : label,
       choiceHeading: bridge ? ['桥工退回左岸', '还有两人等你', '还有一人等你', '三人平安过桥'][crew] : undefined,
-      choiceHint: !bridge ? '选取一式，本局一直生效'
+      choiceHint: w.nine ? (w.stageIndex === 1 ? '下一站灯河' : '下一站云垣') + ' · 火力 ' + w.player.power + ' 级，选一式带入下阵'
+        : !bridge ? '选取一式，本局一直生效'
         : crew ? '桥工会帮你拉走' + ['','一','两','三'][crew] + '根供墨桩，选一式继续'
         : '可以从头再来，也可选招继续，幕末回援。',
       retryStage: bridge && crew < 3 && restore ? () => {
@@ -442,7 +473,7 @@ export class Game implements UIEvents {
     this.audio.setSlowmo(0);
     this.audio.music('clear', .5);
     let journeySaved: boolean | undefined;
-    if (!this.testRun && !w.race && !w.debugAuto && w.ranked && (res.stage === 1 || res.stage === 2)) {
+    if (!this.testRun && !w.race && !w.nine && !w.debugAuto && w.ranked && (res.stage === 1 || res.stage === 2)) {
       journeySaved = saveJourney(w.diffId, {next:res.stage, saved:this.savedByStage, start:w.captureStageStart()});
     }
     const trip = missed[0];
@@ -544,6 +575,7 @@ export class Game implements UIEvents {
         this.applyDebug();
         w.tick(dt);
         if (w.returnTrip && (w.returnTrip.done || w.player.lives < 0)) w.returnTrip.finish();
+        if (w.nine && (w.player.lives < 0 || w.nine.done)) this.endNine(w.nine);
         if (w.race && (w.player.lives < 0 || (w.dt > 0 && w.race.tick(dt)))) this.endRace(w.race);
         break;
       case 'continue':

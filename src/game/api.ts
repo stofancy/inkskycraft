@@ -59,6 +59,7 @@ export interface Fx {
   burst(x: number, y: number, count: number, speed: number, color: [number, number, number], life?: number): void;
   /** 向中心汇聚的充能粒子，持续 sec 秒。 */
   charge(x: number, y: number, radius: number, sec: number, color: [number, number, number]): void;
+  clearCharges(): void;
   /** 色差强度脉冲 0..1。 */
   aberration(amount: number): void;
 }

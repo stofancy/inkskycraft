@@ -1,6 +1,6 @@
 // 第一章玩家机与敌机分镜。只登记已接入的家族，同族共享 PNG。
 import type { SpriteDef } from './types';
-import { bindActorSheet } from './sheets';
+import { bindActorSheet, trimActor } from './sheets';
 import { stage1ExtraSprites } from './sprites_stage1_extra';
 
 const ENEMY_ART: Record<string, string> = {
@@ -27,6 +27,7 @@ export function applyCh1Art(all: SpriteDef[]): void {
     if (def.id === 'player') {
       def.w = def.h = 145.134;
       bindActorSheet(def, 'player/xiaoman', 10, BANK);
+      trimActor(def,48,0);
       continue;
     }
     const family = ENEMY_ART[def.id];

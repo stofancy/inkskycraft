@@ -41,6 +41,7 @@ async function boot(): Promise<void> {
   const events = {
     onStart: (resume?: import('./game/journey').Journey) => game?.onStart(resume),
     onRaceStart: () => game?.onRaceStart(),
+    onNineStart: (seed: number) => game?.onNineStart(seed),
     onTestStart: (options: import('./game/test-options').TestRunOptions) => game?.onTestStart(options),
     onPause: () => game?.onPause(),
     onResume: () => game?.onResume(),

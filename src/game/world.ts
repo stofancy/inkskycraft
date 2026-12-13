@@ -4,6 +4,7 @@ import type { Input } from '../core/input';
 import { Rng, angleTo, approach, clamp, segDist2 } from '../core/math';
 import { Clock, Scope, fork, until, wait, type Co } from '../core/tasks';
 import { PK } from '../gl/particles';
+import { drawSpirit, stepSpirit } from '../art/nine-spirits';
 import { tideBeat, turningTide } from '../art/turning-tide';
 import { RS } from '../gl/ribbons';
 import type { Renderer } from '../gl/renderer';
@@ -13,6 +14,7 @@ import type { BossOpts, ChallengeOpts, ExplosionPalette, ForceOpts, G, Laser, La
 import { InkTrial, rescueTrial, type Rescue } from './ink-trial';
 import { BridgeRaid } from './bridge-raid';
 import type { ReturnTrip } from './return-trip';
+import type { NineRun } from './nine-run';
 import type { LanternRace } from './lantern-race';
 import { returnGuardian } from './departure';
 import { Riposte } from './riposte';
@@ -103,6 +105,7 @@ export class World implements G {
   debugAuto = false;
   ranked = true;
   race: LanternRace | null = null;
+  nine: NineRun | null = null;
   readonly contentStats = { bodies: 0, types: new Set<string>(), challenges: 0, successes: 0, failures: 0, milestones: 0 };
   enemies: Enemy[] = [];
   readonly closeShots: Bullet[] = [];
@@ -219,7 +222,8 @@ export class World implements G {
     this.stageSealed = false;
     this.arrival = undefined;
     this.paperDecoy.resetStage();
-    this.race = null;
+    this.race = this.nine = null;
+    this.bossPhaseLimit = this.bossPhaseT = this.bossPhases = 0;
     this.timeScale = 1;
     this.maxChain = this.chain = this.chainT = 0;
     this.kills = 0;
@@ -432,6 +436,7 @@ export class World implements G {
       const e = this.enemies[i];
       if (!e.dead) {
         e.age += dt;
+        if (this.nine && e.def.sprite.startsWith('guard_')) stepSpirit(e,dt);
         if (e.flash > 0) e.flash = Math.max(0, e.flash - realDt * 8);
         if (e.hitShake > 0.04) e.hitShake *= shakeDecay; else e.hitShake = 0;
         if (e.squash > 0.002) e.squash *= squashDecay; else e.squash = 0;
@@ -763,6 +768,7 @@ export class World implements G {
     this.addScore(pts);
     if (!this.returnTrip && pts >= 3000) this.ui.popup(e.x, e.y - 20, pts.toLocaleString(), 'score');
     this.kills++;
+    if (this.nine?.quota && !e.parent && e.data.contentRole === 'normal') this.nine.defeated++;
     // 机群独立计数。炮台、挂件和首领不能占掉本该掉矢的那一次击破。
     if (!e.parent && !e.def.boss && e.data.contentRole === 'normal' && ++this.squadKills % 45 === 0
       && this.player.missile < Math.min(4, this.stageIndex + 1)) this.drop('missile', e.x, e.y);
@@ -815,7 +821,7 @@ export class World implements G {
   addScore(n: number): void {
     if (this.returnTrip) return;
     this.score += Math.floor(n);
-    if (this.ranked && !this.race && !this.testOptions && this.score > this.hiScore) this.hiScore = this.score;
+    if (this.ranked && !this.race && !this.nine && !this.testOptions && this.score > this.hiScore) this.hiScore = this.score;
     while (this.extendIdx < EXTENDS.length && this.score >= EXTENDS[this.extendIdx]) {
       this.extendIdx++;
       this.player.lives++;
@@ -943,13 +949,15 @@ export class World implements G {
       const sealed = e.sealed > 0;
       const glow = e.glow * (sealed ? 0.3 : 1);
       const cr = e.tint[0] * (sealed ? 1.3 : 1), cg = e.tint[1] * (sealed ? 0.35 : 1), cb = e.tint[2] * (sealed ? 0.3 : 1);
-      if (e.def.ground) {
+      if (this.nine && e.def.sprite.startsWith('guard_')) {
+        drawSpirit(r,e,ex,ey,sx,sy,cr,cg,cb,glow,this.brush.reducedMotion);
+      } else if (e.def.ground) {
         r.ground.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
       } else {
         r.shadows.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
         r.air.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
       }
-      this.fx.drawDamage(e);
+      this.fx.drawDamage(e,this.t);
       if (e.data.weakWeapon || e.data.weakLabel) {
         const cr0 = e.data.weakWeapon === 'red' ? 2.3 : e.data.weakWeapon === 'blue' ? 0.18 : 1.4;
         const cg0 = e.data.weakWeapon === 'red' ? 0.4 : e.data.weakWeapon === 'blue' ? 1.7 : 0.5;
@@ -1053,7 +1061,9 @@ export class World implements G {
     if (!active && !b.data.objective) return null;
     // 首领战的机关指令集中在血条旁。弹道里只画路径、锁扣和最后三秒的计时环。
     let hint = b.data.hudHint ?? b.data.weakLabel;
-    if (this.stageIndex === 3 || this.stageIndex === 4) {
+    if (b.data.tell?.kind==='sun' && this.grazeBurst.feathers===3) {
+      hint='三羽已齐，等日蚀再用';
+    } else if (this.stageIndex === 3 || this.stageIndex === 4) {
       const cue = this.enemies.find(e => !e.dead && (e.data.cue === 'arrayEye' ||
         (e.data.cue === 'lightning' && e.data.linkTo != null)));
       if (cue?.data.cue === 'arrayEye') {
@@ -1071,7 +1081,7 @@ export class World implements G {
       name: b.def.boss?.name ?? b.def.name ?? '',
       hp: b.hpFrac,
       phasesLeft: this.bossPhases + (active ? 0 : 1),
-      timerKind: b.data.objective ? 'objective' : b.data.offer ? 'offer' : 'survive',
+      timerKind: this.nine ? 'offer' : b.data.objective ? 'objective' : b.data.offer ? 'offer' : 'survive',
       timer: active ? this.bossPhaseLimit - this.bossPhaseT : undefined,
       hint,
     };
@@ -1082,6 +1092,7 @@ export class World implements G {
     const guard = this.moves.guardOpportunity;
     const finished = this.trial && this.trial.resolved >= 0 ? this.trial : null;
     return {
+      nine: this.nine?.hud,
       race: this.race ? {group:this.race.index+1, lit:this.race.lit, previous:this.race.previous[this.race.index]} : undefined,
       rescued: this.rescued, ripostes: this.riposte.count,
       rush: this.riposte.rush / 5, charge: this.riposte.charge / 12,
@@ -1094,7 +1105,7 @@ export class World implements G {
       stage: this.stageIndex, stageName: this.stageName,
       returnGoal: this.returnTrip?.visit.hint,
       // 血条和画笔试炼自带阶段指令，侧栏只留战果。过桥中保留三盏灯和援助说明。
-      fieldGoal: this.race || this.returnTrip || this.bridge || this.trial?.kind === 'bridge' ? undefined
+      fieldGoal: this.nine || this.race || this.returnTrip || this.bridge || this.trial?.kind === 'bridge' ? undefined
         : this.bossE || this.trial || this.challengeState || this.arrival ? ''
         : fieldGoal(this.enemies, this.t),
       arrival: this.arrival,
@@ -1232,6 +1243,14 @@ export class World implements G {
     }
   }
 
+  /** 整波收场。下一组敌人不能继承上一组的蓄力、牵引或光束。 */
+  clearThreats(toGold: boolean): void {
+    this.clearBullets(toGold);
+    this.fx.clearCharges();
+    this.forces.length = 0;
+    for (const l of this.lasers) l.kill();
+  }
+
   bulletCount(): number { return this.bullets.list.length; }
 
   drop(kind: ItemKind, x: number, y: number): void {
@@ -1259,18 +1278,14 @@ export class World implements G {
 
   *growthChoice(slot: number): Co {
     if (!this.progression.claimChoice(this.stageIndex, slot)) return;
-    this.clearBullets(true);
-    for (const l of this.lasers) l.kill();
-    this.forces.length = 0;
+    this.clearThreats(true);
     this.restLabel = `成长 ${slot}/3`;
     this.onMilestone(this.restLabel);
     yield* until(() => !this.restLabel);
   }
 
   *milestone(label: string): Co {
-    this.clearBullets(true);
-    this.forces.length = 0;
-    for (const l of this.lasers) l.kill();
+    this.clearThreats(true);
     this.player.ink = Math.min(1, this.player.ink + 0.25);
     this.player.invuln = Math.max(this.player.invuln, 2);
     this.contentStats.milestones++;
@@ -1318,9 +1333,7 @@ export class World implements G {
   }
 
   private prepareInk(): void {
-    this.clearBullets(false);
-    this.forces.length = 0;
-    for (const l of this.lasers) l.kill();
+    this.clearThreats(false);
     this.brush.clear();
     this.mantra.clear();
     this.player.ink = 1;
@@ -1376,9 +1389,7 @@ export class World implements G {
 
   *challenge(opts: ChallengeOpts): Generator<unknown, boolean, unknown> {
     if (this.challengeState) return false;
-    this.clearBullets(false);
-    this.forces.length = 0;
-    for (const l of this.lasers) l.kill();
+    this.clearThreats(false);
     const state = { ...opts, remaining: opts.duration, result: null as boolean | null, elapsed: 0 };
     this.challengeState = state;
     this.contentStats.challenges++;
@@ -1527,7 +1538,7 @@ export class World implements G {
 
   private rewardBoss(e: Enemy) {
     // 主线每名首领只结一次墨谱。仅靠拖时间、重打演武或回援都不会重复养成。
-    if (e.data.brokePhase && !this.testOptions && !this.returnTrip) this.progression.grant('bomb', 12);
+    if (e.data.brokePhase && !this.testOptions && !this.nine && !this.returnTrip) this.progression.grant('bomb', 12);
     const pts = Math.floor((e.def.score ?? 100000) * this.multiplier);
     this.addScore(pts);
     this.ui.popup(e.x, e.y, pts.toLocaleString(), 'score');
@@ -1554,6 +1565,7 @@ export class World implements G {
     }
     this.bossPhaseLimit = 0;
     scope.cancel();
+    this.fx.clearCharges();
     this.forces.length = 0;
     const broken = e.hp <= 0;
     this.bossPhases = Math.max(0, this.bossPhases - 1);

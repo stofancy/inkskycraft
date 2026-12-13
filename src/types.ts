@@ -89,6 +89,7 @@ export interface HudState {
   /** 场上当前可做的事。空串只展示战果，未提供时沿用救援面板。 */
   fieldGoal?: string;
   arrival?: { id: 'SPARROW' | 'MIRAGE' | 'KUN' | 'PAPER'; progress: number };
+  nine?: import('./game/nine-run').NineRun['hud'];
   race?: { group: number; lit: number; previous?: number };
   rescued?: number;
   ripostes?: number;
@@ -155,7 +156,7 @@ export interface StageResult {
 
 export type ScreenName =
   | 'none' | 'title' | 'pause' | 'settings' | 'continue'
-  | 'test' | 'race' | 'gameover' | 'results' | 'ending' | 'loading' | 'growth';
+  | 'test' | 'race' | 'nine' | 'gameover' | 'results' | 'ending' | 'loading' | 'growth';
 
 export interface ChoiceCard {
   id: string; name: string; description: string; detail?: string; reason?: string;
@@ -173,6 +174,8 @@ export interface Loadout {
 export interface ScreenData {
   signatures?: readonly number[][];
   race?: import('./game/lantern-race').RaceResult;
+  nine?: import('./game/nine-run').NineResult;
+  retryLabel?: string;
   retryPractice?: () => void;
   retryStage?: () => void;
   impact?: import('./game/impact').Impact;
@@ -211,6 +214,7 @@ export type PopupKind = 'score' | 'seal' | 'extend' | 'graze' | 'info' | 'chain'
 export interface UIEvents {
   onStart(resume?: import('./game/journey').Journey): void;
   onRaceStart?(): void;
+  onNineStart?(seed: number): void;
   onTestStart?(options: import('./game/test-options').TestRunOptions): void;
   onPause?(): void;
   onResume(): void;

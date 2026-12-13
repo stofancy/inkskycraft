@@ -6,7 +6,7 @@ import { RS } from '../gl/ribbons';
 import type { Renderer } from '../gl/renderer';
 import { PLAY_W, type DamageSource, type GameAudio } from '../types';
 import type { Fx, ExplosionPalette } from './api';
-import type { Enemy, ExplosionSize } from './enemy';
+import { INK_DRY, wetCut, type Enemy, type ExplosionSize } from './enemy';
 
 interface Scar { x: number; y: number; angle: number; size: number; source: DamageSource; time: number; blocked: boolean }
 interface DamageState { scars: Scar[]; next: Partial<Record<DamageSource, number>> }
@@ -203,7 +203,17 @@ export class FxSystem implements Fx {
     r.line(tip[30], tip[31], tip[32], tip[33], 12, RS.Glow, 1.3, 1.95, 1.66, .98);
   }
 
-  drawDamage(enemy: Enemy): void {
+  drawDamage(enemy: Enemy, t:number): void {
+    const ink=wetCut(enemy,t);
+    if (ink && ink.force>=.15 && !enemy.invulnerable) {
+      // 朱痕向内收干，退净后又可全力斩。这条线贴着机体，只占据命中圈内侧。
+      const f=(ink.until-t)/INK_DRY, a=ink.angle+enemy.angle;
+      const radius=Math.min(68,enemy.radius*.82)*(.4+.6*f);
+      const dx=Math.cos(a)*radius,dy=Math.sin(a)*radius;
+      const x=enemy.x, y=enemy.y;
+      this.r.ribbonTop.line(x-dx,y-dy,x+dx,y+dy,9,RS.Calligraphy,.92,.16,.06,Math.min(.9,f*2)*enemy.alpha);
+      this.r.ribbonTop.line(x-dx,y-dy,x+dx,y+dy,2,RS.Glow,2.1,1.1,.38,f*enemy.alpha);
+    }
     const state = this.damageStates.get(enemy);
     if (!state) return;
     const time = this.high.time;
@@ -267,6 +277,10 @@ export class FxSystem implements Fx {
 
   charge(x: number, y: number, radius: number, sec: number, color: RGB): void {
     this.chargers.push({ x, y, r: radius, t: 0, dur: sec, c: color });
+  }
+
+  clearCharges(): void {
+    this.chargers.length = 0;
   }
 
   /** 命中火花（零对象分配）。 */

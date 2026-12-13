@@ -1,0 +1,223 @@
+// 九阵试锋。每域两道敌阵、一场对决。只抽阵容与先手，画面粒子和前一局的随机数不参与抽阵。
+import type { Difficulty } from '../core/difficulty';
+import { Rng } from '../core/math';
+import { Scope, type Co } from '../core/tasks';
+import { lionDance } from '../stages/nine-lion';
+import { koiDance } from '../stages/nine-koi';
+import { sunDance } from '../stages/nine-sun';
+import { retreat } from '../stages/retreat';
+import { mountainEncounter, STAGE1_ENCOUNTERS } from '../stages/stage1';
+import { riverEncounter, STAGE2_ENCOUNTERS } from '../stages/stage2';
+import { skyEncounter, STAGE3_ENCOUNTERS } from '../stages/stage3';
+import type { EnemyDef } from './enemy';
+import type { World } from './world';
+
+const realms = [
+  { name:'晓山', guard:'醒狮', sprite:'guard_lion', hp:470, time:20, dance:lionDance, music:'raid',
+    ranks:[[[2,'伞阵'],[6,'龟甲'],[8,'飞舰']],[[11,'双炮'],[17,'三环'],[18,'铜铃']]] },
+  { name:'灯河', guard:'照水鲤', sprite:'guard_koi', hp:580, time:22, dance:koiDance, music:'stage2',
+    ranks:[[[6,'交叉'],[8,'货船'],[10,'蟹钳']],[[16,'镜鱼'],[17,'纸伞'],[18,'蛛网']]] },
+  { name:'云垣', guard:'金乌', sprite:'guard_sun', hp:765, time:25, dance:sunDance, music:'stage3',
+    ranks:[[[0,'战鼓'],[1,'风帆'],[2,'飞鸢']],[[3,'重舰'],[7,'磁环'],[19,'天秤']]] },
+] as const;
+
+export function nineRoute(seed:number) {
+  const deck = new Rng(seed);
+  return realms.map(({ranks,name,guard})=>({
+    name, guard,
+    waves:ranks.map(list=>deck.pick<readonly [number,string]>(list)),
+    side:deck.next() < .5 ? -1 : 1,
+  }));
+}
+
+/** 换阵时三个区域至少各换掉一组，避免不同阵号看起来完全相同。 */
+export function freshPlate(previous?: number): number {
+  let seed = Math.floor(Math.random()*10000);
+  if (previous === undefined) return seed;
+  const old = nineRoute(previous);
+  for (let n=0;n<10000;n++,seed=(seed+1)%10000) {
+    if (nineRoute(seed).every((leg,i) => leg.waves.some(([id],k)=>old[i].waves[k][0]!==id))) return seed;
+  }
+  return seed;
+}
+
+export interface NineScore {
+  seed:number;
+  marks:boolean[];
+  gold:boolean[];
+  score:number;
+}
+export interface NineResult {
+  run:NineScore;
+  best?:NineScore;
+  improved:boolean;
+  ranked:boolean;
+  graze:number;
+  chain:number;
+}
+export const seals = (run:NineScore) => run.marks.filter(Boolean).length;
+export const gilded = (run:NineScore) => run.gold.filter(Boolean).length;
+export function betterRun(run:NineScore,best?:NineScore):boolean {
+  if (!best) return true;
+  const rank = seals(run)-seals(best) || gilded(run)-gilded(best) || run.score-best.score;
+  return rank > 0;
+}
+export const plate = (seed:number) => String(seed).padStart(4,'0');
+const key = (diff:Difficulty) => 'inksky.nine.v1.' + diff;
+function readScore(v?:NineScore): NineScore | undefined {
+  if (v && Number.isInteger(v.seed) && v.seed >= 0 && v.seed < 10000 &&
+      Number.isSafeInteger(v.score) && v.score >= 0 && Array.isArray(v.marks) &&
+      v.marks.length <= 9 && v.marks.every(b=>typeof b==='boolean'))
+    return {seed:v.seed,marks:v.marks,score:v.score,
+      gold:[0,1,2].map(i=>!!v.marks[i*3+2] && v.gold?.[i]===true)};
+}
+
+export function nineRecords(diff:Difficulty): {best?:NineScore; last?:NineScore} {
+  try {
+    const book = JSON.parse(localStorage.getItem(key(diff)) ?? '{}');
+    return {best:readScore(book?.best), last:readScore(book?.last)};
+  } catch { return {}; }
+}
+
+export class NineRun {
+  readonly route: ReturnType<typeof nineRoute>;
+  readonly marks:boolean[] = [];
+  readonly gold=[false,false,false];
+  countered=false;
+  index = 0;
+  quota = 0;
+  defeated = 0;
+  done = false;
+  private streak = 0;
+  constructor(private w:World, readonly seed:number) {
+    this.route = nineRoute(seed);
+    w.player.power = 3;
+    w.player.missile = 1;
+    w.player.ink = 1;
+    // 连战不带主线道具和接力。泼墨留给最难应付的两阵。
+    w.player.bombs = w.diffId === 'easy' ? 3 : 2;
+  }
+
+  get hud() {
+    return {wave:this.index+1, quota:this.quota, defeated:this.defeated,
+      seals:this.marks.filter(Boolean).length, countered:this.countered, gold:this.gold.filter(Boolean).length};
+  }
+
+  private award(success:boolean) {
+    const w = this.w;
+    this.marks.push(success);
+    this.streak = success ? this.streak+1 : 0;
+    if (success) {
+      const golden = this.countered && !this.quota;
+      w.addScore(this.streak * 2500 + (golden ? 12500 : 0));
+      w.sfx('counter_success',{vol:.58});
+      w.ui.popup(450,420,golden ? '夺得金印' : this.streak===1 ? '得印' : '连得 ' + this.streak + ' 印','chain');
+    } else w.ui.popup(450,420,this.index===8 ? '未得印' : '失印 · 下一阵','info');
+  }
+
+  private *formation(zone:number, id:number, side:number):Co {
+    const w = this.w;
+    if (!zone) yield* mountainEncounter(w,id);
+    else if (zone===1) {
+      const wave = STAGE2_ENCOUNTERS[id];
+      if (!('formation' in wave)) throw Error('灯河连战必须选普通阵型');
+      yield* riverEncounter(w,wave,side);
+    } else {
+      const wave = STAGE3_ENCOUNTERS[id];
+      if (!('formation' in wave)) throw Error('云垣连战必须选普通阵型');
+      yield* skyEncounter(w,wave,id);
+    }
+  }
+
+  private *squad(zone:number, id:number, side:number):Co {
+    const w = this.w;
+    const group = [STAGE1_ENCOUNTERS,STAGE2_ENCOUNTERS,STAGE3_ENCOUNTERS][zone][id];
+    const count = Math.round(group.bodies*w.difficulty.enemyCount);
+    this.countered = false;
+    this.quota = Math.floor(count/2)+1;
+    this.defeated = 0;
+    let ended = false;
+    const wave = this.formation(zone,id,side);
+    // 领队招来的跟随攻击有独立协程。下阵入场前一并收走，防止追击跨场。
+    const scope = new Scope(w.root);
+    scope.run((function* () { yield* wave; ended = true; })());
+    yield* w.until(()=>ended);
+    scope.cancel();
+    this.award(this.defeated >= this.quota);
+    w.clearThreats(false);
+    yield* retreat(w,.24);
+    yield* w.wait(.64);
+  }
+
+  private *duel(zone:number, side:number):Co {
+    const w = this.w, lord = realms[zone];
+    this.quota = this.defeated = 0;
+    let won = false;
+    this.countered = false;
+    const counter = () => {
+      if (this.countered) return;
+      this.countered = true;
+      w.ui.popup(450,420,'破招 · 击破得金印','chain');
+    };
+    const guard:EnemyDef = {
+      sprite:lord.sprite,hp:lord.hp,radius:zone===1 ? 68 : 76,score:18000,
+      hits:zone===2 ? [[-85,0,38],[85,0,38]] : zone===1 ? [[0,-62,28],[0,63,29]] : [[0,69,35]],
+      boss:{name:lord.guard,phases:1}, noCollide:zone!==0, invulnerable:true,
+      *ai(e,g) {
+        e.data.decorative = true;
+        yield* e.moveTo(450,260,1.16,'outCubic');
+        e.data.decorative = e.invulnerable = false;
+        won = yield* g.phase(e, {hp:lord.hp,time:lord.time}, () => lord.dance(g,e,side,counter));
+        if (!won) {
+          // 守过时限可以继续。阵主保住印退场，不播放击破或结算掉落。
+          e.data.decorative = e.invulnerable = true;
+          yield* e.moveTo(450+side*420,-245,.73,'inQuad');
+          g.remove(e);
+        }
+      },
+    };
+    w.sfx('warning',{vol:.62});
+    yield* w.boss(guard,450,-152,{warning:false,music:false});
+    this.gold[zone] = won && this.countered;
+    this.award(won);
+    yield* w.wait(.75);
+  }
+
+  *play():Co {
+    const w = this.w, p = w.player;
+    for (const [zone,leg] of this.route.entries()) {
+      const realm = realms[zone];
+      w.stageIndex = zone+1;
+      w.r.setBackground('stage'+w.stageIndex);
+      w.music(realm.music,.7);
+      w.scrollSpeed(78+zone*20);
+      w.bg(0,.48+.15*zone); w.bg(1,.66); w.bg(2,.45);
+      for (let i=0;i<3;i++) {
+        this.index = zone*3+i;
+        w.currentCheckpoint = 'NINE'+(this.index+1);
+        w.stageName = realm.name + ' · ' + (i===2 ? realm.guard : leg.waves[i][1]);
+        if (i===2) yield* this.duel(zone,leg.side);
+        else yield* this.squad(zone,leg.waves[i][0],i ? -leg.side : leg.side);
+      }
+      if (zone===2) break;
+      yield* w.until(()=>!w.mantra.cast && p.alive && !p.deathbombT);
+      p.power = Math.max(p.power,zone===0 ? 4 : 6);
+      p.missile = Math.max(p.missile,zone+1);
+      p.ink = 1;
+      yield* w.growthChoice(zone+1);
+    }
+    this.done = true;
+  }
+
+  result():NineResult {
+    const w = this.w;
+    const {best} = nineRecords(w.diffId);
+    const run = {seed:this.seed,marks:this.marks.slice(),gold:this.gold.slice(),score:w.score};
+    const improved = betterRun(run,best);
+    if (w.ranked) {
+      try { localStorage.setItem(key(w.diffId),JSON.stringify({last:run,best:improved?run:best})); }
+      catch { /* 私密窗口仍可在结算页同阵再战 */ }
+    }
+    return {run,best,improved,ranked:w.ranked,graze:w.graze,chain:w.maxChain};
+  }
+}

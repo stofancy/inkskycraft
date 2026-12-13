@@ -76,7 +76,7 @@ function position(formation:Flight,i:number,count:number,side:number){
   }
 }
 
-function* flight(g:G,w:Group,index:number):Co {
+export function* skyEncounter(g:G,w:Group,index:number):Co {
   const count=Math.round(w.bodies*g.difficulty.quantity);
   if(w.formation==='pitch'||w.formation==='bank'){
     yield* returnBolt(g,w.formation==='bank',count,w.leader,w.wings,index);
@@ -147,7 +147,7 @@ export const STAGE3:StageDef={
           yield* stormEncounter(g,w.storm,w.guards,index);
           g.bg(4,speed,1);
         }else{
-          yield* flight(g,w,index);
+          yield* skyEncounter(g,w,index);
         }
         if(i===2 && c<3){
           yield* retreat(g,.45);

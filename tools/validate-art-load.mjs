@@ -23,6 +23,17 @@ for (const actor of actors) {
   assert.deepEqual(actor.pivot, [actor.w, actor.h].map((size, i) =>
     (meta.anchorPixel[i] / meta.frameSize[i] - .5) * size), actor.id);
   assert.equal(typeof actor.draw, 'function', actor.id + ' 缺少绘制回退');
+  const {trimX=0,trimY=0} = actor.sheet;
+  if (trimX || trimY) {
+    assert.deepEqual(meta.frameSize,[256,256]);
+    for (const frame of meta.frames) {
+      const [x0,y0,x1,y1] = frame.aligned.bbox;
+      assert.ok(x0>=trimX && y0>=trimY && x1<=256-trimX && y1<=256-trimY, image+' 裁到了第 '+frame.index+' 帧');
+    }
+    const size = actor.id==='player' ? 145.134 : 96;
+    assert.equal(actor.w,size*(1-trimX/128));
+    assert.equal(actor.h,size*(1-trimY/128));
+  }
   if (paths.has(image)) continue;
   const png = readFileSync(new URL(image, root));
   assert.equal(png.readUInt32BE(16), columns * meta.frameSize[0], image);

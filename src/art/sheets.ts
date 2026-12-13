@@ -14,6 +14,21 @@ export function bindActorSheet(def: SpriteDef, directory: string, fps: number, p
   delete def.glow; // 旧画法的发光层与正式分镜轮廓不同。
 }
 
+/** 非碰撞贴图上各帧共同的透明边。保留画面大小、中心和挂点，不把空白上传到显卡。 */
+export function trimActor(def: SpriteDef, trimX: number, trimY: number): void {
+  const sheet = def.sheet!;
+  sheet.trimX = trimX;
+  sheet.trimY = trimY;
+  const sx = 1 - trimX * 2 / 256, sy = 1 - trimY * 2 / 256;
+  def.radius ??= Math.min(def.w,def.h)*.4;
+  def.w *= sx;
+  def.h *= sy;
+  const fallback = def.draw;
+  if (fallback) def.draw = (ctx,frame) => {
+    ctx.save(); ctx.scale(sx,sy); fallback(ctx,frame); ctx.restore();
+  };
+}
+
 /** 读取 sheet.mjs 的产物，保留元数据帧率、循环方式、关键帧与锚点。 */
 export async function loadSheetSprite(id: string, directory: string, w: number, h = w): Promise<SpriteDef> {
   if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) throw new Error('精灵尺寸无效');

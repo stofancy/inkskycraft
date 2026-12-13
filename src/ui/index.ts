@@ -14,6 +14,7 @@ import { loadHiScore } from '../core/settings';
 import { GUARDIAN_CSS, showGuardian } from './guardian';
 import { KEEPSAKE_CSS, paintJourney, downloadJourney } from './keepsake';
 import { journeyPanel, JOURNEY_CSS } from './journey';
+import { nineGoal, ninePanel, NINE_CSS } from './nine';
 import { racePanel, RACE_CSS } from './lantern-race';
 import { RESULT_SCENES, revealResults } from './results-art';
 import { relic } from './relics';
@@ -93,7 +94,7 @@ const DECOY = `<svg viewBox="0 0 30 26" aria-hidden="true">
 </svg>`;
 
 function pathRecord(s: HudState) {
-  if (s.returnGoal || s.race) return '';
+  if (s.returnGoal || s.race || s.nine) return '';
   if (s.stage === 2) {
     if (s.fieldGoal === '横移选水道') return '<span>青灯避弹 · 金灯夺印</span>';
     if (s.lane === 'shelter') return '青灯<span> · 单岸避弹</span>';
@@ -340,12 +341,14 @@ export function createUI(): GameUI & PresentationUI {
       }
     }
     const mission = MISSIONS[s.stage];
-    const rescueKey = s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` :
+    const rescueKey = s.nine ? `nine/${s.nine.wave}/${s.nine.seals}/${s.nine.quota}/${s.nine.defeated}/${s.nine.countered}/${s.nine.gold}` :
+      s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` :
       `${s.stage}/${s.rescued}/${s.returnGoal}/${s.fieldGoal}/${s.lane}/${s.riverSeals}/${s.skySeal}/${s.brokenWings}/${!!s.boss}`;
     if (prev.rescueKey !== rescueKey) {
       prev.rescueKey = rescueKey;
       const path = pathRecord(s);
-      R.rescue.innerHTML = s.race ?
+      R.rescue.innerHTML = s.nine ? nineGoal(s.nine)
+        : s.race ?
         `<div class="rescue-count">花灯 <b>${s.race.lit} / 100</b></div><div class="rescue-effect">第 ${s.race.group} 阵 ${s.race.previous === undefined ? "" : "· 上局 " + s.race.previous + " 盏"}</div>`
         : !mission || s.rescued === undefined ? ''
         : s.fieldGoal !== undefined ?
@@ -355,7 +358,7 @@ export function createUI(): GameUI & PresentationUI {
         : `<div class="rescue-count">${mission.goal} <b>${s.rescued} / ${mission.max}</b></div>${lanterns(s.rescued, mission.max)}
         <div class="rescue-effect">${esc(s.returnGoal ?? mission.aid)}</div>`;
     }
-    setText('stageNo', s.returnGoal ? '回援' : s.race ? '竞渡' : `第${CN[s.stage] ?? s.stage}幕`);
+    setText('stageNo', s.nine ? '第' + s.nine.wave + '阵' : s.returnGoal ? '回援' : s.race ? '竞渡' : `第${CN[s.stage] ?? s.stage}幕`);
     setText('stageName', s.stageName);
     iconRow('lives', s.lives, ICON_LIFE);
     iconRow('bombs', s.bombs, ICON_BOMB);
@@ -928,7 +931,7 @@ export function createUI(): GameUI & PresentationUI {
     if (data?.difficulty) curDiff = data.difficulty;
     if (name === cur && name !== 'none' && name !== 'growth') { updateScreen(name, data); return; }
     // 同一帧内可以退回标题后立即开局。退出战斗时同步清掉旧演出，避免误删下一关的开场对白。
-    if (name === 'title' || name === 'race' || name === 'results' || name === 'gameover' || name === 'ending') {
+    if (name === 'title' || name === 'race' || name === 'nine' || name === 'results' || name === 'gameover' || name === 'ending') {
       setHudVisible(false);
       clearTimeout(capTimer);
       clearInterval(typeTimer);
@@ -959,6 +962,21 @@ export function createUI(): GameUI & PresentationUI {
     switch (name) {
       case 'title': buildTitle(); break;
       case 'test': buildTest(); break;
+      case 'nine': {
+        ik.append(scr);
+        const panel = ninePanel(scr, data?.difficulty ?? curDiff, data?.nine);
+        onBack = data?.nine ? () => ev.onQuitToTitle() : () => show('title', screenData, true);
+        setMenu([
+          { el:panel.enter, activate:() => ev.onNineStart?.(panel.seed) },
+          { el:panel.change, activate:() => {
+            panel.shuffle();
+            if (data?.nine) ev.onNineStart?.(panel.seed);
+            else focus(0,false);
+          }},
+          { el:panel.back, activate:onBack },
+        ],true);
+        break;
+      }
       case 'race': {
         ik.append(scr);
         const [enter, back] = racePanel(scr, data?.difficulty ?? curDiff, data?.race);
@@ -1034,6 +1052,7 @@ export function createUI(): GameUI & PresentationUI {
       item('设 置', () => { base = 'title'; baseData = screenData; show('settings'); cur = 'settings'; lockUntil = performance.now() + 150; }),
       item('操作说明', () => { base = 'title'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
       item('演 武', () => show('test')),
+      item('九阵试锋', () => show('nine')),
       item('百灯竞渡', () => show('race')),
     ];
     rs.forEach(r => {
@@ -1387,7 +1406,7 @@ export function createUI(): GameUI & PresentationUI {
       rs.splice(1, 0, leave);
     }
     if (screenData.retryPractice) {
-      const retry = item('重试本段', screenData.retryPractice);
+      const retry = item(screenData.retryLabel ?? '重试本段', screenData.retryPractice);
       retry.el.dataset.action = 'retry-practice';
       rs.splice(1, 0, retry);
     }
@@ -1992,7 +2011,7 @@ export function createUI(): GameUI & PresentationUI {
     }
     const n = rows.length;
     if (n) {
-      const both = cur === 'continue' || cur === 'gameover' || cur === 'race' || cur === 'journey' || cur === 'results';
+      const both = cur === 'continue' || cur === 'gameover' || cur === 'race' || cur === 'nine' || cur === 'journey' || cur === 'results';
       const prevK = horizontal ? lf || (both && up) : cur === 'growth' ? up || lf : up;
       const nextK = horizontal ? rt || (both && dn) : cur === 'growth' ? dn || rt : dn;
       if (prevK) focus((idx + n - 1) % n, true);
@@ -2012,7 +2031,7 @@ export function createUI(): GameUI & PresentationUI {
     ev = events;
     const st = document.createElement('style');
     // 保留指向内联滤镜的 url(#...)。字体和图案与游戏图集共用同一资源入口。
-    st.textContent = (CSS + RACE_CSS + JOURNEY_CSS + GUARDIAN_CSS + KEEPSAKE_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
+    st.textContent = (CSS + RACE_CSS + NINE_CSS + JOURNEY_CSS + GUARDIAN_CSS + KEEPSAKE_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
       (_, path) => `url("${publicURL(path)}")`);
     root.appendChild(st);
     ik = h('div', 'ik', DEFS, root);

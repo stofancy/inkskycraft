@@ -5,7 +5,7 @@ import { firstArtOrigin } from '../art/first-art';
 import { PK } from '../gl/particles';
 import type { Renderer } from '../gl/renderer';
 import { RS } from '../gl/ribbons';
-import { brushImpact, type Enemy } from './enemy';
+import { brushImpact, cutPower, type Enemy } from './enemy';
 import type { World } from './world';
 import { BANKS, DECK } from './ink-trial';
 import { PLAY_H, PLAY_W } from '../types';
@@ -34,6 +34,8 @@ export class Brush {
   private guideRadius = 0;
   private startInk = 0;
   private quietIn = 0;
+  private graceCooldown = 0;
+  private sawWetCut = false;
   private strokes: Stroke[] = [];
   stamps: Stamp[] = [];
   private wdScratch = new Float32Array(1280);
@@ -92,6 +94,10 @@ export class Brush {
     for (const e of enemies) {
       if (e.dead) continue;
       const d = e.data;
+      if (d.cue === 'nine') {
+        const target = d.tell?.kind==='lion' ? e : d.tell?.echo as Enemy | undefined;
+        if (target && !target.dead) return [target.x,target.y-90,90];
+      }
       if (d.cue === 'paper' && d.paperPen) return d.paperPen(left);
       if (d.cue === 'firstArt') return firstArtOrigin(this.w, left);
       if (d.cue === 'convoy' && d.axle) return [left ? d.axle.right : d.axle.left, d.axle.y];
@@ -121,6 +127,7 @@ export class Brush {
   }
 
   update(realDt: number): void {
+    this.graceCooldown = Math.max(0,this.graceCooldown-realDt);
     const w = this.w, p = w.player, inp = w.input;
     if (!this.active) {
       if (this.requested()) {
@@ -351,9 +358,10 @@ export class Brush {
 
     const bb = polyBounds(pts);
     const { width: bw, sealDuration } = w.progression.brushMods;
-    // 收笔后留出重新接管飞行的时间。按实际跨度判断，原地反复短划不能凑够长度。
+    // 收笔后留出重新接管飞行的时间。连续涂划不能把这一小段护身接成永久无敌。
     const span = Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY);
-    if (!w.trial && w.player.alive && span >= 120) {
+    if (!w.trial && w.player.alive && span >= 120 && !this.graceCooldown) {
+      this.graceCooldown = .9;
       w.player.invuln = Math.max(w.player.invuln, .3);
     }
 
@@ -477,16 +485,25 @@ export class Brush {
 
     // 短划按跨度发力，原地涂墨只做轻伤。跨过 72 单位就能击穿阵眼，回笔继承力度。
     const force = clamp((span - 24) / 48, .1, 1) ** 2;
+    const angle = Math.atan2(pts[pts.length-1]-pts[1],pts[pts.length-2]-pts[0]);
+    const cut = {angle, force, struck:new Map<Enemy,number>()};
+    let credit = 0;
     for (const e of hitSet) {
-      slashed++;
-      w.damage(e, (e.phaseLock ? 90 : 70) * w.progression.brushMods.damageScale * force * brushImpact(e), e.x, e.y, true, 'ink');
-      w.fx.hit(e.x, e.y, [2.6, 0.5, 0.2], 10);
+      const power = cutPower(e,w.t,cut);
+      if (!this.sawWetCut && power < force*.5 && force >= .5) {
+        this.sawWetCut = true;
+        w.ui.popup(clamp(e.x,210,690),Math.max(162,e.y-110),'等朱痕退去再斩','info');
+      }
+      if (power >= .15) slashed++;
+      credit += power;
+      w.damage(e, (e.phaseLock ? 90 : 70) * w.progression.brushMods.damageScale * power * brushImpact(e), e.x, e.y, true, 'ink');
+      w.fx.hit(e.x, e.y, [2.6, 0.5, 0.2], power >= .15 ? 10 : 2);
       w.r.fluid.splat({ x: e.x, y: e.y, r: 20, radial: true, vx: 300, ink: [0.02, 0.015, 0.015, 0.6] });
     }
     if (slashed) w.audio.sfx('slash');
 
     // 拦下的弹已经在 Riposte.catch 按距离与封印计入连笔。
-    const bonus = slashed * 2 + sealedEnemies * 6;
+    const bonus = Math.floor(credit * 2) + sealedEnemies * 6;
     w.addChain(bonus);
     if (loops.length && (sealedEnemies || sealedBullets)) {
       const lp = loops[0];
@@ -500,7 +517,7 @@ export class Brush {
     // 成墙后由墙体接管这一笔，朱砂余迹和流体光点都不应盖住拦弹状态。
     if (!loops.length && !w.trial && w.riposte.wall(pts, bb)) this.strokes.pop();
     w.mantra.aimStroke(pts, hitSet, loops);
-    w.progression.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies, loops, force);
+    w.progression.onBrushRelease(pts, credit, erased + sealedBullets, sealedEnemies, loops, cut);
     w.shop.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies, loops);
     w.combos.record('brushRelease');
     if (sealedEnemies || sealedBullets) w.combos.record('seal');
@@ -552,6 +569,8 @@ export class Brush {
   }
 
   clear(): void {
+    this.graceCooldown = 0;
+    this.sawWetCut = false;
     this.pointer = null;
     this.active = false;
     this.pts = [];

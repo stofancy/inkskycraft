@@ -105,7 +105,10 @@ export class GrazeBurst {
         }
       }
       if (!first) break;
-      if (!first.invulnerable) s.seen.add(salvoTarget(first));
+      if (!first.invulnerable) {
+        s.seen.add(salvoTarget(first));
+        first.onFeather?.();
+      }
       w.damage(first,blue ? 46 : 30,hx,hy,true,'ink');
       if (!blue || first.invulnerable) {
         ray.x = hx;
@@ -138,12 +141,13 @@ export class GrazeBurst {
     s.seen.add(salvoTarget(target));
     s.arcs.push({at:s.t,bolt:makeBolt(s.x,s.y,x,y,12,2)});
     s.x=x; s.y=y;
+    target.onFeather?.();
     w.damage(target,n ? 25 : 32,x,y,true,'ink');
     w.fx.shockwave(x,y,64,3,.22);
   }
 
   update(dt: number, press: boolean) {
-    if (press && this.ready) this.launch();
+    if (press && this.ready && !this.w.brush.steering) this.launch();
     const s = this.stroke;
     if (!s) return;
     if (!this.free || (s.t += dt) > .7) { this.stroke = undefined; return; }

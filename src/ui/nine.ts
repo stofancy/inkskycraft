@@ -1,0 +1,135 @@
+import type { HudState } from '../types';
+import { DIFFS, type Difficulty } from '../core/difficulty';
+import { freshPlate, gilded, nineRecords, nineRoute, plate, seals, type NineResult } from '../game/nine-run';
+
+const fmt = (score:number) => score.toLocaleString('en-US');
+
+const counters = ['横移引扑或圈封醒狮','在紫影回击前击碎它','三羽回击金乌的日蚀'];
+export function nineGoal(s:NonNullable<HudState['nine']>) {
+  const won = s.quota && s.defeated>=s.quota;
+  const count = s.quota ? won ? '达标 <b>'+s.defeated+' 架</b>' : '击破 <b>'+s.defeated+' / '+s.quota+'</b>'
+    : '阵印 <b>'+s.seals+' / 9</b>';
+  const tip = s.quota ? '已得 ' + s.seals + ' 印 · ' + s.gold + ' 金'
+    : s.countered ? '破招 · 击破得金印' : counters[Math.floor((s.wave-1)/3)];
+  return '<div class="rescue-count'+(won?' nine-met':'')+'">'+count+'</div><div class="rescue-effect">'+tip+'</div>';
+}
+
+export function ninePanel(scr:HTMLElement, diff:Difficulty, result?:NineResult) {
+  const {last,best} = result ? {last:result.run,best:result.best} : nineRecords(diff);
+  const run = result?.run;
+  const count = run ? seals(run) : 0;
+  const gold = run ? gilded(run) : 0;
+  const title = !run ? '九阵试锋' : count===9 ? (gold===3 ? '三金九印' : '九印齐聚') : run.marks.length===9 ? '九阵已过' : '折戟第' + (run.marks.length+1) + '阵';
+  const missed = run?.gold.findIndex(g=>!g) ?? -1;
+  const record = result && !result.ranked ? '调试局不计入纪录'
+    : result?.improved && count>0 ? '新纪录　' + count + ' 印 · ' + gold + ' 金 · ' + fmt(run!.score) + ' 分'
+    : best ? '最佳　' + seals(best) + ' 印 · ' + gilded(best) + ' 金 · ' + fmt(best.score) + ' 分'
+    : '依次比阵印、金印和得分';
+  scr.classList.add('nine-panel');
+  scr.innerHTML = `<section>
+    <header>连战　·　${DIFFS[diff].name}<span>阵号 ${run ? plate(run.seed) : '<input aria-label="四位阵号" type="text" inputmode="numeric" maxlength="4" autocomplete="off" spellcheck="false">'}</span></header>
+    <h2>${title}</h2>
+    ${run ? `<p><b>${count}</b> / 9 印　${gold} 金　${fmt(run.score)} 分<br>擦弹 ${result.graze} 次　最高连击 ${result.chain}</p>`
+      : '<p>击破过半得印，阵主限时击败。<br>先破招再击败阵主，可得金印。</p>'}
+    <div class="nine-route"></div>
+    <aside>${record}${missed<0?'':'<div>金印 · '+counters[missed]+'</div>'}</aside>
+    <nav><button>${run?'同阵再战':'开　阵'}</button><button>${run?'换阵再战':'换一阵'}</button><button>返回标题</button></nav>
+  </section>`;
+  const [enter,change,back] = Array.from(scr.querySelectorAll('button'));
+  const chart = scr.querySelector<HTMLElement>('.nine-route')!;
+  const code = scr.querySelector('header input') as HTMLInputElement | null;
+  let seed = run?.seed ?? last?.seed ?? freshPlate();
+  function draw() {
+    if (code && document.activeElement!==code) code.value = plate(seed);
+    chart.innerHTML = nineRoute(seed).map(({waves,name,guard},zone)=>{
+      const rows = [waves[0][1],waves[1][1],guard].map((label,i)=>{
+        const mark = run?.marks[zone*3+i];
+        const rare = i===2 && run?.gold[zone];
+        const state = mark===undefined ? '' : rare ? 'won gilt' : mark ? 'won' : 'lost';
+        return `<span class="${state}"><i aria-label="${mark===undefined?'待战':rare?'金印':mark?'得印':'失印'}"></i>${label}</span>`;
+      });
+      return '<div><strong>'+name+'</strong>'+rows.join('')+'</div>';
+    }).join('');
+    if (!run) enter.textContent = last?.seed===seed ? '同阵再战' : '开　阵';
+  }
+  if (code) {
+    let saved=seed;
+    code.addEventListener('focus',()=>{saved=seed;code.select();});
+    code.addEventListener('keydown',event=>{
+      // 数字键也能切色和放招，输入阵号时不要把它们带入战斗。
+      event.stopPropagation();
+      if (event.key==='Escape') {seed=saved; code.blur();draw();}
+      else if (event.key==='Enter') {code.blur();enter.click();}
+    });
+    code.addEventListener('input',()=>{
+      code.value=code.value.replace(/[^0-9]/g,'').slice(0,4);
+      seed=code.value ? Number(code.value) : saved;
+      draw();
+    });
+    code.addEventListener('blur',()=>{code.value=plate(seed);});
+  }
+  draw();
+  return {enter,change,back,get seed(){return seed;},shuffle(){seed=freshPlate(seed);if(!run)draw();}};
+}
+
+export const NINE_CSS = `
+.scr.nine-panel{position:absolute;z-index:20;overflow:auto;touch-action:pan-y;justify-content:safe center;align-items:flex-start;
+  background:linear-gradient(90deg,#07141999,#0714196e 32%,transparent 47%),#09171c url('art/panoramas/nine.webp') 50% 12%/cover no-repeat;
+  color:#faeacb;font:400 min(1.44vw,2.45vh)/1.75 var(--font-body)}
+.nine-panel section{width:21em;margin:3vh 0 3vh 5.6vw;text-align:left;text-shadow:0 1px 6px #08171e}
+.nine-panel header{color:#ffcd83;font-size:.94em;letter-spacing:.15em;display:flex;align-items:center;gap:.9em}
+.nine-panel header:before{content:'';width:2em;height:1px;background:#daa75d}
+.nine-panel header span{font-size:.9em;letter-spacing:.08em;border-left:1px solid #ffd99a78;padding-left:1em;line-height:1.1}
+.nine-panel input{font:500 1.14em/1.25 var(--font-number);letter-spacing:.1em;text-align:center;
+  color:#ffdda1;width:4em;padding:.2em;background:#0618207d;border:0;border-bottom:1px solid #eab668aa;user-select:text}
+.nine-panel input:focus{outline:1px solid #fbc479}
+.nine-panel aside div{color:#b4e8d7;font-size:.9em}
+.rescue-count.nine-met,.rescue-count.nine-met b{color:#a5f1cb}
+.nine-panel h2{font:600 3.55em/1.35 var(--font-title);letter-spacing:.095em;margin:.08em 0 .24em;color:#ffe1aa}
+.nine-panel p,.nine-panel aside{padding:0;margin:0;letter-spacing:.065em}
+.nine-panel p b{font:500 2em/1 var(--font-number);color:#ffce77}
+.nine-route{display:grid;margin:1.28em 0 .86em;gap:.5em;padding:1em 0;border-block:1px solid #f5d09854;
+  background:linear-gradient(90deg,#08202a00,#0c1c2277,#091d2400)}
+.nine-route div{display:grid;grid-template-columns:1fr 1.35fr 1.35fr 1.42fr;align-items:center}
+.nine-route strong{color:#a3d5cd;letter-spacing:.11em;font-weight:500}
+.nine-route span{font-size:.93em;color:#ebdecc;display:flex;align-items:center;gap:.48em;white-space:nowrap}
+.nine-route span:last-child{color:#ffcd7d}
+.nine-route i{width:.45em;height:.45em;border:1px solid #ffe09b99;transform:rotate(45deg);box-sizing:border-box}
+.nine-route span:last-child i{width:.75em;height:.75em;border-color:#e7ab5c;outline:1px solid #ecac5f80;outline-offset:2px}
+.nine-route .won i{background:#8de2cf;box-shadow:0 0 .45em #77c5bc}
+.nine-route .gilt i{background:#ffcf69;box-shadow:0 0 .7em #eda23f}
+.nine-route span.won:not(.gilt) i{outline-color:#70bca6;border-color:#b8f0dc}
+.nine-route span.lost i{border:1px solid #dc956a90;background:linear-gradient(90deg,transparent 36%,#ed9673 36% 64%,transparent 64%);outline:0}
+.nine-route span.lost{color:#d9b7a8}
+.nine-panel aside{color:#f1cf98;font-size:.91em}
+.nine-panel nav{display:flex;gap:.6em;margin-top:1.3em}
+.nine-panel button{flex:1;cursor:pointer;touch-action:manipulation;color:inherit;font:inherit;font-size:.95em;letter-spacing:.05em;
+  height:max(45px,3.15em);border:1px solid #f9ca847a;background:#0a1c21c9;padding:0}
+.nine-panel button.on{background:#a12f1b;border-color:#ffba74;box-shadow:inset 0 0 .2em #ffac4f66;color:#fff4db}
+@media(max-aspect-ratio:13/10){
+  .scr.nine-panel{font-size:min(1.87vw,2.45vh);background-position:36% top}
+  .nine-panel section{margin-left:4.5vw}
+}
+@media(orientation:landscape) and (max-height:540px){
+  .scr.nine-panel{font-size:min(2.16vw,3.72vh);line-height:1.46;background-image:linear-gradient(90deg,#071419ec,#071419aa 43%,transparent 67%),url('art/panoramas/nine.webp')}
+  .nine-panel section{margin-left:4.5vw}
+  .nine-panel h2{font-size:2.75em;line-height:1.2;margin:0 0 .14em}
+  .nine-panel p b{font-size:1.48em}
+  .nine-panel input{font-size:16px}
+  .nine-route{margin:.65em 0 .44em;padding:.46em 0;gap:.24em}
+  .nine-panel nav{margin-top:.64em}
+}
+@media(orientation:portrait){
+  .scr.nine-panel{font-size:min(4.1vw,2.12vh);justify-content:flex-start;align-items:center;
+    background:linear-gradient(transparent 20%,#09171c 39%),url('art/panoramas/nine.webp') 94% 0/auto 39% no-repeat,#09171c}
+  .nine-panel section{width:21em;margin:33vh 0 3vh;text-align:center}
+  .nine-panel header{justify-content:center}
+  .nine-panel header:before{display:none}
+  .nine-panel input{font-size:max(16px,1.12em)}
+  .nine-panel h2{font-size:3em;margin:0 0 .18em}
+}
+@media(orientation:portrait) and (max-height:650px){
+  .nine-panel section{margin-top:30vh}
+  .nine-panel nav{margin-top:.82em}
+}
+`;

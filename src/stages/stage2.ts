@@ -72,7 +72,7 @@ function entry(formation:Formation,i:number,count:number,side:number){
 }
 
 // 把敌阵的火力峰值放在领队抵达时。玩家提前清掉这一拨，下一拨直接进场。
-function* attack(g:G,w:Attack,side:number,escort?:Escort,openBank=0):Co {
+export function* riverEncounter(g:G,w:Attack,side:number,escort?:Escort,openBank=0):Co {
   // 上一拨的慢弹还在过河时，推迟增援。清得快的玩家不必等计时器。
   if(w.formation!=='lantern' && g.bulletCount()>16) yield* g.until(()=>g.bulletCount()<12,1.5);
   const count=Math.round(w.bodies*g.difficulty.quantity);
@@ -179,7 +179,7 @@ export const STAGE2:StageDef={
           yield* passage(g,w,route,openBank);
         }
         else if('chase' in w) yield* chase(g,w,escort);
-        else yield* attack(g,w,i%2 ? -bank : bank,i===4 ? escort : undefined,i===5 ? openBank : undefined);
+        else yield* riverEncounter(g,w,i%2 ? -bank : bank,i===4 ? escort : undefined,i===5 ? openBank : undefined);
         if(i===5 && !('haul' in w)) escort=undefined;
         if(i===4 && c<3) yield* g.growthChoice(c+1);
         const behind=g.player.power<Math.min(8,c+6);

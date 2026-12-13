@@ -2,6 +2,7 @@
 import { deckHeight, drawBridgeAnchor, drawRescueBridge, porterX } from '../art/rescue-bridge';
 import { hitMark } from './impact-map';
 import { NearShots } from './near-shots';
+import { drawNineGuide } from '../art/nine-guide';
 import { drawRaceHud } from './lantern-race';
 import { drawConvoy } from '../art/convoy';
 import { drawPaperBattle } from '../art/paper-battle';
@@ -274,6 +275,7 @@ function drawGate(c: Ctx, w: World, gate: Enemy) {
 
 // 实战提示贴在缆绳和雷柱上，只占用目标附近的空间，战机和敌弹保持可见。
 function fieldCue(c: Ctx, e: Enemy, w: World) {
+  if (e.data.cue === 'nine') return drawNineGuide(c,w,e);
   if (e.data.cue === 'paper') return drawPaperBattle(c, w, e);
   if (e.data.cue === 'featherRain') {
     const hilt = w.enemies.find(n => !n.dead && n.data.cue === 'swordSweep');

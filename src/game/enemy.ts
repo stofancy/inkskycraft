@@ -74,6 +74,33 @@ export function brushImpact(e: Enemy, closed = false): number {
   return (e.data.shotArmor ?? 1) > 1 || e.data.charging ? .62 : .32;
 }
 
+// 同一笔的正斩和两次回锋共享落墨时机。换目标、换阶段或主动抓住新破绽可以立即再斩。
+export interface Cut { angle: number; force: number; struck: Map<Enemy,number> }
+export const INK_DRY = 1.35;
+
+export function wetCut(e:Enemy,t:number) {
+  const ink=e.cut;
+  if (!ink || ink.until <= t || ink.phase!==salvoTarget(e).data.phase) return;
+  if (!ink.open && (e.data.shotArmor>1 || e.data.charging)) return;
+  return ink;
+}
+
+export function cutPower(e:Enemy,t:number,cut:Cut):number {
+  const hull = salvoTarget(e);
+  if (!hull.def.boss) return cut.force;
+  const prior = cut.struck.get(e);
+  if (prior !== undefined) return prior;
+  const ink = wetCut(e,t);
+  // 小笔试探后补一记长斩，可以补足整笔的伤害。没有「略低于长度门槛就能一直划」的例外。
+  const power = ink ? cut.force-.945*Math.min(ink.force,cut.force) : cut.force;
+  if (!ink || cut.force > ink.force) {
+    e.cut = {angle:cut.angle-e.angle,force:cut.force,until:ink?.until ?? t+INK_DRY,
+      phase:hull.data.phase,open:e.data.shotArmor > 1 || !!e.data.charging};
+  }
+  cut.struck.set(e,power);
+  return power;
+}
+
 export class Enemy {
   readonly id = nextId++;
   x = 0;
@@ -102,6 +129,9 @@ export class Enemy {
   invulnerable: boolean;
   /** 被封印剩余秒数（定身、变红）。 */
   sealed = 0;
+  cut?: {angle:number;force:number;until:number;phase:number|undefined;open:boolean};
+  /** 只在蓄力期间挂载。三羽真正命中时触发，普通射击、圈封和泼墨不能代领。 */
+  onFeather?: () => void;
   /** 墨鸢减速倍率，到期由伙伴系统恢复。 */
   companionSpeed = 1;
   flash = 0;

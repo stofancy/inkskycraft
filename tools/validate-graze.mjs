@@ -64,6 +64,9 @@ try {
     focus(true); focus(false);
     check(art.feathers===3 && n.hp===n.maxHp,'按集中反制误放回锋');
     w.challengeState=null;
+    key('KeyC',true); focus(true);
+    check(w.brush.active && art.feathers===3,'同时执笔和集中误耗金羽');
+    key('KeyC',false); focus(false);
     w.resetStage();
     check(!art.feathers,'切幕没收掉蓄力');
     return trials;

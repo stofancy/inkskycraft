@@ -111,7 +111,7 @@ export class Atlas {
     for (const def of list) {
       const sh = def.sheet;
       const key = sh && !def.glow && images.has(sh.image)
-        ? `${sh.image}|${sh.columns}|${sh.rows}|${sh.count}|${sh.trimY ?? 0}|${def.albedoScale ?? 1}` : '';
+        ? `${sh.image}|${sh.columns}|${sh.rows}|${sh.count}|${sh.trimX ?? 0}|${sh.trimY ?? 0}|${def.albedoScale ?? 1}` : '';
       if (key) {
         const canon = sheetCanonical.get(key);
         if (canon) { aliases.push({ def, canonical: canon }); continue; }
@@ -132,12 +132,13 @@ export class Atlas {
       if (def.sheet) {
         const img = images.get(def.sheet.image);
         if (img) {
-          targetW = Math.min(targetW, Math.ceil(img.width / def.sheet.columns));
-          const trim = def.sheet.trimY ?? 0;
-          if (!Number.isInteger(trim) || trim < 0 || trim * 2 >= Math.floor(img.height / def.sheet.rows)) {
+          const dx = def.sheet.trimX ?? 0, dy = def.sheet.trimY ?? 0;
+          if (!Number.isInteger(dx) || dx < 0 || dx * 2 >= Math.floor(img.width / def.sheet.columns)
+            || !Number.isInteger(dy) || dy < 0 || dy * 2 >= Math.floor(img.height / def.sheet.rows)) {
             throw new Error(`精灵 ${def.id} 裁切超出分镜`);
           }
-          targetH = Math.min(targetH, Math.ceil(img.height / def.sheet.rows) - trim * 2);
+          targetW = Math.min(targetW, Math.ceil(img.width / def.sheet.columns) - dx * 2);
+          targetH = Math.min(targetH, Math.ceil(img.height / def.sheet.rows) - dy * 2);
         }
       }
       const detail = scale * (def.albedoScale ?? 1);

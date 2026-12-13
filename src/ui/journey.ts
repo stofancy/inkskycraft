@@ -61,7 +61,6 @@ export const JOURNEY_CSS = `
   .tsub.with-record::after{display:none}
 }
 @media(max-height:540px) and (min-aspect-ratio:11/10){
-  .title-menu{font-size:min(2.2vw,2.95vh);top:39%;gap:.05em}
   .journey-sheet{padding:.4em 0}
   .journey-sheet h1{font-size:2.1em}
   .journey-sheet article{margin-top:.65em;padding:.35em 0}

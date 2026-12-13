@@ -51,6 +51,41 @@ try {
       return [first, part.maxHp-part.hp];
     }
     const shortCut = cut(44), fullCut = cut(180), drum = cut(0,true), latch = cut(0,true,true);
+    // 连续涂同一处不会重复享受首斩。两道回笔各自沿用原笔力度，换目标和新破绽不受影响。
+    function wet(strikes) {
+      setup('W1','W4');
+      const boss = w.spawn({sprite:'m_leigong',hp:2000,boss:{name:'雷公',phases:2},noCollide:true},450,270);
+      boss.phaseLock=true;
+      const stroke = () => draw([[388,270],[512,270]]);
+      for (let i=0;i<strikes;i++) {stroke();for(let k=0;k<12;k++)w.tick(1/60);}
+      const grace=p.invuln;
+      const chain=w.chain, xp=w.progression.brushXP;
+      for(let k=0;k<64;k++)w.tick(1/60);
+      const total=boss.maxHp-boss.hp;
+      for(let k=0;k<24;k++)w.tick(1/60);
+      const delta=()=>{const hp=boss.hp;stroke();return hp-boss.hp;};
+      const fresh = delta(), damp = delta();
+      boss.data.shotArmor=1.6;
+      const opened = delta();
+      return {grace,chain,xp,total,fresh,damp,opened};
+    }
+    const spaced=wet(1), smeared=wet(3);
+    setup();
+    const root = w.spawn({sprite:'m_leigong',hp:2000,boss:{name:'雷公',phases:2},noCollide:true},450,270);
+    root.phaseLock=true;
+    function swipe(len) {
+      const hp=root.hp;
+      draw([[450-len/2,270],[450+len/2,270]]);
+      return hp-root.hp;
+    }
+    const light = [swipe(41),swipe(41),swipe(124)];
+    root.data.phase=2;
+    light.push(swipe(124));
+    setup();
+    heavy(450);
+    for (let i=0;i<12;i++)draw([[438,150],[450,150],[462,150]]);
+    const taps=[w.chain,w.progression.brushXP,w.progression.brushLevel];
+
     // 最接近笔尖的是自己来时的线。它不能把前段真正包住目标的环挤掉。
     setup();
     const mark = w.spawn({sprite:'e_chariot', hp:2000, noCollide:true}, 450, 250);
@@ -113,7 +148,7 @@ try {
     const waiting = shield.active;
     for (let i = 0; i < 60; i++) w.tick(1 / 60);
     return { once, retraced, split, overlap, refreshed, magnet, short, protectedTime, early, late, longer, waiting,
-      shortCut, fullCut, drum, latch,
+      shortCut, fullCut, drum, latch, spaced, smeared, taps, light,
       blocked: delayed.dead && !hard.dead && shield.count === 1 };
   });
   console.log(result);
@@ -123,6 +158,15 @@ try {
   assert.ok(fullCut[1]>fullCut[0]*2.9 && fullCut[1]<100, '完整一挥应有两道回笔');
   assert.ok(shortCut.every((n,i)=>n>0 && n<fullCut[i]*.22), '极短划不能靠回笔取得全额伤害');
   assert.ok(drum[0]>0 && drum[0]<80 && latch[0]===160, '收甲的笔伤与圈锁破招分开');
+  const {spaced,smeared,taps}=result;
+  assert.ok(smeared.total>spaced.total && smeared.total<spaced.total*1.15, '回笔重复全额伤害');
+  assert.equal(smeared.chain,spaced.chain);
+  assert.ok(smeared.xp<spaced.xp*1.15 && smeared.xp>=spaced.xp);
+  assert.ok(spaced.grace>0 && !smeared.grace,'连划不能刷新护身');
+  assert.ok(smeared.fresh>20 && smeared.damp<smeared.fresh*.1 && smeared.opened>smeared.fresh);
+  const [probe,repeat,finish,next] = result.light;
+  assert.ok(probe>0 && repeat<probe*.1 && finish>next*.8 && Math.abs(probe+finish-next)<.25,'试探短划、补斩或换阶段伤害错误');
+  assert.ok(!taps[0] && taps[1]<.3 && taps[2]===1,'短划刷连击或经验');
   assert.deepEqual(result.magnet, [1,true,0]);
   assert.equal(result.once.hp, 672);
   assert.ok(Math.abs(result.once.burned - 35 * .85) < 1e-6);

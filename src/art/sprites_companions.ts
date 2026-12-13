@@ -1,5 +1,5 @@
 import type { SpriteDef } from './types';
-import { bindActorSheet } from './sheets';
+import { bindActorSheet, trimActor } from './sheets';
 
 function sprite(kind: 'chiyan' | 'laodun' | 'moyuan' | 'suanpan', color: string): SpriteDef {
   return {
@@ -27,6 +27,9 @@ export const companionSprites: SpriteDef[] = [
   sprite('suanpan', '#d8ba69'),
 ];
 
+const margin: Record<string,number> = {chiyan:30, laodun:26, moyuan:18, suanpan:40};
 for (const def of companionSprites) {
-  bindActorSheet(def, `companions/${def.id.slice('companion_'.length)}`, 12);
+  const kind = def.id.slice('companion_'.length);
+  bindActorSheet(def, `companions/${kind}`, 12);
+  trimActor(def,12,margin[kind]);
 }

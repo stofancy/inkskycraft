@@ -22,7 +22,9 @@ npm run check:changed
 | 只跑逻辑 | `npm run lab -- test logic` | 图集、攻防、成长、商店、波次和演武入口，不启动浏览器 |
 | 检查游戏资源 | `npm run lab -- test assets` | 清点运行时引用、文件头、摘要、图片尺寸与透明度，检查字体许可 |
 | 从标题到结局 | `npm run e2e` | 操作、输入切换、通关、重走旅途与结局 |
-| 分支或战斗机制有变动 | `npm run check:gameplay` | 固定 11 项核心玩法检查 |
+| 分支或战斗机制有变动 | `npm run check:gameplay` | 核心玩法与普通难度通关 |
+| 火力、擦弹和回笔 | `npm run lab -- test firepower graze brush-seals` | 实际命中、满级站桩时间、金羽收放与重复落笔 |
+| 短局连战 | `npm run lab -- test nine-patterns nine dry-nine --shots` | 三种破招、输入阵号、横竖屏、存档隔离和完整九阵试打 |
 | 救桥和纸龙 | `npm run lab -- test bridge dragon --shots` | 多项合并去重，保留逐场证据。纸龙还会检查不同位置的出招机会 |
 | 检查工具本身 | `npm run test:tools` | 命令解析、版本、资源、进程、视频、字体、坏包等独立测试 |
 | 全量验收 | `npm run lab -- test all --keep-going` | 全部验证器、救桥首帧、录制预演、混音、构建版和单文件 |
@@ -53,6 +55,8 @@ npm run lab -- scene 3:KUN:1 --cast purple --frames 0,40,80,120,165
 场景参数是幕号、游戏检查点和可选的首领阶段，例如 `1:SERPENT:3` 是第一幕纸龙第三段。用游戏演武入口进入场景，按 60 Hz 固定步进。默认截取第 0 和第 60 帧。帧 0 从进入指定遭遇、首领阶段或成功泼墨开始，取景时移除淡出的标题页副本。招式可选 `red`、`blue`、`purple`，演武使用五级泼墨。每种视口独立启动，检查 `scene.json` 和同名 PNG。采样点之间只推进逻辑，流体残留、粒子和显示时序以连续录制为准。
 
 ## 录制、混音和切帧
+
+录制九阵试锋用 `npm run lab -- record nine --offline --compact`。阵号 1745、普通难度，按帧输入飞行、换色、执笔和集中，两次幕间选技。检查九枚阵印和三枚金印。只看画面可把 `--compact` 换成 `--keyframes`。浏览器选阵检查会固定受击和击破数量以覆盖临界条件，请用完整实战脚本判断难度。
 
 ```bash
 npm run lab -- record all --dry --keep-going

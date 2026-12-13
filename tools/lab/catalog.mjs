@@ -10,13 +10,13 @@ function scripts(prefix, omit) {
 
 export const recordings = scripts('record-', ['game']);
 export const checks = scripts('validate-', ['moves-expanded','expansion','offline']);
-export const logic = ['art-load','atlas','boss-waves','drill-path','formations','impact','mantra-tactics','progression','shop','shore-wing','sparrow'];
-const offline = ['smoke','pilgrimage','mantra','paper','inheritance','lifeline','test-menu'].map(s => 'file-' + s);
+export const logic = ['art-load','atlas','boss-waves','drill-path','formations','impact','mantra-tactics','nine-patterns','progression','shop','shore-wing','sparrow'];
+const offline = ['smoke','pilgrimage','mantra','paper','inheritance','lifeline','nine','test-menu'].map(s => 'file-' + s);
 export const groups = {
   daily: ['typecheck','logic','assets','smoke','pilgrimage'],
   logic,
   e2e: ['smoke','controls','input-handoff','pilgrimage','journey','ending','return-trip'],
-  gameplay: ['weapons','firepower','graze','formations','sparrow','mantra','mantra-tactics','paper','inheritance','raid','lifeline',
+  gameplay: ['weapons','firepower','graze','nine','nine-patterns','formations','sparrow','mantra','mantra-tactics','paper','inheritance','raid','lifeline',
     'direct-moves','brush-seals','drill-path','trace','pilgrimage'],
   bridge: ['raid','lifeline','ink','trace','drill-path'],
   dragon: ['paper','inheritance','mantra','mantra-tactics','boss-waves','probe-paper'],
@@ -111,6 +111,7 @@ export function selectTests(paths) {
       rule(/stage1_boss/,'sparrow');
       rule(/\/(near-shots|touch)\.ts$/,'deathbomb','hit-view');
       rule(/\/main\.ts$/,'controls','input-handoff','touch');
+      rule(/(?:^|\/)nine(?:\.|-|\/)|\/(game|world|main)\.ts$/,'nine','nine-patterns','dry-nine');
       rule(/\/gl\/(util|fluid|ribbons|bomb-sprites)\.ts$/,'mantra','dry-mantra');
       rule(/\/impact(-map)?\.ts$/,'impact','hit-view');
       rule(/\/(settings|moves|input)\.ts$/,'quick');

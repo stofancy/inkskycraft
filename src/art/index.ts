@@ -1,4 +1,5 @@
 import type { SpriteDef } from './types';
+import { NINE_SPRITES } from './nine-spirits';
 import { FESTIVAL_SPRITES } from './festival';
 import { PLAYER_SPRITES } from './sprites_player';
 import { COMMON_SPRITES } from './sprites_common';
@@ -30,5 +31,6 @@ export const ALL_SPRITES: SpriteDef[] = [
   ...stage3ExtraSprites,
   ...FX_SPRITES,
   ...FESTIVAL_SPRITES,
+  ...NINE_SPRITES,
 ];
 applyCh1Art(ALL_SPRITES);

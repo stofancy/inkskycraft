@@ -129,7 +129,7 @@ async function validate(scale, limit, glowScale = scale) {
       const path = def.sheet?.image ?? (images ? images[index % images.length] : def.image);
       const image = sizes.get(path);
       if (path) assert.ok(image, path);
-      const dw = Math.min(Math.ceil(def.w * scale), image ? Math.ceil(image.width / (def.sheet?.columns ?? 1)) : Infinity);
+      const dw = Math.min(Math.ceil(def.w * scale), image ? Math.ceil(image.width / (def.sheet?.columns ?? 1)) - 2 * (def.sheet?.trimX ?? 0) : Infinity);
       const dh = Math.min(Math.ceil(def.h * scale), image ? Math.ceil(image.height / (def.sheet?.rows ?? 1)) - 2 * (def.sheet?.trimY ?? 0) : Infinity);
       assert.equal(!!frame.glow, !!def.glow);
       for (const [t, uv] of [[albedo, frame], [glow, frame.glow]]) {
