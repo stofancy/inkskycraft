@@ -44,11 +44,14 @@ function* dropTiers(g:G,e:Enemy):Co {
       const n=chains[k%3];
       if(!finished(n)){
         n.data.charging=true;
-        g.laser(n.x,n.y,Math.PI/2,{warn:1.24,duration:.42,width:18,color:'violet',follow:n});
+        // 两岸轮流放斜光，首轮左链直落、右链照旧机位。米弹只守两翼，侧移后能折回光路。
+        const dx=n.offX && k%2 && g.player.alive ? g.player.x-n.x : 0;
+        const angle=Math.atan2(Math.max(260,g.player.y-n.y,Math.abs(dx)),dx);
+        g.laser(n.x,n.y,angle,{warn:1.24,duration:.42,width:18,color:'violet',follow:n});
         yield* g.until(()=>finished(n),1.24*g.difficulty.warn);
         if(!finished(n)){
           n.data.charging=false;
-          for(const d of [-1,1])g.fan(n.x,n.y,Math.PI/2+d*.4,3,.33,135,
+          for(const d of [-1,1])g.fan(n.x,n.y,angle+d*.4,3,.33,135,
             {color:'cyan',shape:'rice',delay:.16});
         }
       }
@@ -58,6 +61,15 @@ function* dropTiers(g:G,e:Enemy):Co {
     if(first)e.data.bank=i===0 ? -1 : i===1 ? 1 : g.player.x<450 ? -1 : 1;
     e.run(sink(g,tiers[i],i));
   });
+}
+
+// 错过反潮，塔心随水退向接应船。第一道扇浪在这侧留了空档，追过去能对准开瓣处。
+function* ebbHeart(g:G,heart:Enemy,bank:number):Co {
+  const body=heart.parent!;
+  body.data.hudHint=bank<0 ? '追到左岸，开瓣圈塔心' : '追到右岸，开瓣圈塔心';
+  g.fork(lineUp(g,[heart],68));
+  yield* heart.tween('offX',bank*140,.65,'outQuad');
+  yield* tideVolleys(g,heart,false,warn=>bloom(g,heart,warn));
 }
 
 // 夺来的金印由灯舟掷回。每印打掉两成塔心，同时截住开场的一道水幕。
@@ -78,7 +90,7 @@ function* returnSeals(g:G,heart:Enemy,boat:Enemy,count:number):Co {
 
 // 塔心左右换岸。先回摆到射击位置，再把两道错开的水幕推下去，给玩家留换边时间。
 function* sluice(g:G,heart:Enemy,boat:Enemy|undefined):Co {
-  heart.parent!.data.hudHint='开瓣时圈住塔心';
+  heart.parent!.data.hudHint='跟塔心换岸，开瓣时圈住';
   g.fork(lineUp(g,[heart],66));
   const seals=g.chapterPath.riverSeals??0;
   if(boat)g.fork(returnSeals(g,heart,boat,seals));
@@ -90,7 +102,8 @@ function* sluice(g:G,heart:Enemy,boat:Enemy|undefined):Co {
     if(skipped>=2)yield* g.wait(.64);
     heart.data.charging=false;
     for(let k=skipped;!stopped && k<2;k++){
-      g.fan(heart.x,heart.y,Math.PI/2-d*(.25+.3*k),8,1.56,136+k*14,
+      // 两道水幕向对岸铺开。第一道留宽口，后一拍从内侧收窄，塔心正下方始终可追射。
+      g.fan(heart.x,heart.y,Math.PI/2+d*(k ? .62 : .54),8,k ? 1.04 : .68,152+k*16,
         {color:k ? 'violet' : 'cyan',shape:'petal'});
       yield* g.wait(.4);
     }
@@ -120,8 +133,10 @@ export const Pagoda:EnemyDef={
     }
     if(boat && start<=2){
       e.data.bodyPhase='跟船推浪';
-      yield* expose(g,e,heart,{hp:155,time:14,name:'开闸放潮'},()=>tideVolleys(g,heart,false),{boat});
+      yield* expose(g,e,heart,{hp:155,time:14,name:'开闸放潮'},()=>ebbHeart(g,heart,e.data.bank),{boat});
       if(!seals)g.remove(boat);
+      // 收回中轴，让下一段从原处起摆，左右选岸都保留首轮横移。
+      if(heart.offX)yield* heart.tween('offX',0,.44,'inOutSine');
     }
     e.data.bodyPhase='射击塔心';
     g.say('算盘','着急','天城拿船家的名字供电！连你师父的也在！',3);

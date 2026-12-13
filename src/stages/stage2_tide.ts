@@ -107,15 +107,24 @@ export interface Ebb {
   angles:number[];
 }
 
-// 第一轮反扑过去，玩家已能击破暴露的目标。随后从两侧吐水，给回到中路的战机留一道射界。
-export function* tideVolleys(g:G,target:Enemy,fleet:boolean):Co {
-  if(!target.parent?.data.tideTurned)yield* g.wait(.65);
+// 实珠从两侧蓄力，塔心则在退到岸边后开瓣。两侧吐水都给正下方留一道射界。
+export function* tideVolleys(g:G,target:Enemy,fleet:boolean,opening?:(warn:number)=>Generator<unknown,boolean,unknown>):Co {
+  if(!opening && !target.parent?.data.tideTurned)yield* g.wait(.65);
   const period=(fleet ? 2.32 : 2.42)/g.difficulty.aggression;
-  const warn=.52*g.difficulty.warn;
+  const warn=(opening ? .98 : .52)*g.difficulty.warn;
   const sides=[-1,1].map(d=>({d,x:target.x-d*target.radius*target.scaleX}));
   for(;;){
-    for(const {x} of sides)g.fx.charge(x,target.y,26,warn,[.3,1.25,1.45]);
-    yield* g.wait(warn);
+    if(opening){
+      const stopped=yield* opening(warn);
+      target.data.charging=false;
+      if(stopped){
+        yield* g.wait(1.16/g.difficulty.aggression);
+        continue;
+      }
+    }else{
+      for(const {x} of sides)g.fx.charge(x,target.y,26,warn,[.3,1.25,1.45]);
+      yield* g.wait(warn);
+    }
     for(const {d,x} of sides){
       g.fan(x,target.y,Math.PI/2+d*(fleet ? .47 : .4),
         fleet ? 6 : 3,fleet ? .78 : .5,fleet ? 145 : 118,
@@ -205,7 +214,7 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
       if(count===4)g.caption('老盾','四船齐推，撞开实珠！',2.4);
       g.drop('ink',g.player.x,g.player.y-70);
     }else{
-      g.caption('青璃',fleet ? '避开扇浪，再射实珠！' : '避开扇浪，再射塔心！',2.4);
+      g.caption('青璃',fleet ? '避开扇浪，再射实珠！' : '避开中路，往灯舟那边追塔心！',2.4);
     }
     if(target.parent)target.parent.data.hudHint=success ? '反潮破阵' : '避开扇浪';
     // 悬停弹一出现就能伤人。退潮时先在水面画出各路弹道，留给玩家横移的时间。
@@ -215,7 +224,13 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
     if(!success){
       const pairs=Math.round(4*g.difficulty.count);
       const radius=target.radius*target.scaleY+18;
-      const angles=Array.from({length:pairs*2+1},(_,i)=>Math.PI/2+(i-pairs)*.84/pairs);
+      // 宝塔退向灯舟，船侧一束向岸外让路。预告与实弹共用同一组扇骨。
+      const bank=Math.sign(boat.x-target.x);
+      const angles=Array.from({length:pairs*2+1},(_,i)=>{
+        const d=i-pairs;
+        if(!fleet && d*bank<0)return Math.PI/2-bank*(.68+.36*(Math.abs(d)-1)/(pairs-1));
+        return Math.PI/2+d*.84/pairs;
+      });
       d.ebb=ebb={start:begin,warn:duration,angles,radius};
       g.fx.charge(target.x,target.y,68,duration,[.3,1.25,1.45]);
     }
@@ -234,7 +249,7 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
       g.sfx('enemy_shot_big');
       const {angles,radius}=ebb;
       for(const a of angles){
-        g.shoot(target.x+radius*Math.cos(a),target.y+radius*Math.sin(a),a,128,{color:'cyan',shape:'petal'});
+        g.shoot(target.x+radius*Math.cos(a),target.y+radius*Math.sin(a),a,fleet ? 128 : 205,{color:'cyan',shape:'petal'});
       }
     }
     return success;

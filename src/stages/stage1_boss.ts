@@ -514,13 +514,30 @@ function* swordSweep(g: G, { body, wings, tail, core }: SparrowParts): Co {
   }
 }
 
-// 锁扣收拢时可一笔封双扣，错过则向外展开、留下中缝，下一轮还有机会。
+// 双扣换边时，一扣沿途落珠封住中线，另一扣到外侧才开扇。拆掉任一扣就断掉整排。
+function* openLocks(g: G, [fan, row]: Enemy[], gap: number): Co {
+  const count = Math.round(9 * g.difficulty.count);
+  const clear = (lock: Enemy) => Math.hypot(lock.x - g.player.x, lock.y - g.player.y) > 120;
+  g.sfx('enemy_shot_big', { pan: -gap * .3 });
+  // 贴身处不出弹。先慢后快，给下一次横移留出时间。
+  for (let t = 0, i = 0; i < count; i++) {
+    for (; t < .55 * i / (count - 1); t += g.dt) yield;
+    if (row.dead || fan.dead) return;
+    if (clear(row)) g.shoot(row.x, row.y, PI / 2, 250,
+      { shape: 'petal', size: 13, color: 'magenta', accel: 110 });
+  }
+  if (clear(fan)) g.fan(fan.x, fan.y, PI / 2 - gap * .45, 9, .9, 280,
+    { shape: 'petal', size: 11, color: 'magenta' });
+}
+
 function* pairedLocks(g: G, { body, core }: SparrowParts): Co {
   const locks = [-1, 1].map(side => mark(g.attach(body, Latch, [side * 214, 210]), 'purple', '锁扣', body));
   try {
     const interval = 1.25 * g.difficulty.warn;
+    chest(core, 1, .56, '双扣合拢时画圈');
     for (let k = 0; locks.some(l => !l.dead); k++) {
-      chest(core, 1, .56, locks.some(l => l.dead) ? '圈住剩下的锁扣' : '双扣合拢时画圈');
+      // 本轮合拢中途拆扣，剩下的一扣等下一轮才独自出招。
+      const paired = locks.every(l => !l.dead);
       for (let t = 0; t < interval && locks.some(l => !l.dead); t += g.dt) {
         const angle = (k + .5 * t / interval) * PI;
         core.offRot = angle;
@@ -536,18 +553,26 @@ function* pairedLocks(g: G, { body, core }: SparrowParts): Co {
         yield;
       }
       if (locks.every(l => l.dead)) break;
+      const gap = k % 2 ? -1 : 1;
+      if (locks.every(l => !l.dead)) {
+        for (const lock of locks) lock.offX = 0;
+        body.data.weakLabel = gap > 0 ? '圈双扣 · 中线偏右躲' : '圈双扣 · 中线偏左躲';
+      }
       g.fx.charge(body.x, body.y + 216, 92, .48, [1.4, .34, 1.25]);
       yield* g.until(() => locks.every(l => l.dead), .5);
       for (const [i, lock] of locks.entries()) if (!lock.dead) {
-        const side = (k % 2 === i) ? 1 : -1;
+        const side = i ? -gap : gap;
         lock.data.shotArmor = .32;
         lock.tint = [.75, .81, 1.2];
-        g.fan(lock.x, lock.y, PI / 2 + side * .61, 9, .9, 156, {
-          shape: 'petal', color: 'magenta', angVel: side * .045, life: 7,
-        });
-        g.fork(lock.tween('offX', side * 214, .55, 'outCubic'));
+        g.fork(lock.tween('offX', side * 214, .55, paired ? 'linear' : 'outCubic'));
         g.fork(lock.tween('offY', 210, .55));
+        if (!paired) {
+          g.fan(lock.x, lock.y, PI / 2 + side * .61, 9, .9, 156, {
+            shape: 'petal', color: 'magenta', angVel: side * .045, life: 7,
+          });
+        }
       }
+      if (locks.every(l => !l.dead)) g.fork(openLocks(g, locks, gap));
       yield* g.until(() => locks.every(l => l.dead), .8);
     }
     chest(core, 2, 1.35, '胸甲已开 · 打红心');

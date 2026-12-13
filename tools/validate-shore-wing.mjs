@@ -82,6 +82,92 @@ function headFor(x) {
   input.axisY = axis(835-p.y);
 }
 
+// 右链亮起时只取一次机位。横移避光或在蓄力中断链，断链还应选定接潮的岸。
+for (const cut of [false, true]) {
+  phase(2, 'PAGODA', 1);
+  until(() => w.bossE?.data.partType === 'chain');
+  const [west, east] = w.bossE.data.parts;
+  until(() => east.data.charging);
+  const beam = w.lasers.find(l => l.o.follow === east);
+  assert(beam && beam.o.warn >= 1 && Math.abs(beam.angle - w.aim(east.x,east.y)) < .001);
+  const angle = beam.angle;
+  if (cut) {
+    circle(east, 52);
+    until(() => east.dead && beam.dead, 6);
+    assert(!west.dead && w.bossE.data.bank === 1);
+  } else {
+    input.axisX = -1;
+    for (let i=0; i<9; i++) tick();
+    stop();
+    until(() => beam.t >= beam.o.warn);
+    assert.equal(beam.angle, angle, '斜光不应追着战机转');
+  }
+}
+
+phase(2, 'PAGODA', 1);
+w.rescued = 2;
+until(() => w.bossE?.data.partType === 'chain');
+const chains = w.bossE.data.parts;
+until(() => chains[0].dead && chains[1].dead, 100);
+assert(chains[0].data.byBoat && chains[1].data.byBoat && !chains[2].dead);
+assert(w.bossE.data.bank===-1 && !w.bulletCount(), '船工应在两侧出光前断链');
+
+// 错过反潮，沿扇骨缺口追到船侧。两岸都用一级红炮，无追踪矢、圈封或保护。
+for (const side of [-1, 1]) {
+  phase(2, 'PAGODA', 2);
+  w.chapterPath.pagodaBank = side;
+  until(() => cue('tide')?.data.ebb);
+  const {target, ebb} = cue('tide').data;
+  const lane = 450 + side * 140;
+  assert.equal(cue('tide').x,450 + side * 225);
+  p.setWeapon('red',false);
+  Object.assign(p, {x:450, y:930, autoFire:true, power:1, missile:0, invuln:0});
+  let opened = false, checked = false;
+  for (let i=0; i<600 && w.bossPhaseLimit; i++) {
+    input.axisX = Math.sign(lane-p.x);
+    game.update(1/60);
+    assert(p.alive && !p.deathbombT && !p.invuln, '追塔心途中中弹');
+    if (!checked && w.bulletCount()) {
+      for (const a of ebb.angles) assert(w.bullets.list.some(b => Math.abs(b.angle-a)<1e-5));
+      checked = true;
+    }
+    if (target.data.charging) {
+      assert(Math.abs(target.x-lane)<1);
+      opened = true;
+    }
+  }
+  stop();
+  p.autoFire = false;
+  assert(checked && opened && !target.hp && !w.bossPhaseLimit && !w.bossE.data.tideTurned);
+  until(() => w.activeBossPhase === 3 && !target.invulnerable, 150);
+  assert(Math.abs(target.x-450)<2, '重新开闸前应先收回塔心');
+}
+
+// 船已错过，仍能圈住开瓣处截住第二路米弹。
+phase(2, 'PAGODA', 2);
+until(() => cue('tide'));
+const bankHeart = cue('tide').data.target;
+until(() => bankHeart.data.charging);
+circle(bankHeart, 52);
+until(() => !w.bossPhaseLimit, 15);
+assert(bankHeart.hp===0 && !w.bulletCount() && bankHeart.data.bloomBroken===undefined);
+
+// 原地开火不能抢在退潮到达前清场。停火时塔心回到中轴，仍可补射。
+phase(2, 'PAGODA', 2);
+until(() => cue('tide')?.data.ebb);
+const missed = cue('tide').data.target;
+Object.assign(p, {x:450, y:930, power:8, missile:3, invuln:0, autoFire:true});
+p.setWeapon('purple',false);
+for (let i=0; i<240 && p.alive; i++) game.update(1/60);
+assert(!p.alive && missed.hp>0 && w.bossPhaseLimit, '正中应撞上已预告的退潮');
+p.autoFire = false;
+until(() => !w.bossPhaseLimit);
+until(() => Math.abs(missed.x-450)<1 && p.entering<=0, 90);
+assert(!missed.invulnerable && missed.data.shotArmor===undefined && !w.bulletCount());
+Object.assign(p, {power:1, missile:0, autoFire:true});
+until(() => w.activeBossPhase===3, 720);
+console.log('塔链斜光与断链选岸、退潮中路、两岸初级追射及停火补救通过');
+
 // 塔心先后放两道花瓣水幕。蜃的虚珠先打紫色圆弹，只有实珠会放青色米弹。
 for (const tower of [true, false]) {
   const id = tower ? 'PAGODA' : 'MIRAGE';
@@ -111,6 +197,10 @@ for (const tower of [true, false]) {
     const count = tower ? 2 * Math.round(8 * w.difficulty.count) : Math.round(5 * w.difficulty.count);
     until(() => incoming().length >= count, 150);
     assert.equal(incoming().length, count, id + (intercept ? ' 截浪后下一轮未恢复' : ' 未截浪应完整发弹'));
+    if (tower) {
+      assert(incoming().every(b => b.vx*(n.x-450)<0), '两道水幕均应冲向对岸，给塔心下方留路');
+      assert(incoming().some(b => Math.abs(b.x+(930-b.y)*b.vx/b.vy-450)<10), '水幕应穿过中路');
+    }
     until(() => !n.data.charging, 60);
     if (!intercept) continue;
 

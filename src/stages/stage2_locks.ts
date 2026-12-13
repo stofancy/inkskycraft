@@ -159,6 +159,8 @@ export function* expose(g:G,body:Enemy,target:Enemy,phase:PhaseOpts,attack:()=>C
       target.def.armor=3.4;
     }else if(!armed)g.caption('青璃','塔心露出来了，继续射击！',2.4);
     while(target.hp>0){
+      // 错过跟船后仍可停火补射。退潮的塔心归中，不要求初级主炮带追踪矢。
+      if(!armed && tower && opts.boat)target.offX=lerp(offX,0,Ease.outCubic(Math.min(1,(g.t-start)/.52)));
       if(dive){
         const k=Ease.outCubic(Math.min(1,(g.t-start)/.52));
         target.offX=lerp(offX,side*116,k);

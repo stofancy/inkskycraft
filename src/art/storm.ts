@@ -212,6 +212,31 @@ function drawGaze(c: Ctx, body: Enemy, w: World, arrow: Arrow) {
   }
 }
 
+function drawHammerFork(c: Ctx, hammer: Enemy, w: World, arrow: Arrow) {
+  const { x, y, rays, start, warn, aim } = hammer.data.fork;
+  const t = clamp((w.t - start) / warn, 0, 1);
+  const color = t > .76 ? '#ffe3ff' : '#ef98ff';
+  c.save();
+  c.translate(x, y);
+  for (const angle of rays) {
+    c.save();
+    c.rotate(angle);
+    const center = angle === aim;
+    const ray = center ? '#ffb2e6' : color;
+    c.globalAlpha = center ? 1 : .72 + .24 * t;
+    c.setLineDash(center ? [21, 13] : [15, 16]);
+    c.lineDashOffset = -68 * t;
+    c.beginPath(); c.moveTo(55, 0); c.lineTo(1200, 0);
+    outline(c, ray, center ? 5 : 3);
+    c.setLineDash([]);
+    arrow(80 + 158 * t, 0, 0, ray);
+    if (center) arrow(112 + 158 * t, 0, 0, ray);
+    c.restore();
+  }
+  arc(c, 0, 0, 52, color, 1 - t);
+  c.restore();
+}
+
 function drawDrum(c: Ctx, drum: Enemy, w: World) {
   const { start, warn, sides } = drum.data.beat;
   const t = clamp((w.t - start) / warn, 0, 1);
@@ -464,6 +489,8 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
     drawArrayEye(c, e, w, label, arrow);
   } else if (e.data.cue === 'whaleGaze') {
     drawGaze(c, e, w, arrow);
+  } else if (e.data.cue === 'hammerFork') {
+    drawHammerFork(c, e, w, arrow);
   } else if (e.data.cue === 'drumBeat') {
     drawDrum(c, e, w);
   } else if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo') {
@@ -479,7 +506,7 @@ export function drawStormCue(c: Ctx, e: Enemy, w: World, drawLabel: Label, arrow
   c.globalCompositeOperation = 'destination-out';
   c.fillStyle = '#000';
   c.beginPath();
-  if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo' || e.data.cue === 'drumBeat' || e.data.cue === 'whaleGaze' ||
+  if (e.data.cue === 'stormAid' || e.data.cue === 'wingSalvo' || e.data.cue === 'drumBeat' || e.data.cue === 'hammerFork' || e.data.cue === 'whaleGaze' ||
     e.data.cue === 'sealDuel' || e.data.bodyPhase === 'revoke' || (e.data.cue === 'arrayEye' && !e.invulnerable)) {
     c.arc(w.player.x, w.player.y, 42, 0, TAU);
   }

@@ -564,7 +564,8 @@ export function createUI(): GameUI & PresentationUI {
         const [name, form] = b.name.split(' · ');
         setText('bshort', form && name==='衡天' ? form : name);
       }
-      if (prev.btarget !== (b.hint ?? '')) { setText('btarget', b.hint ?? ''); if (b.hint) motion.enter(R.btarget, 'float'); }
+      // 血条已有入场动画。招式切换时立即亮出指令，短预警也能从第一帧读到。
+      if (prev.btarget !== (b.hint ?? '')) setText('btarget', b.hint ?? '');
       if (prev.bph !== b.phasesLeft) { prev.bph = b.phasesLeft; R.bph.innerHTML = '<i></i>'.repeat(Math.max(1, Math.min(9, b.phasesLeft))); }
       const seconds = Math.ceil(b.timer ?? 0);
       const clock = seconds <= 0 ? '' : b.timerKind === 'objective' ? `${seconds}秒后停火`

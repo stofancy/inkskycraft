@@ -6,6 +6,40 @@ import { mark } from './stage3_seals';
 
 const DRUM_TIME = 21;
 
+// 金雷先沿锤柄劈下，着地才取一次机位。紫雷沿扇骨散开，空出原先的雷柱供回身追打。
+function* hammerFork(g: G, body: Enemy, h: Enemy): Co {
+  const { x, y } = h, down = PI / 2;
+  const clear = () => g.player.alive && g.player.y >= y + 190;
+  if (!clear()) {
+    yield* g.wait(.46);
+    return;
+  }
+  const aim = g.aim(x, y);
+  const rays = [aim - .46, aim, aim + .46].filter(a => {
+    const angle = Math.abs(a - down);
+    return angle > .14 && angle < 1.22;
+  });
+  const warn = .68 * g.difficulty.warn;
+  body.data.hudHint = '避开紫线，雷停回锤下';
+  h.data.cue = 'hammerFork';
+  h.data.fork = { x, y, start: g.t, warn, rays, aim };
+  try {
+    g.fx.charge(x, y, 64, warn, [1.42, .38, 1.8]);
+    yield* g.until(() => h.dead, warn);
+  } finally {
+    h.data.cue = h.data.fork = undefined;
+  }
+  if (h.dead || !clear()) return;
+  g.sfx('enemy_shot_big', { vol: .62, pan: (x - 450) / 450 });
+  for (const a of rays) {
+    if (a === aim) g.shoot(x, y, a, 510, { shape: 'big', color: 'magenta', size: 20 });
+    else {
+      for (const delay of [0, .16])
+        g.shoot(x, y, a, 460, { shape: 'crystal', color: 'violet', size: 16, delay });
+    }
+  }
+}
+
 // 先看哪只锤在抬，再听落锤。断锤后该拍留空，两锤皆断立即进入鼓心。
 function* hammerBeat(g: G, body: Enemy): Co {
   const pair: Enemy[] = [];
@@ -13,6 +47,10 @@ function* hammerBeat(g: G, body: Enemy): Co {
     sprite: 'm_leigong_hammer', hp: 165, noCollide: true, score: 3000, drops: 'ink',
     onDeath(n) {
       g.fx.shockwave(n.x, n.y, 255, 8, .5);
+      if (n.frame) {
+        g.fx.clearCharges();
+        g.sfx('counter_success', { vol: .6 });
+      }
       g.clearBullets();
       if (pair.every(h => h.dead)) body.hp = 0;
       else body.hp = Math.max(0, body.hp - body.maxHp * .45);
@@ -79,11 +117,7 @@ function* hammerBeat(g: G, body: Enemy): Co {
       g.sfx('thunder');
       g.fx.impulse?.(0, 7);
       g.fx.shockwave(h.x, h.y, 162, 5, .4);
-      // 雷柱两边的飞钉延迟一拍，玩家能先闪开，再决定是回身圈弹还是追打锤心。
-      for (const dir of [-1, 1]) {
-        g.fan(h.x, h.y, PI / 2 + dir * .53, 5, .51, 180, { color: 'amber', shape: 'needle', delay: .23 });
-      }
-      yield* g.wait(.46);
+      yield* hammerFork(g, body, h);
       beam.kill();
       if (!h.dead) {
         body.data.hudHint = '回到锤下追打';

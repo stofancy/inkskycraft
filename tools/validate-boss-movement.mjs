@@ -1,4 +1,4 @@
-// 三个实战站位回归。运行 node tools/validate-boss-movement.mjs [预览地址]。
+// 三幕首领的站位回归。运行 node tools/validate-boss-movement.mjs [预览地址]。
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
 
@@ -44,6 +44,62 @@ try {
       const safe = () => p.lives === p.startLives && !p.deathbombT;
       const cue = name => w.enemies.find(n => !n.dead && n.data.cue === name);
 
+      const held=new Set();
+      function press(code,on) {
+        if (held.has(code)===on) return;
+        if(on)held.add(code);else held.delete(code);
+        window.dispatchEvent(new KeyboardEvent(on?'keydown':'keyup',{code}));
+      }
+      function steer(dx){
+        press('ShiftLeft',Math.abs(dx)<72);
+        press('ArrowLeft',dx < -10);
+        press('ArrowRight',dx > 10);
+      }
+      function lift(){
+        for(const code of held)press(code,false);
+      }
+
+      // 两张同色牌，默认伙伴。仍用方向键追打，保留判定，不能用受伤后的复飞撑过。
+      function pursue(chapter,id,phase,power,missile,aim) {
+        begin(chapter,id,phase,['R1','R4']);
+        Object.assign(p,{power,missile,y:930});
+        w.companions.setTestSelection(null);
+        press('ShiftLeft',true);
+        until(()=>w.bossE&&w.bossPhaseLimit);
+        const b=w.bossE, at=w.t;
+        let last, react=0;
+        while(w.bossPhaseLimit && b.hp>0 && b.data.phase===phase && w.t-at<24){
+          const hint=b.data.hudHint??b.data.weakLabel;
+          if(hint!==last){ last=hint; react=w.t+.19; }
+          if(w.t>=react || id==='LEIGONG')steer(aim(b)-p.x);
+          tick(6);
+          check(safe(),'追打时受击 '+[id,hint,p.x]);
+        }
+        lift();
+        check(b.hp<=0,'按提示横移却没能击破 '+id);
+        return +(w.t-at).toFixed(2);
+      }
+      let swapped=false, ebb=false, flinched=false;
+      const locks=pursue(1,'SPARROW',5,4,1,b=>{
+        const hint=b.data.weakLabel;
+        if(hint.includes('左'))swapped=true;
+        return hint.includes('右')?540:hint.includes('左')?360:450;
+      });
+      // 刻意错过金环。水幕收回后沿船的一侧追射，不能把反潮奖励误计为补救。
+      const tower=pursue(2,'PAGODA',2,6,3,b=>{
+        if(b.data.hudHint?.includes('扇浪'))ebb=true;
+        return ebb ? 450+b.data.bank*140 : 450;
+      });
+      const hammers=pursue(3,'LEIGONG',1,8,1,b=>{
+        const parts=b.children.filter(n=>!n.dead&&n.def.sprite==='m_leigong_hammer');
+        const hammer=parts.find(n=>n.frame===1)??parts[0];
+        if(!hammer)return p.x;
+        const beam=w.lasers.find(l=>!l.dead&&!l.fading&&l.o.follow===hammer&&l.o.warn-l.t<=.32);
+        if(beam)flinched=true;
+        return hammer.x+(beam?(hammer.x<450?63:-63):0);
+      });
+      check((swapped||diff==='easy')&&ebb&&flinched,'未覆盖换边、退潮或横移躲雷 '+[swapped,ebb,flinched]);
+
       // 上一阶段靠紫雷打掉两锁，下一阶段开始时战机就在中锁正中。
       begin(2, 'MIRAGE', 2);
       hold('Digit3', 1); hold('ArrowUp', 79);
@@ -74,12 +130,6 @@ try {
       p.missile=1;
       until(()=>cue('whaleGaze'));
       const whale=w.bossE, eyes=whale.shotWindows, startGaze=w.t;
-      const held=new Set();
-      function press(code,on) {
-        if (held.has(code)===on) return;
-        if(on)held.add(code);else held.delete(code);
-        window.dispatchEvent(new KeyboardEvent(on?'keydown':'keyup',{code}));
-      }
       let dodged=false;
       while (w.t-startGaze<23 && whale.hp>0 && whale.data.phase===1) {
         const open=eyes.find(n=>!n.dead && n.data.charging) ?? eyes.find(n=>!n.dead);
@@ -95,7 +145,7 @@ try {
         tick(6);
         check(safe(), '按预警追亮眼时受击 '+[p.x,p.y]);
       }
-      for (const code of held) press(code,false);
+      lift();
       check(dodged && eyes.every(n=>n.dead && n.hp<=0),'未能横移打断双眼 '+eyes.map(n=>n.hp));
       const gaze=w.t-startGaze;
       until(()=>whale.data.phase===2);
@@ -153,7 +203,7 @@ try {
       }
       until(() => w.trial?.kind === 'boss', 600);
       check(safe(), '停火补救期间受击');
-      return { diff, lockWarning: warning.toFixed(2), featherWarning: warn.toFixed(2), gaze:gaze.toFixed(2), eyes: 3 };
+      return { diff, locks,tower,hammers,lockWarning: warning.toFixed(2), featherWarning: warn.toFixed(2), gaze:gaze.toFixed(2), eyes: 3 };
     }, diff);
     console.log(result);
   }

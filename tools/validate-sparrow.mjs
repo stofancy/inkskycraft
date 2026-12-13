@@ -1,4 +1,4 @@
-// node tools/validate-sparrow.mjs。固定对胸输出比较破招收益，不估算实战命中率。无绘制、像素掩模和受击。
+// node tools/validate-sparrow.mjs。固定对胸输出比较破招收益，双扣另测实际受击。无绘制和像素掩模。
 import assert from 'node:assert/strict';
 import { runnerImport } from 'vite';
 
@@ -23,8 +23,8 @@ const renderer = new Proxy({
 }, { get: (o, k) => o[k] ?? quiet });
 const input = { device: 'keyboard', axisX: 0, axisY: 0, down: () => false, pressed: () => false, consume: () => false, weaponPick: () => null };
 
-function run(phase, dps, counter = false, armor = 0) {
-  const w = new World(renderer, quiet, quiet, input);
+function start(phase, counter, armor) {
+  const w = new World(renderer, quiet, quiet, { ...input });
   w.setDifficulty('normal');
   w.newGame();
   w.resetStage();
@@ -33,6 +33,11 @@ function run(phase, dps, counter = false, armor = 0) {
   if (armor) w.chapterPath.cloudShip = { armor, release: 'free' };
   Object.assign(w.player, { x: 450, y: 925, entering: 0, invuln: 999, autoFire: false, ink: 1 });
   w.root.run(w.boss(Sparrow, 450, -230, { warning: false, startPhase: phase, music: false }));
+  return w;
+}
+
+function run(phase, dps, counter = false, armor = 0) {
+  const w = start(phase, counter, armor);
   let frames = 0, hp = 1, wasOpen = false, opened = false, waves = 0;
   for (let i = 0; i < 1500; i++) {
     w.tick(1 / 60);
@@ -95,3 +100,53 @@ for (let phase = 1; phase <= 6; phase++) {
 for (const [armor, hp] of [[0, .49], [49, .41], [50, .33]]) {
   assert(Math.abs(run(2, 0, true, armor).hp - hp) < 1e-6, '三人拆桩或余帆回击伤害异常');
 }
+
+// 普通难度停火，不开无敌。锁扣的开合、受击和清弹都走战斗逻辑。
+function locksUntil(done, x = 450, y = 930) {
+  const w = start(5);
+  Object.assign(w.player, { x, y, invuln: 0 });
+  for (let i = 0; i < 1300; i++) {
+    w.tick(1 / 60);
+    if (!w.bossPhaseLimit || w.activeBossPhase !== 5) continue;
+    if (done(w)) return w;
+  }
+  throw Error('双扣未进入预期状态');
+}
+
+function firstHit(x, y, dodge = false) {
+  const w = locksUntil(w => {
+    if (dodge) {
+      const hint = w.bossE.data.weakLabel;
+      const dx = (hint.includes('右') ? 540 : hint.includes('左') ? 360 : 450) - w.player.x;
+      w.input.axisX = Math.abs(dx) > 4 ? Math.sign(dx) : 0;
+    }
+    return w.player.deathbombT || !w.player.alive || w.bossPhaseT >= w.bossPhaseLimit - 1 / 60;
+  }, x, y);
+  return w.player.deathbombT || !w.player.alive ? w.bossPhaseT : Infinity;
+}
+for (const y of [720, 930, 1050]) {
+  assert(Number.isFinite(firstHit(450, y)), '双扣未解时中线始终无伤');
+  assert.equal(firstHit(450, y, true), Infinity, '按提示换边仍受击');
+}
+const right = firstHit(540, 930);
+assert(Number.isFinite(right) && right > firstHit(360, 930), '第二轮应换边封路');
+
+const closed = w => w.bossE.children.filter(e => e.def.sealBreak && Math.abs(e.x - 450) < 5).length === 2;
+for (const moment of [closed, w => w.bullets.list.length >= 2]) {
+  const split = locksUntil(moment);
+  const lock = split.bossE.children.find(e => e.def.sealBreak);
+  split.damage(lock, lock.maxHp * 4, lock.x, lock.y, true, 'purple');
+  for (let i = 0; i < 60; i++) {
+    split.tick(1 / 60);
+    assert(!split.bullets.list.length, '拆扣后仍有连发');
+  }
+}
+
+const pair = locksUntil(closed);
+assert(pair.brush.pointerDown(1, 365, 360));
+pair.brush.pointerMove(1, 535, 360);
+pair.brush.pointerMove(1, 535, 560);
+pair.brush.pointerMove(1, 365, 560);
+pair.brush.pointerMove(1, 365, 360, true);
+pair.tick(1 / 60);
+assert(pair.bossE.data.shotArmor > 1 && !pair.bullets.list.length, '一笔封双扣未露心');
