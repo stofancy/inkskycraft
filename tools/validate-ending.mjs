@@ -21,6 +21,9 @@ try {
   await page.goto(base, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__game?.state === 'title', { timeout: 90000 });
   await page.evaluate(() => document.fonts.ready);
+  // 退场会留下带 aria-hidden 的克隆屏。快速回到尾声时它仍可见，但不能操作。
+  const current = '.scr.on.end-screen:not([aria-hidden])';
+  const active = current + ' .end:not([inert]) ';
   const cases = [
     [1440, 900, [3, 4, 5], '万家灯火', 'Enter'],
     [1024, 768, [2, 2, 1], '提灯再渡', 'Escape'],
@@ -44,10 +47,10 @@ try {
       }
       return g.world.score;
     }, saved);
-    await page.waitForSelector('.end-art', { visible: true, timeout: 5000 });
-    await page.$eval('.end-art', e => e.decode());
+    await page.waitForSelector(active + '.end-art', { visible: true, timeout: 5000 });
+    await page.$eval(active + '.end-art', e => e.decode());
     await delay(1300);
-    const actual = await page.$eval('.end-screen', e => {
+    const actual = await page.$eval(current, e => {
       const link = e.querySelector('a');
       const rects = [...e.querySelectorAll('h1,.end-story,.end-credits,.end-record,.go,.end-hint,.end-score')].map(node => node.getBoundingClientRect());
       return {
@@ -74,11 +77,11 @@ try {
       for (const input of ['keyboard','pointer']) {
         if (input === 'keyboard') {
           await page.keyboard.press('ArrowRight');
-          await page.waitForSelector('.view-scroll.on',{timeout:3500});
+          await page.waitForSelector(active + '.view-scroll.on',{timeout:3500});
           await page.keyboard.press('Enter');
-        } else await page.click('.view-scroll');
-        await page.waitForSelector('.keepsake button:first-child:enabled',{timeout:5000});
-        const view = await page.$eval('.keepsake',pane=>{
+        } else await page.click(active + '.view-scroll');
+        await page.waitForSelector(current + ' .keepsake button:first-child:enabled',{timeout:5000});
+        const view = await page.$eval(current + ' .keepsake',pane=>{
           const paper = pane.querySelector('.paper');
           const footer = pane.querySelector('footer').getBoundingClientRect();
           paper.scrollLeft = paper.scrollWidth;
@@ -88,18 +91,18 @@ try {
         if (input === 'keyboard') {
           await page.screenshot({path:out+'/album-'+width+'.png'});
           await page.keyboard.press('Escape');
-        } else await page.click('.keepsake button:last-child');
-        await page.waitForSelector('.end:not([inert]) .view-scroll.on',{timeout:3500});
+        } else await page.click(current + ' .keepsake button:last-child');
+        await page.waitForSelector(active + '.view-scroll.on',{timeout:3500});
         assert.equal(await page.evaluate(()=>window.__game.state),'ending');
       }
-    } else assert.equal(await page.$('.end-screen:not([aria-hidden]) .view-scroll'), null);
+    } else assert.equal(await page.$(active + '.view-scroll'), null);
     if (key === 'Enter') {
       await page.keyboard.press('ArrowLeft');
-      await page.waitForSelector('.end-credits.on');
+      await page.waitForSelector(active + '.end-credits.on');
       await page.keyboard.press('ArrowRight');
-      await page.waitForSelector('.go.on');
+      await page.waitForSelector(active + '.go.on');
     }
-    if (key === 'click') await page.click('.go');
+    if (key === 'click') await page.click(active + '.go');
     else if (key === 'pad') {
       // 收卷后焦点留在「看画卷」。用十字键移回「返回标题」再按 A，直接按 A 会再次展卷。
       const press = index => page.evaluate(index => {
@@ -107,7 +110,7 @@ try {
         Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [{ connected: true, mapping: 'standard', axes: [0, 0], buttons }] });
       },index);
       await press(14);
-      await page.waitForSelector('.end:not([inert]) .go.on',{timeout:3500});
+      await page.waitForSelector(active + '.go.on',{timeout:3500});
       await press(0);
     }
     else await page.keyboard.press(key);
@@ -141,9 +144,9 @@ try {
   assert.deepEqual(restarted, { stale: false, saved: 0, checkpoint: 'W01', dialogue: '听见橹声了。左岸还有一船人。' });
   report.checks.push(restarted);
   await page.evaluate(() => { window.__game.toTitle(); window.__game.toEnding(); });
-  await page.waitForSelector('.end-credits a', { visible: true });
+  await page.waitForSelector(active + '.end-credits a', { visible: true });
   const opened = browser.waitForTarget(t => t.url() === new URL('audio/credits.html', base).href, { timeout: 5000 });
-  await page.click('.end-credits a');
+  await page.click(active + '.end-credits a');
   await opened;
   assert.equal(await page.evaluate(() => window.__game.state), 'ending');
   report.checks.push('署名链接另开标签，保留尾声');
