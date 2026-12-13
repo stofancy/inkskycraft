@@ -43,7 +43,7 @@ globalThis.Image = class {
 };
 const noop = () => {};
 const defs = ALL_SPRITES.filter(d => !d.id.startsWith('preview_')).map(d => ({
-  ...d, draw: noop, glow: d.glow ? noop : undefined,
+  ...d, draw: noop, articulate: d.articulate ? noop : undefined, glow: d.glow ? noop : undefined,
 }));
 const clips = [];
 const opaque = new Uint8ClampedArray(2048 * 2048 * 4).fill(255);
@@ -126,6 +126,10 @@ async function validate(scale, limit, glowScale = scale) {
     const images = Array.isArray(def.image) ? def.image : null;
     assert.equal(info.frames.length, def.sheet?.count ?? def.frames ?? images?.length ?? 1, def.id);
     for (const [index, frame] of info.frames.entries()) {
+      if (def.articulate) {
+        assert.ok(frame.mask?.some(Boolean) && frame.mask.length === info.mask.length, def.id+' 分镜缺少遮罩');
+        assert.notEqual(frame.mask,info.mask);
+      } else assert.equal(frame.mask,undefined);
       const path = def.sheet?.image ?? (images ? images[index % images.length] : def.image);
       const image = sizes.get(path);
       if (path) assert.ok(image, path);

@@ -1,7 +1,7 @@
 import type { Co, G } from '../game/api';
 import type { Enemy } from '../game/enemy';
 import type { StageDef } from './types';
-import { lockOn, STAGE2_ENEMIES } from './stage2_enemies';
+import { lanternRank, lockOn, STAGE2_ENEMIES } from './stage2_enemies';
 import { waveCheckpoint } from './checkpoints';
 import { retreat } from './retreat';
 import { Mirage, Pagoda } from './stage2_boss';
@@ -81,13 +81,16 @@ export function* riverEncounter(g:G,w:Attack,side:number,escort?:Escort,openBank
   // 镜鱼、网蛛从外岸领飞。飞蛾分双翼入场，前翼亮翅时领队还在场。
   const moths=w.main==='moth';
   const start=g.t;
-  const fleet:Enemy[]=[];
-  for(let i=0;i<count;i++){
+  // 只有花灯领队的两阵抽前排合攻。第二阵点名者仍在原岸、原时刻独自进场。
+  const rank=w.leader==='lantern';
+  const fleet:Enemy[]=rank ? lanternRank(g,w.main,side) : [];
+  if(rank)yield* g.wait(w.lock ? .72 : 1.7);
+  for(let i=fleet.length;i<count;i++){
     const leader=i===0 && w.leader;
     const type=leader || w.main;
     const pos=entry(w.formation,i,count,side);
     // 从前排抽出一架带队点名。另一岸的灯船或网蛛继续守自己的航道。
-    const spotter=w.lock && i===(w.leader ? 1 : 0);
+    const spotter=w.lock && i===(rank ? 3 : w.leader ? 1 : 0);
     const def=STAGE2_ENEMIES[type];
     // 船工拆掉拦截者后，对岸的后续编队只能从半边河道进场。
     const x=spotter ? 450-side*175 : leader ? 450+side*(moths?325:140) : openBank ? 450-openBank*(50+(pos.x-120)*.43) : pos.x;

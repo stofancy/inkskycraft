@@ -62,11 +62,12 @@ try {
       for (const a of [0,1,4]) wings.push(line(c,8,a,600,false,true));
     }
     // 固定输入，允许首领自身的风、潮、引力生效。另可用 --escorts 加入满级前锋阵。
-    function practice(chapter, checkpoint, bossPhase, color, y) {
+    function practice(chapter, checkpoint, bossPhase, color, y, early = false, follow = false) {
       g.toTitle();
       g.onTestStart({chapter,checkpoint,bossPhase,god:false,fullInk:false,fullBombs:false,
         brushPower:1,bombLevel:1,companions:[],passives:[]});
-      arm(color,8,4,routes[color],y);
+      if (early) arm(color,4,1,[],y);
+      else arm(color,8,4,routes[color],y);
       for (let i=0; i<720 && !(w.bossE && w.bossPhaseLimit); i++) step(1);
       const e = w.bossE;
       if (!e || !w.bossPhaseLimit || e.data.phase !== bossPhase) {
@@ -75,6 +76,14 @@ try {
       const at = w.t, limit = w.bossPhaseLimit, hp = e.maxHp;
       let first = null, peak = 0, atFive = null;
       for (let i=0; i<3600 && e.hp>0 && w.bossPhaseLimit && e.data.phase===bossPhase; i++) {
+        // 超时的开局再试一次，只横移。找亮节、供墨桩，见青桩就诱铜雀撞桩。
+        if (follow && i%6===0) {
+          const live=w.enemies.filter(n=>!n.dead && n.alpha>.4 && n.y>20 && n.y<p.y);
+          const mark=live.find(n=>n.data.weakLabel==='供墨桩' && w.targetable(n))
+            ?? live.find(n=>n.def.sprite==='s2_node' && n.data.weakWeapon==='blue' && n.data.decorative)
+            ?? live.find(n=>n.data.paperOpen && w.targetable(n)) ?? e;
+          input.axisX=Math.abs(mark.x-p.x)>14 ? Math.sign(mark.x-p.x) : 0;
+        }
         step(1);
         const hot = w.bulletCount() + w.lasers.length;
         if (hot && first === null) first = round(w.t-at);
@@ -87,13 +96,17 @@ try {
     const phases = sweep ? [[1,'SERPENT',[1,2,3,4]],[1,'SPARROW',[1,2,3,4,5,6]],
       [2,'PAGODA',[1,2,3]],[2,'MIRAGE',[1,2,3,4,5]],[3,'LEIGONG',[1,2]],[3,'KUN',[1,2,4]],[3,'PENG',[1,2]]]
       : [[1,'SPARROW',[1,3,6]],[2,'MIRAGE',[1]],[3,'LEIGONG',[2]],[3,'KUN',[4]]];
-    const bosses = [];
+    const bosses = [], opening = [];
     for (const [ch,id,nums] of phases) for (const n of nums) {
       for (const color of colors) for (const y of sweep ? [690,990] : [840]) {
         bosses.push(practice(ch,id,n,color,y));
+        // 拾了三次火力、一次追踪矢的第一幕。和满级用同一位置，不搭配天赋。
+        if (ch===1 && !escorts) opening.push(practice(ch,id,n,color,y,true));
       }
     }
-    return {guns,wings,bosses,escorts};
+    const retries=sweep ? opening.filter(r=>!r.broken)
+      .map(r=>practice(1,r.checkpoint,r.bossPhase,r.color,r.y,true,true)) : [];
+    return {guns,wings,bosses,opening,retries,escorts};
   },{sweep,escorts});
   assert.deepEqual(errors,[]);
   const file = args.find(a=>a.startsWith('--out='))?.slice(6);
@@ -104,6 +117,20 @@ try {
   const median = (seconds[(seconds.length-1)>>1]+seconds[seconds.length>>1])/2;
   console.log(escorts?'满级前锋阵':'单机', '5 秒内击破',instant.length,'/',bosses.length,
     '计时内击破',clear.length,'击破耗时中位数',median.toFixed(2));
+  if (output.opening.length) {
+    const rows=output.opening, kill=rows.filter(r=>r.broken);
+    const early=kill.filter(r=>r.t<=5);
+    console.log('四级火力一阶追踪矢', '5 秒内击破',early.length,'/',rows.length,'计时内击破',kill.length);
+    if (output.retries.length) console.log('横移后击破',output.retries.filter(r=>r.broken).length,'/',output.retries.length);
+    if (!args.includes('--measure')) {
+      assert.ok(early.length<=Math.floor(rows.length*.08),'第一幕拾取三次就能站定速破 '+JSON.stringify(early));
+      if (sweep) {
+        const stalled=output.retries.filter(r=>!r.broken);
+        assert.ok(kill.length>=rows.length*.55 && stalled.length<=rows.length*.1,
+          '起步装备跟着弱点也经常打不穿 '+JSON.stringify(stalled));
+      }
+    }
+  }
   if (!args.includes('--measure')) {
     for (const color of ['red','blue','purple']) {
       for (const distance of [300,650]) {

@@ -80,6 +80,27 @@ try {
       }
     }
 
+    // 实际沿墙停留。直针至少留一秒，过了锁定点才移开也不会被追着拐弯。
+    for (const [phase,side] of [[1,-1],[1,1],[2,-1],[2,1]]) {
+      g.toTitle();
+      w.setDifficulty('normal');
+      g.onTestStart({chapter:1,checkpoint:'SERPENT',bossPhase:phase,god:false,
+        brushPower:1,bombLevel:1,companions:[],passives:[]});
+      p.setWeapon('purple',false);
+      Object.assign(p,{power:5,missile:1,autoFire:true});
+      const toward=side>0 ? 'ArrowRight' : 'ArrowLeft';
+      dispatchEvent(new KeyboardEvent('keydown',{code:toward}));
+      until(()=>dragon()?.pinMark, '久停没有锁定旧机位', 1500);
+      dispatchEvent(new KeyboardEvent('keyup',{code:toward}));
+      const b=dragon(), pin=b.pinMark, q=pin.bullet, a=q.angle;
+      check(b.phase===phase && !b.tether && pin.x===p.x && pin.y===p.y &&
+        pin.travel>=1 && Math.abs(q.angle-w.aim(q.x,q.y))<1e-5, '点名没有留下脱身时间');
+      check(Math.abs(pin.x-450)>400 && !q.hard, '点名位置或消弹属性错误');
+      hold(9,side>0 ? 'ArrowLeft' : 'ArrowRight');
+      check(Math.abs(pin.x-p.x)>48 && q.flightId===pin.flight && q.angle===a, '直针随移位改变了落点');
+      until(()=>!b.pinMark, '移开后残留点名', 200);
+    }
+
     const patrol = start(1);
     until(() => patrol.move === 'claw' && patrol.warning, '首段缺少拍爪预警');
     for (const route of ['keyboard', 'pointer', 'shoot']) {
@@ -113,6 +134,16 @@ try {
     p.autoFire = true;
     until(() => order.phase === 4, '停火后无法用射击补救', 1200);
     check(w.chapterPath.cloudShip?.release==='delayed', '超时补救误判为抢先撕令');
+
+    const distant = start(3);
+    const topRow = distant.register.rows[0].part;
+    p.setWeapon('purple',false);
+    Object.assign(p,{x:450,y:1164,power:5,missile:0,entering:0});
+    until(() => !distant.enabled, '底边等待查封令停火', 1500);
+    check(topRow.hp>0 && p.y-topRow.y>760 && !p.missile,'名签测试未覆盖远距无墨矢');
+    p.autoFire = true;
+    until(() => distant.phase===4,'紫电在底边射不到停火后的上行名签',1200);
+    check(w.chapterPath.cloudShip?.release==='delayed','补救不应得到抢先奖励');
 
     // 先让船真实挨一次大印。落印后圈残影无效，下一次原地按住 C 可夺印补船甲。
     const damaged = start(3), ledger = damaged.register;
@@ -156,7 +187,7 @@ try {
     return casts;
   });
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({casts: result, cut: ['keyboard', 'pointer', 'shoot'], sealed:true, caught:true, sails:[1,2,0], withdrew:true, learned:true}));
+  console.log(JSON.stringify({casts: result, fixedPins:4, cut: ['keyboard', 'pointer', 'shoot'], sealed:true, caught:true, sails:[1,2,0], withdrew:true, learned:true}));
 } finally {
   await browser.close();
 }

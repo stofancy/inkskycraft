@@ -170,6 +170,19 @@ export class Player {
     this.armorFlare = 1;
   }
 
+  /** 拾取时告诉玩家这一级改变了什么。用发射表计算分路，双路火羽也算在内。 */
+  powerGain(): string {
+    const i=this.power-1;
+    let gain:string;
+    if (this.weapon==='red') {
+      const paths=RED_COUNT[i]*(this.w.progression.has('R1') ? 2 : 1);
+      gain=RED_COUNT[i]===RED_COUNT[i-1] ? '中羽增强' : '火羽分'+paths+'路';
+    } else if (this.weapon==='purple') {
+      gain=THUNDER_N[i]===THUNDER_N[i-1] ? '雷弧增强' : '雷连'+THUNDER_N[i]+'敌';
+    } else gain='光束加宽';
+    return (this.power===8 ? '满级' : this.power+'级')+' · '+gain;
+  }
+
   setWeapon(next: WeaponColor, playSfx = true): void {
     if (this.weapon === next) return;
     this.weapon = next;
@@ -380,7 +393,7 @@ export class Player {
           if (!w.targetable(e) || e.y >= this.y + 60) continue;
           const dx = e.x - this.x, dy = e.y - this.y;
           const d2 = dx * dx + dy * dy;
-          if (d2 > THUNDER_RANGE ** 2) {
+          if (d2 > THUNDER_RANGE ** 2 && !e.data.freeLock) {
             // 只补偿首领、首领部件和大型目标，普通战车的挂炮也要飞入射程。
             if (!e.def.boss && !e.parent?.def.boss && e.radius <= 60) continue;
             // 只沿瞄准方向探到射程边缘，避免把横向翼宽当成整圈射程加成。

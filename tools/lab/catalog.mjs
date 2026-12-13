@@ -10,13 +10,13 @@ function scripts(prefix, omit) {
 
 export const recordings = scripts('record-', ['game']);
 export const checks = scripts('validate-', ['moves-expanded','expansion','offline']);
-export const logic = ['art-load','atlas','boss-waves','drill-path','formations','impact','mantra-tactics','nine-patterns','progression','shop','shore-wing','sparrow'];
+export const logic = ['art-load','atlas','boss-waves','drill-path','formations','impact','lantern-rank','mantra-tactics','nine-patterns','progression','shop','shore-wing','sparrow'];
 const offline = ['smoke','pilgrimage','mantra','paper','inheritance','lifeline','nine','test-menu'].map(s => 'file-' + s);
 export const groups = {
   daily: ['typecheck','logic','assets','smoke','pilgrimage'],
   logic,
   e2e: ['smoke','controls','input-handoff','pilgrimage','journey','ending','return-trip'],
-  gameplay: ['weapons','firepower','boss-builds','graze','nine','nine-patterns','formations','sparrow','mantra','mantra-tactics','paper','inheritance','raid','lifeline',
+  gameplay: ['weapons','firepower','boss-builds','wave-pressure','graze','nine','nine-patterns','formations','lantern-rank','sparrow','mantra','mantra-tactics','paper','inheritance','raid','lifeline',
     'direct-moves','brush-seals','drill-path','trace','pilgrimage'],
   bridge: ['raid','lifeline','ink','trace','drill-path'],
   dragon: ['paper','inheritance','mantra','mantra-tactics','boss-waves','probe-paper'],
@@ -107,8 +107,10 @@ export function selectTests(paths) {
       rule(/\/(bolt|thunder|ribbons|player)\.ts$/,'weapons');
       rule(/\/(enemy|player|progression|world|companion|graze|brush|riposte)\.ts$|stage[123]_boss|stage[23]_(locks|leigong|pagoda)|paper-(battle|register)/,'firepower','boss-builds');
       rule(/\/(graze|world|player|touch|input)\.ts$/,'graze');
-      rule(/\/stages\/stage[123](\.ts|_(enemies|extra|chase|convoy|stone|volley|web))/,'formations');
+      rule(/\/stages\/stage[123](\.ts|_(enemies|extra|chase|convoy|stone|volley|web|haul))/,'formations','wave-pressure');
+      rule(/\/(player|world|enemy|companion|progression|bullets|workshop)\.ts$/,'wave-pressure');
       rule(/stage1_boss/,'sparrow');
+      rule(/stage2(\.ts|_enemies)|field-goal\.ts/,'lantern-rank');
       rule(/\/(near-shots|touch)\.ts$/,'deathbomb','hit-view');
       rule(/\/main\.ts$/,'controls','input-handoff','touch');
       rule(/(?:^|\/)nine(?:\.|-|\/)|\/(game|world|main)\.ts$/,'nine','nine-patterns','dry-nine');

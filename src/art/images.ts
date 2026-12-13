@@ -45,7 +45,8 @@ export function drawSprite(ctx: CanvasRenderingContext2D, def: SpriteDef, frame:
     const y0 = Math.round(row * image.height / sheet.rows), y1 = Math.round((row + 1) * image.height / sheet.rows);
     const dx = sheet.trimX ?? 0, dy = sheet.trimY ?? 0;
     ctx.drawImage(image, x0 + dx, y0 + dy, x1 - x0 - 2 * dx, y1 - y0 - 2 * dy, -def.w * scale / 2, -def.h * scale / 2, def.w * scale, def.h * scale);
-  } else if (image) ctx.drawImage(image, -def.w * scale / 2, -def.h * scale / 2, def.w * scale, def.h * scale);
+  } else if (image && def.articulate) def.articulate(ctx, image, frame);
+  else if (image) ctx.drawImage(image, -def.w * scale / 2, -def.h * scale / 2, def.w * scale, def.h * scale);
   else if (def.draw) def.draw(ctx, frame);
   else {
     ctx.fillStyle = '#ff00ff';

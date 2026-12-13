@@ -14,7 +14,7 @@ export function bindActorSheet(def: SpriteDef, directory: string, fps: number, p
   delete def.glow; // 旧画法的发光层与正式分镜轮廓不同。
 }
 
-/** 非碰撞贴图上各帧共同的透明边。保留画面大小、中心和挂点，不把空白上传到显卡。 */
+/** 各帧共同的透明边。保留画面大小、中心和挂点，不把空白上传到显卡。 */
 export function trimActor(def: SpriteDef, trimX: number, trimY: number): void {
   const sheet = def.sheet!;
   sheet.trimX = trimX;

@@ -23,7 +23,6 @@ function* jump(g: G, e: Enemy, x: number, y: number, height: number, sec: number
 export function* lionDance(g: G, e: Enemy, side: number, counter:()=>void): Co {
   e.stop();
   const glow = e.glow;
-  let mark: number | undefined;
   try {
     for (;; side = -side) {
       e.data.hudHint = '抛绣球，横移引开';
@@ -57,29 +56,33 @@ export function* lionDance(g: G, e: Enemy, side: number, counter:()=>void): Co {
       }
       yield* g.wait(.32);
 
-      // 先占住旧机位上方，再抬头。起扑前圈中狮头会让它原地露口。
-      const lane = clamp(g.player.x, 108, 792);
-      mark = e.data.lastSealedAt;
-      e.data.hudHint = '横移躲咬，或圈狮头';
-      yield* jump(g, e, lane, 302, 92, .6);
+      // 狮头半宽 96，贴边锁位时仍把原地机心留在警戒线内。
+      const lane = clamp(g.player.x, 96, 804), half = 75;
+      const mark = e.data.lastSealedAt;
       const warn = .9 * g.difficulty.warn;
-      e.frame = 1;
-      e.data.charging = true;
-      signal(e,{kind:'lion',x:lane,from:g.t,until:g.t+warn});
-      e.data.shotArmor = .64;
-      if (e.data.lastSealedAt === mark) {
-        g.fx.charge(lane, 655, 77, warn, [1.8, .38, .12]);
-        for (const frame of e.moveBy(0, -54, warn, 'outQuad')) {
-          if (e.data.lastSealedAt !== mark) break;
-          yield frame;
+      e.data.hudHint = '横移躲咬，或圈狮头';
+      signal(e, { kind: 'lion', x: lane, half, from: g.t, until: g.t + .6 + warn });
+      try {
+        yield* jump(g, e, lane, 302, 92, .6);
+        e.frame = 1;
+        e.data.charging = true;
+        e.data.shotArmor = .64;
+        if (e.data.lastSealedAt === mark) {
+          g.fx.charge(lane, 655, 77, warn, [1.8, .38, .12]);
+          for (const frame of e.moveBy(0, -54, warn, 'outQuad')) {
+            if (e.data.lastSealedAt !== mark) break;
+            yield frame;
+          }
         }
+      } finally {
+        // 换桩或抬头时一笔致死也算破招，起扑后的圈封不再补记。
+        if (e.data.lastSealedAt !== mark) counter();
+        signal(e);
+        e.data.charging = false;
       }
-      signal(e);
-      e.data.charging = false;
       e.frame = 2;
       const stopped = e.data.lastSealedAt !== mark;
       if (stopped) {
-        counter();
         g.fx.clearCharges();
         g.sfx('counter_success');
         yield* e.moveBy(0, 58, .16);
@@ -88,11 +91,13 @@ export function* lionDance(g: G, e: Enemy, side: number, counter:()=>void): Co {
         yield* e.moveTo(lane, 586, .37, 'inQuad');
       }
       // 诱它扑空就没有追球，能立刻回中。贴身时只保留机体碰撞。
-      const caught = !stopped && g.player.y > 835 && Math.abs(g.player.x - lane) < 75;
-      const evaded = !stopped && g.player.alive && Math.abs(g.player.x-lane)>=100;
+      const outside = Math.abs(g.player.x - lane) >= half;
+      const caught = !stopped && !outside && g.player.y > 835;
+      const evaded = !stopped && outside && g.player.alive;
       if (evaded) counter();
       if (caught) g.shoot(lane, 655, Math.PI / 2, 360, { shape: 'big', size: 19, color: 'gold' });
-      e.data.hudHint = stopped ? '封住了，打狮口' : caught ? '闪过金球，打狮口' : '扑空了，打狮口';
+      e.data.hudHint = stopped ? '封住了，打狮口' : evaded ? '扑空了，打狮口'
+        : caught ? '闪过金球，打狮口' : '横移出线，引它扑空';
       e.data.shotArmor = caught ? 1.05 : 1.65;
       e.glow = 2.3;
       g.fx.shockwave(e.x, e.y + 70, 165, 6, .38);
@@ -100,9 +105,6 @@ export function* lionDance(g: G, e: Enemy, side: number, counter:()=>void): Co {
       yield* e.moveBy(0, -42, stopped ? 1.9 : 1.38, 'outQuad');
     }
   } finally {
-    // 圈封若正好致死，阶段可能在下一次执行上面的判断前就结束。
-    if (e.data.charging && e.data.lastSealedAt !== mark) counter();
-    signal(e);
     e.frame = e.angle = 0;
     e.glow = glow;
     e.data.shotArmor = e.data.hudHint = e.data.charging = undefined;

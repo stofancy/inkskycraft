@@ -24,6 +24,7 @@ npm run check:changed
 | 从标题到结局 | `npm run e2e` | 操作、输入切换、通关、重走旅途与结局 |
 | 分支或战斗机制有变动 | `npm run check:gameplay` | 核心玩法与普通难度通关 |
 | 火力、擦弹和回笔 | `npm run lab -- test firepower boss-builds graze brush-seals` | 实际命中、满级站桩时间、两套横斩搭配、金羽收放和近身接弹 |
+| 满级横扫 | `npm run lab -- test wave-pressure formations lantern-rank` | 三色横扫所有普通编队、基于实战碰撞遮罩统计发射与飞入下方四成的弹数、主动断阵和无伤通路 |
 | 短局连战 | `npm run lab -- test nine-patterns nine dry-nine --shots` | 三种破招、输入阵号、横竖屏、存档隔离和完整九阵试打 |
 | 救桥和纸龙 | `npm run lab -- test bridge dragon --shots` | 多项合并去重，保留逐场证据。纸龙还会检查不同位置的出招机会 |
 | 检查工具本身 | `npm run test:tools` | 命令解析、版本、资源、进程、视频、字体、坏包等独立测试 |

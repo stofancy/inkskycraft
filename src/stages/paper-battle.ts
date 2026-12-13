@@ -4,7 +4,7 @@ import type { DamageSource } from '../types';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import type { World } from '../game/world';
 import type { Co } from '../game/api';
-import type { BulletStyle } from '../game/bullets';
+import type { Bullet, BulletStyle } from '../game/bullets';
 import { hailCloudShip, sayLine } from './dialogue1';
 import { PaperMotion } from './paper-motion';
 import { paperSpine, type PaperSpine } from './paper-spine';
@@ -44,6 +44,8 @@ export class PaperBattle extends PaperMotion {
   private high = {ink:0, blue:0};
   private nextBurn = 0;
   private phaseAt = 0;
+  private still = {x:0,y:0,at:0};
+  pinMark?: { x:number; y:number; bullet:Bullet; flight:number; travel:number };
   private lastClaw = -1;
   private casts = new WeakMap<object,{phase:number; focus?:Enemy}>();
   claw:Enemy | null = null;
@@ -371,13 +373,41 @@ export class PaperBattle extends PaperMotion {
     harbor.tug(this);
   }
 
-  private shoot(x:number,y:number,a:number,speed:number,style:BulletStyle) {
+  private shoot(x:number,y:number,a:number,speed:number,style:BulletStyle,canPin=false) {
     const {w,harbor} = this;
     if (x<22||x>878||y<55||y>1140||w.bulletCount()>=Math.round(96*w.difficulty.count)) return;
     // 长身会穿过整个战场。贴身穿过时不在玩家判定心上生弹。
     if (Math.hypot(w.player.x-x,w.player.y-y)<Math.max(105,speed*.62)) return;
     if (this.move==='tail' && (this.active||this.warning) && Math.abs(x-this.gap)<115) return;
+    if (canPin && this.pin()) return;
     w.shoot(x,y,a,speed,{life:5.7,...style,update:harbor.block});
+  }
+
+  // 久停才把一枚旋纸换成直针。预告圈和针尖同取出手时的旧位，针飞行至少一秒。
+  private pin() {
+    const {w,still,move} = this, p = w.player;
+    if (this.phase>2 || w.t-still.at<2.5 || this.tether || move==='tether') return false;
+    const tail = move==='tail';
+    // 龙尾只在缝外同列点名，不横穿青色缺口。盘身和断路留出整段躲缝时间。
+    if (tail) {
+      if (Math.abs(p.x-this.gap)<230 || !this.warning && !this.active) return false;
+    } else if (this.active || this.warning && (move==='wall'||move==='coil')) return false;
+    let from:Enemy|undefined, distance=Infinity;
+    for (const b of this.bodies) {
+      if (b.alpha<=.55 || b.x<22 || b.x>878 || b.y<55 || b.y>=900) continue;
+      if (tail && Math.abs(p.x-b.x)>110) continue;
+      const d = Math.hypot(b.x-p.x,b.y-p.y);
+      if (d>210 && d<distance) { from=b; distance=d; }
+    }
+    if (!from) return false;
+    const speed = Math.min(distance-20,470);
+    const bullet=w.shoot(from.x,from.y,w.aim(from.x,from.y),speed,
+      {shape:'needle',color:'red',size:16,life:5.7,update:this.harbor.block});
+    this.pinMark={x:p.x,y:p.y,bullet,flight:bullet.flightId,travel:distance/bullet.speed};
+    w.fx.charge(p.x,p.y,43,.64*w.difficulty.warn,[1.6,.15,.1]);
+    w.sfx('warning',{vol:.35});
+    still.at = w.t+.75;
+    return true;
   }
 
   private barrage() {
@@ -393,7 +423,7 @@ export class PaperBattle extends PaperMotion {
       const b = this.bodies[n%10];
       if (b.alpha>.55 && b.y<900) {
         for (const side of [0,PI])
-          this.shoot(b.x,b.y,n*.57+side,118+phase*7,{shape:'rice',color:n%2?'gold':'amber',size:10,angVel:.38});
+          this.shoot(b.x,b.y,n*.57+side,118+phase*7,{shape:'rice',color:n%2?'gold':'amber',size:10,angVel:.38}, side===0);
         if (!busy && (phase>=2 || n%2===0))
           this.shoot(b.x,b.y,w.aim(b.x,b.y)+Math.sin(n*.65)*.2,175,{shape:'needle',color:'red',size:11});
       }
@@ -441,6 +471,13 @@ export class PaperBattle extends PaperMotion {
 
   private fight() {
     const {w} = this;
+    const {player:p} = w, mark = this.still, pin = this.pinMark;
+    if (pin && (pin.bullet.dead || pin.flight!==pin.bullet.flightId || pin.bullet.age>=pin.travel ||
+      Math.hypot(p.x-pin.x,p.y-pin.y)>80)) this.pinMark=undefined;
+    if (this.phase<=2 && (!p.alive || p.invuln>0 || p.bombT>0 || w.brush.active ||
+      Math.hypot(p.x-mark.x,p.y-mark.y)>24)) {
+      mark.x=p.x; mark.y=p.y; mark.at=Math.max(mark.at,w.t);
+    }
     const warning = this.warning;
     super.tick(w.dt);
     this.pose(w.dt);
@@ -467,6 +504,7 @@ export class PaperBattle extends PaperMotion {
   private quiet() {
     const {head:h,w} = this;
     this.enabled = this.shadow = false;
+    this.pinMark = undefined;
     this.harbor.cut(this,false);
     this.tether = null;
     this.gripAt = this.reboundAt = 0;
@@ -537,6 +575,7 @@ export class PaperBattle extends PaperMotion {
     this.attackRound = -1;
     this.openedAt = -10;
     this.phaseAt = w.t;
+    this.still = {x:w.player.x,y:w.player.y,at:w.t};
     this.nextSpiral = w.t+.72;
     this.nextFan = w.t+1.2;
     h.data.phaseIndex = phase;

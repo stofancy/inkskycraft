@@ -143,6 +143,7 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
   if (leader === LanternFox) g.clearBullets(false);
   // 侧路的领队从火力线外切入。玩家可诱导它走另一边，提前横移迎击。
   const flank = g.player.x < 450 ? 1 : g.player.x > 450 ? -1 : index % 2 ? 1 : -1;
+  let snail: Enemy | undefined;
   const guns: Enemy[] = [];
   const front = formation === 'tow' ? 3 : leader === Turret || formation === 'cross' ? 2 : 1;
   for (let i = 0; i < count; i++) {
@@ -155,12 +156,15 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
     let x = 450;
     if (def === Turret) x -= i < 2 ? side * (gate ? 175 : 265) : 0;
     else if (j < 0) {
-      if (def === Chariot || def === ArrayDisc || def === LanternFox) x += flank * 175;
+      if (def === InkSnail || def === LanternFox) x += flank * 305;
+      if (def === Chariot || def === ArrayDisc) x += flank * 175;
       if (def === ShieldKite) x += flank * 258;
-      if (def === InkSnail || def === SealBee || def === Turtle) x += flank * 140;
+      if (def === SealBee || def === Turtle) x += flank * 140;
       if (def === BridgeBreaker) x += (formation === 'fan' ? -1 : 1) * 210;
     } else {
-      if (formation === 'sweep') x = 120 + ((index % 2 ? j : 6 - j % 7) % 7) * 110;
+      // 飞燕穿过两只墨獭之间，下一对墨獭沿扇形向外展开。
+      if (def === InkOtter && formation === 'fan') x += (j % 3 ? 1 : -1) * (115 + 120 * Math.floor(j / 3));
+      else if (formation === 'sweep') x = 120 + ((index % 2 ? j : 6 - j % 7) % 7) * 110;
       else if (formation === 'pincer') x -= side * (315 - row * 65);
       else x -= side * (90 + row * 72);
     }
@@ -181,6 +185,7 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
       e.data.volleys = 1;
       if (def === Chariot) e.data.crossfire = escort === Crane;
       if (def === InkSnail) e.data.sweep = formation === 'sweep';
+      if (def === InkOtter) e.data.snail = snail;
       if (def === ArrayDisc) e.data.pincer = formation === 'pincer';
       e.data.weakWeapon = def === Crane || def === Kite ? 'purple' : def === Turtle || def === Chariot || def === Turret ? 'red' : 'blue';
       if (def === Turret && supply) {
@@ -196,6 +201,7 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
         e.scaleX = e.scaleY = 1.35;
       }
     });
+    if (def === InkSnail) snail = enemy;
     if (def === Turret) guns.push(enemy);
     if (def === SwordShuttle || def === ArrayDisc || def === BridgeBreaker) g.fork(watchMountainBeams(enemy));
     if (i + 1 < front) continue;
@@ -204,6 +210,8 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
       if (supply) g.fork(towGuns(g, [guns[0]]));
       else if (formation === 'tow') g.fork(towGuns(g, guns));
     }
+    // 第一盏灯点亮前，两架僚机就位。断灯后仍能清掉未散开的后队。
+    if (leader === LanternFox && j < 1) continue;
     const regroup = j === Math.floor((count - front) / 2) - 1;
     if (i + 1 < count) {
       // 夹击时两翼几乎同时到场，给下一对留出转身的空当。
@@ -234,6 +242,8 @@ export function* mountainEncounter(g: G, index: number): Co {
     Math.max(0, (gate ? 5 : 6.25) - (g.t - start)));
   if (supply) g.remove(supply);
   if (gate) return; // 吞桥兽登场时自行清场。
+  // 供墨机关登场前收起残留的墨珠和护卫弹，避免在瞄准新机关时从下方追上来。
+  if (leader === InkSnail) g.clearBullets(false);
   const tail = g.liveEnemies().filter(e => e.data.encounter === index || e.parent?.data.encounter === index);
   if (tail.length) {
     for (const e of tail) {

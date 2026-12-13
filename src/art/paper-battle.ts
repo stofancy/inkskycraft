@@ -444,6 +444,41 @@ function unroll(c:Ctx,p:Enemy) {
   c.restore();
 }
 
+// 框住直针出手时的机位，移走便淡出。朱线只指到针尖，不会追着玩家改向。
+function pinSight(c:Ctx,b:PaperBattle) {
+  const mark=b.pinMark;
+  if (!mark) return;
+  const {x,y,bullet:q,flight,travel}=mark, p=b.w.player;
+  if (q.dead || q.flightId!==flight || q.age>=travel) return;
+  const t=clamp(q.age/travel,0,1), r=66-30*t;
+  const a=clamp((80-Math.hypot(x-p.x,y-p.y))/52,0,1);
+  c.save();
+  c.globalAlpha=a;
+  if ((travel-q.age)*q.speed>r+33) {
+    c.save();
+    c.globalAlpha*=.71;
+    c.setLineDash([11,12]);
+    c.beginPath(); c.moveTo(q.x+q.dx*24,q.y+q.dy*24);
+    c.lineTo(x-q.dx*r,y-q.dy*r);
+    outline(c,danger,3);
+    c.restore();
+  }
+  c.translate(x,y);
+  for (let i=0;i<4;i++) {
+    c.beginPath();
+    c.arc(0,0,r,.20,TAU/4-.20);
+    outline(c,danger,5);
+    c.beginPath(); c.moveTo(r-4,0); c.lineTo(r+10,0);
+    outline(c,ivory,4);
+    c.rotate(TAU/4);
+  }
+  if (x<90 || x>810) {
+    const dir=x<90 ? 1 : -1;
+    arrow(c,dir*(r+39),0,dir,mint);
+  }
+  c.restore();
+}
+
 function paperDragon(c:Ctx,w:World,b:PaperBattle) {
   const {ship,durability}=b.harbor;
   const swift = b.register ? b.register.swift && b.register.tearProgress>.76 : w.chapterPath.cloudShip?.release==='swift';
@@ -460,6 +495,7 @@ function paperDragon(c:Ctx,w:World,b:PaperBattle) {
       if (b.phase===2 && !b.harbor.chain) message(c,low?'云梭 · 一面帆':'云梭 · 两面帆',ship.x,ship.y+86,mint);
     }
     chain(c,b);
+    pinSight(c,b);
   }
   if (b.register) register(c,w,b.register);
   if (b.burning>=0 && b.head.data.bossResult==='broken') for (const n of [b.head,...b.bodies,b.tail]) unroll(c,n);

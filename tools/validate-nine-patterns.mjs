@@ -58,6 +58,15 @@ function start(zone, sprite) {
   return { w, e, until, tick, cancel };
 }
 
+function sealLion(w, e) {
+  const { x, y } = e;
+  assert(w.brush.pointerDown(1, x - 60, y - 60));
+  w.brush.pointerMove(1, x + 60, y - 60);
+  w.brush.pointerMove(1, x + 60, y + 60);
+  w.brush.pointerMove(1, x - 60, y + 60);
+  w.brush.pointerMove(1, x - 60, y - 60, true);
+}
+
 for (const action of ['取消', '破招', '放行']) {
   const stop = action === '破招';
   {
@@ -65,14 +74,7 @@ for (const action of ['取消', '破招', '放行']) {
     until(() => e.data.charging);
     if (action === '取消') cancel();
     else {
-      if (stop) {
-        const { x, y } = e;
-        assert(w.brush.pointerDown(1, x - 60, y - 60));
-        w.brush.pointerMove(1, x + 60, y - 60);
-        w.brush.pointerMove(1, x + 60, y + 60);
-        w.brush.pointerMove(1, x - 60, y + 60);
-        w.brush.pointerMove(1, x - 60, y - 60, true);
-      }
+      if (stop) sealLion(w, e);
       until(() => e.data.shotArmor > 1);
       assert.equal(w.nine.countered, stop, '圈狮触发金印');
       assert.equal(e.y < 450, stop, '圈狮头应截住下扑');
@@ -145,13 +147,42 @@ for(const [zone,sprite] of [[0,'guard_lion'],[1,'guard_koi']]) {
   until(()=>e.data.shotArmor>1);
   assert(!w.nine.countered && !e.onFeather && !w.fx.chargers.length);
 }
-{
-  const {w,e,until} = start(0,'guard_lion');
+// 虚线就是横移门槛。贴边或贴身站桩不能因落点夹取、没有追球而得金。
+for (const [x, y, dx, gold, ball] of [
+  [450,980,74,false,true], [450,980,-75,true,false], [450,980,91,true,false],
+  [450,790,0,false,false], [26,980,0,false,true], [874,980,0,false,true],
+]) {
+  const {w,e,until,tick} = start(0,'guard_lion');
+  Object.assign(w.player,{x,y});
   until(()=>e.data.charging);
-  w.input.axisX=1;
+  assert.equal(e.data.tell.half,75);
+  // 普通速度每帧 7 像素。边界用摇杆小步补齐，91 像素对应方向键按住 13 帧。
+  for (let left=Math.abs(dx); left>0; left-=7) {
+    w.input.axisX=Math.sign(dx)*Math.min(1,left/7);
+    tick();
+  }
+  w.input.axisX=0;
+  assert.equal(w.player.x,x+dx);
   until(()=>e.data.shotArmor>1);
-  assert(w.nine.countered,'引扑后横移应触发金印');
+  assert.equal(w.nine.countered,gold);
+  assert.equal(e.data.hudHint.startsWith('扑空了'),gold);
+  assert.equal(w.bullets.list.some(b=>b.age<=w.dt && b.y>600),ball);
 }
+
+// 抬头之前、抬头时的致死圈封都要给金。落地后才圈中不能补发。
+for (const when of ['换桩','抬头','起扑','落地']) {
+  const {w,e,until} = start(0,'guard_lion');
+  until(()=>e.data.tell?.kind==='lion');
+  if (when==='抬头') until(()=>e.data.charging);
+  if (when==='起扑') until(()=>!e.data.tell);
+  if (when==='落地') until(()=>e.data.shotArmor>1);
+  w.damage(e,e.hp-70,e.x,e.y,true,'ink');
+  sealLion(w,e);
+  assert.equal(e.hp,0);
+  until(()=>w.nine.marks.length);
+  assert.equal(w.nine.gold[0],when==='换桩'||when==='抬头',when+'致死圈封');
+}
+console.log('醒狮横移边界、贴身与贴边、致死圈封通过');
 const plain={seed:9,marks:[true,true,true],gold:[false,false,false],score:20000};
 const rare={...plain,gold:[true,false,false],score:2};
 assert(betterRun(rare,plain) && !betterRun(plain,rare));

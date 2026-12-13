@@ -52,6 +52,66 @@ export function* lockOn(g: G, e: Enemy): Co {
 
 export const Lantern: EnemyDef = { sprite:'e_lantern', hp:16, score:180,
   *ai(e,g): Co { e.vy=100; for (;;) { e.vx=Math.sin(e.age)*20; yield* g.wait(cadence(g,3)); if(e.y<800) g.ring(e.x,e.y,5,90,{shape:'orb',color:'amber'}); } } };
+
+// 三灯同起。护翼牵住主灯，任一侧被拆就失去那条灯穗，主灯熄灭则两侧立即停手。
+export function lanternRank(g:G,kind:keyof typeof STAGE2_ENEMIES,side:number):Enemy[] {
+  const lane=450+side*115;
+  const warn=.54*g.difficulty.warn;
+  let linked=true;
+  const fleet=[0,-1,1].map(d=>{
+    const x=lane+d*250, y=d ? 170 : 93;
+    const def=d ? STAGE2_ENEMIES[kind] : Lantern;
+    return g.spawn({...def,ai:undefined},x,-54,e=>{
+      e.data.contentRole='normal';
+      e.data.enemyType=d ? kind : 'lantern';
+      e.data.weakWeapon=d ? 'blue' : 'red';
+      if(!d){
+        e.data.cue='lanternRank';
+        e.scaleX=e.scaleY=1.8;
+      }
+      e.glow=2;
+      g.fx.charge(x,y,56,warn,[1.65,1,.24]);
+      e.run((function*():Co {
+        yield* e.moveTo(x,y,.43,'outQuad');
+        yield* g.until(()=>!linked);
+        yield* breakAway(e,d || side);
+      })());
+    });
+  });
+  const [lamp,left,right]=fleet;
+  left.data.linkTo=right.data.linkTo=lamp;
+  g.fork((function*():Co {
+    const live=(n:Enemy)=>!n.dead && !n.sealed;
+    let next=g.t+warn, beat=0;
+    try{
+      while(live(lamp) && (live(left) || live(right))){
+        lamp.data.shotArmor=live(left) && live(right) ? .4 : .8;
+        if(g.t>=next){
+          // 弧线先向内收，在灯下留出中缝，再分别回到原岸。三档共用同一条曲线。
+          for(const n of [left,right])if(live(n) && clearShot(n,g)){
+            const d=n===left ? -1 : 1;
+            g.shoot(n.x,n.y,down+d*.45,368,{
+              shape:beat ? 'orb' : 'ring',color:'amber',size:beat ? 10 : 14,
+              angVel:-d*.21*g.difficulty.speed,life:4.8,
+            });
+          }
+          if(++beat===(g.difficulty.intelligence ? 3 : 2))break;
+          next+=.32;
+        }
+        yield;
+      }
+    }finally{
+      linked=false;
+      lamp.data.shotArmor=lamp.data.cue=undefined;
+      for(const n of fleet){
+        n.data.linkTo=n.data.weakWeapon=undefined;
+        n.glow=1;
+      }
+    }
+  })());
+  return fleet;
+}
+
 // 货船压住一条纵线，铃鳗从两侧轮流应铃。先拆船可以同时停掉副弹。
 export const Junk:EnemyDef={sprite:'e_junk',hp:84,ground:true,score:1000,drops:'ink',
   *ai(e,g):Co {

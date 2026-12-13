@@ -6,7 +6,7 @@ import type { World } from '../game/world';
 export function drawCommand(c: CanvasRenderingContext2D, w: World, e: Enemy,
   label: (x: number, y: number, message: string, color: string) => void,
   arrow: (x: number, y: number, angle: number, color: string) => void) {
-  const fox = e.data.cue === 'fox', mark = e.data.mark;
+  const fox = e.data.cue === 'fox', lamp = e.data.cue === 'lanternRank', mark = e.data.mark;
   if (e.y < 55 || e.sealed || e.data.decorative || (mark && mark.elapsed >= mark.warn)) return;
   const gold = '#ffdc83', red = '#ff725e', jade = '#8cffbc';
   const post = w.r.post, zoom = post.zoom + post.inkMode * .028;
@@ -50,10 +50,15 @@ export function drawCommand(c: CanvasRenderingContext2D, w: World, e: Enemy,
     }
   }
   c.beginPath();
-  c.arc(e.x, e.y, e.radius + 17, -TAU / 4, TAU * ((mark ? 1 - mark.elapsed / mark.warn : 1) - .25));
+  c.arc(e.x, e.y, e.radius * e.scaleX + 17, -TAU / 4, TAU * ((mark ? 1 - mark.elapsed / mark.warn : 1) - .25));
   stroke(gold, 4);
   const y = clamp(e.y - e.radius - 55, 64, 1100);
-  if (e.y - y > e.radius + 32 && (Math.abs(w.player.x - e.x) > 182 || Math.abs(w.player.y - y) > 90)) {
+  if (lamp) {
+    if (w.player.y > e.y + 240 || Math.abs(w.player.x-e.x)>182) {
+      label(e.x,e.y+121,'灭主灯或穿中缝',gold);
+      for (const d of [-1,1]) arrow(e.x+d*70,e.y+175,d>0 ? Math.PI : 0,jade);
+    }
+  } else if (e.y - y > e.radius + 32 && (Math.abs(w.player.x - e.x) > 182 || Math.abs(w.player.y - y) > 90)) {
     label(e.x, y, fox ? '击破灯狐清弹' : '击落可打断', gold);
   }
   // 临近锁定时仍看得见机心，上一队的来弹也不被题签盖住。

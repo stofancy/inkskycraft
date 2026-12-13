@@ -62,11 +62,11 @@ function cut(w, left, right = left) {
   assert(!w.brush.active);
 }
 
-function seal(w, e) {
-  assert(w.brush.pointerDown(1, e.x + 60, e.y));
+function seal(w, e, radius = 60) {
+  assert(w.brush.pointerDown(1, e.x + radius, e.y));
   for (let i = 1; i <= 24; i++) {
     const a = i * Math.PI / 12;
-    w.brush.pointerMove(1, e.x + 60 * Math.cos(a), e.y + 60 * Math.sin(a), i === 24);
+    w.brush.pointerMove(1, e.x + radius * Math.cos(a), e.y + radius * Math.sin(a), i === 24);
   }
 }
 
@@ -109,6 +109,39 @@ for (const all of [false, true]) {
   tick();
   assert(center.dead && head.dead === all);
   assert.equal(w.lasers.length, all ? 0 : 2);
+}
+
+// 墨蜗锁的是蓄力开始时的机位。供墨被截断，已经抛出的珠仍落在原处，墨獭不能续射。
+for (const cp of ['E03','W15']) for (const interrupt of [false,true]) {
+  const {w,head,tick,until}=enter(1,cp);
+  assert.equal(head.def.name,'inksnail');
+  until(()=>w.bullets.list.some(b=>b.size===21));
+  const pearl=w.bullets.list.find(b=>b.size===21);
+  const id=pearl.flightId;
+  w.player.x=630;
+  until(()=>pearl.age>.4);
+  assert.ok(w.liveEnemies().some(e=>e.data.linkTo===head.id),'墨獭没有连上墨蜗');
+  if (interrupt) {
+    seal(w,head,34); // 紧贴蜗壳，笔迹离开已飞出的墨珠。
+    tick();
+    assert.ok(head.dead && !pearl.dead,'断墨不应撤销已抛出的珠');
+  }
+  let shards=0;
+  while(w.t<2.2) {
+    tick();
+    if(w.bullets.list.some(b=>!b.dead && b.size===12))shards++;
+  }
+  assert.equal(!!shards,!interrupt,cp+' 断线后仍有墨獭射击或未触发');
+  assert.ok(pearl.flightId===id && Math.abs(pearl.x-450)<1 && Math.abs(pearl.vx)<1,cp+' 墨珠追着玩家拐弯');
+}
+{
+  const {w,head,until,tick}=enter(1,'W27');
+  until(()=>w.bulletCount()>0);
+  const first=w.bullets.list[0];
+  assert.equal(head.data.cue,'fox');
+  seal(w,head);
+  tick();
+  assert(head.dead && first.dead,'灭灯后飞行中的灯火未清除');
 }
 
 // 灯河清掉镜鱼和货船，只撤副弹。击落灯船能清掉整队来弹。

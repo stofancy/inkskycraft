@@ -87,6 +87,8 @@ const RAW = /* css */ `
 .host.c .path-record span,.host.c .field-goal strong:not(:empty)~.path-record{display:none}
 .host.c .field-goal strong:empty{display:none}
 .host.c .field-record{font-size:.9em;gap:.25em}
+.host.c .long-goal .field-record{gap:.18em;letter-spacing:0;font-size:.84em}
+.host.c .long-goal strong{letter-spacing:0}
 .rescue:empty,.riposte:empty{display:none}
 .inkrow{position:relative;display:flex;align-items:center;flex-direction:column;gap:7h;width:100%}
 .ink{position:relative;width:232h;height:232h;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6h}
@@ -568,6 +570,7 @@ const RAW = /* css */ `
 .banded .host.c .digits{font-size:1.54em}
 .banded .host.c .rescue-count{font-size:.93em;gap:.5em}
 .banded .host.c .rescue-count b{font-size:1.16em}
+.banded .host.c .long-goal{gap:.32em}
 .banded .host.c .fps{position:absolute;top:.45em;left:10.2em;font-size:.68em}
 .banded .host.c.r .hud{right:.8em;display:grid;grid-template-columns:6.6em 5.8em;column-gap:.7em;align-content:center;align-items:center}
 .banded .host.c .stock{gap:.1em;width:auto}

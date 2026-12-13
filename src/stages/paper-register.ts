@@ -224,6 +224,8 @@ export class PaperRegister {
       const p = row.part;
       // 悬印追谁，哪条绳就松一分。截印后两条一起松开。横划、大招和停火补救保留原判定。
       p.data.shotArmor = !armed ? undefined : this.loosened ? .72 : this.lit === index ? .4 : .22;
+      // 停火补救保留原血量。紫电在底边也能锁到最后一行，无须另拾追踪矢。
+      p.data.freeLock = !armed;
       if (p.hp <= 0 && !Number.isFinite(row.burnedAt)) {
         p.data.decorative = true;
         row.burnedAt = w.t;

@@ -50,6 +50,7 @@ export const ShieldKite = def('shieldkite', 90, function*(e, g) {
       e.data.linkTo = wing.id;
       yield* e.moveTo(wing.x, 316, .36);
       const warn = .68 * g.difficulty.warn;
+      e.data.windupUntil = g.t + warn;
       g.fx.charge(e.x, e.y, 44, warn, [1, .6, .2]);
       yield* g.wait(warn);
       e.data.linkTo = undefined;
@@ -69,6 +70,7 @@ export const SealBee = def('sealbee', 72, function*(e, g) {
   const side = e.x < 450 ? 1 : -1;
   for (let k = 0; k < 3; k++) {
     const warn = .46 * g.difficulty.warn;
+    e.data.windupUntil = g.t + warn;
     g.fx.charge(e.x, e.y, 32, warn, [1.35, .18, .95]);
     yield* g.wait(warn);
     const a = g.aim(e.x, e.y);
@@ -81,24 +83,41 @@ export const SealBee = def('sealbee', 72, function*(e, g) {
   yield* exit(e, g);
 });
 
+// 墨珠先横抛，再沿锁定的旧机位滴落。高处的弧线给玩家看清落点，接近机心时不再拐弯。
+function flingInk(g: G, e: Enemy, target: number) {
+  const speed = g.difficulty.speed;
+  const dx = target - e.x;
+  g.sfx('enemy_shot_big', { pan: (e.x - 450) / 500, vol: .52 });
+  g.shoot(e.x, e.y + 26, Math.atan2(55, 2 * dx), Math.hypot(55, 2 * dx), {
+    shape: 'big', color: 'magenta', size: 21, life: 5,
+    update(b) {
+      const u = Math.min(1, b.age * speed);
+      const vx = 2 * dx * (1 - u), vy = 55 + 375 * u;
+      b.x = target - dx * (1 - u) ** 2;
+      b.angle = Math.atan2(vy, vx);
+      b.speed = Math.hypot(vx, vy) * speed;
+    },
+  });
+}
+
 export const InkSnail = def('inksnail', 75, function*(e, g) {
   e.data.weakWeapon = 'blue';
-  e.data.weakLabel = '流 · 救墨池';
-  yield* e.moveTo(e.x, 390, .91);
+  e.data.weakLabel = '流 · 断墨线';
+  // 墨蜗贴山壁爬下。初见守住扇阵一端，复遇横穿两岸，带着墨獭从侧面封路。
+  const sweep = e.data.sweep;
+  yield* e.moveTo(e.x, 342, .38);
   for (let k = 0; k < 2; k++) {
-    const warn = .83 * g.difficulty.warn;
+    const warn = (k ? .66 : .39) * g.difficulty.warn;
     const target = clamp(g.player.x);
-    g.fx.charge(e.x, e.y, 48, warn, [.2, .8, .7]);
+    g.fx.charge(e.x, e.y + 26, 48, warn, [1.4, .25, .9]);
     yield* g.wait(warn);
-    const near = Math.hypot(g.player.x - e.x, g.player.y - e.y) < 170;
-    if (near && g.player.ink > .2) g.player.ink = Math.max(.2, g.player.ink - .08);
-    g.shoot(e.x, e.y, Math.atan2(Math.max(300, g.player.y - e.y), target - e.x), 145,
-      { color: 'magenta', shape: 'big' });
-    if (!k) yield* e.moveTo(target, e.data.sweep ? 568 : 446, 1.1, 'inOutQuad');
+    if (g.player.y > e.y + 185) flingInk(g, e, target);
+    if (!k) yield* e.moveTo(sweep ? 900 - e.x : 450, sweep ? 458 : 244, 1.34, 'inOutQuad');
   }
-  g.drop('ink', e.x, e.y);
   yield* exit(e, g);
 });
+InkSnail.drops = 'ink';
+
 // 节点能承受两轮散射擦伤，一笔横划仍能拆开整排并引爆阵盘。
 const ArrayNode: EnemyDef = {
   sprite: 'e_sealbee', hp: 32, score: 150, noCollide: true,
@@ -154,6 +173,7 @@ export const BellBoat = def('bellboat', 145, function*(e, g) {
     if (row) yield* e.moveTo(g.player.x < 450 ? 280 : 620, 185, .62);
     const wings = g.liveEnemies().filter(n => n.data.bell === e && n.data.row === row);
     const warn = .85 * g.difficulty.warn;
+    e.data.windupUntil = g.t + warn;
     g.fx.charge(e.x, e.y, 56, warn, [1.6, .8, .2]);
     for (const n of wings) {
       n.data.linkTo = e.id;
@@ -202,14 +222,29 @@ export function* bellRank(g: G, index: number, count: number, main: EnemyDef, es
 }
 // 双钩托石的前三帧留给铜道蓄力。搬运动作和下一队的来向由同一场遭遇编排。
 export const MountainApe: EnemyDef = { name:'mountainape', sprite:'e_mountainape', hp:160, score:6300, anim:.76, explosion:'m' };
-export const InkOtter=def('inkotter',18,function*(e,g){
-  yield* e.moveTo(e.x,450,1.5);g.drop('ink',e.x<450?300:600,620);yield* g.wait(.9);
-  const tx=clamp(g.player.x);g.fx.charge(tx,620,25,.9,[.3,1,1]);yield* g.wait(.9);yield* e.moveTo(tx,620,.65);g.shoot(e.x,e.y,aim(e,g,1),160,{color:'cyan',shape:'rice'});e.vel(PI/2,210);
+// 墨獭把壳中余墨引到自己的竖列。墨线断开就松手放出墨珠补给。
+export const InkOtter = def('inkotter', 18, function*(e, g) {
+  const snail: Enemy = e.data.snail;
+  yield* e.moveTo(e.x, snail.data.sweep ? 362 : 310 + Math.abs(e.x - 450) * .45, .7);
+  const dry = () => snail.dead || snail.sealed > 0 || snail.data.decorative;
+  if (!dry()) {
+    e.data.linkTo = snail.id;
+    const warn = .72 * g.difficulty.warn;
+    g.fx.charge(e.x, e.y + 24, 36, warn, [.28, 1, 1.25]);
+    yield* g.until(dry, warn);
+    e.data.linkTo = undefined;
+    if (!dry() && g.player.y > e.y + 180) {
+      const angle = snail.data.sweep ? PI / 2 : PI / 2 - (e.x - 450) * .0008;
+      g.shoot(e.x, e.y + 24, angle, 272, { color: 'cyan', shape: 'crystal', size: 12 });
+    }
+  }
+  g.drop('ink', e.x, e.y);
+  e.vel(e.x < 450 ? -2.72 : -.42, 300);
 });
 export const LanternFox=def('lanternfox',65,function*(e,g){
   e.data.weakWeapon='purple';
   e.data.cue='fox';
-  yield* e.moveTo(e.x,200,1.22);
+  yield* e.moveTo(e.x,200,.5);
   // 灯线先接上僚机，再朝锁定的旧位置发两轮齐射。所有在途弹随灯灭而消散。
   const lit=()=>!e.dead && !e.sealed && !e.data.decorative;
   for(let volley=0;volley<2;volley++){
@@ -238,6 +273,7 @@ export const BridgeBreaker=def('bridgebreaker',220,function*(e,g){
   e.data.weakWeapon='red';e.data.weakLabel='刃 · 桥吊';yield* e.moveTo(e.x,200,2);
   // 两场桥吊各封一侧。蓄力、预警和实弹共用炮口，收束后直接撤走。
   const muzzle=e.anchor('muzzle');
+  e.data.windupUntil = g.t + 1;
   g.fx.charge(muzzle.x,muzzle.y,45,1,[1,.5,.2]);
   yield* g.wait(1);
   const beam=e.data.beam=g.laser(muzzle.x,muzzle.y,PI/2+(e.data.dir ?? -1)*.18,

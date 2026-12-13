@@ -5,6 +5,7 @@ import { Rng, angleTo, approach, clamp, segDist2 } from '../core/math';
 import { Clock, Scope, fork, until, wait, type Co } from '../core/tasks';
 import { PK } from '../gl/particles';
 import { drawSpirit, stepSpirit } from '../art/nine-spirits';
+import { workshopFrame } from '../art/workshop';
 import { tideBeat, turningTide } from '../art/turning-tide';
 import { RS } from '../gl/ribbons';
 import type { Renderer } from '../gl/renderer';
@@ -454,7 +455,9 @@ export class World implements G {
         if (e.def.face === 'move' && (e.vx || e.vy) && !e.parent) e.angle = Math.atan2(e.vy, e.vx) - Math.PI * 0.5;
         else if (e.def.face === 'player') e.angle = angleTo(e.x, e.y, p.x, p.y) - Math.PI * 0.5;
         const animFps = e.def.anim || e.info.sheet?.fps || (SHEETED.has(e.info.id) ? 10 : 0);
-        if (animFps && e.info.frames.length > 1) e.frame = Math.floor(e.age * animFps) % e.info.frames.length;
+        if (animFps && e.info.frames.length > 1) {
+          e.frame = workshopFrame(e,this.t,this.brush.reducedMotion) ?? Math.floor(e.age * animFps) % e.info.frames.length;
+        }
         // 离场回收
         if (!e.parent && !e.def.boss && e.age > 1.5) {
           const m = 60 + e.radius;
@@ -557,7 +560,7 @@ export class World implements G {
     const i1 = Math.min(mw - 1, Math.floor((lx + rx + hw) / C));
     const j0 = Math.max(0, Math.floor((ly - ry + hh) / C));
     const j1 = Math.min(mh - 1, Math.floor((ly + ry + hh) / C));
-    const m = info.mask;
+    const m = info.frames[e.frame]?.mask ?? info.mask;
     for (let j = j0; j <= j1; j++) {
       const row = j * mw;
       for (let i = i0; i <= i1; i++) if (m[row + i]) return true;
@@ -736,10 +739,16 @@ export class World implements G {
     this.fx.onDamage(e, source, x, y, actual);
     if (primary && !quiet) this.combos.record('shoot', source);
     const big = !!(e.def.boss || e.parent || e.radius > 60);
-    // 受击闪白 + 微颤 + 弹性挤压
-    e.flash = Math.max(e.flash, big ? 0.14 : armor < 1 ? 0.4 : 0.6);
-    e.hitShake = Math.min(big ? 3.2 : 5.0, e.hitShake + (big ? 1.4 : 2.6));
-    e.squash = Math.min(big ? 0.055 : 0.16, e.squash + (big ? 0.02 : 0.095));
+    // 光束和雷弧逐帧结算。亮点和裂纹由 onDamage 留在接触处，机体保留纸纹和弱点颜色。
+    const reduced = this.brush.reducedMotion;
+    const continuous = source === 'blue' || source === 'purple';
+    const flash = big ? .12 : armor < 1 ? .14 : continuous ? .16 : .23;
+    e.flash = Math.max(e.flash, reduced ? flash*.5 : flash);
+    if (!reduced) {
+      const kick = continuous ? .35 : 1;
+      e.hitShake = Math.min(big ? 3.2 : 4.0, e.hitShake + (big ? 1.4 : 2.6)*kick);
+      e.squash = Math.min(big ? .055 : .13, e.squash + (big ? .02 : .08)*kick);
+    }
     const dx = e.x - x, dy = e.y - y, dl = Math.hypot(dx, dy);
     if (dl > 1) { e.hitDirX = dx / dl; e.hitDirY = dy / dl; }
     if (!quiet && this.hitSfxT <= 0) {
@@ -857,7 +866,7 @@ export class World implements G {
           p.power++;
           p.triggerFlare();
           a.sfx('powerup', { pan });
-          this.ui.popup(it.x, it.y, p.power === 8 ? '三色火力已满' : '三色火力 · ' + p.power + ' 级', 'info');
+          this.ui.popup(clamp(p.x,164,736),p.y>1040 ? p.y-98 : p.y+84,p.powerGain(),'info','power');
         } else {
           this.addScore(10000);
           if (!this.returnTrip) this.ui.popup(it.x, it.y, '10,000', 'score');
@@ -880,7 +889,8 @@ export class World implements G {
         if (p.missile < 4) {
           p.missile++;
           a.sfx('powerup', { pan });
-          this.ui.popup(it.x, it.y, '追踪矢 · ' + p.missile * 2 + ' 支', 'info');
+          this.ui.popup(clamp(p.x,164,736),p.y>1040 ? p.y-144 : p.y+130,
+            p.missile*2+' 支追踪矢 · 分头追敌','info','missile');
         } else {
           this.addScore(10000);
           a.sfx('item', { pan });

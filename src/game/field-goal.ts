@@ -33,7 +33,8 @@ export function fieldGoal(enemies: readonly Enemy[], now: number): string {
       case 'shoalRun':
         if (d.race.claimedAt) break;
         if (d.race.open) return '穿过金门';
-        return now - d.race.start <= d.race.warning ? '圈住或击落领梭' : '飞往青旗';
+        return now - d.race.start <= d.race.warning ? '拦下领梭' : '飞往青旗';
+      case 'lanternRank': return '灭灯或穿缝';
       case 'lanternRun':
         if (!d.run.resolvedAt) return d.run.lamps.length > 1 ? '选一盏灯' : '飞过金灯';
         break;
@@ -57,7 +58,7 @@ export function fieldGoal(enemies: readonly Enemy[], now: number): string {
     if (d.weakLabel === '供墨盘') return '击破供墨盘';
     if (d.contentRole !== 'normal') continue;
     fighting = true;
-    if (d.cue === 'fox') priority = '击落灯狐';
+    if (d.cue === 'fox') priority = '击破灯狐清弹';
     else if (d.weakLabel === '供墨车') priority = '击破供墨车';
     else if (e.def.sprite === 'e_chariot') priority = d.rear !== undefined ? '击破车队' : '击破战车';
     else if (e.def.sprite === 'e_turtle') priority = '击破铜龟';
@@ -65,7 +66,7 @@ export function fieldGoal(enemies: readonly Enemy[], now: number): string {
     else if (e.def.name === 'drum') priority = '击破战鼓';
     else if (e.def.name === 'balance') priority = '划断金线';
     else if (e.def.name === 'shieldkite') priority = '击破盾翼';
-    else if (e.def.name === 'inksnail') priority = '远离墨池';
+    else if (e.def.name === 'inksnail') priority = '打墨蜗断线';
     else if (e.def.name === 'arraydisc') priority = '击破阵盘';
     else if (d.enemyType === 'netspider') priority = '击破网蛛';
   }

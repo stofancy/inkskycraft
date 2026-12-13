@@ -30,9 +30,10 @@ for (const actor of actors) {
       const [x0,y0,x1,y1] = frame.aligned.bbox;
       assert.ok(x0>=trimX && y0>=trimY && x1<=256-trimX && y1<=256-trimY, image+' 裁到了第 '+frame.index+' 帧');
     }
-    const size = actor.id==='player' ? 145.134 : 96;
-    assert.equal(actor.w,size*(1-trimX/128));
-    assert.equal(actor.h,size*(1-trimY/128));
+    const size = {player:145.134,e_chariot:147.875,e_mountainape:119.4375,e_crane:59.15,
+      e_turtle:104.37,e_kite:89.025}[actor.id] ?? 96;
+    assert.ok(Math.abs(actor.w-size*(1-trimX/128))<1e-6,actor.id);
+    assert.ok(Math.abs(actor.h-size*(1-trimY/128))<1e-6,actor.id);
   }
   if (paths.has(image)) continue;
   const png = readFileSync(new URL(image, root));
@@ -40,5 +41,16 @@ for (const actor of actors) {
   assert.equal(png.readUInt32BE(20), rows * meta.frameSize[1], image);
   paths.add(image);
 }
+const articulated = ALL_SPRITES.filter(d => d.articulate);
+const workshop = new Set();
+for (const actor of articulated) {
+  assert.equal(actor.image, 'art/enemies/ch1/workshop/' + actor.id.slice(2) + '.png');
+  const png = readFileSync(new URL(actor.image, root));
+  assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20),png[25]], [256,256,6], actor.id+' 需要带透明度的原画');
+  assert.equal(actor.frames, actor.id==='e_inksnail' ? 6 : 3, actor.id);
+  assert.equal(typeof actor.draw, 'function', actor.id+' 缺少绘制回退');
+  workshop.add(actor.image);
+}
+assert.equal(workshop.size,6,'山城机关原画未全部装配');
 assert.equal(paths.size, 12, '角色分镜登记数量变化，请确认后更新');
-console.log(`${actors.length} 个角色共享 ${paths.size} 张分镜，尺寸、帧数、帧率、播放方式、锚点、事件与切图报告一致。`);
+console.log(`${actors.length} 个角色共享 ${paths.size} 张分镜，另有 ${workshop.size} 台关节机关。尺寸、帧数、帧率、播放方式、锚点、事件与切图报告一致。`);

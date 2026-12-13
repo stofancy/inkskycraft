@@ -352,7 +352,7 @@ export function createUI(): GameUI & PresentationUI {
         `<div class="rescue-count">花灯 <b>${s.race.lit} / 100</b></div><div class="rescue-effect">第 ${s.race.group} 阵 ${s.race.previous === undefined ? "" : "· 上局 " + s.race.previous + " 盏"}</div>`
         : !mission || s.rescued === undefined ? ''
         : s.fieldGoal !== undefined ?
-        `<div class="rescue-count field-goal"><strong>${esc(s.fieldGoal)}</strong>
+        `<div class="rescue-count field-goal${s.fieldGoal.length > 4 ? ' long-goal' : ''}"><strong>${esc(s.fieldGoal)}</strong>
           <div class="field-record"><span>${mission.record}</span><b>${s.rescued}/${mission.max}</b>${lanterns(s.rescued, mission.max)}</div>
           ${path ? '<div class="path-record">' + path + '</div>' : ''}</div>`
         : `<div class="rescue-count">${mission.goal} <b>${s.rescued} / ${mission.max}</b></div>${lanterns(s.rescued, mission.max)}

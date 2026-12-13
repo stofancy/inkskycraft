@@ -89,6 +89,7 @@ export function practiceWaveName(chapter: number, index: number): string {
     const head = riverLeaders[wave.leader ?? wave.main];
     if ('chase' in wave) return head + '追逐';
     if (wave.formation === 'lantern') return '莲灯借火';
+    if (wave.leader === 'lantern') return wave.lock ? '双灯点名' : '双灯合围';
     if (wave.lock) return head + '伏击';
     return head + { shoal: '列阵', cross: '交错', bank: '守岸', wake: '追浪' }[wave.formation];
   }

@@ -209,11 +209,55 @@ try {
     };
     const locks = { fresh: checkHoming(0, false), open: checkHoming(1, false), wing: checkHoming(0, true),
       entry:checkHoming(0,true,true), visible:checkHoming(.6,false,true), formed:checkHoming(1.4,false,true) };
-    return { runs, beam, marks, feathers, chain, thunder, locks,
+    // 装配分镜只有当前帧的实体部分命中。按实际遮罩格心采样，缩翼后空出来的位置应该穿过。
+    setup('red',1,[]);
+    const joints={};
+    for (const name of ['swallow','sealbee','inksnail','shieldkite','bellboat','bridgebreaker']) {
+      const e=w.spawn({sprite:'e_'+name,hp:500},450,300);
+      const {frames,mask,maskW,w:width,h:height}=e.info;
+      let changes=0,blocked=0;
+      for(let cell=0;cell<mask.length;cell++){
+        const x=450-width/2+(cell%maskW)*4+2, y=300-height/2+Math.floor(cell/maskW)*4+2;
+        let hits=0;
+        for(let i=0;i<frames.length;i++){
+          e.frame=i;
+          const solid=w.hitMask(e,x,y,0);
+          if(solid!==!!frames[i].mask[cell])throw Error(name+' 错用其他帧的轮廓');
+          if(solid)hits++;
+        }
+        if(mask[cell]!==Number(hits>0))throw Error(name+' 粗筛缺帧');
+        if(hits && hits<frames.length) {
+          changes++;
+          if(w.hitShape(e,x,y,0))blocked++;
+        }
+      }
+      joints[name]=[changes,blocked];
+      w.remove(e);
+    }
+    // 升级仍作用于三色。连吃两次保持单条反馈，再拿墨矢不会挤在机心上。
+    const gains=[];
+    for (const [color,power,cards] of [['red',1,[]],['red',6,['R1']],['purple',1,[]],['blue',2,[]]]) {
+      setup(color,power,cards);
+      p.x=26; p.y=1140; p.entering=0;
+      for (const kind of ['p','weapon','missile']) {
+        w.items.spawn(kind,p.x,p.y).age=1.8;
+        step(2);
+      }
+      gains.push([p.power,p.missile,p.powerGain(),p.weapon]);
+    }
+    return { runs, beam, marks, feathers, chain, thunder, locks, joints, gains,
       shield: { stop, blocked, untouched, through, open, changed } };
   });
 
   const { runs, beam, marks, feathers, chain } = result;
+  assert.deepEqual(result.gains,[
+    [3,1,'3级 · 火羽分5路','red'],[8,1,'满级 · 火羽分22路','red'],
+    [3,1,'3级 · 雷连2敌','purple'],[4,1,'4级 · 光束加宽','blue'],
+  ]);
+  for(const name of ['swallow','sealbee','shieldkite','bridgebreaker']){
+    const [changed,blocked]=result.joints[name];
+    assert.ok(changed>3 && changed>blocked,name+' 收起部件后还在挡弹 '+[changed,blocked]);
+  }
   for (const [index, { weapon, distance, cards, output }] of runs.entries()) {
     const label = `${weapon} 距离 ${distance}，${cards} 卡`;
     for (const [i, value] of output.entries()) {

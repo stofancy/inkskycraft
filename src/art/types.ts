@@ -29,6 +29,8 @@ export interface SpriteDef {
   frames?: number;
   /** 同源 public/art 路径；数组为序列帧。加载失败时使用 draw。 */
   image?: string | string[];
+  /** 烘焙时按原画上的机械关节分层合成各帧。图片缺失时仍走 draw。 */
+  articulate?(ctx: CanvasRenderingContext2D, image: HTMLImageElement, frame: number): void;
   /** 单张分镜，等格按行播放。可用 sheet.mjs 输出的对齐图和元数据。 */
   sheet?: SpriteSheet;
   /** 图片每帧在矩形内的缩放，默认 1。 */

@@ -4,7 +4,7 @@ import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
 
 type Tell =
-  | { kind:'lion'; x:number; from:number; until:number }
+  | { kind:'lion'; x:number; half:number; from:number; until:number }
   | { kind:'shadow'; echo:Enemy; from:number; until:number }
   | { kind:'sun'; x:number; from:number; until:number };
 
@@ -30,14 +30,14 @@ export function drawNineGuide(c:CanvasRenderingContext2D,w:World,e:Enemy) {
     const warn = f>.68 ? '#ff994c' : '#ffda90';
     c.globalAlpha=.68+.25*f;
     for(let side=-1;side<=1;side+=2){
-      const edge=x+side*45;
+      const edge=x+side*s.half;
       c.setLineDash([14,18]);
       c.beginPath();c.moveTo(edge,e.y+125);c.lineTo(edge,610);
       stroke(warn,2.5);
       c.setLineDash([]);
       if (x+side*140<12 || x+side*140>888) continue;
       c.beginPath();
-      c.moveTo(x+side*64,655);c.lineTo(x+side*134,655);
+      c.moveTo(edge,655);c.lineTo(x+side*134,655);
       c.moveTo(x+side*110,638);c.lineTo(x+side*134,655);c.lineTo(x+side*110,672);
       stroke(mint,4);
     }

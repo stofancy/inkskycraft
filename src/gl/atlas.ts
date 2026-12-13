@@ -6,7 +6,7 @@ import type { GL } from './util';
 import { ATLAS_LOD, ATLAS_PAD as PAD, packAtlas, type AtlasRect } from './atlas-pack';
 
 interface GlowRect { layer: number; u0: number; v0: number; u1: number; v1: number }
-interface SpriteFrame { layer: number; u0: number; v0: number; u1: number; v1: number; glow?: GlowRect }
+interface SpriteFrame { layer: number; u0: number; v0: number; u1: number; v1: number; glow?: GlowRect; mask?: Uint8Array }
 export interface SpriteInfo {
   id: string;
   w: number;
@@ -30,7 +30,10 @@ function bakeMask(info: SpriteInfo, image: ImageData, job: PackJob, offsetY: num
   const { drawW: pw, drawH: ph } = job;
   const { data, width } = image;
   const sx = pw / info.w, sy = ph / info.h;
-  const { maskW, maskH, w, h, mask } = info;
+  const { maskW, maskH, w, h } = info;
+  // 张开的扇面和收起的扇面分别挡弹。只有关节分镜需要各存一份，粗筛沿用各帧并集。
+  const mask = job.def.articulate ? new Uint8Array(info.mask.length) : info.mask;
+  if (mask !== info.mask) info.frames[job.frame].mask = mask;
   let r2 = info.maskR ** 2;
   for (let cj = 0; cj < maskH; cj++) {
     const y0 = Math.max(0, Math.round(ph / 2 + (-h / 2 + cj * MASK_CELL) * sy));
@@ -47,7 +50,7 @@ function bakeMask(info: SpriteInfo, image: ImageData, job: PackJob, offsetY: num
         }
       }
       if (!solid) continue;
-      mask[cj * maskW + ci] = 1;
+      info.mask[cj * maskW + ci] = mask[cj * maskW + ci] = 1;
       const fx = Math.max(Math.abs(-w / 2 + ci * MASK_CELL - info.pivot[0]), Math.abs(-w / 2 + (ci + 1) * MASK_CELL - info.pivot[0]));
       r2 = Math.max(r2, fx * fx + fy * fy);
     }
@@ -150,7 +153,7 @@ export class Atlas {
         const maxH = img ? Math.min(targetH, img.height) : targetH;
         const drawW = Math.min(maxW, Math.max(1, Math.ceil(def.w * detail)));
         const drawH = Math.min(maxH, Math.max(1, Math.ceil(def.h * detail)));
-        const mask = masks.has(def.id) && (n < 8 || f % 4 === 0);
+        const mask = masks.has(def.id) && (!!def.articulate || n < 8 || f % 4 === 0);
         albJobs.push({ def, frame: f, kind: mask ? 'masked' : 'albedo', pw: drawW + PAD * 2, ph: drawH + PAD * 2, drawW, drawH, x: 0, y: 0, layer: 0 });
         if (def.glow) this.glowFrames.push({ def, frame: f, kind: 'glow', pw: maxW + PAD * 2, ph: maxH + PAD * 2, drawW: maxW, drawH: maxH, x: 0, y: 0, layer: 0 });
       }
