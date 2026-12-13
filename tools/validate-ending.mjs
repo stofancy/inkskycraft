@@ -100,10 +100,16 @@ try {
       await page.waitForSelector('.go.on');
     }
     if (key === 'click') await page.click('.go');
-    else if (key === 'pad') await page.evaluate(() => {
-      const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: i === 0, value: i === 0 ? 1 : 0 }));
-      Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [{ connected: true, mapping: 'standard', axes: [0, 0], buttons }] });
-    });
+    else if (key === 'pad') {
+      // 收卷后焦点留在「看画卷」。用十字键移回「返回标题」再按 A，直接按 A 会再次展卷。
+      const press = index => page.evaluate(index => {
+        const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: i === index, value: i === index ? 1 : 0 }));
+        Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [{ connected: true, mapping: 'standard', axes: [0, 0], buttons }] });
+      },index);
+      await press(14);
+      await page.waitForSelector('.end:not([inert]) .go.on',{timeout:3500});
+      await press(0);
+    }
     else await page.keyboard.press(key);
     await page.waitForFunction(() => window.__game.state === 'title' && document.querySelector('.ik > .scr:not([aria-hidden]) .title-menu'), { timeout: 5000 });
     if (key === 'pad') await page.evaluate(() => { delete navigator.getGamepads; });
