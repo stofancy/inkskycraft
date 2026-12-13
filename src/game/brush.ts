@@ -34,6 +34,7 @@ export class Brush {
   private awaitingDirection = false;
   private guideRadius = 0;
   private counter?: CounterCircle;
+  private intercept?: [number,number,number];
   private startInk = 0;
   private quietIn = 0;
   private graceCooldown = 0;
@@ -105,10 +106,37 @@ export class Brush {
     return '按住 '+key+' 圈'+ring.name;
   }
 
+  get interceptGuide() {
+    return this.active && this.awaitingDirection && this.pointer===null ? this.intercept : undefined;
+  }
+
+  // 只在松开方向后起笔时预览。笔尖在弹道前停住，仍要自己横推和收笔。
+  private incomingLine(): [number,number,number] | undefined {
+    const {player,bullets}=this.w;
+    let nearest: typeof bullets.list[number] | undefined;
+    for (const shot of bullets.list) {
+      if (!shot.counter || shot.counter.kind==='drum' || shot.dead || shot.warning || shot.hard ||
+          shot.dy<.45 || shot.y<85 || shot.y>player.y-125 || (nearest && nearest.y>=shot.y)) continue;
+      nearest=shot;
+    }
+    if (!nearest) return;
+    const y=Math.min(player.y-64,nearest.y+110);
+    const x=nearest.x+(y-nearest.y)*nearest.dx/nearest.dy;
+    if (x<14 || x>886) return;
+    const half=nearest.counter?.kind==='coil' ? 176 : 90;
+    return [Math.max(12,x-half),Math.min(888,x+half),y];
+  }
+
   // 终章的首笔与场上范本相同，反推摇杆可从另一端落笔。
   private penOrigin(): [number, number, number?, CounterCircle?] {
     const { trial, bridge, player, input, enemies } = this.w;
     const left = input.axisX < 0;
+    if (this.active && this.intercept && Math.abs(input.axisX)>Math.abs(input.axisY)) {
+      return [this.intercept[left?1:0],this.intercept[2]];
+    }
+    this.intercept=undefined;
+    const lane=this.w.reply?.line;
+    if (lane) return [lane[left?1:0],lane[2]];
     const order=this.w.nine?.order;
     if (order && !input.axisX && !input.axisY) return [order.x, order.y-order.r, order.r];
     if (trial?.kind === 'bridge' || (bridge && bridge.plan.resolved < 0)) {
@@ -165,6 +193,11 @@ export class Brush {
       if (d.cue !== 'lightning' || d.progress > 0) continue;
       if (d.storm === 'link') return [d.lines[left ? 1 : 0], e.y];
       if (d.storm === 'seal') return [e.x, e.y - 100, 100];
+    }
+    if (!this.active && !input.axisX && !input.axisY && !this.w.fightingBoss &&
+        !this.w.reply && !this.w.race && !this.w.nine && !bridge) {
+      this.intercept=this.incomingLine();
+      if (this.intercept) return [this.intercept[0],this.intercept[2]];
     }
     return [player.x, player.y];
   }
@@ -320,6 +353,7 @@ export class Brush {
   }
 
   cancel(): void {
+    this.intercept=undefined;
     this.counter=undefined;
     this.quietIn = 0;
     this.pointer = null;
@@ -334,6 +368,7 @@ export class Brush {
 
   private release(): void {
     if (!this.active) return;
+    this.intercept=undefined;
     this.counter=undefined;
     this.quietIn = 0;
     this.pointer = null;
@@ -630,6 +665,7 @@ export class Brush {
   }
 
   clear(): void {
+    this.intercept=undefined;
     this.graceCooldown = 0;
     this.sawWetCut = false;
     this.pointer = null;

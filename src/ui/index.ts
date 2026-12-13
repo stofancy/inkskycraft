@@ -15,6 +15,8 @@ import { GUARDIAN_CSS, showGuardian } from './guardian';
 import { KEEPSAKE_CSS, paintJourney, downloadJourney } from './keepsake';
 import { journeyPanel, JOURNEY_CSS } from './journey';
 import { nineGoal, ninePanel, NINE_CSS } from './nine';
+import { REPLIES, type ReplyId, type ReplyResult } from '../game/reply-drill';
+import { replyGuide } from './reply-guide';
 import { nineStudy, NINE_STUDY_CSS } from './nine-study';
 import { racePanel, RACE_CSS } from './lantern-race';
 import { RESULT_SCENES, revealResults } from './results-art';
@@ -28,7 +30,7 @@ import { defaultTestOptions, PRACTICE_MISSIONS, practiceWaveName } from '../game
 import { COMBO_MOVES } from '../game/combos';
 import { GRAZE_ART } from '../game/graze';
 import { ACTIVE_MOVES, quickMoveFor } from '../game/moves';
-import { bindTouchMoves } from './touch';
+import { bindMenuTap, bindTouchMoves } from './touch';
 import { actionWindow, bombCue, mantraBook, spellAim, spellControls, spellTitle } from './mantra';
 
 const CN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
@@ -343,13 +345,15 @@ export function createUI(): GameUI & PresentationUI {
       }
     }
     const mission = MISSIONS[s.stage];
-    const rescueKey = s.nine ? `nine/${s.nine.wave}/${s.nine.seals}/${s.nine.quota}/${s.nine.defeated}/${s.nine.countered}/${s.nine.gold}/${s.nine.order}/${s.nine.contact}/${s.passives?.length}` :
+    const rescueKey = s.reply ? 'reply/'+s.reply : s.nine ? `nine/${s.nine.wave}/${s.nine.seals}/${s.nine.quota}/${s.nine.defeated}/${s.nine.countered}/${s.nine.gold}/${s.nine.order}/${s.nine.contact}/${s.passives?.length}` :
       s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` :
       `${s.stage}/${s.rescued}/${s.returnGoal}/${s.fieldGoal}/${s.lane}/${s.riverSeals}/${s.skySeal}/${s.brokenWings}/${!!s.boss}`;
     if (prev.rescueKey !== rescueKey) {
       prev.rescueKey = rescueKey;
       const path = pathRecord(s);
-      R.rescue.innerHTML = s.nine ? nineGoal(s.nine, s.passives?.filter(t => t.gesture).length === 2)
+      R.rescue.innerHTML = s.reply ?
+        '<div class="rescue-count">'+REPLIES[s.reply].name+'</div><div class="rescue-effect">'+REPLIES[s.reply].aim+'</div>'
+        : s.nine ? nineGoal(s.nine, s.passives?.filter(t => t.gesture).length === 2)
         : s.race ?
         `<div class="rescue-count">花灯 <b>${s.race.lit} / 100</b></div><div class="rescue-effect">第 ${s.race.group} 阵 ${s.race.previous === undefined ? "" : "· 上局 " + s.race.previous + " 盏"}</div>`
         : !mission || s.rescued === undefined ? ''
@@ -360,7 +364,7 @@ export function createUI(): GameUI & PresentationUI {
         : `<div class="rescue-count">${mission.goal} <b>${s.rescued} / ${mission.max}</b></div>${lanterns(s.rescued, mission.max)}
         <div class="rescue-effect">${esc(s.returnGoal ?? mission.aid)}</div>`;
     }
-    setText('stageNo', s.nine ? '第' + s.nine.wave + '阵' : s.returnGoal ? '回援' : s.race ? '竞渡' : `第${CN[s.stage] ?? s.stage}幕`);
+    setText('stageNo', s.reply ? '接弹四式' : s.nine ? '第' + s.nine.wave + '阵' : s.returnGoal ? '回援' : s.race ? '竞渡' : `第${CN[s.stage] ?? s.stage}幕`);
     setText('stageName', s.stageName);
     iconRow('lives', s.lives, ICON_LIFE);
     iconRow('bombs', s.bombs, ICON_BOMB);
@@ -961,7 +965,7 @@ export function createUI(): GameUI & PresentationUI {
     if (data?.difficulty) curDiff = data.difficulty;
     if (name === cur && name !== 'none' && name !== 'growth') { updateScreen(name, data); return; }
     // 同一帧内可以退回标题后立即开局。退出战斗时同步清掉旧演出，避免误删下一关的开场对白。
-    if (name === 'title' || name === 'race' || name === 'nine' || name === 'results' || name === 'gameover' || name === 'ending') {
+    if (name === 'reply' || name === 'title' || name === 'race' || name === 'nine' || name === 'results' || name === 'gameover' || name === 'ending') {
       setHudVisible(false);
       clearTimeout(capTimer);
       clearInterval(typeTimer);
@@ -990,8 +994,9 @@ export function createUI(): GameUI & PresentationUI {
     if (name === 'none') return;
     scr.classList.add('on');
     switch (name) {
-      case 'title': buildTitle(); break;
+      case 'title': mastered.clear(); buildTitle(); break;
       case 'test': buildTest(); break;
+      case 'reply': buildReplies(data?.reply); break;
       case 'nine': {
         ik.append(scr);
         const difficulty = data?.difficulty ?? curDiff;
@@ -1125,6 +1130,49 @@ export function createUI(): GameUI & PresentationUI {
   }
 
   // 三幕中的实际遭遇可直接开练，行装只在本页的演武中保留。
+  const mastered = new Set<ReplyId>();
+  function buildReplies(result?: ReplyResult) {
+    if (result?.passed) mastered.add(result.id);
+    ik.append(scr);
+    scr.classList.add('practice-screen');
+    scr.scrollTop=0;
+    const panel=h('section','practice-panel reply-book','',scr);
+    const count=mastered.size;
+    const ids=Object.keys(REPLIES) as ReplyId[];
+    h('header','','<h1>接弹四式</h1><p>'+DIFFS[curDiff].name+' · 主炮暂歇</p><b>'+
+      (count===ids.length ? '四式全成' : '本轮 '+count+' / '+ids.length)+'</b>',panel);
+    const note=result ? REPLIES[result.id].name+'　'+result.note : '挑一式试试。画墨拦弹，或从金星身边擦过。';
+    const line=h('p','reply-note',esc(note),panel);
+    line.setAttribute('role','status');
+    if (result) line.classList.add(result.passed ? 'passed' : 'missed');
+    const list=h('div','reply-list','',panel);
+    const rs: Row[]=ids.map((id,i)=>{
+      const lesson=REPLIES[id];
+      const el=h('div','reply-card',replyGuide(id)+
+        '<h2><i>'+CN[i+1]+'</i>'+lesson.name+(mastered.has(id)?'<em>成</em>':'')+'</h2><p>'+lesson.aim+'</p>',list);
+      el.dataset.reply=id;
+      bindMenuTap(el);
+      el.setAttribute('role','button');
+      return {el,activate:()=>ev.onTestStart?.({...defaultTestOptions(),chapter:lesson.chapter,checkpoint:lesson.checkpoint,reply:id})};
+    });
+    onBack=()=>{
+      show('test',{...screenData,reply:undefined},true);
+      const back=rows.findIndex(row=>row.el.dataset.practice==='replies');
+      if (back>=0) focus(back,false);
+    };
+    const back=item('返回演武',onBack);
+    back.el.dataset.practice='reply-back';
+    bindMenuTap(back.el);
+    back.el.setAttribute('role','button');
+    const footer=h('div','practice-actions','',panel);
+    footer.append(back.el);
+    hint=h('div','hint','',footer);
+    setHint('menu','B');
+    setMenu([...rs,back],true);
+    const next=result && !result.passed ? result.id : ids.find(id=>!mastered.has(id));
+    focus(next ? ids.indexOf(next) : ids.length,false);
+  }
+
   let practice = defaultTestOptions();
   const weaponNames = { red: '火羽', blue: '光束', purple: '雷弧' };
   function buildTest(page: 'route' | 'gear' | 'talents' = 'route', draft?: typeof practice) {
@@ -1250,6 +1298,7 @@ export function createUI(): GameUI & PresentationUI {
       add(footer, 'gear', item('演武准备', () => buildTest('gear'),
         weaponNames[testOptions.weapon] + ' ' + testOptions.power + ' · 追踪矢 ' + testOptions.missile +
         ' · 笔 ' + testOptions.brushPower + ' · 泼 ' + testOptions.bombLevel));
+      add(footer,'replies',item('接弹四式',()=>show('reply',screenData)));
       onBack = chapter === 4 ? () => select(3) : () => show('title', screenData, true);
       add(footer, 'back', item(chapter === 4 ? '返回第三幕' : '返回标题', onBack));
     } else if (page === 'gear') {
@@ -2097,7 +2146,12 @@ export function createUI(): GameUI & PresentationUI {
       return;
     }
     const n = rows.length;
-    if (n && scr.classList.contains('study-open')) {
+    if (cur==='reply' && n) {
+      const cols=rows[0].el.offsetTop===rows[2].el.offsetTop ? 4 : 2;
+      if (lf || rt) focus((idx+n+(lf?-1:1))%n,true);
+      else if (up) focus(idx<cols ? n-1 : idx-cols,true);
+      else if (dn) focus(idx===n-1 ? 0 : Math.min(n-1,idx+cols),true);
+    } else if (n && scr.classList.contains('study-open')) {
       if (up || dn || lf || rt) {
         const i = up || dn ? (idx + n + (up ? -3 : 3)) % n
           : idx - idx%3 + (idx%3 + (lf ? 2 : 1)) % 3;

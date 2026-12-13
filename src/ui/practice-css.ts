@@ -65,6 +65,39 @@ export const PRACTICE_CSS = /* css */ `
 .practice-panel .mates{grid-area:mates}
 .practice-panel .mantra-book{grid-area:spell;margin-top:0}
 .practice-note{color:#d2cab8}
+.practice-actions .mi[data-practice=replies]{color:#98ecdf;white-space:nowrap}
+.reply-book header b{margin-left:auto;color:var(--lit);font-weight:400;font-size:1.16em;letter-spacing:.1em}
+.reply-note{font-size:1.17em;line-height:1.7;color:#ede1c4;margin:0 0 1.4em;text-wrap:balance}
+.reply-note.passed{color:#9df0d4}.reply-note.missed{color:#ffc09b}
+.reply-list{display:grid;grid-template-columns:repeat(4,1fr);gap:1.2em}
+.reply-card{cursor:pointer;background:linear-gradient(180deg,#102a32a6,#0d1c22);border-block:1px solid var(--line);
+  padding:1em .8em 1.4em;min-width:0}
+.reply-card.on{outline:2px solid var(--lit);outline-offset:3px;
+  background:linear-gradient(180deg,#1940529c,#581e17d9)}
+.reply-card svg{width:100%;display:block;margin-bottom:1em;overflow:visible}
+.reply-card h2{font-size:1.42em;letter-spacing:.08em;gap:.48em;white-space:nowrap}
+.reply-card h2::after{display:none}
+.reply-card i{width:1.55em;line-height:1.55em;text-align:center;color:var(--lit);border:1px solid #dcad69a6;font-size:.78em;font-style:normal}
+.reply-card em{margin-left:auto;transform:rotate(-7deg);padding:.05em .22em;border:2px solid #edac80;background:#932f24;
+  font-size:.83em;color:#ffeacb;font-style:normal}
+.reply-card p{line-height:1.7;font-size:1.05em;color:#e0d7bf;text-wrap:balance}
+.reply-book .practice-actions .hint{margin:0;white-space:normal;text-align:right}
+@media(max-width:899px),(max-aspect-ratio:1/1){
+  .reply-list{grid-template-columns:repeat(2,1fr);gap:1.1em}
+  .reply-card{padding:.65em .7em .85em}
+  .reply-card h2{font-size:1.25em}.reply-card p{font-size:1.03em}
+  .reply-card svg{margin:0 auto .65em;max-width:240px}
+}
+@media(max-width:560px){
+  .reply-book header p{display:none}
+  .reply-book .reply-note{font-size:1.1em;min-height:3.4em;margin:0 0 .82em}
+  .reply-book .practice-actions{flex-wrap:wrap}
+  .reply-book .practice-actions .hint{flex-basis:100%;text-align:left}
+}
+@media(max-width:370px){
+  .reply-card h2{font-size:1.12em}.reply-card{padding:.45em}
+  .reply-list{gap:.8em}
+}
 .practice-panel.talents .practice-content{grid-template-columns:repeat(2,1fr);gap:.37em 1.7em}
 .practice-panel.talents .mi:not([data-practice=back]){display:grid;grid-template-columns:auto 1fr auto;gap:.18em .65em;
   border-bottom:1px solid var(--line);padding:.42em}
@@ -103,6 +136,10 @@ export const PRACTICE_CSS = /* css */ `
   .practice-actions{gap:.25em;margin-top:.75em;padding:.5em 0}.practice-actions .mi{gap:.4em;padding:.1em;min-height:3em}
   .practice-actions .mi:first-child{display:grid;grid-template-columns:auto 1fr;row-gap:0}
   .practice-actions .mi:first-child .ms{grid-column:2;text-align:left;font-size:.8em;letter-spacing:0}
+  .practice-panel.route .practice-actions{position:relative;padding:.18em 0 1.55em}
+  .practice-panel.route .practice-actions .mi{font-size:1.08em;letter-spacing:.04em;gap:.28em}
+  .practice-panel.route .practice-actions .mi:first-child{display:flex;position:static}
+  .practice-panel.route .practice-actions .mi:first-child .ms{position:absolute;bottom:.22em;left:.9em;white-space:normal}
   .practice-panel .hint{font-size:.88em;letter-spacing:0;line-height:1.8;margin-top:.85em}
 }
 @media(max-width:740px) and (orientation:landscape){

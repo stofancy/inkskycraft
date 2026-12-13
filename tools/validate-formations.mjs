@@ -5,13 +5,16 @@ import { runnerImport } from 'vite';
 globalThis.WebGL2RenderingContext = {};
 globalThis.matchMedia = () => ({ matches: false });
 const entry = 'formationTests';
-const { module: { World, STAGES, waves, stage1Checkpoint, waveCheckpoint, ALL_SPRITES, BULLET_SHAPES } } = await runnerImport(entry, {
+const { module: { World, Game, DEFAULT_SETTINGS, ReplyDrill, STAGES, waves, stage1Checkpoint, waveCheckpoint, ALL_SPRITES, BULLET_SHAPES } } = await runnerImport(entry, {
   configFile: false,
   plugins: [{
     name: entry,
     resolveId: id => id === entry ? entry : null,
     load: id => id === entry ? `
       export { World } from '/src/game/world.ts';
+      export { Game } from '/src/game/game.ts';
+      export { DEFAULT_SETTINGS } from '/src/types.ts';
+      export { ReplyDrill } from '/src/game/reply-drill.ts';
       export { BULLET_SHAPES } from '/src/gl/bullets.ts';
       import { STAGE1_ENCOUNTERS } from '/src/stages/stage1.ts';
       import { STAGE2_ENCOUNTERS } from '/src/stages/stage2.ts';
@@ -36,8 +39,8 @@ const input = {device: 'keyboard', axisX: 0, axisY: 0, down: () => false, presse
 // 游戏会捕获协程异常，验证时必须让它们中止本次检查。
 console.error = (...args) => { throw args.find(arg => arg instanceof Error) ?? new Error(args.join(' ')); };
 
-function enter(stage, cp, diff = 'normal', power = 0, x = 450) {
-  const w = new World(renderer, quiet, quiet, input);
+function enter(stage, cp, diff = 'normal', power = 0, x = 450, controls=input) {
+  const w = new World(renderer, quiet, quiet, controls);
   w.setDifficulty(diff);
   w.newGame();
   w.resetStage();
@@ -160,10 +163,16 @@ for (const cp of ['E03','W15']) for (const interrupt of [false,true]) {
   const other=w.shoot(720,600,0,0,{shape:'flame',size:10,color:'amber'});
   const target=first.reduce((a,b)=>a.x>b.x?a:b);
   assert(first.every(b=>b===target || target.x-b.x>36+w.progression.brushMods.width+b.radius));
+  w.reply=new ReplyDrill('fox');
   cut(w,target);
   assert(!head.dead && first.every(b=>b.dead),'截一发须立即熄灭同排灯火');
   assert(!other.dead && second.every(b=>!b.dead),'不可波及异源火焰或灯狐下一轮');
   assert.deepEqual([w.riposte.count,w.riposte.charge,w.riposte.darts.length],[1,1,1],'灯火只返一矢');
+  assert.equal(w.reply.passed,true,'连熄同排灯火应通过演武');
+  w.reply=new ReplyDrill('fox');
+  for(const b of second.slice(1))w.bulletToGold(b);
+  w.riposte.catch(second[0]);
+  assert.equal(w.reply.passed,false,'单独接住最后一发灯火不能通过演武');
 }
 
 // 灯河清掉镜鱼和货船，只撤副弹。击落灯船能清掉整队来弹。
@@ -189,6 +198,7 @@ for(const action of ['紫瓣','青瓣','双瓣','单瓣']){
   assert.equal(main.counter,echo.counter);
   assert.equal(others[0].counter?.kind,'mirror');
   assert(others[0].counter!==main.counter && others[0].counter===others[1].counter);
+  w.reply=new ReplyDrill('mirror');
   if(action==='单瓣')w.bulletToGold(echo);
   if(action==='双瓣')cut(w,main,echo);
   else cut(w,action==='青瓣'?echo:main);
@@ -196,6 +206,7 @@ for(const action of ['紫瓣','青瓣','双瓣','单瓣']){
   assert.deepEqual([w.riposte.count,w.riposte.charge],[1,1],action+' 不能重复累积返墨');
   const origins=shots=>shots.map(b=>[b.x,b.y]).sort((a,b)=>a[0]-b[0]);
   assert.deepEqual(origins(w.riposte.darts),origins(action==='单瓣'?[main]:[main,echo]),action+' 按实际在途弹位返矢');
+  assert.equal(w.reply.passed,action!=='单瓣',action+' 必须带回同一对的另一瓣');
 }
 
 // 云垣战鼓带两翼齐射，提前拆鼓则两翼撤离。双炮重舰失去炮架即撤，保留船身。
@@ -209,6 +220,7 @@ for (const silence of [false, true]) {
 // 等鼓星锁定旧机位，前飞避开僚机交叉点。侧移三帧让星擦过，留在中线则正撞。
 for(const action of ['擦星','正撞','清弹','普通弹']){
   const {w,tick,until}=enter(3,'W01');
+  w.reply=new ReplyDrill('drum');
   const p=w.player;
   p.invuln=0;
   until(()=>w.bulletCount()>0);
@@ -240,6 +252,72 @@ for(const action of ['擦星','正撞','清弹','普通弹']){
   const feathers=action==='擦星'?3:action==='普通弹'?1:0;
   assert.equal(w.graze,feathers?1:0,action+' 擦弹次数');
   assert.equal(w.grazeBurst.feathers,feathers,action+' 金羽数');
+  if(action==='普通弹'){
+    // 同样攒满三羽并发射，只有从鼓星借来的羽才能通过。
+    for(const dx of [-21,21])w.bullets.spawn(p.x+dx,p.y-1,Math.PI/2,60);
+    tick();
+    assert.equal(w.graze,3);
+  }
+  assert.equal(w.reply.primed,action==='擦星',action+' 鼓星借羽资格');
+  assert.equal(w.reply.passed,false,action+' 未发射不能通过');
+  if(feathers){
+    assert(w.grazeBurst.ready);
+    const pressed=input.pressed;
+    input.pressed=key=>key==='focus';
+    try { tick(); } finally { input.pressed=pressed; }
+    assert.equal(w.grazeBurst.feathers,0,action+' 点集中应射出三羽');
+    assert.equal(w.reply.passed,action==='擦星',action+' 集中回击判定');
+  }
+}
+
+// 磁环第一轮蓄势时先抹掉三发，放飞后只剩两发。第二轮必须重新接足三发。
+{
+  const {w,until}=enter(3,'W15');
+  w.reply=new ReplyDrill('coil');
+  const winding=()=>w.bullets.list.filter(b=>!b.dead && b.warning && b.counter?.kind==='coil');
+  function volley(){
+    until(()=>winding().length>0);
+    const row=winding();
+    assert(row.length>=5 && row.every(b=>b.counter===row[0].counter),'同轮磁珠必须共用标记');
+    return row;
+  }
+  const first=volley(), token=first[0].counter;
+  for(const b of first.slice(0,3))w.riposte.catch(b);
+  assert.equal(w.reply.passed,false,'旋收中的磁珠不算接弹');
+  assert.equal(w.riposte.count,0,'旋收中的磁珠不算返击');
+  until(()=>!first[3].warning);
+  w.riposte.catch(first[3]);
+  assert(!first[4].dead,'磁环不能像灯狐一样连消');
+  w.riposte.catch(first[4]);
+  assert.equal(w.reply.passed,false,'第一轮只接了两发');
+  const second=volley();
+  assert.notEqual(second[0].counter,token,'换轮应换标记');
+  until(()=>!second[0].warning);
+  for(let i=0;i<3;i++){
+    w.riposte.catch(second[i]);
+    assert.equal(w.reply.passed,i===2,'第二轮第'+(i+1)+'发，不能跨轮拼数');
+  }
+  w.resetStage();
+  assert(w.reply==null,'重置关卡后须清除接弹演武');
+}
+
+// 前一扇仍在下落时，后一扇已经展开。夹接后一扇一枚，前一扇的两次接弹仍有效。
+for(const practice of [false,true]){
+  const {w,until}=enter(3,'W15');
+  if(practice)w.reply=new ReplyDrill('coil');
+  const flying=()=>w.bullets.list.filter(b=>!b.dead && !b.warning && b.counter?.kind==='coil');
+  until(()=>flying().length>=3);
+  const a=flying();
+  const next=()=>flying().find(b=>b.counter!==a[0].counter);
+  until(next);
+  const b=next();
+  for(const shot of [a[0],a[1],b])w.riposte.catch(shot);
+  assert.equal(w.riposte.count,3);
+  assert(!w.reply?.passed,'前两枚和后面一枚不能拼数');
+  w.riposte.catch(a[2]);
+  assert.equal(w.riposte.count,4,'主线和演武都只计算实际接住的磁珠');
+  if(practice)assert.equal(w.reply.passed,true,'交错接弹不能丢掉前一扇的进度');
+  else assert(w.reply==null,'主线接弹不应开启演武');
 }
 {
   const { w, head, until } = enter(3, 'W07');
@@ -264,4 +342,77 @@ for (const [stage, cp, x] of [[1, 'W35', 450], [2, 'W17', 450], [3, 'W07', 220]]
   until(() => head.dead || head.children.every(n => n.dead));
   assert(beams.every(b => b.t < b.o.warn), '中轴集火未在发射前解除重舰齐射');
 }
-console.log('三幕领队出招、拆解、同排熄灯、镜瓣返矢、擦星满羽与弹池复用通过。');
+// 主线先执笔再横推从来弹前方起笔。先推方向、纵画、触摸和鼓星仍可自由落笔。
+for(const [stage,cp,kind] of [[1,'W27','fox'],[2,'W33','mirror'],[3,'W15','coil'],[3,'W01','drum']]) {
+  for (const direction of ['right','left','vertical','moving','tap']) {
+    let down=false, pressed=false;
+    const controls={...input,axisX:0,axisY:0,down:k=>k==='brush'&&down,pressed:k=>k==='brush'&&pressed};
+    const {w,until,tick}=enter(stage,cp,'normal',0,450,controls);
+    const b=w.brush;
+    until(()=>w.bullets.list.some(s=>s.counter?.kind===kind && s.y>=365 && !s.warning));
+    if(direction==='tap'){
+      assert(b.pointerDown(1,157,650));
+      assert.deepEqual(b.pts,[157,650]);
+      assert(!b.interceptGuide);
+      b.interrupt();
+      continue;
+    }
+    if(direction==='moving') controls.axisX=1;
+    pressed=down=true;
+    tick();
+    pressed=false;
+    const free=kind==='drum'||direction==='moving';
+    assert.equal(!!b.interceptGuide,!free,kind+' '+direction);
+    if(direction==='vertical')controls.axisY=-1;
+    else controls.axisX=direction==='left'?-1:1;
+    tick();
+    if(free || direction==='vertical'){
+      assert.deepEqual(b.pts.slice(0,2),[w.player.x,w.player.y]);
+      b.interrupt();
+      continue;
+    }
+    assert(!b.interceptGuide);
+    for(let i=1;i<(kind==='coil'?31:16);i++)tick();
+    controls.axisX=0;
+    down=false;
+    tick();
+    until(()=>w.riposte.count>=(kind==='coil'?3:1));
+    if(kind==='mirror')assert.equal(w.riposte.darts.length,2);
+    assert.equal(b.active,false);
+  }
+}
+
+// 从演武开局只用方向、执笔和集中。简单的第一排只有两团火，困难的鼓星会提前到。
+for(const diff of ['easy','normal','hard']) for (const id of ['fox','mirror','drum','coil']) {
+  let result, focus=false, brush=false, pressed=false;
+  const controls={...input,axisY:0,axisX:0,
+    down:key=>key==='focus'?focus:key==='brush' && brush,
+    pressed:key=>key==='focus'?focus:key==='brush' && pressed};
+  const panels=new Proxy({screen(name,data){if(name==='reply')result=data.reply;}},{get:(o,k)=>o[k]??quiet[k]});
+  const g=new Game(renderer,quiet,panels,controls,DEFAULT_SETTINGS,{diff});
+  g.toTitle();
+  // 强化不应跟进四式，主线也不应被关掉自动射击。
+  g.onTestStart({reply:id,chapter:1,checkpoint:'start',power:8,god:true});
+  const w=g.world, drill=w.reply;
+  assert.equal(drill.id,id);
+  assert.equal(w.player.power,1);
+  assert.equal(g.testRun.god,false);
+  const n=drill.line ? Math.round((drill.line[1]-drill.line[0])*60/700) : 0;
+  for(let f=0;f<360&&!result;f++) {
+    if(id==='drum'){
+      controls.axisY=f>=54 && f<116 ? -1 : 0;
+      controls.axisX=f>=116 && f<120 ? 1 : 0;
+      focus=drill.primed && !drill.passed;
+    } else {
+      pressed=f===91;
+      brush=f>=91 && f<91+n;
+      controls.axisX=brush ? 1 : 0;
+    }
+    g.update(1/60);
+    assert(!w.player.firing);
+  }
+  assert.ok(result?.passed,diff+' '+id+' '+JSON.stringify(result));
+  assert.equal(g.state,'title');
+  assert.ok(!g.testRun && !w.reply && w.player.autoFire && !w.brush.active);
+}
+console.log('三幕领队出招、拆解、弹池复用和三难度接弹四式通过。');

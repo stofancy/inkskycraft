@@ -184,7 +184,7 @@ async function boot(): Promise<void> {
     }
     // 落笔途中切换输入设备，等收笔后再调整画幅，保持指尖和墨线对齐。
     const playing = game!.state === 'playing';
-    if ((!playing || !brush.active) && touch?.sync(playing, !!game!.settings.autoFire)) {
+    if ((!playing || !brush.active) && touch?.sync(playing, !!game!.settings.autoFire || !!game!.world.reply)) {
       if (!playing) brush.interrupt();
       r.resize();
     }

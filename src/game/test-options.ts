@@ -17,6 +17,7 @@ export interface TestRunOptions {
   fullInk: boolean;
   fullBombs: boolean;
   paperDecoy?: boolean;
+  reply?: import('./reply-drill').ReplyId;
   weapon: WeaponColor;
   power: number;
   missile: number;

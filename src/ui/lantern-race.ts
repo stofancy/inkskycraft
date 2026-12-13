@@ -1,3 +1,4 @@
+import { bindMenuTap } from './touch';
 import { drawFestivalLamp } from '../art/festival';
 import { DIFFS, type Difficulty } from '../core/difficulty';
 import { KOI_BONUS, KOI_WINDOW, raceRecords, type LanternRace, type RaceResult } from '../game/lantern-race';
@@ -96,19 +97,7 @@ export function racePanel(scr: HTMLElement, diff: Difficulty, result?: RaceResul
     for(let i=0;i<5;i++) drawFestivalLamp(c,64+153*i,48+Math.sin(i*Math.PI/4)*23,67,i);
   }
   const buttons=Array.from(scr.querySelectorAll('button'));
-  for (const el of buttons) {
-    // 某些触屏在连续划笔后只派发轻触，缺少合成 click。松手仍在原按钮内才确认，滚动和拖出可取消。
-    let start: Touch | undefined;
-    el.addEventListener('touchstart', e => { start=e.touches.length===1 ? e.touches[0] : undefined; }, {passive:true});
-    el.addEventListener('touchend', e => {
-      if (!start || e.changedTouches[0]?.identifier!==start.identifier) return;
-      const {clientX:x,clientY:y}=e.changedTouches[0];
-      const moved=Math.hypot(x-start.clientX,y-start.clientY);
-      start=undefined;
-      e.preventDefault();
-      if (moved<12 && document.elementFromPoint(x,y)===el) el.click();
-    }, {passive:false});
-  }
+  for (const el of buttons) bindMenuTap(el);
   return buttons;
 }
 

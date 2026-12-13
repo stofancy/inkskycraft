@@ -86,6 +86,7 @@ export interface HudState {
   paperDecoyLeft?: number;
   strokeLink?: { color: WeaponColor; remaining: number };
   returnGoal?: string;
+  reply?: import('./game/reply-drill').ReplyId;
   /** 场上当前可做的事。空串只展示战果，未提供时沿用救援面板。 */
   fieldGoal?: string;
   arrival?: { id: 'SPARROW' | 'MIRAGE' | 'KUN' | 'PAPER'; progress: number };
@@ -156,7 +157,7 @@ export interface StageResult {
 
 export type ScreenName =
   | 'none' | 'title' | 'pause' | 'settings' | 'continue'
-  | 'test' | 'race' | 'nine' | 'gameover' | 'results' | 'ending' | 'loading' | 'growth';
+  | 'test' | 'reply' | 'race' | 'nine' | 'gameover' | 'results' | 'ending' | 'loading' | 'growth';
 
 export interface ChoiceCard {
   id: string; name: string; description: string; detail?: string; reason?: string;
@@ -175,6 +176,7 @@ export interface ScreenData {
   signatures?: readonly number[][];
   race?: import('./game/lantern-race').RaceResult;
   nine?: import('./game/nine-run').NineResult;
+  reply?: import('./game/reply-drill').ReplyResult;
   retryLabel?: string;
   retryPractice?: () => void;
   practiceGear?: import('./game/test-options').TestRunOptions;

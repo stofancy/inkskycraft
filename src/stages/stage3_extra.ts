@@ -39,13 +39,14 @@ export function coil(e:Enemy,g:G,dir:number){
   const sealed=e.data.lastSealedAt;
   const n=1+Math.round(2*g.difficulty.intelligence);
   const delay=.78*g.difficulty.warn;
+  const counter={kind:'coil'} as const;
   const aim=g.aim(e.x,e.y);
   g.fx.charge(e.x,e.y,114,delay,[1,.4,1]);
   for(let j=-n;j<=n;j++){
     const target=aim+j*.2;
     const angle=aim-dir*1.85+j*.55;
     g.shoot(e.x+Math.cos(angle)*125,e.y+Math.sin(angle)*125,target,370,{
-      shape:'orb',color:'magenta',size:12,delay,
+      shape:'orb',color:'magenta',size:12,delay,counter,
       update:b=>{
         if(e.dead||e.sealed||e.data.lastSealedAt!==sealed)return false;
         if(b.age>delay){b.update=undefined;return;}

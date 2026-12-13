@@ -16,7 +16,8 @@ import { World } from './world';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
 import { FINAL_TEST_STAGE } from '../stages/stage3';
 import { TALENTS } from './progression';
-import { lossPractice, type TestRunOptions } from './test-options';
+import { defaultTestOptions, lossPractice, type TestRunOptions } from './test-options';
+import { REPLIES, ReplyDrill, type ReplyResult } from './reply-drill';
 import { WEAPON_CYCLE } from './shot-pattern';
 import { ACTIVE_MOVES } from './moves';
 import { COMPANION_UPGRADES } from './companion';
@@ -147,10 +148,15 @@ export class Game implements UIEvents {
 
   onTestStart(options: TestRunOptions): void {
     // 只有演武可以从暂停页换装重试。失手演练必须还原主线的行囊和援手。
-    if (this.state === 'paused' && this.testRun && !this.drill) {
+    if (this.state === 'paused' && this.testRun && !this.drill && !this.testRun.reply && !options.reply) {
       const { chapter, checkpoint, bossPhase } = this.testRun;
       options = { ...options, chapter, checkpoint, bossPhase };
     } else if (this.state !== 'title') return;
+    if (options.reply) {
+      if (!Object.hasOwn(REPLIES,options.reply)) return;
+      const {chapter,checkpoint}=REPLIES[options.reply];
+      options={...defaultTestOptions(),chapter,checkpoint,reply:options.reply};
+    }
     const entry = TEST_CHECKPOINTS[options.chapter]?.find((p) => p.id === options.checkpoint);
     if (!entry) return;
     const selected = structuredClone(options);
@@ -190,8 +196,8 @@ export class Game implements UIEvents {
     this.ui.screen('pause', {
       settings: this.settings, moves: this.moveCards(), loadout: this.loadout(),
       impact: w.lastImpact, stopTrip: w.returnTrip?.finish,
-      retryLabel: run ? '同阵重开' : undefined,
-      practiceGear: this.drill ? undefined : this.testRun ?? undefined,
+      retryLabel: run ? '同阵重开' : w.reply ? '重练本式' : undefined,
+      practiceGear: this.drill || w.reply ? undefined : this.testRun ?? undefined,
       retryPractice: run ? () => { if (w.nine === run) this.onNineStart(run.seed); }
         : w.race ? () => this.onRaceStart() : this.testRun ? () => {
         if (this.state === 'paused' && this.testRun) this.beginPractice(this.testRun);
@@ -404,7 +410,7 @@ export class Game implements UIEvents {
 
   // ------------------------------------------------------------ 流程
 
-  toTitle(): void {
+  toTitle(reply?: ReplyResult): void {
     this.state = 'title';
     this.restoreStage = this.loss = undefined;
     this.world.resetStage();
@@ -414,8 +420,9 @@ export class Game implements UIEvents {
       this.world.newGame();
     }
     this.r.setBackground('title');
+    this.audio.setSlowmo(0);
     this.audio.music('title', 1.5);
-    this.ui.screen('title', { moves: this.moveCards(), settings: this.settings, hiScore: this.world.hiScore, difficulty: this.world.diffId, unranked: !this.world.ranked });
+    this.ui.screen(reply ? 'reply' : 'title', { reply, moves: this.moveCards(), settings: this.settings, hiScore: this.world.hiScore, difficulty: this.world.diffId, unranked: !this.world.ranked });
   }
 
   startStage(i: number, test?: TestRunOptions): void {
@@ -432,6 +439,12 @@ export class Game implements UIEvents {
     this.restoreStage = test ? undefined : w.captureStageStart();
     if (test) {
       w.testOptions = test;
+      if (test.reply) {
+        w.reply=new ReplyDrill(test.reply);
+        w.player.bombs=0;
+        // 初始无敌会吞掉困难难度主动迎上去擦的第一颗鼓星。
+        w.player.invuln=.75;
+      }
       w.checkpointTarget = test.checkpoint === 'start' ? null : test.checkpoint;
       w.scroll = TEST_CHECKPOINTS[test.chapter].find((p) => p.id === test.checkpoint)!.scroll;
       if (this.drill) {
@@ -452,7 +465,8 @@ export class Game implements UIEvents {
       this.applyDebug();
     }
     this.r.setBackground(def.bg);
-    this.audio.music(def.music, 1);
+    // 四式每次只练几秒，沿用演武菜单的琴曲，连练时不反复起奏。
+    if (!test?.reply) this.audio.music(def.music, 1);
     this.state = 'playing';
     this.ui.screen('none');
     const game = this;
@@ -587,6 +601,11 @@ export class Game implements UIEvents {
         if (inp.pressed('pause')) { this.onPause(); break; }
         this.applyDebug();
         w.tick(dt);
+        if (w.reply) {
+          const result=w.reply.tick(w,dt);
+          if (result) this.toTitle(result);
+          break;
+        }
         if (w.returnTrip && (w.returnTrip.done || w.player.lives < 0)) w.returnTrip.finish();
         if (w.nine && (w.player.lives < 0 || w.nine.done)) this.endNine(w.nine);
         if (w.race && (w.player.lives < 0 || (w.dt > 0 && w.race.tick(dt)))) this.endRace(w.race);

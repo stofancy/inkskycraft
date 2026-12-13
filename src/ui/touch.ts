@@ -3,6 +3,29 @@ import type { Action, HudState } from '../types';
 import { actionWindow, spellAim, spellTitle, type BombCue } from './mantra';
 import { GRAZE_ART } from '../game/graze';
 
+// 连续画墨后浏览器可能不再合成 click。只确认同一指尖在原按钮内的短按，滑动、拖出和多指均取消。
+export function bindMenuTap(el: HTMLElement) {
+  let start: Touch | undefined;
+  el.addEventListener('touchstart', e => {
+    start = e.touches.length === 1 ? e.touches[0] : undefined;
+  }, { passive: true });
+  el.addEventListener('touchmove', e => {
+    const t = e.touches[0];
+    if (!start || e.touches.length !== 1 || t.identifier !== start.identifier
+      || Math.hypot(t.clientX-start.clientX, t.clientY-start.clientY) >= 12) start = undefined;
+  }, { passive: true });
+  el.addEventListener('touchcancel', () => { start = undefined; }, { passive: true });
+  el.addEventListener('touchend', e => {
+    const from = start, to = e.changedTouches[0];
+    start = undefined;
+    if (!e.cancelable) return; // 由浏览器处理滚动等默认手势
+    e.preventDefault();
+    if (!from || e.touches.length || to?.identifier !== from.identifier) return;
+    const { clientX: x, clientY: y } = to;
+    if (Math.hypot(x-from.clientX, y-from.clientY) < 12 && el.contains(document.elementFromPoint(x,y))) el.click();
+  }, { passive: false });
+}
+
 const BUTTONS = [
   ['shoot', '射击'], ['weapon', '换色'], ['focus', '集中'], ['pause', '暂停'],
   ['move', '招式'], ['guard', '护身'], ['bomb', '泼墨'],

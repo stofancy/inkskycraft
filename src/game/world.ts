@@ -62,6 +62,7 @@ interface Tween { set: (v: number) => void; from: number; to: number; t: number;
 export class World implements G {
   testOptions: import('./test-options').TestRunOptions | null = null;
   chapterPath: G['chapterPath'] = {};
+  reply?: import('./reply-drill').ReplyDrill;
   checkpointTarget: string | null = null;
   currentCheckpoint = '';
   checkpoint(id: string): boolean {
@@ -202,6 +203,7 @@ export class World implements G {
     this.impacts.reset();
     this.lastImpact = undefined;
     this.testOptions = null;
+    this.reply = undefined;
     this.checkpointTarget = null;
     this.currentCheckpoint = '';
     this.chapterPath = {};
@@ -1148,7 +1150,7 @@ export class World implements G {
       multiplier: this.multiplier, graze: this.graze, medalValue: MEDALS[this.medalIdx],
       chain: this.chain, chainLeft: Math.max(0, this.chainT / CHAIN_WINDOW),
       stage: this.stageIndex, stageName: this.stageName,
-      returnGoal: this.returnTrip?.visit.hint,
+      returnGoal: this.returnTrip?.visit.hint, reply: this.reply?.id,
       // 血条和画笔试炼自带阶段指令，侧栏只留战果。过桥中保留三盏灯和援助说明。
       fieldGoal: this.nine || this.race || this.returnTrip || this.bridge || this.trial?.kind === 'bridge' ? undefined
         : this.bossE || this.trial || this.challengeState || this.arrival ? ''
@@ -1332,7 +1334,7 @@ export class World implements G {
   sfx(id: Sfx, opts?: SoundOptions): void { this.audio.sfx(id, opts); }
   card(title: string, subtitle: string): void { this.ui.stageCard(this.stageIndex, title, subtitle); }
   caption(speaker: string, text: string, duration = 3.5): void { this.ui.caption(speaker, text, duration); }
-  say(actor: string | DialogueActor, expression: string, text: string, duration = 4): void { this.ui.say(actor, expression, text, duration); }
+  say(actor: string | DialogueActor, expression: string, text: string, duration = 4): void { if (!this.reply) this.ui.say(actor, expression, text, duration); }
 
   *growthChoice(slot: number): Co {
     if (!this.progression.claimChoice(this.stageIndex, slot)) return;

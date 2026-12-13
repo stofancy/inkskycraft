@@ -277,7 +277,7 @@ export class Player {
       }
     }
     this.focusVis = approach(this.focusVis, this.focus || w.brush.active ? 1 : 0, 16, realDt);
-    this.firing = !w.trial && !w.stageSealed && !w.bridge?.waiting && !w.transforming && !w.awaitingSeal && !w.inheriting
+    this.firing = !w.trial && !w.reply && !w.stageSealed && !w.bridge?.waiting && !w.transforming && !w.awaitingSeal && !w.inheriting
       && (inp.down('shoot') || (this.autoFire && w.enemies.length > 0)) && this.entering <= 0;
     this.ink = Math.min(1, this.ink + realDt * 0.012);
     this.engineFx(realDt);

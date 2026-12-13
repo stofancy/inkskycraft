@@ -65,6 +65,83 @@ function wash(c: Ctx, y: number, h: number, w: number) {
   c.globalAlpha = 1;
 }
 
+function replyLine(c: Ctx, w: World, lane: readonly [number,number,number], ready: boolean, active: boolean) {
+  const [x,end,y]=lane;
+  c.save();
+  c.globalAlpha=active ? .48 : ready ? 1 : .6;
+  c.beginPath();
+  c.moveTo(x,y); c.lineTo(end,y);
+  c.strokeStyle='#122320be'; c.lineWidth=10; c.stroke();
+  c.setLineDash([14,11]);
+  c.strokeStyle=ready?jade:gold; c.lineWidth=4; c.stroke();
+  c.setLineDash([]);
+  c.beginPath(); c.moveTo(end-19,y-15); c.lineTo(end,y); c.lineTo(end-19,y+15);
+  c.stroke();
+  circle(c,x,y,13,ink);
+  circle(c,x,y,11,ready?jade:gold,4);
+  if (ready && !active && !w.brush.reducedMotion) {
+    const t=Math.min(1,(w.real%1.25)*1.25);
+    circle(c,x+(end-x)*t,y,6,white);
+  }
+  c.restore();
+}
+
+// 练习线只示范第一轮的落笔位置，实弹、墨墙和擦弹均走主线判定。
+function replyCue(c: Ctx, w: World) {
+  const d=w.reply!, p=w.player, device=w.input.device;
+  const touch=device==='touch', pad=device==='gamepad';
+  const compact=w.r.playCss.w>innerWidth*.8;
+  const top=compact ? 138 : 78;
+  let headline=d.lesson.aim;
+  let tip='';
+  const lane=d.line;
+  if (d.passed) {
+    wash(c,top,69,605);
+    text(c,d.lesson.won,450,top,36,jade,true);
+    return;
+  }
+  if (lane) {
+    const y=lane[2];
+    let live=false, waiting=false;
+    for(const b of w.bullets.list) {
+      if(b.dead || b.counter?.kind!==d.id || b.y>y+25) continue;
+      if (b.warning) waiting=true;
+      else live=true;
+    }
+    const active=w.brush.active;
+    const ready=live || active;
+    if (d.id==='coil') {
+      if (d.best) headline='同轮拦住 '+d.best+' / 3';
+      else if (waiting && !live) headline='空心先等，飞出再接';
+    }
+    tip=active ? '横画到箭头，松手留墨墙'
+      : touch ? '沿虚线横划，松手留墨墙'
+      : pad ? '按住 RT 向右推，画完松开'
+      : '鼠标横拖，或按住 C 向右画';
+    replyLine(c,w,lane,ready,active);
+  } else if (d.primed) {
+    headline='三羽已齐';
+    tip=(p.focus ? '松开，再按' : '点一下')+(touch?'集中':pad?' LT':' Shift')+' 回击';
+  } else {
+    const x=476, y=617;
+    const near=Math.abs(p.y-y)<58, beside=Math.abs(p.x-450)>15 && Math.abs(p.x-450)<38;
+    headline='迎上金星，从旁擦过';
+    tip=near ? beside ? '稳住，等金星擦过' : '向右轻挪，机心对准青圈'
+      : p.y>y ? '先沿中线往前飞，到青圈旁边' : '稍往后退，靠近青圈';
+    c.save();
+    c.strokeStyle='#14221edd'; c.lineWidth=9;
+    c.beginPath(); c.moveTo(450,926); c.lineTo(450,685);
+    c.quadraticCurveTo(450,650,x,y+21); c.stroke();
+    c.setLineDash([13,15]); c.lineWidth=3; c.strokeStyle=gold; c.stroke();
+    c.setLineDash([]);
+    circle(c,x,y,15,ink,8); circle(c,x,y,15,jade,4);
+    c.restore();
+  }
+  wash(c,top,101,700);
+  text(c,headline,450,top-20,34,gold,true);
+  text(c,tip,450,top+22,29,white,true);
+}
+
 function heading(c: Ctx, s: InkTrial, w: World) {
   const done = s.resolved >= 0, arrived = s.crossing >= 1;
   const final = s.target?.data.bodyPhase === 'final';
@@ -555,7 +632,8 @@ export class InkGuide {
     const teaching = cue?.data.cue === 'firstArt';
     const lesson = teaching ? firstArtLesson(w) : undefined;
     const order=playing && !w.mantra.cast && w.nine?.order;
-    const hasCue = teaching ? !!lesson : !!(cue || order);
+    const guide = w.brush.interceptGuide;
+    const hasCue = teaching ? !!lesson : !!(cue || order || w.reply || guide);
     if (!playing || (!mark && !rescue && !s && !hasCue && !w.bridge && !w.race)) {
       if (this.ctx && !this.ctx.canvas.hidden) this.ctx.canvas.hidden = true;
       return;
@@ -594,6 +672,7 @@ export class InkGuide {
     }
     c.clearRect(0, 0, 900, 1200);
     c.textBaseline = 'middle'; c.textAlign = 'center'; c.lineCap = c.lineJoin = 'round';
+    if (w.reply && w.player.alive) return replyCue(c, w);
     if (rescue) return drawDeathbomb(c, w);
     if (mark) {
       if (w.race) drawRaceHud(c,w.race);
@@ -605,6 +684,7 @@ export class InkGuide {
     if (!s) {
       if (cue) fieldCue(c, cue, w);
       if (order) drawCommandSeal(c, w, order);
+      if (guide) replyLine(c,w,guide,true,false);
       return;
     }
     c.fillStyle = s.target ? '#09171344' : '#fae6b51a';

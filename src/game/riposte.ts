@@ -83,6 +83,7 @@ export class Riposte {
   private link(b: Bullet) {
     const volley=b.counter, w=this.w;
     if (!volley || volley.kind==='drum') return;
+    if (volley.kind==='coil') { w.reply?.caught(volley); return; }
     const mirror=volley.kind==='mirror';
     let linked=false;
     for (const other of w.bullets.list) {
@@ -94,6 +95,7 @@ export class Riposte {
       linked=true;
     }
     if (linked) {
+      w.reply?.linked(volley.kind);
       const y=b.y+(b.y<160 || b.y>w.player.y+60 ? 59 : -59);
       w.ui.popup(Math.min(780,Math.max(120,b.x)),Math.min(1130,y),
         mirror?'双瓣回击':'灯火尽熄','chain','ink:pair');
@@ -103,7 +105,11 @@ export class Riposte {
   catch(b: Bullet, sealed = false, ripple = false) {
     if (b.dead || b.hard) return;
     const w = this.w, p = w.player;
-    if (w.trial || b.warning) { w.bulletToGold(b); return; }
+    if (w.trial || b.warning) {
+      if (w.reply && b.counter?.kind==='coil') w.reply.early=true;
+      w.bulletToGold(b);
+      return;
+    }
     const returned = w.bridge?.returnFireball(b);
     if (b.dead) return;
     // 只在笔画和墨墙的接触处激起水纹，护身和圈封沿用各自动画。

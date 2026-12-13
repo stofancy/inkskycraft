@@ -24,10 +24,18 @@ try {
       if (!w.brush.pointerDown(4,...pts[0])) throw Error('无法执笔');
       for(let k=1;k<pts.length;k++) w.brush.pointerMove(4,...pts[k],k===pts.length-1);
     };
+    // 同一擦身距离，无敌和硬弹都不计连笔。普通弹即便停留多帧也只算一次。
     w.shoot(p.x+17,p.y,0,0,{hard:true});
+    w.shoot(p.x-17,p.y,0,0);
     step(2);
     const invulnerable=[w.graze,w.chain,w.score];
-    p.invuln=0; step(12);
+    w.bullets.clear();
+    p.invuln=0;
+    w.shoot(p.x+17,p.y,0,0,{hard:true});
+    step(3);
+    const hard=[w.graze,w.chain,w.score,w.grazeBurst.feathers];
+    w.shoot(p.x-17,p.y,0,0);
+    step(12);
     const graze=[w.graze,w.chain,w.score];
     w.bullets.clear();
     w.shoot(450,410,0,0);
@@ -40,9 +48,9 @@ try {
     stroke(Array.from({length:29},(_,i)=>[654+106*Math.cos(i*Math.PI/14),671+92*Math.sin(i*Math.PI/14)]));
     const seal=[w.chain,w.brush.sealed,w.riposte.count,stamp.reeled];
     step(11); g.render();
-    return {invulnerable,graze,slash,seal};
+    return {invulnerable,hard,graze,slash,seal};
   });
-  assert.deepEqual(test,{invulnerable:[0,0,0],graze:[1,1,20],slash:[2,1,true,false],seal:[10,4,5,true]});
+  assert.deepEqual(test,{invulnerable:[0,0,0],hard:[0,0,0,0],graze:[1,1,20],slash:[2,1,true,false],seal:[10,4,5,true]});
   if (out) await page.screenshot({path:out+'/line.png'});
   assert.deepEqual(await page.evaluate(()=>{
     const w=__game.world;

@@ -385,11 +385,124 @@ try {
   assert.equal(s.saved, '12345');
   report.checks.push('正式开局清除练习配置；演武失败、暂停退出保留正式纪录');
 
+  // 四式必须能从菜单学会，不借助无敌、战斗强化和调试用的瞬移。
+  const reply=id=>screen+'[data-reply="'+id+'"]';
+  const retryReply=screen+'[data-action="retry-practice"]';
+  async function replyResult(count,next) {
+    const book=await page.$eval(screen+'.reply-book',el=>({
+      stamps:el.querySelectorAll('.reply-card em').length,
+      selected:el.querySelector('.reply-card.on')?.dataset.reply ?? 'back',
+      missed:!!el.querySelector('.reply-note.missed'),
+      note:el.querySelector('.reply-note').textContent,
+      motion:el.querySelectorAll('animate,animateTransform').length,
+      complete:el.querySelector('header b').textContent,
+    }));
+    assert.equal(book.stamps,count,book.note);
+    assert.equal(book.selected,next,book.note);
+    assert.equal(book.missed,count===0);
+    assert.equal(book.motion,0,'减动态选项下招图应静止');
+    if(count===4) assert.equal(book.complete,'四式全成');
+    assert.deepEqual(await page.evaluate(()=>[__game.testRun,!!__game.world.reply,__game.world.player.autoFire]),[null,false,true]);
+    assert.equal((await state()).saved,'12345');
+  }
+  const holdKey=async (code,n)=>{
+    await page.keyboard.down(code); await ticks(n); await page.keyboard.up(code);
+  };
+  await open(1);
+  await choose('replies');
+  await shot('replies');
+  await key('Enter');
+  await ticks(267);
+  assert.equal((await state()).state,'playing','失手时应该留在战场看弹路');
+  await shot('reply-hit');
+  await ticks(100);
+  await replyResult(0,'fox');
+  await shot('reply-missed');
+  await key('Enter');
+  await ticks(75);
+  await key('Escape');
+  await delay(275);
+  assert.equal(await page.$(screen+'[data-action="edit-practice"]'),null);
+  assert.match(await page.$eval(retryReply,e=>e.textContent),/重练本式/);
+  await page.click(retryReply);
+  await ticks(101);
+  assert.deepEqual((await state()).firing,['red',1,0]);
+  assert.deepEqual(await page.evaluate(()=>[__game.world.reply.id,__game.world.player.firing]),['fox',false]);
+  await shot('reply-fox');
+  await page.keyboard.down('KeyC');
+  await holdKey('ArrowRight',17);
+  await page.keyboard.up('KeyC');
+  await ticks(155);
+  await replyResult(1,'mirror');
+  await delay(275);
+  await page.evaluate(()=>{
+    const g=__game;
+    const frames=n=>{while(n-->0){g.input.poll();g.update(1/60)}};
+    const pad={connected:true,axes:[0,0],buttons:Array.from({length:17},()=>({value:0}))};
+    Object.defineProperty(navigator,'getGamepads',{value:()=>[pad],configurable:true});
+    try{
+      frames(3);
+      pad.buttons[0].value=1;frames(2);
+      pad.buttons[0].value=0;frames(92);
+      pad.buttons[7].value=1;pad.axes[0]=1;frames(19);
+      pad.buttons[7].value=pad.axes[0]=0;frames(155);
+    } finally {delete navigator.getGamepads;}
+  });
+  await replyResult(2,'drum');
+  await delay(285);
+  await key('Enter');
+  await ticks(74);
+  await holdKey('ArrowUp',62);
+  await holdKey('ArrowRight',4);
+  await shot('reply-drum');
+  await ticks(30);
+  await key('ShiftLeft');
+  await ticks(85);
+  await replyResult(3,'coil');
+  await page.$eval(reply('coil'),el=>el.click());
+  await ticks(94);
+  await page.keyboard.down('KeyC');
+  await holdKey('ArrowRight',32);
+  await page.keyboard.up('KeyC');
+  await ticks(125);
+  await replyResult(4,'back');
+  await shot('reply-complete');
+  await choose('reply-back');
+  assert.ok(await page.$(selector('replies')+'.on'));
+  report.checks.push('四式实操、失手再战、暂停重练与手柄接镜瓣；成绩和自动射击未变');
+
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await boot();
   await title('演 武');
   await page.tap(selector('stage-3'));
   await routeShot('390');
+  await page.tap(selector('replies'));
+  await shot('replies-390');
+  const [sx,sy]=await page.$eval(reply('mirror'),el=>{
+    const r=el.getBoundingClientRect();
+    return [r.left+r.width/2,r.top+r.height/2];
+  });
+  await page.touchscreen.touchStart(sx,sy);
+  await page.touchscreen.touchMove(sx-32,sy);
+  await page.touchscreen.touchMove(sx,sy);
+  await page.touchscreen.touchEnd();
+  assert.ok(await page.$(reply('mirror')), '在招式卡上滑动后松手不应开战');
+  await page.tap(reply('mirror'));
+  await ticks(99);
+  await page.evaluate(()=>__game.r.resize());
+  await shot('reply-mirror-390');
+  const rect=await page.evaluate(()=>__game.r.playCss);
+  const hit=x=>[rect.x+x*rect.w/900,rect.y+626*rect.h/1200];
+  await page.touchscreen.touchStart(...hit(193));
+  for(let i=1;i<=12;i++){
+    await page.touchscreen.touchMove(...hit(193+17*i));
+    await ticks(2);
+  }
+  await page.touchscreen.touchEnd();
+  await ticks(180);
+  await replyResult(1,'fox');
+  await page.tap(selector('reply-back'));
+  assert.ok(await page.$(selector('replies')+'.on'), '画完墨线立即点返回，应回到接弹四式入口');
   await page.tap(selector('gear'));
   await page.tap(selector('weapon') + ' .practice-step:last-of-type');
   await page.tap(selector('power') + ' .practice-step:first-of-type');

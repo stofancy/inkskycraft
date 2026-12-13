@@ -50,6 +50,7 @@ export class GrazeBurst {
     const w = this.w, p = w.player;
     if (this.feathers >= QUOTA || this.stroke || !this.free) return;
     this.feathers = drum ? QUOTA : this.feathers + 1;
+    if (drum && w.reply?.id==='drum') w.reply.primed=true;
     if (this.feathers === QUOTA) {
       w.fx.shockwave(p.x, p.y, 66, 2, .24);
       w.sfx('ricochet', {vol:.4});
@@ -70,6 +71,7 @@ export class GrazeBurst {
   private launch() {
     const w = this.w, p = w.player, color = p.weapon, {x,y} = p.gun('gun');
     this.feathers = 0;
+    if (w.reply?.primed) w.reply.passed=true;
     const rays: Plume[] = [];
     if (color === 'red') {
       for (let i = -4; i <= 4; i++) {
