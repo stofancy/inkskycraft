@@ -312,7 +312,7 @@ export class CompanionSystem {
       if (test || wings) {
         if (!shield.cooldown && !p.invuln && !p.bombT) {
           for (const b of this.w.bullets.list) {
-            if (b.dead || b.hard || b.age < b.delay) continue;
+            if (b.dead || b.hard || b.warning) continue;
             const side = shield.level >= 2 && b.vx * (p.x - b.x) > 0 && Math.abs(b.y - p.y) <= 68;
             if (!side && (b.vy <= 0 || b.y >= p.y)) continue;
             if ((b.x - p.x) ** 2 + (b.y - p.y) ** 2 < COMPANION_RULES.laodun.range ** 2) {
@@ -404,7 +404,7 @@ export class CompanionSystem {
       const bl = this.w.bullets.list;
       for (let i = 0; i < bl.length; i++) {
         const b = bl[i];
-        if (b.dead || b.hard || b.age < b.delay) continue;
+        if (b.dead || b.hard || b.warning) continue;
         const nextY = b.y + b.vy * dt;
         const near = Math.abs(b.y - shield.y) <= wall.thickness + b.radius || (b.y - shield.y) * (nextY - shield.y) <= 0;
         const hitX = b.x + b.vx * dt;

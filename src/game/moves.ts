@@ -298,7 +298,7 @@ export class MoveSystem {
     if (!this.canUse || p.ink < this.cost(GUARD) || this.remaining(GUARD) > 1e-6) return;
     let nearby = false;
     for (const b of bullets.list) {
-      if (b.dead || b.hard || (b.x - p.x) ** 2 + (b.y - p.y) ** 2 >= (GUARD_RADIUS + b.radius) ** 2) continue;
+      if (b.dead || b.hard || b.warning || (b.x - p.x) ** 2 + (b.y - p.y) ** 2 >= (GUARD_RADIUS + b.radius) ** 2) continue;
       if (b.grazed && !this.w.paperDecoy.freeMove) return 'refund';
       nearby = true;
     }
@@ -384,7 +384,7 @@ export class MoveSystem {
     const bl = w.bullets.list;
     for (let i = 0; i < bl.length; i++) {
       const b = bl[i];
-      if (b.dead || b.hard) continue;
+      if (b.dead || b.hard || b.warning) continue;
       const d2 = (b.x - p.x) ** 2 + (b.y - p.y) ** 2;
       if (d2 < bestD2) { bestD2 = d2; nearest = b; }
     }

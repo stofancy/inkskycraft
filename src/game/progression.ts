@@ -511,7 +511,7 @@ export class Progression {
           const brush = e.style === RS.Calligraphy;
           if (e.gift && e.gift.cleared<4) {
             for (const b of this.w.bullets.list) {
-              if(b.dead || b.hard || b.age<=b.delay || segDist2(b.x,b.y,e.x,e.y,x,y)>(b.radius+20)**2) continue;
+              if(b.dead || b.hard || b.warning || segDist2(b.x,b.y,e.x,e.y,x,y)>(b.radius+20)**2) continue;
               this.w.bulletToGold(b);
               if (b.dead) this.w.nine?.recordContact(e.gift.form);
               if(++e.gift.cleared===4)break;

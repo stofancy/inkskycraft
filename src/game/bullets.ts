@@ -42,7 +42,7 @@ export interface BulletStyle {
   maxSpeed?: number;
   /** 角速度（弧度/秒），弯曲弹道。 */
   angVel?: number;
-  /** 发射前悬停秒数（悬停时仍显示，不移动）。 */
+  /** 蓄势秒数。允许编队更新位置，起飞前空心预警、不判受击或擦弹。 */
   delay?: number;
   /** 寿命（秒），到时消失。默认无限；设了 angVel 时默认 14。 */
   life?: number;
@@ -80,6 +80,8 @@ export class Bullet {
   update: BulletStyle['update'] = undefined;
   counter: BulletStyle['counter'];
   private _data: Record<string, number> | null = null;
+
+  get warning(): boolean { return this.delay > 0 && this.age <= this.delay; }
 
   get angle(): number { return this._angle; }
   set angle(a: number) {

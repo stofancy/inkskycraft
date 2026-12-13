@@ -477,6 +477,7 @@ export class World implements G {
     this.moves.interceptCounter();
     if (!this.trial) this.riposte.update(dt);
     this.bridge?.tick(dt);
+    this.shop.interceptWard();
     if (!this.trial) this.collide(realDt);
     if (p.deathbombT > 0) return;
 
@@ -672,7 +673,7 @@ export class World implements G {
     const bl = this.bullets.list;
     for (let i = 0; i < bl.length; i++) {
       const b = bl[i];
-      if (b.dead) continue;
+      if (b.dead || b.warning) continue;
       const dx = b.x - p.x, dy = b.y - p.y;
       const d2 = dx * dx + dy * dy;
       const hSum = b.radius + hr;
@@ -1043,7 +1044,7 @@ export class World implements G {
     for (let i = 0; i < bl.length; i++) {
       const b = bl[i];
       B.add(b.x, b.y, b.angle, b.size, b.shape, b.r, b.g, b.b, b.age, 1, b.seed,
-        b.age > b.delay ? b.speed : 0, b.radius, b.hard);
+        b.speed, b.radius, b.hard, b.warning ? (b.delay-b.age)/b.delay : undefined);
     }
     // 无敌演出期间保留敌方光束的方向，避免白芯遮住神兽。收招前恢复全亮以便预判。
     const cast = this.mantra.cast;
@@ -1236,8 +1237,21 @@ export class World implements G {
     yield* until(() => !this.enemies.some((e) => !e.dead && !e.def.ground), timeout);
   }
 
+  // 贴到炮口时，普通直射弹可能在首次绘制前就判中。先锁定原方向，留出移开的时间。
+  // 带独立轨迹的招式自行安排蓄势，避免错开编队的动作时钟。
+  private atMuzzle(b: Bullet) {
+    if (b.speed <= 0 || b.update) return b;
+    const p = this.player, wait = .24 * this.diff.warn;
+    const near = b.radius + p.hitR + b.speed * wait;
+    if (b.delay < wait && (p.x-b.x)**2 + (p.y-b.y)**2 < near*near) {
+      b.life += wait - b.delay;
+      b.delay = wait;
+    }
+    return b;
+  }
+
   shoot(x: number, y: number, angle: number, speed: number, style?: BulletStyle): Bullet {
-    return this.bullets.spawn(x, y, angle, speed * this.diff.speed, style);
+    return this.atMuzzle(this.bullets.spawn(x, y, angle, speed * this.diff.speed, style));
   }
 
   fan(x: number, y: number, angle: number, count: number, spread: number, speed: number, style?: BulletStyle): Bullet[] {
@@ -1246,7 +1260,7 @@ export class World implements G {
     speed *= this.diff.speed;
     for (let i = 0; i < count; i++) {
       const a = count === 1 ? angle : angle - spread * 0.5 + (spread * i) / (count - 1);
-      out.push(this.bullets.spawn(x, y, a, speed, style));
+      out.push(this.atMuzzle(this.bullets.spawn(x, y, a, speed, style)));
     }
     return out;
   }
@@ -1255,7 +1269,7 @@ export class World implements G {
     const out: Bullet[] = [];
     count = Math.max(1, Math.round(count * this.diff.count));
     speed *= this.diff.speed;
-    for (let i = 0; i < count; i++) out.push(this.bullets.spawn(x, y, offset + (i / count) * 6.2831853, speed, style));
+    for (let i = 0; i < count; i++) out.push(this.atMuzzle(this.bullets.spawn(x, y, offset + (i / count) * 6.2831853, speed, style)));
     return out;
   }
 

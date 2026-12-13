@@ -243,10 +243,10 @@ for (const [stage, chapter, id] of [[1, 2, 'arrow-kit'], [1, 4, 'heart-knot'], [
     assert.equal(p.lives, 4);
     w.bullets.list.push({ x: 450, y: 850, radius: 6 }, { x: 480, y: 850, radius: 6, hard: true });
     p.invuln = .1;
-    shop.update(.1);
+    shop.interceptWard();
     assert.equal(shop.state.wardCharges, 1);
     p.invuln = 0;
-    shop.update(.1);
+    shop.interceptWard();
     assert.equal(shop.state.wardCharges, 0);
     assert.equal(p.invuln, 1);
     assert.ok(w.bullets.list[0].dead && !w.bullets.list[1].dead);

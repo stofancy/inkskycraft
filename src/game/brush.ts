@@ -485,7 +485,7 @@ export class Brush {
         if (b.x < lbb.minX || b.x > lbb.maxX || b.y < lbb.minY || b.y > lbb.maxY) continue;
         if (!pointInPoly(b.x, b.y, poly)) continue;
         w.riposte.catch(b, true);
-        sealedBullets++;
+        if (!b.warning) sealedBullets++;
       }
 
       // 重描同一处只落一枚印章。前面逐圈判定，仍能封住重叠区域两侧不同的目标。
@@ -532,7 +532,7 @@ export class Brush {
       for (let i = 0; i < n - 1; i++) {
         if (segDist2(b.x, b.y, pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2], pts[i * 2 + 3]) < rr) {
           w.riposte.catch(b, false, true);
-          erased++;
+          if (!b.warning) erased++;
           break;
         }
       }

@@ -233,22 +233,27 @@ export class ShopSystem {
       s.magnetSeconds = Math.max(0, s.magnetSeconds - dt);
       for (const it of w.items.list) if (!it.dead) it.homing = true;
     }
-    if (s.wardCharges > 0 && p.invuln <= 0 && p.bombT <= 0) {
-      const bl = w.bullets.list;
-      for (const b of bl) {
-        if (b.dead) continue;
-        const rr = b.radius + p.hitR + 12;
-        if ((b.x - p.x) ** 2 + (b.y - p.y) ** 2 > rr * rr) continue;
-        s.wardCharges--;
-        p.invuln = 1;
-        for (const other of bl) {
-          if (!other.dead && !other.hard && (other.x - p.x) ** 2 + (other.y - p.y) ** 2 < 160 ** 2) other.dead = true;
-        }
-        w.fx.shockwave(p.x, p.y, 160, 6, .35);
-        w.audio.sfx('counter_success', { vol: .75 });
-        w.ui.popup(p.x, p.y - 72, '留白护符 · 护身', 'info');
-        break;
+  }
+
+  /** 实弹走完这一步，玩家的反击和墨墙先接，剩下的近身弹才会消耗护符。 */
+  interceptWard(): void {
+    const w=this.world, p=w.player, s=this.state;
+    if (!s.wardCharges || !p.alive || p.entering > 0 || w.trial || w.challengeState ||
+        p.invuln > 0 || p.bombT > 0) return;
+    const bl = w.bullets.list;
+    for (const b of bl) {
+      if (b.dead || b.warning) continue;
+      const rr = b.radius + p.hitR + 12;
+      if ((b.x - p.x) ** 2 + (b.y - p.y) ** 2 > rr * rr) continue;
+      s.wardCharges--;
+      p.invuln = 1;
+      for (const other of bl) {
+        if (!other.dead && !other.hard && (other.x - p.x) ** 2 + (other.y - p.y) ** 2 < 160 ** 2) other.dead = true;
       }
+      w.fx.shockwave(p.x, p.y, 160, 6, .35);
+      w.audio.sfx('counter_success', { vol: .75 });
+      w.ui.popup(p.x, p.y - 72, '留白护符 · 护身', 'info');
+      break;
     }
   }
 

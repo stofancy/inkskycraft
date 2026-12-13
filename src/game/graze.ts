@@ -133,7 +133,7 @@ export class GrazeBurst {
     const quota = blue ? 4 : 1;
     if (ray.cleared >= quota) return;
     for (const b of w.bullets.list) {
-      if (b.dead || b.hard || b.age <= b.delay || segDist2(b.x,b.y,x,y,ray.x,ray.y) > (b.radius+width)**2) continue;
+      if (b.dead || b.hard || b.warning || segDist2(b.x,b.y,x,y,ray.x,ray.y) > (b.radius+width)**2) continue;
       w.bulletToGold(b);
       if (++ray.cleared === quota) break;
     }

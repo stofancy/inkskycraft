@@ -75,6 +75,21 @@ void main() {
     float hit = abs(vC.w), rad = length(p);
     float px = length(dFdx(p)), aa = px * 0.65;
     float edge = clamp(1.55 * px, 0.12, 0.42);
+    // 蓄势只画一枚收束的空心圈。开口朝向实际出弹方向，飞起后才亮实芯和尾迹。
+    if (vTrail < 0.0) {
+      float ring = hit + 0.50 + 0.52 * (-vTrail);
+      float notch = max(0.0, p.x*0.46 - abs(p.y));
+      float d = max(abs(rad-ring)-0.105, notch-0.035);
+      float tip = length(p-vec2(ring+0.19,0.0))-0.19;
+      d = min(d, tip);
+      float ink = 1.0-smoothstep(edge-aa,edge+aa,d);
+      if (ink < 0.01) discard;
+      float light = 1.0-smoothstep(-aa,aa,d);
+      vec3 line = mix(vec3(0.012,0.013,0.022),vB.yzw*0.74+vec3(0.32),light);
+      float alpha = ink*(0.95+0.05*vTrail);
+      o = vec4((line-uGlare)*alpha, alpha);
+      return;
+    }
     bool hard = vC.w < 0.0;
     vec2 phase = vC.xz;
     float speed = smoothstep(100.0, 400.0, vTrail);
@@ -206,7 +221,7 @@ export class BulletRenderer {
     gl.bindVertexArray(null);
   }
 
-  add(x: number, y: number, angle: number, size: number, shape: number, r: number, g: number, b: number, age: number, alpha: number, seed: number, speed = 0, radius = 0, hard = false): void {
+  add(x: number, y: number, angle: number, size: number, shape: number, r: number, g: number, b: number, age: number, alpha: number, seed: number, speed = 0, radius = 0, hard = false, waiting?: number): void {
     if ((this.count + 1) * FLOATS > this.data.length) {
       const n = new Float32Array(this.data.length * 2);
       n.set(this.data);
@@ -217,7 +232,9 @@ export class BulletRenderer {
     // 共用 12 个浮点的实例布局。形状的小数部分为判定比例（己方为 0），负号标记硬弹。
     D[o + 4] = radius ? (shape + radius / size) * (hard ? -1 : 1) : shape;
     D[o + 5] = r; D[o + 6] = g; D[o + 7] = b;
-    D[o + 8] = age; D[o + 9] = alpha; D[o + 10] = seed; D[o + 11] = speed;
+    D[o + 8] = age; D[o + 9] = alpha; D[o + 10] = seed;
+    // 负值存尚未起飞的时间比例，与速度共用实例槽，归零那一帧仍为预警。
+    D[o + 11] = waiting === undefined ? Math.max(0, speed) : -Math.max(.001, waiting);
   }
 
   clear(): void {
