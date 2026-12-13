@@ -15,7 +15,7 @@ export const TALENTS: Talent[] = [
   { id: 'B1', name: '偏转光束', route: '青 · 贯穿', description: '按住集中，横移斜扫。0.6 秒内换靶保留蓄力，金芯亮起时增伤两成。', preview: 'beam', icon: '光', max: 1 },
   { id: 'T1', name: '定点落雷', route: '雷 · 追猎', description: '墨鸢沿首道雷弧缚住远敌。首雷优先追击标记，落雷追加一次重击。', preview: 'mark', icon: '雷', max: 1 },
   { id: 'W1', name: '回笔再斩', route: '执笔 · 斩', description: '划线穿过敌群。收笔后，金锋沿原路倒斩一遍。与留圈封敌二选一。', preview: 'echo', icon: '笔', exclusive: 'W2', max: 1 },
-  { id: 'W2', name: '留圈封敌', route: '执笔 · 封', description: '画圈设伏 4 秒。困住入圈的杂兵，每半秒灼伤圈内所有敌人。与回笔再斩二选一。', preview: 'seal', icon: '圈', exclusive: 'W1', max: 1 },
+  { id: 'W2', name: '留圈封敌', route: '执笔 · 封', description: '留圈 4 秒，困住杂兵，每半秒灼伤圈内敌人。首领收甲时灼伤减轻。与回笔再斩二选一。', preview: 'seal', icon: '圈', exclusive: 'W1', max: 1 },
   { id: 'I1', name: '随行墨池', route: '泼墨 · 突进', description: '泼墨后，墨池跟随你 6 秒，灼伤靠近的敌人。', preview: 'poolMoving', icon: '池', exclusive: 'I2', max: 1 },
   { id: 'I2', name: '定点墨池', route: '泼墨 · 埋伏', description: '泼墨时在前方放下大墨池，灼伤经过的敌人，持续 8 秒。', preview: 'poolFixed', icon: '池', exclusive: 'I1', max: 1 },
   { id: 'Q1', name: '前锋阵', route: '伙伴 · 进攻', description: '射击召来墨鸢减速标记，赤燕优先追击标记敌人。', preview: 'front', icon: '阵', exclusive: 'Q2', max: 1 },
@@ -210,7 +210,7 @@ export class Progression {
   describe(t: Talent): Talent {
     if (t.id === 'W4') return this.has('W1')
       ? { ...t, description: '金锋倒斩后再向前冲一次。一笔可斩同一敌人三次。' }
-      : { ...t, preview: 'sealDouble', description: '困在圈内的敌人每秒受四次灼伤，首领也会受伤。' };
+      : { ...t, preview: 'sealDouble', description: '圈内敌人每秒受四次灼伤。先破甲，趁首领露出破绽再烧。' };
     if (t.id === 'Q4') return this.has('Q1')
       ? { ...t, description: '赤燕追击命中后，冲击波同时打击周围敌人。' }
       : { ...t, preview: 'wingsInk', description: '老盾每挡一发普通弹，立刻补墨 3%。' };
@@ -444,8 +444,10 @@ export class Progression {
         // 圈可交叠和补画。以实际节拍计时，重叠处每个敌人仍只受每秒两次（重墨四次）灼伤。
         if (ticks && at - (this.circleBurnAt.get(e) ?? -Infinity) >= c.interval - 1e-8) {
           this.circleBurnAt.set(e, at);
-          this.w.damage(e, ticks * 22 * this.brushMods.damageScale * brushImpact(e), e.x, e.y, true, 'ink');
-          this.w.fx.hit(e.x, e.y, [1.7, 0.35, 0.15], 3);
+          // 落印和拆件仍算主动破招。留在地上的墨火每跳看一次本体的甲，开甲当拍就能烧到破绽。
+          const guard = e.def.boss && !e.data.charging && e.data.shotArmor < 1 ? e.data.shotArmor : 1;
+          this.w.damage(e, ticks * 22 * this.brushMods.damageScale * brushImpact(e) * guard, e.x, e.y, true, 'ink');
+          this.w.fx.hit(e.x, e.y, guard < 1 ? [.36, .85, 1.2] : [1.7, .35, .15], guard < 1 ? 2 : 3);
         }
       }
       if (c.t < 4) this.circles[cw++] = c;

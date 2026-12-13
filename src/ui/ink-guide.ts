@@ -8,7 +8,7 @@ import { drawConvoy } from '../art/convoy';
 import { drawPaperBattle } from '../art/paper-battle';
 import { drawStoneChoice } from '../art/mountain-stone';
 import { drawFirstArt, firstArtLesson } from '../art/first-art';
-import { drawFeatherRain, drawSwordSweep } from '../art/sword-sweep';
+import { drawDivePost, drawFeatherRain, drawSwordSweep } from '../art/sword-sweep';
 import { drawCommand } from '../art/command';
 import { drawRiverEncounter } from '../art/river-boss';
 import { drawInkLock } from '../art/ink-lock';
@@ -360,6 +360,7 @@ function fieldCue(c: Ctx, e: Enemy, w: World) {
     return drawFeatherRain(c, w, e, hilt);
   }
   if (e.data.cue === 'swordSweep') return drawSwordSweep(c, w, e);
+  if (e.data.cue === 'divePost') return drawDivePost(c, w, e);
   if (e.data.cue === 'convoy') return drawConvoy(c, w, e);
   if (e.data.cue === 'stoneChoice') return drawStoneChoice(c, w, e);
   if (e.data.cue === 'gate') return drawGate(c, w, e);

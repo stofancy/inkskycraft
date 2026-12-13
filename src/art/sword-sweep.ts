@@ -49,13 +49,8 @@ export function drawFeatherRain(c: CanvasRenderingContext2D, w: World, tail: Ene
     c.beginPath(); c.moveTo(dx, at - 17); c.lineTo(dx + 18 * d, at); c.lineTo(dx, at + 17);
     rim('#8cffdc');
   }
-  c.globalCompositeOperation = 'destination-out';
-  c.fillStyle = '#000';
-  c.beginPath(); c.arc(w.player.x - x, w.player.y, 30, 0, Math.PI * 2);
-  for (const b of w.bullets.list) if (!b.dead) {
-    c.moveTo(b.x - x + b.size + 6, b.y); c.arc(b.x - x, b.y, b.size + 6, 0, Math.PI * 2);
-  }
-  c.fill();
+  c.translate(-x, 0);
+  clearFlight(c, w);
   c.restore();
 }
 
@@ -133,4 +128,95 @@ export function drawSwordSweep(c: CanvasRenderingContext2D, w: World, hilt: Enem
     }
   }
   c.restore();
+}
+
+// 青带引雀，金环合拢时锁住旧机位。箭头始终指向要飞去的一侧，离开俯冲线就收起。
+export function drawDivePost(c: CanvasRenderingContext2D, w: World, node: Enemy) {
+  const { reach, hold, diveBeam, launchAt } = node.data;
+  const route = diveBeam?.x;
+  const post = w.r.post, zoom = post.zoom + post.inkMode * .028;
+  const locked = route !== undefined;
+  const player = w.player;
+  const blue = '#8cfff1', gold = '#ffda78';
+  const pulse = w.brush.reducedMotion ? 0 : 6 * Math.sin(12 * w.t);
+  c.save();
+  c.translate(450, 600);
+  c.scale(zoom, zoom);
+  c.translate(-450-post.shake[0], -600-post.shake[1]);
+  const rim = (color: string, width=4) => {
+    c.lineWidth = width+5; c.strokeStyle = '#0e3135de'; c.stroke();
+    c.lineWidth = width; c.strokeStyle = color; c.stroke();
+  };
+  const { x, y } = node;
+  if (!locked) {
+    const top = Math.min(y, player.y - 65);
+    const lane = c.createLinearGradient(x-reach,0,x+reach,0);
+    lane.addColorStop(0,'#0a685c94');
+    lane.addColorStop(.5,'#48f2c234');
+    lane.addColorStop(1,'#0a685c94');
+    c.fillStyle = lane;
+    c.fillRect(x-reach,top,reach*2,1200-top);
+    for (const d of [-1,1]) {
+      c.setLineDash([44,15,6,15]);
+      c.lineDashOffset = w.brush.reducedMotion ? 0 : w.t*80;
+      c.beginPath(); c.moveTo(x+d*reach,top); c.lineTo(x+d*reach,1200);
+      rim(hold ? gold : blue, 3);
+      c.setLineDash([]);
+    }
+    c.beginPath(); c.arc(x,y,56,0,Math.PI*2); rim(blue,3);
+    if (hold) {
+      c.beginPath(); c.arc(x,y,56,-Math.PI/2,(2*hold-.5)*Math.PI);
+      rim(gold,9);
+    }
+  } else if (!diveBeam.dead && w.t < launchAt) {
+    // 暖色山壁会吞掉细红线。沿真正的激光预告画朱砂虚线，亮起时让位给光束本身。
+    c.save();
+    const line = c.createLinearGradient(route, diveBeam.y, route, 1200);
+    line.addColorStop(0, '#91381f00'); line.addColorStop(.24, '#a5261580');
+    line.addColorStop(1, '#981b1870');
+    c.fillStyle = line;
+    c.fillRect(route-15,diveBeam.y,30,1200-diveBeam.y);
+    c.beginPath(); c.moveTo(route,diveBeam.y); c.lineTo(route,1200);
+    c.strokeStyle='#73180d'; c.lineWidth=9; c.stroke();
+    c.strokeStyle='#ff5834'; c.lineWidth=6; c.stroke();
+    c.setLineDash([36,21]);
+    c.lineDashOffset=w.brush.reducedMotion ? 0 : -w.t*190;
+    c.strokeStyle='#ffebb3'; c.lineWidth=3; c.stroke();
+    c.restore();
+  }
+  if (locked && node.data.weakWeapon === 'red') {
+    // 引到桩上才会出现四个合拢的角。红线已定，跟着战机走的只有提示箭头的高度。
+    for (let i=0;i<4;i++) {
+      c.save(); c.translate(x,y); c.rotate(i*Math.PI/2);
+      c.beginPath(); c.moveTo(-16,-64); c.lineTo(0,-49); c.lineTo(16,-64);
+      rim(gold,6); c.restore();
+    }
+  }
+  const gap = locked ? player.x-route : x-player.x;
+  const show = locked ? Math.abs(gap)<44 : Math.abs(gap)>reach;
+  if (show) {
+    // 靠边时往场内指，避免在窄缝之外画箭头。中场开始侧移后就顺着玩家的闪避方向。
+    const moving = locked && route>=160 && route<=740 && Math.abs(gap)>12;
+    const d = !locked || moving ? Math.sign(gap) : route<450 ? 1 : -1;
+    const yy = Math.min(1146, Math.max(136,player.y));
+    const origin = locked ? route : player.x;
+    for (const step of [0,29]) {
+      const offset = locked ? 108+pulse : Math.min(86+pulse,Math.abs(gap)-18);
+      const xx = origin + (offset+step)*d;
+      c.beginPath(); c.moveTo(xx-17*d,yy-21); c.lineTo(xx,yy); c.lineTo(xx-17*d,yy+21);
+      rim(blue,7);
+    }
+  }
+  clearFlight(c, w);
+  c.restore();
+}
+
+function clearFlight(c: CanvasRenderingContext2D, w: World) {
+  c.globalCompositeOperation = 'destination-out';
+  c.fillStyle = '#000';
+  c.beginPath(); c.arc(w.player.x, w.player.y, 30, 0, Math.PI * 2);
+  for (const b of w.bullets.list) if (!b.dead) {
+    c.moveTo(b.x + b.size + 6, b.y); c.arc(b.x, b.y, b.size + 6, 0, Math.PI * 2);
+  }
+  c.fill();
 }

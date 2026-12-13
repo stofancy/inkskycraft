@@ -97,4 +97,106 @@ try{
     const early=rows.filter(r=>r.power===4&&quick(r));
     assert.ok(early.length<=3,'初期几次强化后站桩就能扫过 '+ids(early));
   }
+
+  const loops=args.find(a=>a.startsWith('--loops='))?.slice(8);
+  if(loops || !args.includes('--measure')){
+    const result=await page.evaluate(copperCircles,!!loops);
+    assert.deepEqual(errors,[]);
+    if(loops)await writeFile(loops,JSON.stringify(result,null,2)+'\n');
+    const rush=s=>s.run.length===6 && s.run.every(v=>v.broken&&!v.hit&&v.seconds<=5);
+    const log=s=>s.run.map(v=>v.seconds+(v.hit?' 受击':'')).join(' / ');
+    for(const power of [4,6]){
+      const [repeat,plain,alone,aim]=result.variants.filter(s=>s.power===power);
+      const grid=result.grid.filter(s=>s.power===power);
+      console.log(power+'级雷弧固定圈',log(repeat),'主动诱撞',log(aim));
+      if(grid.length)console.log('六段均在五秒内无伤击破',grid.filter(rush).length,'/',grid.length);
+      if(args.includes('--measure'))continue;
+      assert.ok(!rush(repeat)&&!rush(alone)&&!rush(plain),'原地重复同一个圈跳过整场 '+log(repeat));
+      assert.ok(aim.run[2]?.lured && !aim.run[2].hit && aim.run[2].broken,'按青带诱撞后未能安全破甲 '+log(aim));
+      if(grid.length)assert.ok(grid.filter(rush).length<grid.length/2,'固定画圈仍然普遍绕过破招');
+    }
+  }
 }finally{await browser.close();}
+
+// 避免分段起练掩盖跨段留圈。云梭剩一面帆，墨、断翼、伤害和掉落都从第一段继承。
+// 六段都用同样的圈，只有主动诱撞那一组在第三段向左引雀，红线锁定后回中。
+function copperCircles(sweep) {
+  const g=window.__game,w=g.world,p=w.player,r=recorder;
+  w.setDifficulty('normal');
+  function play({power, radius, steps, interval, crew=3, draw=true, aim=false, weapon='purple', y=350}) {
+    g.toTitle();
+    const missile=power===4?1:2;
+    g.onTestStart({chapter:1,checkpoint:'SPARROW',bossPhase:1,power,missile,weapon,brushPower:2,bombLevel:1,
+      god:false,fullBombs:false,fullInk:false,companions:[],passives:[]});
+    w.companions.setTestSelection(null);
+    w.rng.s=1745;
+    let seed=1745;
+    Math.random=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);
+    Object.assign(p,{x:450,y:720,entering:0,ink:.75,autoFire:true});
+    const route=['W2','W4',weapon==='purple'?'T1':'R1'];
+    for(const [i,id] of route.entries()) {
+      const tree=w.progression;
+      if(!tree.claimChoice(1,i+1))throw Error('不能选招 '+id);
+      const offered=tree.offerTalents().map(t=>t.id);
+      if(!tree.choose(id))throw Error('未能从 '+offered+' 中选取 '+id);
+    }
+    w.recordRescue(crew);
+    w.chapterPath.cloudShip={armor:2,release:'free'};
+    r.key('ShiftLeft',true);
+    let direction=0;
+    function steer(d) {
+      if(d===direction)return;
+      if(direction)r.key(direction<0?'ArrowLeft':'ArrowRight',false);
+      if(d)r.key(d<0?'ArrowLeft':'ArrowRight',true);
+      direction=d;
+    }
+    const run=[],lives=p.lives;
+    for(let phase=1;phase<=6;phase++){
+      for(let i=0;i<1200&&(!w.bossPhaseLimit||w.bossE?.data.phase!==phase);i++)r.tick();
+      const b=w.bossE;
+      if(!b||b.data.phase!==phase||!w.bossPhaseLimit||w.rescued!==crew||!w.chapterPath.cloudShip)
+        throw Error('铜雀阶段或救援异常 '+[b?.data.phase,w.rescued,w.chapterPath.cloudShip]);
+      if(phase===1&&(p.power!==power||p.missile!==missile||p.weapon!==weapon||p.invuln>0))
+        throw Error('装备或受击异常 '+[p.power,p.missile,p.weapon,p.invuln]);
+      const hp=b.hp,ink=p.ink;
+      let n=0,ready=0,pen=0,strokes=0,hit=false;
+      let lured=false;
+      const point=i=>[450+radius*Math.cos(2*Math.PI*i/steps),y+radius*Math.sin(2*Math.PI*i/steps)];
+      while(b.hp>0&&b.data.phase===phase&&w.bossPhaseLimit&&n<2400){
+        if(aim&&phase===3){
+          const post=w.enemies.find(e=>!e.dead && e.def.sprite==='s2_node'&&e.data.decorative);
+          lured ||= post?.data.weakWeapon==='red';
+          steer(!lured && p.x>240 ? -1 : lured && p.x<447 ? 1 : 0);
+        }
+        if(draw&&!pen&&n>=ready&&p.ink>w.progression.brushMods.minInk&&w.brush.pointerDown(1,...point(0))){
+          pen=1;
+          ready=n+interval;
+          strokes++;
+        }
+        if(pen){
+          w.brush.pointerMove(1,...point(pen),pen===steps);
+          pen=w.brush.active?pen+1:0;
+        }
+        n++;
+        r.tick();
+        if(p.deathbombT||!p.alive||p.lives<lives){ hit=true; break; }
+      }
+      steer(0);
+      run.push({phase,seconds:+(n/60).toFixed(3),hit,broken:b.hp<=0,strokes,hp,left:+b.hp.toFixed(1),ink:+ink.toFixed(3),
+        wing:w.chapterPath.sparrowWingHp, finish:[+p.x.toFixed(0),+p.y.toFixed(0)],lured});
+      if(hit||b.hp>0)break;
+    }
+    r.key('ShiftLeft',false);
+    return {power,missile,weapon,route,crew,draw,aim,radius,steps,interval,y,run};
+  }
+  const variants=[];
+  for (const power of [4,6]){
+    const base={power,radius:power===4?195:180,interval:power===4?210:196,steps:26};
+    for (const opts of [{},{draw:false},{crew:0},{aim:true},{weapon:'red',y:260}])
+      variants.push(play({...base,...opts}));
+  }
+  const grid=[];
+  if(sweep)for(const power of [4,6])for(const radius of [165,180,195])for(const steps of [22,26,30])
+    for(const interval of [196,210])grid.push(play({power,radius,steps,interval}));
+  return {variants,grid};
+}

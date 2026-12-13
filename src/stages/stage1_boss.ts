@@ -382,15 +382,19 @@ function* baitDive(g: G, { body, wings, core, tail }: SparrowParts): Co {
     post.glow = 2.5;
     post.scaleX = post.scaleY = 1.4;
     post.data.weakWeapon = 'blue';
-    chest(core, 0, .52, '收甲 · 飞到青桩下方');
-    const guide = g.laser(x, post.y, PI / 2, { warn: 5, duration: .1, width: 6, color: 'cyan', follow: post });
+    const invite = x < 450 ? '飞进左侧青带，等红线' : '飞进右侧青带，等红线';
+    chest(core, 0, .52, invite);
+    // 引雀的青带是站位，只有锁定旧机位后才有激光。两侧边线和实际判定共用宽度。
+    post.data.cue = 'divePost';
+    post.data.reach = 70;
+    post.data.hold = 0;
     let attack: ReturnType<G['laser']> | undefined;
     try {
       spread(g, wings, .26, 1.08, .65);
       g.fork(body.tween('angle', 0, .55));
       g.fork(tail.tween('scaleX', 1.24, .6));
       yield* body.moveTo(450, 294, .66);
-      const aligned = () => g.player.alive && Math.abs(g.player.x - x) <= 70;
+      const aligned = () => g.player.alive && Math.abs(g.player.x - x) <= post.data.reach;
       let held = 0;
       for (let t = 0; t < 1.65 * g.difficulty.warn; t += g.dt) {
         if (aligned()) {
@@ -398,22 +402,26 @@ function* baitDive(g: G, { body, wings, core, tail }: SparrowParts): Co {
             g.sfx('menu_move');
             g.fx.shockwave(x, post.y, 120, 5, .4);
             post.tint = [1.7, 1.28, .55];
+            body.data.weakLabel = '稳住，等红线';
           }
           held += g.dt;
-          if (held >= .28) break;
+          post.data.hold = Math.min(1, held / .28);
+          if (post.data.hold >= 1) break;
         } else if (held) {
-          held = 0;
+          post.data.hold = held = 0;
           post.tint = [1, 1, 1];
+          body.data.weakLabel = invite;
         }
         yield;
       }
-      guide.kill();
       const hit = aligned();
       const route = Math.max(95, Math.min(805, g.player.x));
-      chest(core, 1, .52, '横移！');
+      chest(core, 1, .52, hit ? '引住了，闪出红线' : '偏了，闪出红线');
       post.data.weakWeapon = hit ? 'red' : 'blue';
       const warn = 1.05 * g.difficulty.warn;
       attack = g.laser(route, 250, PI / 2, { warn: 1.05, duration: .45, width: 25, color: 'red' });
+      post.data.diveBeam = attack;
+      post.data.launchAt = g.t + warn;
       g.fx.charge(route, 285, 90, warn, [1.6, .38, .15]);
       spread(g, wings, .48, .5, warn);
       g.fork(tail.tween('scaleX', .36, warn));
@@ -421,6 +429,7 @@ function* baitDive(g: G, { body, wings, core, tail }: SparrowParts): Co {
       // 鸟喙撞向桩顶。红线仍指向旧机位，临门一闪才有反击距离。
       const beak = body.info.anchors.beak[1];
       yield* body.moveTo(hit ? x : route, post.y - beak, .34, 'inQuad');
+      post.data.cue = undefined;
       spread(g, wings, -.35, .9, .24);
       g.fx.impulse?.(0, 9);
       if (hit) {
@@ -443,7 +452,6 @@ function* baitDive(g: G, { body, wings, core, tail }: SparrowParts): Co {
         yield* g.wait(.88);
       }
     } finally {
-      guide.kill();
       attack?.kill();
       if (!post.dead) g.remove(post);
     }

@@ -82,8 +82,9 @@ try {
     const quiet=rows.filter(r=>r.first===null);
     const active=combat.filter(r=>r.first!==null);
     const crossing=combat.filter(r=>r.lower || r.beams);
+    const mixed=combat.filter(r=>r.shapes.length>=2);
     console.log('第'+ch+'幕',rows.length+' 组，含选路补给。交战 '+combat.length+' 组，出手 '+active.length+
-      ' 组，有光束发射或子弹飞入下方四成区域 '+crossing.length+' 组。未出手 '+quiet.map(r=>r.checkpoint+'-'+r.color).join(' '));
+      ' 组，两种以上弹形 '+mixed.length+' 组，有光束发射或子弹飞入下方四成区域 '+crossing.length+' 组。未出手 '+quiet.map(r=>r.checkpoint+'-'+r.color).join(' '));
     if(args.includes('--measure'))continue;
     assert.ok(combat.length>50,'缺少本幕样本');
     assert.ok(new Set(combat.flatMap(r=>r.shapes)).size>=4,'敌弹外形过于集中');

@@ -150,3 +150,54 @@ pair.brush.pointerMove(1, 365, 560);
 pair.brush.pointerMove(1, 365, 360, true);
 pair.tick(1 / 60);
 assert(pair.bossE.data.shotArmor > 1 && !pair.bullets.list.length, '一笔封双扣未露心');
+
+// 先飞进青带再离开。充能应撤销，机位只在锁定瞬间采样，撞晕后下一次引雀换岸。
+{
+  const w=start(3);
+  w.player.invuln=0;
+  function until(done) {
+    for(let i=0;i<460;i++){
+      w.tick(1/60);
+      assert.ok(w.player.alive && !w.player.deathbombT,'及时闪开仍遭遇激光');
+      if(done())return;
+    }
+    throw Error('铜雀俯冲未进入下一拍');
+  }
+  for(const x of [235,665]){
+    const find=()=>w.enemies.find(n=>!n.dead && n.data.cue==='divePost');
+    until(()=>find()?.age>.75);
+    const post=find(), b=w.bossE;
+    assert.equal(post.x,x);
+    assert.equal(post.data.reach,70);
+    assert.ok(!w.lasers.some(l=>!l.dead),'引诱区不应显示为敌方激光');
+    const edge=x+(x<450?70:-70);
+    w.player.x=edge;
+    until(()=>post.data.hold>.25);
+    w.player.x=450;
+    until(()=>!post.data.hold);
+    assert.equal(post.data.diveBeam,undefined);
+    w.player.x=edge;
+    until(()=>post.data.diveBeam);
+    const hp=b.hp;
+    assert.equal(post.data.diveBeam.x,edge);
+    assert.ok(w.lasers.includes(post.data.diveBeam));
+    assert.ok(Math.abs(post.data.launchAt-w.t-post.data.diveBeam.o.warn)<.02);
+    assert.equal(post.data.weakWeapon,'red');
+    w.player.x=450;
+    until(()=>post.dead);
+    assert.ok(Math.abs(hp-b.hp-b.maxHp*.42)<.001,'诱撞应保留原有破甲收益');
+    assert.ok(b.data.shotArmor>1 && post.data.cue===undefined);
+  }
+}
+{
+  const w=start(3);
+  w.player.invuln=0;
+  let post;
+  for(let i=0;i<510&&!w.player.deathbombT;i++){
+    w.tick(1/60);
+    post??=w.enemies.find(n=>!n.dead && n.data.cue==='divePost');
+  }
+  assert.equal(post?.data.diveBeam?.x,450,'错过青带也应瞄准玩家的位置');
+  assert.equal(post?.data.weakWeapon,'blue');
+  assert.ok(w.player.deathbombT>0,'不动会撞上红线');
+}

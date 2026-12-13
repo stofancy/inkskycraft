@@ -40,6 +40,25 @@ try {
         chain: w.chain, pins: w.shop.state.sealCharges, stamps: brush.stamps.length };
     }
     const once = trace(1), retraced = trace(5);
+    // 在同一个留圈里反复收甲、露心。首次落印、甲下蓄力和外挂机关不吃持续灼伤的减免。
+    function ember(part=false) {
+      setup('W2','W4');
+      const hull=w.spawn({sprite:'b_sparrow_body',hp:2000,boss:{name:'铜雀',phases:6},noCollide:true},450,part?470:150);
+      hull.phaseLock=true;
+      const e=part?w.attach(hull,{sprite:'s2_node',hp:1000,noCollide:true},[0,-320]):hull;
+      e.data.shotArmor=.52;
+      draw(square(450));
+      const impact=e.maxHp-e.hp;
+      function burn(armor,charging=false){
+        e.data.shotArmor=armor;
+        e.data.charging=charging;
+        const start=e.hp;
+        w.progression.update(.25);
+        return +(start-e.hp).toFixed(4);
+      }
+      return [impact,burn(.52),burn(1),burn(1.7),burn(.52,true),burn(.52)];
+    }
+    const coreFire=ember(), partFire=ember(true);
     function cut(span, closed = false, latch = false) {
       setup('W1','W4');
       const root = w.spawn({sprite:'m_leigong',hp:1000,boss:{name:'雷公',phases:2},noCollide:true},450,470);
@@ -172,13 +191,17 @@ try {
     for (let i = 0; i < 12; i++) w.tick(1 / 60);
     const waiting = shield.active;
     for (let i = 0; i < 60; i++) w.tick(1 / 60);
-    return { once, retraced, split, overlap, refreshed, magnet, short, protectedTime, early, late, longer, waiting,
+    return { once, retraced, coreFire, partFire, split, overlap, refreshed, magnet, short, protectedTime, early, late, longer, waiting,
       shortCut, fullCut, drum, latch, spaced, smeared, taps, light, catches, surge,
       blocked: delayed.dead && !hard.dead && shield.count === 1 };
   });
   console.log(result);
   assert.deepEqual(errors, []);
   assert.deepEqual(result.retraced, result.once);
+  const [impact,armored,plain,exposed,charging,again]=result.coreFire;
+  assert.ok(Math.abs(impact-260*.32)<1e-5 && Math.abs(armored-plain*.52)<1e-4,'收甲只减轻灼伤，不减落印');
+  assert.ok(exposed>plain && charging===exposed && again===armored,'留圈应跟随首领每次开合和蓄力');
+  assert.ok(result.partFire[1]>0 && result.partFire[1]===result.partFire[2],'拆除机关不受本体收甲影响');
   const [fresh,held,leaving,far,ring,near]=result.catches;
   assert.deepEqual(fresh,[true,1,0,0,0]);
   assert.deepEqual(held,fresh);
