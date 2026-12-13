@@ -245,10 +245,12 @@ export class Game implements UIEvents {
     if (!label.startsWith('成长 ')) {
       if (w.contentStats.milestones % 2) {
         w.player.ink = 1;
-        w.player.power = Math.min(8, w.player.power + 1);
+        // 补给站帮落后者追一级。想提前成型仍可以去行商处重铸。
+        const catchUp = w.player.power < 1 + w.stageIndex * 2;
+        if (catchUp) w.player.power++;
         w.player.triggerFlare();
         w.sfx('powerup');
-        w.ui.popup(w.player.x, w.player.y - 60, '补给 · 满墨', 'info');
+        w.ui.popup(w.player.x, w.player.y - 60, catchUp ? '满墨 · 火力 +1' : '补给 · 满墨', 'info');
         w.restLabel = '';
         return;
       }

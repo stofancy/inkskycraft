@@ -1,8 +1,23 @@
 import { segDist2 } from '../core/math';
 import type { Co, G, Laser } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
-import { ordinary, aim, leave, PI, clamp } from './stage3_enemies';
-export const CloudSail=ordinary('cloudsail','e_cloudsail',75,function*(e,g){e.data.weakWeapon='blue';yield* e.moveTo(e.x,280,1.5);for(let k=0;k<3;k++){g.fx.push(e.x,e.y,120*(e.x<450?1:-1),0,240);for(const n of g.liveEnemies())if(n!==e&&n.data.contentRole==='normal'&&Math.abs(n.x-e.x)<210){n.vx+=(e.x<450?1:-1)*60;n.data.windSide=e.x<450?1:-1;}g.shoot(e.x,e.y,PI/2,90,{color:'cyan',shape:'petal'});yield* e.moveBy(e.x<450?90:-90,30,1.5/g.difficulty.aggression);}yield* leave(e,g);});
+import { ordinary, aim, leave, PI, clamp, drumBeat, petalArc } from './stage3_enemies';
+// 帆向由入场侧决定。青羽先逆风张开，随后一起压向旧航路，第二轮从另一边折回。
+export const CloudSail=ordinary('cloudsail','e_cloudsail',75,function*(e,g){
+  e.data.weakWeapon='blue';
+  e.data.cue='lockOn';
+  e.data.windSide=e.x<450?1:-1;
+  yield* e.moveTo(e.x,230,.55);
+  for(let k=0;k<2;k++){
+    const dir=e.data.windSide;
+    g.fx.push(e.x,e.y,dir*390,0,260);
+    petalArc(e,g,g.player.x,g.player.y,dir*.36,true);
+    yield* e.moveTo(450+dir*205,e.y+70,1.48,'inOutQuad');
+    e.data.windSide=-dir;
+  }
+  e.data.cue=undefined;
+  e.vel(-PI/2,370);
+});
 export const SwordCrane=ordinary('swordcrane','e_swordcrane',20,function*(e,g){
   e.data.weakWeapon='red';
   const flank=e.data.formation==='scales' ? (e.x<450 ? -120 : 120) : 0;
@@ -15,8 +30,45 @@ export const SwordCrane=ordinary('swordcrane','e_swordcrane',20,function*(e,g){
   }
   e.vel(PI/2,230);
 });
-export const ThunderRay=ordinary('thunderray','e_thunderray',90,function*(e,g){e.data.weakWeapon='blue';e.data.weakLabel='流 · 断蓄雷脊';yield* e.moveTo(e.x,250,1.5);for(let k=0;k<3;k++){g.fx.charge(e.x,e.y,70,1,[.2,1,1]);yield* g.wait(1);g.laser(e.x,e.y,PI/2,{warn:1,duration:.4,width:8,color:'cyan',follow:e});yield* g.wait(2/g.difficulty.aggression);}yield* leave(e,g);});
-export const MagnetRing=ordinary('magnetring','e_magnetring',70,function*(e,g){e.data.weakWeapon='purple';yield* e.moveTo(e.x,260,1.5);for(let k=0;k<3;k++){e.data.bodyPhase='吸弹';g.fx.charge(e.x,e.y,90,1,[1,.5,1]);for(let j=0;j<3;j++){const a=j*PI*2/3;g.shoot(e.x+Math.cos(a)*95,e.y+Math.sin(a)*95,a+PI,80,{color:'magenta',shape:'orb',life:4,update:b=>{if(Math.hypot(b.x-e.x,b.y-e.y)<22){b.angle=PI/2;b.speed=105;b.data.released=1;}if(!b.data.released)b.angle=Math.atan2(e.y-b.y,e.x-b.x);}});}yield* g.wait(1);e.data.bodyPhase='释弹';g.fan(e.x,e.y,PI/2,3,1.1,105,{color:'magenta',shape:'orb'});yield* e.moveBy(k%2?100:-100,30,1.4/g.difficulty.aggression);}yield* leave(e,g);});
+// 第一只雷鳐和后段的点名队沿用同一套预告。由关卡驱动，以便封印时立刻熄火。
+export const ThunderRay:EnemyDef={name:'thunderray',sprite:'e_thunderray',hp:90,anim:10,score:2250,drops:'ink'};
+
+// 外圈紫珠先向内旋收，再沿起手时的方向解开。拆环或封印只消去还在旋转的珠子。
+function coil(e:Enemy,g:G,dir:number){
+  if(g.player.y<e.y+255)return;
+  const n=1+Math.round(2*g.difficulty.intelligence);
+  const delay=.78*g.difficulty.warn;
+  const aim=g.aim(e.x,e.y);
+  g.fx.charge(e.x,e.y,114,delay,[1,.4,1]);
+  for(let j=-n;j<=n;j++){
+    const target=aim+j*.2;
+    const angle=aim-dir*1.85+j*.55;
+    g.shoot(e.x+Math.cos(angle)*125,e.y+Math.sin(angle)*125,target,370,{
+      shape:'orb',color:'magenta',size:12,delay,
+      update:b=>{
+        if(e.dead||e.sealed)return false;
+        if(b.age>delay){b.update=undefined;return;}
+        const t=b.age/delay,r=125-70*t;
+        const a=angle+(target-angle)*t;
+        b.x=e.x+r*Math.cos(a);
+        b.y=e.y+r*Math.sin(a);
+      },
+    });
+  }
+}
+export const MagnetRing=ordinary('magnetring','e_magnetring',70,function*(e,g){
+  e.data.weakWeapon='purple';
+  e.data.cue='lockOn';
+  const dir=g.player.x<450?1:-1;
+  yield* e.moveTo(450+dir*180,230,.5);
+  for(const side of [dir,-dir]){
+    coil(e,g,side);
+    yield* g.wait(.8*g.difficulty.warn);
+    if(side===dir)yield* e.moveTo(450-dir*145,280,.86,'inOutQuad');
+  }
+  e.data.cue=undefined;
+  e.vel(-PI/2,390);
+});
 const End:EnemyDef={sprite:'s3_node',hp:18,noCollide:true,score:150};
 // 双端先在高处织网，然后一起向下压。任何一端被打破，警告与实线同时消失。
 export const CloudSpider=ordinary('cloudspider','e_cloudspider',80,function*(e,g){
@@ -103,9 +155,18 @@ export const Lawblade=ordinary('lawblade','e_lawblade',22,function*(e,g){e.data.
 export const Sunwheel=ordinary('sunwheel','e_sunwheel',90,function*(e,g){
   e.data.weakWeapon='blue';
   yield* e.moveTo(e.x,205,.42);
-  fire(e,g,g.aim(e.x,e.y),430);
+  e.data.cue='lockOn';
+  const sunset=e.data.formation==='sunset';
+  const {x,y}=g.player;
+  if(sunset)petalArc(e,g,x,y,.43);
+  else fire(e,g,g.aim(e.x,e.y),430);
   yield* e.moveTo(900-e.x,295,1.85,'inOutQuad');
-  if(g.player.y>e.y+220)g.fan(e.x,e.y,g.aim(e.x,e.y),4,.65,335,{shape:'petal',color:'amber'});
+  // 日落时朝第一发的落点射击，日出则重新瞄准。
+  if(g.player.y>e.y+220 && (!sunset||y>e.y+220)){
+    const a=sunset?Math.atan2(y-e.y,x-e.x):g.aim(e.x,e.y);
+    g.fan(e.x,e.y,a,4,.65,335,{shape:'petal',color:'amber'});
+  }
+  e.data.cue=undefined;
   e.vel(-PI/2,450);
 });
 export const STAGE3_EXTRA=[CloudSail,SwordCrane,ThunderRay,MagnetRing,CloudSpider,WhaleCalf,JadeShuttle,Balance,Lawblade,Sunwheel];
@@ -120,11 +181,12 @@ function fire(e:Enemy,g:G,angle:number,speed:number){
 }
 
 // 封印会暂停敌人自己的协程。由关卡监视炮手，封住但未击破时也能当帧熄火。
-function* channel(g:G,e:Enemy,kind:'gate'|'ray'):Co{
+export function* channel(g:G,e:Enemy,kind:'gate'|'ray'):Co{
   e.run(e.moveTo(e.x,205,.42));
   yield* g.until(()=>e.y>=205||e.dead||e.sealed>0);
   if(e.dead||e.sealed){
     e.data.cue=undefined;
+    if(!e.dead)e.vel(-PI/2,450);
     return;
   }
   if(kind==='gate'){
@@ -155,31 +217,13 @@ function* channel(g:G,e:Enemy,kind:'gate'|'ray'):Co{
 
 function* command(g:G,e:Enemy,kind:'coil'|'drum',group:Enemy[]):Co{
   yield* e.moveTo(e.x,205,.42);
-  if(kind==='coil'){
-    // 悬在磁环外缘的紫珠在蓄力时仍依附领队。放出后方向固定。
-    const n=1+Math.round(2*g.difficulty.intelligence);
-    for(let beat=0;beat<2;beat++){
-      const aim=g.aim(e.x,e.y);
-      if(g.player.y>e.y+225)for(let j=-n;j<=n;j++){
-        const a=aim+j*.21;
-        g.shoot(e.x+Math.cos(a)*100,e.y+Math.sin(a)*100,a,370,{
-          shape:'orb',color:'magenta',size:12,delay:.54*g.difficulty.warn,
-          update:b=>{
-            if(e.dead||e.sealed)return false;
-            if(b.age>b.delay)b.update=undefined;
-          },
-        });
-      }
+  const origin=g.player.x;
+  for(let beat=0;beat<2;beat++){
+    if(kind==='coil'){
+      coil(e,g,beat?-1:1);
       yield* g.wait(1.24*g.difficulty.warn);
-    }
-  }else{
-    for(let beat=0;beat<2;beat++){
-      const delay=(beat ? .58 : .37)*g.difficulty.warn;
-      g.fx.charge(e.x,e.y,44,delay,[1,.65,.2]);
-      yield* g.wait(delay);
-      g.sfx('enemy_shot_big');
-      g.fx.shockwave(e.x,e.y,185,4,.32);
-      for(const n of group)fire(n,g,g.aim(n.x,n.y),380);
+    }else{
+      yield* drumBeat(e,g,group,(beat ? .58 : .37)*g.difficulty.warn,beat ? origin : undefined);
       yield* g.wait(.5);
     }
   }

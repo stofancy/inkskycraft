@@ -1,4 +1,4 @@
-import type { Co, G } from '../game/api';
+import type { Co, G, Laser } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 const PI = Math.PI;
 const clamp = (x:number)=>Math.max(75,Math.min(825,x));
@@ -17,27 +17,125 @@ export const Swallow=def('swallow',16,function*(e,g){
   e.vel(PI/2,230);yield* g.wait(.8);const tx=clamp(g.player.x);g.fx.charge(tx,430,22,.9,[.3,1,1]);yield* g.wait(.9);
   yield* e.moveTo(tx,430,1.1);g.shoot(e.x,e.y,aim(e,g,1),190,{color:'cyan',shape:'rice'});e.vel(PI/2+(tx<450?.45:-.45),240);
 });
-export const SwordShuttle=def('swordshuttle',20,function*(e,g){
-  e.data.weakWeapon='red';e.data.weakLabel='刃 · 示线贯穿';yield* e.moveTo(e.x,220,1);
-  const a=aim(e,g,2);g.laser(e.x,e.y,a,{warn:1,duration:.18,width:4,color:'cyan',follow:e});yield* g.wait(1.1);e.vel(a,440);
+// 封印会暂停敌人协程，预警线由遭遇协程撤回，防止封住炮口后仍发射。
+export function* watchMountainBeams(e: Enemy): Co {
+  while (!e.dead) {
+    const canceled = e.sealed || e.data.decorative;
+    if (canceled) e.data.beam?.kill();
+    for (const node of e.children) if (canceled || node.sealed) node.data.beam?.kill();
+    if (e.data.decorative) return;
+    yield;
+  }
+}
+
+export const SwordShuttle = def('swordshuttle', 20, function*(e, g) {
+  e.data.weakWeapon = 'red';
+  e.data.weakLabel = '刃 · 示线贯穿';
+  yield* e.moveTo(e.x, 220, 1);
+  const a = aim(e, g);
+  const beam: Laser = e.data.beam = g.laser(e.x, e.y, a, { warn: 1, duration: .18, width: 4, color: 'cyan', follow: e });
+  yield* g.until(() => beam.dead);
+  e.vel(a, 440);
 });
-export const ShieldKite=def('shieldkite',90,function*(e,g){
-  e.data.weakWeapon='red';e.data.weakLabel='刃 · 盾翼';yield* e.moveTo(e.x,230,1.5);e.data.bodyPhase='shield';
-  for(let k=0;k<3;k++){const escorted=g.liveEnemies().find(n=>n!==e&&!n.parent&&!n.def.boss&&n.y>100&&n.y<450&&Math.abs(n.x-e.x)<180);if(escorted){e.data.linkTo=escorted.id;yield* e.moveTo(escorted.x,escorted.y+60,.6);}g.fx.charge(e.x,e.y,42,.9,[1,.6,.2]);yield* g.wait(.9);g.fan(e.x,e.y,PI/2,3,.65,120,{color:'amber',shape:'crystal'});yield* g.wait(1.6/g.difficulty.aggression);yield* e.moveBy(k%2?100:-100,20,.6);}yield* exit(e,g);
+export const ShieldKite = def('shieldkite', 90, function*(e, g) {
+  e.data.weakWeapon = 'red';
+  e.data.weakLabel = '刃 · 盾翼';
+  e.data.bodyPhase = 'shield';
+  yield* e.moveTo(e.x, 272, 1.16);
+  for (let k = 0; k < 2; k++) {
+    // 盾翼滑到前锋身前。压住一侧，另一侧留给玩家反击。
+    const wing = g.liveEnemies().find(n => n !== e && n.data.encounter === e.data.encounter &&
+      !n.sealed && n.y > 32 && n.y < 300 && Math.abs(n.x - e.x) < 250);
+    if (wing) {
+      e.data.linkTo = wing.id;
+      yield* e.moveTo(wing.x, 316, .36);
+      const warn = .68 * g.difficulty.warn;
+      g.fx.charge(e.x, e.y, 44, warn, [1, .6, .2]);
+      yield* g.wait(warn);
+      e.data.linkTo = undefined;
+      if (!wing.dead && !wing.sealed) {
+        g.fan(e.x, e.y, PI / 2, 3, .55, 184, { color: 'amber', shape: 'crystal' });
+      } else g.fx.burst(e.x, e.y, 12, 92, [.2, 1, 1.1]);
+    }
+    yield* e.moveTo(900 - e.x, 272, 1, 'inOutQuad');
+  }
+  e.vel(-PI / 2, 160);
 });
-export const SealBee=def('sealbee',18,function*(e,g){
-  e.data.weakWeapon='purple';e.data.weakLabel='印 · 清阵记';yield* e.moveTo(e.x,300,1.2);
-  for(let k=0;k<3;k++){g.ring(e.x,e.y,4,65,{color:'magenta',shape:'orb',life:5},PI/4);yield* g.wait(1.9/g.difficulty.aggression);}yield* exit(e,g);
+// 印蜂沿山道依次投下三组墨印，悬停后压向旧机位。击落印蜂也能同时清掉它留下的印。
+export const SealBee = def('sealbee', 72, function*(e, g) {
+  e.data.weakWeapon = 'purple';
+  e.data.weakLabel = '印 · 清阵记';
+  yield* e.moveTo(e.x, 278, .56);
+  const side = e.x < 450 ? 1 : -1;
+  for (let k = 0; k < 3; k++) {
+    const warn = .46 * g.difficulty.warn;
+    g.fx.charge(e.x, e.y, 32, warn, [1.35, .18, .95]);
+    yield* g.wait(warn);
+    const a = g.aim(e.x, e.y);
+    g.fan(e.x, e.y, a, 3, .34, 165, {
+      color: 'magenta', shape: 'big', delay: .42, life: 6,
+      update: () => !e.dead && !e.sealed && !e.data.decorative,
+    });
+    yield* e.moveBy(side * 155, 84, .63);
+  }
+  yield* exit(e, g);
 });
-export const InkSnail=def('inksnail',75,function*(e,g){
-  e.data.weakWeapon='blue';e.data.weakLabel='流 · 救墨池';yield* e.moveTo(e.x,390,2);
-  for(let k=0;k<3;k++){g.fx.charge(e.x,e.y,48,1,[.2,.8,.7]);yield* g.wait(1);if(Math.hypot(g.player.x-e.x,g.player.y-e.y)<170)g.player.ink=Math.max(.2,g.player.ink-.08);g.shoot(e.x,e.y,aim(e,g),110,{color:'magenta',shape:'big'});yield* g.wait(1.3/g.difficulty.aggression);}g.drop('ink',e.x,e.y);yield* exit(e,g);
+
+export const InkSnail = def('inksnail', 75, function*(e, g) {
+  e.data.weakWeapon = 'blue';
+  e.data.weakLabel = '流 · 救墨池';
+  yield* e.moveTo(e.x, 390, .91);
+  for (let k = 0; k < 2; k++) {
+    const warn = .83 * g.difficulty.warn;
+    const target = clamp(g.player.x);
+    g.fx.charge(e.x, e.y, 48, warn, [.2, .8, .7]);
+    yield* g.wait(warn);
+    const near = Math.hypot(g.player.x - e.x, g.player.y - e.y) < 170;
+    if (near && g.player.ink > .2) g.player.ink = Math.max(.2, g.player.ink - .08);
+    g.shoot(e.x, e.y, Math.atan2(Math.max(300, g.player.y - e.y), target - e.x), 145,
+      { color: 'magenta', shape: 'big' });
+    if (!k) yield* e.moveTo(target, e.data.sweep ? 568 : 446, 1.1, 'inOutQuad');
+  }
+  g.drop('ink', e.x, e.y);
+  yield* exit(e, g);
 });
-const ArrayNode:EnemyDef={sprite:'e_sealbee',hp:16,score:150,noCollide:true};
-export const ArrayDisc=def('arraydisc',85,function*(e,g){
-  e.data.weakWeapon='purple';e.data.weakLabel='印 · 三点开路';yield* e.moveTo(e.x,250,1.5);
-  const nodes=[-65,0,65].map((dx)=>g.attach(e,ArrayNode,[dx,35]));nodes.forEach(n=>{n.data.weakWeapon='purple';n.data.linkTo=e.id;});
-  for(let k=0;k<3;k++){for(const n of nodes.filter(n=>!n.dead))g.laser(n.x,n.y,PI/2,{warn:1,duration:.45,width:5,color:'magenta',follow:n});yield* g.wait(2.5/g.difficulty.aggression);}yield* exit(e,g);
+// 节点能承受两轮散射擦伤，一笔横划仍能拆开整排并引爆阵盘。
+const ArrayNode: EnemyDef = {
+  sprite: 'e_sealbee', hp: 32, score: 150, noCollide: true,
+  onDeath(node, g) {
+    const disc = node.parent!;
+    if (!disc.dead && disc.children.every(n => n.dead)) {
+      g.damage(disc, disc.hp, disc.x, disc.y, true, node.lastDamageSource);
+    }
+  },
+};
+export const ArrayDisc = def('arraydisc', 126, function*(e, g) {
+  e.data.weakWeapon = 'purple';
+  e.data.weakLabel = '印 · 三点开路';
+  const nodes = [-1, 0, 1].map(side => {
+    const n = g.attach(e, ArrayNode, [side * 34, 64]);
+    n.data.weakWeapon = 'purple';
+    n.data.linkTo = e.id;
+    n.run(n.tween('offX', side * 138, .78));
+    return n;
+  });
+  yield* e.moveTo(e.x, 218, .82);
+  for (let pass = 0; pass < 2; pass++) {
+    const { x, y } = g.player;
+    const beams: Laser[] = [];
+    for (const n of nodes) {
+      if (n.dead || n.sealed) continue;
+      // 初见向外张开，复遇钳住旧机位。打掉任一节点就能拆出一整条通路。
+      const target = e.data.pincer ? x + Math.sign(n.offX) * 100 : e.x + n.offX * 1.55;
+      const a = Math.atan2(Math.max(365, y - n.y), target - n.x);
+      n.data.beam = g.laser(n.x, n.y, a, { warn: 1.04, duration: .36, width: 6, color: 'magenta', follow: n });
+      beams.push(n.data.beam);
+    }
+    if (!beams.length) break;
+    yield* g.until(() => beams.every(b => b.dead));
+    if (!pass) yield* e.moveTo(900 - e.x, 255, .82, 'inOutQuad');
+  }
+  e.vel(-PI / 2, 165);
 });
 export const DartSkater=def('dartskater',22,function*(e,g){
   yield* e.moveTo(e.x,280,1);
@@ -47,9 +145,61 @@ export const DartSkater=def('dartskater',22,function*(e,g){
   }
   e.vel(PI/2,190);
 });
-export const BellBoat=def('bellboat',80,function*(e,g){
-  yield* e.moveTo(e.x,230,1.6);for(let k=0;k<3;k++){g.fx.charge(e.x,e.y,60,1,[1,.7,.2]);yield* g.wait(1);g.fx.shockwave(e.x,e.y,180,3,.4);for(const n of g.liveEnemies())if(n!==e&&!n.parent&&!n.def.boss&&Math.hypot(n.x-e.x,n.y-e.y)<180){n.vx=(n.x<e.x?-1:1)*70;n.data.fireAt=.15;}g.ring(e.x,e.y,5,95,{color:'amber',shape:'orb'});yield* g.wait(1.7/g.difficulty.aggression);}yield* exit(e,g);
+// 钟舟先带一排僚机封路，再把后排调到玩家刚才避让的一边。
+// 横划能整排拆掉，钟舟被封或击落时，剩余僚机直接退回山口。
+export const BellBoat = def('bellboat', 145, function*(e, g) {
+  e.data.weakWeapon = 'purple';
+  yield* e.moveTo(e.x, 158, .75);
+  for (let row = 0; row < 2; row++) {
+    if (row) yield* e.moveTo(g.player.x < 450 ? 280 : 620, 185, .62);
+    const wings = g.liveEnemies().filter(n => n.data.bell === e && n.data.row === row);
+    const warn = .85 * g.difficulty.warn;
+    g.fx.charge(e.x, e.y, 56, warn, [1.6, .8, .2]);
+    for (const n of wings) {
+      n.data.linkTo = e.id;
+      g.fx.charge(n.x, n.y, 22, warn, [1.6, .8, .2]);
+    }
+    yield* g.wait(warn);
+    g.fx.shockwave(e.x, e.y, 220, 5, .46);
+    for (const n of wings) {
+      if (n.dead || n.sealed || n.data.retreat) continue;
+      g.shoot(n.x, n.y, PI / 2, 218, { color: 'amber', shape: 'big' });
+      n.data.retreat = true;
+    }
+    yield* g.wait(.8);
+  }
+  e.vel(-PI / 2, 190);
 });
+
+export function* bellRank(g: G, index: number, count: number, main: EnemyDef, escort: EnemyDef): Co {
+  const bell = g.spawn(BellBoat, g.player.x < 450 ? 620 : 280, -55, e => {
+    e.data.contentRole = 'normal';
+    e.data.encounter = index;
+  });
+  for (let row = 0; row < 2; row++) {
+    const size = row ? Math.floor((count - 1) / 2) : Math.ceil((count - 1) / 2);
+    // 第一排留出双倍空隙，第二排根据玩家当下的位置在对侧开口。
+    const gap = (row ? g.player.x : bell.x) < 450 ? size - 1 : 1;
+    for (let i = 0; i < size; i++) {
+      const x = 110 + 680 * (i < gap ? i : i + 1) / size;
+      const n = g.spawn({ ...(i % 2 ? escort : main), ai: undefined }, x, -55, e => {
+        e.data.contentRole = 'normal';
+        e.data.encounter = index;
+        e.data.bell = bell;
+        e.data.row = row;
+        e.data.weakWeapon = 'red';
+      });
+      n.run((function*() {
+        yield* n.moveTo(x, row ? 350 : 302, .68);
+        yield* g.until(() => n.data.retreat || bell.dead || !!bell.sealed);
+        n.data.retreat = true;
+        n.data.linkTo = undefined;
+        n.vel(x < 450 ? -2.48 : -.66, 335);
+      })());
+    }
+    if (!row) yield* g.wait(1.82);
+  }
+}
 // 双钩托石的前三帧留给铜道蓄力。搬运动作和下一队的来向由同一场遭遇编排。
 export const MountainApe: EnemyDef = { name:'mountainape', sprite:'e_mountainape', hp:160, score:6300, anim:.76, explosion:'m' };
 export const InkOtter=def('inkotter',18,function*(e,g){
@@ -90,7 +240,7 @@ export const BridgeBreaker=def('bridgebreaker',220,function*(e,g){
   const muzzle=e.anchor('muzzle');
   g.fx.charge(muzzle.x,muzzle.y,45,1,[1,.5,.2]);
   yield* g.wait(1);
-  const beam=g.laser(muzzle.x,muzzle.y,PI/2+(e.data.dir ?? -1)*.18,
+  const beam=e.data.beam=g.laser(muzzle.x,muzzle.y,PI/2+(e.data.dir ?? -1)*.18,
     {warn:1,duration:1,width:12,color:'amber',follow:e,anchor:'muzzle'});
   yield* g.until(()=>beam.dead);
   e.vel(-PI/2,160);

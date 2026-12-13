@@ -128,6 +128,19 @@ export class PaperBattle extends PaperMotion {
     }
     if (amount<=0) return;
     this.strikeDragon(amount);
+    // 点灭亮节，散掉它附近的普通弹。每次换灯只给一次破口，横划多节也不会重复计本体伤害。
+    if (this.phase <= 2 && p !== h && p.data.paperOpen && p.data.lampLeft > 0) {
+      p.data.lampLeft -= amount;
+      if (p.data.lampLeft <= 0) {
+        w.fx.shockwave(p.x,p.y,153,4,.32);
+        w.fx.burst(p.x,p.y,11,114,[1.9,1.28,.38]);
+        w.sfx('boss_part',{vol:.52,pan:(p.x-450)/680});
+        for (const b of w.bullets.list) {
+          if (!b.dead && !b.hard && (b.x-p.x)**2+(b.y-p.y)**2 < 153**2) w.bulletToGold(b);
+        }
+        w.player.ink=Math.min(1,w.player.ink+.065);
+      }
+    }
     if (p!==h) p.hp = h.hp;
     if (source==='red' && w.t>=this.nextBurn) {
       this.nextBurn = w.t+.1;
@@ -183,6 +196,7 @@ export class PaperBattle extends PaperMotion {
     }
     this.openedAt = w.t;
     this.opening = picked;
+    for (const i of picked) this.bodies[i].data.lampLeft = 24;
     if (picked.length) w.sfx('boss:paper_open',{pan:(h.x-450)/550});
   }
 
@@ -210,17 +224,29 @@ export class PaperBattle extends PaperMotion {
         if (w.frameNo%6===0) w.fx.burst(p.x,p.y,2,61,[1.7,.57,.14],.35);
       }
     }
+    // 龙首收鳞时偏青，张口和断钩踉跄时露金。主动破钩可直接换来一段追击。
+    const folded = armed && phase<=2 && h.frame!==2 && !this.tether?.stagger;
+    h.data.shotArmor = folded ? .55 : undefined;
+    if (folded) h.tint = [.68,.84,1];
+    // 失控时热浪从龙首传向尾尖。冷下来的龙节照常可打，追着金缝移枪伤害更高。
+    const ember = ((w.t-this.phaseAt)*2.6) % (bodies.length+3) - 1;
     bodies.forEach((b,i)=>{
       const gap = block && (this.warning||attack) && (i===4||i===5);
       const safe = sweep && Math.abs(b.x-this.gap)<85;
       const danger = armed && attack && ((block&&!gap) || (sweep&&i>=6&&!safe));
-      const selected = this.opening.includes(i);
+      const selected = this.opening.includes(i) && b.data.lampLeft>0;
       const open = armed && (phase===4 || selected && (t>.44 && t<3.48 || holdFire));
       b.data.paperOpen = open;
       b.data.warning = selected && t<.44;
       b.data.danger = danger;
       b.frame = open ? 1 : 0;
       b.glow = open ? .88+.17*Math.sin(w.t*5) : 0;
+      if (phase===4 && open) {
+        const heat = clamp(1-Math.abs(i-ember)*.55,0,1);
+        b.data.shotArmor = .67 + heat*.75;
+        b.tint = [.89+heat*.67,.86+heat*.33,1-heat*.36];
+        b.glow = .28 + 1.65*heat;
+      }
       if (selected && t<.44) b.tint = [1.6,1.33,.8];
       if (gap || safe) b.alpha = .17;
       enable(b,(open||danger) && !gap && !safe);
@@ -408,8 +434,9 @@ export class PaperBattle extends PaperMotion {
     else if (this.shadow) h.data.hudHint = '纸龙潜云 · 离开原位';
     else if ((this.warning||this.active) && (move==='cloud'||move==='bite')) h.data.hudHint = '避开龙口扑击';
     else if (move==='fire' && h.frame===2) h.data.hudHint = '张口时射龙首，多伤六成';
-    else if (phase===4) h.data.hudHint = this.w.t-this.phaseAt>12 ? '击破夺宝 · 撑过也能学招' : '失控 · 全身可打';
-    else h.data.hudHint = '瞄准龙头或发亮的灯节';
+    else if (phase===4) h.data.hudHint = this.w.t-this.phaseAt>12 ? '击破夺宝 · 撑过也能学招' : '失控 · 追打金色龙节';
+    else if (this.tether?.stagger) h.data.hudHint = '断钩 · 追打龙首';
+    else h.data.hudHint = '打亮节消弹回墨';
   }
 
   private fight() {
@@ -450,6 +477,7 @@ export class PaperBattle extends PaperMotion {
       enable(p,false);
       p.data.danger = p.data.warning = false;
       p.data.burnUntil = 0;
+      p.data.shotArmor = p.data.lampLeft = undefined;
       p.tint = [1,1,1];
       p.glow = 0;
       if (p.parent || p===h) p.alpha = 1;

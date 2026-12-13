@@ -73,7 +73,7 @@ export const Crane: EnemyDef = {
   },
 };
 
-/** 铜风筝（中型）：沿 data.dir 方向横穿，边飞边撒慢速花瓣环（适合画圈）。 */
+/** 铜风筝（中型）：单筝留花环，双筝交替放出弯向两翼的扇面。 */
 export const Kite: EnemyDef = {
   sprite: 'e_kite', hp: 70, score: 1500, armor: 0.85, drops: 'medal', explosion: 'm',
   *ai(e, g) {
@@ -88,9 +88,20 @@ export const Kite: EnemyDef = {
       const until = t + .95;
       while (t < until) { e.y = y0 + 26 * Math.sin(t * 1.5); t += g.dt; yield; }
       const m = e.anchor('muzzle');
-      const n = 9 + Math.round(g.rank * 3);
-      g.ring(m.x, m.y, n, 100 + g.rank * 20, { shape: 'petal', color: 'magenta', angVel: dir * 0.35, life: 7 }, i * 0.31);
-      if (!d.cross && i === 2) g.fan(m.x, m.y, g.aim(m.x, m.y), 3, 0.32, 210, { shape: 'rice', color: 'cyan' });
+      if (d.cross) {
+        // 两翼轮流出手。向内飞一段再往回卷，击破一侧会留下完整的一拍空档。
+        if ((i % 2 === 0) === (dir > 0)) {
+          g.fan(m.x, m.y, PI / 2 - dir * .48, 6, .82, 158, {
+            shape: 'petal', color: 'magenta', angVel: dir * .18, life: 6.8,
+          });
+        }
+      } else if (i % 2 === 0) {
+        g.ring(m.x, m.y, 9 + Math.round(g.rank * 3), 114, {
+          shape: 'petal', color: 'magenta', angVel: dir * .25, life: 6,
+        }, i * .31);
+      } else {
+        g.fan(m.x, m.y, g.aim(m.x, m.y), 3, .32, 210, { shape: 'rice', color: 'cyan' });
+      }
     }
   },
 };
@@ -152,35 +163,57 @@ export const Gunship: EnemyDef = {
   },
 };
 
-/** 飞行战车（中型轰炸机）：入场压制，双炮自机狙三连发，舱口投下大慢弹。 */
+// 可单独拆的伸缩炮架。两炮同时拆掉，车身失甲并掉一份墨。
+const Outrigger: EnemyDef = {
+  sprite: 'e_turtle_gun', hp: 52, score: 350, noCollide: true,
+  onDeath(gun, g) {
+    const car = gun.parent!;
+    if (car.dead || car.children.some(n => !n.dead)) return;
+    car.data.armorBroken = true;
+    g.fx.shockwave(car.x, car.y, 170, 5, .42);
+    g.drop('ink', car.x, car.y);
+  },
+};
+
+/** 横扫时两边各打一条弹轨。纸鹤护车改为在旧机位交叉，提前引开交点就能贴车反击。 */
 export const Chariot: EnemyDef = {
-  sprite: 'e_chariot', hp: 260, score: 4000, armor: 0.85, drops: ['medal', 'medal'], explosion: 'l',
+  sprite: 'e_chariot', hp: 260, score: 4000, armor: .85, drops: ['medal', 'medal'], explosion: 'l',
   *ai(e, g) {
-    const d = e.data;
-    const ty: number = d.ty ?? 210;
-    yield* e.moveTo(e.x, ty, 2.2, 'outCubic');
-    g.fx.shockwave(e.x, e.y, 180, 6, 0.6);
-    g.fx.shake(0.25);
-    const hold: number = d.hold ?? 13;
-    let t = 0;
-    for (let i = 0; t < hold; i++) {
-      for (let k = 0; k < 3; k++) {
-        for (const a of ['gunL', 'gunR']) {
-          const m = e.anchor(a);
-          g.shoot(m.x, m.y, g.aim(m.x, m.y) + (a === 'gunL' ? -0.05 : 0.05), 225 + g.rank * 30, { shape: 'rice', color: 'cyan' });
+    const guns = [-1, 1].map(side => {
+      const gun = g.attach(e, Outrigger, [side * 26, 34], { followRot: false });
+      gun.data.weakWeapon = 'red';
+      gun.data.linkTo = e.id;
+      gun.data.brushRadius = 26;
+      gun.run(gun.tween('offX', side * 144, .78));
+      return gun;
+    });
+    const side = Math.sign(e.x - 450) || 1;
+    yield* e.moveTo(450 + side * 170, 232, .8);
+    for (let pass = 0; pass < 2; pass++) {
+      const warn = .73 * g.difficulty.warn;
+      const { x, y } = g.player;
+      for (const gun of guns) {
+        if (gun.dead || gun.sealed) continue;
+        const angle = e.data.crossfire ? Math.atan2(Math.max(260, y - gun.y), x - gun.x) : PI / 2;
+        gun.angle = angle - PI / 2;
+        const m = gun.anchor('muzzle');
+        g.fx.charge(m.x, m.y, 30, warn, [.2, 1, 1.25]);
+      }
+      yield* g.wait(warn);
+      if (guns.every(n => n.dead)) break;
+      const sweep = pass ? side : -side;
+      if (!e.data.crossfire) e.run(e.moveBy(sweep * 340, 48, 1.12));
+      const taps = 2 + Math.round(2 * g.difficulty.intelligence);
+      for (let k = 0; k < taps; k++) {
+        for (const gun of guns) {
+          if (gun.dead || gun.sealed) continue;
+          const m = gun.anchor('muzzle');
+          g.shoot(m.x, m.y, gun.angle + PI / 2, 245, { shape: 'rice', color: 'cyan' });
         }
-        yield* g.wait(0.13);
-        t += 0.13;
+        yield* g.wait(k + 1 === taps ? .22 : .96 / (taps - 1));
       }
-      if (i % 2 === 1) {
-        const b = e.anchor('bay');
-        g.ring(b.x, b.y, 6, 105, { shape: 'big', color: 'magenta' }, PI / 6);
-        g.ring(b.x, b.y, 12, 135, { shape: 'orb', color: 'magenta' }, i * 0.2);
-      }
-      const w = 1.5 / g.difficulty.aggression;
-      yield* g.wait(w);
-      t += w;
+      if (e.data.crossfire && !pass) yield* e.moveBy(sweep * 340, 60, .76);
     }
-    e.vel(-PI / 2, 130);
+    e.vel(-PI / 2, 210);
   },
 };

@@ -133,6 +133,11 @@ const RAW = /* css */ `
 .wseal{width:52h;height:52h;display:flex;align-items:center;justify-content:center;font-size:36h;font-weight:900;color:var(--paper);
   background:var(--wc);border-radius:4h;position:relative;text-shadow:none;filter:url(#ik-seal);box-shadow:0 0 0 2px var(--ink),0 0 0 3px var(--wc);transition:background .2s,box-shadow .2s}
 .wseal::after{content:"";position:absolute;inset:4h;border:1.5px solid #0006;border-radius:2h}
+.wseal[data-feathers]:not([data-feathers="0"])::before{content:"";position:absolute;top:101%;left:43%;width:14%;height:14%;
+  background:#ffda7c;transform:skew(-18deg);border:1px solid #6e371c;box-sizing:border-box}
+.wseal[data-feathers="2"]::before{box-shadow:-.42em 0 #ffda7c}
+.wseal[data-feathers="3"]::before{box-shadow:-.42em 0 #ffda7c,.42em 0 #ffda7c}
+.loadout .weapon small.lit{color:#ffe196;white-space:nowrap}
 .w-red{--wc:#d8382a}.w-blue{--wc:#1f9fc0}.w-purple{--wc:#8f5be8}
 .lat{display:flex;gap:5h;margin-top:9h}
 .lat i{width:13h;height:5h;background:#ffffff30;transition:background .2s}

@@ -1,6 +1,6 @@
 import type { Co, G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
-import { core, dismantle, expose, finished, part, shield } from './stage2_locks';
+import { core, dismantle, expose, finished, lineUp, part, shield } from './stage2_locks';
 import { spawnBoat } from './stage2_rescue';
 import { sendBoats, tideVolleys } from './stage2_tide';
 import { SEAL_FLIGHT } from './stage2_fork';
@@ -43,11 +43,11 @@ function* dropTiers(g:G,e:Enemy):Co {
       // 下、中、上层依序开闸，折断哪一条，那一路就不会再来潮。
       const n=chains[k%3];
       if(!finished(n)){
-        n.glow=2;
+        n.data.charging=true;
         g.laser(n.x,n.y,Math.PI/2,{warn:1.24,duration:.42,width:18,color:'violet',follow:n});
         yield* g.until(()=>finished(n),1.24*g.difficulty.warn);
         if(!finished(n)){
-          n.glow=1;
+          n.data.charging=false;
           for(const d of [-1,1])g.fan(n.x,n.y,Math.PI/2+d*.4,3,.33,135,
             {color:'cyan',shape:'rice',delay:.16});
         }
@@ -78,13 +78,15 @@ function* returnSeals(g:G,heart:Enemy,boat:Enemy,count:number):Co {
 
 // 塔心左右换岸。先回摆到射击位置，再把两道错开的水幕推下去，给玩家留换边时间。
 function* sluice(g:G,heart:Enemy,boat:Enemy|undefined):Co {
+  heart.parent!.data.hudHint='跟随塔心，亮起时猛攻';
+  g.fork(lineUp(g,[heart],66));
   const seals=g.chapterPath.riverSeals??0;
   if(boat)g.fork(returnSeals(g,heart,boat,seals));
   for(let i=0;;i++){
     const d=i%2 ? 1 : -1;
     yield* heart.tween('offX',d*140,.82,'inOutSine');
     if(i>0 || seals<2){
-      heart.glow=2;
+      heart.data.charging=true;
       g.fx.charge(heart.x,heart.y,36,.64,[.3,1.25,1.45]);
     }
     yield* g.wait(.64);
@@ -93,7 +95,7 @@ function* sluice(g:G,heart:Enemy,boat:Enemy|undefined):Co {
         {color:k ? 'violet' : 'cyan',shape:'petal'});
       yield* g.wait(.4);
     }
-    heart.glow=1;
+    heart.data.charging=false;
     yield* g.wait(1.16/g.difficulty.aggression);
   }
 }

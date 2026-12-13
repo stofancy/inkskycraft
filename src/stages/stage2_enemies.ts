@@ -2,16 +2,23 @@ import type { Co, G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 export const PI = Math.PI;
 const cadence = (g: G, seconds: number) => seconds / g.difficulty.aggression;
-/** 简单追旧位，困难预测并按编队左右分摊夹击点。 */
-function target(e: Enemy, g: G): number {
-  const old = e.data.oldX ?? g.player.x;
-  const vx = g.player.x - old;
-  const x = old + (g.player.x - old) * g.difficulty.intelligence + vx * 0.3 * g.difficulty.intelligence + (e.data.flank ?? 0) * 85 * g.difficulty.intelligence;
-  e.data.oldX = g.player.x;
-  return Math.atan2(g.player.y - e.y, Math.max(60, Math.min(840, x)) - e.x);
+const down = PI/2;
+
+// 过近时只掠过，不在机头出弹。蓄力期间停在原处，打掉或封住就能抢出空档。
+export function clearShot(e:Enemy,g:G) {
+  return g.player.alive && e.y+150 < g.player.y && e.x>=20 && e.x<=880;
 }
-function shot(e: Enemy, g: G, shape: 'rice'|'orb'|'needle'|'crystal' = 'rice'): void {
-  if (e.y > 60 && e.y < 780) g.shoot(e.x, e.y, target(e, g), 210, { shape, color: 'cyan' });
+function* charge(e:Enemy,g:G,sec:number,color:[number,number,number]):Co {
+  e.glow=1.85;
+  g.fx.charge(e.x,e.y,46,sec,color);
+  yield* g.wait(sec);
+  e.glow=1;
+}
+function* breakAway(e:Enemy,side:number):Co {
+  e.run(e.tween('angle',-side*1.25,.48));
+  yield* e.moveTo(450+side*590,e.y+235,1.52,'inQuad');
+  // 留给世界正常回收，不把离场计为击破。
+  e.vx=side*480;
 }
 
 // 在关卡作用域内观察点名。封住领队会暂停它的协程，光束仍需当帧撤掉。
@@ -45,27 +52,166 @@ export function* lockOn(g: G, e: Enemy): Co {
 
 export const Lantern: EnemyDef = { sprite:'e_lantern', hp:16, score:180,
   *ai(e,g): Co { e.vy=100; for (;;) { e.vx=Math.sin(e.age)*20; yield* g.wait(cadence(g,3)); if(e.y<800) g.ring(e.x,e.y,5,90,{shape:'orb',color:'amber'}); } } };
-export const Junk: EnemyDef = { sprite:'e_junk', hp:84, ground:true, score:1000, drops:'ink',
-  *ai(e,g): Co { e.vy=58; e.data.weakWeapon='red'; for (;;) { g.laser(e.x,e.y,PI/2,{warn:1,duration:0.5,width:7,color:'cyan',follow:e}); yield* g.wait(cadence(g,3.6)); } } };
-export const Rotor: EnemyDef = { sprite:'e_rotor', hp:18, score:200, anim:16,
-  *ai(e,g): Co { const x=e.x; e.vy=185; let next=1.2; for (;;) { e.x=x+Math.sin(e.age*1.6)*(e.data.amp??85); if(e.age>next){shot(e,g);next+=cadence(g,2.5);} yield; } } };
-export const Moth: EnemyDef = {sprite:'e_moth',hp:18,score:220,anim:9,
-  *ai(e,g): Co {e.vy=145;let cd=2;for(;;){const p=g.brush.pts; const tx=g.brush.active&&p.length>1?p[p.length-2]:e.data.entryX; e.vx=Math.max(-85,Math.min(85,(tx-e.x)*0.7));cd-=g.dt;if(cd<0){shot(e,g,'needle');cd=cadence(g,3);}yield;}}};
+// 货船压住一条纵线，铃鳗从两侧轮流应铃。先拆船可以同时停掉副弹。
+export const Junk:EnemyDef={sprite:'e_junk',hp:84,ground:true,score:1000,drops:'ink',
+  *ai(e,g):Co {
+    e.vy=58;e.data.weakWeapon='red';
+    yield* g.wait(.85);
+    g.laser(e.x,e.y,down,{warn:1.35,duration:.65,width:10,color:'cyan',follow:e});
+  }};
+
+// 旋翼先斜切再停顿，预先记下机位。交叉队的前翼会沿同一方向补一针。
+export const Rotor:EnemyDef={sprite:'e_rotor',hp:18,score:200,anim:16,
+  *ai(e,g):Co {
+    const dir=e.x<450 ? 1 : -1;
+    const cross=e.data.crossFlight;
+    const x=e.data.openBank ? e.x : e.x+dir*(cross?150:58);
+    yield* e.moveTo(x,185+(e.data.order%3)*72,.78,'outQuad');
+    const a=g.aim(e.x,e.y);
+    yield* charge(e,g,.48*g.difficulty.warn,[.2,1.2,1.5]);
+    if(clearShot(e,g)){
+      g.shoot(e.x,e.y,a,365,{shape:'needle',color:'cyan',size:11});
+      if(cross && e.data.order%3===0 && g.difficulty.intelligence>0){
+        yield* g.wait(.29);
+        if(clearShot(e,g))g.shoot(e.x,e.y,a,365,{shape:'needle',color:'cyan',size:11});
+      }
+    }
+    yield* breakAway(e,e.data.openBank ? -e.data.openBank : cross ? dir : -dir);
+  }};
+
+// 纸鳐各守一列，先后两枚水滴走同一条弧线。按下游距离弯折，三档速度的水道形状一致。
+export const PaperRay:EnemyDef={sprite:'e_paperray',hp:16,score:210,
+  *ai(e,g):Co {
+    const tide=e.data.tide;
+    // 船工已经开道时，把回摆幅度限制在封锁水域内。
+    const drift=e.data.openBank ? .2 : .55;
+    yield* e.moveTo(e.x,202,.69,'outQuad');
+    yield* charge(e,g,.38*g.difficulty.warn,[.2,1.2,1.5]);
+    const y=e.y;
+    const angle=(dy:number)=>down-tide*drift*Math.cos(dy/188);
+    for(let i=0;i<2;i++){
+      if(i)yield* g.wait(cadence(g,.34));
+      if(clearShot(e,g))g.shoot(e.x,y,angle(0),315,{
+        shape:'rice',color:'cyan',size:10,life:5.4,
+        update(b){b.angle=angle(b.y-y);},
+      });
+    }
+    yield* breakAway(e,e.data.openBank ? -e.data.openBank : e.x<450 ? -1 : 1);
+  }};
+
+export const BellEel:EnemyDef={sprite:'e_belleel',hp:20,score:320,
+  *ai(e,g):Co {
+    const boat:Enemy=e.data.leader;
+    const dir=e.x<boat.x ? -1 : 1;
+    yield* e.moveTo(boat.x+dir*(94+Math.floor((e.data.order-1)/2)*74),285,.86,'outQuad');
+    const a=g.aim(e.x,e.y);
+    yield* charge(e,g,.66*g.difficulty.warn,[1.6,1,.24]);
+    if(clearShot(e,g)){
+      g.shoot(e.x,e.y,a,320,{shape:'crystal',color:'amber',size:11});
+      // 船还在就跟响一声。第二发沿原点名线向外偏，玩家可从二者之间穿过。
+      if(!boat.dead && !boat.sealed && g.difficulty.intelligence>0){
+        g.fx.burst(boat.x,boat.y,7,105,[1.7,1,.32]);
+        g.shoot(e.x,e.y,a-dir*.32,105,{shape:'orb',color:'amber',size:10,accel:170,maxSpeed:330,
+          update(){if(boat.dead || boat.sealed)return false;}});
+      }
+    }
+    yield* breakAway(e,dir);
+  }};
+
+// 飞蛾逐笔尖，收翅时记下落点。镜鱼把这一笔投到对岸，破镜即可散去所有倒影。
+export const Moth:EnemyDef={sprite:'e_moth',hp:18,score:220,anim:9,
+  *ai(e,g):Co {
+    const p=g.brush.pts;
+    const ink=g.brush.active && p.length ? p[p.length-2] : undefined;
+    const x=e.x+Math.max(-115,Math.min(115,(ink??e.x)-e.x));
+    const y=204+e.data.order%2*68;
+    const a=Math.atan2(Math.max(200,g.player.y-y),(ink??g.player.x)-x);
+    const mirror:Enemy=e.data.leader;
+    const reflect=mirror.data.enemyType==='mirrorfish' && !mirror.dead && !mirror.sealed && Math.abs(x-450)>70;
+    // 进场时就在落点和倒影处聚光。记下机位后不再追人，慢速难度多留半拍。
+    const delay=.54*g.difficulty.warn;
+    e.glow=2;
+    g.fx.charge(x,y,46,delay,[1.35,.38,1.7]);
+    if(reflect)g.fx.charge(900-x,y,46,delay,[.28,1.3,1.5]);
+    yield* e.moveTo(x,y,delay,'outQuad');
+    e.glow=1;
+    if(clearShot(e,g)){
+      g.shoot(e.x,e.y,a,295,{shape:'petal',color:'violet',size:12});
+      if(reflect && !mirror.dead && !mirror.sealed){
+        g.shoot(900-e.x,e.y,PI-a,295,{shape:'petal',color:'cyan',size:12,
+          update(){if(mirror.dead || mirror.sealed)return false;}});
+      }
+    }
+    yield* breakAway(e,e.x<450 ? -1 : 1);
+  }};
+
+export const MirrorFish:EnemyDef={sprite:'e_mirrorfish',hp:22,score:300,
+  *ai(e,g):Co {
+    e.data.weakWeapon='blue';
+    yield* e.moveTo(e.x,135,.5);
+    e.glow=1.65;
+    yield* g.wait(4.25);
+    yield* breakAway(e,e.x<450 ? -1 : 1);
+  },
+  onDeath(e,g){g.fx.burst(e.x,e.y,20,155,[.28,1.3,1.5]);}};
+
 export const LampBoat: EnemyDef = {sprite:'e_lampboat',hp:72,score:900,drops:'ink',
   *ai(e,g): Co {e.vy=120;e.data.weakWeapon='purple';for(;;){yield* g.wait(cadence(g,2.9));if(e.y<750)g.fan(e.x,e.y,PI/2,3,0.8,135,{shape:'orb',color:'amber'});}},
   onDeath(e,g){g.clearBullets();g.fx.shockwave(e.x,e.y,100,2,0.4);}};
-export const PaperRay: EnemyDef = {sprite:'e_paperray',hp:16,score:210,
-  *ai(e,g): Co {e.vy=175;e.vx=(e.data.flank??1)*40;for(;;){yield* g.wait(cadence(g,2.1));if(e.y<800)g.fan(e.x,e.y,PI/2,3,1.15,160,{shape:'rice',color:'cyan'});}}};
-export const TaxCrab: EnemyDef = {sprite:'e_taxcrab',hp:78,score:950,ground:true,
-  *ai(e,g): Co {e.vy=70;e.data.weakWeapon='red';for(;;){e.vx=(e.x<450?1:-1)*60;yield* g.wait(1.1);e.vx=0;g.laser(e.x,e.y,PI/2+(e.x<450?-0.23:0.23),{warn:1,duration:0.5,width:8,color:'red',follow:e});yield* g.wait(cadence(g,2.5));}}};
-export const MirrorFish: EnemyDef = {sprite:'e_mirrorfish',hp:22,score:300,
-  *ai(e,g): Co {e.vy=135;e.data.weakWeapon='blue';for(;;){const a=target(e,g);g.laser(e.x,e.y,a,{warn:1.1,duration:0.35,width:6,color:'cyan',follow:e});yield* g.wait(cadence(g,3.5));e.vx=-e.vx+(e.x<450?35:-35);}}};
-export const NetSpider: EnemyDef = {sprite:'e_netspider',hp:20,score:350,
-  *ai(e,g): Co {e.vy=125;e.data.weakWeapon='purple';for(;;){yield* g.wait(cadence(g,2.5));const side=e.x<450?1:-1;g.laser(e.x,e.y,side>0?0:PI,{warn:1.1,duration:0.45,length:210,width:6,color:'violet',follow:e});}}};
+// 钳口先后压住两条斜线，贴着钳心下方可等旋翼打完再出。
+export const TaxCrab:EnemyDef={sprite:'e_taxcrab',hp:78,score:950,ground:true,
+  *ai(e,g):Co {
+    e.data.weakWeapon='red';
+    const dir=e.x<450 ? 1 : -1;
+    e.vy=45;e.vx=dir*64;
+    yield* g.wait(1);
+    e.vx=0;
+    for(const side of [dir,-dir]){
+      g.laser(e.x,e.y,down-side*.32,{warn:1.3,duration:.58,width:9,color:'red',follow:e});
+      yield* g.wait(.42);
+    }
+  }};
+
+// 网蛛先封一岸，靠另一岸可从网外绕过。网斜落在同一侧，不跟随机心。
+export const NetSpider:EnemyDef={sprite:'e_netspider',hp:20,score:350,
+  *ai(e,g):Co {
+    e.data.weakWeapon='purple';
+    const bank=e.x<450 ? -1 : 1;
+    yield* e.moveTo(450+bank*295,182,.47*g.difficulty.warn);
+    const angle=down+bank*.29;
+    g.laser(e.x,e.y,angle,{warn:1.65,duration:.92,width:10,color:'violet',follow:e});
+    // 网两侧先落梭珠，顺着两条线向外展开，给光束两边都留出走位空间。
+    if(e.data.brood && clearShot(e,g))for(const side of [-1,1]){
+      g.shoot(e.x,e.y,angle+side*.12,284,{
+        shape:'ring',size:12,color:'violet',angVel:side*.12*g.difficulty.speed,life:4,
+      });
+    }
+    yield* g.wait(1.65*g.difficulty.warn+.95);
+    yield* breakAway(e,bank);
+  }};
+
 // 潮梭与岸边的浪线由同一段追逐脚本驱动。
 export const TideShuttle: EnemyDef = {sprite:'e_tideshuttle',hp:14,score:240};
-export const BellEel: EnemyDef = {sprite:'e_belleel',hp:20,score:320,
-  *ai(e,g): Co {e.vy=165;for(;;){yield* g.wait(cadence(g,3));g.fx.charge(e.x,e.y,48,1,[0.3,1.3,1.6]);yield* g.wait(1);shot(e,g,'crystal');if(g.difficulty.intelligence>0.3){for(const ally of g.liveEnemies().filter(a=>a!==e&&a.data.contentRole==='normal'&&Math.abs(a.y-e.y)<90).slice(0,2))shot(ally,g);}}}};
-export const Umbrella: EnemyDef = {sprite:'e_umbrellaguest',hp:76,score:850,
-  *ai(e,g): Co {e.vy=100;for(;;){e.data.bodyPhase='伞开';e.data.weakWeapon='blue';g.fan(e.x,e.y,PI/2,3,1.1,95,{shape:'orb',color:'violet'});yield* g.wait(cadence(g,2.5));e.scaleX=0.55;e.data.bodyPhase='伞合';shot(e,g,'needle');yield* g.wait(2);e.scaleX=1;}}};
+
+// 张伞时两排伞骨向外卷，伞下留白。收伞时沿伞柄方向落针。
+export const Umbrella:EnemyDef={sprite:'e_umbrellaguest',hp:76,score:850,
+  *ai(e,g):Co {
+    e.data.weakWeapon='blue';
+    yield* e.moveTo(e.x,160,.75);
+    e.data.bodyPhase='伞开';
+    yield* charge(e,g,.5*g.difficulty.warn,[1.35,.38,1.7]);
+    for(let i=0;i<3;i++){
+      if(clearShot(e,g))for(const side of [-1,1]){
+        g.shoot(e.x,e.y,down+side*(.3-i*.08),260,{
+          shape:'petal',size:11,color:'violet',angVel:side*.15*g.difficulty.speed,life:4.7,
+        });
+      }
+      yield* g.wait(.27);
+    }
+    e.data.bodyPhase='伞合';
+    e.run(e.tween('scaleX',.55,.35));
+    yield* charge(e,g,.58*g.difficulty.warn,[.2,1.3,1.5]);
+    if(clearShot(e,g))g.shoot(e.x,e.y,down,435,{shape:'needle',size:14,color:'cyan'});
+    yield* breakAway(e,e.x<450 ? -1 : 1);
+  }};
 export const STAGE2_ENEMIES = {lantern:Lantern,junk:Junk,rotor:Rotor,moth:Moth,lampboat:LampBoat,paperray:PaperRay,taxcrab:TaxCrab,mirrorfish:MirrorFish,netspider:NetSpider,tideshuttle:TideShuttle,belleel:BellEel,umbrellaguest:Umbrella};

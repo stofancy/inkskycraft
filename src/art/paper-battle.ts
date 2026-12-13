@@ -316,6 +316,25 @@ function register(c:Ctx,w:World,r:PaperRegister) {
     const x=scroll.x,y=p.y;
     const ready=w.brush.active&&strikesRow(y,w.brush.pts);
     c.save();
+    // 名签两端绷紧的朱绳。夺印之后松垂向外，留出完整的名字和横划轨道。
+    if (age===0 && p.data.shotArmor !== undefined) {
+      const loose = r.loosened;
+      const slack = loose ? 17 : i===r.lit ? 7 : 1;
+      for (const d of [-1,1]) {
+        c.save(); c.translate(x+d*86,y); c.scale(d,1);
+        c.beginPath();
+        c.moveTo(27,-19); c.quadraticCurveTo(16,-10+slack,loose?12:-7,slack);
+        c.moveTo(27,19); c.quadraticCurveTo(16,10+slack,loose?21:-7,slack);
+        c.strokeStyle='#592318'; c.lineWidth=5; c.stroke();
+        c.strokeStyle=loose?'#ffce67':'#ce4121'; c.lineWidth=2.5; c.stroke();
+        if (!loose) {
+          c.translate(-6,slack); c.rotate(Math.PI/4);
+          c.fillStyle='#9a2011'; c.fillRect(-6,-6,12,12);
+          c.strokeStyle='#f3ae65'; c.lineWidth=1.5; c.strokeRect(-4,-4,8,8);
+        }
+        c.restore();
+      }
+    }
     if (i===0 && r.ship.data.crew.length) {
       // 令上、船头和桥边是同一个人。
       c.save();

@@ -120,14 +120,16 @@ export function* chargePillar(p:Enemy,g:G,timeout:number,warn:number,target?:Ene
 }
 
 // 鼓心与鳍可独立射破，余下的预警和雷柱随目标或阶段一起撤走。
-export function* strikePart(g:G,target:Enemy):Co {
+export function* strikePart(g:G,target:Enemy):Generator<unknown,boolean,unknown> {
   const p=pillar(g,target.x,610);
   p.data.linkTo=target.id;
   try {
     if(yield* chargePillar(p,g,3.3,1.3,target)){
       g.damage(target,190,target.x,target.y,false,'ink');
       g.clearBullets(true);
+      return true;
     }
+    return false;
   } finally {
     g.remove(p);
   }

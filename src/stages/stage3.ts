@@ -4,7 +4,7 @@ import type { StageDef } from './types';
 import { Drum,Hornet,Kite,Lancer,Wingfort } from './stage3_enemies';
 import {
   Balance,CloudSail,CloudSpider,JadeShuttle,Lawblade,MagnetRing,Sunwheel,
-  SwordCrane,ThunderRay,WhaleCalf,skyGuard,type GuardPass,
+  SwordCrane,ThunderRay,WhaleCalf,channel,skyGuard,type GuardPass,
 } from './stage3_extra';
 import { waveCheckpoint } from './checkpoints';
 import { retreat } from './retreat';
@@ -100,13 +100,20 @@ function* flight(g:G,w:Group,index:number):Co {
     const rank=w.formation==='scales' ? Math.floor((i-1)/2) : i-1;
     const type=first ? w.leader : w.wings[rank%2];
     const pos=first
-      ? {x:w.formation==='stairs'?450-side*185:450,gap:w.formation==='vanguard'?1.1:.62}
+      ? {x:w.formation==='stairs'?450-side*185:450,gap:w.formation==='pair' ? .26 : w.formation==='vanguard' ? .72 : .46}
       : position(w.formation,i,count,side);
     const n=g.spawn(type,pos.x,-45,e=>{
       e.data.contentRole='normal';
       e.data.encounter=index;e.data.formation=w.formation;
       e.data.oldX=g.player.x;
+      if(!first && w.leader===Drum)e.data.drum=formation[0];
+      if(!first && w.formation==='stairs')e.data.sail=formation[0];
     });
+    if(type===ThunderRay){
+      n.data.weakWeapon='blue';
+      n.data.cue='lockOn';
+      g.fork(channel(g,n,'ray'));
+    }
     formation.push(n);
     if(i+1<count)yield* g.wait(pos.gap);
   }

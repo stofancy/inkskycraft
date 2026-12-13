@@ -39,7 +39,7 @@ const Pillar: EnemyDef = {
   onDeath: (p, g) => breakPart(p, g, .17),
 };
 const Latch: EnemyDef = {
-  sprite: 's2_node', hp: 80, score: 800, noCollide: true, drops: 'ink',
+  sprite: 's2_node', hp: 80, score: 800, noCollide: true, sealBreak:true, drops: 'ink',
   onDeath(p, g) {
     breakPart(p, g, .28);
     g.clearBullets();
@@ -62,6 +62,15 @@ function mark(part: Enemy, color: string, label: string, parent?: Enemy): Enemy 
 function heart(core: Enemy, frame: 0 | 1 | 2) {
   core.frame = frame; // 青金、蓄力琥珀、碎甲红心
   core.glow = frame === 0 ? 1.1 : 2.4;
+}
+
+// 青甲、蓄势和红心与实际受击同步。圈画、拆件、诱撞和借光都走墨伤，不吃甲也不重复放大。
+function chest(core: Enemy, frame: 0 | 1 | 2, scale: number, hint: string) {
+  const body = core.parent!;
+  heart(core, frame);
+  body.data.shotArmor = scale;
+  body.data.weakLabel = hint;
+  body.tint = scale < 1 ? [.74, .92, 1.12] : scale > 1 ? [1.22, .95, .82] : [1, 1, 1];
 }
 
 function spread(g: G, wings: Enemy[], angle: number, scale: number, seconds: number) {
@@ -105,13 +114,13 @@ function* guardBack(g: G, tail: Enemy): Co {
 
 // 先教玩家看哪侧展翼，再让两翼同时封路。被拆的那侧此后整场都留空。
 function* wingVolley(g: G, { body, wings, core, tail }: SparrowParts): Co {
-  body.data.weakLabel = '断翼停炮';
   for (let k = 0; ; k++) {
     const side = k % 3;
     const active = wings.filter((w, i) => !w.dead && (i === side || side === 2));
     const tilt = side === 0 ? 1 : side === 1 ? -1 : 0;
     const charge = .72 * g.difficulty.warn;
-    heart(core, active.length ? 1 : 2);
+    if (active.length) chest(core, 1, .56, '收甲 · 断翼停炮');
+    else chest(core, 2, 1.45, '断翼露心 · 反击');
     g.fork(body.tween('angle', tilt * .12, charge));
     g.fork(tail.tween('offRot', -tilt * .38, charge));
     spread(g, active, .26, 1.06, charge);
@@ -145,7 +154,7 @@ function* wingVolley(g: G, { body, wings, core, tail }: SparrowParts): Co {
     spread(g, active, -.22, .93, .25);
     g.fork(body.tween('angle', 0, .42));
     g.fork(body.moveBy(0, -38, .32, 'outCubic'));
-    heart(core, 0);
+    chest(core, 2, active.some(w => !w.dead) ? 1.08 : 1.45, '收翼 · 打红心');
     yield* g.wait(.42);
     spread(g, wings, 0, 1, .4);
     yield* g.wait(.77 / g.difficulty.aggression);
@@ -224,7 +233,19 @@ function* returnLight(g:G, boat:Enemy, escort:CloudEscort, body:Enemy, core:Enem
 
 // 每位获救的桥工拉走一根供墨桩。玩家抢先击破的桩不重复结算。
 function* cutSupply(g: G, { body, core }: SparrowParts): Co {
+  chest(core, 0, .55, '收甲 · 断桩停火');
   const pillars = [-240, 240, 0].map(dx => mark(g.attach(body, Pillar, [dx, 215]), 'purple', '供墨桩', body));
+  // 对着桩头抢攻，或等光柱结束后回到原列。偏离桩位的追踪弹只能擦伤铜套。
+  g.fork((function* (): Co {
+    while (pillars.some(n => !n.dead)) {
+      for (const n of pillars) if (!n.dead) {
+        const exposed = Math.abs(n.x-g.player.x) < 84;
+        n.data.shotArmor = exposed ? 1 : n.glow > 2 ? .6 : .35;
+        n.tint = exposed ? [1.3, 1.12, .84] : [.86, .93, 1.05];
+      }
+      yield;
+    }
+  })());
   const empty = () => pillars.every(p => p.dead);
   const ship = g.chapterPath.cloudShip;
   // 船甲尽失也能用桥板补一面盾。只在本阶段消耗，失手复练从原来的余甲开始。
@@ -337,8 +358,7 @@ function* cutSupply(g: G, { body, core }: SparrowParts): Co {
       g.drop('ink',boat.x,boat.y+86);
       g.fork(returnLight(g,boat,escort,body,core));
     }
-    heart(core, 2);
-    body.data.weakLabel = '供墨中断';
+    chest(core, 2, 1.15, '供墨中断 · 打红心');
     g.fx.shockwave(core.x, core.y, 330, 8, .5);
     yield* body.moveBy(0, 76, .5, 'outBack');
     for (;;) {
@@ -362,11 +382,10 @@ function* baitDive(g: G, { body, wings, core, tail }: SparrowParts): Co {
     post.glow = 2.5;
     post.scaleX = post.scaleY = 1.4;
     post.data.weakWeapon = 'blue';
-    body.data.weakLabel = '飞到青桩下方';
+    chest(core, 0, .52, '收甲 · 飞到青桩下方');
     const guide = g.laser(x, post.y, PI / 2, { warn: 5, duration: .1, width: 6, color: 'cyan', follow: post });
     let attack: ReturnType<G['laser']> | undefined;
     try {
-      heart(core, 0);
       spread(g, wings, .26, 1.08, .65);
       g.fork(body.tween('angle', 0, .55));
       g.fork(tail.tween('scaleX', 1.24, .6));
@@ -391,8 +410,7 @@ function* baitDive(g: G, { body, wings, core, tail }: SparrowParts): Co {
       guide.kill();
       const hit = aligned();
       const route = Math.max(95, Math.min(805, g.player.x));
-      body.data.weakLabel = '横移！';
-      heart(core, 1);
+      chest(core, 1, .52, '横移！');
       post.data.weakWeapon = hit ? 'red' : 'blue';
       const warn = 1.05 * g.difficulty.warn;
       attack = g.laser(route, 250, PI / 2, { warn: 1.05, duration: .45, width: 25, color: 'red' });
@@ -406,7 +424,7 @@ function* baitDive(g: G, { body, wings, core, tail }: SparrowParts): Co {
       spread(g, wings, -.35, .9, .24);
       g.fx.impulse?.(0, 9);
       if (hit) {
-        heart(core, 2);
+        chest(core, 2, 1.7, '撞晕 · 打红心');
         g.sfx('counter_success');
         g.fx.shockwave(x, post.y, 410, 14, .64);
         g.fx.burst(x, post.y, 44, 250, [.25, 1.5, 1.7]);
@@ -414,14 +432,12 @@ function* baitDive(g: G, { body, wings, core, tail }: SparrowParts): Co {
         g.clearBullets();
         g.damage(body, body.maxHp * .42, x, post.y, false, 'ink');
         g.drop('ink', x, 715);
-        body.data.weakLabel = '撞晕 · 反击';
         g.fork(body.tween('angle', x < 450 ? .24 : -.24, .35, 'outBack'));
         yield* body.moveBy(0, -50, .34, 'outBack');
         yield* g.wait(1.75);
         x = 900 - x;
       } else {
-        heart(core, 0);
-        body.data.weakLabel = '再引一次';
+        chest(core, 0, 1, '再引一次');
         g.fx.shockwave(route, post.y, 175, 6, .38);
         g.fan(route, post.y, PI / 2, 9, 1.6, 180, { shape: 'crystal', color: 'amber' });
         yield* g.wait(.88);
@@ -448,9 +464,11 @@ function* swordSweep(g: G, { body, wings, tail, core }: SparrowParts): Co {
   try {
     for (let k = 0; !hilt.dead; k++) {
       const wing = wings[k % 2];
+      // 挥剑侧断翼时，剑柄也失去掩护。蓄力时瞄准剑柄仍可用一笔提前截断。
+      hilt.data.shotArmor = wing.dead ? 1 : .35;
       if (!wing.dead) {
         wing.glow = 2.6;
-        heart(core, 1);
+        chest(core, 1, .58, '收甲 · 打剑柄');
         const end = wing.mirror ? -.92 : .92;
         // 从边缘退到中线另一侧需约 1.06 秒。先亮出整片扫区，给换边留出反应时间。
         const windup = 1.45, warn = windup * g.difficulty.warn;
@@ -469,20 +487,21 @@ function* swordSweep(g: G, { body, wings, tail, core }: SparrowParts): Co {
         body.data.hudHint = hilt.data.cue = undefined;
         wing.glow = 1;
         beam.kill();
+        hilt.data.shotArmor = 1;
+        chest(core, 2, 1.2, '收剑 · 打剑柄或红心');
         for (let t = 0; t < .42 && !hilt.dead; t += g.dt) {
           pose((beam.angle - PI / 2) * (1 - t / .42) ** 2);
           yield;
         }
         pose(0);
       } else {
+        chest(core, 2, 1.35, '挥空 · 打剑柄或红心');
         g.fan(body.x, hilt.y, PI / 2, 5, 1.3, 150, { shape: 'petal', color: 'magenta' });
         yield* g.wait(.72);
       }
-      heart(core, 0);
       if (!hilt.dead) yield* g.wait(.72 / g.difficulty.aggression);
     }
-    heart(core, 2);
-    body.data.weakLabel = '剑势已断';
+    chest(core, 2, 1.38, '剑势已断 · 打红心');
     g.fork(tail.tween('scaleY', .35, .26));
     yield* tail.tween('offY', body.info.anchors.tail[1], .42);
     for (;;) {
@@ -501,7 +520,7 @@ function* pairedLocks(g: G, { body, core }: SparrowParts): Co {
   try {
     const interval = 1.25 * g.difficulty.warn;
     for (let k = 0; locks.some(l => !l.dead); k++) {
-      heart(core, 1);
+      chest(core, 1, .56, locks.some(l => l.dead) ? '圈住剩下的锁扣' : '双扣合拢时画圈');
       for (let t = 0; t < interval && locks.some(l => !l.dead); t += g.dt) {
         const angle = (k + .5 * t / interval) * PI;
         core.offRot = angle;
@@ -509,25 +528,29 @@ function* pairedLocks(g: G, { body, core }: SparrowParts): Co {
           const side = i ? 1 : -1;
           lock.offX = side * 214 * Math.cos(angle);
           lock.offY = 216 + side * 49 * Math.sin(angle);
+          const near = Math.abs(lock.offX) < 75;
           lock.glow = 1 + 1.6 * t / interval;
+          lock.data.shotArmor = near ? .86 : .32;
+          lock.tint = near ? [1.42, 1.08, .74] : [.75, .81, 1.2];
         }
         yield;
       }
       if (locks.every(l => l.dead)) break;
       g.fx.charge(body.x, body.y + 216, 92, .48, [1.4, .34, 1.25]);
-      yield* g.wait(.5);
+      yield* g.until(() => locks.every(l => l.dead), .5);
       for (const [i, lock] of locks.entries()) if (!lock.dead) {
         const side = (k % 2 === i) ? 1 : -1;
+        lock.data.shotArmor = .32;
+        lock.tint = [.75, .81, 1.2];
         g.fan(lock.x, lock.y, PI / 2 + side * .61, 9, .9, 156, {
           shape: 'petal', color: 'magenta', angVel: side * .045, life: 7,
         });
         g.fork(lock.tween('offX', side * 214, .55, 'outCubic'));
         g.fork(lock.tween('offY', 210, .55));
       }
-      yield* g.wait(.8);
+      yield* g.until(() => locks.every(l => l.dead), .8);
     }
-    heart(core, 2);
-    body.data.weakLabel = '胸甲已开';
+    chest(core, 2, 1.35, '胸甲已开 · 打红心');
     g.fx.burst(core.x, core.y, 36, 230, [1.55, 1.1, .34]);
     for (;;) {
       yield* g.wait(1.9);
@@ -538,29 +561,38 @@ function* pairedLocks(g: G, { body, core }: SparrowParts): Co {
   }
 }
 
-// 最后一轮用两道同向弹浪收束。可以看缝躲，也可以迎上去圈住整团反击。
+// 第一轮追旧机位，第二轮分流让出中缝。快慢两排共用预警时的方向，可以一笔圈回。
 function* finalVolley(g: G, { body, wings, core }: SparrowParts): Co {
   for (let k = 0; ; k++) {
-    heart(core, 1);
+    const split = k % 2 === 1;
+    chest(core, 1, .62, '收甲 · 圈住紫弹反击');
     spread(g, wings, .3, 1.04, .7);
     yield* body.moveTo(k % 2 ? 545 : 355, 245, .8);
     const beak = body.anchor('beak');
     const aim = g.aim(beak.x, beak.y);
-    g.fx.charge(beak.x, beak.y, 80, .58, [1.5, .3, .95]);
+    body.data.weakLabel = split ? '留在中缝 · 圈弹反击' : '横移 · 圈弹反击';
+    for (const dx of split ? [-42, 42] : [0]) {
+      g.fx.charge(beak.x + dx, beak.y, split ? 44 : 80, .58, [1.5, .3, .95]);
+    }
     yield* g.wait(.6);
     spread(g, wings, -.25, .87, .32);
     g.sfx('enemy_shot_big');
+    const orb = { shape: 'orb', color: 'magenta', size: 11 } as const;
     for (const speed of [210, 155]) {
-      g.fan(beak.x, beak.y, aim, 11, 1.45, speed, { shape: 'orb', color: 'magenta', size: 11 });
+      // 单独发射中线弹，防止难度折算后扇弹变偶数，原地不动反而躲过整招。
+      if (!split) g.shoot(beak.x, beak.y, aim, speed, orb);
+      for (const side of [-1, 1]) {
+        g.fan(beak.x, beak.y, aim + side * (split ? .56 : .44), 5, .56, speed, orb);
+      }
       yield* g.wait(.24);
     }
-    heart(core, 2);
-    yield* g.wait(.65 / g.difficulty.aggression);
+    chest(core, 2, 1.35, '返光 · 打红心');
+    yield* g.wait(1.05 / g.difficulty.aggression);
   }
 }
 
 export const Sparrow: EnemyDef = {
-  name: '守晨', sprite: 'b_sparrow_body', hp: 1, score: 100000, explosion: 'xl', drops: ['p', 'p'],
+  name: '守晨', sprite: 'b_sparrow_body', hp: 1, score: 100000, explosion: 'xl', drops: ['p', 'medal'],
   hits: [[0, 48, 32]], boss: { name: '铜雀 · 守晨', phases: 6, departure: 'flight' },
   *ai(e, g) {
     const start = e.data.startPhase ?? 1;
@@ -583,7 +615,13 @@ export const Sparrow: EnemyDef = {
         // 只记开招时的残血。此招内新拆的翼要留给重练时再打。
         g.chapterPath.sparrowWingHp = wings.map(w => w.dead ? 0 : w.hp);
         g.fork(guardBack(g, tail));
-        yield* attack(g, parts);
+        try {
+          yield* attack(g, parts);
+        } finally {
+          // 击破和超时都会取消阶段协程，下一招与交心演出不沿用上一次收甲。
+          e.data.shotArmor = undefined;
+          e.tint = [1, 1, 1];
+        }
       });
     const tailRoot = tail.offY;
     e.invulnerable = true;
@@ -611,7 +649,6 @@ export const Sparrow: EnemyDef = {
       g.fork(e.tween('angle', 0, .5));
       yield* e.moveTo(450, 225, .55);
       e.data.weakWeapon = 'purple';
-      e.data.weakLabel = '断桩停火';
       yield* phase({ hp: 590, time: 14, name: '三桩封渡' }, cutSupply);
     }
     if (start <= 3) {
@@ -628,7 +665,6 @@ export const Sparrow: EnemyDef = {
       g.fork(tail.tween('offRot', PI, .72));
       yield* e.moveTo(450, 235, .76);
       e.data.weakWeapon = 'red';
-      e.data.weakLabel = '断柄停刀';
       yield* phase({ hp: 610, time: 15, name: '尾剑横江' }, swordSweep);
     }
     if (start <= 5) {
@@ -641,11 +677,9 @@ export const Sparrow: EnemyDef = {
       g.fork(tail.tween('scaleY', 1, .55));
       yield* e.moveTo(450, 245, .58);
       e.data.weakWeapon = 'purple';
-      e.data.weakLabel = '双扣合拢时画圈';
       yield* phase({ hp: 570, time: 14, name: '旧友解甲' }, pairedLocks);
     }
     e.data.weakWeapon = 'purple';
-    e.data.weakLabel = '圈住紫弹反击';
     e.data.finalLock = e;
     const broken = yield* phase({ hp: 390, time: 11, name: '返光' }, finalVolley);
     e.data.exhausted = !broken;

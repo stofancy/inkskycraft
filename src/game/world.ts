@@ -16,6 +16,7 @@ import type { ReturnTrip } from './return-trip';
 import type { LanternRace } from './lantern-race';
 import { returnGuardian } from './departure';
 import { Riposte } from './riposte';
+import { GrazeBurst } from './graze';
 import { Brush } from './brush';
 import { Bullet, BulletPool, type BulletStyle } from './bullets';
 import { MASK_CELL } from '../gl/atlas';
@@ -78,6 +79,7 @@ export class World implements G {
   readonly mantra: Mantra;
   readonly brush: Brush;
   readonly riposte = new Riposte(this);
+  readonly grazeBurst = new GrazeBurst(this);
   rescued = 0;
   readonly rescuedAt = new Set<string>();
   returnTrip?: ReturnTrip;
@@ -138,6 +140,7 @@ export class World implements G {
   private hitSfxT = 0;
   private medalIdx = 0;
   kills = 0;
+  private squadKills = 0;
   noMiss = true;
   private extendIdx = 0;
   private grazeSfxT = 0;
@@ -220,6 +223,7 @@ export class World implements G {
     this.timeScale = 1;
     this.maxChain = this.chain = this.chainT = 0;
     this.kills = 0;
+    this.squadKills = 0;
     this.graze = 0;
     this.grazeCombo = this.grazeComboT = 0;
     this.hitSfxT = this.goldSfxT = this.grazeSfxT = 0;
@@ -231,6 +235,7 @@ export class World implements G {
     this.rescuedAt.clear();
     this.returnTrip = undefined;
     this.riposte.reset();
+    this.grazeBurst.reset();
     this.challengeState = null;
     this.releaseBomb = 0;
     this.restLabel = '';
@@ -368,6 +373,8 @@ export class World implements G {
     this.r.fluid.drift = this.scrollV * 0.9;
     if (this.bgFlashAmt > 0) this.bgFlashAmt = Math.max(0, this.bgFlashAmt - realDt * 2.5);
 
+    // 本帧按集中完成场景动作时，留住已攒好的金羽。
+    const focusPress = !this.challengeState && !this.trial && this.input.pressed('focus');
     this.trial?.tick(this, realDt);
     this.updateChallenge(realDt);
     this.progression.update(dt);
@@ -376,6 +383,7 @@ export class World implements G {
 
     const oldWeapon = p.weapon;
     p.update(realDt, dt);
+    this.grazeBurst.update(dt, focusPress);
 
     // 力场原地压缩
     let fW = 0;
@@ -654,6 +662,7 @@ export class World implements G {
         if (d2 < gSum * gSum) {
           b.grazed = true;
           this.graze++;
+          this.grazeBurst.collect();
           this.grazeCombo++;
           this.grazeComboT = 0.7;
           p.ink = Math.min(1, p.ink + 0.014);
@@ -708,9 +717,10 @@ export class World implements G {
   damage(e: Enemy, amount: number, x = e.x, y = e.y, quiet = false, source: DamageSource = 'neutral'): void {
     if (e.dead || amount <= 0) return;
     if (e.invulnerable) { this.fx.onDamage(e, source, x, y, 0, true); return; }
-    // 修复第 3 幕曜雀卸甲后 armorBroken 真正生效
+    // 招式中的临时护甲只挡枪弹。画笔反制和机制破甲直接结算。
     const baseArmor = e.def.armor ?? 1;
-    const armor = e.data.armorBroken ? Math.max(baseArmor, 1) : baseArmor;
+    const armor = (e.data.armorBroken ? Math.max(baseArmor, 1) : baseArmor)
+      * (source === 'ink' ? 1 : (e.data.shotArmor ?? 1));
     const primary = source === 'red' || source === 'blue' || source === 'purple';
     const actual = amount * this.progression.primaryScale(source) * armor * (e.data.weakWeapon === source ? 1.35 : 1) * (primary ? this.companions.weaknessBonus(e) : 1);
     if (e.data.applyDamage) e.data.applyDamage(actual, source, x, y);
@@ -753,7 +763,9 @@ export class World implements G {
     this.addScore(pts);
     if (!this.returnTrip && pts >= 3000) this.ui.popup(e.x, e.y - 20, pts.toLocaleString(), 'score');
     this.kills++;
-    if (!e.parent && !e.def.boss && this.player.missile < 4 && this.kills % 35 === 0) this.drop('missile', e.x, e.y);
+    // 机群独立计数。炮台、挂件和首领不能占掉本该掉矢的那一次击破。
+    if (!e.parent && !e.def.boss && e.data.contentRole === 'normal' && ++this.squadKills % 45 === 0
+      && this.player.missile < Math.min(4, this.stageIndex + 1)) this.drop('missile', e.x, e.y);
     this.addChain(1);
     const p = this.player;
     const dx = p.x - e.x, dy = p.y - e.y;
@@ -838,8 +850,8 @@ export class World implements G {
           p.power++;
           p.triggerFlare();
           a.sfx('powerup', { pan });
-          const name = it.kind === 'p' ? '' : { red: '朱 · ', blue: '青 · ', purple: '雷 · ' }[p.weapon];
-          this.ui.popup(it.x, it.y, name + (p.power === 8 ? '力满' : '力 +1'), 'info');
+          const label = { red: '火羽', blue: '光束', purple: '雷弧' }[p.weapon];
+          this.ui.popup(it.x, it.y, p.power === 8 ? '火力已满' : label + ' · ' + p.power + ' 级', 'info');
         } else {
           this.addScore(10000);
           if (!this.returnTrip) this.ui.popup(it.x, it.y, '10,000', 'score');
@@ -859,10 +871,15 @@ export class World implements G {
         }
         break;
       case 'missile':
-        if (p.missile < 4) p.missile++;
-        else this.addScore(10000);
-        a.sfx('powerup', { pan });
-        this.ui.popup(it.x, it.y, '矢', 'info');
+        if (p.missile < 4) {
+          p.missile++;
+          a.sfx('powerup', { pan });
+          this.ui.popup(it.x, it.y, '追踪矢 · ' + p.missile * 2 + ' 支', 'info');
+        } else {
+          this.addScore(10000);
+          a.sfx('item', { pan });
+          if (!this.returnTrip) this.ui.popup(it.x, it.y, '追踪矢已满 +10,000', 'score');
+        }
         break;
       case 'medal': {
         this.addChain(5);
@@ -980,8 +997,8 @@ export class World implements G {
     const bl = this.bullets.list;
     for (let i = 0; i < bl.length; i++) {
       const b = bl[i];
-      const ang = b.shape === 6 ? b.seed * 6.2831853 : b.angle;
-      B.add(b.x, b.y, ang, b.size, b.shape, b.r, b.g, b.b, b.age, 1, b.seed, b.speed, b.radius, b.hard);
+      B.add(b.x, b.y, b.angle, b.size, b.shape, b.r, b.g, b.b, b.age, 1, b.seed,
+        b.age > b.delay ? b.speed : 0, b.radius, b.hard);
     }
     // 无敌演出期间保留敌方光束的方向，避免白芯遮住神兽。收招前恢复全亮以便预判。
     const cast = this.mantra.cast;
@@ -1012,6 +1029,7 @@ export class World implements G {
     this.bridge?.draw();
     this.mantra.draw();
     this.riposte.draw(r);
+    this.grazeBurst.draw(r);
     this.brush.draw(r, this.real);
     for (let fi = 0; fi < this.forces.length; fi++) {
       const f = this.forces[fi];
@@ -1067,6 +1085,7 @@ export class World implements G {
       race: this.race ? {group:this.race.index+1, lit:this.race.lit, previous:this.race.previous[this.race.index]} : undefined,
       rescued: this.rescued, ripostes: this.riposte.count,
       rush: this.riposte.rush / 5, charge: this.riposte.charge / 12,
+      feathers: this.grazeBurst.feathers, grazeReady: this.grazeBurst.ready, focusing: p.focus,
       brushResult: finished ? finished.kind === 'bridge' ? '护送过桥' : '已落笔' : undefined,
       score: this.score, hiScore: this.hiScore, lives: Math.max(0, p.lives), bombs: p.bombs,
       ink: p.ink, inkReady: !finished && p.alive && p.entering <= 0 && p.bombT <= 0 && p.ink >= this.progression.brushMods.minInk, power: p.power, weapon: p.weapon, missile: p.missile,

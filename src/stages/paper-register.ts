@@ -48,6 +48,8 @@ export class PaperRegister {
   // 召出神兽前仍能看见名签。神兽出手时只在确实撕令的瞬间叠画卷轴。
   get present() { return this.tearing || this.left>0 && !this.w.mantra.cast?.released; }
   private order = 1;
+  private loosenedUntil = 0;
+  get loosened() { return this.w.t < this.loosenedUntil; }
   lit = -1;
   goal:Point = {x:X,y:900};
   progress = 0;
@@ -58,7 +60,9 @@ export class PaperRegister {
 
   private get hint() {
     if (!this.left) return;
-    if (!this.canTrace) return '横划或射掉名字 · 剩 ' + this.left + ' 行';
+    if (this.rows[0].part.data.shotArmor === undefined) return '横划或射掉名字 · 剩 ' + this.left + ' 行';
+    if (this.loosened) return '封绳已断 · 射击名字';
+    if (!this.canTrace) return '横划名字，或打碎官印';
     const action = this.harbor.durability<100 ? '圈印补甲' : '圈印回墨';
     const device = this.w.input.device;
     if (device==='touch') return action + ' · 横划除名';
@@ -77,6 +81,7 @@ export class PaperRegister {
       part.phaseLock = true;
       part.data.contentRole = 'part';
       part.data.paperOwner = head;
+      part.data.shotArmor = .22;
       part.data.brushRadius = 2;
       part.data.name = name;
       return {part,name,burnedAt:Infinity};
@@ -113,6 +118,13 @@ export class PaperRegister {
   private clearStamp(outcome:'break'|'catch'|'expire') {
     const {w,stamp} = this;
     if (!stamp) return;
+    // 划掉被追的名字也会撤印。只有拦截官印本身才绷断两道封绳。
+    if (outcome === 'catch' || outcome === 'break' && stamp.hp <= 0 && !this.landed) {
+      this.loosenedUntil = w.t + 2.25;
+      for (const {part} of this.rows) if (part.hp > 0) {
+        w.fx.burst(part.x,part.y,9,128,[1.75,1.24,.45]);
+      }
+    }
     if (outcome==='catch') {
       // 圈中时笔锋可能已经将大印打到零血。原印转为无碰撞的饰件，杜绝再被子弹或泼墨选中。
       stamp.data.decorative = stamp.invulnerable = stamp.def.noCollide = true;
@@ -162,6 +174,7 @@ export class PaperRegister {
       return;
     }
     const age = w.t-this.stampAt;
+    stamp.data.shotArmor = age < FLIGHT ? .45 : 1;
     const center = this.lit === 1 ? w.player : ship;
     const lock = 1.25, warn = 1.45 * w.difficulty.warn;
     if (age < lock) this.goal = {x:center.x,y:center.y};
@@ -207,8 +220,10 @@ export class PaperRegister {
     }
     if (!w.brush.active) w.player.ink = Math.max(w.player.ink,.42);
     let cut = false;
-    for (const row of this.rows) {
+    for (const [index,row] of this.rows.entries()) {
       const p = row.part;
+      // 悬印追谁，哪条绳就松一分。截印后两条一起松开。横划、大招和停火补救保留原判定。
+      p.data.shotArmor = !armed ? undefined : this.loosened ? .72 : this.lit === index ? .4 : .22;
       if (p.hp <= 0 && !Number.isFinite(row.burnedAt)) {
         p.data.decorative = true;
         row.burnedAt = w.t;

@@ -171,6 +171,12 @@ function pilgrimage() {
       if (d.storm === 'seal' && cue.age > .6) circle(cue, 100);
       return steer(d.storm === 'link' ? 450 : cue.x);
     } else if (w.bossE) {
+      // 纸龙藏到卷轴后面时，照屏幕的横划箭头逐行除名。笔还没就绪就对准名签射击。
+      const row = live.find(n => n.def.sprite === 'pd-register' && n.alpha > 0 && !n.data.decorative);
+      if (row) {
+        line(row.x-105, row.y, row.x+105, row.y);
+        return steer(row.x, 830);
+      }
       const marked = live.filter(n => n !== w.bossE && n.alpha > 0 && n.data.weakWeapon && n.data.weakLabel);
       const target = d?.cue === 'arrayEye' ? cue : marked[0];
       if (w.bossE.data.offer) {
@@ -185,7 +191,25 @@ function pilgrimage() {
     steer(450 + 245 * Math.sin(w.t * .86), 930 + 55 * Math.sin(w.t * .7));
   }
 
-  let stage, started, checkpoint;
+  // 把实战时序和升级拿到的时机记在报告内。只统计可见威胁，不干预飞行决策。
+  let stage, started, checkpoint, wave;
+  const flights = new Set(), lasers = new Set(), crossed = new Set();
+  function observe() {
+    wave.frames++;
+    for (const b of w.bullets.list) {
+      if (b.dead || b.x < 0 || b.x > 900 || b.y < 0 || b.y > 1200 || b.age <= b.delay) continue;
+      if (!flights.has(b.flightId)) {
+        flights.add(b.flightId);
+        wave.shots++;
+      }
+      if (b.y >= 760 && !crossed.has(b.flightId)) {
+        crossed.add(b.flightId);
+        wave.low++;
+      }
+    }
+    for (const l of w.lasers) if (!lasers.has(l)) { lasers.add(l); wave.beams++; }
+    wave.kills = w.kills - wave.start;
+  }
   const finalPhases = { SPARROW: 6, MIRAGE: 5, PENG: 2 };
   const stamp = (id = w.currentCheckpoint) => Math.round((frame - started) / 6) / 10 + 's ' + id;
   confirm();
@@ -195,14 +219,19 @@ function pilgrimage() {
     if (g.state === 'playing') {
       if (stage?.stage !== w.stageIndex) {
         started = frame;
-        stage = { stage: w.stageIndex, encounters: 0, deaths: [], continues: [], strokes: 0, bombs: 0, choices: [], events: [] };
+        stage = { stage: w.stageIndex, encounters: 0, deaths: [], continues: [], strokes: 0, bombs: 0, choices: [], events: [], waves: [] };
+        wave = undefined;
+        flights.clear(); crossed.clear(); lasers.clear();
         stages.push(stage);
       }
       if (checkpoint !== w.currentCheckpoint) {
         checkpoint = w.currentCheckpoint;
         if (/^[WE]\d+$/.test(checkpoint)) stage.encounters++;
         else if (checkpoint) stage.events.push(stamp());
+        wave = { id:checkpoint, power:p.power, arrows:p.missile, frames:0, shots:0, low:0, beams:0, start:w.kills, kills:0 };
+        if (checkpoint) stage.waves.push(wave);
       }
+      if (wave) observe();
       if (frame % 6 === 0) fly();
       if (pen && w.brush.active) w.brush.pointerMove(1, ...pen.sample(++pen.i), pen.i === pen.steps);
       if (!w.brush.active) pen = undefined;

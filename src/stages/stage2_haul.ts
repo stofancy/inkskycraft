@@ -1,6 +1,6 @@
 import type { Co, G } from '../game/api';
 import type { Enemy } from '../game/enemy';
-import { STAGE2_ENEMIES } from './stage2_enemies';
+import { clearShot, STAGE2_ENEMIES } from './stage2_enemies';
 import type { Escort } from './stage2_rescue';
 
 type Kind = keyof typeof STAGE2_ENEMIES;
@@ -21,6 +21,17 @@ export interface Haul {
 }
 export const FLOAT_RADIUS = 42;
 
+// 两个弯道各有一对前锋。第一弯交叉掠射，出弯时沿两岸下压，打破灯船即可消弹。
+function* broadside(g: G, e: Enemy, dir: number, turn: boolean): Co {
+  e.glow = 2;
+  yield* g.wait(.46 * g.difficulty.warn);
+  e.glow = 1;
+  if (e.data.decorative || !clearShot(e, g)) return;
+  g.shoot(e.x, e.y, Math.PI/2 + dir * (turn ? .5 : -.15), 304, {
+    shape: turn ? 'crystal' : 'rice', color: turn ? 'cyan' : 'amber', size: 11, life: 4,
+  });
+}
+
 // 两翼贴水入场，船头已经在江面上。起飞后直穿对岸，不等上一只离场才放下一只。
 function launch(g: G, wave: HaulWave, side: number, casting: boolean) {
   const count = Math.round(wave.bodies * g.difficulty.quantity);
@@ -38,6 +49,7 @@ function launch(g: G, wave: HaulWave, side: number, casting: boolean) {
         e.vx = -dir * (casting ? 178 : 330);
         e.vy = (casting ? 74 : 125) + dir * 32;
         e.angle = Math.atan2(-e.vx, e.vy);
+        if (!casting && row === 0) e.run(broadside(g, e, dir, wave.haul === 'turn'));
       } else {
         e.scaleX = e.scaleY = 1.35;
         e.data.weakWeapon = casting ? 'purple' : 'red';
@@ -54,6 +66,8 @@ function* cast(g: G, boat: Enemy, side: number, fleet: Enemy[], returning: boole
     side, endX: 450 - side * 218, prize: returning ? 'bomb' : 'missile',
     timeLeft: 1, sweep: 0, lineY: 642, caught: 0,
   };
+  // 船工重新放网时捞走上个弯道的残弹，第二次横渡仍可按原路线进行。
+  if (returning) g.clearBullets(false);
   boat.data.cue = 'haul';
   boat.data.net = net;
   boat.mirror = side > 0;

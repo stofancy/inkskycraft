@@ -2,7 +2,7 @@
 import { clamp } from '../core/math';
 import type { Co, G, Laser } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
-import { STAGE2_ENEMIES } from './stage2_enemies';
+import { clearShot, STAGE2_ENEMIES } from './stage2_enemies';
 import { intercept, type Escort } from './stage2_rescue';
 
 type Kind=keyof typeof STAGE2_ENEMIES;
@@ -40,6 +40,22 @@ function rider(g:G,kind:Kind,x:number,y:number):Enemy {
   });
 }
 
+// 镜鱼的两排旋翼轮流压向河心。先打前锋可拆掉该路，破镜后下一排失去青色倒影。
+function* mirrorWing(g:G,e:Enemy,leader:Enemy,side:number):Co{
+  e.glow=2;
+  const delay=.54*g.difficulty.warn;
+  if(!leader.dead && !leader.sealed)g.fx.charge(900-e.x-e.vx*delay,e.y+e.vy*delay,38,delay,[.28,1.3,1.5]);
+  yield* g.wait(delay);
+  e.glow=1;
+  if(e.data.decorative || !clearShot(e,g))return;
+  const a=Math.PI/2+side*.4;
+  g.shoot(e.x,e.y,a,325,{shape:'needle',color:'violet',size:11});
+  if(!leader.dead && !leader.sealed){
+    g.shoot(900-e.x,e.y,Math.PI-a,325,{shape:'needle',color:'cyan',size:11,
+      update(){if(leader.dead || leader.sealed)return false;}});
+  }
+}
+
 // 分两批从侧岸掠过。护航机有机身判定，但不会在下游盘旋、叠加上一轮的瞄准弹。
 function* escorts(g:G,w:ChaseWave,side:number,fleet:Enemy[],clearBank:boolean):Co{
   const n=Math.round(w.bodies*g.difficulty.quantity)-1;
@@ -51,6 +67,7 @@ function* escorts(g:G,w:ChaseWave,side:number,fleet:Enemy[],clearBank:boolean):C
     const y=(i<group?60:120)+j*58;
     const e=rider(g,w.main,450+d*(476+j*12),y);
     fleet.push(e);
+    if(w.leader==='mirrorfish' && (j===1 || j===3))e.run(mirrorWing(g,e,fleet[0],d));
     if(clearBank){
       e.vx=-d*155;
       e.vy=125;
@@ -143,10 +160,27 @@ function* enterChannel(g:G,w:ChaseWave,leader:Enemy,escort?:Escort):Co{
   leader.vy=leader.def.ground ? 0 : 84;
   if(w.leader==='mirrorfish'){
     g.laser(leader.x,leader.y,g.aim(leader.x,leader.y),{warn:1.28,duration:.42,width:12,color:'cyan',follow:leader});
+  }else if(w.leader==='lampboat'){
+    // 横渡时依次放灯，留下冲向下游的斜排。可以等它经过再击破，借灯船清掉整排。
+    const lamps=Math.round(6*g.difficulty.count);
+    for(let i=0;i<lamps;i++){
+      if(g.player.y>leader.y+150)g.shoot(leader.x,leader.y,Math.PI/2,90,{
+        shape:'orb',size:13,color:'amber',delay:.42,accel:205,maxSpeed:390,life:3.8,
+      });
+      yield* g.wait(.35);
+    }
   }else{
-    const narrow=w.leader==='taxcrab';
-    const angle=narrow && escort ? Math.PI/2 : g.aim(leader.x,leader.y);
-    g.fan(leader.x,leader.y,angle,narrow?7:5,narrow?.86:.66,350,{shape:'crystal',color:'cyan',life:3.64});
+    // 追船横移时再次张钳。记住进水道时的机位，守住缺口也能过，船工在时留出对岸。
+    const axis=escort ? Math.PI/2 : g.aim(leader.x,leader.y);
+    const arms=Math.round(3*g.difficulty.count);
+    for(let i=0;i<arms;i++){
+      if(g.player.y>leader.y+150)for(const d of [-1,1]){
+        g.shoot(leader.x,leader.y,axis+d*(.21+i*.14),350,{
+          shape:'crystal',color:'cyan',size:11,life:3.64,
+        });
+      }
+      yield* g.wait(.22);
+    }
   }
 }
 

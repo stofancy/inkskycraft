@@ -114,6 +114,10 @@ export interface HudState {
   chain?: number;
   chainLeft?: number;
   graze: number;
+  /** 擦弹攒下的金羽。满三枚时，在战斗中重新按下集中反击。 */
+  feathers?: number;
+  grazeReady?: boolean;
+  focusing?: boolean;
   /** 当前金印奖牌面值。 */
   medalValue: number;
   stage: number;

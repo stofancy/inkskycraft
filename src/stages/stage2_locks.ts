@@ -1,4 +1,4 @@
-import { Ease, lerp } from '../core/math';
+import { clamp, Ease, lerp } from '../core/math';
 import type { Co, G, PhaseOpts } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { turnTide } from './stage2_tide';
@@ -9,6 +9,7 @@ export const pearl: EnemyDef={...lock,sprite:'b_mirage_pearl',radius:40};
 
 export function part(g:G,parent:Enemy,at:[number,number]|string,weapon:'red'|'blue'|'purple',label:string,hp:number,def=lock){
   const n=g.attach(parent,{...def,hp},at);
+  if(def===lock)n.def.sealBreak=true;
   n.scaleX=n.scaleY=def===lock ? 1.35 : def===core ? 1.22 : 1;
   n.data.contentRole='part';
   n.data.weakWeapon=weapon;
@@ -24,7 +25,30 @@ export function mark(body:Enemy,kind:string,parts:Enemy[]){
 
 export const finished=(n:Enemy)=>n.dead || n.sealed>0;
 
-export function lockHint(kind:'chain'|'hinge'|'lock'|'brace',left:number) {
+// 锁和珠沿水道露出正面。贴着预警线一侧仍可打满，横移出射界时平滑减伤。
+// 与攻击共用阶段作用域，停火补救、下一轮复用塔心和实珠时均恢复原状。
+export function* lineUp(g:G,parts:Enemy[],width=94):Co {
+  try{
+    for(;;){
+      for(const n of parts)if(!n.dead){
+        const dx=Math.abs(g.player.x-n.x);
+        const aim=clamp(2-dx/width,0,1);
+        const open=n.data.charging || n.data.volley;
+        n.data.shotArmor=lerp(.32,1,aim)*(open ? 1.5 : 1);
+        n.glow=(open ? 2 : 1)+.5*aim;
+      }
+      yield;
+    }
+  }finally{
+    for(const n of parts){
+      n.data.shotArmor=n.data.charging=undefined;
+      n.glow=1;
+    }
+  }
+}
+
+export function lockHint(kind:'chain'|'hinge'|'lock'|'brace',left:number,armed=false) {
+  if(armed)return kind==='chain' ? `圈链或瞄准亮链 · 剩 ${left} 道` : `圈锁或瞄准亮锁 · 剩 ${left} 把`;
   if(kind==='chain')return `圈链或射击 · 剩 ${left} 道`;
   if(kind==='brace')return `圈镜架或射击 · 剩 ${left} 座`;
   return `圈锁或射击 · 剩 ${left} 把`;
@@ -35,7 +59,8 @@ export function* dismantle(g:G,body:Enemy,parts:Enemy[],kind:'chain'|'hinge'|'lo
   attack:()=>Co,onBreak:(n:Enemy,index:number,first:boolean)=>void):Co {
   const total=parts.reduce((sum,n)=>sum+n.maxHp,0);
   const opened=new Set<Enemy>();
-  function* monitor():Co {
+  function* monitor(armed:boolean):Co {
+    body.data.hudHint=lockHint(kind,parts.length-opened.size,armed);
     for(;;){
       // 同一笔打破两侧时，从战机更靠近的一岸下水。
       const fresh=parts.filter(n=>!opened.has(n)&&finished(n));
@@ -48,21 +73,21 @@ export function* dismantle(g:G,body:Enemy,parts:Enemy[],kind:'chain'|'hinge'|'lo
       const remaining=parts.reduce((sum,n)=>sum+(n.dead?0:n.hp),0);
       body.hp=Math.ceil(body.maxHp*remaining/total);
       if(!remaining)return;
-      if(fresh.length)body.data.hudHint=lockHint(kind,parts.length-opened.size);
+      if(fresh.length)body.data.hudHint=lockHint(kind,parts.length-opened.size,armed);
       yield;
     }
   }
   mark(body,kind,parts);
   body.data.objective=true;
-  body.data.hudHint=lockHint(kind,parts.length);
   const broken=yield* g.phase(body,phase,function*(){
     g.fork(attack());
-    yield* monitor();
+    g.fork(lineUp(g,parts));
+    yield* monitor(true);
   });
   if(!broken){
-    g.caption('青璃','水面静了。圈住发亮的地方，或对准它开火！',2.5);
+    g.caption('青璃','水面静了。圈住亮处，或飞近些对准它开火！',2.5);
     g.player.ink=Math.max(.7,g.player.ink);
-    yield* monitor();
+    yield* monitor(false);
   }
   body.data.objective=false;
   body.data.cue=body.data.hudHint=undefined;

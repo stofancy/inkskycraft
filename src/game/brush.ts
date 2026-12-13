@@ -5,7 +5,7 @@ import { firstArtOrigin } from '../art/first-art';
 import { PK } from '../gl/particles';
 import type { Renderer } from '../gl/renderer';
 import { RS } from '../gl/ribbons';
-import type { Enemy } from './enemy';
+import { brushImpact, type Enemy } from './enemy';
 import type { World } from './world';
 import { BANKS, DECK } from './ink-trial';
 import { PLAY_H, PLAY_W } from '../types';
@@ -352,7 +352,8 @@ export class Brush {
     const bb = polyBounds(pts);
     const { width: bw, sealDuration } = w.progression.brushMods;
     // 收笔后留出重新接管飞行的时间。按实际跨度判断，原地反复短划不能凑够长度。
-    if (!w.trial && w.player.alive && Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) >= 120) {
+    const span = Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY);
+    if (!w.trial && w.player.alive && span >= 120) {
       w.player.invuln = Math.max(w.player.invuln, .3);
     }
 
@@ -413,7 +414,7 @@ export class Brush {
         e.data.sealImpactUntil = w.t + sealDuration;
         e.data.sealPhase = e.data.phase;
         sealedEnemies++;
-        w.damage(e, (boss ? 260 : 160) * w.progression.brushMods.damageScale, e.x, e.y, true, 'ink');
+        w.damage(e, (boss ? 260 : 160) * w.progression.brushMods.damageScale * brushImpact(e,true), e.x, e.y, true, 'ink');
       }
       for (let bi = 0; bi < bl.length; bi++) {
         const b = bl[bi];
@@ -474,10 +475,11 @@ export class Brush {
       }
     }
 
-    // 斩击伤害（未被封印的）
+    // 短划按跨度发力，原地涂墨只做轻伤。跨过 72 单位就能击穿阵眼，回笔继承力度。
+    const force = clamp((span - 24) / 48, .1, 1) ** 2;
     for (const e of hitSet) {
       slashed++;
-      w.damage(e, (e.phaseLock ? 90 : 70) * w.progression.brushMods.damageScale, e.x, e.y, true, 'ink');
+      w.damage(e, (e.phaseLock ? 90 : 70) * w.progression.brushMods.damageScale * force * brushImpact(e), e.x, e.y, true, 'ink');
       w.fx.hit(e.x, e.y, [2.6, 0.5, 0.2], 10);
       w.r.fluid.splat({ x: e.x, y: e.y, r: 20, radial: true, vx: 300, ink: [0.02, 0.015, 0.015, 0.6] });
     }
@@ -498,7 +500,7 @@ export class Brush {
     // 成墙后由墙体接管这一笔，朱砂余迹和流体光点都不应盖住拦弹状态。
     if (!loops.length && !w.trial && w.riposte.wall(pts, bb)) this.strokes.pop();
     w.mantra.aimStroke(pts, hitSet, loops);
-    w.progression.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies, loops);
+    w.progression.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies, loops, force);
     w.shop.onBrushRelease(pts, slashed, erased + sealedBullets, sealedEnemies, loops);
     w.combos.record('brushRelease');
     if (sealedEnemies || sealedBullets) w.combos.record('seal');

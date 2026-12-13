@@ -26,6 +26,8 @@ export interface EnemyDef {
   ground?: boolean;
   /** 伤害倍率（<1 为装甲，命中音效变为金属声），默认 1。 */
   armor?: number;
+  /** 专门给画圈拆解的机关。圈内重击仍能一次打掉锁扣，擦边短划不享受。 */
+  sealBreak?: boolean;
   /** 死亡爆炸规模，默认按 hp 推算。 */
   explosion?: ExplosionSize;
   /** 死亡掉落。 */
@@ -55,6 +57,22 @@ export interface EnemyDef {
 export type TweenProp = 'offX' | 'offY' | 'offRot' | 'scaleX' | 'scaleY' | 'alpha' | 'angle';
 
 let nextId = 1;
+
+/** 同一轮散射落在长身、双翼或挂件上，仍算命中同一个首领。普通编队各自结算。 */
+export function salvoTarget(e: Enemy): Enemy {
+  if (e.data.paperOwner) return e.data.paperOwner;
+  let hull = e;
+  while (hull.parent) hull = hull.parent;
+  return hull.def.boss ? hull : e;
+}
+
+/** 首领的甲面只吃部分普通笔伤。画圈打断、横划断链、引雷等由各机关直接处理。 */
+export function brushImpact(e: Enemy, closed = false): number {
+  const hull = salvoTarget(e);
+  if (!hull.def.boss || (closed && e.def.sealBreak)) return 1;
+  // 破绽时落笔更值。瞄准系数只影响枪弹，画笔不要求战机也飞到该列。
+  return (e.data.shotArmor ?? 1) > 1 || e.data.charging ? .62 : .32;
+}
 
 export class Enemy {
   readonly id = nextId++;

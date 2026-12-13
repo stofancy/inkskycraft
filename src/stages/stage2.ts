@@ -76,6 +76,10 @@ function* attack(g:G,w:Attack,side:number,escort?:Escort,openBank=0):Co {
   // 上一拨的慢弹还在过河时，推迟增援。清得快的玩家不必等计时器。
   if(w.formation!=='lantern' && g.bulletCount()>16) yield* g.until(()=>g.bulletCount()<12,1.5);
   const count=Math.round(w.bodies*g.difficulty.quantity);
+  // 入阵靠哪一岸，就从那一岸起涌。整队共用水流，换岸不会带着弹道转向。
+  const tide=openBank ? -openBank : g.player.x<400 ? 1 : g.player.x>500 ? -1 : side;
+  // 镜鱼、网蛛从外岸领飞。飞蛾分双翼入场，前翼亮翅时领队还在场。
+  const moths=w.main==='moth';
   const start=g.t;
   const fleet:Enemy[]=[];
   for(let i=0;i<count;i++){
@@ -86,12 +90,15 @@ function* attack(g:G,w:Attack,side:number,escort?:Escort,openBank=0):Co {
     const spotter=w.lock && i===(w.leader ? 1 : 0);
     const def=STAGE2_ENEMIES[type];
     // 船工拆掉拦截者后，对岸的后续编队只能从半边河道进场。
-    const x=spotter ? 450-side*175 : leader ? 450+side*140 : openBank ? 450-openBank*(50+(pos.x-120)*.43) : pos.x;
+    const x=spotter ? 450-side*175 : leader ? 450+side*(moths?325:140) : openBank ? 450-openBank*(50+(pos.x-120)*.43) : pos.x;
     const enemy=g.spawn(spotter ? {...def,ai:undefined} : def,x,leader&&escort?40:pos.y,e=>{
       e.data.contentRole='normal';e.data.enemyType=type;
-      e.data.entryX=x;e.data.flank=openBank ? -openBank : x<450?1:-1;
-      e.data.amp=w.formation==='cross' ? 115 : 58;
-      e.data.oldX=g.player.x;
+      e.data.tide=tide;
+      e.data.crossFlight=w.formation==='cross';
+      e.data.openBank=openBank;
+      e.data.order=i;
+      e.data.brood=moths;
+      if(i && w.leader)e.data.leader=fleet[0];
     });
     fleet.push(enemy);
     if(spotter)g.fork(lockOn(g,enemy));
@@ -101,7 +108,8 @@ function* attack(g:G,w:Attack,side:number,escort?:Escort,openBank=0):Co {
       enemy.run(enemy.moveTo(guardX,558-i*85,3.2,'linear'));
     }
     if(i===0 && escort) g.fork(intercept(g,escort,enemy));
-    if(i+1<count) yield* g.wait(leader ? .72 : pos.gap);
+    const gap=moths ? (leader ? .06 : i%2 ? .29 : .91) : leader ? .72 : pos.gap;
+    if(i+1<count) yield* g.wait(gap);
   }
   if(w.formation==='lantern'){
     yield* lanternRun(g,side);
@@ -165,13 +173,18 @@ export const STAGE2:StageDef={
         }
         const openBank=saved?.stretch===c ? saved.side : undefined;
         if('haul' in w) yield* haul(g,w,escort);
-        else if('fork' in w) yield* passage(g,w,route,openBank);
+        else if('fork' in w){
+          // 成长选项已经领过时也给选岸留白，封住的飞蛾不会在选路时补射。
+          if(w.fork==='mouth') yield* retreat(g,.22);
+          yield* passage(g,w,route,openBank);
+        }
         else if('chase' in w) yield* chase(g,w,escort);
         else yield* attack(g,w,i%2 ? -bank : bank,i===4 ? escort : undefined,i===5 ? openBank : undefined);
         if(i===5 && !('haul' in w)) escort=undefined;
         if(i===4 && c<3) yield* g.growthChoice(c+1);
-        if(i===1 || i===4 || i===6) g.drop('p',450+(i%3-1)*180,240);
-        if(i===5) g.drop('weapon',450,260);
+        const behind=g.player.power<Math.min(8,c+6);
+        if(i===1 || i===4 || i===6) g.drop(behind?'p':'medal',450+(i%3-1)*180,240);
+        if(i===5) g.drop(behind?'weapon':g.player.ink<.5?'ink':'medal',450,260);
       }
       if(!g.seekingCheckpoint){
         if(c!==3) yield* g.waitClear(3);

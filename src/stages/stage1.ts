@@ -3,7 +3,7 @@ import type { Co, G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import type { StageDef } from './types';
 import { Chariot, Convoy, Crane, Gunship, Hornet, Kite, Turret, Turtle } from './stage1_enemies';
-import { ArrayDisc, BellBoat, BridgeBreaker, DartSkater, InkOtter, InkSnail, LanternFox, MountainApe, SealBee, ShieldKite, Swallow, SwordShuttle } from './stage1_extra';
+import { ArrayDisc, BellBoat, bellRank, watchMountainBeams, BridgeBreaker, DartSkater, InkOtter, InkSnail, LanternFox, MountainApe, SealBee, ShieldKite, Swallow, SwordShuttle } from './stage1_extra';
 import { Serpent, Sparrow } from './stage1_boss';
 import { armoredConvoy } from './stage1_convoy';
 import { carryStone, shieldPass } from './stage1_stone';
@@ -141,16 +141,25 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
   const gate = formation === 'gate';
   // 收掉阵盘的慢弹。灯狐接管这一队的射击，玩家能从灯线上看清要先打谁。
   if (leader === LanternFox) g.clearBullets(false);
+  // 侧路的领队从火力线外切入。玩家可诱导它走另一边，提前横移迎击。
+  const flank = g.player.x < 450 ? 1 : g.player.x > 450 ? -1 : index % 2 ? 1 : -1;
   const guns: Enemy[] = [];
   const front = formation === 'tow' ? 3 : leader === Turret || formation === 'cross' ? 2 : 1;
   for (let i = 0; i < count; i++) {
     const j = i - front;
-    const def = j < 0 ? leader : j % 3 === 1 ? escort : main;
+    // 盾翼后每对只跟一艘剑梭，左右交替点名，避免三道预警同时追着机心。
+    const isEscort = main === SwordShuttle ? j % 4 === 1 || j % 4 === 2 : j % 3 === 1;
+    const def = j < 0 ? leader : isEscort ? escort : main;
     const side = (j < 0 ? i : j) % 2 ? -1 : 1;
     const row = Math.floor(j / 2) % 4;
     let x = 450;
     if (def === Turret) x -= i < 2 ? side * (gate ? 175 : 265) : 0;
-    else if (j >= 0) {
+    else if (j < 0) {
+      if (def === Chariot || def === ArrayDisc || def === LanternFox) x += flank * 175;
+      if (def === ShieldKite) x += flank * 258;
+      if (def === InkSnail || def === SealBee || def === Turtle) x += flank * 140;
+      if (def === BridgeBreaker) x += (formation === 'fan' ? -1 : 1) * 210;
+    } else {
       if (formation === 'sweep') x = 120 + ((index % 2 ? j : 6 - j % 7) % 7) * 110;
       else if (formation === 'pincer') x -= side * (315 - row * 65);
       else x -= side * (90 + row * 72);
@@ -170,7 +179,9 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
       e.data.fireAt = .85;
       if (leader === LanternFox && j >= 0) e.data.fire = false;
       e.data.volleys = 1;
-      e.data.hold = 5;
+      if (def === Chariot) e.data.crossfire = escort === Crane;
+      if (def === InkSnail) e.data.sweep = formation === 'sweep';
+      if (def === ArrayDisc) e.data.pincer = formation === 'pincer';
       e.data.weakWeapon = def === Crane || def === Kite ? 'purple' : def === Turtle || def === Chariot || def === Turret ? 'red' : 'blue';
       if (def === Turret && supply) {
         e.data.linkTo = supply.id;
@@ -186,6 +197,7 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
       }
     });
     if (def === Turret) guns.push(enemy);
+    if (def === SwordShuttle || def === ArrayDisc || def === BridgeBreaker) g.fork(watchMountainBeams(enemy));
     if (i + 1 < front) continue;
     if (gate && i + 1 === front) g.fork(breakGate(g, guns));
     if (i + 1 === front && g.rescued) {
@@ -193,12 +205,17 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
       else if (formation === 'tow') g.fork(towGuns(g, guns));
     }
     const regroup = j === Math.floor((count - front) / 2) - 1;
-    if (i + 1 < count) yield* g.wait(regroup ? 1.05 : gate ? .72 : formation === 'sweep' ? .33 : .4);
+    if (i + 1 < count) {
+      // 夹击时两翼几乎同时到场，给下一对留出转身的空当。
+      const paired = formation === 'pincer' || formation === 'cross';
+      const gap = paired ? (j % 2 === 0 ? .1 : .65) : gate ? .72 : formation === 'sweep' ? .33 : .4;
+      yield* g.wait(regroup && (!paired || j % 2 === 1) ? 1.05 : gap);
+    }
   }
 }
 
 function* encounter(g: G, index: number): Co {
-  const { bodies, formation } = STAGE1_ENCOUNTERS[index];
+  const { bodies, formation, leader, main, escort } = STAGE1_ENCOUNTERS[index];
   const count = Math.round(bodies * g.difficulty.enemyCount);
   const start = g.t;
   const gate = formation === 'gate';
@@ -210,6 +227,7 @@ function* encounter(g: G, index: number): Co {
     e.glow = 2;
   }) : undefined;
   if (formation === 'rank') yield* convoy(g, index, count);
+  else if (leader === BellBoat) yield* bellRank(g, index, count, main, escort);
   else yield* formationWave(g, index, count, supply);
   // 给慢弹留出躲避空间。残兵及时撤走，避免旧炮跨场偷袭，清得快则直接推进。
   yield* g.until(() => !g.liveEnemies().some(e => e.data.encounter === index && (!supply || !e.data.disabled)),
@@ -280,12 +298,13 @@ export const STAGE1: StageDef = {
         if (index === 0) yield* saveWorkers(g);
         if (g.seekingCheckpoint) continue;
         if (round === 2 && (chapter === 1 || chapter === 2)) yield* growth(g, chapter + 1);
-        if (round === 3 && chapter % 2 === 0) g.drop('missile', chapter === 0 ? 300 : 600, 500);
-        if (round === 2) g.drop('weapon', 450, 520);
+        if (round === 3 && chapter % 2 === 0) g.drop(g.player.missile < 2 ? 'missile' : 'medal', chapter === 0 ? 300 : 600, 500);
+        // 关口和护桥都能拿火力，漏拾后在队中和队尾各有一次补给机会。
+        if (round === 2) g.drop(g.player.power < chapter + 3 ? 'weapon' : 'medal', 450, 520);
       }
       if (!g.seekingCheckpoint) {
         g.clearBullets();
-        g.drop('p', 450, 480);
+        g.drop(g.player.power < chapter + 3 ? 'p' : 'medal', 450, 480);
         g.player.ink = Math.max(g.player.ink, .75);
       }
       if (chapter === 2 && g.checkpoint('SERPENT')) {

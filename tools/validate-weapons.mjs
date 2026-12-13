@@ -128,7 +128,7 @@ try {
     tank(300);
     tank(510, 230);
     tank(710, 570);
-    const chain = volley('ink');
+    const chain = volley('neutral');
 
     // 从实际送绘的主干、光带和羽光读取端点，避免只测内部标志位。
     function draw() {
@@ -192,18 +192,20 @@ try {
     step(1);
     const changed = draw();
     // 一轮八矢。首轮只分两矢给刚露面的小队，余矢牵制两翼。
-    const checkHoming = (age, flank) => {
+    const checkHoming = (age, flank, squad = false) => {
       setup('blue', 1, []);
       p.missile = 4;
       const center = tank(580);
       center.age = age;
+      if (squad) center.data.contentRole = 'normal';
       const wings = flank ? [tank(630, 155), tank(630, 745)] : [];
       for (const e of wings) e.age = 1;
       step(10);
       const shots = p.shots.filter(s => s.kind === 1);
       return [shots.length, ...[center, ...wings].map(e => shots.filter(s => s.target === e).length)];
     };
-    const locks = { fresh: checkHoming(0, false), open: checkHoming(1, false), wing: checkHoming(0, true) };
+    const locks = { fresh: checkHoming(0, false), open: checkHoming(1, false), wing: checkHoming(0, true),
+      entry:checkHoming(0,true,true), visible:checkHoming(.6,false,true), formed:checkHoming(1.4,false,true) };
     return { runs, beam, marks, feathers, chain, thunder, locks,
       shield: { stop, blocked, untouched, through, open, changed } };
   });
@@ -252,6 +254,9 @@ try {
   assert.deepEqual(result.locks.fresh, [8, 2]);
   assert.deepEqual(result.locks.open, [8, 8]);
   assert.deepEqual(result.locks.wing, [8, 2, 3, 3]);
+  assert.deepEqual(result.locks.entry, [8, 0, 4, 4]);
+  assert.deepEqual(result.locks.visible, [8, 1]);
+  assert.deepEqual(result.locks.formed, [8, 8]);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ samples: runs.length * 8, beam, marks, feathers, chain,
     locks: result.locks, contourDamage: thunder.contact, beamStop: shield.stop.y, through: shield.through }));

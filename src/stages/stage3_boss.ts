@@ -45,7 +45,11 @@ function raise(g: G, parts: Enemy[], angle: number, sec: number) {
 function* gaze(g: G, body: Enemy): Co {
   const eyes = pair(g, body, Eye, 'eyeL', 'red', '断眼停光', 'eye');
   body.invulnerable = false;
-  body.data.weakLabel = '破眼，留一侧空路';
+  body.data.weakLabel = '打亮眼，断光柱';
+  for (const n of eyes) {
+    n.tint = [.62, .81, .94];
+    n.data.shotArmor = .5;
+  }
   yield* g.phase(body, { hp: 1050, time: 23, name: '北冥开眼' }, function* () {
     for (let i = 0; ; i++) {
       const eye = eyes[i % 2];
@@ -54,6 +58,8 @@ function* gaze(g: G, body: Enemy): Co {
         continue;
       }
       eye.glow = 3;
+      eye.tint = [1.18, 1.4, 1.34];
+      eye.data.shotArmor = 1.12;
       const d = eye.mirror ? 1 : -1;
       g.fork(body.tween('angle', -d * .115, .62));
       yield* body.moveTo(450 + d * 44, 177, .66);
@@ -65,6 +71,8 @@ function* gaze(g: G, body: Enemy): Co {
       if (!eye.dead) {
         g.fan(eye.x, eye.y, PI / 2 + d * .45, 8, .59, 174, { color: 'cyan', shape: 'rice' });
         eye.glow = 1;
+        eye.tint = [.62, .81, .94];
+        eye.data.shotArmor = .5;
         yield* g.wait(.6);
       }
       yield* g.wait(.84 / g.difficulty.aggression);
@@ -275,6 +283,10 @@ function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
       body.data.weakLabel = '断翼，打开一侧风路';
     } else if (!w.dead) {
       const d = w.mirror ? 1 : -1;
+      // 收拢的羽片遮住翼根，抬翼蓄风时反而露出破绽。等它放完再换边就错过了。
+      body.data.weakLabel = (d < 0 ? '左翼' : '右翼') + '蓄风 · 打亮翼';
+      w.data.shotArmor = 1.6;
+      w.tint = [1.42, 1.14, .86];
       w.glow = 2.25;
       g.fork(body.tween('angle', d * .07, .63));
       raise(g, [w], .21, .65);
@@ -291,6 +303,8 @@ function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
         }
         yield* g.until(() => w.dead, 1.12 * g.difficulty.warn + .44);
         if (!w.dead) {
+          w.data.shotArmor = undefined;
+          w.tint = [1, 1, 1];
           w.glow = 1;
           raise(g, [w], -.17, .23);
           const p = w.anchor('gun2');
@@ -555,6 +569,11 @@ export const Peng: EnemyDef = {
     if (start <= 1) {
       for (const w of wings) w.invulnerable = false;
       yield* g.phase(e, { hp: 1380, time: 29, name: '鹏断律' }, () => wingbeat(g, e, wings, ally));
+    }
+    for (const w of wings) {
+      w.data.shotArmor = undefined;
+      w.tint = [1, 1, 1];
+      w.glow = 1;
     }
     e.data.brokenWings = g.chapterPath.brokenWings = wings.map(w => w.dead);
     e.invulnerable = e.data.decorative = true;

@@ -30,6 +30,22 @@ function* hammerBeat(g: G, body: Enemy): Co {
   }
   body.data.hudHint = '打断亮起的锤';
   yield* g.phase(body, { hp: 880, time: 22, name: '雷公双锤' }, function* () {
+    // 收锤护身，举锤露出锤柄。落雷时让出竖线，雷息后仍有一拍可追打。
+    g.fork((function* (): Co {
+      try {
+        while (true) {
+          body.data.shotArmor = pair.some(h => h.dead) ? .85 : .61;
+          for (const h of pair) {
+            const aligned = Math.abs(g.player.x - h.x) < 66;
+            h.data.shotArmor = h.frame ? (aligned ? 1.85 : .58) : (aligned ? .9 : .35);
+          }
+          yield;
+        }
+      } finally {
+        body.data.shotArmor = undefined;
+        for (const h of pair) h.data.shotArmor = undefined;
+      }
+    })());
     yield* stormSupport(g, pair, '雷锤');
     body.invulnerable = false;
     for (let i = 0; ; i++) {
@@ -41,13 +57,14 @@ function* hammerBeat(g: G, body: Enemy): Co {
       const d = i % 2 ? 1 : -1;
       const restX = h.offX, restY = h.offY, tilt = -d * .21;
       // 抵消抬臂后机体倾斜带来的横移，落锤和预警始终在同一条竖线上。
+      body.data.hudHint = '对准亮锤，落雷前横移';
       h.frame = 1;
       h.glow = 2.7;
       g.fork(h.tween('offX', restX - 34 * Math.tan(tilt), .52, 'outCubic'));
       g.fork(h.tween('offY', restY - 34, .52, 'outCubic'));
       g.fork(h.tween('offRot', -tilt, .48));
       g.fork(body.tween('angle', tilt, .56));
-      yield* body.moveTo(450 + d * 85, 220, .6);
+      yield* body.moveTo(450 + d * 26, 220, .6);
       if (h.dead) continue;
       const x = h.x;
       g.fx.charge(x, h.y, 80, .88, [1.6, .75, .22]);
@@ -68,6 +85,12 @@ function* hammerBeat(g: G, body: Enemy): Co {
       }
       yield* g.wait(.46);
       beam.kill();
+      if (!h.dead) {
+        body.data.hudHint = '回到锤下追打';
+        g.fx.burst(h.x, h.y, 12, 105, [1.65, .85, .3]);
+        yield* g.until(() => h.dead, .86);
+      }
+      body.data.hudHint = '打断亮起的锤';
       h.frame = 0;
       h.glow = 1;
       g.fork(body.tween('angle', 0, .46));
@@ -152,12 +175,35 @@ export const Leigong: EnemyDef = {
       g.fork((function* (): Co {
         while (!drum.dead) { e.hp = e.maxHp * drum.hpFrac; yield; }
       })());
-      for (let i = 0; ; i++) {
-        yield* doubleBeat(g, drum);
-        yield* strikePart(g, drum);
-        if (drum.dead) return;
-        g.fork(drum.tween('offRot', (i + 2) * PI, .8));
-        yield* e.moveTo(i % 2 ? 565 : 335, 222, .85);
+      try {
+        for (let i = 0; ; i++) {
+          // 两击蓄雷时鼓面收紧。枪弹仍能磨损，接引的雷和画笔直接命中鼓心。
+          e.data.hudHint = '两拍后引雷，横移避开';
+          drum.data.shotArmor = .3;
+          drum.tint = [.74, .68, .92];
+          yield* doubleBeat(g, drum);
+          const struck = yield* strikePart(g, drum);
+          if (drum.dead) return;
+
+          // 雷劈中鼓座会让它定在原地。错过接雷时，鼓座带着破绽摆向另一侧。
+          e.data.hudHint = struck ? '雷破鼓面，打鼓心' : '鼓心移位，追着打';
+          drum.data.shotArmor = struck ? 1.7 : .8;
+          drum.tint = [1.45, 1.12, .8];
+          drum.glow = 2;
+          g.fx.shockwave(drum.x, drum.y, 165, 4, .34);
+          const bank = i % 2 ? 600 : 300;
+          if (!struck) g.fork(e.moveTo(bank, 222, .88, 'inOutQuad'));
+          yield* drum.tween('offY', 240, .32, 'outBack');
+          yield* g.wait(.68);
+          g.fork(drum.tween('offRot', (i + 2) * PI, .8));
+          g.fork(drum.tween('offY', 175, .72, 'inOutQuad'));
+          if (struck) yield* e.moveTo(bank, 222, .85, 'inOutQuad');
+          else yield* g.wait(.85);
+        }
+      } finally {
+        drum.data.shotArmor = undefined;
+        drum.tint = [1, 1, 1];
+        drum.glow = 1;
       }
     });
     e.data.objective = false;

@@ -1,7 +1,7 @@
 import type { Co, G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { cutMooring, spawnBoat } from './stage2_rescue';
-import { dismantle, expose, finished, lockHint, mark, part, pearl, shield } from './stage2_locks';
+import { dismantle, expose, finished, lineUp, lockHint, mark, part, pearl, shield } from './stage2_locks';
 import { escortPearl, sendBoats, tideVolleys } from './stage2_tide';
 
 export { Pagoda } from './stage2_pagoda';
@@ -28,6 +28,8 @@ function* reflection(g:G,body:Enemy,jewel:Enemy):Co {
   });
   body.data.bodyPhase='瞄准双波纹';
   yield* expose(g,body,jewel,{hp:490,time:19,name:'听潮辨珠'},function*(){
+    body.data.hudHint='跟紧双波纹，亮起时猛攻';
+    g.fork(lineUp(g,[jewel],52));
     sendBoats(g,ghosts.slice(0,g.rescued),'虚珠');
     for(let k=0;;k++){
       const d=k%2 ? -1 : 1;
@@ -37,8 +39,10 @@ function* reflection(g:G,body:Enemy,jewel:Enemy):Co {
         g.fan(n.x,n.y,DOWN+Math.sign(n.offX)*.22,4,.95,123,{shape:'orb',color:'violet'});
       }
       const angle=g.aim(jewel.x,jewel.y);
+      jewel.data.charging=true;
       g.fx.charge(jewel.x,jewel.y,33,.55,[.4,1.25,1.6]);
       yield* g.wait(.55);
+      jewel.data.charging=false;
       g.fan(jewel.x,jewel.y,angle,5,1.15,163,{shape:'rice',color:'cyan'});
       yield* g.wait(1.25/g.difficulty.aggression);
     }
@@ -69,6 +73,7 @@ function* hinges(g:G,body:Enemy,shells:Enemy[]):Co {
       const n=gates[i];
       if(!finished(n)){
         const shell=shells[i], side=i===0 ? -1 : 1;
+        n.data.charging=true;
         shell.glow=2.1;
         g.laser(n.x,n.y,DOWN,{warn:1.18,duration:.52,width:23,color:'red',follow:n});
         yield* g.until(()=>finished(n),1.18*g.difficulty.warn);
@@ -77,6 +82,7 @@ function* hinges(g:G,body:Enemy,shells:Enemy[]):Co {
           g.fan(n.x,n.y,DOWN+side*.07,7,.67,155,{shape:'petal',color:'violet'});
           g.fx.push(n.x,n.y,0,160,120);
         }
+        n.data.charging=false;
         shell.glow=1;
       }
       yield* g.wait(.76/g.difficulty.aggression);
@@ -110,21 +116,19 @@ function* releaseNames(g:G,body:Enemy):Co {
     try{
       for(let k=0;;k++){
         for(const [i,n] of locks.entries())if(!finished(n)){
-          n.glow=2.5;
           n.data.volley={start:g.t,warn,angle:DOWN-(i-1)*.28,spread:.88,count:5};
         }
         yield* g.wait(warn);
         if(locks.some(n=>!finished(n)))g.sfx('enemy_shot_big');
         for(const n of locks)if(!finished(n)){
           const {angle,count,spread}=n.data.volley;
-          n.glow=1;
           n.data.volley=undefined;
           g.fan(n.x,n.y,angle,count,spread,132,{shape:'orb',color:'violet',angVel:(k%2?1:-1)*.05});
         }
         yield* g.wait(2.45/g.difficulty.aggression-warn);
       }
     }finally{
-      for(const n of locks){n.glow=1;n.data.volley=undefined;}
+      for(const n of locks)n.data.volley=undefined;
     }
   },(n,i)=>{
     if(i===1)g.drop('ink',n.x,n.y+190);

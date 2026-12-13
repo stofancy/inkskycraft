@@ -23,6 +23,7 @@ import { TEST_CHECKPOINTS } from '../stages/checkpoints';
 import { PAPER_PHASES } from '../stages/paper-battle';
 import { defaultTestOptions, PRACTICE_MISSIONS, practiceWaveName } from '../game/test-options';
 import { COMBO_MOVES } from '../game/combos';
+import { GRAZE_ART } from '../game/graze';
 import { ACTIVE_MOVES, quickMoveFor } from '../game/moves';
 import { bindTouchMoves } from './touch';
 import { actionWindow, bombCue, mantraBook, spellAim, spellControls, spellTitle } from './mantra';
@@ -418,8 +419,17 @@ export function createUI(): GameUI & PresentationUI {
       hostR.classList.toggle('touch-input', device === 'touch');
       setText('flyKey', fly);
       setText('pauseKey', pause);
-      setText('switchKey', device === 'touch' ? '' : device === 'gamepad' ? 'Y 换色' : 'V 换色');
     }
+    const focusKey = device === 'touch' ? '集中' : device === 'gamepad' ? 'LT' : 'Shift';
+    const cycleKey = device === 'touch' ? '' : device === 'gamepad' ? 'Y 换色' : 'V 换色';
+    setText('switchKey', s.grazeReady ? (s.focusing ? '松开再按' : focusKey) + ' ' + GRAZE_ART[s.weapon] : cycleKey);
+    const feathers = s.feathers ?? 0;
+    if (prev.feathers !== feathers || prev.weapon !== s.weapon) {
+      prev.feathers = feathers;
+      R.wseal.dataset.feathers = String(feathers);
+      R.wseal.setAttribute('aria-label', GRAZE_ART[s.weapon] + ' · 擦弹金羽 ' + feathers + ' / 3');
+    }
+    toggle('feather', R.switchKey, 'lit', !!s.grazeReady);
     const brushHint = device === 'touch' ? '滑动左侧摇杆，在战场画墨' : device === 'gamepad' ? '按住 RT 用摇杆运笔' : '鼠标拖画或 C + 方向键';
     const guard = s.activeMoves?.moves.find(m => m.id === 'guard');
     const guardKey = device === 'touch' ? '点按' : device === 'gamepad' ? 'L3' : 'E';
@@ -1263,7 +1273,7 @@ export function createUI(): GameUI & PresentationUI {
       const fire = settings.autoFire ? '有敌人时自动射击' : '按住「射击」连续开火';
       const guide = [
         ['飞行', '左下滑动，松手停下'], ['射击', fire], ['一笔', '右手在战场拖画，松手落笔'],
-        ['集中', '按住慢飞，松手恢复'], ['护身', '显示「可反击」时点，接到才耗墨'], ['换色', '主炮和泼墨一起切换'],
+        ['集中', '按住慢飞，满三羽时点按回击'], ['护身', '显示「可反击」时点，接到才耗墨'], ['换色', '主炮和泼墨一起切换'],
         ['泼墨', '耗一发清弹，中弹即点自救'], [selectedMove()?.name.slice(-2) ?? '招式', selectedMove() ? '轻点出招，在暂停页换招' : '按方向指令后点按出招'],
       ];
       how.innerHTML = touch
@@ -1470,7 +1480,8 @@ export function createUI(): GameUI & PresentationUI {
   <div><b>泼</b><span><span class="spell-advice"></span>
     <span class="spell-names">${(['red', 'blue', 'purple'] as const).map(color =>
       '<span data-spell="' + color + '">' + spellTitle(color) + '</span>').join('')}</span></span></div>
-  <div><b>连</b><span>击破、擦弹或拦弹可续连笔。接住金印再加五笔，连笔越多得分越高。</span></div>
+  <div><b>锋</b><span>擦过三发弹，点集中回击。朱羽横扫、青锋贯穿、紫电追四敌。换色可留住金羽。</span></div>
+  <div><b>连</b><span>击破、擦弹、拦弹续连笔。金印加五笔，连笔越多得分越高。</span></div>
 </div>`);
     const menu = h('div', 'menu', '', p);
     const r = item('返 回', () => backToBase());

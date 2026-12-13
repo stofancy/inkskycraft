@@ -6,16 +6,22 @@ import { makeBolt, type Bolt } from './bolt';
 import type { Renderer } from '../gl/renderer';
 import type { SpriteInfo } from '../gl/atlas';
 import { PLAY_H, PLAY_W, type WeaponColor } from '../types';
-import type { Enemy } from './enemy';
+import { salvoTarget, type Enemy } from './enemy';
 import type { World } from './world';
 import type { ImpactHistory } from './impact';
+
+interface Volley {
+  split: boolean;
+  hits: Map<Enemy, {count: number; wing: number}>;
+}
 
 interface Shot {
   x: number; y: number; vx: number; vy: number;
   dmg: number; kind: 0 | 1; // 0 火羽 1 墨矢
   age: number; dead: boolean;
   target: Enemy | null;
-  volley?: Map<Enemy, number>;
+  volley: Volley;
+  center?: boolean;
 }
 
 /** 放电几何与其端点共存；重选目标不会改变缓存链条的拓扑。 */
@@ -41,7 +47,7 @@ function projectArc(src: number[], sx: number, sy: number, ex: number, ey: numbe
   return projectedArc;
 }
 
-// 新羽从外侧加入，原有射线保持原位。偶数级加厚中羽，避免升级令准星落空。
+// 每级加厚中羽，新羽从外侧加入。原有射线保持原位，避免升级令准星落空。
 const RED_COUNT = [3, 3, 5, 5, 7, 7, 9, 11];
 const RED_ANGLES = [0, 5, 11, 19, 26, 32].map(deg);
 const WING_ANGLES = [.35, 4.2, 10.5, 13.5, 16.5, 20, 24, 28, 32, 36, 40].map(deg);
@@ -336,18 +342,19 @@ export class Player {
 
     if (this.weapon === 'red' && this.fireCd <= 0) {
       this.fireCd = 0.105;
-      const volley = w.progression.has('R1') ? new Map<Enemy, number>() : undefined;
+      const split = w.progression.has('R1');
+      const volley: Volley = { split, hits: new Map() };
       const n = RED_COUNT[lv - 1];
       const spread = this.focus ? .62 : 1;
       const g = this.gun('gun');
-      const angles = volley ? WING_ANGLES : RED_ANGLES;
-      const center = 1.25 + Math.min(3, lv >> 1) * .5;
-      for (let i = 0; i < (volley ? n : (n + 1) / 2); i++) {
+      const angles = split ? WING_ANGLES : RED_ANGLES;
+      const center = 1.25 + (lv - 1) * .25;
+      for (let i = 0; i < (split ? n : (n + 1) / 2); i++) {
         const a = angles[i] * spread;
-        const dmg = (i ? 1.25 : center) * (volley ? .5 : 1);
-        const offset = volley ? 6 + i * 1.4 : i * 3;
+        const dmg = (i ? 1.25 : center) * (split ? .5 : 1);
+        const offset = split ? 6 + i * 1.4 : i * 3;
         for (let side = -1; side <= 1; side += 2) {
-          this.shots.push({ x: g.x + side * offset, y: g.y + i * 1.6, vx: side * Math.sin(a) * 1500, vy: -Math.cos(a) * 1500, dmg, kind: 0, age: 0, dead: false, target: null, volley });
+          this.shots.push({ x: g.x + side * offset, y: g.y + i * 1.6, vx: side * Math.sin(a) * 1500, vy: -Math.cos(a) * 1500, dmg, kind: 0, age: 0, dead: false, target: null, volley, center: !i });
           if (!offset) break;
         }
       }
@@ -396,25 +403,28 @@ export class Player {
     // 追踪墨矢
     if (this.missile > 0 && this.missileCd <= 0) {
       this.missileCd = 0.75;
+      const volley: Volley = { split: false, hits: new Map() };
       for (let i = 0; i < this.missile * 2; i++) {
         const left = (i & 1) === 0;
         const g = this.gun(left ? 'missileL' : 'missileR');
         const a = -Math.PI * 0.5 + (left ? -1 : 1) * (0.6 + 0.25 * (i >> 1));
-        this.shots.push({ x: g.x, y: g.y, vx: Math.cos(a) * 380, vy: Math.sin(a) * 380, dmg: 7, kind: 1, age: 0, dead: false, target: null });
+        this.shots.push({ x: g.x, y: g.y, vx: Math.cos(a) * 380, vy: Math.sin(a) * 380, dmg: 5.25, kind: 1, age: 0, dead: false, target: null, volley });
       }
       w.audio.sfx('missile', { vol: 0.48 });
     }
   }
 
-  /** 先分追两翼。刚探头的小队每人至多分到两矢，直击照常生效。 */
+  /** 先分追两翼。小队进入视野后逐一锁定，主动瞄准的射击和迎面撞上的墨矢仍可直接命中。 */
   private missileTarget(s: Shot, live: number): Enemy | null {
     let best: Enemy | null = null, cost = Infinity;
     for (const e of this.w.enemies) {
-      if (e.y > s.y + 100 || e.y < 0 || e.x < 0 || e.x > PLAY_W || !this.w.targetable(e)) continue;
+      if (e.hp <= 0 || e.y > s.y + 100 || e.y < 0 || e.x < 0 || e.x > PLAY_W || !this.w.targetable(e)) continue;
+      const arriving = e.data.contentRole === 'normal' && !e.parent;
+      if (arriving && e.age < (this.w.diffId === 'easy' ? .22 : .48)) continue;
       let n = 0;
       // 前 live 个是这帧已经更新、仍在飞行的弹，按发射顺序分配。
       for (let i = 0; i < live; i++) if (this.shots[i].target === e) n++;
-      if (!e.def.boss && !e.parent && e.age < .8 && n >= 2) continue;
+      if (arriving ? (e.age < 1.3 && n > 0) : (!e.def.boss && !e.parent && e.age < .8 && n >= 2)) continue;
       const d = (s.x - e.x) ** 2 + (s.y - e.y) ** 2 + n * 300 ** 2;
       if (d < cost) { cost = d; best = e; }
     }
@@ -458,12 +468,20 @@ export class Player {
         const hit = w.shotHit(s.x, s.y, s.kind === 0 ? 7 : 8, px0, py0);
         if (hit) {
           s.x = w.hitX; s.y = w.hitY;
-          // 一轮扫中几个目标就能开几朵金花，同一目标只结算一次。
-          if (s.volley && !hit.invulnerable) {
-            const count = (s.volley.get(hit) ?? 0) + 1;
-            s.volley.set(hit, count);
-            if (count === 3) {
-              s.dmg += 1.5;
+          if (!hit.invulnerable) {
+            // 在实际命中处记账。墨矢转向、擦过前排、贴脸撞弹都不能重复领首击。
+            const { hits, split } = s.volley, hull = salvoTarget(hit);
+            let entry = hits.get(hull);
+            if (!entry) hits.set(hull, entry = { count: 0, wing: 0 });
+            entry.count++;
+            if (s.kind === 1) {
+              if (entry.count > 1) s.dmg = entry.count === 2 ? 3 : .5;
+            } else if (!s.center) {
+              // 中羽始终全额。每个新目标都能吃足一对侧羽，其余侧羽更适合扫到邻机。
+              if (entry.wing++ >= (split ? 4 : 2)) s.dmg *= .1;
+            }
+            if (split && entry.count === 3) {
+              s.dmg += 1.3;
               w.fx.hit(s.x, s.y, [2.3, 1.3, .26], 6);
               w.r.partHigh.emitRaw(s.x, s.y, 0, 0, .14, 0, 0, 6, 25, 0, 0,
                 2, .9, .12, .85, 1, .18, .03, PK.Ring);
@@ -484,7 +502,7 @@ export class Player {
     if (this.laserOn > 0 && this.weapon === 'blue' && this.firing) {
       const g = this.gun('gun');
       const hw = (7 + lv * 2.2) * this.laserOn;
-      const dps = (24 + (lv - 1) * 40 / 7) * (this.focus ? 1 : .82);
+      const dps = (24 + (lv - 1) * 18 / 7) * (this.focus ? 1 : .82);
       this.beamEndY = BEAM_TOP;
       const endX = g.x + Math.tan(this.beamTilt) * (g.y - BEAM_TOP);
       const hits: { e: Enemy; x: number; y: number }[] = [];
@@ -533,11 +551,11 @@ export class Player {
     if (this.weapon === 'purple' && this.firing) {
       const n = Math.max(1, this.thunderTargets.length);
       // 松开集中时均分清杂，集中时把单体输出留给首雷，其余电弧瓜分余电。
-      const dps = 20 + (lv - 1) * 34 / 7;
+      const dps = 20 + (lv - 1) * 20 / 7;
       for (let i = 0; i < this.thunderTargets.length; i++) {
         const e = this.thunderTargets[i];
         if (i === 0) w.progression.onThunderHit(e);
-        const share = n === 1 ? 1 : !this.focus ? 1.3 / n : i === 0 ? 1 : .3 / (n - 1);
+        const share = n === 1 ? 1 : !this.focus ? 1.5 / n : i === 0 ? 1 : .3 / (n - 1);
         // 标记会把首雷从残血杂兵引走，接手那一刻补一记落雷，免得只换了目标。
         const strike = i === 0 && w.companions.isMarked(e) && w.progression.trigger('T1', 3);
         if (strike) {
@@ -713,12 +731,22 @@ export class Player {
       const s = shots[i];
       const rot = Math.atan2(s.vy, s.vx) + Math.PI * 0.5;
       if (s.kind === 0) {
-        const heavy = s.dmg > (s.volley ? .625 : 1.25);
-        r.impact.feather(s.x, s.y, rot, 13 + this.power * .6 + (heavy ? 4 : 0), 'red');
-        const trail = (heavy ? 56 : 38) / 1500;
-        r.ribbonMid.line(s.x - s.vx * trail, s.y - s.vy * trail, s.x, s.y, heavy ? 3.6 : 2.4, RS.Trail, 1.5, heavy ? .72 : .22, .035, .65);
+        const heavy = s.center && !s.volley.split;
+        const size = (heavy ? 23 : s.volley.split ? 15 : 18) + this.power * .52;
+        const trail = Math.min(s.age, (s.center ? 70 : 45) / 1500);
+        const x = s.x - s.vx * trail, y = s.y - s.vy * trail;
+        // 移动端保住中央羽尖，对开双翼仍露出敌弹。金色羽脊与普通敌弹的白芯区分。
+        r.ribbonMid.line(x, y, s.x, s.y, s.center ? 5.6 : 3.2, RS.Trail, 1.7, s.center ? .76 : .25, .05, .8);
+        r.impact.feather(s.x, s.y, rot, size, 'red');
+        if (s.center && this.power >= 4) {
+          const side = s.volley.split ? Math.sign(s.vx) : 0;
+          for (let d=-1; d<=1; d+=2) if (!side || side===d) {
+            r.impact.feather(s.x+d*6, s.y+7, rot+d*.46, size*.6, 'red', .9);
+          }
+        }
         if ((i & 1) === 0) r.addShotLight(s.x, s.y);
       } else {
+        if (s.target) r.ribbonMid.line(s.x-s.vx*.036,s.y-s.vy*.036,s.x,s.y,3.2,RS.Trail,.28,1.24,.96,.68);
         r.air.push(missileInfo!, s.x, s.y, rot, 1, 1, 0, 0, 1.5, 1, 1, 1, 1);
         r.addShotLight(s.x, s.y);
       }

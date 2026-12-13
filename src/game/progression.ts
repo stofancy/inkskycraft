@@ -1,7 +1,7 @@
 import type { Renderer } from '../gl/renderer';
 import { RS } from '../gl/ribbons';
 import type { World } from './world';
-import type { Enemy } from './enemy';
+import { brushImpact, salvoTarget, type Enemy } from './enemy';
 import { clamp, extractLoops, segDist2, pointInPoly, polyBounds, type PolyBounds } from '../core/math';
 
 export type DamageSource = 'red' | 'blue' | 'purple' | 'ink' | 'companion' | 'neutral';
@@ -247,13 +247,14 @@ export class Progression {
     if (!p.alive || !this.trigger('R4', 2)) return;
     const y = p.y - 24;
     const slope = clamp((target.x - p.x) / Math.max(1, y - target.y), -1, 1);
-    this.sweep([p.x, y, p.x + slope * (y + 40), -40], 0, .2, 10 + p.power * 3, [2, .38, .08], RS.Brush);
+    this.sweep([p.x, y, p.x + slope * (y + 40), -40], 0, .2, 10 + p.power * 1.25, [2, .38, .08], RS.Brush);
   }
 
   onThunderHit(head: Enemy): void {
     if (!this.trigger('T4', 2)) return;
     const p = this.w.player;
-    const targets = this.w.enemies.filter(e => e !== head && this.w.targetable(e));
+    const hull = salvoTarget(head);
+    const targets = this.w.enemies.filter(e => this.w.targetable(e) && salvoTarget(e) !== hull);
     const path = [p.x, p.y - 24, head.x, head.y];
     for (let i = 0; i < 2 && targets.length; i++) {
       const x = path[path.length - 2], y = path[path.length - 1];
@@ -261,8 +262,10 @@ export class Progression {
       targets.sort((a, b) => distance(a) - distance(b));
       const next = targets.shift()!;
       path.push(next.x, next.y);
+      const struck = salvoTarget(next);
+      for (let j = targets.length - 1; j >= 0; j--) if (salvoTarget(targets[j]) === struck) targets.splice(j, 1);
     }
-    this.sweep(path, 0, .18, 32, [1.15, .55, 2], RS.Bolt);
+    this.sweep(path, 0, .18, 24, [1.15, .55, 2], RS.Bolt);
   }
 
   private sweep(pts: number[], delay: number, duration: number, damage: number, color: Echo['color'], style = RS.Calligraphy): void {
@@ -271,7 +274,7 @@ export class Progression {
     this.echoes.push({ pts, t: -delay, duration, damage, seen: new Set(), length, distance: 0, next: 2, x: pts[0], y: pts[1], color, style });
   }
 
-  onBrushRelease(pts: number[], hits = 0, erased = 0, sealed = 0, loops?: number[][]): void {
+  onBrushRelease(pts: number[], hits = 0, erased = 0, sealed = 0, loops?: number[][], force = 1): void {
     const effective = hits + sealed + Math.min(8, erased * 0.15);
     if (effective > 0) {
       this.grant('brush', effective * 2);
@@ -286,7 +289,7 @@ export class Progression {
     if (this.has('W1') && !loops.length) {
       const reverse: number[] = [];
       for (let i = pts.length - 2; i >= 0; i -= 2) reverse.push(pts[i], pts[i + 1]);
-      const damage = 70 * this.brushMods.damageScale;
+      const damage = 70 * this.brushMods.damageScale * force;
       this.sweep(reverse, 0.16, 0.39, damage, [2.2, 1.26, 0.26]);
       if (double) this.sweep(pts.slice(), 0.62, 0.34, damage, [2.2, 0.64, 0.15]);
       this.trigger('W1');
@@ -382,7 +385,7 @@ export class Progression {
         // 圈可交叠和补画。以实际节拍计时，重叠处每个敌人仍只受每秒两次（重墨四次）灼伤。
         if (ticks && at - (this.circleBurnAt.get(e) ?? -Infinity) >= c.interval - 1e-8) {
           this.circleBurnAt.set(e, at);
-          this.w.damage(e, ticks * 22 * this.brushMods.damageScale, e.x, e.y, true, 'ink');
+          this.w.damage(e, ticks * 22 * this.brushMods.damageScale * brushImpact(e), e.x, e.y, true, 'ink');
           this.w.fx.hit(e.x, e.y, [1.7, 0.35, 0.15], 3);
         }
       }
@@ -436,13 +439,17 @@ export class Progression {
           const dx = e.pts[e.next] - e.x, dy = e.pts[e.next + 1] - e.y;
           const d = Math.hypot(dx, dy), step = Math.min(end - e.distance, d);
           const x = e.x + dx * (step / (d || 1)), y = e.y + dy * (step / (d || 1));
+          // 自动附伤按同一轮射击处理。手画的回笔保留逐件拆解和穿甲。
+          const brush = e.style === RS.Calligraphy;
           for (const target of this.w.enemies) {
-            if (e.seen.has(target) || !this.w.targetable(target)) continue;
+            const key = brush ? target : salvoTarget(target);
+            if (e.seen.has(key) || !this.w.targetable(target)) continue;
             if (segDist2(target.x, target.y, e.x, e.y, x, y) > (target.radius + width) ** 2) continue;
             const chain = e.style === RS.Bolt;
             const first = chain && !e.seen.size;
-            e.seen.add(target);
-            this.w.damage(target, first ? 12 : e.damage, target.x, target.y, true, 'ink');
+            e.seen.add(key);
+            const damage = brush ? e.damage * brushImpact(target) : first ? 12 : e.damage;
+            this.w.damage(target, damage, target.x, target.y, true, brush ? 'ink' : 'neutral');
             this.w.fx.hit(target.x, target.y, e.color, chain && !first ? 10 : 6);
             if (chain && e.seen.size === 2) this.w.audio.sfx('thunder', { vol: .28 });
           }

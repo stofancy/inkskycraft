@@ -11,6 +11,7 @@ layout(location=0) in vec4 aA;  // x, y, angle, size
 layout(location=1) in vec4 aB;  // shape, r, g, b
 layout(location=2) in vec4 aC;  // age, alpha, seed, speed
 uniform vec2 uView;
+uniform float uMotion;
 out vec2 vP;
 flat out vec4 vB;
 flat out vec4 vC;
@@ -29,6 +30,13 @@ void main() {
   vB = vec4(floor(abs(aB.x)), aB.yzw);
   vC = vec4(aC.x, aC.y * mix(0.25, 1.0, spawn), aC.z, hit);
   vTrail = aC.w;
+  if (hit != 0.0) {
+    // 敌弹复用年龄和种子槽，按飞行年龄算笔锋相位。减动态时只留静态纹理。
+    int shape = int(vB.x);
+    float rate = shape == 3 ? 3.2 : shape == 4 ? -2.4 : shape == 6 ? 1.6 : shape == 8 ? 13.0 : 6.0;
+    float phase = aC.z * 6.2831853 + aC.x * rate * uMotion;
+    vC.xz = vec2(cos(phase), sin(phase));
+  }
 }`;
 
 const FS = `#version 300 es
@@ -63,6 +71,81 @@ float sdStar(vec2 p, float r, float rf) {
 void main() {
   int shape = int(vB.x + 0.5);
   vec2 p = vP;
+  if (vC.w != 0.0) {
+    float hit = abs(vC.w), rad = length(p);
+    float px = length(dFdx(p)), aa = px * 0.65;
+    float edge = clamp(1.55 * px, 0.12, 0.42);
+    bool hard = vC.w < 0.0;
+    vec2 phase = vC.xz;
+    float speed = smoothstep(100.0, 400.0, vTrail);
+    float back = max(-p.x, 0.0);
+    float d, wash = 1.0;
+    // 局部 +x 为去向。轮廓和笔锋可以摆动，亮核始终是原位的判定圆。
+    if (shape == 0) {
+      d = rad - 0.88;
+    } else if (shape == 1) {
+      // 柳叶收尖，叶脉留白。
+      float y = p.y + (0.12 + 0.09 * phase.y) * back * back;
+      d = max(length(vec2((p.x + 0.46) * 0.49, y)) - 0.66, abs(y) + 0.39 * back - 0.66);
+      wash = 1.62 - 0.88 * smoothstep(0.0, 0.16, abs(y + 0.13));
+    } else if (shape == 2) {
+      // 梭针的双羽从针尾挑出。
+      float barb = max(abs(abs(p.y) + 0.54 * (p.x + 0.74)) - 0.115, back - 1.63);
+      d = min(sdRhombus(p, vec2(1.81, 0.39)), barb);
+      wash = 1.22 + 0.5 * sign(p.y);
+    } else if (shape == 3) {
+      d = sdStar(mat2(phase.x, -phase.y, phase.y, phase.x) * p, 1.46, 0.47);
+    } else if (shape == 4) {
+      // 玉璧外圈分两笔回旋，中间保留实心。
+      float gap = abs(dot(p, phase));
+      d = max(abs(rad - 1.16) - 0.16, 0.33 - gap);
+      wash = 1.65;
+    } else if (shape == 5) {
+      // 桃花瓣的凹口朝后，尾瓣轻摆。
+      float y = p.y + (0.12 + 0.11 * phase.y) * back;
+      vec2 q = vec2((p.x + 0.51) * 0.68, abs(y) - 0.39 * back);
+      d = length(q) - 0.76 + 0.12 * back;
+      wash = 0.64 + 0.72 * smoothstep(0.0, 0.5, abs(y));
+    } else if (shape == 6) {
+      // 三道卷云围珠，三倍角用多项式计算。
+      vec2 q = mat2(phase.x, -phase.y, phase.y, phase.x) * p / max(rad, 0.01);
+      float curl = q.x * (4.0 * q.x * q.x - 3.0);
+      float crest = q.y * (3.0 - 4.0 * q.y * q.y);
+      d = rad - 1.03 - 0.19 * curl;
+      wash = 0.38 + 1.62 * smoothstep(-0.26, 0.20, crest + 4.0 * (rad - 1.0));
+    } else if (shape == 7) {
+      d = sdRhombus(p, vec2(1.14, 1.02));
+      wash = 1.1 + 0.68 * sign(p.y) * sign(p.x + 0.23 * phase.y);
+    } else {
+      // 焰舌分叉，前缘随判定圆，不随火苗跳动。
+      float y = p.y + back * (0.14 * phase.x + 0.25 * (back - 1.0));
+      float tongue = max(abs(y) + 0.40 * (back - 1.74 - 0.12 * phase.y), back - 1.86);
+      float flick = max(abs(abs(y) - 0.65 * back) + 0.36 * (back - 1.21 + 0.19 * phase.y * sign(y)), back - 1.42);
+      d = min(rad - 0.72, max(p.x + 0.16, min(tongue, flick)));
+      wash = 1.75 - 0.76 * back;
+    }
+    if (vTrail > 0.0 && (shape == 0 || shape == 3 || shape == 4 || shape == 6 || shape == 7)) {
+      float tail = 1.52 + 0.29 * speed - back;
+      d = min(d, max(abs(p.y) - 0.36 * tail, max(p.x + 0.40, -tail)));
+    }
+    float dist = min(d, rad - hit - (hard ? 0.27 : 0.0));
+    float mist = max(0.0, 1.0 - 1.22 * max(dist - edge, rad - 1.54));
+    if (mist < 0.04) discard;
+    float cover = 1.0 - smoothstep(-aa, aa, dist - edge);
+    float fill = 1.0 - smoothstep(-aa, aa, dist);
+    float center = 1.0 - smoothstep(hit - aa, hit + aa, rad);
+    float pearl = 1.0 - smoothstep(hit * 0.56 - aa, hit * 0.56 + aa, rad);
+    vec3 pigment = vB.yzw * vB.yzw * mix(0.18 * wash, 0.46, center);
+    vec3 paint = pigment + vec3(1.35, 1.23, 1.08) * pearl;
+    vec3 tint = hard ? vec3(1.38, 0.62, 0.07) : vB.yzw;
+    if (hard) paint = mix(tint, vec3(0.018, 0.006, 0.014), center);
+    vec3 ink = mix(vec3(0.009, 0.005, 0.011), paint * uIntensity, fill);
+    float halo = mist * mist * 0.14;
+    // 浮点场景最终会叠上全屏闪光，预先抵消敌弹覆盖处的眩光。
+    o = vec4(mix(tint * halo, ink - uGlare, cover), cover) * vC.y;
+    return;
+  }
+  // 己方弹和演出借用原形状，保留独立的发光与入场动画。
   float age = vC.x;
   float d;
   if (shape == 0) d = length(p) - 1.0;
@@ -70,50 +153,11 @@ void main() {
   else if (shape == 2) d = sdRhombus(p, vec2(1.6, 0.36));
   else if (shape == 3) { float a = age * 5.0 + vC.z * 6.28; float cs = cos(a), sn = sin(a); d = sdStar(mat2(cs, -sn, sn, cs) * p, 1.15, 0.5); }
   else if (shape == 4) d = abs(length(p) - 0.8) - 0.22;
-  else if (shape == 5 && vC.w != 0.0) {
-    vec2 q = vec2((p.x + 0.46) * 0.68, p.y + 0.16 * p.x * p.x);
-    d = length(q) - 0.84 + 0.22 * abs(p.x);
-  }
   else if (shape == 5) { vec2 q = p; q.x += 0.35; float r = mix(0.95, 0.35, clamp((q.x + 0.9) / 1.8, 0.0, 1.0)); d = (length(vec2(q.x * 0.75, q.y)) - r); }
   else if (shape == 6) d = length(p) - 1.0;
   else if (shape == 7) d = sdRhombus(p, vec2(1.2, 0.72));
   else { vec2 q = p; q.x += 0.4; d = length(q * vec2(0.6, 1.0)) - 0.75 + 0.18 * sin(q.y * 6.0 + uTime * 20.0 + vC.z * 9.0) * clamp(-q.x, 0.0, 1.0); }
 
-  if (vC.w != 0.0) {
-    // 彩色实心部分与圆判定同心，尖角和尾瓣压暗，墨边隔开纸色与己方光束。
-    float hit = abs(vC.w), rad = length(p);
-    float px = length(dFdx(p)), aa = px * 0.65;
-    float edge = clamp(1.55 * px, 0.12, 0.42);
-    bool hard = vC.w < 0.0;
-    if (shape == 0 || shape == 6) d += 0.12;
-    if (shape == 8) d = max(d, rad - 1.78);
-    float dist = min(d, rad - hit - (hard ? 0.27 : 0.0));
-    // 快弹背向拖光，晕染在实例边缘前收尽。
-    float wake = smoothstep(160.0, 400.0, vTrail) * clamp(-p.x, 0.0, 1.0);
-    float mist = max(0.0, 1.0 - 1.05 * max(dist - edge - wake * 0.32, rad - 1.4));
-    if (mist < 0.04) discard;
-    float cover = 1.0 - smoothstep(-aa, aa, dist - edge);
-    float fill = 1.0 - smoothstep(-aa, aa, dist);
-    float center = 1.0 - smoothstep(hit - aa, hit + aa, rad);
-    float pearl = 1.0 - smoothstep(hit * 0.56 - aa, hit * 0.56 + aa, rad);
-    vec3 pigment = vB.yzw * vB.yzw * (0.16 + 0.30 * center);
-    if (shape == 6) {
-      float swirl = sin(atan(p.y, p.x) * 3.0 + rad * 10.0 - uTime * 6.0);
-      pigment *= 1.2 + 0.42 * swirl;
-    }
-    if (shape == 4) {
-      pearl *= 1.0 - smoothstep(0.0, 0.3, rad);
-      pigment *= smoothstep(0.40, 0.68, rad) * 1.6;
-    }
-    vec3 paint = pigment + vec3(1.35, 1.23, 1.08) * pearl;
-    vec3 tint = hard ? vec3(1.38, 0.62, 0.07) : vB.yzw;
-    if (hard) paint = mix(tint, vec3(0.018, 0.006, 0.014), center);
-    vec3 ink = mix(vec3(0.009, 0.005, 0.011), paint * uIntensity, fill);
-    float halo = mist * mist * (0.22 + 0.04 * sin(uTime * 8.0 + vC.z * 40.0));
-    // 浮点场景最终会叠上全屏闪光，预先抵消敌弹覆盖处的眩光。
-    o = vec4(mix(tint * halo, ink - uGlare, cover), cover) * vC.y;
-    return;
-  }
   float aa = fwidth(d) * 1.2;
   float body = smoothstep(aa, -aa, d);
   float core = smoothstep(-0.28, -0.62, d);
@@ -139,6 +183,7 @@ void main() {
 const FLOATS = 12;
 
 export class BulletRenderer {
+  private readonly motion = matchMedia('(prefers-reduced-motion: reduce)');
   private prog: Program;
   private vao: WebGLVertexArrayObject;
   private vbo: WebGLBuffer;
@@ -191,7 +236,7 @@ export class BulletRenderer {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, this.count * FLOATS);
     const [r, g, b] = post.flashCol, glare = post.flash * 0.9;
     this.prog.use().set('uView', PLAY_W, PLAY_H).set('uTime', time).set('uIntensity', this.intensity)
-      .set('uGlare', r * glare, g * glare, b * glare);
+      .set('uMotion', this.motion.matches ? 0 : 1).set('uGlare', r * glare, g * glare, b * glare);
     gl.bindVertexArray(this.vao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
     gl.bindVertexArray(null);

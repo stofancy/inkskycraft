@@ -10,13 +10,13 @@ function scripts(prefix, omit) {
 
 export const recordings = scripts('record-', ['game']);
 export const checks = scripts('validate-', ['moves-expanded','expansion','offline']);
-export const logic = ['art-load','atlas','boss-waves','drill-path','impact','mantra-tactics','progression','shop','shore-wing'];
+export const logic = ['art-load','atlas','boss-waves','drill-path','formations','impact','mantra-tactics','progression','shop','shore-wing','sparrow'];
 const offline = ['smoke','pilgrimage','mantra','paper','inheritance','lifeline','test-menu'].map(s => 'file-' + s);
 export const groups = {
   daily: ['typecheck','logic','assets','smoke','pilgrimage'],
   logic,
   e2e: ['smoke','controls','input-handoff','pilgrimage','journey','ending','return-trip'],
-  gameplay: ['mantra','mantra-tactics','paper','inheritance','raid','lifeline',
+  gameplay: ['weapons','firepower','graze','formations','sparrow','mantra','mantra-tactics','paper','inheritance','raid','lifeline',
     'direct-moves','brush-seals','drill-path','trace','pilgrimage'],
   bridge: ['raid','lifeline','ink','trace','drill-path'],
   dragon: ['paper','inheritance','mantra','mantra-tactics','boss-waves','probe-paper'],
@@ -105,6 +105,10 @@ export function selectTests(paths) {
       rule(/stage2_(tide|boss|locks)|stage3_(seals|boss)|river-boss|kunpeng/,'shore-wing');
       rule(/\/(input|paper-decoy|touch)\.ts$/,'direct-moves');
       rule(/\/(bolt|thunder|ribbons|player)\.ts$/,'weapons');
+      rule(/\/(enemy|player|progression|world|companion|graze)\.ts$|stage[123]_boss|stage[23]_(locks|leigong|pagoda)|paper-(battle|register)/,'firepower');
+      rule(/\/(graze|world|player|touch|input)\.ts$/,'graze');
+      rule(/\/stages\/stage[123](\.ts|_(enemies|extra|chase|convoy|stone|volley|web))/,'formations');
+      rule(/stage1_boss/,'sparrow');
       rule(/\/(near-shots|touch)\.ts$/,'deathbomb','hit-view');
       rule(/\/main\.ts$/,'controls','input-handoff','touch');
       rule(/\/gl\/(util|fluid|ribbons|bomb-sprites)\.ts$/,'mantra','dry-mantra');

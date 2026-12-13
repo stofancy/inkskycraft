@@ -20,79 +20,128 @@ export function ordinary(name:string,sprite:string,hp:number,ai:(e:Enemy,g:G)=>C
   return {name,sprite,hp,anim:10,score:hp*25,drops:hp>=60?'ink':undefined,ai};
 }
 
-// 编队先沿各自的航路射击，再分离。夹击队从两翼交叉，护航队在中路两边分开。
+// 弧长按实际弹速换算，到达旧机位的距离后沿切线飞离。铜筝双弧合拢，云帆三弧同向。
+export function petalArc(e:Enemy,g:G,x:number,y:number,bend:number,wind=false){
+  if(y<e.y+260||g.player.y<e.y+240)return;
+  const speed=wind?360:390;
+  const aim=Math.atan2(y-e.y,x-e.x);
+  const span=Math.hypot(x-e.x,y-e.y)*bend/Math.sin(bend)/(speed*g.difficulty.speed);
+  for(const j of wind ? [-1,0,1] : [-1,1]){
+    const turn=wind ? bend : j*bend;
+    g.shoot(e.x,e.y,aim+turn+(wind?j*.21:0),speed,{
+      color:wind?'cyan':'magenta',shape:'petal',size:13,angVel:-2*turn/span,
+      update:b=>{
+        if(b.age>=span){b.angVel=0;b.update=undefined;}
+      },
+    });
+  }
+}
+
+// 鼓阵中两翼驻空听令，断鼓便散开。其余编队从航路侧身扫过，云帆在场时借风横掠。
 export const Hornet=ordinary('hornet','e_hornet',16,function*(e,g){
   e.data.weakWeapon='red';
   const side=e.x<450 ? -1 : 1;
-  const cross=e.data.formation==='pincer';
-  e.vel(PI/2,220);
-  yield* g.wait(.9);
-  g.shoot(e.x,e.y,aim(e,g),180,{color:'cyan',shape:'rice'});
-  yield* g.wait(.58/g.difficulty.aggression);
-  const turn=side*(cross ? .78 : -.43);
-  const start=g.t;
-  while(g.t-start<.55){
-    e.angle=turn*Math.min(1,(g.t-start)/.55);
-    e.vel(PI/2+e.angle,265);
-    yield;
+  const drum:Enemy|undefined=e.data.drum;
+  if(drum){
+    e.data.linkTo=drum.id;
+    yield* e.moveTo(e.x,Math.abs(e.x-450)<180?310:180,.52);
+    yield* g.until(()=>drum.dead||drum.sealed>0||!drum.data.cue,3.3);
+    e.data.linkTo=undefined;
+    e.vel(-PI/2+side*.94,460);
+    return;
   }
-  e.angle=turn;
-  e.vel(PI/2+turn,310);
+  const sail:Enemy|undefined=e.data.sail;
+  const cross=e.data.formation==='pincer';
+  yield* e.moveTo(e.x,195,.54);
+  if(g.player.y>e.y+240){
+    const a=e.data.formation==='vanguard' ? PI/2 : aim(e,g);
+    g.shoot(e.x,e.y,a,340,{color:'cyan',shape:'rice',size:10});
+  }
+  if(sail && !sail.dead && !sail.sealed){
+    const dir=sail.data.windSide;
+    yield* e.moveBy(dir*195,155,.65);
+    e.vel(-PI/2+dir*.76,440);
+    return;
+  }
+  const turn=side*(cross ? .78 : -.43);
+  e.vel(PI/2,265);
+  yield* e.tween('angle',turn,.34);
+  e.vel(PI/2+turn,360);
 });
 
 export const Kite=ordinary('kite','e_kite',70,function*(e,g){
   e.data.weakWeapon='purple';
-  yield* e.moveTo(e.x,260,1.2);
+  e.data.cue='lockOn';
+  const dir=g.player.x<450?1:-1;
+  yield* e.moveTo(450+dir*200,215,.52);
   for(let k=0;k<3;k++){
-    g.ring(e.x,e.y,5,75,{color:'magenta',shape:'petal'});
-    yield* e.moveBy(k%2 ? 140 : -140,40,1.8/g.difficulty.aggression);
+    const {x,y}=g.player;
+    g.fx.charge(e.x,e.y,42,.4,[1,.35,1]);
+    yield* g.wait(.4);
+    petalArc(e,g,x,y,k===1 ? .32 : .52);
+    if(k<2)yield* e.moveTo(450+dir*(k?125:-170),255+k*50,.85,'inOutQuad');
   }
-  yield* leave(e,g);
+  e.data.cue=undefined;
+  e.vel(-PI/2,370);
 });
 
-// 鼓手只指挥同一队的僚机。鼓点之前打掉它，就能截断整轮齐射。
+// 鼓心先点名，翼弹沿同一拍的旧位置交叉。第二拍盯住换位后的落点。
+export function* drumBeat(e:Enemy,g:G,group:Enemy[],delay:number,echo?:number):Co{
+  const {x,y}=g.player;
+  g.fx.charge(e.x,e.y,48,delay,[1,.65,.2]);
+  yield* g.wait(delay);
+  g.sfx('enemy_shot_big');
+  g.fx.shockwave(e.x,e.y,185,4,.32);
+  for(const n of group){
+    if(n.dead||n.sealed||n.y<65||y<n.y+220||g.player.y<n.y+220)continue;
+    // 终鼓第二拍由鼓心封住回头路，僚机另瞄新落点。
+    const target=n===e ? echo??x : x;
+    const a=Math.atan2(y-n.y,target-n.x);
+    g.shoot(n.x,n.y,a,390,n===e ? {color:'amber',shape:'ring',size:16}
+      : {color:'cyan',shape:'crystal',size:11});
+  }
+}
+
 export const Drum=ordinary('drum','e_drum',65,function*(e,g){
   e.data.weakWeapon='purple';
   e.data.weakLabel='断鼓停齐射';
-  yield* e.moveTo(e.x,220,1.2);
-  for(let k=0;k<3;k++){
-    g.fx.charge(e.x,e.y,35,.9,[1,.5,1]);
-    yield* g.wait(.9);
-    const wings=g.liveEnemies().filter(n=>n!==e && n.data.encounter===e.data.encounter && n.y>0 && n.y<600);
-    g.sfx('enemy_shot_big');
-    g.fx.shockwave(e.x,e.y,145,3,.35);
-    for(const n of wings.slice(0,1+Math.round(g.difficulty.intelligence*3))){
-      g.shoot(n.x,n.y,aim(n,g),150,{color:'cyan',shape:'rice'});
-    }
-    g.ring(e.x,e.y,6,100,{color:'magenta',shape:'orb'});
-    yield* g.wait(1.4/g.difficulty.aggression);
+  e.data.cue='lockOn';
+  yield* e.moveTo(e.x,200,.5);
+  for(let k=0;k<2;k++){
+    const wings=g.liveEnemies().filter(n=>n.data.drum===e);
+    yield* drumBeat(e,g,[e,...wings],.67*g.difficulty.warn);
+    if(!k)yield* g.wait(.64);
   }
-  yield* leave(e,g);
+  e.data.cue=undefined;
+  e.vel(-PI/2,350);
 });
 
 export const Lancer=ordinary('lancer','e_lancer',20,function*(e,g){
   e.data.weakWeapon='red';
-  yield* e.moveTo(e.x,190,1);
+  yield* e.moveTo(e.x,190,e.data.formation==='scales' ? 1 : .62);
   const a=aim(e,g);
   // 机头先转向，后撤蓄力。冲刺只沿锁定时的直线，不在最后一帧追踪。
   yield* e.tween('angle',a-PI/2,.26);
   g.fx.charge(e.x,e.y,24,.75,[.2,1,1]);
   yield* e.moveBy(-Math.cos(a)*32,-Math.sin(a)*32,.75);
-  e.vel(a,480);
+  e.vel(a,570);
 });
 
 const Gun:EnemyDef={sprite:'s3_node',hp:35,score:300,noCollide:true};
 export const Wingfort=ordinary('wingfort','e_wingfort',200,function*(e,g){
-  yield* e.moveTo(e.x,210,2);
+  yield* e.moveTo(e.x,210,.65);
   const guns=[-65,65].map(x=>g.attach(e,Gun,[x,65]));
   for(const n of guns){
     n.data.weakWeapon='red';n.data.contentRole='part';n.data.linkTo=e.id;
   }
   for(let k=0;k<3 && guns.some(n=>!n.dead);k++){
-    for(const n of guns)if(!n.dead){
-      g.laser(n.x,n.y,PI/2,{warn:1,duration:.5,width:7,color:'amber',follow:n});
+    // 首轮留中路，次轮把双炮间的缺口平移到玩家身侧，最后一轮回中。
+    const shift=k===1 ? clamp(g.player.x+(g.player.x<450?65:-65))-450 : 0;
+    const angle=Math.atan2(Math.max(460,g.player.y-275),shift);
+    for(const n of guns)if(!n.dead&&!n.sealed){
+      g.laser(n.x,n.y,angle,{warn:1.08,duration:.52,width:12,color:'amber',follow:n});
     }
-    yield* g.until(()=>guns.every(n=>n.dead),2/g.difficulty.aggression);
+    yield* g.until(()=>guns.every(n=>n.dead),1.08*g.difficulty.warn+.85);
   }
   // 拆掉双炮立即解除压制；不必等空舰把剩余轮次走完。
   if(guns.every(n=>n.dead)){

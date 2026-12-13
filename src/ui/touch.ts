@@ -1,6 +1,7 @@
 import type { Input } from '../core/input';
 import type { Action, HudState } from '../types';
 import { actionWindow, spellAim, spellTitle, type BombCue } from './mantra';
+import { GRAZE_ART } from '../game/graze';
 
 const BUTTONS = [
   ['shoot', '射击'], ['weapon', '换色'], ['focus', '集中'], ['pause', '暂停'],
@@ -46,7 +47,9 @@ export function bindTouchMoves(root: HTMLElement) {
     const { action, color, link, swap, rescue } = cue;
     if (bomb.dataset.spell !== color) bomb.dataset.spell = color;
     const counter = !rescue && hud.challenge?.action === 'focus';
-    focusKey('集中', counter ? focus.classList.contains('held') ? '松开再按' : '按下反制' : '按住慢飞', counter ? 'near' : 'normal');
+    if (counter) focusKey('集中', focus.classList.contains('held') ? '松开再按' : '按下反制', 'near');
+    else if (hud.grazeReady) focusKey('集中', hud.focusing ? '松开再按' : '放' + GRAZE_ART[hud.weapon], 'armed');
+    else focusKey('集中', hud.feathers ? '金羽 ' + hud.feathers + '/3' : '按住慢飞', 'normal');
     if (swap) {
       if (weapon.dataset.spell !== link!.color) weapon.dataset.spell = link!.color;
       weaponKey(cue.switchTo, cue.steps > 1 ? '点两次' : cue.follow, 'armed');

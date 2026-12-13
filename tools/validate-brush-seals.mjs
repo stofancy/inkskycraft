@@ -40,6 +40,17 @@ try {
         chain: w.chain, pins: w.shop.state.sealCharges, stamps: brush.stamps.length };
     }
     const once = trace(1), retraced = trace(5);
+    function cut(span, closed = false, latch = false) {
+      setup('W1','W4');
+      const root = w.spawn({sprite:'m_leigong',hp:1000,boss:{name:'雷公',phases:2},noCollide:true},450,470);
+      root.phaseLock = root.invulnerable = true;
+      const part = w.attach(root, {sprite:'m_leigong_drum',hp:270,sealBreak:latch}, [0,-320]);
+      draw(closed ? square(450) : [[450-span/2,150], [450+span/2,150]]);
+      const first = part.maxHp-part.hp;
+      for (let i = 0; i<66; i++) w.progression.update(1/60);
+      return [first, part.maxHp-part.hp];
+    }
+    const shortCut = cut(44), fullCut = cut(180), drum = cut(0,true), latch = cut(0,true,true);
     // 最接近笔尖的是自己来时的线。它不能把前段真正包住目标的环挤掉。
     setup();
     const mark = w.spawn({sprite:'e_chariot', hp:2000, noCollide:true}, 450, 250);
@@ -102,11 +113,16 @@ try {
     const waiting = shield.active;
     for (let i = 0; i < 60; i++) w.tick(1 / 60);
     return { once, retraced, split, overlap, refreshed, magnet, short, protectedTime, early, late, longer, waiting,
+      shortCut, fullCut, drum, latch,
       blocked: delayed.dead && !hard.dead && shield.count === 1 };
   });
   console.log(result);
   assert.deepEqual(errors, []);
   assert.deepEqual(result.retraced, result.once);
+  const {shortCut,fullCut,drum,latch} = result;
+  assert.ok(fullCut[1]>fullCut[0]*2.9 && fullCut[1]<100, '完整一挥应有两道回笔');
+  assert.ok(shortCut.every((n,i)=>n>0 && n<fullCut[i]*.22), '极短划不能靠回笔取得全额伤害');
+  assert.ok(drum[0]>0 && drum[0]<80 && latch[0]===160, '收甲的笔伤与圈锁破招分开');
   assert.deepEqual(result.magnet, [1,true,0]);
   assert.equal(result.once.hp, 672);
   assert.ok(Math.abs(result.once.burned - 35 * .85) < 1e-6);
