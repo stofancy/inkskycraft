@@ -1,4 +1,5 @@
 import type { SpriteDef } from './types';
+import { publicURL } from '../core/assets';
 import { PAL, glyph, inkOutline, glowDot, symmetric, pathFrom, rng } from './style';
 import type { Pt } from './style';
 import {
@@ -81,10 +82,10 @@ function drawInkItem(ctx: CanvasRenderingContext2D): void {
 }
 const ITEMS: SpriteDef[] = [
   { id: 'item_missile', w: 40, h: 40, radius: 16, draw: drawMissileItem, glow: glowMissileItem },
-  { id: 'item_p', w: 36, h: 36, radius: 16, image: '/art/icons/items/power.png' },
-  { id: 'item_bomb', w: 36, h: 36, radius: 16, image: '/art/icons/items/bomb.png' },
+  { id: 'item_p', w: 36, h: 36, radius: 16, image: publicURL('art/icons/items/power.png') },
+  { id: 'item_bomb', w: 36, h: 36, radius: 16, image: publicURL('art/icons/items/bomb.png') },
   { id: 'item_ink', w: 36, h: 36, radius: 16, draw: drawInkItem },
-  { id: 'item_medal', w: 36, h: 36, radius: 16, image: '/art/icons/items/gold-seal.png' },
+  { id: 'item_medal', w: 36, h: 36, radius: 16, image: publicURL('art/icons/items/gold-seal.png') },
 ];
 
 // ---- 奖牌 32x32：方孔钱 ----

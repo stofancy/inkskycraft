@@ -1,4 +1,4 @@
-// 敌弹池。形状/颜色/加速度/角速度/悬停/自定义更新。
+// 敌弹池：O(1) 形状查表、缓存单位方向向量免每帧 cos/sin、惰性 data、O(1) 存活计数。
 import { BULLET_SHAPES, type BulletShape } from '../gl/bullets';
 import { PLAY_H, PLAY_W } from '../types';
 
@@ -18,10 +18,12 @@ export const BULLET_COLORS = {
 } as const satisfies Record<string, readonly [number, number, number]>;
 export type BulletColor = keyof typeof BULLET_COLORS;
 
+const SHAPE_IDX: Record<BulletShape, number> = {
+  orb: 0, rice: 1, needle: 2, star: 3, ring: 4, petal: 5, big: 6, crystal: 7, flame: 8,
+};
 const DEFAULT_SIZE: Record<BulletShape, number> = {
   orb: 7, rice: 7, needle: 8, star: 8, ring: 8, petal: 7, big: 16, crystal: 8, flame: 9,
 };
-/** 判定半径 / 视觉尺寸。 */
 const HIT_FACTOR: Record<BulletShape, number> = {
   orb: 0.75, rice: 0.6, needle: 0.4, star: 0.7, ring: 0.75, petal: 0.6, big: 0.8, crystal: 0.6, flame: 0.6,
 };
@@ -31,33 +33,26 @@ export interface BulletStyle {
   homing?: boolean;
   /** 诊断用发射函数名，不改变弹体外观与运动。 */
   attack?: string;
-  tracking?:boolean;
+  tracking?: boolean;
   shape?: BulletShape;
   color?: BulletColor | readonly [number, number, number];
-  /** 视觉尺寸（半径，单位），默认按形状。 */
   size?: number;
-  /** 切向加速度（单位/秒²），可负。 */
   accel?: number;
-  /** 速度下限 / 上限。 */
   minSpeed?: number;
   maxSpeed?: number;
-  /** 角速度（弧度/秒），弯曲弹道。 */
   angVel?: number;
-  /** 发射前悬停秒数（悬停时仍显示，不移动）。 */
   delay?: number;
-  /** 寿命（秒），到时消失。默认无限；设了 angVel 时默认 14。 */
   life?: number;
-  /** 自定义每帧更新；返回 false 则销毁。dt 已含时间缩放。 */
   update?: (b: Bullet, dt: number) => boolean | void;
-  /** 不能被擦弹 / 抹除（极少用）。 */
   hard?: boolean;
 }
 
 export class Bullet {
   x = 0; y = 0;
-  prevX=0;prevY=0;
+  prevX = 0; prevY = 0;
   speed = 0;
-  angle = 0;
+  private _angle = 0;
+  dx = 1; dy = 0;
   accel = 0;
   minSpeed = 0;
   maxSpeed = 1e9;
@@ -72,57 +67,93 @@ export class Bullet {
   grazed = false;
   dead = false;
   hard = false;
-  tracking=false;
+  tracking = false;
   homing = false;
   seed = 0;
   update: BulletStyle['update'] = undefined;
-  /** 脚本可用的临时数据。 */
-  data: Record<string, number> = {};
+  _data: Record<string, number> | null = null;
 
-  get vx(): number { return Math.cos(this.angle) * this.speed; }
-  get vy(): number { return Math.sin(this.angle) * this.speed; }
+  get angle(): number { return this._angle; }
+  set angle(a: number) {
+    if (a !== this._angle) {
+      this._angle = a;
+      this.dx = Math.cos(a);
+      this.dy = Math.sin(a);
+    }
+  }
+  setAngleSync(a: number): void {
+    this._angle = a;
+    this.dx = Math.cos(a);
+    this.dy = Math.sin(a);
+  }
+  get data(): Record<string, number> { return (this._data ??= {}); }
+  set data(v: Record<string, number>) { this._data = v; }
+
+  get vx(): number { return this.dx * this.speed; }
+  get vy(): number { return this.dy * this.speed; }
 }
+
+const ONE_SCALE = () => 1;
 
 export class BulletPool {
   list: Bullet[] = [];
-  suppress=false;
-  aimTarget:((x:number,y:number)=>{x:number;y:number})|null=null;
+  suppress = false;
+  aimTarget: ((x: number, y: number) => { x: number; y: number }) | null = null;
   private free: Bullet[] = [];
+
+  /** 零分配统计当前活跃敌弹数，替代 list.filter(b => !b.dead).length。 */
+  countAlive(): number {
+    const L = this.list;
+    let n = 0;
+    for (let i = 0; i < L.length; i++) if (!L[i].dead) n++;
+    return n;
+  }
 
   spawn(x: number, y: number, angle: number, speed: number, st: BulletStyle = {}): Bullet {
     const b = this.free.pop() ?? new Bullet();
     const shape = st.shape ?? 'orb';
-    b.x = b.prevX = x; b.y = b.prevY = y; b.angle = angle; b.speed = speed;
+    b.x = b.prevX = x; b.y = b.prevY = y;
+    b.setAngleSync(angle);
+    b.speed = speed;
     b.accel = st.accel ?? 0; b.minSpeed = st.minSpeed ?? 0; b.maxSpeed = st.maxSpeed ?? 1e9;
-    b.angVel = st.angVel ?? 0; b.delay = st.delay ?? 0; b.life = st.life ?? (st.angVel ? 14 : Infinity); // 旋转弹可能永远绕圈不出界，默认 14 秒寿命
+    b.angVel = st.angVel ?? 0; b.delay = st.delay ?? 0; b.life = st.life ?? (st.angVel ? 14 : Infinity);
     b.age = 0; b.size = st.size ?? DEFAULT_SIZE[shape]; b.radius = b.size * HIT_FACTOR[shape];
-    b.shape = BULLET_SHAPES.indexOf(shape);
+    b.shape = SHAPE_IDX[shape] ?? BULLET_SHAPES.indexOf(shape);
     const c = typeof st.color === 'string' ? BULLET_COLORS[st.color] : st.color ?? BULLET_COLORS.magenta;
     b.r = c[0]; b.g = c[1]; b.b = c[2];
     b.grazed = false; b.dead = false; b.hard = !!st.hard;
     b.seed = Math.random();
-    b.update = st.update;b.tracking=!!st.tracking;
+    b.update = st.update;
+    b.tracking = !!st.tracking;
     b.homing = !!st.homing;
-    b.data = {};
-    if(this.suppress)b.dead=true;else this.list.push(b);
+    b._data = null;
+    if (this.suppress) b.dead = true; else this.list.push(b);
     return b;
   }
 
-  tick(dt: number, speedScale: (b:Bullet)=>number = ()=>1): void {
+  tick(dt: number, speedScale: (b: Bullet) => number = ONE_SCALE): void {
     const L = this.list;
+    const hasCustomScale = speedScale !== ONE_SCALE;
+    const aim = this.aimTarget;
     let w = 0;
     for (let i = 0; i < L.length; i++) {
       const b = L[i];
       if (!b.dead) {
-        b.prevX=b.x;b.prevY=b.y;
+        b.prevX = b.x; b.prevY = b.y;
         b.age += dt;
         if (b.age > b.delay) {
-          if(b.tracking&&this.aimTarget){const target=this.aimTarget(b.x,b.y);b.angle=Math.atan2(target.y-b.y,target.x-b.x);}
-          if (b.accel) b.speed = Math.min(b.maxSpeed, Math.max(b.minSpeed, b.speed + b.accel * dt));
-          if (b.angVel) b.angle += b.angVel * dt;
-          const scale=speedScale(b);
-          b.x += Math.cos(b.angle) * b.speed * dt * scale;
-          b.y += Math.sin(b.angle) * b.speed * dt * scale;
+          if (b.tracking && aim) {
+            const target = aim(b.x, b.y);
+            b.angle = Math.atan2(target.y - b.y, target.x - b.x);
+          }
+          if (b.accel) {
+            const ns = b.speed + b.accel * dt;
+            b.speed = ns < b.minSpeed ? b.minSpeed : ns > b.maxSpeed ? b.maxSpeed : ns;
+          }
+          if (b.angVel) b.angle = b.angle + b.angVel * dt;
+          const step = b.speed * dt * (hasCustomScale ? speedScale(b) : 1);
+          b.x += b.dx * step;
+          b.y += b.dy * step;
         }
         if (b.update && b.update(b, dt) === false) b.dead = true;
         if (b.age > b.life) b.dead = true;
@@ -138,7 +169,7 @@ export class BulletPool {
   }
 
   clear(): void {
-    for (const b of this.list) this.free.push(b);
+    for (let i = 0; i < this.list.length; i++) this.free.push(this.list[i]);
     this.list.length = 0;
   }
 }

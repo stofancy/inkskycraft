@@ -111,8 +111,40 @@ export class Enemy {
     let owner:Enemy=this;while(owner.parent)owner=owner.parent;
     owner=owner.data.bossOwner??owner;if(owner!==this)owner.interrupt(seconds);
   }
-  tickControl(dt:number):void{this.stunned=Math.max(0,this.stunned-dt);this.armorLoose=Math.max(0,this.armorLoose-dt);}
+  tickControl(dt:number):void{
+    this.stunned=Math.max(0,this.stunned-dt);
+    this.armorLoose=Math.max(0,this.armorLoose-dt);
+    if(this.hitShake>0)this.hitShake=Math.max(0,this.hitShake-dt*6.5);
+    if(this.squash>0)this.squash=Math.max(0,this.squash-dt*7.5);
+  }
   flash = 0;
+  /** 受击微震与弹性挤压反馈（纯视觉表现，不改逻辑坐标与碰撞）。 */
+  hitShake = 0;
+  squash = 0;
+  hitDirX = 0;
+  hitDirY = -1;
+  private _ang = NaN;
+  private _cos = 1;
+  private _sin = 0;
+  get cos(): number {
+    if (this._ang !== this.angle) { this._ang = this.angle; this._cos = Math.cos(this.angle); this._sin = Math.sin(this.angle); }
+    return this._cos;
+  }
+  get sin(): number {
+    if (this._ang !== this.angle) { this._ang = this.angle; this._cos = Math.cos(this.angle); this._sin = Math.sin(this.angle); }
+    return this._sin;
+  }
+  /** 触发受击弹性微震与方向挤压；Boss/大型机克制幅度，避免骨架视觉分离。 */
+  recoil(hx: number, hy: number, strength = 1): void {
+    if (this.def.decorative || this.def.ground) return;
+    const damp = this.def.boss || this.parent || this.maxHp >= 400 ? 0.32 : 1;
+    const dx = this.x - hx, dy = this.y - hy;
+    const l = Math.hypot(dx, dy);
+    if (l > 1e-3) { this.hitDirX = dx / l; this.hitDirY = dy / l; }
+    else { this.hitDirX = 0; this.hitDirY = -1; }
+    this.hitShake = Math.min(1, Math.max(this.hitShake, 0.7 * strength * damp));
+    this.squash = Math.min(1, Math.max(this.squash, 0.85 * strength * damp));
+  }
   radius: number;
   readonly info: SpriteInfo;
   readonly scope: Scope;
@@ -133,8 +165,6 @@ export class Enemy {
   jointRoot: [number, number] = [0, 0];
   /** Boss：阶段中血量降到 0 不会死亡，由阶段逻辑处理。 */
   phaseLock = false;
-  /** 最近一次受伤的累计量（用于 UI/特效节流）。 */
-  hitAccum = 0;
   lastDamageSource: DamageSource = 'neutral';
 
   constructor(readonly def: EnemyDef, info: SpriteInfo, parentScope: Scope) {
@@ -191,22 +221,11 @@ export class Enemy {
     yield* this.moveTo(this.x + dx, this.y + dy, sec, ease);
   }
 
-  /** 平滑旋转到 angle（弧度）。 */
-  *rotateTo(angle: number, sec: number, ease: EaseName = 'inOutQuad'): Co {
-    const s = this.angle, f = Ease[ease];
-    let t = 0;
-    while (t < sec && !this.dead) {
-      yield;
-      t += Clock.dt;
-      this.angle = lerp(s, angle, f(Math.min(1, t / sec)));
-    }
-  }
-
-  /** 精灵本地坐标 (lx, ly) → 世界坐标（考虑旋转、缩放、镜像）。 */
+  /** 精灵本地坐标 (lx, ly) → 世界坐标（考虑旋转、缩放、镜像，复用三角缓存）。 */
   local(lx: number, ly: number): { x: number; y: number } {
     const sx = this.scaleX * (this.mirror ? -1 : 1);
     const px = lx * sx, py = ly * this.scaleY;
-    const c = Math.cos(this.angle), s = Math.sin(this.angle);
+    const c = this.cos, s = this.sin;
     return { x: this.x + px * c - py * s, y: this.y + px * s + py * c };
   }
 
@@ -233,19 +252,31 @@ export class Enemy {
   static px = 450;
   static py = 1000;
 
-  /** 部件相对父体的挂接位置更新。 */
+  /** 部件相对父体的挂接位置更新（零临时对象分配）。 */
   syncToParent(): void {
     const p = this.parent;
     if (!p) return;
     const bone = this.def.bone;
-    const w = p.local(this.offX + oscillate(bone?.x, this.age), this.offY + oscillate(bone?.y, this.age));
+    const olx = this.offX + oscillate(bone?.x, this.age);
+    const oly = this.offY + oscillate(bone?.y, this.age);
+    const psx = p.scaleX * (p.mirror ? -1 : 1);
+    const ppx = olx * psx, ppy = oly * p.scaleY;
+    const pc = p.cos, ps = p.sin;
+    const wx = p.x + ppx * pc - ppy * ps;
+    const wy = p.y + ppx * ps + ppy * pc;
     const rot = this.offRot + oscillate(bone?.rot, this.age);
     if (this.followRot) this.angle = p.angle + rot * (p.mirror ? -1 : 1);
-    this.x = w.x;
-    this.y = w.y;
     // 先旋转部件，再把变换后的 root 移回关节。翼根在扇动与缩放时保持贴合。
-    const root = this.local(...this.jointRoot);
-    this.x += w.x - root.x;
-    this.y += w.y - root.y;
+    const jx = this.jointRoot[0], jy = this.jointRoot[1];
+    if (jx === 0 && jy === 0) {
+      this.x = wx;
+      this.y = wy;
+    } else {
+      const msx = this.scaleX * (this.mirror ? -1 : 1);
+      const rpx = jx * msx, rpy = jy * this.scaleY;
+      const mc = this.cos, ms = this.sin;
+      this.x = wx - (rpx * mc - rpy * ms);
+      this.y = wy - (rpx * ms + rpy * mc);
+    }
   }
 }

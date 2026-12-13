@@ -4,6 +4,7 @@ import { RS } from '../gl/ribbons';
 import { burnDraw, burnEmit } from './burn-fx';
 import type { World } from './world';
 import type { Enemy } from './enemy';
+import { publicURL } from '../core/assets';
 import { segDist2 } from '../core/math';
 import { PK } from '../gl/particles';
 import { auraLine, auraRing } from './aura';
@@ -13,7 +14,7 @@ export type { DamageSource };
 export type CombatWorld = Omit<World,'damage'> & { damage(e:Enemy,amount:number,x?:number,y?:number,quiet?:boolean,source?:DamageSource,ink?:{tag?:'burn';castKey?:object}):void };
 export interface Talent { id:string; name:string; route:string; description:string; preview:string; icon:string; max:number }
 export interface ProgressionAction { kind:'hit'|'kill'|'graze'|'brushRelease'|'seal'|'bomb'|'focus'|'weaponChange'; source?:DamageSource; amount?:number; enemy?:Enemy; pts?:number[]; erased?:number; hits?:number }
-const talent=(id:string,name:string,route:string,description:string,asset=id):Talent=>({id,name,route,description,preview:id,icon:`/art/icons/talents/${asset}.png`,max:1});
+const talent=(id:string,name:string,route:string,description:string,asset=id):Talent=>({id,name,route,description,preview:id,icon:publicURL(`art/icons/talents/${asset}.png`),max:1});
 export const TALENTS: Talent[] = [
  talent('huoyu','火羽','朱','凤火半径增大四分之一，圈内敌机再燃烧 2 秒。'),
  talent('liaoyuan','燎原','朱','朱色时击坠普通敌机爆开火圈，火圈可以连爆。'),
@@ -28,6 +29,7 @@ export const TALENTS: Talent[] = [
  talent('monang','墨囊','泼墨','泼墨上限加 1，立即补 1 颗；之后每章再补 1 颗。'),
  talent('bili','笔力','执笔','执笔升一级，笔迹更长，运笔时敌弹更慢；最高三级。'),
 ];
+const TALENT_MAP = new Map<string, Talent>(TALENTS.map(t => [t.id, t]));
 interface Field {x:number;y:number;r:number;t:number;damage:number;clear:boolean;source:DamageSource}
 interface TalentFX {id:string;x:number;y:number;left:number;duration:number}
 interface SplitBeam {x:number;y:number;ex:number;ey:number;width:number;left:number}
@@ -82,10 +84,19 @@ export class Progression {
  trigger(id:string,x=this.w.player.x,y=this.w.player.y):void {
   if(!this.has(id))return;const s=this.signals.get(id)??{timer:0,triggers:0};
   s.timer=1.5;this.signals.set(id,s);if(s.triggers)return;s.triggers=1;
-  const t=TALENTS.find(t=>t.id===id);if(!t)return;
+  const t=TALENT_MAP.get(id);if(!t)return;
   this.w.ui.popup(x,y-28,t.name,'chain',`passive:${id}`);this.visual(id,x,y,.8);
  }
- passiveHud(){return [...this.talents.keys()].flatMap(id=>{const t=TALENTS.find(t=>t.id===id);if(!t)return[];const s=this.signals.get(id);return[{id,name:t.name,icon:t.icon,timer:s?.timer??0,triggers:s?.triggers??0}];});}
+ passiveHud(){
+  const out: { id: string; name: string; icon: string; timer: number; triggers: number }[] = [];
+  for (const id of this.talents.keys()) {
+   const t = TALENT_MAP.get(id);
+   if (!t) continue;
+   const s = this.signals.get(id);
+   out.push({ id, name: t.name, icon: t.icon, timer: s?.timer ?? 0, triggers: s?.triggers ?? 0 });
+  }
+  return out;
+ }
  recordAction(a:ProgressionAction):void {
   if(a.kind==='hit'&&a.source!=='companion'&&a.source!=='neutral'){const gain=Math.min(Math.max(0,a.amount??1)*.012,Math.max(0,2-this.hitBudget));this.hitBudget+=gain;this.grant('combat',gain);}
   if(a.kind==='kill'){this.grant('combat',a.amount??3);if(a.enemy)this.fireDeath(a.enemy);}
@@ -154,9 +165,36 @@ export class Progression {
  update(dt:number):void {
   this.time+=dt;for(const s of this.signals.values())s.timer=Math.max(0,s.timer-dt);
   this.swordCooldown=Math.max(0,this.swordCooldown-dt);this.swordFlash=Math.max(0,this.swordFlash-dt);
-  this.visuals=this.visuals.filter(f=>(f.left-=dt)>0);this.splits=this.splits.filter(s=>(s.left-=dt)>0);this.hitBudget=Math.max(0,this.hitBudget-dt*2);
+  let vw = 0;
+  for (let i = 0; i < this.visuals.length; i++) { const f = this.visuals[i]; if ((f.left -= dt) > 0) this.visuals[vw++] = f; }
+  this.visuals.length = vw;
+  let sw = 0;
+  for (let i = 0; i < this.splits.length; i++) { const s = this.splits[i]; if ((s.left -= dt) > 0) this.splits[sw++] = s; }
+  this.splits.length = sw;
+  this.hitBudget=Math.max(0,this.hitBudget-dt*2);
   for(const [e,burn]of this.burns){if(e.dead){this.burns.delete(e);continue;}const tick=Math.min(dt,burn.left);burn.left-=tick;this.w.damage(e,burn.dps*tick,e.x,e.y,true,'red',{tag:'burn',castKey:burn.cast});burn.age+=dt;burnEmit(this.w,e,burn.age,dt);if(burn.left<=1e-8)this.burns.delete(e);}
-  for(const f of this.fields){f.t-=dt;if(f.damage)for(const e of this.w.enemies)if(this.w.targetable(e)&&Math.hypot(e.x-f.x,e.y-f.y)<f.r+e.radius)this.w.damage(e,f.damage*dt,e.x,e.y,true,f.source);if(f.clear)for(const b of this.w.bullets.list)if(!b.dead&&!b.hard&&Math.hypot(b.x-f.x,b.y-f.y)<f.r){b.dead=true;this.w.fx.gold(b.x,b.y);}}
-  this.fields=this.fields.filter(f=>f.t>0);
+  let fw = 0;
+  for (let i = 0; i < this.fields.length; i++) {
+   const f = this.fields[i]; f.t -= dt;
+   if (f.damage) {
+    for (let ei = 0; ei < this.w.enemies.length; ei++) {
+     const e = this.w.enemies[ei];
+     if (!this.w.targetable(e)) continue;
+     const dx = e.x - f.x, dy = e.y - f.y, rr = f.r + e.radius;
+     if (dx * dx + dy * dy < rr * rr) this.w.damage(e, f.damage * dt, e.x, e.y, true, f.source);
+    }
+   }
+   if (f.clear) {
+    const r2 = f.r * f.r;
+    for (let bi = 0; bi < this.w.bullets.list.length; bi++) {
+     const b = this.w.bullets.list[bi];
+     if (b.dead || b.hard) continue;
+     const dx = b.x - f.x, dy = b.y - f.y;
+     if (dx * dx + dy * dy < r2) { b.dead = true; this.w.fx.gold(b.x, b.y); }
+    }
+   }
+   if (f.t > 0) this.fields[fw++] = f;
+  }
+  this.fields.length = fw;
  }
 }

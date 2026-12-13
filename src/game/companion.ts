@@ -1,10 +1,11 @@
 import { companionSprites } from '../art/sprites_companions';
 import { SpritePlayback } from '../art/playback';
+import { publicURL } from '../core/assets';
 import type { Renderer } from '../gl/renderer';
 import { PK } from '../gl/particles';
 import { RS } from '../gl/ribbons';
 import { CURVES } from '../ui/motion';
-import { approach, clamp, segDist2 } from '../core/math';
+import { clamp, segDist2 } from '../core/math';
 import type { Enemy } from './enemy';
 import type { Bullet } from './bullets';
 import { Progression } from './progression';
@@ -64,6 +65,7 @@ export class CompanionSystem {
  private readonly roster: CompanionState[] = (['chiyan','laodun','moyuan','suanpan'] as CompanionKind[]).map(kind=>({kind,name:NAMES[kind],role:SKILLS[kind][0],level:1,xp:0,x:0,y:0,cooldown:0,active:0,effective:0,count:0}));
  private flights=new Map<CompanionKind,{left:number;joining:boolean;fromX:number;fromY:number;state:CompanionState}>();
  private present = new Set<CompanionKind>();
+ private vel = new Map<CompanionKind, { vx: number; vy: number }>();
  private animations = new Map<CompanionKind,SpritePlayback>();
  private areas: Area[] = [];
  private dash: Dash|null = null;
@@ -98,7 +100,7 @@ export class CompanionSystem {
  join(kind:CompanionKind,from?:{x:number;y:number}):boolean {if(this.present.has(kind)||this.present.size>=2)return false;this.present.add(kind);const s=this.roster.find(s=>s.kind===kind)!;s.x=from?.x??(kind==='chiyan'?-70:970);s.y=from?.y??this.w.player.y-180;s.cooldown=0;this.flights.set(kind,{left:.8,joining:true,fromX:s.x,fromY:s.y,state:s});this.onChange(kind,true);this.measureChargeTiming();return true;}
  leave(kind:CompanionKind):boolean {if(!this.present.delete(kind))return false;const s=this.roster.find(s=>s.kind===kind)!;this.flights.set(kind,{left:.8,joining:false,fromX:s.x,fromY:s.y,state:s});this.clearEffects();this.onChange(kind,false);return true;}
  resetRun():void {this.present.clear();this.charge=0;Object.assign(this.stats,{damage:0,blocked:0,bound:0,ink:0,interfered:0,shots:0,shotHits:0,chargeGained:0});for(const id of Object.keys(this.stats.jointCasts) as JointKind[])this.stats.jointCasts[id]=0;for(const kind of Object.keys(this.stats.casts) as CompanionKind[])this.stats.casts[kind]=0;this.resetStage();}
- resetStage():void {this.flights.clear();this.clearEffects();Object.assign(this.stageChargeTiming,{pairAt:null,fullAt:null,chargeAtPair:null});this.shotTimer=0;this.absorbTimer=0;this.interferenceTimer=COMPANION_RULES.suanpan.interval;for(const s of this.roster){s.x=this.w.player.x;s.y=this.w.player.y-60;s.cooldown=0;s.count=0;s.penFlight=false;s.angle=0;const def=companionSprites.find(d=>d.id===`companion_${s.kind}`)!;this.animations.set(s.kind,new SpritePlayback(def.sheet??{count:def.frames??1,fps:12,mode:'loop'}));}}
+ resetStage():void {this.flights.clear();this.vel.clear();this.clearEffects();Object.assign(this.stageChargeTiming,{pairAt:null,fullAt:null,chargeAtPair:null});this.shotTimer=0;this.absorbTimer=0;this.interferenceTimer=COMPANION_RULES.suanpan.interval;for(const s of this.roster){s.x=this.w.player.x;s.y=this.w.player.y-60;s.cooldown=0;s.count=0;s.penFlight=false;s.angle=0;this.vel.set(s.kind,{vx:0,vy:0});const def=companionSprites.find(d=>d.id===`companion_${s.kind}`)!;this.animations.set(s.kind,new SpritePlayback(def.sheet??{count:def.frames??1,fps:12,mode:'loop'}));}}
  reset(full=false):void {if(full)this.resetRun();else this.resetStage();}
  private clearEffects():void {for(const e of this.slowed)e.companionSpeed=1;this.slowed.clear();this.areas=[];this.copperPass=null;this.passCooldown=0;this.dash=null;this.dashTrail=[];this.dashArcs=[];this.pushes=[];this.marked=null;this.drops=[];this.shots=[];this.endJoint();this.talisman=null;this.talismanBreak=null;for(const s of this.roster)s.active=0;}
  beginPenFlight():void {this.dash=null;}
@@ -113,10 +115,10 @@ export class CompanionSystem {
  slot(key:CompanionKey) {
   if(key==='R') {
    const kind=this.jointKind(),joint=kind?JOINTS[kind]:null;
-   return {id:kind??'',name:joint?.name??'暂无合击',icon:joint?`/art/skills/joint/${joint.icon}.png`:'',cooldown:0,cooldownMax:0,charge:this.charge,chargeMax:this.chargeMax,ready:!!kind&&this.charge>=100&&!this.joint&&this.w.player.alive&&this.w.player.entering<=0&&!this.team.some(s=>s.penFlight),visible:this.team.length>0};
+   return {id:kind??'',name:joint?.name??'暂无合击',icon:joint?publicURL(`art/skills/joint/${joint.icon}.png`):'',cooldown:0,cooldownMax:0,charge:this.charge,chargeMax:this.chargeMax,ready:!!kind&&this.charge>=100&&!this.joint&&this.w.player.alive&&this.w.player.entering<=0&&!this.team.some(s=>s.penFlight),visible:this.team.length>0};
   }
   const s=this.team[key==='Q'?0:1];
-  return {id:s?.kind??'',name:s?(s.kind==='laodun'&&this.talisman?'护命符◇':SKILLS[s.kind][0]):'',icon:s?(s.kind==='laodun'?'/art/skills/joint/jade-talisman.png':`/art/icons/skills/${SKILLS[s.kind][1]}.png`):'',cooldown:s?.cooldown??0,cooldownMax:s?COMPANION_RULES[s.kind].cooldown*this.w.skillCooldownScale:0,ready:!!s&&!this.joint&&s.cooldown<=0&&!s.penFlight&&!(s.kind==='chiyan'&&this.dash)&&this.w.player.alive&&this.w.player.entering<=0,visible:!!s};
+  return {id:s?.kind??'',name:s?(s.kind==='laodun'&&this.talisman?'护命符◇':SKILLS[s.kind][0]):'',icon:s?(s.kind==='laodun'?publicURL('art/skills/joint/jade-talisman.png'):publicURL(`art/icons/skills/${SKILLS[s.kind][1]}.png`)):'',cooldown:s?.cooldown??0,cooldownMax:s?COMPANION_RULES[s.kind].cooldown*this.w.skillCooldownScale:0,ready:!!s&&!this.joint&&s.cooldown<=0&&!s.penFlight&&!(s.kind==='chiyan'&&this.dash)&&this.w.player.alive&&this.w.player.entering<=0,visible:!!s};
  }
  cast(key:CompanionKey):boolean {
   if(this.w.bossCombat.inputLocked||!this.slot(key).ready||this.w.challengeState)return false;
@@ -138,6 +140,7 @@ export class CompanionSystem {
 
   else {for(const b of this.w.bullets.list)if(!b.dead&&Math.hypot(b.x-x,b.y-y)<=COMPANION_RULES.suanpan.radius){b.dead=true;this.drops.push({x:b.x,y:b.y,age:0});const before=this.w.player.ink;this.w.player.ink=Math.min(1,before+COMPANION_RULES.suanpan.ink);this.stats.ink+=this.w.player.ink-before;}this.w.fx.shockwave(x,y,120,.2,.6);}
   this.w.audio.sfx(key==='Q'?'companion_q':'companion_e');
+  this.w.audio.sfx(`companion:${s.kind}`);
   this.w.ui.popup(x,y,SKILLS[s.kind][0],'chain',`companion:${s.kind}`);
   return true;
  }
@@ -178,13 +181,23 @@ export class CompanionSystem {
   while(this.shotTimer+1e-8>=1){this.shotTimer-=1;const dx=target.x-s.x,dy=target.y-s.y,d=Math.max(.001,Math.hypot(dx,dy));const vx=dx/d*900,vy=dy/d*900;const angle=Math.atan2(dy,dx)+Math.PI/2;s.angle=angle;const [mx,my]=this.w.r.atlas.get('companion_chiyan').anchors.muzzle;const x=s.x+(mx*Math.cos(angle)-my*Math.sin(angle))*.85,y=s.y+(mx*Math.sin(angle)+my*Math.cos(angle))*.85;this.shots.push({x,y,vx,vy});this.stats.shots++;}
  }
  private updateShots(dt:number):void {
-  this.shots=this.shots.filter(b=>{
-   const x=b.x+b.vx*dt,y=b.y+b.vy*dt;
-   let hit:Enemy|null=null,first=Infinity;
-   for(const e of this.w.enemies)if(e.x>=0&&e.x<=900&&e.y>=0&&e.y<=1200&&this.w.targetable(e,true)&&this.w.hitSegment(e,b.x,b.y,x,y,0)){const d=(this.w.hitX-b.x)**2+(this.w.hitY-b.y)**2;if(d<first){hit=e;first=d;}}
-   if(hit){this.hurt(hit,5);this.stats.shotHits++;this.w.fx.hit(hit.x,hit.y,COLORS.chiyan,2);return false;}
-   b.x=x;b.y=y;return x>=-20&&x<=920&&y>=-20&&y<=1220;
-  });
+  let w = 0;
+  for (let i = 0; i < this.shots.length; i++) {
+   const b = this.shots[i];
+   const x = b.x + b.vx * dt, y = b.y + b.vy * dt;
+   let hit: Enemy | null = null, first = Infinity;
+   for (let ei = 0; ei < this.w.enemies.length; ei++) {
+    const e = this.w.enemies[ei];
+    if (e.x >= 0 && e.x <= 900 && e.y >= 0 && e.y <= 1200 && this.w.targetable(e, true) && this.w.hitSegment(e, b.x, b.y, x, y, 0)) {
+     const dx = this.w.hitX - b.x, dy = this.w.hitY - b.y, d = dx * dx + dy * dy;
+     if (d < first) { hit = e; first = d; }
+    }
+   }
+   if (hit) { this.hurt(hit, 5); this.stats.shotHits++; this.w.fx.hit(hit.x, hit.y, COLORS.chiyan, 2); continue; }
+   b.x = x; b.y = y;
+   if (x >= -20 && x <= 920 && y >= -20 && y <= 1220) this.shots[w++] = b;
+  }
+  this.shots.length = w;
  }
  private move(s:CompanionState,x:number,y:number,speed:number,dt:number):boolean {
   const d=Math.hypot(x-s.x,y-s.y),k=Math.min(1,speed*dt/Math.max(.0001,d));if(d>.001)s.angle=Math.atan2(y-s.y,x-s.x)+Math.PI/2;s.x+=(x-s.x)*k;s.y+=(y-s.y)*k;return k===1;
@@ -196,7 +209,9 @@ export class CompanionSystem {
   const incoming=this.w.bullets.list.find(b=>!b.dead&&Math.hypot(b.x-p.x,b.y-p.y)<b.radius+12);
   this.talismanBreak={age:0,x:p.x+48,y:p.y+12,angle:incoming?Math.atan2(-incoming.vy,-incoming.vx):-Math.PI/2};
   this.talisman=null;this.roster[1].active=0;p.invuln=Math.max(p.invuln,.6);this.stats.blocked++;
-  this.w.audio.sfx('seal',{vol:.45,pitch:1.6});this.w.ui.popup(p.x,p.y-45,'护命符 · 挡下一击','info');
+  this.w.audio.sfx('seal',{vol:.45,pitch:1.6});
+  this.w.audio.sfx('companion:laodun');
+  this.w.ui.popup(p.x,p.y-45,'护命符 · 挡下一击','info');
   return true;
  }
  private endJoint():void {if(this.joint)for(const h of this.joint.held)h.enemy.companionSpeed=1;this.joint=null;}
@@ -242,7 +257,9 @@ export class CompanionSystem {
   for(const e of this.w.enemies){const boss=this.w.bossCaps.bossOf(e);if(boss&&!boss.dead)bosses.set(boss,{phase:boss.data.phase??0,max:boss.maxHp,used:0});}
   this.charge=0;this.stats.jointCasts[kind]++;this.dash=null;this.copperPass=null;this.shots=[];
   this.joint={kind,x:target?.x??x,y:target?.y??y,age:0,seen:new Set(),fired:false,target,transferred:false,pulse:0,bosses,held:[]};
-  this.w.audio.sfx('companion_r');this.w.ui.popup(x,y-70,`${JOINTS[kind].name} · ${JOINTS[kind].hint}`,'chain',`joint:${kind}`);
+  this.w.audio.sfx('companion_r');
+  if (this.team[0]) this.w.audio.sfx(`companion:${this.team[0].kind}`);
+  this.w.ui.popup(x,y-70,`${JOINTS[kind].name} · ${JOINTS[kind].hint}`,'chain',`joint:${kind}`);
   return true;
  }
  bulletSpeedScale(_b:Bullet):number {return 1;}
@@ -277,10 +294,26 @@ export class CompanionSystem {
   if(k>=1)this.dash=null;
  }
  private updatePushes(dt:number):void {
-  for(const v of this.pushes){const f=Math.max(0,v.left/DASH_PUSH_TIME);v.e.x+=v.vx*f*dt;v.e.y+=v.vy*f*dt;v.left-=dt;}
-  this.pushes=this.pushes.filter(v=>v.left>0&&!v.e.dead);
-  for(const t of this.dashTrail)t.age+=dt;this.dashTrail=this.dashTrail.filter(t=>t.age<DASH_TRAIL);
-  for(const a of this.dashArcs)a.age+=dt;this.dashArcs=this.dashArcs.filter(a=>a.age<.2);
+  let pw = 0;
+  for (let i = 0; i < this.pushes.length; i++) {
+   const v = this.pushes[i];
+   const f = Math.max(0, v.left / DASH_PUSH_TIME);
+   v.e.x += v.vx * f * dt; v.e.y += v.vy * f * dt; v.left -= dt;
+   if (v.left > 0 && !v.e.dead) this.pushes[pw++] = v;
+  }
+  this.pushes.length = pw;
+  let tw = 0;
+  for (let i = 0; i < this.dashTrail.length; i++) {
+   const t = this.dashTrail[i]; t.age += dt;
+   if (t.age < DASH_TRAIL) this.dashTrail[tw++] = t;
+  }
+  this.dashTrail.length = tw;
+  let aw = 0;
+  for (let i = 0; i < this.dashArcs.length; i++) {
+   const a = this.dashArcs[i]; a.age += dt;
+   if (a.age < .2) this.dashArcs[aw++] = a;
+  }
+  this.dashArcs.length = aw;
  }
  private jointImpact(j:Joint):void {
   j.fired=true;const y=j.kind==='kaitian'?j.y-40:j.y;
@@ -397,13 +430,27 @@ export class CompanionSystem {
 
   this.marked=!this.joint&&this.present.has('moyuan')?targets.reduce<Enemy|null>((best,e)=>!best||e.hp>best.hp?e:best,null):null;
   for(const s of this.team) {
-   if(this.flights.has(s.kind)||this.joint||s.penFlight||(s.kind==='chiyan'&&(this.dash||this.copperPass)))continue;
+   const v = this.vel.get(s.kind) ?? (() => { const o = { vx: 0, vy: 0 }; this.vel.set(s.kind, o); return o; })();
+   if(this.flights.has(s.kind)||this.joint||s.penFlight||(s.kind==='chiyan'&&(this.dash||this.copperPass))){v.vx=v.vy=0;continue;}
    if(s.kind!=='chiyan'||!targets.length)s.angle=0;
    let x=p.x,y=p.y-60;
    if(s.kind==='chiyan'&&bossTarget){x=clamp(p.x+90,20,880);y=p.y-80;}
-    else if(s.kind==='chiyan'&&targets.length){const e=targets.reduce((a,b)=>Math.hypot(a.x-s.x,a.y-s.y)<Math.hypot(b.x-s.x,b.y-s.y)?a:b);x=clamp(e.x+e.radius+10,10,890);y=e.y;}
+   else if(s.kind==='chiyan'&&targets.length){
+    let best = targets[0], bd2 = (best.x - s.x) ** 2 + (best.y - s.y) ** 2;
+    for (let i = 1; i < targets.length; i++) {
+     const e = targets[i], d2 = (e.x - s.x) ** 2 + (e.y - s.y) ** 2;
+     if (d2 < bd2) { best = e; bd2 = d2; }
+    }
+    x = clamp(best.x + best.radius + 10, 10, 890); y = best.y;
+   }
    else if(s.kind!=='laodun')x+=s.kind==='moyuan'?82:-82;
-   s.x=approach(s.x,x,10,dt);s.y=approach(s.y,y,10,dt);
+   // 二阶临界阻尼弹簧跟飞：起步顺滑、停稳无抖动
+   const step = Math.min(dt, 0.05);
+   const stiff = 135, damp = 21;
+   v.vx += ((x - s.x) * stiff - v.vx * damp) * step;
+   v.vy += ((y - s.y) * stiff - v.vy * damp) * step;
+   s.x += v.vx * step;
+   s.y += v.vy * step;
   }
   if(this.dash&&!this.joint)this.updateDash(dt,targets);
   this.updatePushes(dt);
@@ -412,20 +459,42 @@ export class CompanionSystem {
   if(!this.joint)this.fireChiyan(dt,targets);
   this.measureChargeTiming();
   for(const e of this.slowed)e.companionSpeed=1;this.slowed.clear();
-  for(const a of this.areas){a.age+=dt;if(a.kind==='moyuan'&&a.age>=.3)for(const e of targets)if(Math.hypot(e.x-a.x,e.y-a.y)<=140){e.companionSpeed=.4;this.slowed.add(e);}
-   a.left-=dt;
+  let areaW = 0;
+  for (let i = 0; i < this.areas.length; i++) {
+   const a = this.areas[i]; a.age += dt;
+   if (a.kind === 'moyuan' && a.age >= .3) {
+    for (let ti = 0; ti < targets.length; ti++) {
+     const e = targets[ti], dx = e.x - a.x, dy = e.y - a.y;
+     if (dx * dx + dy * dy <= 140 * 140) { e.companionSpeed = .4; this.slowed.add(e); }
+    }
+   }
+   a.left -= dt;
+   if (a.left > 0) this.areas[areaW++] = a;
   }
-  this.areas=this.areas.filter(a=>a.left>0);
+  this.areas.length = areaW;
   if(this.joint)this.updateJoint(dt);
   this.absorbTimer=Math.max(0,this.absorbTimer-dt);
   const shield=this.team.find(s=>s.kind==='laodun');
   if(!this.joint&&shield&&this.absorbTimer===0&&p.entering<=0){const b=this.w.bullets.list.find(b=>!b.dead&&!b.hard&&b.age>=b.delay&&b.vy>0&&b.y<=shield.y+b.radius&&segDist2(shield.x,shield.y,b.x,b.y,b.x+b.vx*dt,b.y+b.vy*dt)<=(10+b.radius)**2);if(b){b.dead=true;this.absorbTimer=2;this.stats.blocked++;}}
   if(!this.joint&&this.present.has('suanpan')&&p.entering<=0){this.interferenceTimer-=dt;if(this.interferenceTimer<=0){for(const b of this.w.bullets.list)if(!b.dead&&(b.homing||b.tracking)&&b.x>=0&&b.x<=900&&b.y>=0&&b.y<=1200){b.update=undefined;b.homing=false;b.tracking=false;this.stats.interfered++;}this.interferenceTimer+=10;}}
-  for(const d of this.drops)d.age+=dt;this.drops=this.drops.filter(d=>d.age<.6);
+  let dw = 0;
+  for (let i = 0; i < this.drops.length; i++) {
+   const d = this.drops[i]; d.age += dt;
+   if (d.age < .6) this.drops[dw++] = d;
+  }
+  this.drops.length = dw;
  }
  draw(r:Renderer,time:number):void {
   if(!this.w.player.alive)return;
-  for(const s of this.team)r.air.add(`companion_${s.kind}`,{x:s.x,y:s.y,frame:this.animations.get(s.kind)?.frame??0,sx:.85,sy:.85,rot:(s.angle??0)+Math.sin(time*2)*.06,glow:.7});
+  for (let i = 0; i < this.team.length; i++) {
+   const s = this.team[i];
+   const bob = Math.sin(time * 3.6 + i * 2.1) * 3.5;
+   const frame = this.animations.get(s.kind)?.frame ?? 0;
+   const rot = (s.angle ?? 0) + Math.sin(time * 2 + i) * .06;
+   const spriteId = `companion_${s.kind}`;
+   r.shadows.add(spriteId, { x: s.x, y: s.y + bob, frame, sx: .85, sy: .85, rot, alpha: .85 });
+   r.air.add(spriteId, { x: s.x, y: s.y + bob, frame, sx: .85, sy: .85, rot, glow: .7 });
+  }
   for(const [kind,f] of this.flights)if(!f.joining)r.air.add(`companion_${kind}`,{x:f.state.x,y:f.state.y,frame:this.animations.get(kind)?.frame??0,sx:.85,sy:.85,glow:.7});
   if(this.copperPass){const f=this.copperPass,s=this.team.find(s=>s.kind==='chiyan');if(s)r.ribbonMid.line(f.x,f.y,s.x,s.y,6,RS.Trail,...COLORS.chiyan,.85);}
   for(let i=0;i<this.dashTrail.length;i++){const t=this.dashTrail[i],k=1-t.age/DASH_TRAIL,n=this.dashTrail[i+1];

@@ -2,6 +2,7 @@
 // 每个系统可容纳数十万粒子；加色与混合在同一批次内（加色粒子输出 alpha=0）。
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL } from './util';
+import { publicURL } from '../core/assets';
 
 export enum PK {
   Dot = 0,     // 柔光点（加色）
@@ -280,12 +281,13 @@ function particleSheet(gl: GL, sheets: WeakMap<GL, WebGLTexture>, url: string): 
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   const img = new Image();
-  img.src = url;
+  img.src = publicURL(url);
   const tex = t;
   void img.decode().then(() => {
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -321,8 +323,10 @@ export class ParticleSystem {
   private staging: Float32Array;
   private pending = 0;
   private head = 0;
-  /** 已写入的槽位数；未用槽位无需每帧提交顶点。 */
-  private used = 0;
+  private readonly bucketSize: number;
+  private readonly bucketExp: Float32Array;
+  private pendingMaxEnd = -1e9;
+  private lastOffset = -1;
   /** 粒子时钟（游戏时间），由外部每帧推进。 */
   time = 0;
   /** 可选的判定点留白与换色时旧粒子 150ms 淡出。 */
@@ -335,11 +339,14 @@ export class ParticleSystem {
 
   constructor(readonly gl: GL, readonly capacity = 262144) {
     this.prog = new Program(gl, VS, FS);
-    this.flameTex = particleSheet(gl, flameSheets, '/art/vfx/burn/flame-sheet.png');
-    this.shapeTex = particleSheet(gl, shapeSheets, '/art/vfx/kenney/sheet.png');
+    this.flameTex = particleSheet(gl, flameSheets, 'art/vfx/burn/flame-sheet.png');
+    this.shapeTex = particleSheet(gl, shapeSheets, 'art/vfx/kenney/sheet.png');
+    this.bucketSize = Math.min(1024, capacity);
+    this.bucketExp = new Float32Array(Math.ceil(capacity / this.bucketSize));
+    this.bucketExp.fill(-1e9);
     this.vao = gl.createVertexArray()!;
     this.vbo = gl.createBuffer()!;
-    this.staging = new Float32Array(16384 * FLOATS);
+    this.staging = new Float32Array(Math.min(16384, capacity) * FLOATS);
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     gl.bufferData(gl.ARRAY_BUFFER, capacity * FLOATS * 4, gl.DYNAMIC_DRAW);
@@ -355,29 +362,47 @@ export class ParticleSystem {
     return ADDITIVE.has(k);
   }
 
-  emit(p: ParticleSpec): void {
+  /** 热路径标量直写发射，零 ParticleSpec 对象分配。 */
+  emitRaw(
+    x: number, y: number, vx: number, vy: number,
+    life: number, drag: number, grav: number,
+    size: number, sizeEnd: number, rot: number, spin: number,
+    r: number, g: number, b: number, a: number,
+    r1: number, g1: number, b1: number, kind: number, delay = 0,
+  ): void {
     if ((this.pending + 1) * FLOATS > this.staging.length) {
       if (this.staging.length >= this.capacity * FLOATS) return;
-      const n = new Float32Array(this.staging.length * 2);
+      const n = new Float32Array(Math.min(this.capacity * FLOATS, this.staging.length * 2));
       n.set(this.staging);
       this.staging = n;
     }
     const o = this.pending++ * FLOATS, D = this.staging;
-    D[o] = p.x; D[o + 1] = p.y; D[o + 2] = p.vx ?? 0; D[o + 3] = p.vy ?? 0;
-    D[o + 4] = this.time + (p.delay ?? 0); D[o + 5] = p.life; D[o + 6] = p.drag ?? 0; D[o + 7] = p.grav ?? 0;
-    D[o + 8] = p.size; D[o + 9] = p.sizeEnd ?? p.size; D[o + 10] = p.rot ?? 0; D[o + 11] = p.spin ?? 0;
-    D[o + 12] = p.r; D[o + 13] = p.g; D[o + 14] = p.b; D[o + 15] = p.a ?? 1;
-    D[o + 16] = p.r1 ?? p.r; D[o + 17] = p.g1 ?? p.g; D[o + 18] = p.b1 ?? p.b; D[o + 19] = p.kind;
+    const born = this.time + delay;
+    const end = born + life;
+    if (end > this.pendingMaxEnd) this.pendingMaxEnd = end;
+    D[o] = x; D[o + 1] = y; D[o + 2] = vx; D[o + 3] = vy;
+    D[o + 4] = born; D[o + 5] = life; D[o + 6] = drag; D[o + 7] = grav;
+    D[o + 8] = size; D[o + 9] = sizeEnd; D[o + 10] = rot; D[o + 11] = spin;
+    D[o + 12] = r; D[o + 13] = g; D[o + 14] = b; D[o + 15] = a;
+    D[o + 16] = r1; D[o + 17] = g1; D[o + 18] = b1; D[o + 19] = kind;
   }
 
-  /** 清空所有存活粒子。 */
+  emit(p: ParticleSpec): void {
+    this.emitRaw(
+      p.x, p.y, p.vx ?? 0, p.vy ?? 0,
+      p.life, p.drag ?? 0, p.grav ?? 0,
+      p.size, p.sizeEnd ?? p.size, p.rot ?? 0, p.spin ?? 0,
+      p.r, p.g, p.b, p.a ?? 1,
+      p.r1 ?? p.r, p.g1 ?? p.g, p.b1 ?? p.b, p.kind, p.delay ?? 0,
+    );
+  }
+
+  /** 清空所有存活粒子（仅重置游标与分块到期表，零 GPU bufferData 重分配）。 */
   reset(): void {
-    const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, this.capacity * FLOATS * 4, gl.DYNAMIC_DRAW);
     this.pending = 0;
     this.head = 0;
-    this.used = 0;
+    this.pendingMaxEnd = -1e9;
+    this.bucketExp.fill(-1e9);
   }
 
   private upload(): void {
@@ -385,25 +410,46 @@ export class ParticleSystem {
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     let n = Math.min(this.pending, this.capacity);
-    this.used = Math.min(this.capacity, this.used + n);
     let src = 0;
+    const bSize = this.bucketSize, exp = this.bucketExp, maxEnd = this.pendingMaxEnd;
     while (n > 0) {
       const chunk = Math.min(n, this.capacity - this.head);
       gl.bufferSubData(gl.ARRAY_BUFFER, this.head * FLOATS * 4, this.staging, src * FLOATS, chunk * FLOATS);
+      const b0 = Math.floor(this.head / bSize);
+      const b1 = Math.floor((this.head + chunk - 1) / bSize);
+      for (let b = b0; b <= b1; b++) if (maxEnd > exp[b]) exp[b] = maxEnd;
       this.head = (this.head + chunk) % this.capacity;
       src += chunk;
       n -= chunk;
     }
     this.pending = 0;
+    this.pendingMaxEnd = -1e9;
   }
 
   draw(): void {
     this.upload();
-    if (!this.used) return;
+    const exp = this.bucketExp, now = this.time, nb = exp.length;
+    let firstB = -1, lastB = -1;
+    for (let b = 0; b < nb; b++) {
+      if (exp[b] > now) {
+        if (firstB < 0) firstB = b;
+        lastB = b;
+      }
+    }
+    if (firstB < 0) return;
+    const startInst = firstB * this.bucketSize;
+    const endInst = Math.min(this.capacity, (lastB + 1) * this.bucketSize);
+    const count = endInst - startInst;
     const gl = this.gl;
-    this.prog.use().set('uTime', this.time).set('uView', PLAY_W, PLAY_H).set('uSun', this.sun).set('uSunCol', this.sunCol).set('uAmb', this.amb).set('uClearZone', this.clearZone).set('uRetireBefore', this.retireBefore).tex('uFlame', this.flameTex).tex('uShapes', this.shapeTex);
+    this.prog.use().set('uTime', now).set('uView', PLAY_W, PLAY_H).set('uSun', this.sun).set('uSunCol', this.sunCol).set('uAmb', this.amb).set('uClearZone', this.clearZone).set('uRetireBefore', this.retireBefore).tex('uFlame', this.flameTex).tex('uShapes', this.shapeTex);
     gl.bindVertexArray(this.vao);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.used);
+    if (startInst !== this.lastOffset) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+      const base = startInst * FLOATS * 4;
+      for (let i = 0; i < 5; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, FLOATS * 4, base + i * 16);
+      this.lastOffset = startInst;
+    }
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
     gl.bindVertexArray(null);
   }
 }

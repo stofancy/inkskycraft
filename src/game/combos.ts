@@ -11,10 +11,10 @@ export class ComboSystem {
  constructor(readonly w:CombatWorld,readonly progression:Progression,readonly companions:CompanionSystem){}
  resetRun():void{this.total=0;this.resetStage();}
  resetStage():void{this.events=[];this.lastName='';this.lastTimer=0;this.cooldown.clear();this.lastShoot=-10;}
- update(dt:number):void{this.time+=dt;this.lastTimer=Math.max(0,this.lastTimer-dt);this.events=this.events.filter(e=>this.time-e.time<=6);}
+ update(dt:number):void{this.time+=dt;this.lastTimer=Math.max(0,this.lastTimer-dt);if(this.events.length){let w=0;for(let i=0;i<this.events.length;i++)if(this.time-this.events[i].time<=6)this.events[w++]=this.events[i];this.events.length=w;}}
  get moveList():string[]{return this.moves.map(m=>`${m.name} · ${m.description} · 墨${Math.round(m.cost*100)}${m.talent&&!this.progression.has(m.talent)?' [天赋未解锁]':''}`);}
  record(kind:ComboEvent,source?:DamageSource):string|null{
-  if(!this.w.player.alive)return null;
+  if(!this.moves.length||!this.w.player.alive)return null;
   if(kind==='shoot'){
    // Only real primary-weapon hits count. Companion/ink echoes cannot manufacture chains.
    if(source!=='red'&&source!=='blue'&&source!=='purple')return null;

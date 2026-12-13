@@ -1,4 +1,4 @@
-// 音频底层：资源预渲染（古筝采样 / 噪声 / 混响脉冲）、总线图、以及各乐器声部。
+// 音频底层：按需懒加载古筝采样、worldLp + heroBus + voiceBus 分离总线、末级砖墙限幅器与按需延迟链路。
 export type Ctx = BaseAudioContext;
 export const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -15,9 +15,11 @@ export function rng(seed: number) {
 
 // ---------------------------------------------------------------- 资源
 export interface KotoEntry { buf: AudioBuffer; f: number; midi: number }
-export interface Assets { koto: KotoEntry[]; noise: AudioBuffer }
+export interface Assets { readonly koto: KotoEntry[]; noise: AudioBuffer }
 const SR = 44100;
-let assets: Assets | null = null;
+let noiseBuf: AudioBuffer | null = null;
+let kotoBank: KotoEntry[] | null = null;
+let assetsObj: Assets | null = null;
 
 function mkBuf(len: number, ch = 1): AudioBuffer {
   return new AudioBuffer({ length: len, sampleRate: SR, numberOfChannels: ch });
@@ -65,18 +67,18 @@ function makeKoto(): KotoEntry[] {
 }
 
 const irCache = new Map<number, AudioBuffer>();
-function makeIR(SR: number): AudioBuffer {
-  const hit = irCache.get(SR); if (hit) return hit;
+function makeIR(sampleRate: number): AudioBuffer {
+  const hit = irCache.get(sampleRate); if (hit) return hit;
   const r = rng(99);
-  const len = Math.floor(SR * 2.8);
-  const buf = new AudioBuffer({ length: len, sampleRate: SR, numberOfChannels: 2 });
-  irCache.set(SR, buf);
-  const pre = Math.floor(SR * 0.012);
+  const len = Math.floor(sampleRate * 2.8);
+  const buf = new AudioBuffer({ length: len, sampleRate, numberOfChannels: 2 });
+  irCache.set(sampleRate, buf);
+  const pre = Math.floor(sampleRate * 0.012);
   for (let c = 0; c < 2; c++) {
     const d = new Float32Array(len);
     let y = 0;
     for (let i = pre; i < len; i++) {
-      const t = (i - pre) / SR;
+      const t = (i - pre) / sampleRate;
       const co = 0.75 * Math.exp(-t * 2.2) + 0.06;
       y += ((r() * 2 - 1) - y) * co;
       d[i] = y * Math.exp(-t * 2.3) * (i < pre + 300 ? (i - pre) / 300 : 1);
@@ -87,22 +89,32 @@ function makeIR(SR: number): AudioBuffer {
 }
 
 export function getAssets(): Assets {
-  if (assets) return assets;
+  if (assetsObj) return assetsObj;
   const r = rng(1234);
-  const noise = mkBuf(SR * 2);
+  noiseBuf = mkBuf(SR * 2);
   const nd = new Float32Array(SR * 2);
   for (let i = 0; i < nd.length; i++) nd[i] = r() * 2 - 1;
-  noise.copyToChannel(nd, 0);
-  assets = { koto: makeKoto(), noise };
-  return assets;
+  noiseBuf.copyToChannel(nd, 0);
+  // 古筝 124.4 万样本按需懒生成，主游戏启动零计算阻塞
+  assetsObj = {
+    noise: noiseBuf,
+    get koto() {
+      if (!kotoBank) kotoBank = makeKoto();
+      return kotoBank;
+    },
+  };
+  return assetsObj;
 }
 
 // ---------------------------------------------------------------- 总线
 export interface Out { dry: AudioNode; wet: AudioNode; dly?: AudioNode; det?: ConstantSourceNode }
 export interface Graph {
   ctx: Ctx; a: Assets;
-  musicIn: GainNode; musicFocus: GainNode; musicWetFocus: GainNode; musicDelayFocus: GainNode; combatFocus: GainNode; combatWet: GainNode; mixUntil: number; mixDepth: number; combatOut: Out; sfxIn: GainNode; master: GainNode; lp: BiquadFilterNode;
-  revIn: GainNode; revOut: GainNode; dlyIn: GainNode; dlyL: DelayNode; dlyR: DelayNode;
+  musicIn: GainNode; musicFocus: GainNode; musicWetFocus: GainNode; musicDelayFocus: GainNode;
+  combatFocus: GainNode; combatWet: GainNode; mixUntil: number; mixDepth: number; combatOut: Out;
+  sfxIn: GainNode; heroBus: GainNode; voiceIn: GainNode; master: GainNode; lp: BiquadFilterNode;
+  revIn: GainNode; revOut: GainNode; dlyIn: GainNode; dlyL: DelayNode | null; dlyR: DelayNode | null;
+  ensureDelay: () => void;
   det: ConstantSourceNode; sfxOut: Out;
 }
 
@@ -119,42 +131,77 @@ function softClipCurve(): Float32Array {
 export function buildGraph(ctx: Ctx): Graph {
   const a = getAssets();
   const g = (v: number) => { const x = ctx.createGain(); x.gain.value = v; return x; };
-  const musicIn = g(0.2), sfxIn = g(0.85), master = g(0.9);
+  const musicIn = g(0.2), sfxIn = g(0.85), heroBus = g(0.85), voiceIn = g(1), master = g(0.9);
   const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(20000, ctx.sampleRate * 0.45); lp.Q.value = 0.5;
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -16; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.22;
   const shaper = ctx.createWaveShaper(); shaper.curve = softClipCurve() as Float32Array<ArrayBuffer>; shaper.oversample = '2x';
-  const musicFocus=g(1),musicWetFocus=g(1),musicDelayFocus=g(1),combatFocus=g(1),combatWet=g(0.22);
-  musicIn.connect(musicFocus);musicFocus.connect(lp);combatFocus.connect(sfxIn);
-  sfxIn.connect(lp);
-  lp.connect(comp); comp.connect(shaper); shaper.connect(master); master.connect(ctx.destination);
+  // 末级砖墙限幅器：防止高峰弹幕与多声部叠加削波失真
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -2; limiter.knee.value = 2; limiter.ratio.value = 20; limiter.attack.value = 0.001; limiter.release.value = 0.08;
+
+  const musicFocus = g(1), musicWetFocus = g(1), musicDelayFocus = g(1), combatFocus = g(1), combatWet = g(0.22);
+  // 世界音轨（BGM + 常规战斗音效 + 混响）经过子弹时间低通 lp
+  musicIn.connect(musicFocus); musicFocus.connect(lp);
+  combatFocus.connect(sfxIn); sfxIn.connect(lp);
+  lp.connect(comp);
+  // 英雄音轨（执笔/斩封/警报/菜单）与独立语音总线绕过 lp 直入 comp，子弹时间保持清冽通透
+  heroBus.connect(comp);
+  voiceIn.connect(comp);
+  comp.connect(shaper); shaper.connect(limiter); limiter.connect(master); master.connect(ctx.destination);
+
   // 混响
   const revIn = g(1), revOut = g(0.5);
   const conv = ctx.createConvolver(); conv.buffer = makeIR(ctx.sampleRate);
-  combatWet.connect(revIn);musicWetFocus.connect(revIn);
+  combatWet.connect(revIn); musicWetFocus.connect(revIn);
   revIn.connect(conv); conv.connect(revOut); revOut.connect(lp);
-  // 立体声延迟
-  const dlyIn = g(1);musicDelayFocus.connect(dlyIn);
-  const mkDly = (t: number, pan: number) => {
-    const d = ctx.createDelay(2); d.delayTime.value = t;
-    const f = g(0.36); const flt = ctx.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = 2800;
-    const p = ctx.createStereoPanner(); p.pan.value = pan; const o = g(0.42);
-    dlyIn.connect(d); d.connect(flt); flt.connect(f); f.connect(d); flt.connect(p); p.connect(o); o.connect(lp);
-    return d;
-  };
-  const dlyL = mkDly(0.34, -0.6), dlyR = mkDly(0.51, 0.6);
+
+  // 立体声延迟改为按需创建（仅离线合成乐曲调用 ensureDelay() 时挂载，消除主游戏常驻空转 DSP）
+  const dlyIn = g(1); musicDelayFocus.connect(dlyIn);
   const det = ctx.createConstantSource(); det.offset.value = 0; det.start();
   const sw = g(0.22); sw.connect(revIn);
-  return { ctx, a, musicIn, musicFocus, musicWetFocus, musicDelayFocus, combatFocus, combatWet, mixUntil:0, mixDepth:1, combatOut:{dry:combatFocus,wet:combatWet}, sfxIn, master, lp, revIn, revOut, dlyIn, dlyL, dlyR, det, sfxOut: { dry: sfxIn, wet: sw } };
+
+  const G: Graph = {
+    ctx, a, musicIn, musicFocus, musicWetFocus, musicDelayFocus,
+    combatFocus, combatWet, mixUntil: 0, mixDepth: 1, combatOut: { dry: combatFocus, wet: combatWet },
+    sfxIn, heroBus, voiceIn, master, lp, revIn, revOut, dlyIn, dlyL: null, dlyR: null,
+    ensureDelay() {
+      if (G.dlyL) return;
+      const mkDly = (t: number, pan: number) => {
+        const d = ctx.createDelay(2); d.delayTime.value = t;
+        const f = g(0.36); const flt = ctx.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = 2800;
+        const p = ctx.createStereoPanner(); p.pan.value = pan; const o = g(0.42);
+        dlyIn.connect(d); d.connect(flt); flt.connect(f); f.connect(d); flt.connect(p); p.connect(o); o.connect(lp);
+        return d;
+      };
+      G.dlyL = mkDly(0.34, -0.6);
+      G.dlyR = mkDly(0.51, 0.6);
+    },
+    det, sfxOut: { dry: heroBus, wet: sw },
+  };
+  return G;
 }
 
 /** 危险/反制提示给常规声部留出空间，重复提示延长保持，弱提示不抬高正在压低的混音。 */
-export function focusCue(G:Graph,t:number,hold:number,depth:number):void {
-  const active=t<G.mixUntil;
-  G.mixDepth=active?Math.min(G.mixDepth,depth):depth;
-  G.mixUntil=Math.max(active?G.mixUntil:0,t+hold);
-  for(const [node,target] of [[G.combatFocus,G.mixDepth],[G.combatWet,G.mixDepth*.22],[G.musicFocus,Math.sqrt(G.mixDepth)],[G.musicWetFocus,Math.sqrt(G.mixDepth)],[G.musicDelayFocus,Math.sqrt(G.mixDepth)]] as [GainNode,number][]){
-    const p=node.gain;p.cancelAndHoldAtTime(t);p.linearRampToValueAtTime(target,t+.012);p.setValueAtTime(target,G.mixUntil);p.linearRampToValueAtTime(node===G.combatWet?.22:1,G.mixUntil+.22);
+export function focusCue(G: Graph, t: number, hold: number, depth: number): void {
+  const active = t < G.mixUntil;
+  G.mixDepth = active ? Math.min(G.mixDepth, depth) : depth;
+  G.mixUntil = Math.max(active ? G.mixUntil : 0, t + hold);
+  const musDepth = Math.sqrt(G.mixDepth);
+  const nodes: [GainNode, number, number][] = [
+    [G.combatFocus, G.mixDepth, 1],
+    [G.combatWet, G.mixDepth * 0.22, 0.22],
+    [G.musicFocus, musDepth, 1],
+    [G.musicWetFocus, musDepth, 1],
+    [G.musicDelayFocus, musDepth, 1],
+  ];
+  for (let i = 0; i < nodes.length; i++) {
+    const [node, target, rest] = nodes[i];
+    const p = node.gain;
+    p.cancelAndHoldAtTime(t);
+    p.linearRampToValueAtTime(target, t + 0.012);
+    p.setValueAtTime(target, G.mixUntil);
+    p.linearRampToValueAtTime(rest, G.mixUntil + 0.22);
   }
 }
 

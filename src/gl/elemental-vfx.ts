@@ -37,8 +37,9 @@ void main(){
  float t=uTime,sd=uSeed;
  if(uKind==0){
   float trans=1.;vec3 col=vec3(0);
-  for(int i=0;i<7;i++){
-   float z=-.75+float(i)*.25;
+  for(int i=0;i<5;i++){
+   if(trans<.03)break;
+   float z=-.72+float(i)*.36;
    vec3 p=vec3(q.x,q.y,z);
    // 火区的下沿停在判定范围，上部火舌向上抽卷。
    float height=clamp((.64-q.y)/1.5,0.,1.);
@@ -226,13 +227,17 @@ void main(){
   emit=(vec3(.6,.18,1.05)*(wave*.3+root*.5)
        +vec3(2.7,2.25,3.2)*(core*1.7+wave*.25+rays*.8))*burst*edge*uPower;
  }
- // 折射背景来自本层绘制前的快照；暗边常规混合，亮芯以预乘加色叠加。
+ // 折射背景来自本层绘制前的快照；无热折射时跳过 2 次 3D 噪声与背景采样。
  a*=uAlpha;emit*=uAlpha;
  float warp=heat*edge*uAlpha;
- vec2 offset=vec2(noise(vec3(q*7.,t*3.))-.5,noise(vec3(q.yx*9.,t*2.+11.))-.5)*warp*5./uRes;
- vec3 behind=texture(uScene,clamp(uv+offset,vec2(0),vec2(1))).rgb;
- float veil=warp*.22;
- o=vec4(body*uAlpha+emit+behind*veil*(1.-a),a+veil*(1.-a));
+ if(warp>.002){
+  vec2 offset=vec2(noise(vec3(q*7.,t*3.))-.5,noise(vec3(q.yx*9.,t*2.+11.))-.5)*warp*5./uRes;
+  vec3 behind=texture(uScene,clamp(uv+offset,vec2(0),vec2(1))).rgb;
+  float veil=warp*.22;
+  o=vec4(body*uAlpha+emit+behind*veil*(1.-a),a+veil*(1.-a));
+ }else{
+  o=vec4(body*uAlpha+emit,a);
+ }
 }`;
 
 export class ElementalVfx {
@@ -241,29 +246,45 @@ export class ElementalVfx {
  private readonly snapshot:Target;
  private readonly effects:Effect[]=[];
  private count=0;
+ private snapW=0;
+ private snapH=0;
  constructor(readonly gl:GL){
   this.prog=new Program(gl,VS,FS);
   this.vao=gl.createVertexArray()!;
   this.snapshot=new Target(gl,4,4,'rgba16f');
  }
- resize(w:number,h:number):void{this.snapshot.resize(w,h);}
+ resize(w:number,h:number):void{this.snapW=w;this.snapH=h;}
  add(kind:number,x:number,y:number,w:number,h:number,t:number,alpha=1,power=1,seed=0,angle=0,ground=false):void{
   if(alpha<=0||w<=0||h<=0)return;
-  const e=this.effects[this.count]??(this.effects[this.count]={kind,x,y,w,h,t,alpha,power,seed,angle,ground});
-  Object.assign(e,{kind,x,y,w,h,t,alpha,power,seed,angle,ground});this.count++;
+  let e=this.effects[this.count];
+  if(!e){e={kind,x,y,w,h,t,alpha,power,seed,angle,ground};this.effects[this.count]=e;}
+  else{e.kind=kind;e.x=x;e.y=y;e.w=w;e.h=h;e.t=t;e.alpha=alpha;e.power=power;e.seed=seed;e.angle=angle;e.ground=ground;}
+  this.count++;
  }
  draw(scene:Target,ground:boolean):void{
-  let present=false;for(let i=0;i<this.count;i++)if(this.effects[i].ground===ground){present=true;break;}
+  let present=false,needWarp=false;
+  for(let i=0;i<this.count;i++){
+   const e=this.effects[i];
+   if(e.ground!==ground)continue;
+   present=true;
+   // 仅含热折射的特效类型才需要拷贝整帧背景快照
+   if(e.kind===0||e.kind===1||e.kind===2||e.kind===3||e.kind===6)needWarp=true;
+  }
   if(!present)return;
   const gl=this.gl;
-  gl.bindFramebuffer(gl.READ_FRAMEBUFFER,scene.fbo);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,this.snapshot.fbo);
-  gl.blitFramebuffer(0,0,scene.w,scene.h,0,0,scene.w,scene.h,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+  if(needWarp){
+   const w=this.snapW||scene.w,h=this.snapH||scene.h;
+   this.snapshot.resize(w,h);
+   gl.bindFramebuffer(gl.READ_FRAMEBUFFER,scene.fbo);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,this.snapshot.fbo);
+   gl.blitFramebuffer(0,0,scene.w,scene.h,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+  }
   scene.bind();gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.bindVertexArray(this.vao);
   this.prog.use().tex('uScene',this.snapshot.tex).set('uRes',scene.w,scene.h);
   for(let i=0;i<this.count;i++){const e=this.effects[i];if(e.ground!==ground)continue;
    this.prog.set('uRect',e.x,e.y,e.w,e.h).set('uKind',e.kind).set('uTime',e.t).set('uAlpha',e.alpha).set('uPower',e.power).set('uSeed',e.seed).set('uAngle',e.angle);
    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
   }
+  gl.bindVertexArray(null);
  }
  clear():void{this.count=0;}
 }

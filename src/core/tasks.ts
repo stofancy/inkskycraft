@@ -1,5 +1,4 @@
-// 基于生成器的协程调度。每次 yield = 等待一个逻辑帧（1/60 秒 × 时间缩放）。
-// Scope 形成树：取消父 Scope 会取消其所有任务和子 Scope（敌人死亡、Boss 阶段结束时使用）。
+// 基于生成器的协程调度：Scope.tick 采用双指针原地压缩，保留 presentationOnly 语义与 Clock.realDt/frame。
 
 export type Co = Generator<unknown, void, unknown>;
 
@@ -31,7 +30,9 @@ export class Scope {
   }
 
   get idle(): boolean {
-    return this.tasks.length === 0 && this.children.every((c) => c.idle);
+    if (this.tasks.length) return false;
+    for (let i = 0; i < this.children.length; i++) if (!this.children[i].idle) return false;
+    return true;
   }
 
   cancel(): void {
@@ -39,41 +40,45 @@ export class Scope {
     this.dead = true;
     const ts = this.tasks;
     this.tasks = [];
-    for (const t of ts) {
-      try { t.return(undefined); } catch { /* 忽略 */ }
+    for (let i = 0; i < ts.length; i++) {
+      try { ts[i].return(undefined); } catch { /* 忽略 */ }
     }
-    for (const c of this.children) c.cancel();
+    const ch = this.children;
     this.children = [];
+    for (let i = 0; i < ch.length; i++) ch[i].cancel();
   }
 
-  tick(presentationOnly=false): void {
+  tick(presentationOnly = false): void {
     if (this.dead || this.paused) return;
     const prev = Scope.current;
     Scope.current = this;
-    for (let i = 0; i < this.tasks.length && (!presentationOnly || this.presentation); i++) {
-      const t = this.tasks[i];
-      let done = true;
-      try {
-        done = !!t.next().done;
-      } catch (e) {
-        console.error('协程异常', e, (e as Error)?.stack);
+    if (!presentationOnly || this.presentation) {
+      const ts = this.tasks;
+      let w = 0;
+      for (let i = 0; i < ts.length; i++) {
+        const t = ts[i];
+        let done = true;
+        try {
+          done = !!t.next().done;
+        } catch (e) {
+          console.error('协程异常', e, (e as Error)?.stack);
+        }
+        if (this.dead) { Scope.current = prev; return; }
+        if (!done) ts[w++] = t;
       }
-      if (this.dead) break;
-      if (done) {
-        this.tasks.splice(i, 1);
-        i--;
-      }
+      ts.length = w;
     }
     Scope.current = prev;
     if (this.dead) return;
-    for (let i = 0; i < this.children.length; i++) {
-      const c = this.children[i];
+    const ch = this.children;
+    let cw = 0;
+    for (let i = 0; i < ch.length; i++) {
+      const c = ch[i];
       c.tick(presentationOnly);
-      if (c.dead) {
-        this.children.splice(i, 1);
-        i--;
-      }
+      if (this.dead) return;
+      if (!c.dead) ch[cw++] = c;
     }
+    ch.length = cw;
   }
 }
 
@@ -111,20 +116,11 @@ export function fork(co: Co): Co {
 export function* all(...cos: Co[]): Co {
   const live = cos.slice();
   while (live.length) {
+    let w = 0;
     for (let i = 0; i < live.length; i++) {
-      if (live[i].next().done) {
-        live.splice(i, 1);
-        i--;
-      }
+      if (!live[i].next().done) live[w++] = live[i];
     }
-    if (live.length) yield;
-  }
-}
-
-/** 重复执行：每隔 interval 秒调用 fn(i)，共 count 次（count=Infinity 则一直重复）。 */
-export function* every(interval: number, count: number, fn: (i: number) => void): Co {
-  for (let i = 0; i < count; i++) {
-    fn(i);
-    if (i < count - 1) yield* wait(interval);
+    live.length = w;
+    if (w) yield;
   }
 }

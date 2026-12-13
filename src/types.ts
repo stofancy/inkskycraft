@@ -42,6 +42,8 @@ export interface Settings {
   sfxVol: number;    // 0..1
   voiceVol: number;  // 0..1
   showFps: boolean;
+  /** 开启后无需长按射击键即可持续开火（运笔或破招锁定期间仍自动停火）。 */
+  autoFire?: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -53,6 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sfxVol: 0.8,
   voiceVol: 0.8,
   showFps: false,
+  autoFire: false,
 };
 
 // ---------------------------------------------------------------- HUD / UI
@@ -266,6 +269,8 @@ export interface GameAudio {
   prepareMusic(chapter: number, bossesReady?: boolean): Promise<void>;
   sfx(id: Sfx, opts?: { pan?: number; vol?: number; pitch?: number }): void;
   stopSfx?(id:Sfx):void;
+  /** 执笔行笔循环音：按运笔速率实时调制滤频、音高与响度。 */
+  setBrushLoop?(active: boolean, speed?: number): void;
   prefetchDialogue(lines: readonly { id: string; text: string }[]): void;
   playDialogue(id: string, text: string): DialogueVoiceState | null;
   stopDialogue(): void;

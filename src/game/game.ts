@@ -32,6 +32,8 @@ export interface DebugOpts {
   diff?: string;
 }
 
+const CURSOR_COLOR = { red: '#ff6941', blue: '#66f2da', purple: '#d09bff' } as const;
+
 export class Game implements UIEvents {
   state: State = 'loading';
   readonly world: World;
@@ -39,13 +41,12 @@ export class Game implements UIEvents {
   private stageIdx = 0;
   private stageRequest = 0;
   private continueT = 0;
-  private titleT = 0;
-  private pendingResult: StageResult | null = null;
   private restMode: 'talent' | 'inkScore' = 'talent';
   private cheatDeadline=0;
   private cheatBuffer='';
   private crawl: ChapterCrawl | null = null;
   private skipCrawl = false;
+  private lastShowHud = false;
   private acceptCheat(code:string):void {
     if(this.state!=='playing'||performance.now()>this.cheatDeadline)return;
     const token:Record<string,string>={ArrowUp:'U',ArrowDown:'D',ArrowLeft:'L',ArrowRight:'R',KeyB:'B',KeyA:'A'};
@@ -80,6 +81,7 @@ export class Game implements UIEvents {
     this.audio.setVolumes(s.masterVol, s.musicVol, s.sfxVol, s.voiceVol);
     this.world.fx.shakeEnabled = s.screenShake;
     this.world.fx.density = s.quality === 'ultra' ? 2 : 1;
+    this.world.player.autoFire = !!s.autoFire;
     this.r.setQuality(s.quality);
     if (Math.abs(this.r.renderScale - s.renderScale) > 1e-3) this.r.setRenderScale(s.renderScale);
   }
@@ -269,7 +271,6 @@ export class Game implements UIEvents {
     };
     w.addScore(bonus);
     saveHiScore(w.hiScore);
-    this.pendingResult = res;
     this.state = 'results';
     this.audio.music('clear', 0.5);
     this.audio.sfx('stage_clear');
@@ -304,8 +305,9 @@ export class Game implements UIEvents {
 
   update(dt: number): void {
     const inp = this.input, w = this.world;
-    if(this.state==='playing'&&w.brush.active&&inp.down('brush')&&!w.dialoguePaused&&!w.bossCombat.inputLocked) this.audio.sfx('brush_loop',{vol:.5});
-    else this.audio.stopSfx?.('brush_loop');
+    if (this.state !== 'playing' || !w.brush.active || !inp.down('brush') || w.dialoguePaused || w.bossCombat.inputLocked) {
+      this.audio.setBrushLoop?.(false);
+    }
     switch (this.state) {
       case 'crawl':
         this.idle(dt);
@@ -319,7 +321,8 @@ export class Game implements UIEvents {
         break;
       case 'playing':
         if (inp.pressed('pause')&&!w.dialoguePaused) {
-          this.state = 'paused';this.audio.stopSfx?.('brush_loop');
+          this.state = 'paused';
+          this.audio.setBrushLoop?.(false);
 
           this.ui.screen('pause', { settings: this.settings,inkScore:{...this.world.inkScore.levels} });
           this.audio.sfx('menu_ok');
@@ -336,7 +339,6 @@ export class Game implements UIEvents {
         break;
       case 'title':
       case 'ending':
-        this.titleT += dt;
         this.idle(dt, 18);
         break;
       default:
@@ -370,13 +372,17 @@ export class Game implements UIEvents {
   }
 
   render(): void {
-    this.input.setCursorColor({red:'#ff6941',blue:'#66f2da',purple:'#d09bff'}[this.world.player.weapon]);
+    this.input.setCursorColor(CURSOR_COLOR[this.world.player.weapon]);
     this.input.refreshPointer();
     const w = this.world;
     const playing = this.state === 'playing' || this.state === 'paused' || this.state === 'continue' || this.state === 'results' || this.state === 'growth';
     if (playing) w.draw();
     const beat = this.audio.beat();
     this.r.render(w.time, w.real, w.scroll, beat.phase, w.bgFlashValue, this.state === 'playing' ? w.dt : this.state === 'paused' || this.state === 'growth' ? 0 : 1 / 60,w.visualTime);
-    this.ui.hud(w.hud(this.fps), this.state === 'playing' || this.state === 'continue');
+    const showHud = this.state === 'playing' || this.state === 'continue';
+    if (showHud || this.lastShowHud) {
+      this.lastShowHud = showHud;
+      this.ui.hud(w.hud(this.fps), showHud);
+    }
   }
 }
