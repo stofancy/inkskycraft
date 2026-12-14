@@ -1,7 +1,7 @@
 // npm run lab -- test combat-art --shots
 // 铜雀开屏。演武选装，浏览器实按，战斗按 60 Hz 推进。只绘制评图帧，未指定 --shots 时仍检查送绘和 WebGL。
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { recordingBrowser } from './record-game.mjs';
 
@@ -94,7 +94,23 @@ async function checkView(page, mobile) {
         const y = rect.y + Math.max(0, Math.min(rect.h - height, center.y * rect.h / 1200 - height / 2));
         clip = { x, y, width, height, scale:2 };
       }
-      await page.screenshot({ path:join(out, name + '.png'), clip });
+      // 合成器重设裁切倍率时偶尔只交回一张纯黑图。等待提交后重取同一战斗帧，不推进时间。
+      const path = join(out, name + '.png');
+      let png;
+      for (let attempt=0; attempt<3; attempt++) {
+        if (attempt) await page.evaluate(async () => {
+          const g = window.__game;
+          await nextFrame();
+          g.render();
+          g.r.gl.finish();
+          await nextFrame();
+        });
+        png = await page.screenshot({ clip });
+        // 最小的实拍是 320px 宽的复杂山谷，纯色帧通常只有 3~5 KiB。
+        if (png.length > 16_384) break;
+      }
+      assert.ok(png.length > 16_384, name + ' 截图为空');
+      writeFileSync(path, png);
     }
     return state;
   }
