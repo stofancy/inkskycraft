@@ -45,7 +45,27 @@ function phaseTitle(bar: BarLog) {
   return bar.name.startsWith(bar.boss + ' · ') ? bar.name.slice(bar.boss.length + 3) : bar.name;
 }
 
+// 与 combat-report 的速破条件一致。拆机关、跳过和取印不能算火力打穿。
+function fastBreak(b: BarLog) {
+  return b.result === 'broken' && !b.offer && !b.bypassed && b.hp > 0 &&
+    b.remaining === 0 && b.inputSeconds > 0 && b.inputSeconds <= 10;
+}
+
+function shortName(boss: string) {
+  const [name, title] = boss.split(' · ');
+  return name === '衡天' && title ? title : name;
+}
+
+function leadingSource(b: BarLog) {
+  const hits = Object.entries(b.damage);
+  const total = hits.reduce((sum, [,n]) => sum + n, 0);
+  if (!total) return '';
+  const [kind,n] = hits.reduce((best,hit) => hit[1] > best[1] ? hit : best);
+  return (source[kind as HitKind] ?? kind) + ' ' + Math.round(n / total * 100) + '%';
+}
+
 function phaseResult(bar: BarLog) {
+  if (fastBreak(bar)) return '速破';
   if (bar.recovery) return { active:'补救中', completed:'补救完成', left:'补救中断' }[bar.recovery.result];
   if (!bar.offer) return result[bar.result];
   return bar.result === 'active' ? '选印中' : bar.result === 'broken' ? '已取印' : '未取印';
@@ -61,7 +81,7 @@ function segment(parent: HTMLElement, bar: BarLog) {
   add(times, 'span', '', '战斗 ' + seconds(bar.seconds));
   if (bar.offer) {
     add(times, 'span', '', '选印不计伤害');
-    return;
+    return section;
   }
   add(times, 'span', '', (bar.recovery ? '超时余血 ' : '余血 ') + points(bar.remaining) + ' / ' + points(bar.hp));
 
@@ -83,41 +103,77 @@ function segment(parent: HTMLElement, bar: BarLog) {
     add(section, 'h4', '', '本段招式与事件 · 按战斗时间' + (bar.events.length >= 100 ? '（最近 100 条）' : ''));
     timeline(section, bar.events);
   }
+  return section;
 }
 
-function display(parent: HTMLElement, run: CombatLog) {
+type LogView = { label:string; bars:BarLog[]; fast?:boolean };
+
+function display(parent: HTMLElement, run: CombatLog, view: LogView) {
+  const visible = view.bars, filtered = visible !== run.bars;
   const stamp = new Date(run.started).toLocaleString('zh-CN', { hour12: false });
   const header = add(parent, 'header');
-  add(header, 'b', '', run.mode + ' · ' + DIFFS[run.difficulty].name + ' · 第 ' + run.stage + ' 幕');
-  add(header, 'span', '', stamp + '　' + status[run.status]);
+  const mode = run.mode + ' · ' + DIFFS[run.difficulty].name;
+  add(header, 'b', '', mode + ' · ' + (filtered ? view.label : '第 ' + run.stage + ' 幕'));
   const version = run.revision === 'longmen' ? '版本号未知' : '版本 ' + run.revision.replace(/-dirty$/, '（含本地改动）');
-  const where = TEST_CHECKPOINTS[run.stage]?.find(cp => cp.id===run.checkpoint)?.label.split(' · ')[0];
-  add(parent, 'p', 'log-key', version + (where ? '　' + where : ''));
-  const stats = add(parent, 'div', 'log-times');
-  for (const entry of ['实操 ' + seconds(run.inputSeconds), '击破 ' + run.kills, '掉命 ' + run.hits, '泼墨 ' + run.casts + ' 次'])
-    add(stats, 'span', '', entry);
+  if (filtered) add(header, 'span', '', version);
+  else {
+    add(header, 'span', '', stamp + '　' + status[run.status]);
+    const where = TEST_CHECKPOINTS[run.stage]?.find(cp => cp.id===run.checkpoint)?.label.split(' · ')[0];
+    add(parent, 'p', 'log-key', version + (where ? '　' + where : ''));
+    const stats = add(parent, 'div', 'log-times');
+    for (const entry of ['实操 ' + seconds(run.inputSeconds), '击破 ' + run.kills, '掉命 ' + run.hits, '泼墨 ' + run.casts + ' 次'])
+      add(stats, 'span', '', entry);
+  }
   if (run.bars.length) {
-    add(parent, 'p', 'log-key', '实操按实际操作时长计，不含暂停。战斗按首领计时，慢动作时走得更慢。');
+    if (!filtered) add(parent, 'p', 'log-key', '实操按实际操作时长计，不含暂停。战斗按首领计时，慢动作时走得更慢。');
+    const details = new Map<BarLog, HTMLElement>();
+    const jump = (box: HTMLElement, bar: BarLog) => {
+      const cell = add(box, 'button');
+      cell.type = 'button';
+      cell.onclick = () => {
+        const section = details.get(bar)!;
+        parent.scrollTop += section.getBoundingClientRect().top - parent.getBoundingClientRect().top;
+      };
+      bindMenuTap(cell);
+      return cell;
+    };
+    if (view.fast) {
+      add(parent, 'h4', '', '按实操用时 · 点选查看伤害与出招');
+      const list = add(parent, 'div', 'log-fast');
+      const ordered = [...visible].sort((a,b) => a.inputSeconds - b.inputSeconds);
+      for (const bar of ordered) {
+        const row = jump(list, bar);
+        const boss = shortName(bar.boss), title = phaseTitle(bar);
+        add(row, 'span', '', title.startsWith(boss) ? title : boss + ' · ' + title);
+        add(row, 'strong', '', seconds(bar.inputSeconds));
+        add(row, 'span', '', leadingSource(bar));
+      }
+      for (const bar of ordered) details.set(bar, segment(parent, bar));
+      return;
+    }
     // 按遭遇分组，同一首领重试时重新计列，避免混淆两次交战的用时。
     for (let end = run.bars.length; end > 0;) {
       let start = end - 1;
       while (start > 0 && run.bars[start - 1].boss === run.bars[start].boss &&
         run.bars[start - 1].phase < run.bars[start].phase) start--;
-      const bars = run.bars.slice(start, end);
+      // 先分组再筛选，防止两次重试被拼成一场。保留原来的阶段序号。
+      const bars = run.bars.slice(start, end).filter(bar => visible.includes(bar));
       if (bars.length > 1) {
-        add(parent, 'h4', '', bars[0].boss + ' · 各段实操用时');
+        add(parent, 'h4', '', (filtered ? '' : bars[0].boss + ' · ') + '各段实操用时 · 点选查看');
         const summary = add(parent, 'div', 'log-summary');
         for (const bar of bars) {
-          const cell = add(summary, 'div');
+          const cell = jump(summary, bar);
           add(cell, 'span', '', phaseTitle(bar) || '第 ' + bar.phase + ' 段');
           add(cell, 'strong', '', seconds(bar.inputSeconds));
           add(cell, 'span', '', phaseResult(bar) + (bar.recovery ? ' +' + seconds(bar.recovery.inputSeconds) : ''));
+          if (!bar.offer && Object.keys(bar.damage).length) add(cell, 'small', '', leadingSource(bar));
         }
       }
-      for (const bar of bars.reverse()) segment(parent, bar);
+      for (const bar of bars.reverse()) details.set(bar, segment(parent, bar));
       end = start;
     }
   } else add(parent, 'p', 'log-key', '本局尚无首领血条记录。收尾封印不单独计时。');
+  if (filtered) return;
   const end = add(parent, 'section');
   kit(end, run.kit, '本局');
   if (run.changes.length) {
@@ -156,13 +212,49 @@ export function combatLogPanel(root: HTMLElement, sound: UIEvents['onMenuSound']
   const older = button(nav, 'log-older', '← 较早', () => select(1));
   const page = add(nav, 'span');
   const newer = button(nav, 'log-newer', '较新 →', () => select(-1));
+  const filters = add(panel, 'div', 'log-filters');
+  filters.setAttribute('role', 'group');
+  filters.setAttribute('aria-label', '筛选首领战');
+  filters.hidden = true;
   const content = add(panel, 'div', 'log-scroll');
   const foot = add(panel, 'footer');
   add(foot, 'div', '', persistent ? '仅存本机最近 6 局，不上传' : '仅本页可用，刷新前请导出。记录不上传');
   const hint = add(foot, 'div');
+  let deviceName: InputState['device'] = 'keyboard';
   function device(d: InputState['device']) {
+    deviceName = d;
+    const switchKey = d === 'gamepad' ? 'Y' : 'V';
+    const filterHint = filters.hidden ? '' : switchKey + ' 筛选　';
     hint.textContent = !runs.length ? '' : d === 'touch' ? '上下滑动翻阅' :
-      '← → 换局　↑ ↓ 翻阅　' + (d === 'gamepad' ? 'A 导出　B 返回' : 'Enter 导出　Esc 返回');
+      '← → 换局　↑ ↓ 翻阅　' + filterHint + (d === 'gamepad' ? 'A 导出　B 返回' : 'Enter 导出　Esc 返回');
+  }
+
+  function showRun(run: CombatLog) {
+    const full = run.bars;
+    const choices: LogView[] = [{ label:'全部', bars:full }];
+    const fast = full.filter(fastBreak);
+    if (fast.length) choices.push({ label:'十秒内击破', bars:fast, fast:true });
+    const bosses = [...new Set(full.map(b => b.boss))];
+    if (bosses.length > 1) for (const boss of bosses) {
+      choices.push({ label:shortName(boss), bars:full.filter(b => b.boss === boss) });
+    }
+    const show = (i: number) => {
+      content.replaceChildren();
+      content.scrollTop = 0;
+      display(content, run, choices[i]);
+      for (const [j, el] of Array.from(filters.children).entries()) el.setAttribute('aria-pressed', String(j === i));
+      filters.children[i]?.scrollIntoView({ block:'nearest', inline:'nearest' });
+    };
+    filters.replaceChildren();
+    filters.hidden = choices.length === 1;
+    if (!filters.hidden) {
+      choices.forEach(({label,bars},i) => button(filters, 'log-filter', label + ' ' + bars.length, () => {
+        sound('move');
+        show(i);
+      }));
+    }
+    device(deviceName);
+    show(0);
   }
   function select(delta: number) {
     if (!runs[index + delta]) return;
@@ -171,9 +263,7 @@ export function combatLogPanel(root: HTMLElement, sound: UIEvents['onMenuSound']
     older.disabled = index === runs.length - 1;
     newer.disabled = index === 0;
     page.textContent = (index ? '往期' : '最近') + '　' + (index + 1) + ' / ' + runs.length;
-    content.replaceChildren();
-    content.scrollTop = 0;
-    display(content, runs[index]);
+    showRun(runs[index]);
   }
   if (runs.length) select(0);
   else {
@@ -184,6 +274,11 @@ export function combatLogPanel(root: HTMLElement, sound: UIEvents['onMenuSound']
   return {
     device,
     select,
+    filter: () => {
+      const current = filters.querySelector('[aria-pressed=true]');
+      const next = current?.nextElementSibling ?? filters.firstElementChild;
+      if (next instanceof HTMLButtonElement) next.click();
+    },
     exportRun: () => save.click(),
     scroll: (dir: number) => { content.scrollTop += dir * content.clientHeight * .65; },
   };
@@ -203,6 +298,11 @@ export const COMBAT_LOG_CSS = /* css */ `
 .combat-log button:enabled:is(:hover,:focus-visible,:active){background:#dcb75e23;border-color:var(--gold)}
 .combat-log .log-nav{color:var(--paper2);border-top:1px solid #dcb75e45;border-bottom:1px solid #dcb75e45}
 .combat-log .log-nav button{border:none;background:none}
+.log-filters:not([hidden]){display:flex;flex-shrink:0;overflow-x:auto;touch-action:pan-x;overscroll-behavior-x:contain;
+  scrollbar-width:thin;scrollbar-color:var(--gold2) transparent}
+.combat-log .log-filters button{flex:1 0 auto;white-space:nowrap;min-width:3.4em;border:0;border-bottom:2px solid transparent;
+  color:var(--paper2);background:none;padding:0 .65em}
+.combat-log .log-filters button[aria-pressed=true]{color:var(--gold);border-color:var(--gold);background:#dcb75e19}
 .log-scroll{flex:1;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:var(--gold2) transparent;
   padding:.35em .6em;overflow-wrap:anywhere}
 .combat-log header,.combat-log h3,.log-times{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.1em .75em}
@@ -212,9 +312,15 @@ export const COMBAT_LOG_CSS = /* css */ `
 .combat-log h3{font-size:1.15em;letter-spacing:.045em}
 .combat-log h3 b{font-size:.84em;font-weight:400;border:1px solid #e26c51;color:#ffb692;padding:0 .45em;letter-spacing:.13em}
 .log-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(7em,1fr));background:#769c9114}
-.log-summary div{display:flex;flex-direction:column;align-items:center;padding:.35em;border-left:1px solid #769c9166}
-.log-summary strong{color:#a2ead6;font-weight:400}
-.log-summary span:last-child{color:var(--paper2);font-size:.93em}
+.log-scroll button{width:100%;min-width:0;border:none;color:inherit;background:none;overflow-wrap:anywhere}
+.log-scroll .log-summary button{display:flex;flex-direction:column;align-items:center;padding:.35em;border-left:1px solid #769c9166}
+.log-scroll :is(.log-summary,.log-fast) strong{color:#a2ead6;font-weight:400}
+.log-summary span:nth-child(3),.log-fast span:last-child{color:var(--paper2);font-size:.93em}
+.log-summary small{color:var(--gold);font-size:.91em}
+.log-scroll .log-fast button{display:grid;grid-template-columns:1fr auto 7em;align-items:center;text-align:left;
+  gap:.5em;padding:.3em .55em;border-bottom:1px solid #769c9140}
+.log-fast button:nth-child(odd){background:#769c9114}
+.log-fast span:last-child{text-align:right}
 .log-times{justify-content:flex-start;margin:.24em 0}
 .log-times strong{font-size:1.15em;color:#a2ead6;font-weight:400}
 .combat-log h4,.log-kit{margin-top:.55em}
@@ -234,11 +340,14 @@ export const COMBAT_LOG_CSS = /* css */ `
   .combat-log button{padding:0 .25em;min-width:3.25em;font-size:15px}
   .log-scroll{padding:.2em .15em}
   .log-damage{column-gap:.5em}
+  .log-summary:has(>:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .log-scroll .log-fast button{grid-template-columns:1fr auto 5.7em;gap:.28em;padding:.3em .15em}
   .combat-log footer{font-size:14px;line-height:1.4}
 }
 @media(max-height:520px) and (min-width:560px){
   .panel.combat-log{display:grid;grid-template-columns:1.2fr 1fr;grid-template-rows:auto 1fr auto;column-gap:1em}
   .combat-log .log-nav{border:none}
-  .log-scroll,.combat-log footer{grid-column:1/-1}
+  .panel.combat-log:has(.log-filters:not([hidden])){grid-template-rows:auto auto 1fr auto}
+  .log-filters,.log-scroll,.combat-log footer{grid-column:1/-1;min-width:0}
   .combat-log footer{display:flex;justify-content:space-around}
 }`;

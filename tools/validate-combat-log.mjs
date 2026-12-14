@@ -168,8 +168,48 @@ try {
     assert.ok(details.includes(label), label);
   await page.tap(action('log-older'));
   assert.match(await page.$eval(scroll, el => el.innerText), /封印不单独计时/);
+  // 用固定记录单测十秒边界、筛选与跳转。战斗实测在上方完成，不把测试记录用作战斗结果。
+  await page.tap(action('log-back'));
+  const fixture = { ...saved, id:'fixed', started:saved.started+1, status:'won', bars:[
+    { ...bar, result:'broken', inputSeconds:10, remaining:0, damage:{red:bar.hp} },
+    { ...bar, phase:2, name:'钩船', result:'broken', inputSeconds:10.01, remaining:0 },
+    { ...bar, phase:3, name:'查封令', result:'cut', inputSeconds:4, remaining:0 },
+    { ...bar, phase:4, name:'失控', result:'left', inputSeconds:3 },
+    { ...bar, phase:1, boss:'衡天 · 鲲', name:'北冥开眼', result:'broken', inputSeconds:5, remaining:0, damage:{disarm:bar.hp} },
+    { ...bar, phase:3, boss:'衡天 · 鲲', name:'三垣择一', result:'broken', offer:true, inputSeconds:2, remaining:0 },
+    { ...bar, boss:'衡天 · 鹏', name:'鹏断律', result:'broken', bypassed:12, inputSeconds:4, remaining:0 },
+  ] };
+  await page.evaluate(run => localStorage.setItem('inksky.combat.v1',JSON.stringify([run])),fixture);
+  await page.tap(action('combat-log'));
+  const filter = i => action('log-filter') + ':nth-child(' + i + ')';
+  await page.tap(filter(2));
+  assert.deepEqual(await page.$$eval(live+'.log-fast button', els=>els.map(e=>e.querySelector('strong').textContent)),
+    ['5.00 秒','10.00 秒']);
+  await page.tap(live+'.log-fast button:nth-child(2)');
+  assert.ok(await page.$eval(scroll, el=>Math.abs(el.getBoundingClientRect().top-
+    el.querySelectorAll('section')[1].getBoundingClientRect().top)<2),'点速破后没有定位到对应段');
+  await page.tap(filter(3));
+  assert.equal(await page.$$eval(live+'.log-summary button',els=>els.length),4);
+  await page.tap(live+'.log-summary button:first-child');
+  const top = await page.$eval(scroll, el=>el.getBoundingClientRect().top);
+  assert.ok(await page.$eval(live+'.log-scroll section:last-child',(e,y)=>Math.abs(e.getBoundingClientRect().top-y)<2 &&
+    e.querySelector('h3').innerText.includes('巡检'),top),'分段跳转顺序错误');
+  await page.tap(action('export-log'));
+  assert.deepEqual(await download(fixture.started),fixture,'筛选后应导出完整一局');
+  await page.keyboard.press('v');
+  await page.waitForSelector(filter(4)+'[aria-pressed=true]');
+  assert.ok(await page.$eval(scroll,el=>el.scrollTop===0 && el.innerText.includes('北冥开眼') && !el.innerText.includes('巡检')));
+  await page.evaluate(() => {
+    const pad={ connected:true, axes:[0,0], buttons:Array.from({length:17},()=>({pressed:false,value:0})) };
+    Object.defineProperty(navigator,'getGamepads',{ configurable:true, value:()=>[pad] });
+    window.__game.input.poll();
+    pad.buttons[3].pressed=true;
+    pad.buttons[3].value=1;
+  });
+  await page.waitForSelector(filter(5)+'[aria-pressed=true]');
+  assert.match(await page.$eval(scroll,el=>el.innerText), /鹏断律/);
   assert.deepEqual(errors, []);
-  console.log('已验证纸龙首段实扣血、暂停导出、重试、刷新与触屏换局', { actual, damage, sources: bar.damage });
+  console.log('已验证纸龙首段实扣血、暂停导出、重试、刷新、筛选与触屏换局', { actual, damage, sources: bar.damage });
 } finally {
   await browser.close();
   await rm(dir, { recursive: true, force: true });

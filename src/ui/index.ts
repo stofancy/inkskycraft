@@ -2166,6 +2166,7 @@ export function createUI(): GameUI & PresentationUI {
     if (journal) {
       if (back) { ev.onMenuSound('back'); onBack?.(); }
       else if (conf) journal.exportRun();
+      else if (inp.pressed('weapon')) journal.filter();
       else if (lf || rt) journal.select(lf ? 1 : -1);
       else if (up || dn) journal.scroll(up ? -1 : 1);
       return;
