@@ -79,6 +79,7 @@ export class Renderer {
   player!: SpriteLayer;
   items!: SpriteLayer;
   top!: SpriteLayer;
+  ribbonInk = new RibbonBatch();
   ribbonMid = new RibbonBatch();
   ribbonTop = new RibbonBatch();
 
@@ -425,6 +426,8 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.partLow.draw();
     // 6. 空中敌机 → 7. 碎片/火球/墨爆 → 8. 玩家与光带 → 9. 道具
     S.draw(this.air);
+    // 落笔在机甲表面，破裂的纸屑、火芯和来弹会盖过墨迹。仍在手里的笔留在最上层。
+    this.ribbons.draw(this.ribbonInk, time);
     this.debris.draw(time, this.scene);
     this.fireballs.draw(time, this.scene, this.spell.storm);
     this.spell.storm=null;
@@ -476,6 +479,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.player.clear();
     this.items.clear();
     this.top.clear();
+    this.ribbonInk.clear();
     this.ribbonMid.clear();
     this.ribbonTop.clear();
     this.thunder.clear();

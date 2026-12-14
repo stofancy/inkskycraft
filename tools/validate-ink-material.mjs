@@ -38,13 +38,20 @@ assert.ok(heavy.at(-11) - heavy.at(-9) > (quick.at(-11) - quick.at(-9)) * 1.4, '
 const wall = new Riposte({});
 assert.ok(wall.wall(pts, { minX: 200, maxX: 392, minY: 410, maxY: 410 }, fast));
 batch.clear();
-wall.draw({ ribbonTop: batch });
+const foreground = new RibbonBatch();
+wall.draw({ ribbonInk: batch, ribbonTop: foreground });
+assert.equal(foreground.count, 0, '成墙后墨迹不应挡住破片或敌弹');
 assert.equal(batch.count * 16, quick.length);
 for (let i = 0; i < quick.length; i += 16) {
   assert.deepEqual(batch.data.slice(i, i + 9), quick.slice(i, i + 9), '成墙时保留墨迹位置、宽度及纸纹');
   assert.deepEqual(batch.data.slice(i + 12, i + 14), quick.slice(i + 12, i + 14), '笔程一致');
   if (quick[i + 14] === RS.Writing) assert.equal(batch.data[i + 14], RS.InkWall);
 }
+assert.equal(batch.data[9], 0, '松手瞬间淡墨还没渗开');
+wall.walls[0].left -= .2;
+batch.clear();
+wall.draw({ ribbonInk: batch, ribbonTop: foreground });
+assert.ok(batch.data[9] > .4 && batch.data[9] < .6, '水迹从笔锋下渐渐洇开');
 const pools = fast.map((_,i)=>i===fast.length-1 ? .9 : 0);
 const pooled = draw(pts,fast,pools);
 assert.equal(pooled.length, quick.length+16, '停笔后应留下墨池');
@@ -52,7 +59,7 @@ assert.equal(pooled[14], RS.InkWash);
 wall.clearShots();
 wall.wall(pts,{ minX:200,maxX:392,minY:410,maxY:410 },fast,pools);
 batch.clear();
-wall.draw({ribbonTop:batch});
+wall.draw({ribbonInk:batch, ribbonTop:foreground});
 assert.equal(batch.count * 16, pooled.length);
 for (let i=0; i<pooled.length; i+=16) {
   assert.deepEqual(batch.data.slice(i,i+9), pooled.slice(i,i+9),'成墙保留停笔墨池');

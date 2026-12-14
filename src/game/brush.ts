@@ -658,7 +658,7 @@ export class Brush {
     }
     for (const s of this.strokes) {
       const u = s.t / s.dur;
-      inkStroke(r.ribbonTop, s.pts, s.spds, 1 - u, Math.min(1, u * 4), false, false, s.pools);
+      inkStroke(r.ribbonInk, s.pts, s.spds, 1 - u, Math.min(1, u * 4), false, false, s.pools);
     }
     if (this.active) inkStroke(r.ribbonTop, this.pts, this.spds, 1, 0, false, trial?.ready, this.pools);
     if (this.active && this.pts.length >= 12) {

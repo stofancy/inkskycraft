@@ -137,11 +137,16 @@ void main() {
                     smoothstep(.35, 1., across + .4 * (1. - bundle)) * (.52 + .48 * paper));
     vec3 pigment = mix(vec3(.69,.64,.48), soot, max(ink, .79 * wet));
     if (s == 23 || c.b > .5) {
-      // 青金浮在迎锋一侧，露出下方墨骨；不画等宽的贯通金线。
-      float seam = abs(across + .38 - .33 * turn - .22 * (bundle - .5));
-      float gold = 1. - smoothstep(.02, .07 + .14 * paper, seam);
-      pigment += vec3(.055,.54,.39) * smoothstep(.05, .85, -across) * ink;
-      pigment += vec3(1.5,.94,.28) * gold * (.1 + .9 * smoothstep(.3, .68, hair));
+      // 墨墙的矿色附着在断毫、飞白之间，保留本色的墨骨。接通试炼的提示更亮。
+      float moss = noise(vec2(x*.028 + .37*hair, 6.5 + .46*across));
+      float trace = smoothstep(.21,.75,.5*moss + .32*hair + .18*paper);
+      float edge = smoothstep(.12,.77,-across + .39*turn);
+      float vein = abs(across + .45 - .50*turn - .39*(bundle-.5));
+      float flakes = smoothstep(.44,.68,.38*moss+.24*hair+.23*strand+.15*grain);
+      float gold = (1. - smoothstep(.01,.06+.14*paper,vein)) * flakes;
+      float flash = s == 23 ? 1. - c.g : 1.;
+      pigment += vec3(.026,.32,.23) * (.22 + trace) * edge * ink * (.73 + .68*flash);
+      pigment += vec3(1.58,1.02,.34) * gold * (.82+.43*flash);
     }
     o = vec4(pigment * alpha, alpha);
   } else if (s == 24) {
