@@ -13,7 +13,7 @@ const Fin: EnemyDef = {
   deform: { sway: 5, breath: .016, speed: 2.1, weight: [.15, 1] },
 };
 const Wing: EnemyDef = {
-  sprite: 'b_peng_wing', hp: 235, armor: .8, score: 5000, noCollide: true, drops: 'ink',
+  sprite: 'b_peng_wing', hp: 220, armor: .8, score: 5000, noCollide: true, drops: 'ink',
   deform: { sway: 6, breath: .02, speed: 2.6, weight: [.15, 1] },
 };
 
