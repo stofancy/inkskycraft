@@ -1,28 +1,9 @@
 // 纸龙扰动的山和云。只读当前姿势，跳帧定格和连续播放共用同一幅画。
 import type { PaperBattle } from '../stages/paper-battle';
-import { artURL } from './images';
 
 type Ctx = CanvasRenderingContext2D;
 const unit = (x:number) => Math.max(0,Math.min(1,x));
-const ink = '#162d37', wash = '#54777b', foam = '#fff6db';
-
-// 两侧各有一道折断的山脊。共用断面，让峰顶先崩出去，山根稍后下坠。
-function makeRidge() {
-  const image = new Image();
-  image.src = artURL('art/bosses/ch1/zhilong3/rock-medium-vine.png');
-  const left = 'L-35 5 -50 22 -53 12 -69 24';
-  const right = 'L18 -4 29 14 46 8 60 31 71 27';
-  const top = 'L-2 -66 6 -52 -12 -31 0 -23 -6 0';
-  const bottom = 'M-6 137 L-15 103 -3 87 -9 45 -20 53 -4 16 -15 14 -6 0';
-  const cracks = new Path2D('M-2 -66 '+top+left+bottom+right);
-  return {image, cracks, pieces:[
-    new Path2D('M-8 -107 '+top+left+'L-120 30V-107Z'),
-    new Path2D('M-8 -107 '+top+right+'L120 6V-107Z'),
-    new Path2D(bottom+left+'L-120 30V191H3Z'),
-    new Path2D(bottom+right+'L120 6V191H3Z'),
-  ]};
-}
-let ridge:ReturnType<typeof makeRidge> | undefined;
+const ink = '#162d37', foam = '#fff6db';
 
 // 固定的墨点与飞白，按笔势拉长。粒子只在首次绘制时落样。
 function makeSpray() {
@@ -46,53 +27,6 @@ function scatter(c:Ctx,x:number,y:number,w:number,h:number,angle:number) {
   c.fillStyle=ink; c.fill(spray.mist);
   c.fillStyle=foam; c.fill(spray.drops);
   c.restore();
-}
-
-function shatter(c:Ctx,t:number,reduced:boolean) {
-  const kick=1-(1-unit(t/.55))**3;
-  const travel=reduced ? .26 : 1;
-  const alpha=c.globalAlpha;
-  if (ridge?.image.naturalWidth) {
-    for (let i=0;i<4;i++) {
-      const side=i%2 ? 1 : -1;
-      const u=Math.max(0,t-(i>=2 ? .052 : 0));
-      const spread=1-(1-unit(u/.72))**3;
-      c.save();
-      c.globalAlpha=alpha*.84*unit((.75-u)*2.4);
-      c.translate(side*travel*spread*(i<2?177:92),
-        travel*(320*u*u-(i<2?124-i*39:36)*spread));
-      c.rotate(side*travel*u*(i<2?1.58:-.75));
-      const piece=ridge.pieces[i];
-      c.clip(piece);
-      c.drawImage(ridge.image,-120,-103,240,294);
-      c.strokeStyle=ink; c.lineWidth=5; c.stroke(ridge.cracks);
-      c.strokeStyle=foam; c.lineWidth=2; c.stroke(ridge.cracks);
-      c.restore();
-    }
-  }
-  if (reduced) return;
-  for (let d=-1;d<=1;d+=2) {
-    c.save(); c.scale(d,1);
-    c.globalAlpha=alpha*unit((1-t)*1.8);
-    // 墨屑先沿裂口喷出，细雾散开，重墨沿弧线坠回云里。
-    scatter(c,36+50*kick,95*t*t-30*kick,48+197*kick,22+128*t,-.44+d*.16);
-    scatter(c,60*kick,158*t*t,63+134*kick,35+82*t,.27);
-    for (let i=0;i<9;i++) {
-      const v=(i*.618+d*.19+1)%1;
-      c.save();
-      c.translate(40+(68+185*v)*kick,362*t*t-(28+330*(i*.414%1))*t);
-      c.rotate((i-4)*t+.4);
-      const size=(1-.7*t)*(4+8*v);
-      c.scale(size,size);
-      c.beginPath(); c.moveTo(-1,-.5); c.lineTo(.4,-1); c.lineTo(1,.2);
-      c.lineTo(-.25,1.5); c.lineTo(-.54,.6);
-      c.fillStyle=ink; c.fill();
-      c.beginPath(); c.moveTo(-1,-.5); c.lineTo(.4,-1); c.lineTo(-.54,.6);
-      c.fillStyle=wash; c.fill();
-      c.restore();
-    }
-    c.restore();
-  }
 }
 
 // 云头向外翻，白沫卷回浪腹，长锋留在后方。局部坐标向右为前，向下为外。
@@ -170,19 +104,11 @@ function sweep(c:Ctx,b:PaperBattle,reduced:boolean) {
 
 export function drawPaperWake(c:Ctx,b:PaperBattle) {
   if (!b.enabled || b.phase===3 || b.burning>=0 || b.w.mantra.cast) return;
-  if (b.move==='claw') ridge ??= makeRidge();
   if (!b.active) return;
   const reduced=b.w.brush.reducedMotion;
   c.save();
   c.globalAlpha*=reduced ? .46 : b.w.brush.active ? .58 : 1;
-  if (b.move==='claw' && b.claw?.parent) {
-    const at=b.gripAt||b.reboundAt;
-    const t=b.w.t-at;
-    if (at && t>=0 && t<1) {
-      c.translate(b.target.x,b.target.y);
-      shatter(c,t,reduced);
-    }
-  } else if (b.move==='tail') sweep(c,b,reduced);
+  if (b.move==='tail') sweep(c,b,reduced);
   else if (b.move==='wall'||b.move==='cloud'||b.move==='bite') partClouds(c,b,reduced);
   c.restore();
 }

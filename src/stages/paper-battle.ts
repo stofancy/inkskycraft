@@ -371,6 +371,10 @@ export class PaperBattle extends PaperMotion {
     const now = w.t, elapsed = this.age-this.wind-this.warn;
     if (elapsed>=0 && !this.gripAt && !this.reboundAt) {
       this.harbor.crash(t.x,t.y,108);
+      for (let i=-2;i<=2;i++) {
+        w.r.fluid.splat({x:t.x+i*33,y:t.y-20-i*6,r:19,
+          vx:i*205,vy:325-Math.abs(i)*80,ink:[.025,.045,.063,.58],glow:[.35,.15,.02]});
+      }
       w.fx.impulse(0,7);
       w.fx.shockwave(t.x,t.y,164,7,.45);
       w.sfx('boss:paper_grab');

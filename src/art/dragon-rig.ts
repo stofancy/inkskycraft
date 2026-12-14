@@ -1,6 +1,7 @@
 // 纸龙以原有脊柱为骨架。鳞甲沿两侧的销轴打开，里层灯火和纸面受光分别计算。
 import { clamp } from '../core/math';
 import type { Renderer } from '../gl/renderer';
+import { RS } from '../gl/ribbons';
 import type { Enemy } from '../game/enemy';
 import type { PaperBattle } from '../stages/paper-battle';
 
@@ -166,6 +167,28 @@ function sleeve(r:Renderer,b:PaperBattle,p:Enemy,motion:number) {
   });
 }
 
+// 落爪后指尖收拢。墨痕在纸鸢下方干掉，抓空时也不会凭空多出一座山。
+const marks=new Float32Array(22), widths=new Float32Array(11);
+function rake(r:Renderer,b:PaperBattle,age:number,motion:number) {
+  if (age<=0 || age>=.76) return;
+  const cs=Math.cos(-.18), sn=Math.sin(-.18);
+  const pressure=1-(1-clamp(age/.23,0,1))**3;
+  const alpha=clamp((.76-age)*2,0,1)*(.38+.62*motion);
+  for (let i=-2;i<=2;i++) {
+    for (let j=0;j<=10;j++) {
+      const t=pressure*j/10;
+      const x=i*(33-13*t*t)+(8+i)*Math.sin(t*Math.PI);
+      const y=-62+Math.abs(i)*11+t*(162-18*Math.abs(i));
+      marks[2*j]=b.target.x+x*cs-y*sn;
+      marks[2*j+1]=b.target.y+x*sn+y*cs;
+      widths[j]=.7+Math.min(1,t*6)*(20+2*Math.cos(i*7)-8*t);
+    }
+    const seed=b.target.x*.43+i*75;
+    r.ribbonInk.strip(marks,widths,RS.InkWash,seed,age,0,alpha);
+    r.ribbonInk.strip(marks,widths,RS.Writing,seed,age,0,alpha);
+  }
+}
+
 function talons(r:Renderer,b:PaperBattle,motion:number) {
   const m=r.relief;
   for (const {part:p} of b.claws) {
@@ -175,6 +198,7 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
     if (strike) sleeve(r,b,p,motion);
     const load=strike ? smooth(b.age/b.wind) : tow ? .66:0;
     const grab=strike && (b.gripAt||b.reboundAt);
+    if (grab && b.active) rake(r,b,b.w.t-grab,motion);
     const closing=grab ? smooth((b.w.t-grab+.08)/.18) : 0;
     const release=b.reboundAt ? smooth((b.w.t-b.reboundAt)/.52) : 0;
     const spread=motion*(load*.52-closing*.98)*(1-release);
@@ -182,7 +206,7 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
     m.pose(p.x,p.y,p.angle,p.scaleX*(p.mirror?-1:1),p.tint,p.alpha,p.flash*.61,0,p.scaleY);
     m.grid(p.info,0,12,13,(u,v)=>{
       const q=smooth((v-.66)/.3), x=(u-.5)*80, y=(v-.5)*96;
-      const tip=q*fire*(.73+.24*motion*Math.sin(b.w.t*11));
+      const tip=q*q*fire*(.55+.2*motion*Math.sin(b.w.t*11));
       m.point(u,v,x*(1+q*spread),y+q*spread*7,6-x*x*.014+q*spread*18,tip,tip*.39,tip*.07);
     });
   }
