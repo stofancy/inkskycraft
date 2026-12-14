@@ -433,8 +433,16 @@ function register(c:Ctx,w:World,r:PaperRegister) {
     const ready = w.brush.tracing && path.length>30 && Math.hypot(path[0]-path[path.length-2],path[1]-path[path.length-1])<25;
     const around = r.canTrace && w.brush.active &&
       (w.brush.tracing || Math.hypot(path[0]-stamp.x,path[1]-stamp.y)<135);
+    const intercept=r.interceptDirection;
     const hint = ready ? '松手夺印' : around ? '圈住大印' : aiming ? '对准了 · 开火' :
-      r.lit===1 ? (t>0 ? '侧移避印' : '等红圈停') : '截印护船';
+      intercept ? (intercept>0 ? '右移截印' : '左移截印') :
+      r.lit===1 ? (t>0 ? '避开红圈' : '等红圈停') : '截印护船';
+    if (intercept && !w.brush.active) {
+      // 青箭指向印下可开火的空位，不能盖住机心与正在描的圈。
+      const k=w.brush.reducedMotion ? 0 : 9*Math.sin(t*22);
+      arrow(c,x+intercept*(145+k),y,intercept,mint);
+      arrow(c,x+intercept*(167+k),y,intercept,mint);
+    }
     // 落点一侧可能停着云梭，夺印提示紧跟真印，别把玩家引去圈船。
     const edge = r.lit===1 && (left ? x<248 : x>652);
     let labelX = clamp(x+(left?-184:184),80,820);
@@ -447,7 +455,7 @@ function register(c:Ctx,w:World,r:PaperRegister) {
         labelY = y+54;
       }
     }
-    message(c,hint,labelX,clamp(labelY,64,1140),ready?mint:aiming?amber:ivory);
+    message(c,hint,labelX,clamp(labelY,64,1140),ready || intercept && !around ? mint : aiming ? amber : ivory);
   }
   c.restore();
 }

@@ -155,6 +155,34 @@ try {
       dispatchEvent(new KeyboardEvent('keyup',{code:'ShiftLeft'}));
     }
 
+    // 官印离手后才横穿半场，避免只在出生点测两侧。曾在 x=807 处让红圈与印面只差 3 像素。
+    for (const diff of ['normal','hard']) for (const weapon of ['red','blue','purple']) for (const dir of [-1,1]) {
+      const book=start(3,diff).register;
+      g.testRun.god=false;
+      p.setWeapon(weapon,false);
+      // 普通难度刻意移到印下才开火。困难难度在横移时就持续开火。
+      p.autoFire=diff==='hard';
+      const toward=dir<0?'ArrowLeft':'ArrowRight', away=dir<0?'ArrowRight':'ArrowLeft';
+      until(()=>book.stamp,'未掷印');
+      hold(51,toward);
+      check(Math.abs(p.x-450)>340 && !book.interceptDirection,'未贴边或红圈提前指路');
+      const stamp=book.stamp;
+      let last=stamp.x;
+      until(()=>{
+        check(Math.abs(stamp.x-last)<28,'红圈锁定时官印瞬移');
+        last=stamp.x;
+        return book.progress>.18;
+      },'贴边未锁定');
+      const danger=book.goal.x;
+      check(book.interceptDirection===-dir && Math.abs(stamp.x-danger)>150,'贴边指向错误或印面压住落点');
+      hold(22,away);
+      check(book.goal.x===danger && stamp.data.front && !book.interceptDirection,'移到印下后仍在追踪或要求横移');
+      p.autoFire=true;
+      until(()=>!book.stamp || book.landed,'贴边正射未结束');
+      check(!book.landed && book.loosened && !p.deathbombT && p.alive && p.lives===p.startLives,
+        '贴边按指引射印无效 '+[weapon,dir,diff]);
+    }
+
     // 两笔削掉一部分朱绳。耗尽起笔余量后，不应逐帧白送墨。
     const rapid = start(3).register;
     p.ink = .38;

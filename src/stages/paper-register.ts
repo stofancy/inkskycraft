@@ -9,7 +9,7 @@ import { CREW_ROLES, type PaperHarbor } from './paper-harbor';
 type Point = { x:number; y:number };
 const X = 450, TOP = 259;
 export const ROW_HALF = 82, STAMP_RADIUS = 80;
-const FLIGHT = .85;
+const FLIGHT = .85, LOCK = 1.25, UNFOLD = .19;
 // 两枚朱结和底下的签纸共用原来的血条。截印只剪绳，末笔留给玩家。
 const TAG = .25, KNOT = (1-TAG)/2;
 export function knots(p:Enemy) {
@@ -67,11 +67,18 @@ export class PaperRegister {
   private trail: (Point & {at:number})[] = [];
   get left() { return Number(this.rows[0].burnedAt===Infinity) + Number(this.rows[1].burnedAt===Infinity); }
   get hoverX() {
-    const side=this.stamp?.data.side;
-    return side ? clamp(this.goal.x+side*154,96,804) : this.goal.x;
+    return this.goal.x+(this.stamp?.data.side ?? 0)*154;
   }
   get hoverY() { return Math.max(90,this.goal.y-(this.lit===1 ? 144 : 113)); }
   get canTrace() { return !!this.stamp && !this.landed && this.w.t-this.stampAt>=FLIGHT; }
+
+  // 只在红圈已经锁定且玩家仍在圈内时引导横移。绕到另一侧后不要又把人引回落点。
+  get interceptDirection() {
+    if (this.lit!==1 || this.progress<=0 || this.progress>=.84 || !this.canTrace) return 0;
+    const p=this.w.player;
+    if (Math.hypot(p.x-this.goal.x,p.y-this.goal.y)>104 || this.stamp?.data.front) return 0;
+    return Math.sign(this.hoverX-this.goal.x);
+  }
 
   get canDraw() { return this.w.brush.active || this.w.player.ink>=this.w.progression.brushMods.minInk; }
   get focus() {
@@ -82,12 +89,15 @@ export class PaperRegister {
   private get hint() {
     if (!this.left) return;
     const {w} = this;
-    if (!this.canDraw)
-      return this.canTrace ? '墨尽 · 飞到印下射击' : '墨尽 · 开火射穿名签';
+    if (!this.canDraw) {
+      if (!this.canTrace) return '墨尽 · 开火射穿名签';
+      return this.lit===1 && !this.progress ? '红圈停后飞到印下' : '墨尽 · 飞到印下射击';
+    }
     if (this.rows[0].part.data.shotArmor === undefined) return '横划或射掉名字 · 剩 ' + this.left + ' 行';
     const device = w.input.device;
     const key = device==='touch' ? '' : device==='gamepad' ? 'RT' : 'C';
     if (this.canTrace) {
+      if (this.interceptDirection && !w.brush.active) return key ? '飞到印下开火，或按住 '+key+' 圈印' : '飞到印下开火，或圈住大印';
       const action = this.harbor.durability<100 ? '圈印补甲' : '圈印回墨';
       return key ? '原地按住 '+key+' '+action : action+' · 或射碎大印';
     }
@@ -151,13 +161,13 @@ export class PaperRegister {
     const seal = this.stamp;
     seal.data.applyDamage = (damage:number, source:DamageSource) => {
       // 墨墙送回的返矢同样会自动找印。未转到印面前只伤边框，圈住本体仍直接夺印。
-      const open=this.canTrace && (!seal.data.side || seal.data.front);
+      const open=this.canTrace && (this.lit===0 || seal.data.front);
       seal.hp -= source==='ink' ? damage*(open ? .24:.05) : damage;
     };
     this.stamp.data.contentRole = 'part';
-    // 追朱雀的印从侧面悬起，避免不动时机头的自动火力先替玩家打碎。
+    // 追朱雀的印先举过头顶，等落点锁定再向场内横移。
     this.stamp.data.start = {x:head.x,y:head.y};
-    this.stamp.data.side = this.lit===1 ? (w.player.x>450 ? -1 : 1) : 0;
+    this.track(this.stamp);
     head.data.stampHit = this.stamp;
     w.sfx('warning',{vol:.55});
   }
@@ -225,6 +235,13 @@ export class PaperRegister {
     w.fx.burst(dest.x,dest.y,21,123,[.58,1.72,1.35]);
   }
 
+  private track(stamp:Enemy) {
+    const target=this.lit===1 ? this.w.player : this.ship;
+    this.goal.x=target.x;
+    this.goal.y=target.y;
+    stamp.data.side=this.lit===1 ? (target.x>450 ? -1 : 1) : 0;
+  }
+
   private attack(stamp:Enemy) {
     const {w,ship} = this;
     if (stamp.hp <= 0 || this.rows[this.lit].part.hp <= 0) {
@@ -232,27 +249,31 @@ export class PaperRegister {
       return;
     }
     const age = w.t-this.stampAt;
-    const side = stamp.data.side;
-    const center = this.lit === 1 ? w.player : ship;
-    const lock = 1.25, warn = 1.45 * w.difficulty.warn;
-    if (age < lock) this.goal = {x:center.x,y:center.y};
+    const side = this.lit === 1;
+    const warn = 1.45 * w.difficulty.warn;
+    if (age < LOCK) this.track(stamp);
     const k = smooth(clamp(age/FLIGHT,0,1)), start = stamp.data.start;
-    this.progress = clamp((age-lock)/warn,0,1);
-    const drop = smooth(clamp((age-lock-warn)/.18,0,1));
-    stamp.x = lerp(lerp(start.x,this.hoverX,k),this.goal.x,drop);
-    stamp.y = lerp(start.y,this.hoverY,k);
+    this.progress = clamp((age-LOCK)/warn,0,1);
+    // 悬停时留出红圈的位置。锁定后才向场内展印，贴边换位也有完整的一条射线。
+    const unfold = side ? smooth(clamp((age-LOCK)/UNFOLD,0,1)) : 1;
+    const drop = smooth(clamp((age-LOCK-warn)/.18,0,1));
+    const hover = lerp(this.goal.x,this.hoverX,unfold);
+    stamp.x = lerp(lerp(start.x,hover,k),this.goal.x,drop);
+    stamp.y = lerp(start.y,Math.max(90,this.hoverY-90*(1-unfold)),k);
     // 随名签打出去的追踪矢和雷弧能碰到侧印，但只擦过印边。飞到印下才能命中正面。
     // 砸落的最后几帧印会扫回红圈，留在落点不动不算瞄准。
-    const front=age>=FLIGHT && Math.abs(w.player.x-stamp.x)<70 && (!side || Math.abs(this.goal.x-w.player.x)>70);
+    const front=age>=FLIGHT && !drop && w.player.y>stamp.y && Math.abs(w.player.x-stamp.x)<70 &&
+      (!side || (age>=LOCK && Math.abs(this.goal.x-w.player.x)>70));
     stamp.data.front=front;
+    // 普通难度，等红圈停再横移，一级三色到位后才开火也能在落印前打碎它。
     stamp.data.shotArmor = !side ? (age < FLIGHT ? .45 : 1)
-      : age < FLIGHT ? .15 : front ? 1.25 : .16;
+      : age < FLIGHT ? .15 : front ? 3.1 : .16;
     stamp.y = lerp(stamp.y,this.goal.y,drop);
     stamp.scaleX = stamp.scaleY = 1.22 - drop * .26;
     stamp.angle = (1-k)*1.8;
     this.trail.push({x:stamp.x,y:stamp.y,at:w.t});
     while (this.trail[0].at < w.t - .55) this.trail.shift();
-    const elapsed = age-lock-warn-.18;
+    const elapsed = age-LOCK-warn-.18;
     if (elapsed < 0) return;
     if (!this.landed) {
       this.landed = this.missed = true;
