@@ -366,7 +366,7 @@ export class Player {
       const g = this.gun('gun');
       const angles = split ? WING_ANGLES : RED_ANGLES;
       // 新羽首先换来新的射线。加深中羽的收益逐级收敛，满级贴身也有瞄准的必要。
-      const center = 1.25 + .82 * (lv - 1) / (lv + 2);
+      const center = 1.25 + .32 * (lv - 1) / (lv + 2);
       for (let i = 0; i < (split ? n : (n + 1) / 2); i++) {
         const a = angles[i] * spread;
         const dmg = (i ? 1.25 : center) * (split ? .5 : 1);
@@ -429,7 +429,7 @@ export class Player {
         const left = (i & 1) === 0;
         const g = this.gun(left ? 'missileL' : 'missileR');
         const a = -Math.PI * 0.5 + (left ? -1 : 1) * (0.6 + 0.25 * (i >> 1));
-        this.shots.push({ x: g.x, y: g.y, vx: Math.cos(a) * 380, vy: Math.sin(a) * 380, dmg: 5.25, kind: 1,
+        this.shots.push({ x: g.x, y: g.y, vx: Math.cos(a) * 380, vy: Math.sin(a) * 380, dmg: 4.2, kind: 1,
           midX:g.x, midY:g.y, tailX:g.x, tailY:g.y, age: 0, dead: false, target: null, volley });
       }
       w.audio.sfx('missile', { vol: 0.48 });
@@ -504,7 +504,7 @@ export class Player {
             if (!entry) hits.set(hull, entry = { count: 0, wing: 0 });
             entry.count++;
             if (s.kind === 1) {
-              if (entry.count > 1) s.dmg = entry.count === 2 ? .85 : .16;
+              if (entry.count > 1) s.dmg = entry.count === 2 ? .63 : .09;
               else if ((s.x-this.x)**2 + (s.y-this.y)**2 > 56**2) {
                 // 同轮同目标只有首矢绽开两片金翎。沿实际来向分飞，后续仍走普通受击。
                 const a = Math.atan2(s.vy, s.vx), drift = w.brush.reducedMotion ? 0 : 118;
@@ -516,10 +516,11 @@ export class Player {
               }
             } else if (!s.center) {
               // 每个目标收一对侧羽。双路把第二对的威力集中在第三羽，远射不会因外羽飞散亏伤。
-              if (entry.wing++ >= 2) s.dmg *= .036;
+              if (entry.wing++ >= 2) s.dmg *= .012;
+              else if (!split && entry.count > 1) s.dmg *= .86;
             }
             if (split && entry.count === 3) {
-              s.dmg += 1.34;
+              s.dmg += 1.06;
               w.fx.hit(s.x, s.y, [2.3, 1.3, .26], 6);
               w.r.partHigh.emitRaw(s.x, s.y, 0, 0, .14, 0, 0, 6, 25, 0, 0,
                 2, .9, .12, .85, 1, .18, .03, PK.Ring);
@@ -540,7 +541,7 @@ export class Player {
     if (this.laserOn > 0 && this.weapon === 'blue' && this.firing) {
       const g = this.gun('gun');
       const hw = beamRadius(lv) * this.laserOn;
-      const dps = (24 + 10.5 * (lv - 1) / (lv + 2)) * (this.focus ? 1 : .82);
+      const dps = (24 + 4 * (lv - 1) / (lv + 2)) * (this.focus ? 1 : .82);
       this.beamEndY = BEAM_TOP;
       const endX = g.x + Math.tan(this.beamTilt) * (g.y - BEAM_TOP);
       const hits: { e: Enemy; x: number; y: number }[] = [];
@@ -591,7 +592,7 @@ export class Player {
     if (this.weapon === 'purple' && this.firing) {
       const n = Math.max(1, this.thunderTargets.length);
       // 松开集中时均分清杂，集中时把单体输出留给首雷，其余电弧瓜分余电。
-      const dps = 20 + 12 * (lv - 1) / (lv + 2);
+      const dps = 20 + 5 * (lv - 1) / (lv + 2);
       for (let i = 0; i < this.thunderTargets.length; i++) {
         const e = this.thunderTargets[i];
         if (i === 0) w.progression.onThunderHit(e);
