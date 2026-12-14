@@ -68,7 +68,7 @@ export class PaperDecoy {
     return true;
   }
 
-  /** 龙首、灯节、四爪与尾梢都沿弧线排布，龙首始终朝向运动方向。 */
+  /** 龙首、纸鳞、四爪与尾梢都沿弧线排布，龙首始终朝向运动方向。 */
   draw(r: Renderer) {
     const state = this.state;
     const w = this.w, p = w.player;

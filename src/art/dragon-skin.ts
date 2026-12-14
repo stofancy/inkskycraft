@@ -92,17 +92,51 @@ function mountSeal(r:Renderer,b:PaperBattle,i:number,open:number,fire:number,t:n
   });
 }
 
+// 蒙皮内的竹笼。环箍和三道纵篾都有真实弧度，转身时能看到对面的纸背。
+function ribs(r:Renderer,b:PaperBattle,i:number,p:Enemy,heat:number) {
+  const m=r.relief, stock=r.atlas.get('pd-xuan'), silk=r.atlas.get('pd-silk');
+  const fade=p.alpha*(1-ease((p.data.curl||0)*1.44));
+  m.pose(0,0,0,1,[.12,.066,.047],fade,0);
+  function place(k:Ring,theta:number,s:number,u:number,v:number,light:number,along=0) {
+    const radius=k.radius*s;
+    const x=radius*Math.sin(theta);
+    m.point(u,v,k.x-k.ty*x+k.tx*along,k.y+k.tx*x+k.ty*along,k.z+Math.cos(theta)*radius,
+      light,.31*light,.045*light);
+  }
+  // 由尾到颈的光透到箍背。内纸的朝向与外皮相反。
+  m.grid(stock,0,10,STEPS,(u,v)=>{
+    const k=spine[i*STEPS+Math.round(v*STEPS)];
+    const glow=(.14+heat*1.2)*Math.sin(Math.PI*v);
+    place(k,(u-.5)*Math.PI,.51,v,u,glow);
+  });
+  m.pose(0,0,0,1,[.84,.76,.72],fade,p.flash*.3);
+  for(const j of [3,5,7]) {
+    const k=spine[i*STEPS+j];
+    m.grid(silk,0,2,11,(u,v)=>place(k,(v-.5)*3,.84,u,v,heat*.31,(u-.5)*5.6));
+  }
+  for(const angle of [-.62,0,.62]) {
+    m.grid(silk,0,2,STEPS,(u,v)=>{
+      const k=spine[i*STEPS+Math.round(v*STEPS)];
+      place(k,angle+k.bank+(u-.5)*.15,.87,u,v,heat*.21);
+    });
+  }
+}
+
 function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
   const m=r.relief, p=b.bodies[i], d=p.data;
   if(p.dead || p.alpha<=0) return;
-  const active=b.enabled && d.paperOpen && d.lampLeft>0 && (b.phase<4||d.hot);
+  const active=b.enabled && d.paperOpen && d.sealHp>0 && (b.phase<4||d.hot);
   const warn=b.enabled && d.warning;
   const open=active?1:warn?.35:0;
   const ash=d.curl||0, fire=(b.phase===4&&b.enabled ? d.heat??0:0);
   const hot=d.danger&&b.enabled?1:0, relay=relayLight(p,t);
   const alpha=p.alpha, stock=r.atlas.get('pd-vellum');
+  const age=t-(d.tearAt??-100);
+  const ripped=d.tearAt!==undefined && !open;
+  const cut=ripped?ease(age/.102)*(.74+.21*ease((.64-age)/.39)+.12*ash):0;
+  if(cut>0) ribs(r,b,i,p,Math.max(fire,1-ease(age/.8),ash));
   fins(r,b,i,t,motion);
-  m.pose(0,0,0,1,p.tint,alpha,p.flash*.49,ash,1,0,true);
+  m.pose(0,0,0,1,p.tint,alpha,p.flash*.49,ash,1,0,1+cut);
   m.grid(stock,0,24,STEPS,(u,v)=>{
     const k=spine[i*STEPS+Math.round(v*STEPS)], s=i+v;
     const a=(u-.5)*TAU+k.bank;
@@ -110,12 +144,29 @@ function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
     const radius=k.radius*fold;
     const sin=Math.sin(a), cos=Math.cos(a);
     const along=Math.sin(v*Math.PI), rim=Math.max(0,.38-cos)*along;
-    const lift=hot*rim*6+ash*v*33;
+    const strip=Math.max(0,1-Math.abs(Math.hypot(.59*(v-.5),(u-.5)*1.83)-.19)*10);
+    const lift=hot*rim*6+ash*v*33+cut*strip*(8+5*Math.cos(11*u+13*v-4*t));
     const x=(radius+lift)*sin, z=k.z+cos*radius+ash*lift;
     const through=along*(.045+fire*.57+open*.32+hot*.76+relay*1.65)+.75*hot*rim+ash*2;
     m.point(v,clamp(.5+(u-.5)*1.83,.01,.99),k.x-k.ty*x,k.y+k.tx*x,z,through,through*(hot?.126:.43),through*.046);
   });
   if(open) mountSeal(r,b,i,open,active?1:.38,t);
+  if(ripped && age<.64 && motion>.5) {
+    // 飞出的碎鳞带走印面上的朱砂和金纸。
+    for(let j=0;j<7;j++) {
+      const a=i*3.19+j*2.4, v=age*1.56, side=j%2?1:-1;
+      const k=spine[i*STEPS+j+2];
+      const dist=28+age*(123+67*Math.cos(5*a));
+      const flip=a+age*(7+3*Math.sin(j));
+      m.pose(k.x-k.ty*dist*side,k.y+k.tx*dist*side+v*(v*103-67),a+age*3,1,
+        j%3?ivory:[1.2,.21,.07],alpha*(1-ease(v)),0);
+      m.grid(stock,0,3,3,(u,t)=>{
+        const x=(u-.5)*(16+16*Math.sin(t*3.14));
+        const z=k.z+75+x*Math.sin(flip)+9*Math.sin(t*3);
+        m.point(.25+.35*u,.36+t*.45,x*Math.cos(flip),24*t,z,.46*(1-v),.12,0);
+      });
+    }
+  }
 }
 
 function plume(r:Renderer,b:PaperBattle,t:number,motion:number) {

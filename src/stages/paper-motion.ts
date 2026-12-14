@@ -31,7 +31,7 @@ const names: Record<Move, string> = {
   bite: '龙口吞噬',
   claw: '龙爪拍山',
   tail: '龙尾横扫',
-  fire: '灯节吐火',
+  fire: '卷焰吐息',
   cloud: '潜云扑食',
   wall: '游龙断路',
   coil: '盘身收圈',

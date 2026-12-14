@@ -84,8 +84,8 @@ try {
             ?? live.find(n=>n.data.weakLabel==='供墨桩' && w.targetable(n))
             ?? live.find(n=>n.def.sprite==='s2_node' && n.data.weakWeapon==='blue' && n.data.decorative)
             ?? ((e.frame===2 || e.data.paperBattle?.exposed) && w.targetable(e) ? e : undefined)
-            ?? live.find(n=>n.data.hot && n.data.lampLeft>0 && w.targetable(n))
-            ?? live.find(n=>n.data.paperOpen && n.data.lampLeft>0 && !n.data.heat && w.targetable(n)) ?? e;
+            ?? live.find(n=>n.data.hot && n.data.sealHp>0 && w.targetable(n))
+            ?? live.find(n=>n.data.paperOpen && n.data.sealHp>0 && !n.data.heat && w.targetable(n)) ?? e;
           input.axisX=Math.abs(mark.x-p.x)>14 ? Math.sign(mark.x-p.x) : 0;
         }
         step(1);

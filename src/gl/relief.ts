@@ -85,6 +85,17 @@ void main(){
     lit*=mix(vec3(1.,1.04,1.07),vec3(.094,.29,.384),blue);
     lit*=1.-.2*shade-.31*notch;
     lit+=a.a*(fillet*.76+rim*.25)*vec3(1.,.5,.097)*(.36+.75*sun);
+    if(paper.w>1.) {
+      vec2 q=uv-.5;
+      float cut=paper.w-1.;
+      // 一端顺纸纹斜撕，近看可见长短纤维。洞后还有独立深度的横箍和篾条。
+      q.y+=q.x*.093;
+      float fibers=.087*fibrous(q*vec2(28.,8.))+.042*fibrous(q*vec2(107.,39.));
+      float edge=length(q*vec2(.59,1.))-.291*cut+fibers;
+      if(edge<0.) discard;
+      lit*=mix(vec3(.31,.11,.049),vec3(1.),smoothstep(.003,.065,edge));
+      lit+=a.a*vec3(1.34,.51,.12)*(1.-smoothstep(.001,.014,edge));
+    }
   }
   lit+=a.a*(light.rgb+light.a*vec3(1.2,1.04,.86));
   // 卷中的原印和离纸后的立体造型共用骨架。眼睛与朱砂印最先见色。
@@ -152,7 +163,7 @@ export class Relief {
   private count=0;
   private length=0;
   private ox=0; private oy=0; private zoom=1;
-  private x=0; private y=0; private cs=1; private sn=0; private scale=1; private ash=0; private vellum=false;
+  private x=0; private y=0; private cs=1; private sn=0; private scale=1; private ash=0; private vellum=0;
   private sx=1; private sy=1; private glow=0;
   private lx=0; private ly=0; private fall=0; private cast=0;
   private lr=0; private lg=0; private lb=0;
@@ -209,7 +220,7 @@ export class Relief {
     h[i]=r; h[i+1]=g; h[i+2]=b; h[i+3]=strength;
   }
 
-  pose(x:number,y:number,angle:number,scale:number, tint:readonly number[], alpha:number,flash:number,ash=0,scaleY=scale,glow=0,vellum=false) {
+  pose(x:number,y:number,angle:number,scale:number, tint:readonly number[], alpha:number,flash:number,ash=0,scaleY=scale,glow=0,vellum=0) {
     this.second=undefined;
     this.vellum=vellum;
     this.x=this.ox+(x-this.ox)*this.zoom; this.y=this.oy+(y-this.oy)*this.zoom;
@@ -297,7 +308,7 @@ export class Relief {
     d[i++]=f.u0+(f.u1-f.u0)*u; d[i++]=f.v0+(f.v1-f.v0)*v; d[i++]=f.layer;
     d[i++]=this.r; d[i++]=this.g; d[i++]=this.b; d[i++]=this.a;
     d[i++]=red; d[i++]=green; d[i++]=blue; d[i++]=this.flash;
-    d[i++]=u; d[i++]=v; d[i++]=this.ash; d[i++]=this.vellum?1:0;
+    d[i++]=u; d[i++]=v; d[i++]=this.ash; d[i++]=this.vellum;
     const g=f.glow, s=this.second;
     if(s) {
       d[i++]=s.u0+(s.u1-s.u0)*altU; d[i++]=s.v0+(s.v1-s.v0)*altV;

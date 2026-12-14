@@ -403,7 +403,7 @@ export class Player {
           cands.push(e);
         }
         // 收束主雷时，横移对准游动的亮鳞才会抢锁。追随伙伴标记仍由天赋决定。
-        const aimed = (e: Enemy) => e.data.hot && e.data.lampLeft > 0 && Math.abs(e.x - this.x) < 78 ? 1 : 0;
+        const aimed = (e: Enemy) => e.data.hot && e.data.sealHp > 0 && Math.abs(e.x - this.x) < 78 ? 1 : 0;
         cands.sort((a, b) =>
           (hasT1 ? Number(w.companions.isMarked(b)) - Number(w.companions.isMarked(a)) : 0)
           || (this.focus ? aimed(b) - aimed(a) : 0)

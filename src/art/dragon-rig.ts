@@ -54,6 +54,8 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
   for(const {part:p,side} of b.claws) {
     if (p.dead || p.alpha<=0) continue;
     const parent=p.parent, now=b.w.t;
+    const alpha=p.alpha*(parent?.alpha??1);
+    if(alpha<=0) continue;
     const strike=b.enabled && b.move==='claw' && b.claw===p && parent;
     const tow=b.harbor.chain?.claw===p && b.harbor.chain.cut===Infinity;
     const release=b.reboundAt ? smooth((now-b.reboundAt)/.52) : 0;
@@ -72,7 +74,7 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
       const elbow={x:shoulder.x+dx*.48-dy/len*bend,y:shoulder.y+dy*.48+dx/len*bend};
       const joint=(a:{x:number;y:number},c:{x:number;y:number},start:number,end:number,width:number)=>{
         const w=width*(1+.25*load), length=Math.hypot(c.x-a.x,c.y-a.y);
-        m.pose(a.x,a.y,Math.atan2(c.y-a.y,c.x-a.x)-Math.PI*.5,1,p.tint,p.alpha,p.flash*.32);
+        m.pose(a.x,a.y,Math.atan2(c.y-a.y,c.x-a.x)-Math.PI*.5,1,p.tint,alpha,p.flash*.32);
         m.grid(parts,0,9,7,(u,v)=>{
           const x=(u-.429)*w;
           const depth=start+(end-start)*v+Math.max(0,1-15*(u-.42)**2)*12;
@@ -82,7 +84,7 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
       joint(shoulder,elbow,z-66,z-19,111);
       joint(elbow,wrist,z-19,z,91);
     }
-    m.pose(p.x,p.y,p.angle,1,p.tint,p.alpha,p.flash*.52);
+    m.pose(p.x,p.y,p.angle,1,p.tint,alpha,p.flash*.52,parent?.data.curl||0);
     m.grid(parts,0,15,16,(u,v)=>{
       const toe=smooth((v-.4)*1.75);
       const fan=1+toe*(.19*load-.53*close);

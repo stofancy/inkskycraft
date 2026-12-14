@@ -97,7 +97,7 @@ try {
       check(b.phase===phase && !b.tether && pin.x===p.x && pin.y===p.y &&
         pin.travel>=1 && Math.abs(q.angle-w.aim(q.x,q.y))<1e-5, '点名没有留下脱身时间');
       check(Math.abs(pin.x-450)>400 && !q.hard, '点名位置或消弹属性错误');
-      // 亮灯破碎或船帆会收走针，池里的同一对象可能已是另一发弹。逐帧验证这一发的存活段。
+      // 朱印破碎或船帆会收走针，池里的同一对象可能已是另一发弹。逐帧验证这一发的存活段。
       const back = side>0 ? 'ArrowLeft' : 'ArrowRight';
       dispatchEvent(new KeyboardEvent('keydown',{code:back}));
       for(let i=0;i<9;i++){

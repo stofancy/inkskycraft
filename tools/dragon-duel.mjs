@@ -135,7 +135,7 @@ export function duel({film=false, id, cast, slash, difficulty='normal', height=8
       if (pursue && d && bar && !tag && !(w.targetable(boss) && (boss.frame===2 || d.exposed))) {
         const claw = d.harbor.chain?.claw;
         aim = claw && w.targetable(claw) ? claw : w.enemies.find(e =>
-          !e.dead && w.targetable(e) && e.data.paperOpen && e.data.lampLeft>0 && (e.data.hot || !e.data.heat)
+          !e.dead && w.targetable(e) && e.data.paperOpen && e.data.sealHp>0 && (e.data.hot || !e.data.heat)
           && e.x>60 && e.x<840 && e.y>140 && e.y<height-24) ?? boss;
       }
       const {x,y} = aim;
