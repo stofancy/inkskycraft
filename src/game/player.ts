@@ -782,6 +782,7 @@ export class Player {
     const w = this.w;
     const shots = this.shots;
     const missileInfo = shots.length ? r.atlas.get('player_missile') : null;
+    const feather = shots.length ? r.atlas.get('player_plume') : null;
     for (let i = 0; i < shots.length; i++) {
       const s = shots[i];
       const rot = Math.atan2(s.vy, s.vx) + Math.PI * 0.5;
@@ -792,13 +793,20 @@ export class Player {
         const x = s.x - s.vx * trail, y = s.y - s.vy * trail;
         // 移动端保住中央羽尖，对开双翼仍露出敌弹。金色羽脊与普通敌弹的白芯区分。
         r.ribbonMid.line(x, y, s.x, s.y, s.center ? 5.6 : 3.2, RS.Trail, 1.7, s.center ? .76 : .25, .05, .8);
-        r.impact.feather(s.x, s.y, rot, size, 'red');
+        const scale = size / 32;
+        // 尖端沿弹道，迎风时羽面微翻。左右镜像仍指向同一发射轴。
+        const face = w.brush.reducedMotion ? 1 : .89 + .15*Math.sin(s.age*23+rot*4);
+        const side = s.vx<0 ? -1 : 1;
+        r.player.push(feather!,s.x,s.y,rot,side*scale*face,scale,0,0,s.center ? 1.4 : .85,1.31,1.16,1,.96);
         // 奇数级扩扇面，偶数级给中羽添翎。双路只向外侧展开。
         if (s.center && this.power >= 2 && this.y-s.y > 38) {
           const side = s.volley.split ? Math.sign(s.vx) : 0, tiers = Math.floor(this.power / 2);
           for (let d=-1; d<=1; d+=2) if (!side || side===d) {
-            r.impact.feather(s.x+d*(4+tiers), s.y+6, rot+d*(.38+.07*tiers), size*(.44+.075*tiers), 'red', .93);
-            if (tiers >= 3) r.impact.feather(s.x+d*6, s.y+18, rot+d*.42, size*.48, 'red', .85);
+            const wing = scale*(.48+.072*tiers);
+            r.player.push(feather!,s.x+d*(5+tiers),s.y+7,rot+d*(.38+.07*tiers),
+              wing*d,wing,0,0,1.2,1.3,1,.92,.96);
+            if (tiers >= 3) r.player.push(feather!,s.x+d*6,s.y+18,rot+d*.42,
+              scale*.49*d,scale*.49,0,0,1,1.3,1.05,.88,.9);
           }
         }
         if ((i & 1) === 0) r.addShotLight(s.x, s.y);
@@ -907,8 +915,8 @@ export class Player {
       }
       const ex = g.x + tanTilt * (g.y - ey);
       // 墨色托底，近机处留出青弹轮廓。聚焦到位才亮起光芯。
-      r.ribbonMid.line(ex, ey, g.x, g.y, hw, RS.InkTrail, .005, .1, .085, .88);
-      r.ribbonMid.line(g.x, g.y, ex, ey, hw * (.52 - .19 * this.focusCharge), RS.Bolt, .03, .62, .36, .8);
+      r.ribbonMid.line(g.x, g.y, ex, ey, hw*1.16, RS.Current, flow, this.focusCharge, this.focusVis, this.laserOn);
+      r.ribbonMid.line(g.x, g.y, ex, ey, hw * (.52 - .19 * this.focusCharge), RS.Bolt, .04, .43, .37, .63);
       // 水纹均布在枪口与实际截断点之间，避开负责表示蓄满的光芯。
       const span = g.y - ey - 56;
       const count = Math.min(crests, Math.floor(span / 64));

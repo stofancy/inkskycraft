@@ -15,6 +15,7 @@ export enum RS {
   InkDrop = 24,    // 起笔积墨与散点
   InkWash = 25,    // 宣纸渗墨
   Contact = 26,    // 受击点的短促火舌、水花和电离
+  Current = 27,    // 青光束的流纹与浪脊
   Beam = 0,        // 激光（加色）
   Wall = 1,        // 招式描金
   Brush = 2,       // 招式朱砂飞白
@@ -68,7 +69,24 @@ void main() {
   int s = int(vStyle + 0.5);
   vec3 c = vCol.rgb;
   float A = vCol.a;
-  if (s == 26) {
+  if (s == 27) {
+    // 水束以枪口为原点。长波向上推进，浓墨绕过光芯，蓄满后才汇成完整的金色细线。
+    float x = u*.023 - c.r*12.;
+    float grain = noise(vec2(x*.62,v*6. + x*.32));
+    float swirl = .16*sin(x*.64) + .24*(grain-.5);
+    float across = v + swirl;
+    float water = noise(vec2(x*.41 + grain,across*3.6));
+    float edge = abs(across) + .31*(water-.5);
+    float ridge = exp(-27.*abs(across-.57+.32*water));
+    float crest = exp(-38.*abs(across+.29+.35*(grain-.4)));
+    float ivory = smoothstep(.6,.92,water+.4*grain);
+    float core = exp(-v*v*(18.+24.*c.g));
+    float a = A*(1.-smoothstep(.39,.89,edge))*(1.-smoothstep(.76,1.,abs(v)));
+    vec3 jade = mix(vec3(.003,.044,.074), vec3(.025,.57,.48), water*water);
+    vec3 wave = jade + vec3(.43,.95,.74)*ridge + vec3(.66,1.13,.94)*crest*ivory;
+    vec3 bright = wave + vec3(.065,.81,.64)*core*(.55+.36*grain+.22*c.b);
+    o = vec4(bright*a, a*(.76+.16*ivory));
+  } else if (s == 26) {
     o = contactLight(vec2(2.*u/max(vLen,1.) - 1., v), c, A);
   } else if (s == 25) {
     float x = u + c.r;

@@ -2,6 +2,7 @@ import type { Renderer } from '../gl/renderer';
 import type { HudState } from '../types';
 import { castNine, drawGift, NINE_ARTS, type Borrowed } from './nine-arts';
 import { RS } from '../gl/ribbons';
+import { drawWaterWard } from './focus';
 import type { World } from './world';
 import { brushImpact, cutPower, salvoTarget, type Cut, type Enemy } from './enemy';
 import { clamp, extractLoops, segDist2, pointInPoly, polyBounds, type PolyBounds } from '../core/math';
@@ -255,7 +256,7 @@ export class Progression {
   primaryScale(source: DamageSource): number {
     const p = this.w.player;
     if (source === 'blue' && this.has('B4')) {
-      if (p.focus && this.trigger('B4', 3)) this.addField(p.x, p.y, 104, 1);
+      if (p.focus && this.trigger('B4', 3)) this.addField(p.x, p.y, 104, 1, 0, true, 'blue');
       return 1.15;
     }
     return source === 'purple' && this.has('T4') ? 1.15 : 1;
@@ -388,6 +389,10 @@ export class Progression {
     }
     for (let fi = 0; fi < this.fields.length; fi++) {
       const f = this.fields[fi];
+      if (f.source === 'blue' && f.clear && !f.damage) {
+        drawWaterWard(r, f.x, f.y, f.r, f.t, this.w.brush.reducedMotion);
+        continue;
+      }
       for (let i = 0; i <= RING_N; i++) {
         const a = (i / RING_N) * 6.2831853;
         ringScratch[i * 2] = f.x + Math.cos(a) * f.r;
@@ -484,7 +489,10 @@ export class Progression {
             if (dx * dx + dy * dy < fr2) { b.dead = true; this.w.fx.gold(b.x, b.y); }
           }
         }
-        if (glowPulse) this.w.fx.glowSplat(f.x, f.y, f.r, [0.02, 0.06, 0.08]);
+        if (glowPulse) {
+          if (f.source === 'blue') this.w.fx.glowSplat(f.x, f.y, f.r*.72, [.009,.028,.034]);
+          else this.w.fx.glowSplat(f.x, f.y, f.r, [.02,.06,.08]);
+        }
         this.fields[fw++] = f;
       }
     }
