@@ -17,7 +17,7 @@ const HALF_W = 18;
 
 interface Stroke { pts: number[]; spds: number[]; pools: number[]; t: number; dur: number }
 interface CounterCircle { x:number; y:number; radius:number; name:string; targets:Enemy[] }
-interface Stamp { x: number; y: number; scale: number; t: number; rot: number; reduced: boolean }
+interface Stamp { x: number; y: number; scale: number; t: number; rot: number; reduced: boolean; brief: boolean }
 
 export class Brush {
   static readonly SLOW = .25;
@@ -283,7 +283,7 @@ export class Brush {
     for (let i = 0; i < this.stamps.length; i++) {
       const s = this.stamps[i];
       s.t += realDt;
-      if (s.t < 1.6) this.stamps[stw++] = s;
+      if (s.t < (s.brief ? .85 : 1.6)) this.stamps[stw++] = s;
     }
     this.stamps.length = stw;
   }
@@ -448,7 +448,7 @@ export class Brush {
       return space;
     };
     // 印面半宽 112，留出旋转和弹簧缩放的余量。单纯清场沿用原来的大印。
-    const scale = clamp(size / 256 * 1.2, .35, 1.5);
+    const scale = this.w.fightingBoss ? .32 : clamp(size / 256 * 1.2, .35, 1.5);
     if (gap(cx, cy) >= 128 * scale) return { x: cx, y: cy, scale };
 
     const small = clamp(size / 640, .28, .35), half = 128 * small;
@@ -516,6 +516,7 @@ export class Brush {
     }
     let sealedEnemies = 0, sealedBullets = 0;
     const impacts: { x: number; y: number }[] = [];
+    const firstStamp = this.stamps.length;
     for (let li = 0; li < loops.length; li++) {
       const poly = loops[li];
       const area = polyArea(poly);
@@ -560,7 +561,7 @@ export class Brush {
       // 印章与重砸演出（严格保持 fx_seal 缩放 [0.96, 1.04] 契约，以光环+冲击波+飞瓣放大气势）
       const size = Math.sqrt(area);
       this.stamps.push({
-        ...this.stampPlacement(cx, cy, size, lbb), t: 0,
+        ...this.stampPlacement(cx, cy, size, lbb), t: 0, brief: w.fightingBoss,
         rot: (Math.random() - 0.5) * Math.PI / 30, reduced: this.motionPreference.matches,
       });
       w.fx.shockwave(cx, cy, size * 1.15, 15, 0.62);
@@ -631,11 +632,12 @@ export class Brush {
     const bonus = Math.floor(credit * 2) + sealedEnemies * 6;
     w.addChain(bonus);
     if (loops.length && (sealedEnemies || sealedBullets)) {
-      const lp = loops[0];
-      const pts2 = lp.length >> 1;
-      let cx = 0, cy = 0;
-      for (let k = 0; k < pts2; k++) { cx += lp[k * 2]; cy += lp[k * 2 + 1]; }
-      w.ui.popup(cx / pts2, Math.max(60, cy / pts2 - 170), `封 ×${sealedEnemies + sealedBullets}`, 'seal');
+      // 印和数字一起避让。圈弹反制时，上方正是金矢飞回机心的路线。
+      const stamp = this.stamps[firstStamp], count = sealedEnemies + sealedBullets;
+      if (stamp && count > 1) {
+        const below = stamp.y + 110 * stamp.scale + 15;
+        w.ui.popup(stamp.x, below > PLAY_H - 52 ? stamp.y - 110 * stamp.scale - 12 : below, `×${count}`, 'sealCount');
+      }
       w.addScore(sealedEnemies * 3000 + sealedBullets * 200);
     }
     if (slashed) w.ui.popup(pts[(n - 1) * 2], pts[(n - 1) * 2 + 1] - 30, `斩 ×${slashed}`, 'chain');
@@ -672,10 +674,10 @@ export class Brush {
     }
     for (let i = 0; i < this.stamps.length; i++) {
       const s = this.stamps[i];
-      // 与界面印章共用 460ms 弹簧；严格保留 [0.96, 1.04] 区间及 1.6s 生命期与透明度契约
+      // 首领战落印后提前退去，避开随后抵达的反击和预警。
       const t = clamp(s.t / 0.46, 0, 1);
       const scale = s.scale * (s.reduced ? 1 : clamp(1.04 - 0.04 * CURVES.spring(t), 0.96, 1.04));
-      const a = Math.min(1, s.t / 0.12) * Math.min(1, (1.6 - s.t) / 0.5);
+      const a = Math.min(1, s.t / 0.12) * Math.min(1, s.brief ? (.85 - s.t) / .34 : (1.6 - s.t) / .5);
       r.top.add('fx_seal', {
         x: s.x, y: s.y, rot: s.rot, sx: scale, sy: scale, alpha: a * 0.92, glow: 1.5,
         flash: s.reduced ? 0 : Math.max(0, 1 - s.t * 8),

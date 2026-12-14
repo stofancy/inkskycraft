@@ -211,7 +211,7 @@ export interface ScreenData {
   moves?: { name: string; input: string; effect: string; window?: number; cost?: number }[];
 }
 
-export type PopupKind = 'score' | 'seal' | 'extend' | 'graze' | 'info' | 'chain';
+export type PopupKind = 'score' | 'seal' | 'sealCount' | 'extend' | 'graze' | 'info' | 'chain';
 
 /** UI 回调给游戏的事件。 */
 export interface UIEvents {

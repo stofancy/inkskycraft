@@ -204,6 +204,8 @@ const RAW = /* css */ `
 .pop{position:absolute;left:0;top:0;white-space:nowrap;font-weight:700;pointer-events:none;will-change:transform,opacity;
   transform:translate(-50%,-50%);font-size:22u;text-shadow:0 1px 3px #000,0 0 8u #000a;display:none;line-height:1}
 .pop.score{color:var(--paper);font-size:22u}
+.pop.sealCount{color:#fff1bf;background:#511b15dc;border:1u solid #f5bc72a6;border-radius:3u;
+  font:800 29u/1.06 var(--font-number);padding:1u 7u 3u;text-shadow:0 1u 2u #340e0a}
 .pop.graze{color:#bff6ff;font-size:15u;font-weight:600;opacity:.9}
 .pop.info{color:var(--paper);font-size:26u;letter-spacing:.1em}
 .pop.chain{color:#ffd76a;font-size:30u;font-weight:900;font-style:italic;text-shadow:0 0 12u #ff9a3a80,0 2px 3px #000}

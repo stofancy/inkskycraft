@@ -135,7 +135,7 @@ export class Motion {
     let popCount = 0;
     for (const e of this.active) if (e.el.classList.contains('pop')) popCount++;
     if (popCount >= MOTION.maxPopups) { done(); return; }
-    const duration = kind === 'graze' ? 650 : kind === 'score' ? 1000 : 1500;
+    const duration = kind === 'graze' ? 650 : kind === 'sealCount' ? 820 : kind === 'score' ? 1000 : 1500;
     const entry = this.reduced ? 100 : 200;
     const frames: Keyframe[] = this.reduced ? [
       { opacity: 0, offset: 0, easing: EASING.cubic }, { opacity: 1, offset: entry / duration },
