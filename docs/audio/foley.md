@@ -73,6 +73,26 @@
 
 断桥掉木入水复用 `water_1`，单独计时。三幕收笔和普通落印共享计时，避免一笔敲两次锣。撕卷与救船时，泛用的挥击和收笔声给动作结果让位。
 
+## 连射、击破与纸龙动作
+
+本轮重剪 37 段。下表的录音组均取自 `769c6cc`，同名表示保留原动作的一部分。可沿用前文的取材表追溯到下方两组 CC0 录音。未增加新的外部声源。表中延时已剪入录音。
+
+| 成品 | 动作和声音 | 所用录音组 |
+| --- | --- | --- |
+| `shot_red` 四段 | 筝弦拨响后迅速回落，带出羽片弹开的风声。每段 145 毫秒，第一、三段重，第二、四段轻 | `shot_red`、`shot_purple`、`hit`、`graze`、`menu_ok`、`plank` |
+| `shot_blue` 四段 | 泼水后接入水声，每段 428 毫秒，前后两段水流交叠 | `shot_blue`、`water`、`ricochet`、`metamorph_dive` |
+| `shot_purple` 四段 | 木裂和链扣错开数十毫秒，碎纸接出电弧的噼啪声 | `shot_purple`、`hit`、`paper_cut`、`laser_fire`、`paper_hook`、`paper_burn`、`bridge_break`、`hit_armor`、`explode_s` |
+| `hit` 四段 | 提前木石撞击的起音，保留轻微碎裂声 | `hit`、`explode_s`、`plank`、`paper_cut_2` |
+| `hit_armor` 四段 | 短击擦过甲片，带链节余响 | `hit_armor`、`hit`、`slash`、`paper_hook` |
+| `explode_s`、`explode_m`、`explode_l`、`explode_boss` 共十一段 | 木石先崩裂，近雷随后滚开。小型和中型分别从 167 和 241 毫秒起分次落下碎屑，录音中混入 28 至 225 毫秒的衰减反射声 | `explode_s`、`explode_m`、`explode_l`、`explode_boss`、`bridge_break`、`hit`、`laser_fire`、`plank`、`paper_hook`、`paper_burn` |
+| `paper_cut_2` | 露金或划签时，撕纸中带一声短促的金响 | `paper_cut_2`、`hit`、`paper_swift`、`paper_open` |
+| `paper_wind` | 风里先有纸响，随后露出一声兽吼 | `paper_wind`、`paper_open`、`roar`、`paper_cut_2` |
+| `paper_open` 两段 | 纸鳞分三次翻开，最后链扣合拢 | `paper_open`、`paper_cut_2`、`shot_purple`、`hit_armor`、`paper_hook` |
+| `paper_grab` | 链节刮过，落爪后约 90 毫秒接一声短吼 | `paper_grab`、`hit_armor`、`paper_hook`、`roar` |
+| `paper_stamp` | 框鼓落印，衬以木裂、纸响和锣的尾音 | `paper_stamp`、`bridge_break`、`seal`、`paper_cut_2` |
+
+红羽随齐射发声，水束和雷弧约每两次脉冲接续一段。普通命中、擦甲和撕开弱点分别至少间隔 170、260 和 650 毫秒，连续命中不必松手才会再响。间隔由各类声音独立控制，密集爆裂的尾音不会占掉下一发。落爪时短暂压低战场声，给链扣和短吼留出位置。
+
 ## Freesound 录音
 
 以下 28 段在各自作品页标为 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。取材使用作品页公开提供的高质量预听文件。链接指向标题、上传者、说明与许可所在的原作品页。表内保留上传名，已知实际录音者另列。

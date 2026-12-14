@@ -46,7 +46,6 @@ export class SampleAudio {
   private sequence: Record<string, number> = {};
   private lastVoice = -10;
   private lastCompanion = -10;
-  private backgroundCount = 0;
 
   constructor(private G: Graph) {
     this.actionBus = G.ctx.createGain();
@@ -59,7 +58,9 @@ export class SampleAudio {
     const queue = SFX_MATERIALS.slice().sort((a, b) => priority(b.id) - priority(a.id));
     function priority(key: string) {
       if (/^(menu_|xiaoman-bridge|bridge_break_|water_1)/.test(key)) return 3;
-      if (/^(xiaoman-(cross|clear|return)|plank_|safe_|counter_fail_|laser_|roar_|brush_|shot_red_)/.test(key)) return 2;
+      if (/^(xiaoman-(cross|clear|return)|plank_|safe_|counter_fail_|laser_|roar_|brush_)/.test(key)) return 2;
+      // 连射时先备好三色、命中和击破的第一声，再补齐轮换录音。
+      if (/^(shot_\w+|hit|hit_armor|explode_[sml])_1$/.test(key) || key === 'paper_cut_2') return 2;
       if (key.startsWith('mantra_hit_')) return 1; // 五个落字按顺序连用。
       if (/^(ending_oars|cloud_tow|paper_swift|boat_free|light_street|join_wings|return_names|bind_sky)_/.test(key)) return -1;
       return key.endsWith('_1') ? 1 : 0;
@@ -339,7 +340,7 @@ export class SampleAudio {
       if (!b) continue;
       // 缺录音时不占用发声间隔，否则连射会一直把刚就绪的第一声挡住。
       const cue = this.director.cue(id, key, at);
-      if (!cue || (!cue.foreground && this.backgroundCount >= 8)) return;
+      if (!cue) return;
       this.sequence[key] = index + 1;
       const src = ctx.createBufferSource(), gain = ctx.createGain();
       src.buffer = b;
@@ -348,16 +349,15 @@ export class SampleAudio {
       src.connect(gain);
       // 决死倒计时不会等剧情台词说完，短锣绕过对白对动作声的衰减。
       const dest = id === 'move:deathbomb' ? this.G.heroBus : cue.foreground ? this.actionBus : this.G.combatFocus;
-      const pan = opts.pan && Number.isFinite(opts.pan) ? ctx.createStereoPanner() : null;
+      // 明确传入中心位置也走等功率声像，避免目标掠过正中时突然响 3 dB。
+      const pan = Number.isFinite(opts.pan) ? ctx.createStereoPanner() : null;
       if (pan) {
         pan.pan.value = clamp(opts.pan!, -.85, .85);
         gain.connect(pan).connect(dest);
       } else gain.connect(dest);
       if (id === 'ending_oars') this.oars = { src, gain };
-      if (!cue.foreground) this.backgroundCount++;
       src.onended = () => {
         if (this.oars?.src === src) this.oars = undefined;
-        if (!cue.foreground) this.backgroundCount--;
         src.disconnect();
         gain.disconnect();
         pan?.disconnect();

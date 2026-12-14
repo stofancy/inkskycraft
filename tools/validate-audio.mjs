@@ -102,14 +102,34 @@ try {
     samples.buffers = backup;
     audio.sfx('shot_red');
     return { rate, picked, events: samples.log.map(e => e.material),
-      burst: count('shot_red', .1, 150), armor: count('hit_armor', .085, 100),
-      weak: count('hit_weak', .085, 100), coins: count('medal', .05, 20) };
+      red: count('shot_red', 7 / 60, 90), blue: count('shot_blue', 9 / 60, 90),
+      purple: count('shot_purple', 8 / 60, 90), hit: count('hit_blue', .05, 100),
+      armor: count('hit_armor', .05, 100), weak: count('hit_weak', .05, 100),
+      coins: count('medal', .05, 20) };
   });
   assert.equal(cues.rate, 1);
-  for (const result of [cues.burst, cues.armor, cues.weak, cues.coins]) assert.deepEqual(result, [1, true]);
+  // 60 帧下红羽跟每轮齐射，水束和雷弧隔次接续。持续命中既不能静音，也不能每帧都敲。
+  assert.deepEqual(cues.red, [90, true]);
+  for (const result of [cues.blue, cues.purple]) assert.deepEqual(result, [45, true]);
+  assert.deepEqual(cues.hit, [25, true]);
+  assert.deepEqual(cues.armor, [17, true]);
+  assert.deepEqual(cues.weak, [8, true]);
+  assert.deepEqual(cues.coins, [1, true]);
   assert.deepEqual(cues.picked, ['safe_1', 'safe_2', 'safe_3']);
   assert.deepEqual(cues.events, ['music:title','laser_fire_1','laser_fire_2','ricochet_1','plank_1','roar_1','rush_1',
     'xiaoman-cut','graze_1','slash_1',...cues.picked,'shot_blue_2','shot_red_1']);
+
+  // 敌弹、擦弹、掉落和爆炸的尾音尚未结束，下一轮开火、命中和击破仍要发声。
+  const crowded = await page.evaluate(async () => {
+    const { buildGraph } = await import('../src/audio/engine.ts');
+    const { SampleAudio } = await import('../src/audio/samples.ts');
+    const samples = new SampleAudio(buildGraph(new OfflineAudioContext(2, 48000, 48000)));
+    samples.buffers = window.audioPreview.diagnostics().buffers;
+    for (const id of ['enemy_shot', 'missile', 'graze', 'item_ink', 'bullet_time', 'explode_s', 'explode_m', 'hit_armor',
+      'shot_red', 'hit_red', 'explode_l']) samples.sfx(id);
+    return samples.log.slice(-3).map(e => e.event);
+  });
+  assert.deepEqual(crowded, ['shot_red', 'hit_red', 'explode_l']);
 
   const priority = await page.evaluate(async () => {
     const audio = window.audioPreview, { log } = audio.diagnostics();

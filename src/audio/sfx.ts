@@ -4,7 +4,7 @@ interface Cue {
   /** 同类事件共用一个节流时钟。 */
   group?: string;
   gap: number;
-  /** 连射或成串的撞击，等声音断开一段时间后才能再次触发。 */
+  /** 成串拾取等只响第一声，等请求停下后才能再次触发。 */
   rest?: number;
   /** 多份录音响度不同的动作，按实际播到的 take 调整。 */
   gain: number | number[];
@@ -13,8 +13,6 @@ interface Cue {
   trim?: [offset: number, hold: number];
 }
 
-const shot = { gap: .28, rest: .32, gain: .55 };
-const impact = { gap: .27, rest: .19, gain: .66 };
 const pickups = { group: 'pickup', gap: .38, rest: .22, gain: .48 };
 const release: Cue = { group: 'bomb', gap: .6, gain: .63, foreground: true, focus: [1.32, .32, 'spell'] };
 // 一笔收卷与普通封印共用节流，避免圈住核心时再敲一次锣。
@@ -23,11 +21,15 @@ const finale: Cue = { group: 'seal', gap: .24, gain: .81, foreground: true, focu
 const cinders: Cue = { gap:.49, gain:.21 };
 const burningUnderSpell: Cue = { gap: 2.8, gain: .36, foreground: true, focus: [2.23, .46, 'spell'] };
 const cues: Record<Clip, Cue> = {
-  shot_red: shot, shot_blue: shot, shot_purple: shot,
-  hit: impact, hit_armor: impact,
-  explode_s: { gap: .18, gain: .38 },
-  explode_m: { gap: .21, gain: .51 },
-  explode_l: { gap: .32, gain: .62 },
+  // 红羽跟齐射，水束和雷弧每两次脉冲接一段。持续开火与命中都只按实际发声计时。
+  shot_red: { gap: .083, gain: .69 },
+  shot_blue: { gap: .23, gain: .73 },
+  shot_purple: { gap: .2, gain: .8 },
+  hit: { gap: .17, gain: 1.77 },
+  hit_armor: { gap: .26, gain: 1.5 },
+  explode_s: { gap: .18, gain: .54 },
+  explode_m: { gap: .21, gain: .63 },
+  explode_l: { gap: .32, gain: .72 },
   explode_boss: { gap: .8, gain: .82, foreground: true, focus: [.62, .43] },
   brush_start: { gap: .12, gain: .47, foreground: true },
   brush_release: { gap: .13, gain: .49, foreground: true },
@@ -49,7 +51,7 @@ const cues: Record<Clip, Cue> = {
   mantra_finale: { gap: .6, gain: .54, foreground: true },
   paper_wind: { gap: .62, gain: .68, foreground: true },
   paper_open: { gap: .55, gain: .72, foreground: true },
-  paper_grab: { gap: .38, gain: .64 },
+  paper_grab: { gap: .38, gain: .75, foreground: true, focus: [.24, .58] },
   paper_hook: { gap: .6, gain: .81, foreground: true, focus: [.47, .46] },
   paper_cut: { group: 'boss:paper_cut', gap: .18, gain: .83, foreground: true, focus: [.25, .57] },
   paper_swift: { group: 'boss:paper_swift', gap: .62, gain: .97, foreground: true, focus: [.4, .43] },
@@ -83,8 +85,8 @@ const cues: Record<Clip, Cue> = {
 
 // 共享录音也需区分危险预警与背景动作，避免敌方的密集攻击压掉玩家反馈。
 const overrides: Partial<Record<Effect, Cue>> = {
-  // 弱点首次撕裂。连续输出只留起音，不能挤掉真正断索时的前景声。
-  hit_weak: { group: 'hit_weak', gap: .65, rest: .32, gain: .72 },
+  // 露金时每隔一段才撕一次纸，真正断索时仍让给前景声。
+  hit_weak: { group: 'hit_weak', gap: .65, gain: 1.19 },
   'boss:bridge_splash': { group: 'boss:bridge_splash', gap: .55, gain: .98, foreground: true },
   // 落字与拾取、挡弹共用音源，不能互相吞掉提示。
   mantra_swell: { group: 'mantra_swell', gap: .6, gain: .3, foreground: true, focus: [1.17, .34, 'spell'], trim: [0, .32] },
