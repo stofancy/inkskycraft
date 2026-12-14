@@ -83,6 +83,8 @@ const cues: Record<Clip, Cue> = {
 
 // 共享录音也需区分危险预警与背景动作，避免敌方的密集攻击压掉玩家反馈。
 const overrides: Partial<Record<Effect, Cue>> = {
+  // 弱点首次撕裂。连续输出只留起音，不能挤掉真正断索时的前景声。
+  hit_weak: { group: 'hit_weak', gap: .65, rest: .32, gain: .72 },
   'boss:bridge_splash': { group: 'boss:bridge_splash', gap: .55, gain: .98, foreground: true },
   // 落字与拾取、挡弹共用音源，不能互相吞掉提示。
   mantra_swell: { group: 'mantra_swell', gap: .6, gain: .3, foreground: true, focus: [1.17, .34, 'spell'], trim: [0, .32] },
@@ -108,6 +110,7 @@ const cutOutcomes: Effect[] = ['boss:paper_cut', 'boss:paper_swift', 'boss:boat_
 export const yieldTo: Partial<Record<Effect, Effect[]>> = {
   brush_release: ['plank', 'festival', 'seal', ...cutOutcomes],
   slash: ['seal', ...cutOutcomes],
+  hit_weak: cutOutcomes,
   'move:cut': cutOutcomes,
   counter_success: ['seal', 'boss:boat_free'],
   laser_fire: ['thunder'],

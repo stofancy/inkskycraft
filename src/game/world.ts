@@ -755,7 +755,7 @@ export class World implements G {
   lastWeaponTarget: Enemy | null = null;
   damage(e: Enemy, amount: number, x = e.x, y = e.y, quiet = false, source: DamageSource = 'neutral', kind: HitKind = source): void {
     if (e.dead || amount <= 0) return;
-    if (e.invulnerable) { this.fx.onDamage(e, source, x, y, 0, true); return; }
+    if (e.invulnerable) { this.fx.onDamage(e, source, x, y, 0, 'block'); return; }
     // 招式中的临时护甲只挡枪弹。画笔反制和机制破甲直接结算。
     const baseArmor = e.def.armor ?? 1;
     const armor = (e.data.armorBroken ? Math.max(baseArmor, 1) : baseArmor)
@@ -777,16 +777,20 @@ export class World implements G {
     e.lastDamageSource = source;
     // 同一束光穿过多节龙身时只在实扣的接触处喷出火星。
     const paid = Math.max(0, before - Math.max(0, pool.hp));
-    if (paid > 0) this.fx.onDamage(e, source, x, y, paid);
+    // 纸龙在部件内部才结算开合与露金。看实际倍率，不能把尾刀的溢伤误读成擦甲。
+    const force = armor * weak * (e.data.applyDamage && pool.hp > 0 && actual > 0 ? paid/actual : 1);
+    const contact = force < .59 ? 'glance' : force >= 1.2 ? 'weak' : 'hit';
+    if (paid > 0) this.fx.onDamage(e, source, x, y, paid, contact);
     if (primary && !quiet) this.combos.record('shoot', source);
+    if (!paid && e.data.applyDamage) return;
     const big = !!(e.def.boss || e.parent || e.radius > 60);
     // 光束和雷弧逐帧结算。亮点和裂纹由 onDamage 留在接触处，机体保留纸纹和弱点颜色。
     const reduced = this.brush.reducedMotion;
     const continuous = source === 'blue' || source === 'purple';
-    const flash = big ? .12 : armor < 1 ? .14 : continuous ? .16 : .23;
+    const flash = contact === 'glance' ? .05 : contact === 'weak' ? .25 : big ? .12 : continuous ? .16 : .23;
     e.flash = Math.max(e.flash, reduced ? flash*.5 : flash);
     if (!reduced) {
-      const kick = continuous ? .35 : 1;
+      const kick = (continuous ? .35 : 1) * (contact === 'glance' ? .36 : 1);
       e.hitShake = Math.min(big ? 3.2 : 4.0, e.hitShake + (big ? 1.4 : 2.6)*kick);
       e.squash = Math.min(big ? .055 : .13, e.squash + (big ? .02 : .08)*kick);
     }
@@ -794,7 +798,9 @@ export class World implements G {
     if (dl > 1) { e.hitDirX = dx / dl; e.hitDirY = dy / dl; }
     if (!quiet && this.hitSfxT <= 0) {
       this.hitSfxT = 0.045;
-      this.audio.sfx(armor < 1 ? 'hit_armor' : primary ? `hit_${source as 'red' | 'blue' | 'purple'}` : 'hit', { vol: 0.27, pan: clamp((x / PLAY_W) * 2 - 1, -0.8, 0.8) });
+      const pan = clamp((x / PLAY_W) * 2 - 1, -.8, .8);
+      if (contact === 'weak') this.audio.sfx('hit_weak', { vol:.38, take:2, pan });
+      else this.audio.sfx(contact === 'glance' ? 'hit_armor' : primary ? `hit_${source}` : 'hit', { vol:.27, pan });
     }
     if (e.hp <= 0) {
       if (e.phaseLock) e.hp = 0;

@@ -62,7 +62,7 @@ export type Effect = Exclude<Sfx, `move:${string}` | `companion:${string}` | `bo
   | `boss:${Extract<Clip, `paper_${string}`>}`;
 export const EFFECTS: Record<Effect, Clip> = {
   shot_red: 'shot_red', shot_blue: 'shot_blue', shot_purple: 'shot_purple', missile: 'shot_purple',
-  hit: 'hit', hit_red: 'hit', hit_blue: 'hit', hit_purple: 'hit', hit_armor: 'hit_armor',
+  hit: 'hit', hit_red: 'hit', hit_blue: 'hit', hit_purple: 'hit', hit_armor: 'hit_armor', hit_weak: 'paper_cut',
   explode_s: 'explode_s', explode_m: 'explode_m', explode_l: 'explode_l', explode_boss: 'explode_boss',
   graze: 'graze', item: 'item', item_bomb: 'item', item_ink: 'water', medal: 'medal',
   powerup: 'extend', weapon_change: 'slash',

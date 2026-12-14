@@ -8,11 +8,12 @@ import { PLAY_W, type DamageSource, type GameAudio } from '../types';
 import type { Fx, ExplosionPalette } from './api';
 import { INK_DRY, wetCut, type Enemy, type ExplosionSize } from './enemy';
 
+type Contact = 'block' | 'glance' | 'hit' | 'weak';
 interface Scar {
   x: number; y: number; hitX: number; hitY: number;
-  angle: number; size: number; source: DamageSource; time: number; blocked: boolean;
+  angle: number; size: number; source: DamageSource; time: number; contact: Contact;
 }
-interface DamageState { scars: Scar[]; next: Partial<Record<DamageSource, number>> }
+interface DamageState { scars: Scar[]; last: Partial<Record<DamageSource, Scar>> }
 type RGB = [number, number, number];
 
 interface WaveFx { x: number; y: number; r: number; str: number; t: number; dur: number }
@@ -167,14 +168,15 @@ export class FxSystem implements Fx {
   }
 
   /** 每个敌人保存本地坐标伤痕；连续武器按来源节流，阻挡保留反弹标识。 */
-  onDamage(enemy: Enemy, source: DamageSource, x: number, y: number, actualAmount: number, blocked = false): void {
+  onDamage(enemy: Enemy, source: DamageSource, x: number, y: number, actualAmount: number, contact: Contact): void {
     let state = this.damageStates.get(enemy);
-    if (!state) { state = { scars: [], next: {} }; this.damageStates.set(enemy, state); }
+    if (!state) { state = { scars: [], last: {} }; this.damageStates.set(enemy, state); }
     const now = this.high.time;
-    if (now < (state.next[source] ?? -1)) return;
-    state.next[source] = now + (blocked ? 0.16 : source === 'red' ? 0.065 : 0.11);
+    const prev = state.last[source], blocked = contact === 'block', glance = contact === 'glance';
+    // 擦甲变露金时立刻换反馈，避免高频光束吞掉破绽的第一帧。
+    if (prev?.contact === contact && now - prev.time < (blocked ? .16 : source === 'red' ? .065 : .11)) return;
     const c: RGB = source === 'blue' ? [0.1, 1.45, 1.0] : source === 'purple' ? [1.1, 0.3, 1.6] : source === 'red' ? [2.0, 0.45, 0.06] : [0.7, 0.34, 0.12];
-    if (!blocked) {
+    if (!blocked && !glance) {
       this.radialRaw(x, y, this.n(source === 'blue' ? 3 : 2), 110, 330, source === 'blue' ? 0.24 : 0.15, 5, 0, source === 'blue' ? 4 : 2.8, -1, source === 'blue' ? 9 : 0,
         c[0], c[1], c[2], 1, c[0], c[1], c[2], source === 'blue' ? PK.Shard : PK.Spark);
       this.high.emitRaw(x, y, 0, 0, 0.095, 0, 0, 10, 21, 0, 0,
@@ -185,17 +187,20 @@ export class FxSystem implements Fx {
     let existing: Scar | undefined;
     for (let i = 0; i < state.scars.length; i++) {
       const s = state.scars[i];
-      if (s.source === source && s.blocked === blocked && (s.x - lx) ** 2 + (s.y - ly) ** 2 < 144) { existing = s; break; }
+      if (s.source === source && s.contact === contact && (s.x - lx) ** 2 + (s.y - ly) ** 2 < 144) { existing = s; break; }
     }
     if (existing) {
       existing.x = lx; existing.y = ly; existing.time = now;
       existing.hitX = x; existing.hitY = y;
-      existing.size = Math.min(18, existing.size + Math.max(0, actualAmount) * 0.12);
+      if (!glance && !blocked) existing.size = Math.min(18, existing.size + actualAmount * .12);
     } else {
-      state.scars.push({ x: lx, y: ly, hitX:x, hitY:y, angle: this.rr(-1, 1), size: blocked ? 6 : Math.min(16, 7 + actualAmount * 0.6), source, time: now, blocked });
+      const size = blocked ? 6 : glance ? 4 : Math.min(16, 7 + actualAmount * .6);
+      existing = { x: lx, y: ly, hitX:x, hitY:y, angle: this.rr(-1, 1), size, source, time: now, contact };
+      state.scars.push(existing);
       if (state.scars.length > 12) state.scars.shift();
     }
-    if (!blocked && actualAmount > 0 && this.rng.next() < 0.28) {
+    state.last[source] = existing;
+    if (!blocked && !glance && this.rng.next() < .28) {
       this.r.debris.spawn(now, x, y, 0.32, source === 'blue' ? 2 : 1, this.rng.next(), source === 'blue' ? 'cyan' : source === 'purple' ? 'violet' : 'fire');
     }
   }
@@ -240,18 +245,19 @@ export class FxSystem implements Fx {
     for (let i = 0; i < scars.length; i++) {
       const s = scars[i];
       const age = Math.max(0, time - s.time);
-      if (s.blocked && age > 0.28) continue;
+      const blocked = s.contact === 'block', glance = s.contact === 'glance', weak = s.contact === 'weak';
+      if ((blocked || glance) && age > .28) continue;
       const dx = s.x * enemy.scaleX, dy = s.y * enemy.scaleY;
       const x = enemy.x + dx * cs - dy * sn, y = enemy.y + dx * sn + dy * cs;
-      if (!s.blocked) this.r.impact.scar(x, y, enemy.angle + s.angle, s.size, s.source, Math.exp(-age * 3.5), enemy.alpha * 0.85);
+      if (!blocked) this.r.impact.scar(x, y, enemy.angle + s.angle, s.size, s.source, Math.exp(-age * 3.5), enemy.alpha * 0.85);
       if (age > .23) continue;
       // 灼痕和亮边跟随甲片，已经飞离的碎屑从命中当时的世界坐标抛出。
       const seed = s.angle + (s.time * 3.7) % 256;
-      const kind = s.blocked ? 0 : s.source === 'red' ? 1 : s.source === 'blue' ? 2 : s.source === 'purple' ? 3 : 4;
-      const size = (s.blocked ? 32 : (kind === 4 ? 26 : 43) + s.size) * (this.motion.matches ? .74 : 1);
+      const kind = blocked ? 0 : glance ? -1 : s.source === 'red' ? 1 : s.source === 'blue' ? 2 : s.source === 'purple' ? 3 : 4;
+      const size = (blocked ? 32 : glance ? 45 : (kind === 4 ? 26 : 43) + s.size) * (this.motion.matches ? .74 : weak ? 1.24 : 1);
       const brightness = enemy.alpha * (this.motion.matches ? .42 : 1);
-      this.r.ribbonMid.line(x-size, y, x+size, y, size, RS.Contact, kind, seed, age/.23, brightness);
-      this.r.impact.hit(s.hitX, s.hitY, s.source, age, s.blocked, enemy.alpha, seed, this.motion.matches);
+      this.r.ribbonMid.line(x-size, y, x+size, y, size, RS.Contact, weak ? kind+4 : kind, seed, age/.23, brightness);
+      this.r.impact.hit(s.hitX, s.hitY, s.source, age, blocked, enemy.alpha * (glance ? .32 : 1), seed, this.motion.matches);
     }
   }
 

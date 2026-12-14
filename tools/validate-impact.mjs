@@ -208,3 +208,43 @@ close(scorches[1].x-scorches[0].x,32);
 close(scorches[1].y-scorches[0].y,-14);
 assert.deepEqual(contact[1],{x:380,y:260,age:contact[0].age},'已经溅出的火星跟着机体移动');
 console.log('不同画质的实战随机数一致，合帧受击时钟通过。');
+
+// 同一束光由合鳞打到开鳞。检验实际送绘、撞击声以及受击幅度，切换当帧不能被连续命中的限频吞掉。
+start();
+const tones=[], sounds=[];
+renderer.ribbonMid={line(...args){ tones.push(args[6]); }};
+const steel = w.spawn({sprite:'e_hornet',hp:1000,noCollide:true},280,210);
+steel.phaseLock = true;
+const armorTest = w.audio;
+w.audio = new Proxy({sfx:(name,opts)=>sounds.push([name,opts.take])},{get:(obj,k)=>obj[k]??quiet});
+let factor=.31;
+steel.data.applyDamage = n => steel.hp -= factor*n;
+for (const [mult, voice, material] of [[.31,'hit_armor',-1],[1.24,'hit_weak',6],[1,'hit_blue',2]]) {
+  factor=mult;
+  w.hitSfxT=0;
+  const before=steel.hp;
+  w.damage(steel,5,280,210,false,'blue');
+  close(before-steel.hp,5*mult);
+  w.fx.drawDamage(steel,w.t);
+  assert.equal(tones.at(-1), material);
+  assert.equal(sounds.at(-1)[0],voice);
+  if(mult>1)assert.equal(sounds.at(-1)[1],2);
+}
+assert.deepEqual(tones,[-1,-1,6,-1,6,2]);
+steel.hitShake=steel.flash=w.hitSfxT=0;
+factor=0;
+w.damage(steel,5,280,210,false,'blue');
+assert.equal(sounds.length,3);
+assert.equal(steel.hitShake+steel.flash,0,'不再扣血的龙节不应重复震动');
+factor=1;
+steel.hp=1;
+w.damage(steel,25,280,210,false,'red');
+w.fx.drawDamage(steel,w.t);
+assert.equal(tones.at(-1),1,'实际扣血受剩余血量影响时，尾刀不应被误读为擦甲');
+assert.equal(sounds.at(-1)[0],'hit_red');
+steel.invulnerable=true;
+w.damage(steel,5,280,210,false,'red');
+w.fx.drawDamage(steel,w.t);
+assert.equal(tones.at(-1),0);
+w.audio=armorTest;
+console.log('擦甲、露金、普通命中、无效穿透和尾刀反馈通过。');

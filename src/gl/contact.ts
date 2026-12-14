@@ -1,7 +1,9 @@
 // 在光带批次内绘制真实接触点。正 y 沿着弹道向上。以碰撞时的相位推进，暂停时不闪烁。
-// c.r 为材质（0 铁、1 火、2 水、3 雷、4 墨），c.g 为每击扰动，c.b 为生存进度。
+// c.r 为材质（-1 擦甲、0 弹开、1 火、2 水、3 雷、4 墨，弱点命中加 4），c.g 为每击扰动，c.b 为生存进度。
 export const CONTACT_FS = `
 vec4 contactLight(vec2 q, vec3 c, float alpha) {
+  bool weak = c.x>4.5;
+  if (weak) c.x -= 4.;
   float seed = c.y, t = c.z;
   float outflow = 1. - (1.-t)*(1.-t)*(1.-t);
   float decay = 1.-smoothstep(.08, 1., t);
@@ -24,7 +26,17 @@ vec4 contactLight(vec2 q, vec3 c, float alpha) {
   float core = exp(-rr*102.) * (1.-.92*t);
   vec3 color, spray;
   float flare;
-  if (c.x<.5) {
+  if (c.x<-.5) {
+    // 鳞面接住大半力道。青白的细屑沿鳞缘向两侧擦过，受力处留下小切口。
+    float lip = abs(p.y + .13 - .56*p.x*p.x - .22*(ridge-.5));
+    float skim = exp(-27.*lip) * (1.-smoothstep(.32,.9,abs(p.x)));
+    float glint = 1.-smoothstep(.0,.31,abs(abs(p.x)-.52*outflow));
+    color = vec3(.28,.88,.99);
+    flare = .46*exp(-rr*40.) + .92*skim;
+    spray = vec3(2.41,2.12,1.5) * skim * (glint + smoothstep(.24,.71,dust));
+    core *= .33;
+    paper *= .57;
+  } else if (c.x<.5) {
     // 拒伤时火光向两边滑开，没有穿入甲片的白炽核心。
     float arc=abs(p.y+.32-.86*p.x*p.x);
     float side=exp(-31.*arc)*exp(-p.x*p.x*3.);
@@ -66,5 +78,11 @@ vec4 contactLight(vec2 q, vec3 c, float alpha) {
   float veil = paper * (.76-.34*flash);
   float a = alpha * decay * (1.-smoothstep(.72,.99,radius));
   vec3 hot = color * flare * (.24+.76*flash) + spray + vec3(3.7,3.2,2.6)*core;
+  if (weak) {
+    // 沿撕开的裂口透出金光，底层仍能看清出手的是哪一系。
+    float crack = abs(q.y-.4*q.x-.12*(ridge-.5));
+    float torn = exp(-76.*crack) * (1.-smoothstep(.19,.81,abs(p.x)));
+    hot += vec3(3.4,2.1,.42) * (torn*(.31+ridge) + .42*exp(-rr*9.)) * (.37+.63*flash);
+  }
   return vec4((hot + vec3(.026,.017,.014)*veil)*a, veil*a);
 }`;

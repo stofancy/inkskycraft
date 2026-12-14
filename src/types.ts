@@ -264,7 +264,7 @@ export interface GameUI {
 
 export type Sfx =
   | 'shot_red' | 'shot_blue' | 'shot_purple' | 'missile'
-  | 'hit' | 'hit_armor' | 'hit_red' | 'hit_blue' | 'hit_purple'
+  | 'hit' | 'hit_armor' | 'hit_weak' | 'hit_red' | 'hit_blue' | 'hit_purple'
   | `move:${string}` | `companion:${string}` | `boss:${string}`
   | 'explode_s' | 'explode_m' | 'explode_l' | 'explode_boss'
   | 'graze' | 'item' | 'item_bomb' | 'item_ink' | 'powerup' | 'weapon_change' | 'medal'

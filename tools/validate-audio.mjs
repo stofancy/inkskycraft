@@ -102,10 +102,11 @@ try {
     samples.buffers = backup;
     audio.sfx('shot_red');
     return { rate, picked, events: samples.log.map(e => e.material),
-      burst: count('shot_red', .1, 150), armor: count('hit_armor', .085, 100), coins: count('medal', .05, 20) };
+      burst: count('shot_red', .1, 150), armor: count('hit_armor', .085, 100),
+      weak: count('hit_weak', .085, 100), coins: count('medal', .05, 20) };
   });
   assert.equal(cues.rate, 1);
-  for (const result of [cues.burst, cues.armor, cues.coins]) assert.deepEqual(result, [1, true]);
+  for (const result of [cues.burst, cues.armor, cues.weak, cues.coins]) assert.deepEqual(result, [1, true]);
   assert.deepEqual(cues.picked, ['safe_1', 'safe_2', 'safe_3']);
   assert.deepEqual(cues.events, ['music:title','laser_fire_1','laser_fire_2','ricochet_1','plank_1','roar_1','rush_1',
     'xiaoman-cut','graze_1','slash_1',...cues.picked,'shot_blue_2','shot_red_1']);
