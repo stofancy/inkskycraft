@@ -73,16 +73,21 @@ function chain(c: Ctx, n: Enemy, body: Enemy) {
   if (span < 8) return;
   c.save();
   c.translate(x, y); c.rotate(Math.atan2(dy, dx));
-  const steps = Math.ceil(span / 14), step = span / steps;
-  c.beginPath(); c.moveTo(0, 0); c.lineTo(span, 0);
-  rim(c, P.bronze, 5);
-  c.beginPath();
+  const steps = Math.ceil(span / 16), step = span / steps;
+  const loose = Math.min(16,span*.09)*(1-(anchor.data.windup??0));
+  const sway = loose*(dx/(span+41)+.45*Math.sin(n.age*3.4));
+  const links = new Path2D(), gleam = new Path2D();
   for (let i = 0; i < steps; i++) {
-    const px = (i + .5) * step;
-    c.moveTo(px + 10, 0);
-    c.ellipse(px, 0, 10, i % 2 ? 2 : 6, 0, 0, TAU);
+    const t=(i+.5)/steps,px=t*span,py=sway*4*t*(1-t);
+    const r=i%2 ? 2 : 5.2;
+    links.moveTo(px+10,py);
+    links.ellipse(px,py,10,r,0,0,TAU);
+    gleam.moveTo(px-10,py);
+    gleam.ellipse(px,py,10,r,0,Math.PI,1.65*Math.PI);
   }
-  rim(c, P.gold, 3);
+  c.strokeStyle='#271917'; c.lineWidth=7; c.stroke(links);
+  c.strokeStyle='#b77632'; c.lineWidth=4.2; c.stroke(links);
+  c.strokeStyle=n.data.charging?'#fff9b5':'#ffda83'; c.lineWidth=2.5; c.stroke(gleam);
   c.restore();
 }
 

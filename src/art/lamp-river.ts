@@ -84,10 +84,6 @@ function lock(c: Ctx) {
   goldTrim(c, paint(c, 'M0 -11L16 3L0 23L-16 3Z', ink, 2), 1.7);
   paint(c, keyhole, sun);
 }
-function lockGlow(c: Ctx) {
-  paint(c, keyhole, '#ffc254');
-  glowDot(c, 0,2,9,'#eb6f21',.18);
-}
 
 // 檐面是一张图，三层各有自己的挂点和缩放。中轴始终完整，拆一层就显露一截藏契卷轴。
 const chains: Pt[] = [[-88,29],[88,29],[0,32]];
@@ -153,6 +149,19 @@ function pagoda(c: Ctx) {
     line(c,'M21 -98V113',PAL.cinnabar,1.6);
     for (let i=0; i<10; i++) ring(c, [37, i*21-93], 6.5);
   });
+  contractSeal(c);
+  paint(c, 'M-52 -104Q-26 -108 -12 -122L0 -148L12 -122Q26 -108 52 -104L42 -95H-42Z', shade(c,[0,-132],[0,-96],tile), 3);
+  goldTrim(c, new Path2D('M-53 -107Q0 -90 53 -107M0 -153V-118M-10 -132H10M-14 -124H14'), 3);
+  pin(c,0,-145,8);
+  const bell = paint(c,'M-47 108Q-63 121 -61 136Q0 157 61 136Q63 121 47 108Z', shade(c,[0,108],[0,146],bronze), 4);
+  goldTrim(c,bell,2.1);
+  mirror(c, () => {
+    pin(c,38,130,5.5);
+    brushStroke(c,[[62,148],[43,153],[17,152]],.6,3,'#7cc9c4');
+  });
+  ring(c,[0,133],15);
+}
+function contractSeal(c:Ctx) {
   // 原契从上到下印着「名归其主」。上、中、下三层分别遮住一、二、一字。
   const contract = [
     'M-3 -16L-13 -7M-7 -12H11Q4 -1 -14 4M-7 -7L-2 -3M-5 2H12V14H-5Z',
@@ -167,16 +176,6 @@ function pagoda(c: Ctx) {
     line(c, glyph, sun, 3.3);
     c.restore();
   }
-  paint(c, 'M-52 -104Q-26 -108 -12 -122L0 -148L12 -122Q26 -108 52 -104L42 -95H-42Z', shade(c,[0,-132],[0,-96],tile), 3);
-  goldTrim(c, new Path2D('M-53 -107Q0 -90 53 -107M0 -153V-118M-10 -132H10M-14 -124H14'), 3);
-  pin(c,0,-145,8);
-  const bell = paint(c,'M-47 108Q-63 121 -61 136Q0 157 61 136Q63 121 47 108Z', shade(c,[0,108],[0,146],bronze), 4);
-  goldTrim(c,bell,2.1);
-  mirror(c, () => {
-    pin(c,38,130,5.5);
-    brushStroke(c,[[62,148],[43,153],[17,152]],.6,3,'#7cc9c4');
-  });
-  ring(c,[0,133],15);
 }
 function pagodaGlow(c: Ctx) {
   glowDot(c,0,-145,10,'#fe8738',.3);
@@ -453,28 +452,53 @@ function tower(c: Ctx, glow: boolean) {
 
 export const RIVER_BOSSES: SpriteDef[] = [
   {
-    id: 'm_pagoda', w: 136, h: 320, radius: 63, draw: pagoda, glow: pagodaGlow,
+    id: 'm_pagoda', w: 144, h: 376, radius: 63, draw: pagoda, glow: pagodaGlow,
+    image:'art/bosses/ch2/steeple.webp',
+    articulate(c,img) {
+      c.drawImage(img,-93,-185,186,345);
+      contractSeal(c);
+    },
     anchors: {
       tier1: tiers[0], tier2: tiers[1], tier3: tiers[2], core: [0,133],
       gun1: [-117,95], gun2: [117,95], gun3: [-98,15], gun4: [98,15], gun5: [-80,-66], gun6: [80,-66],
     },
   },
   {
-    id: 'm_pagoda_tier', w: 280, h: 128, radius: 50, draw: tier, glow: tierGlow,
+    id: 'm_pagoda_tier', w: 368, h: 138, radius: 50, draw: tier,
+    image:'art/bosses/ch2/eave.webp',
+    articulate(c,img) {
+      c.drawImage(img,-184,-68,368,130);
+      for(const p of chains) ring(c,p,9);
+    },
+    glow(c) {
+      for(const side of [-1,1]) glowDot(c,side*147,34,13,'#ff4b16',.42);
+    },
     anchors: { chainL: chains[0], chainR: chains[1], chain: chains[2] },
   },
-  { id: 's2_lock', w: 68, h: 68, radius: 18, draw: lock, glow: lockGlow },
+  { id: 's2_lock', w: 68, h: 68, radius: 18, draw: lock,
+    image:'art/bosses/ch2/padlock.webp',
+    glow(c) { glowDot(c,0,4,7,'#ffc65c',.61); } },
   {
-    id: 'b_mirage_body', w: 352, h: 300, radius: 110, draw: mantle, glow: mantleGlow,
+    id: 'b_mirage_body', w: 376, h: 318, radius: 110, draw: mantle,
+    image:'art/bosses/ch2/mantle.webp',
     anchors: { shellL, pearl, head },
   },
   {
-    id: 'b_mirage_shell', w: 240, h: 300, radius: 100, draw: shell, glow: shellGlow,
-    anchors: { root, hinge, gun1: upperLamp, gun2: hinge },
+    id: 'b_mirage_shell', w: 296, h: 328, radius: 100, draw: shell,
+    image:'art/bosses/ch2/valve.webp',
+    anchors: { root:[135,0], hinge:[1,70], gun1:[-2,-80], gun2:[1,70] },
+    glow(c) {
+      glowDot(c,-2,-80,15,'#70cafa',.19);
+      glowDot(c,1,70,17,'#dd71fa',.24);
+    },
   },
-  { id: 'b_mirage_pearl', w: 100, h: 100, radius: 40, draw: namePearl, glow: pearlGlow },
+  { id: 'b_mirage_pearl', w: 100, h: 100, radius: 40, draw: namePearl,
+    image:'art/bosses/ch2/river-pearl.webp' },
   { id: 'b_mirage_ghost', w: 92, h: 92, radius: 40, draw: ghost },
-  { id: 'b_mirage_head', w: 180, h: 160, radius: 60, draw: dragon, glow: dragonGlow, anchors: { mouth: [0,60], neck: [0,-56] } },
+  { id: 'b_mirage_head', w: 282, h: 262, radius: 60, draw: dragon,
+    image:'art/bosses/ch2/sea-lord.webp',
+    anchors: { mouth:[0,60], neck:[0,-56] },
+    glow(c) { for(const side of [-1,1])glowDot(c,35*side,-4,11,'#11e7ff',.66); } },
   { id: 'preview_mirage', w: 760, h: 440, draw: c=>assembled(c,false), glow: c=>assembled(c,true) },
   { id: 'preview_pagoda', w: 300, h: 340, draw: c=>tower(c,false), glow: c=>tower(c,true) },
 ];

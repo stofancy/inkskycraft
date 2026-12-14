@@ -87,8 +87,118 @@ const peacockTail:Part = (m,e,motion) => {
   }
 };
 
+
+// 塔檐以三根链口为准。暗瓦朝下、金脊翻向天光，亮锁的冲击沿椽子传至两只悬灯。
+const eave:Part = (m,e,motion) => {
+  const {windup=0,strike=0,sinking}=e.data;
+  const hit=e.parent?.data.stagger??0;
+  const pitch=motion*(strike*.59-windup*.44+hit*.24+(sinking ? .66 : 0));
+  const sine=Math.sin(pitch),cos=Math.cos(pitch);
+  m.grid(e.info,0,24,12,(u,v)=>{
+    const x=(u-.5)*368, y=(v-.5)*138;
+    const rim=unit((Math.abs(x)-92)/60);
+    const lamp=rim*unit((y-3)/42);
+    const curve=24*unit(1-sq((v-.47)*1.94)) + 26*(1-sq(x/184));
+    const depth=curve+1.9*Math.cos(x*.58)*unit(2.4-v*4);
+    const socket=1-unit(sq((y-29)/28));
+    const pivot=(1-.88*socket)*pitch;
+    const swing=Math.sin(e.age*5.2+x*.014)*motion+pitch*1.6;
+    const heat=windup+.9*strike;
+    const lintel=heat*(1-rim)*unit(1-sq((v-.76)*6));
+    m.point(u,v,x+lamp*10*swing,(y-31)*cos+31-depth*sine*unit(2*Math.abs(pivot))+rim*12*hit,
+      depth*cos+(y-31)*sine,.45*lintel+lamp*heat*.4,.16*lintel,.015*lintel);
+  });
+};
+
+const spire:Part = (m,e,motion) => {
+  const {windup=0,strike=0,stagger=0}=e.data;
+  const recoil=motion*(windup*.76-strike*.9+stagger);
+  m.grid(e.info,0,12,22,(u,v)=>{
+    const x=144*(u-.5),y=376*(v-.5);
+    const bell=unit((y-104)/55);
+    const crest=unit((-y-105)/62);
+    const light=unit(1-sq((y-130)*.044)-sq(x*.033))*(windup+strike+.18);
+    m.point(u,v,x+bell*motion*Math.sin(e.age*3.4)*7+crest*recoil*14,y-bell*6*recoil,
+      30*unit(1-sq(x/53))+y*.18*recoil,light,.39*light,.07*light);
+  });
+};
+
+const valve:Part = (m,e,motion) => {
+  const {windup=0,strike=0,stagger=0,open=0}=e.data;
+  const body=e.parent?.data;
+  const wind=windup+(body?.windup??0)*.38;
+  const slam=strike+(body?.strike??0)*.43;
+  const tilt=.2+motion*(.094*Math.sin(e.age*2)+.57*wind+.43*open+.43*stagger-.57*slam);
+  m.grid(e.info,0,21,24,(u,v)=>{
+    const x=(u-.5)*296,y=(v-.5)*328, radius=135-x;
+    const angle=Math.atan2(y,Math.max(8,radius));
+    const band=unit(radius/115);
+    const vault=band*(9*Math.cos(18*angle)+44*Math.sin(Math.PI*u)*(1-.6*sq(y/164)));
+    // 壳从铜轴掀开，侧面出现珠光。挂链的下珠在折线的固定段。
+    const pin=unit(1-sq((x-1)/92)-sq((y-70)/90));
+    const a=tilt*(1-pin);
+    const sheen=unit(1-6*Math.abs(u-(.86-.79*wind)));
+    const light=(wind+.6*slam)*(.28*sheen+pin*.25);
+    m.point(u,v,135-radius*Math.cos(a)-vault*Math.sin(a),y+7*slam*band,
+      vault*Math.cos(a)-radius*Math.sin(a),light*.38,light*.86,light*1.38);
+  });
+};
+
+const gills:Part = (m,e,motion) => {
+  const {windup=0,strike=0,stagger=0}=e.data;
+  m.grid(e.info,0,18,16,(u,v)=>{
+    const x=(u-.5)*376,y=(v-.5)*318;
+    const tassel=unit((Math.abs(x)-75)/53)*unit((y-2)/121);
+    const breath=(.028*Math.sin(e.age*2.2)+windup*.11-strike*.07)*motion;
+    const swish=motion*(Math.sin(e.age*3.8+x*.021)-stagger*3);
+    const shadow=unit(1-sq(x/185)-sq(y/175));
+    m.point(u,v,x*(1+breath)+tassel*13*swish,y+21*strike*tassel,shadow*64+12*tassel*swish);
+  });
+};
+
+const riverLord:Part = (m,e,motion) => {
+  const {windup=0,strike=0,stagger=0}=e.data;
+  const snarl=unit(.15+.1*Math.sin(e.age*3.6)+.78*windup+strike+.31*stagger);
+  const turn=motion*(-e.offRot+.092*Math.sin(e.age*3.4));
+  m.grid(e.info,0,24,26,(u,v)=>{
+    const x=282*(u-.5), y=262*(v-.5);
+    const cheek=unit(1-sq(x/106)-sq((y+12)/125));
+    const nose=unit(1-sq(x/52)-sq((y-27)/51));
+    const beard=unit((Math.abs(x)-55)/65)*unit((y+50)/80);
+    const curl=motion*(Math.sin(e.age*5-7*v+3*u)-.86*strike);
+    const height=cheek*43+nose*47+beard*curl*27;
+    // 上颚与下颚分开运动，露出后方的潮光。合口时下巴沿口缘压紧。
+    const lip=unit(1-sq(x/59));
+    const jaw=unit((v-.655)/.165);
+    const throat=lip*unit(1-sq((v-.73)/.083))*snarl;
+    const lift=(1-snarl)*lip*(18-34*jaw)*unit((y-12)/20);
+    m.point(u,v,x+height*turn+7*beard*curl,y+lift+beard*curl*9+motion*snarl*nose*(-7),
+      height-x*turn-31*throat+24*lip*jaw,.07*throat,throat*.89,throat*1.27);
+  });
+};
+
+const pearl:Part = (m,e,motion) => {
+  // 珠心折射的光斑跟着开瓣加快，金托不跟转。
+  const bloom=e.data.bloom??0;
+  const a=(e.age*.76+bloom*1.53)*motion;
+  const cs=Math.cos(a),sn=Math.sin(a);
+  m.grid(e.info,0,14,14,(u,v)=>{
+    const x=u-.5,y=v-.454;
+    const depth=unit(1-6.8*(x*x+y*y));
+    const spot=depth*unit(1-64*(sq(x-.21*cs)+sq(y-.17*sn)));
+    const heat=bloom*unit(1-28*(x*x+y*y));
+    m.point(u,v,100*x,(v-.5)*100,32*Math.sqrt(depth),heat+.19*spot,heat*.74+.72*spot,heat*.25+spot);
+  });
+};
+
 export const bossParts:Record<string,Part> = {
   b_sparrow_body:breast,
   b_sparrow_wing:peacockWing,
   b_sparrow_tail:peacockTail,
+  m_pagoda:spire,
+  m_pagoda_tier:eave,
+  b_mirage_shell:valve,
+  b_mirage_body:gills,
+  b_mirage_head:riverLord,
+  b_mirage_pearl:pearl,
 };
