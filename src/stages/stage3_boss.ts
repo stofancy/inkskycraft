@@ -202,8 +202,21 @@ function crest(g: G, n: Enemy) {
 function* fins(g: G, body: Enemy): Co {
   const fins = pair(g, body, Fin, 'finL', 'blue', '引雷卸鳍', 'fin');
   yield* g.phase(body, { hp: 850, time: 24, name: '双鳍掀潮' }, function* () {
+    // 中路可以避浪，移到鳍下才能正面打进鳍甲。援雷、引雷和圈封不受鳍甲影响。
+    g.fork((function* (): Co {
+      body.data.weakLabel = '圈鳍截浪，飞到鳍下强攻';
+      for (;;) {
+        for (const n of fins) if (!n.dead) {
+          const armor = Math.abs(g.player.x - n.x) < 105 ? 1 : .6;
+          if (n.data.shotArmor === armor) continue;
+          n.data.shotArmor = armor;
+          n.tint = armor === 1 ? [1.26, 1.34, 1.16] : [.64, .8, .94];
+        }
+        yield;
+      }
+    })());
     yield* opening(g, body, fins, '鳍');
-    body.data.weakLabel = '引雷，或射断鱼鳍';
+    body.data.weakLabel = '鳍下强攻，或引雷';
     for (let i = 0; ; i++) {
       const n = fins[i % 2];
       if (n.dead) {
@@ -229,7 +242,7 @@ function* fins(g: G, body: Enemy): Co {
         }
       } finally {
         n.data.cue = n.data.wave = undefined;
-        body.data.weakLabel = '引雷，或射断鱼鳍';
+        body.data.weakLabel = '鳍下强攻，或引雷';
       }
       if (n.dead) continue;
       if (!stopped()) g.fx.impulse?.(0, 5);
