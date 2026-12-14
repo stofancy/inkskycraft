@@ -1,6 +1,7 @@
 // 实体爆炸碎片：复用共享 DepthTarget，消除每帧 12 次 GL 同步查询与矩阵临时分配。
 import { PLAY_H, PLAY_W } from '../types';
 import type { ExplosionPalette } from '../game/api';
+import { PK, type ParticleSystem } from './particles';
 import { DepthTarget, FS_TRI_VS, Program, Target, fullscreen, type GL } from './util';
 
 const MAX = 256, STRIDE = 13;
@@ -43,6 +44,11 @@ void main() {
   if (mat > 2.5) { base = vec3(0.055,0.19,0.17); rough = 0.47; }
   if(vInfo.w > 2.5 && vInfo.w < 3.5) {base=mat > 0.5 ? vec3(0.09,0.47,0.36) : vec3(0.015,0.12,0.09);rough=0.12;}
   if(vInfo.w > 3.5) {base=mat > 0.5 ? vec3(0.48,0.25,0.055) : vec3(0.085,0.02,0.15);rough=0.27;}
+  // Charred paper, lacquer and the bright torn edge catch light at different rates.
+  if (vInfo.w < 0.5) {
+    base = mat < 0.5 ? vec3(0.033,0.024,0.018) : mat < 1.5 ? vec3(0.68,0.42,0.19) : vec3(0.82,0.43,0.085);
+    rough = 0.86;
+  }
   float grain = hash(floor(vLocal.xy * 4.0));
   float scratch = pow(0.5 + 0.5 * sin(vLocal.x * 13.7 + sin(vLocal.y * 0.6)), 24.0);
   base *= 0.74 + grain * 0.4;
@@ -57,7 +63,8 @@ void main() {
   float cut = step(0.5,mat) * (1.0-step(2.5,mat));
   vec3 heat = vInfo.w > 1.5 ? vec3(2.8,0.49,0.065) : vec3(1.7,0.32,0.045);
   if(vInfo.w > 2.5) heat=vInfo.w < 3.5 ? vec3(0.08,1.3,0.8) : vec3(1.0,0.13,1.7);
-  lit += heat * exp(-age * 4.5) * (0.07 + cut * 0.35);
+  float charEdge = smoothstep(0.35, 0.82, abs(vLocal.x) * 0.13 + 0.42 * grain);
+  lit += heat * (exp(-age * 9.0) * (0.36 + cut) + charEdge * exp(-age * 3.5) * 0.83);
   lit += vec3(0.045,0.08,0.11) * pow(1.0-nv,2.0);
   o = vec4(lit,1.0);
 }`;
@@ -127,6 +134,10 @@ const TEMPLATES: Record<number, Float32Array[]> = {
   3: Array.from({ length: 4 }, (_, i) => buildTemplate(0x3579 + i * 7919, 3)),
 };
 
+function travel(age: number): number {
+  return (1 - Math.exp(-2.65 * age)) / 2.65;
+}
+
 export class DebrisSystem {
   sun: V3 = [-0.78, 0.12, 0.48];
   sunCol: V3 = [1.0, 0.98, 0.92];
@@ -156,7 +167,8 @@ export class DebrisSystem {
     gl.bindVertexArray(null);
   }
 
-  spawn(time: number, x: number, y: number, scale: number, count: number, seed: number, palette: ExplosionPalette): void {
+  spawn(time: number, x: number, y: number, scale: number, count: number, seed: number, palette: ExplosionPalette,
+    low?: ParticleSystem, high?: ParticleSystem, reduced = false): void {
     let state = (Math.floor(seed * 4294967296) ^ 0x91a7) >>> 0;
     const rnd = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; };
     const s = Math.max(0.25, Math.min(5, scale)), amount = Math.max(0, Math.min(MAX, Math.round(count)));
@@ -165,20 +177,41 @@ export class DebrisSystem {
     for (let i = 0; i < amount; i++) {
       const large = s > 2 && i < Math.min(2, amount);
       const tier = large ? 1.65 : i < amount * 0.35 ? 1.05 : 0.62;
-      const size = (3.5 + rnd() * 3.5) * sp75 * tier;
-      const angle = rnd() * Math.PI * 2, speed = (180 + rnd() * 420) * sqs / Math.sqrt(tier);
-      const material = rnd() < 0.24 ? 1 : palette === 'neon' && rnd() < 0.16 ? 3 : 0;
+      const size = (4 + rnd() * 5) * sp75 * tier;
+      const angle = (seed + i * .381966 + (rnd() - .5) * .115) * Math.PI * 2;
+      const speed = (345 + rnd() * 530) * sqs / Math.sqrt(tier) * (reduced ? .46 : 1);
+      const material = rnd() < (palette === 'ink' ? .53 : .24) ? 1 : palette === 'neon' && rnd() < 0.16 ? 3 : 0;
       const bank = TEMPLATES[material];
       this.pieces.push({
-        t0: time, life: 1.6 + rnd() * 1.3,
+        t0: time, life: .76 + rnd() * .83,
         ox: x - PLAY_W / 2, oy: PLAY_H / 2 - y, oz: (rnd() - 0.5) * 18 * s,
         vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, vz: (rnd() - 0.35) * 240 * sqs,
         rx: rnd() * 6.28, ry: rnd() * 6.28, rz: rnd() * 6.28,
         sx: (rnd() - 0.5) * 11, sy: (rnd() - 0.5) * 13, sz: (rnd() - 0.5) * 9,
         mesh: bank[Math.floor(rnd() * bank.length)], scale: size, palette: pal,
       });
+      if (low && high && !reduced && i < Math.min(6, amount * .42)) {
+        this.trail(this.pieces[this.pieces.length - 1], low, high);
+      }
     }
     if (this.pieces.length > MAX) this.pieces.splice(0, this.pieces.length - MAX);
+  }
+
+  /** 沿碎片的投影轨迹预埋燃点。火星携带惯性，较慢的炭烟留下弯曲的断痕。 */
+  private trail(p: Piece, low: ParticleSystem, high: ParticleSystem): void {
+    const jade = p.palette === 3, thunder = p.palette === 4;
+    const r = jade ? .2 : thunder ? 1.3 : 2.7, g = jade ? 1.7 : thunder ? .34 : .87, b = jade ? 1.2 : thunder ? 2 : .14;
+    for (let j = 0; j < 7; j++) {
+      const t = .032 + .017 * j, drag = travel(t);
+      const perspective = 1050 / (1050 - p.oz - p.vz * drag + 36 * t * t);
+      const x = PLAY_W / 2 + (p.ox + p.vx * drag) * perspective;
+      const y = PLAY_H / 2 - (p.oy + p.vy * drag - 92 * t * t) * perspective;
+      const radius = p.scale * (2.2 - .14 * j);
+      low.emitRaw(x, y, p.vx * .045, -p.vy * .045, .34, 4, -95, radius, 1.55 * radius,
+        p.rz, p.sz, .055, .029, .017, .84, .038, .037, .04, PK.SmokeShape, t);
+      high.emitRaw(x, y, p.vx * .22, -p.vy * .22, .096, 3, -60, radius * .91, 2,
+        p.rz, p.sy, r, g, b, .46, r * .38, g * .18, b * .12, PK.Spark, t);
+    }
   }
 
   clear(): void { this.pieces.length = 0; }
@@ -198,7 +231,7 @@ export class DebrisSystem {
     for (let pi = 0; pi < write; pi++) {
       const p = P[pi], age = time - p.t0;
       if (age < 0) continue;
-      const drag = (1 - Math.exp(-1.05 * age)) / 1.05;
+      const drag = travel(age);
       const cx0 = p.ox + p.vx * drag, cy0 = p.oy + p.vy * drag - 92 * age * age, cz0 = p.oz + p.vz * drag - 36 * age * age;
       const rx = p.rx + p.sx * age, ry = p.ry + p.sy * age, rz = p.rz + p.sz * age;
       const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);

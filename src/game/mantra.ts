@@ -1,0 +1,1782 @@
+// 泼墨：起手 15 点、五字各 20 点、神兽／雷轮各 40 点、接触每拍 16 点、收尾 40 点。
+// 形态决定路线和攻击次数。同一波命中龙身多节时，共用的血条只扣一次。
+import {
+  drawGlyphTrail, drawSealStrike, drawStrokeLock, drawThunder, drawWhirlpool, guaPos, type FormPose,
+} from './mantra-forms';
+import { BIRD_TARGETS, WING_SPAN, birdPoint, tailPoint, wingPoint, Phoenix, type BirdPose,
+  fireQuills, quillX, quillY, drawQuills, type FireQuill } from './mantra-bird';
+import { Ease, clamp, pointInPoly, smoothstep } from '../core/math';
+import { Route } from './mantra-route';
+import { ThunderWheel, chainOrder } from './mantra-thunder';
+import { WaterDragon, dragonRoute, type Spine } from './mantra-dragon';
+import { PK, type ParticleSpec } from '../gl/particles';
+import { RS } from '../gl/ribbons';
+import { STROKE, type SpellLayer } from '../gl/spell';
+import { PLAY_H, PLAY_W, type WeaponColor } from '../types';
+import type { World } from './world';
+import { salvoTarget, type Enemy } from './enemy';
+
+const LAND = [0.26, 0.44, 0.6, 0.74, 0.95]; // 字落定时刻
+const LINK_WINDOW = .9; // 战斗实秒，含顿帧，暂停时保留
+// 接招的首字抢在墨浪前落下，第五字后多留一拍读完整题字。化形、收招与无敌时长不变。
+const LINK_LAND = [.14, .31, .46, .6, .86];
+const DROP = 0.11; // 字砸下用时
+const SHAKE = [3, 4, 5, 6, 12]; // 落定震屏（像素）
+// 给第五字留一拍完整题字，然后四字依次收进神兽，敕字最后融入。
+const FLY0 = [1.01, 1.03, 1.05, 1.07, 1.08];
+const FLY = [0.28, 0.28, 0.28, 0.28, 0.27];
+const CHARGE = 1.35,
+  RELEASE = 1.45,
+  WAVE0 = 0.15,
+  TOTAL = 3.25;
+const BURST = 1.28; // 红、青：神兽从字里炸出的时刻
+const STRIKE = 1.6; // 紫：首轮天雷
+const FINISH = 2.65; // 全屏收尾爆炸，最后一档随路线延后，最晚 3.2
+const PILLAR_AT = 2.55; // 紫 3 级：第五轮雷柱
+const STAGGER = 0.022; // 雷从这一卦跳到下一卦的间隔
+const SPIRAL_RATE = [120, 200, 300, 420, 560, 760]; // 每秒螺旋粒子数，随落字升档
+const AURA = [50, 70, 90, 110, 130, 170];
+const GLYPH = 150,
+  GLYPH_LAST = 230;
+/** 神兽的一段命中：飞过这一段时，轮廓首次碰到的目标各吃一次 40 点。 */
+interface Attack {
+  start: number;
+  end: number;
+  hitKey: Set<Enemy>;
+  hit: Set<Enemy>;
+}
+type ContactShape = { x: number; y: number; r: number }[];
+
+// 翼展、两列竖书、四方拱印。字留在立绘下方，笔锋另行落到敌阵。
+const LETTERS: Record<WeaponColor, [number, number][]> = {
+  red: [[-224, 16], [-75, -15], [75, -15], [224, 16], [0, -190]],
+  blue: [[184, -131], [201, 26], [-184, -131], [-201, 26], [0, -46]],
+  purple: [[-112, -155], [112, -155], [185, 20], [-185, 20], [0, 3]],
+};
+
+interface Letter {
+  at: number;
+  origin: [number, number];
+  /** undefined 还没落笔，null 表示落笔时场上没有目标。 */
+  aim?: [number, number] | null;
+  /** 横斩、纵贯实际命中的范围。接招单体命中时也留一记短锋。 */
+  span?: [number, number];
+  /** 只有圈封引雷实际跳到邻机时才画这条雷弧。 */
+  arc?: [number, number];
+}
+
+function letters(w: World, timing: readonly number[]): Letter[] {
+  const { weapon, x, y } = w.player;
+  const cx = clamp(x, 314, PLAY_W - 314);
+  // 中段起手时改在翼下落敕，避让机心。
+  const below = weapon === 'red' && y > 460 && y < 840;
+  const cy = below ? clamp(y + 130, 710, 890) : y >= 840 ? Math.max(720, y - 166) : clamp(y + 246, 766, PLAY_H - 144);
+  const group: Letter[] = LETTERS[weapon].map(([dx, dy], i) => ({
+    at: timing[i],
+    origin: [cx + dx, cy + (below && i === 4 ? 180 : dy)],
+  }));
+  // 刚圈封时，红印还会留在场上。起手只整体挪一次，随后飞行也不会带着字抖动。
+  if (w.brush.stamps.length) {
+    for (const [dx, dy] of [[0, 0], [-130, 0], [130, 0], [0, -120], [0, 120]]) {
+      const clear = group.every(({ origin }, i) => {
+        const gx = origin[0] + dx, gy = origin[1] + dy, half = i === 4 ? 100 : 72;
+        return gx >= half && gx <= PLAY_W - half && gy >= STROKE.cy + STROKE.half + half && gy <= PLAY_H - half
+          && Math.hypot(gx - x, gy - y) >= half + 30
+          && !w.brush.stamps.some(s => Math.max(Math.abs(gx - s.x), Math.abs(gy - s.y)) < half + 128 * s.scale);
+      });
+      if (!clear) continue;
+      for (const { origin } of group) { origin[0] += dx; origin[1] += dy; }
+      break;
+    }
+  }
+  return group;
+}
+
+/** 连击只延伸到活着的普通敌机。机关、任务目标、首领和挂件都沿用原判定。 */
+function canLink(e: Enemy): boolean {
+  return e.hp > 0 && !e.def.boss && !e.phaseLock && !e.parent && !e.data.paperOwner && e.data.linkTo == null &&
+    e.data.contentRole === 'normal' && !e.data.cue && !e.data.objective && !e.data.disabled;
+}
+type Col3 = [number, number, number];
+interface Theme {
+  ring: Col3;
+  aura: Col3;
+  auraS: Col3;
+  flash: Col3;
+  flashW: Col3;
+  flashAmt: number;
+  waveInk: [number, number, number, number];
+  sp: ParticleColors;
+  spW: ParticleColors;
+  fl: ParticleColors;
+  ink: (a: number) => [number, number, number, number];
+}
+type ParticleColors = { r: number; g: number; b: number; r1: number; g1: number; b1: number };
+const THEMES: Record<WeaponColor, Theme> = {
+  red: {
+    ring: [2.4, 0.5, 0.08],
+    aura: [1.08, 0.18, 0.02],
+    auraS: [0.2, 0.02, 0.01],
+    flash: [1, 0.93, 0.78],
+    flashW: [0.9, 0.3, 0.15],
+    flashAmt: 1.1,
+    waveInk: [.02, .006, .003, .32],
+    sp: { r: 2.6, g: 1.25, b: 0.25, r1: 1.2, g1: 0.1, b1: 0.02 },
+    spW: { r: 3, g: 2.2, b: 1.2, r1: 1.2, g1: 0.12, b1: 0.02 },
+    fl: { r: 2.2, g: 0.6, b: 0.08, r1: 0.8, g1: 0.05, b1: 0.01 },
+    ink: (a) => [0.03, 0.006, 0.004, a],
+  },
+  blue: {
+    ring: [0.2, 1.3, 1.8],
+    aura: [0.1, 0.55, 0.8],
+    auraS: [0.01, 0.06, 0.09],
+    flash: [0.8, 0.95, 1],
+    flashW: [0.15, 0.55, 0.8],
+    flashAmt: 0.9,
+    waveInk: [.002, .013, .021, .34],
+    sp: { r: 0.6, g: 2.0, b: 2.6, r1: 0.1, g1: 0.5, b1: 0.9 },
+    spW: { r: 2.2, g: 3, b: 3.2, r1: 0.2, g1: 0.7, b1: 1.1 },
+    fl: { r: 0.3, g: 1.5, b: 2.1, r1: 0.05, g1: 0.4, b1: 0.8 },
+    ink: (a) => [0.004, 0.014, 0.02, a],
+  },
+  purple: {
+    ring: [1.5, 0.5, 2.8],
+    aura: [0.7, 0.2, 1.3],
+    auraS: [0.05, 0.015, 0.1],
+    flash: [0.9, 0.82, 1],
+    flashW: [0.5, 0.2, 0.8],
+    flashAmt: 0.5,
+    waveInk: [.014, .004, .025, .32],
+    sp: { r: 2.4, g: 1.6, b: 3, r1: 0.9, g1: 0.2, b1: 1.8 },
+    spW: { r: 3.2, g: 2.8, b: 3.4, r1: 1.2, g1: 0.5, b1: 2 },
+    fl: { r: 1.6, g: 0.5, b: 2.8, r1: 0.5, g1: 0.1, b1: 1.2 },
+    ink: (a) => [0.012, 0.005, 0.02, a],
+  },
+};
+
+const outQuart = (t: number) => 1 - (1 - t) ** 4;
+const inBack = (t: number) => 2.70158 * t * t * t - 1.70158 * t * t;
+const backOut = (t: number, c = 2.6) => 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2;
+const rr = (a: number, b: number) => a + (b - a) * Math.random();
+
+export interface Cast {
+  color: WeaponColor;
+  age: number;
+  grade: number;
+  power: number;
+  landed: boolean[];
+  level: number;
+  shakeAmp: number;
+  shakeAt: number;
+  trail: number[][][];
+  carry: { spiral: number; spark: number; flame: number; wv: number; tail: number };
+  burning: Map<Enemy, number>;
+  glyphs: Letter[];
+  guided?: Enemy;
+  arcHits?: Set<Enemy>;
+  attacks: Attack[];
+  route: Route | null;
+  anchor: [number, number];
+  /** 神兽开始淡出的时刻、全屏收尾时刻、朱 3 级火羽雨时刻。 */
+  fade0: number;
+  finishAt: number;
+  rainAt: number;
+  lastPos: [number, number] | null;
+  rained: boolean;
+  focused: boolean;
+  feathers: FireQuill[];
+  featherHit: Set<Enemy>;
+  thunder?: ThunderWheel;
+  wall0: number;
+  contact: Set<Enemy>;
+  contactBeat: number;
+  lightningRound: number;
+  finished: boolean;
+  burst: boolean;
+  inkDrops: boolean;
+  released: boolean;
+  releasedAt: number;
+  waveStarted: boolean;
+  charged: boolean;
+}
+
+export class Mantra {
+  cast: Cast | null = null;
+  degraded = false;
+  private slowFrames = 0;
+  private inkAim?: { color: WeaponColor; target: Enemy; until: number };
+  private spineCache?: { T: number; cx: number; cy: number; spine: Spine };
+  private readonly phoenix = new Phoenix();
+  private readonly dragon = new WaterDragon();
+  constructor(readonly w: World) {}
+
+  observeFrameTime(ms: number): void {
+    if (ms > 24) this.slowFrames++;
+    else this.slowFrames = 0;
+    if (this.slowFrames >= 10) this.degraded = true;
+  }
+  private owner(e: Enemy): Enemy {
+    return e.data.paperOwner ?? e;
+  }
+
+  private get linkBlocked(): boolean {
+    const w = this.w;
+    return !w.player.alive || w.player.entering > 0 || w.bombBlocked || !!(w.bridge || w.challengeState || w.race || w.returnTrip) ||
+      w.enemies.some(e => !e.dead && e.def.boss);
+  }
+
+  private activeAim() {
+    const aim = this.inkAim, w = this.w;
+    if (!aim || w.playTime >= aim.until || w.brush.active || this.linkBlocked ||
+      !canLink(aim.target) || !w.targetable(aim.target)) return;
+    return aim;
+  }
+
+  /** 换色仍可接招。HUD 和场上的笔锋共用目标与倒计时。 */
+  get strokeLink(): { color: WeaponColor; remaining: number } | undefined {
+    const w = this.w;
+    if (!this.inkAim || !w.player.bombs || w.player.deathbombT > 0 || w.bombLocked) return;
+    const aim = this.activeAim();
+    if (aim) return { color: aim.color, remaining: clamp((aim.until - w.playTime) / LINK_WINDOW, 0, 1) };
+  }
+
+  /** 横斩接朱雀、纵贯接青龙、闭环接紫微。只取这一笔确实击中的活口，成墙也能接招。 */
+  aimStroke(pts: readonly number[], slashed: ReadonlySet<Enemy>, loops: readonly number[][]): void {
+    this.inkAim = undefined;
+    const w = this.w;
+    if (!w.player.bombs || this.linkBlocked) return;
+    const dx = Math.abs(pts[0] - pts[pts.length - 2]), dy = Math.abs(pts[1] - pts[pts.length - 1]);
+    let color: WeaponColor;
+    if (loops.length) color = 'purple';
+    else if (dx >= 120 && dx > dy * 1.8) color = 'red';
+    else if (dy >= 120 && dy > dx * 1.8) color = 'blue';
+    else return;
+    const newSealUntil = loops.length ? w.t + w.progression.brushMods.sealDuration : 0;
+    let target: Enemy | undefined;
+    for (const e of w.enemies) {
+      if (!canLink(e) || !w.targetable(e) || (target && target.hp >= e.hp)) continue;
+      // 重圈可以续封，但没有新一击。只认本次重击和本次闭环，避免捡到上一笔的目标。
+      if (loops.length) {
+        if (e.data.sealImpactUntil !== newSealUntil || !loops.some(poly => pointInPoly(e.x, e.y, poly))) continue;
+      } else if (!slashed.has(e)) continue;
+      target = e;
+    }
+    if (target) this.inkAim = { color, target, until: w.playTime + LINK_WINDOW };
+  }
+
+  private damage(e: Enemy, points: number, hit: Set<Enemy>, x = e.x, y = e.y, opening = false): void {
+    const owner = this.owner(e);
+    if (hit.has(owner)) return;
+    // 纸龙的一整次施放指向正在拽船的爪或同一道封条。其余首领仍按实际接触点结算。
+    const target: Enemy | null = owner.data.paperCastTarget ? owner.data.paperCastTarget(this.cast, e) : e;
+    if (!target || (target !== e && (target.hp <= 0 || !this.w.targetable(target)))) return;
+    hit.add(owner);
+    // 泼墨先救险再择机进攻。实体机关仍可被反制，持续覆盖同一条首领血条只吃神兽一部分威力。
+    const hull = salvoTarget(target);
+    const special = target.def.sprite==='pd-register' || target.def.sprite==='pd-claw';
+    const scale = !hull.def.boss || special ? 1 : hull!==owner ? .16 : opening ? 1 : .32;
+    this.w.damage(target, points * this.cast!.power * scale,
+      target === e ? x : target.x, target === e ? y : target.y, true, 'ink', 'mantra');
+  }
+
+  private targets(): Enemy[] {
+    const w = this.w,
+      p = w.player;
+    return w.enemies
+      .filter((e) => w.targetable(e))
+      .sort((a, b) => {
+        const bossA = !!this.owner(a).def.boss;
+        const bossB = !!this.owner(b).def.boss;
+        const hp = (e: Enemy) => this.owner(e).hp;
+        return (
+          Number(bossB) - Number(bossA) ||
+          hp(b) - hp(a) ||
+          Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)
+        );
+      });
+  }
+
+  private get contactWindow(): number {
+    return 0.45 + 0.15 * this.cast!.grade;
+  }
+  /** 神兽、八卦环的体量：每升一级放大约 10%。 */
+  private get bodyScale(): number {
+    return 1 + 0.1 * this.cast!.grade;
+  }
+  private segment(c: Cast, t0: number, t1: number): void {
+    c.attacks.push({ start: RELEASE + t0, end: RELEASE + t1, hitKey: new Set(), hit: new Set() });
+  }
+
+  /** 释放时定下神兽的整条路线、各段命中区间和淡出时刻。 */
+  private plan(c: Cast): void {
+    if (c.color === 'red') this.planBird(c);
+    else if (c.color === 'blue') this.planDragon(c);
+    if (c.attacks[0]) c.wall0 = c.attacks[0].end;
+  }
+  private planBird(c: Cast): void {
+    const [x,base]=this.birdBase(), y=base+55, g=c.grade;
+    c.anchor=[x,base];
+    const aim=c.guided && this.w.targetable(c.guided) ? c.guided : this.targets()[0];
+    const side=(aim?.x ?? x)<450 ? -1 : 1;
+    const far=clamp(aim?.x ?? x,142,758);
+    c.feathers=fireQuills(this.birdPose(RELEASE),RELEASE,6+g*2,c.focused ? aim ?? {x, y:220} : undefined);
+    const route=c.route=new Route(x,y);
+    // 从双翼中线切向敌阵，在场内转身。初阶沿第一个目标出屏，高阶在敌后翻过第二翼。
+    if (g<2) {
+      route.bend(284,far,395,far,-284,1480+g*120);
+      this.segment(c,0,route.total);
+    } else {
+      const v=g===3 ? 2280 : 1870;
+      route.bend(268,450+side*344,342,450+side*174,210,v)
+        .bend(224,450-side*285,146,450-side*242,435,v);
+      this.segment(c,0,route.total);
+      const turn=route.total;
+      if (g===2) route.bend(368,far,853,far,1530,v);
+      else {
+        route.bend(384,450-side*128,1080,450+side*112,929,v)
+          .bend(247,450+side*28,635,450,336,v);
+        c.rainAt=RELEASE+route.total;
+        c.finishAt=clamp(c.rainAt+.28,FINISH,3.14);
+      }
+      this.segment(c,turn,route.total);
+    }
+    c.fade0=RELEASE+route.total;
+  }
+  private planDragon(c: Cast): void {
+    const [x,y] = c.anchor = this.formCenter();
+    const aim=c.guided && this.w.targetable(c.guided) ? c.guided : this.targets()[0];
+    const {route,cuts}=dragonRoute(x,y,aim?.x ?? this.w.player.x,c.grade);
+    c.route=route;
+    let last=0;
+    for (const end of cuts) {
+      this.segment(c,last,end);
+      last=end;
+    }
+    c.fade0=RELEASE+route.total+(c.grade===3 ? .07 : 0);
+    c.finishAt=clamp(c.fade0,FINISH,3.15);
+  }
+
+  private get th(): Theme {
+    return THEMES[this.cast?.color ?? 'red'];
+  }
+
+  /** 浓墨后缘留少许飞白。彩色粒子嵌在浪尖，避开结印的正文。 */
+  private waveFx(x: number, y: number, vx: number, compact: boolean): void {
+    const color = this.cast!.color;
+    if (!compact) {
+      this.em({
+        x, y: y + rr(0, 52), vx: vx * .7, vy: rr(-850, -490), drag: 2.8, grav: 240, life: rr(.25, .68),
+        size: rr(2, 9), sizeEnd: 1, r: .009, g: .008, b: .012, a: .78, kind: PK.Ink,
+      });
+    }
+    if (Math.random() > (compact ? .14 : .36)) return;
+    if (color === 'red') {
+      this.em({
+        x, y, vx, vy: rr(-520, -270), drag: 2, life: rr(.36, .85), size: rr(3, 7), sizeEnd: .4,
+        ...this.th.sp, kind: PK.Ember,
+      });
+    } else if (color === 'blue') {
+      this.em({
+        x, y, vx, vy: rr(-570, -280), drag: 1.6, grav: 370, life: rr(.38, .76), size: rr(2, 5), sizeEnd: 1,
+        ...this.th.spW, a: .82, kind: PK.Dot,
+      });
+    } else {
+      this.em({
+        x, y, vx, vy: rr(-360, -200), drag: 2.6, life: rr(.12, .28), size: rr(1, 2.6),
+        ...this.th.sp, a: .86, kind: PK.Spark,
+      });
+    }
+  }
+
+  /** 演出对世界时间的倍率：起手 0.15 秒缓到 30%，1.6–2.0 秒恢复。 */
+  get timeScale(): number {
+    const c = this.cast;
+    if (!c) return 1;
+    const T = c.age;
+    if (T < 0.15) return 1 - 0.7 * Ease.outCubic(T / 0.15);
+    if (T < 1.6) return 0.3;
+    if (T < 2.0) return 0.3 + 0.7 * Ease.inOutSine((T - 1.6) / 0.4);
+    return 1;
+  }
+
+  /** 粒子按真实时间设计，换算成世界时间下的参数，使慢放期间看上去仍按真实速度运动。 */
+  private em(p: ParticleSpec): void {
+    if (this.degraded && Math.random() < 0.5) return;
+    // 折返留下的火星和水沫曾比脱身保护多活半秒。让尾迹随收招淡去，给重新读弹留出时间。
+    const left = this.w.player.bombT;
+    if (left <= 0) return;
+    if (left < .35) p.a = (p.a ?? 1) * smoothstep(0, .35, left);
+    const k = Math.max(0.1, this.timeScale);
+    p.vx = (p.vx ?? 0) / k;
+    p.vy = (p.vy ?? 0) / k;
+    p.life = Math.min(p.life, left + .1) * k;
+    p.drag = (p.drag ?? 0) / k;
+    p.grav = (p.grav ?? 0) / (k * k);
+    p.spin = (p.spin ?? 0) / k;
+    this.w.fx.emit(p);
+  }
+
+  clear(): void {
+    this.cast = null;
+    this.inkAim = undefined;
+    this.spineCache = undefined;
+    this.w.player.bombT = 0;
+    const r = this.w.r;
+    if (!r.spell) return;
+    r.spell.clear();
+    r.mantraDim = 1;
+    r.mantraShake[0] = r.mantraShake[1] = 0;
+    r.fluidReal = false;
+  }
+
+  start(): void {
+    const w = this.w,
+      p = w.player;
+    if (this.cast) this.clear();
+    this.degraded = false;
+    this.slowFrames = 0;
+    // Player.bomb 已扣掉本发，最后一发同样可以接招。
+    const aim = this.activeAim();
+    const guided = aim?.color === p.weapon ? aim.target : undefined;
+    p.bombT = TOTAL;
+    this.cast = {
+      color: p.weapon,
+      age: 0,
+      grade: w.progression.bombMods.grade,
+      power: w.progression.bombMods.damageScale,
+      landed: [false, false, false, false, false],
+      level: 0,
+      shakeAmp: 0,
+      shakeAt: -9,
+      trail: [[], [], [], [], []],
+      carry: { spiral: 0, spark: 0, flame: 0, wv: 0, tail: 0 },
+      burning: new Map(),
+      glyphs: letters(w, guided ? LINK_LAND : LAND),
+      guided,
+      arcHits: guided && p.weapon === 'purple' ? new Set() : undefined,
+      attacks: [],
+      route: null,
+      anchor: [0, 0],
+      fade0: 99,
+      finishAt: FINISH,
+      rainAt: -1,
+      lastPos: null,
+      rained: false,
+      focused:p.focus || w.input.down('focus'),
+      feathers:[],
+      featherHit:new Set(),
+      thunder:p.weapon==='purple' ? new ThunderWheel() : undefined,
+      wall0: 0,
+      contact: new Set(),
+      contactBeat: 0,
+      lightningRound: 0,
+      finished: false,
+      burst: false,
+      inkDrops: false,
+      released: false,
+      releasedAt: 0,
+      waveStarted: false,
+      charged: false,
+    };
+    this.inkAim = undefined;
+    w.r.spell.theme = p.weapon === 'blue' ? 1 : p.weapon === 'purple' ? 2 : 0;
+    if (p.weapon === 'blue') w.audio.sfx('mantra_swell');
+    else w.audio.sfx('mantra_start', { vol: p.weapon === 'red' ? 1 : .72 });
+    // 起手：身边一圈本色墨环
+    const x = p.x,
+      y = p.y;
+    this.em({
+      x,
+      y,
+      life: 0.3,
+      size: 20,
+      sizeEnd: 190,
+      r: this.th.ring[0],
+      g: this.th.ring[1],
+      b: this.th.ring[2],
+      a: 0.9,
+      kind: PK.BrushWake,
+    });
+    w.r.fluid.splat({ x, y, r: 95, radial: true, vx: 420, ink: this.th.ink(0.4) });
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2 + rr(-0.1, 0.1),
+        sp = rr(260, 520);
+      this.em({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        drag: 3,
+        life: 0.45,
+        size: rr(4, 9),
+        sizeEnd: 2,
+        r: 0.03,
+        g: 0.01,
+        b: 0.008,
+        a: 0.9,
+        kind: PK.Ink,
+      });
+    }
+  }
+
+  private birdBase(): [number, number] {
+    const c = this.cast;
+    if (c?.route) return c.anchor;
+    const p = this.w.player;
+    return [clamp(p.x, WING_SPAN / 2 + 15, PLAY_W - WING_SPAN / 2 - 15), Math.max(330, p.y - 220)];
+  }
+  private birdPose(T: number): BirdPose {
+    const c = this.cast!,
+      [bx, by] = this.birdBase();
+    const u = clamp((T - CHARGE) / (RELEASE - CHARGE), 0, 1),
+      eb = inBack(u);
+    const s = T - RELEASE,
+      tau = clamp(s / 0.45, 0, 1);
+    const build = smoothstep(1.12, 1.38, T);
+    const scale = this.bodyScale * .89;
+    const q = c.route && s > 0 ? c.route.at(s) : null;
+    const bank = q ? clamp((c.route!.at(s+.044).h-c.route!.at(s-.044).h)*.25,-.41,.41) : 0;
+    const beat = this.w.brush.reducedMotion ? .35 : 1;
+    return {
+      cx: q ? q.x : bx,
+      cy: q ? q.y : by + 55 * eb,
+      sx: scale * (1 - .09 * eb) * (.79+.21*build),
+      sy: scale * (1 - .07 * eb) * (.84+.16*build),
+      tail: (.74 + .26*build) * (1 + .46 * Ease.outQuad(tau)),
+      route:c.route, flight:s, bank, build,
+      flap: (.27*Math.sin((T-1.22)*16) + .23*(1-build) - .075)*beat,
+      time: T,
+      alpha: 1 - smoothstep(c.fade0, c.fade0 + 0.12, T),
+      rot: q ? q.h : 0,
+    };
+  }
+  /** 掠过之后羽片脱离两翼，按掉落时的位置和速度飞散。 */
+  private drawFallingFeathers(sp: SpellLayer['sprites'], pose: BirdPose): void {
+    if (this.w.brush.reducedMotion) return;
+    for (let i=0; i<17; i++) {
+      const t=1.36+i*.073, age=pose.time-t;
+      if (age<0 || age>.65 || t>this.cast!.fade0) continue;
+      const side=i%2 ? 1 : -1;
+      const older=this.birdPose(t);
+      const [x,y]=wingPoint(older,side,.6+(i%5)*.07,.52);
+      sp.add({tex:'zhu-feathers',cell:i%4,x:x+side*age*112,y:y+(140+84*age)*age,
+        w:55,h:78,rot:(older.rot ?? 0)+side*(.48+age*3.4),alpha:.94*(1-age/.65),glow:.22,wob:.006});
+    }
+  }
+  private dragonSpine(fp: FormPose): Spine {
+    const last = this.spineCache;
+    if (last && last.T === fp.T && last.cx === fp.cx && last.cy === fp.cy) return last.spine;
+    const spine=this.dragon.pose(fp,this.cast!.route,this.bodyScale,BURST,RELEASE);
+    this.spineCache = { T:fp.T, cx:fp.cx, cy:fp.cy, spine };
+    return spine;
+  }
+  /** 紫 3 级第五轮前八卦收向中央太极，0 到 1。 */
+  private collapse(T: number): number {
+    const c = this.cast!;
+    return c.grade === 3
+      ? smoothstep(2.28, PILLAR_AT, T)
+      : smoothstep(STRIKE + (c.grade + 1) * 0.2 + 0.1, c.finishAt, T);
+  }
+  private formCenter(): [number, number] {
+    const c = this.cast;
+    if (c?.route) return c.anchor;
+    const p = this.w.player;
+    if (c?.color==='blue') return [clamp(p.x,336,PLAY_W-336),clamp(p.y-220,628,895)];
+    return [clamp(p.x,390,510),clamp(p.y-260,462,747)];
+  }
+  private formPose(T: number): FormPose {
+    const c = this.cast!,
+      [bx, by] = this.formCenter();
+    if (c.color === 'blue')
+      return {
+        cx: bx,
+        cy: by,
+        R: 175,
+        T,
+        tau: clamp((T - RELEASE) / 0.6, 0, 1),
+        alpha: 1 - smoothstep(c.fade0, c.fade0 + 0.25, T),
+      };
+    const tau = clamp((T - RELEASE) / this.contactWindow, 0, 1);
+    return {
+      cx: bx + (PLAY_W / 2 - bx) * smoothstep(0,1,tau),
+      cy: by + (507-by) * smoothstep(0,1,tau),
+      R: 239 * this.bodyScale * smoothstep(.96,1.35,T) * (1-this.collapse(T)),
+      pitch: this.w.brush.reducedMotion ? 0 : .21+.72*(1-smoothstep(.98,1.48,T))+
+        .38*Math.sin(tau*Math.PI)+.63*this.collapse(T),
+      T,
+      tau,
+      alpha: 1 - smoothstep(c.finishAt, c.finishAt + 0.2, T),
+      rot: (this.w.brush.reducedMotion ? .17 : 1)*((T-1.35)*.93 + tau*1.4 + this.collapse(T)*1.45),
+    };
+  }
+  /** 第 i 个字结印时飞向的目标点。 */
+  private target(i: number, T: number): [number, number] {
+    const col = this.cast!.color;
+    if (col === 'red') {
+      const pose = this.birdPose(T);
+      return birdPoint(pose, BIRD_TARGETS[i][0], BIRD_TARGETS[i][1]);
+    }
+    const fp = this.formPose(T);
+    if (i === 4) return [fp.cx, fp.cy];
+    return col === 'blue' ? [fp.cx, fp.cy] : guaPos(fp, [0, 2, 4, 6][i]);
+  }
+
+  /** 第 i 个字此刻的位置与速度方向（结印飞行中使用贝塞尔曲线）。 */
+  private glyphNow(i: number, T: number): { x: number; y: number; dx: number; dy: number; fly: number } {
+    const [gx, gy] = this.cast!.glyphs[i].origin;
+    if (T < FLY0[i]) return { x: gx, y: gy, dx: 0, dy: -1, fly: 0 };
+    const u = clamp((T - FLY0[i]) / FLY[i], 0, 1),
+      e = Ease.inOutCubic(u);
+    const [tx, ty] = this.target(i, T);
+    const side = i % 2 ? -1 : 1;
+    const mx = (gx + tx) / 2,
+      my = (gy + ty) / 2;
+    const nx = -(ty - gy),
+      ny = tx - gx,
+      nl = Math.hypot(nx, ny) || 1;
+    const k = i === 4 ? 0 : 130 * side;
+    const cx = mx + (nx / nl) * k,
+      cy = my + (ny / nl) * k;
+    const bez = (t: number, a: number, b: number, c: number) => (1 - t) * (1 - t) * a + 2 * (1 - t) * t * b + t * t * c;
+    const x = bez(e, gx, cx, tx),
+      y = bez(e, gy, cy, ty);
+    const e2 = Math.min(1, e + 0.02);
+    let dx = bez(e2, gx, cx, tx) - x,
+      dy = bez(e2, gy, cy, ty) - y;
+    const dl = Math.hypot(dx, dy);
+    if (dl < 1e-4) {
+      dx = 0;
+      dy = -1;
+    } else {
+      dx /= dl;
+      dy /= dl;
+    }
+    return { x, y, dx, dy, fly: u };
+  }
+
+  update(dt: number): void {
+    if (dt <= 0) return;
+    const c = this.cast,
+      w = this.w;
+    if (!c) {
+      if (this.inkAim && !this.activeAim()) this.inkAim = undefined;
+      return;
+    }
+    if (!w.player.alive) {
+      this.clear();
+      return;
+    }
+    const p = w.player;
+    // 红、青的化形阶段（1.0 到 1.45 秒）放慢，字炸散汇成轮廓的过程多出约 0.35 秒
+    c.age +=
+      dt *
+      (c.color === 'blue' && c.age >= BURST && c.age < RELEASE
+        ? 0.22
+        : c.color !== 'purple' && c.age >= 1.0 && c.age < RELEASE
+          ? 0.56
+          : 1);
+    const T = c.age;
+    for (let i = 0; i < 5; i++)
+      if (c.glyphs[i].aim === undefined && T >= c.glyphs[i].at - DROP) {
+        if (c.guided && (!canLink(c.guided) || !w.targetable(c.guided) || this.linkBlocked)) c.guided = undefined;
+        const target = c.guided ?? this.targets()[0];
+        c.glyphs[i].aim = target ? [target.x, target.y] : null;
+      }
+    p.bombT = Math.max(0, TOTAL - T);
+    this.wave(dt);
+
+    // 字落定
+    for (let i = 0; i < 5; i++)
+      if (!c.landed[i] && T >= c.glyphs[i].at) {
+        c.landed[i] = true;
+        c.level = i + 1;
+        this.land(c, i);
+      }
+    // 结印：字尾拖火焰丝带的轨迹
+    for (let i = 0; i < 5; i++) {
+      if (T >= FLY0[i] && T < FLY0[i] + FLY[i] + 0.05) {
+        const g = this.glyphNow(i, T),
+          tr = c.trail[i];
+        tr.push([g.x, g.y]);
+        if (tr.length > 14) tr.shift();
+      } else if (c.trail[i].length) c.trail[i].shift();
+    }
+    // 蓄力：顿帧与重震
+    // 神兽从字里炸出：闪光、震屏、顿帧，字的碎屑向外迸开
+    if (!c.burst && c.color !== 'purple' && T >= BURST) {
+      c.burst = true;
+      this.emerge(c);
+    }
+    if (!c.charged && T >= CHARGE) {
+      c.charged = true;
+      w.moves.hitstop(0.08);
+      c.shakeAmp = 14;
+      c.shakeAt = T;
+    }
+    if (!c.released && T >= RELEASE) {
+      c.released = true;
+      c.releasedAt = RELEASE;
+      this.release(c);
+    } else if (c.released && T < RELEASE + 0.12) w.fx.flashAmt = Math.min(w.fx.flashAmt, 0.3); // 暖白只闪一帧
+    if (!c.waveStarted && T >= WAVE0) {
+      c.waveStarted = true;
+      w.fx.flash(0.18, this.th.flashW);
+      w.fx.shake(0.6);
+      w.fx.aberration(0.8);
+      w.fx.shockwave(p.x, p.y, 900, 22, 1.1);
+      w.clearBullets(true);
+      this.screenHits('release');
+    }
+    if (c.released) this.advanceAttacks(c, T);
+    if (c.thunder) {
+      const wheel=c.thunder;
+      // 到下一轮之前先补齐上一轮真正发生的接触，低帧率不能跳过最后一个卦位。
+      while (c.lightningRound < 2+c.grade && T >= this.roundAt(c,c.lightningRound)) {
+        while (wheel.done<8) this.strikeBurst(c,wheel,wheel.done++);
+        this.strike(c,wheel,this.roundAt(c,c.lightningRound++));
+      }
+      while (wheel.done<8 && T>=wheel.at+wheel.done*STAGGER) this.strikeBurst(c,wheel,wheel.done++);
+    }
+    if (c.feathers.length) this.advanceQuills(c);
+    if (c.rainAt > 0 && !c.rained && T >= c.rainAt) {
+      c.rained = true;
+      this.rain(c);
+    }
+    if (!c.finished && T >= c.finishAt) {
+      c.finished = true;
+      this.screenHits('finish');
+      // 长路线有时只剩几帧保护，及时收掉白闪和扭曲，方便重新读弹。
+      const strength = w.brush.reducedMotion ? .18 : clamp(p.bombT / .45, .2, 1);
+      w.fx.flash(.26 * strength, this.th.flash);
+      w.fx.shockwave(PLAY_W / 2, PLAY_H / 2, PLAY_H, 24 * strength, .35);
+      w.fx.shake(.6 * strength);
+      w.audio.sfx('explode_l');
+    }
+    if (!c.inkDrops && T >= 0.7) {
+      c.inkDrops = true;
+      this.strokeDrops();
+    }
+    this.emitContinuous(c, dt, T);
+    if (T >= TOTAL) {
+      // 水龙的化形比火凤更长。所有颜色都在最后一帧之后留出脱身时间。
+      w.clearBullets(true);
+      p.invuln = Math.max(p.invuln, .42);
+      this.clear();
+    }
+  }
+
+  /** 第 i 轮落雷的时刻；3 级第五轮留给雷柱。 */
+  private roundAt(c: Cast, i: number): number {
+    return c.grade === 3 && i === 4 ? PILLAR_AT : STRIKE + i * 0.2;
+  }
+
+  /** 转阵时定下次序，真正打到这一跳才扣血。各次溅射共用一份本轮命中记录。 */
+  private strike(c: Cast, wheel: ThunderWheel, at:number): void {
+    const w=this.w, fp=this.formPose(at);
+    const subjects=new Set<Enemy>();
+    const foes=this.targets().filter(e=>{
+      const owner=this.owner(e);
+      if (subjects.has(owner)) return false;
+      subjects.add(owner);
+      return true;
+    });
+    const priority=c.guided ?? (c.focused ? w.lastWeaponTarget ?? undefined : undefined);
+    const order=chainOrder(foes,priority);
+    wheel.begin(order,fp,at,c.lightningRound);
+    const pillar=c.grade===3 && c.lightningRound===5;
+    if (pillar) {
+      const x=clamp(order[0]?.x ?? fp.cx,113,787), y=clamp(w.player.y-90,270,1070);
+      wheel.column(x,y,order,at);
+      for (const e of w.enemies) {
+        if (!w.targetable(e)) continue;
+        const direct=Math.abs(e.x-x)<=87+e.radius && e.y<=y+e.radius;
+        if (direct || order.some(q=>Math.hypot(e.x-q.x,e.y-q.y)<=100+e.radius))
+          this.damage(e,40,wheel.hit);
+      }
+      this.strikeBurstAt(c,x,clamp(order[0]?.y ?? fp.cy,85,y),true);
+    }
+    const quiet=w.brush.reducedMotion;
+    if (!quiet && (pillar || c.lightningRound===1)) w.fx.flash(pillar ? .20:.092,[.8,.65,1]);
+    if (!quiet) w.fx.aberration(pillar ? .88:.32);
+    if (pillar || c.lightningRound===1) w.moves.hitstop(pillar ? .072:.043);
+    c.shakeAmp=pillar ? 16 : 7;
+    c.shakeAt=at;
+    if (pillar) w.audio.sfx('mantra_thunder',{take:2,vol:.84});
+    else if (c.lightningRound>1) w.audio.sfx('mantra_metal',{take:1+(c.lightningRound%3),
+      pan:clamp(((order[0]?.x ?? fp.cx)-450)/1000,-.32,.32),vol:c.lightningRound%2 ? .47:.32});
+  }
+
+  private strikeBurst(c: Cast, wheel:ThunderWheel, k:number): void {
+    const w=this.w, at=wheel.at+k*STAGGER;
+    const fp=this.formPose(at), target=wheel.targets[k];
+    const valid=target && w.targetable(target);
+    const [x,y]=wheel.point(fp,k,at,valid ? [target.x,target.y] : undefined);
+    // 落雷附近的旁敌会被波及。计划中的下一名目标仍要等雷弧落到自己头上。
+    if (valid || !wheel.targets.length) {
+      const tx=valid ? target.x : x, ty=valid ? target.y : y;
+      for (const e of w.enemies) {
+        if (e!==target && wheel.targets.includes(e)) continue;
+        if (w.targetable(e) && Math.hypot(e.x-tx,e.y-ty)<=100+e.radius)
+          this.damage(e,40,wheel.hit);
+      }
+      this.strikeBurstAt(c,tx,ty,false);
+    }
+    if (!w.brush.reducedMotion) this.em({x,y,life:.16,size:16,sizeEnd:65,
+      r:2.6,g:1.9,b:.5,a:.52,kind:PK.Spark});
+  }
+  private strikeBurstAt(c: Cast, x: number, y: number, big: boolean): void {
+    const w = this.w;
+    this.em({ x, y, life: 0.35, size: 20, sizeEnd: big ? 300 : 170, r: 1.8, g: 0.7, b: 3, a: 0.9, kind: PK.BrushWake });
+    w.r.fluid.splat({ x, y, r: big ? 120 : 70, radial: true, vx: 360, ink: this.th.ink(0.7) });
+    for (let k = 0; k < (big ? 40 : 14); k++) {
+      const a = rr(0, Math.PI * 2),
+        sp = rr(200, 520);
+      this.em({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        drag: 3,
+        life: rr(0.25, 0.5),
+        size: 3.5,
+        ...this.th.spW,
+        kind: PK.Spark,
+      });
+    }
+    void c;
+  }
+
+  /** 每道羽锋贯穿整列，击中只结算一次。由上一帧的尖端扫到当前帧，避免低帧率漏判。 */
+  private advanceQuills(c: Cast) {
+    const w=this.w;
+    for (const q of c.feathers) {
+      const t=clamp((c.age-q.start)/q.duration,0,1);
+      if (q.tip>=t) continue;
+      const x=quillX(q,t), y=quillY(q,t);
+      const ax=quillX(q,q.tip), ay=quillY(q,q.tip);
+      for (const e of w.enemies) {
+        if (!w.targetable(e) || c.featherHit.has(this.owner(e)) || !w.hitSegment(e,ax,ay,x,y,24)) continue;
+        this.damage(e, c.rained ? 40 : c.focused ? 32 : 24, c.featherHit, w.hitX, w.hitY);
+        c.burning.set(e,c.age+.35);
+        w.fx.burst(w.hitX,w.hitY,6,95,[2,1.12,.29],.28);
+      }
+      q.tip=t;
+    }
+  }
+
+  /** 三阶朱雀在高处炸开，火羽一排排穿过战场。 */
+  private rain(c: Cast): void {
+    const w = this.w,
+      pp = this.birdPose(c.age);
+    c.featherHit.clear();
+    c.feathers=fireQuills(pp,c.age,16,undefined,true);
+    w.fx.flash(0.14, this.th.flash);
+    w.fx.shake(0.5);
+    w.moves.hitstop(0.06);
+    w.audio.sfx('explode_l');
+    this.em({
+      x: pp.cx,
+      y: pp.cy,
+      life: 0.5,
+      size: 60,
+      sizeEnd: 700,
+      a: 0.9,
+      ...this.th.fl,
+      kind: PK.BrushWake,
+    });
+    for (let k = 0; k < 70; k++) {
+      const a = rr(0, Math.PI * 2),
+        sp = rr(300, 1100);
+      this.em({
+        x: pp.cx,
+        y: pp.cy,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        drag: 2.2,
+        life: rr(0.3, 0.7),
+        size: k % 3 ? rr(5, 10) : rr(16, 36),
+        sizeEnd: 2,
+        a: 0.9,
+        ...this.th.sp,
+        kind: k % 3 ? PK.Ember : PK.Spark,
+      });
+    }
+  }
+
+  private land(c: Cast, i: number): void {
+    const w = this.w,
+      p = w.player;
+    const letter = c.glyphs[i];
+    const [gx, gy] = letter.aim ?? letter.origin;
+    const hitKey = new Set<Enemy>();
+    // 一个字只有一次判定。落点沿横向或纵向连到同阵敌机，不扩大首领、机关或挂件的受击区。
+    const across = c.color === 'red';
+    let lo = across ? gx : gy, hi = lo;
+    // 圈封接紫微：每字从封印向圈外最近的一架引雷，整组五字不重复跳同一架。
+    let arc: Enemy | undefined, range = 320;
+    for (const e of w.enemies) {
+      if (!w.targetable(e)) continue;
+      const distance = Math.hypot(e.x - gx, e.y - gy);
+      if (distance <= 120 + e.radius) {
+        this.damage(e, 20, hitKey, gx, gy);
+      } else if (c.arcHits && distance < range && canLink(e) && !c.arcHits.has(e)) {
+        arc = e;
+        range = distance;
+      } else if (c.color !== 'purple' && letter.aim && canLink(e) &&
+        Math.abs(across ? e.y - gy : e.x - gx) <= 48 + e.radius) {
+        const along = across ? e.x : e.y;
+        lo = Math.min(lo, along);
+        hi = Math.max(hi, along);
+        this.damage(e, 20, hitKey, across ? e.x : gx, across ? gy : e.y);
+      }
+    }
+    const guidedHit = c.guided && hitKey.has(c.guided);
+    if (hi > lo || (guidedHit && c.color !== 'purple')) letter.span = [lo, hi];
+    if (guidedHit && arc && c.arcHits && !this.linkBlocked && w.targetable(arc)) {
+      c.arcHits.add(arc);
+      letter.arc = [arc.x, arc.y];
+      this.damage(arc, 20, hitKey);
+    }
+    c.shakeAmp = SHAKE[i];
+    c.shakeAt = c.age;
+    if (i === 4) w.moves.hitstop(0.06);
+    // 同一组五字，离火以鼓落笔，坎水先起浪，震雷以金石声引雷。
+    const pan = clamp((gx / PLAY_W - .5) * .8, -.32, .32);
+    if (c.color === 'red') w.audio.sfx('mantra_hit', { take: i + 1, pan });
+    else if (i === 0 || i === 2) {
+      if (c.color === 'blue') w.audio.sfx('mantra_drop', { take: i === 0 ? 1 : 2, pan, vol: .78 });
+      else w.audio.sfx('mantra_metal', { take: i === 0 ? 3 : 1, pan });
+    } else {
+      const vol = i === 4 ? (c.color === 'blue' ? .65 : 1) : .48;
+      w.audio.sfx('mantra_hit', { take: i + 1, pan, vol });
+    }
+    if (i === 4) {
+      if (c.color === 'purple') w.audio.sfx('mantra_thunder', { take: 3 });
+      else w.audio.sfx('mantra_finale', { vol: c.color === 'blue' ? .43 : 1 });
+    }
+    // 字脚溅墨
+    w.r.fluid.splat({ x: gx, y: gy + 28, r: 38 + i * 4, radial: true, vx: 280, ink: this.th.ink(0.8) });
+    for (let k = 0; k < 10; k++) {
+      const a = Math.PI * rr(0.1, 0.9),
+        sp = rr(120, 330);
+      this.em({
+        x: gx + rr(-30, 30),
+        y: gy + 30,
+        vx: Math.cos(a) * sp * (Math.random() < 0.5 ? -1 : 1),
+        vy: -Math.sin(a) * sp * 0.6,
+        grav: 900,
+        drag: 1,
+        life: 0.5,
+        size: rr(3, 8),
+        sizeEnd: 1.5,
+        r: 0.03,
+        g: 0.01,
+        b: 0.008,
+        a: 0.9,
+        kind: PK.Ink,
+      });
+    }
+    // 飞机放出一圈本色冲击环
+    this.em({
+      x: p.x,
+      y: p.y,
+      life: 0.35,
+      size: 18,
+      sizeEnd: 150 + i * 28,
+      r: this.th.ring[0],
+      g: this.th.ring[1],
+      b: this.th.ring[2],
+      a: 0.85,
+      kind: PK.BrushWake,
+    });
+    w.fx.shockwave(p.x, p.y, 160 + i * 30, 4 + i, 0.3);
+    // 字落点的火花
+    for (let k = 0; k < 14; k++) {
+      const a = rr(0, Math.PI * 2),
+        sp = rr(180, 420);
+      this.em({
+        x: gx,
+        y: gy,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 80,
+        drag: 3,
+        life: rr(0.25, 0.5),
+        size: 3,
+        ...this.th.sp,
+        kind: PK.Spark,
+      });
+    }
+  }
+
+  private release(c: Cast): void {
+    const w = this.w;
+    this.plan(c);
+    w.fx.flash(this.th.flashAmt, this.th.flash);
+    w.audio.sfx(c.color === 'blue' ? 'bomb_blue' : c.color === 'purple' ? 'bomb_purple' : 'bomb_red');
+    w.moves.hitstop(0.07);
+    w.fx.shake(0.6);
+    if (c.color === 'red') {
+      // 冲出时爆开：火环与四散火舌，从朱雀身上炸出
+      const pp = this.birdPose(RELEASE);
+      this.em({
+        x: pp.cx,
+        y: pp.cy,
+        life: 0.4,
+        size: 40,
+        sizeEnd: 420,
+        r: 2.6,
+        g: 0.9,
+        b: 0.15,
+        a: 0.8,
+        kind: PK.BrushWake,
+      });
+      for (let k = 0; k < 46; k++) {
+        const a = rr(0, Math.PI * 2),
+          sp = rr(180, 700);
+        this.em({
+          x: pp.cx + Math.cos(a) * 40,
+          y: pp.cy + Math.sin(a) * 40,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp,
+          drag: 2.4,
+          life: rr(0.3, 0.6),
+          size: rr(16, 34),
+          sizeEnd: 4,
+          r: 2.6,
+          g: 1.6,
+          b: 0.4,
+          r1: 1.4,
+          g1: 0.15,
+          b1: 0.03,
+          a: 0.9,
+          kind: PK.Flame,
+        });
+      }
+      w.fx.shake(0.5);
+    }
+    const list = w.enemies.filter((e) => w.targetable(e)).slice(0, 24);
+    for (const e of list) {
+      c.burning.set(e, c.age + 1.3);
+      for (let k = 0; k < 10; k++)
+        this.em({
+          x: e.x + rr(-e.radius, e.radius),
+          y: e.y + rr(-e.radius, e.radius),
+          vx: rr(-60, 60),
+          vy: rr(-180, -60),
+          drag: 1.5,
+          life: 0.5,
+          size: rr(14, 26),
+          sizeEnd: 4,
+          a: 0.8,
+          ...this.th.fl,
+          kind: PK.Flame,
+        });
+    }
+  }
+
+  private screenHits(beat: 'release' | 'finish'): void {
+    const hitKey = new Set<Enemy>(), opening = beat==='release';
+    for (const e of this.w.enemies) if (this.w.targetable(e)) this.damage(e, opening ? 15 : 40, hitKey, e.x, e.y, opening);
+  }
+
+  /** 可见实体的轮廓采样；前后同一采样点之间的扫掠也参加命中。残影不参加。 */
+  private shape(T: number): ContactShape {
+    const c = this.cast!;
+    if (c.color === 'purple') {
+      const fp = this.formPose(T);
+      const shape: ContactShape = [{ x: fp.cx, y: fp.cy, r: 84 + fp.R*.43 }];
+      for (let k = 0; k < 8; k++) {
+        const [x, y] = guaPos(fp, k);
+        shape.push({ x, y, r: fp.R*.254 });
+      }
+      return shape;
+    }
+    if (!c.route || T < RELEASE || T > c.fade0 + 0.05) return [];
+    if (c.color === 'red') {
+      const pose = this.birdPose(T),
+        shape: ContactShape = [];
+      for (const side of [-1,1]) {
+        for (let i=0; i<=6; i++) {
+          const u=i/6;
+          const [x,y]=wingPoint(pose,side,u,.59-.3*u*u);
+          shape.push({x,y,r:(85-u*33)*pose.sx});
+        }
+      }
+      for (const offset of [-116,-44,28]) {
+        const [x,y]=birdPoint(pose,0,offset);
+        shape.push({x,y,r:65*pose.sx});
+      }
+      for (let i=0;i<3;i++) for (let j=1;j<=7;j++) {
+        const [x,y]=tailPoint(pose,i,j/7);
+        shape.push({x,y,r:36*pose.sx});
+      }
+      return shape;
+    }
+    const fp = this.formPose(T),
+      spine = this.dragonSpine(fp);
+    const shape:ContactShape=[...spine.joints,...spine.claws];
+    const q=spine.joints[0], hs=spine.hs;
+    // 额、吻分别贴近青龙实际轮廓，鹿角、飘须及水雾不造成身躯撞击。
+    shape.push({x:q.x,y:q.y,r:hs*.25},
+      {x:q.x+Math.sin(q.h)*hs*.29,y:q.y-Math.cos(q.h)*hs*.29,r:hs*.113});
+    // 3 级漩涡段：盘成漩涡的水幕罩住中心一圈
+    if (c.grade === 3 && c.attacks[3] && T >= c.attacks[3].start) shape.push({ x: PLAY_W / 2, y: 600, r: 260 });
+    return shape;
+  }
+
+  private swept(e: Pick<Enemy,'x'|'y'|'radius'>, before: ContactShape, after: ContactShape): boolean {
+    return after.some((b, i) => {
+      const a = before[i] ?? b;
+      const dx = b.x - a.x,
+        dy = b.y - a.y;
+      const u = clamp(((e.x - a.x) * dx + (e.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      return Math.hypot(e.x - a.x - dx * u, e.y - a.y - dy * u) <= Math.max(a.r, b.r) + e.radius;
+    });
+  }
+
+  /** 路线上最近 1 秒内留下的火迹／水流也算接触范围。 */
+  private onTrail(c: Cast, e: Enemy, T: number): boolean {
+    if ((c.color !== 'red' && c.color !== 'blue') || !c.route) return false;
+    const s1 = T - RELEASE,
+      r = (c.color === 'red' ? 70 : 38) * this.bodyScale + e.radius;
+    return c.route.pts.some((p) => p.t >= s1 - 1 && p.t <= s1 && Math.hypot(p.x - e.x, p.y - e.y) <= r);
+  }
+
+  private advanceAttacks(c: Cast, T: number): void {
+    const beats = 3 + c.grade,
+      end = Math.max(RELEASE + this.contactWindow, ...c.attacks.map((a) => a.end));
+    // 按演出轴切到接触节拍和每段起止，低帧率也保留事件次序。
+    let from = Math.max(RELEASE, c.releasedAt);
+    const until = Math.min(T, end);
+    while (from < until - 1e-8) {
+      const beatAt = RELEASE + (c.contactBeat + 1) * 0.15,
+        counting = c.contactBeat < beats;
+      const to = counting ? Math.min(until, beatAt) : until;
+      const before = this.shape(from),
+        after = this.shape(to);
+      if (c.color === 'blue') {
+        // 卷回真实擦过的战利品。金屑已有自吸，远处升级仍要玩家自己去接。
+        for (const it of this.w.items.list) {
+          if (it.homing || it.dead || it.kind==='gold' || !this.swept({x:it.x,y:it.y,radius:27},before,after)) continue;
+          it.homing=it.reeled=true;
+          this.w.fx.burst(it.x,it.y,7,125,[.42,1.31,1.52],.36);
+        }
+      }
+      if (counting)
+        for (const e of this.w.enemies) {
+          if (!this.w.targetable(e) || c.contact.has(e)) continue;
+          if (this.swept(e, before, after) || this.onTrail(c, e, to)) c.contact.add(e);
+        }
+      for (const a of c.attacks) {
+        const lo = Math.max(from, a.start),
+          hi = Math.min(to, a.end);
+        if (hi <= lo) continue;
+        const sb = lo === from ? before : this.shape(lo),
+          sa = hi === to ? after : this.shape(hi);
+        for (const e of this.w.enemies)
+          if (this.w.targetable(e) && !a.hit.has(e) && this.swept(e, sb, sa)) {
+            a.hit.add(e);
+            this.damage(e, 40, a.hitKey);
+            c.burning.set(e, T + 0.4);
+            if (c.color==='blue' && canLink(e)) {
+              e.sealed=Math.max(e.sealed,.46);
+              e.scope.paused=true;
+            }
+          }
+      }
+      if (counting && to >= beatAt - 1e-8) {
+        const hitKey = new Set<Enemy>();
+        for (const e of c.contact) if (this.w.targetable(e)) this.damage(e, 16, hitKey);
+        c.contact.clear();
+        c.contactBeat++;
+      }
+      from = to;
+    }
+    c.releasedAt = T;
+  }
+
+  private emerge(c: Cast): void {
+    const w = this.w;
+    const [x, y] =
+      c.color === 'red'
+        ? (() => {
+            const b = this.birdPose(BURST);
+            return [b.cx, b.cy - 40];
+          })()
+        : (() => {
+            const f = this.formPose(BURST);
+            return [f.cx, f.cy];
+          })();
+    w.fx.flash(0.24, this.th.flash);
+    w.fx.shake(0.45);
+    w.moves.hitstop(0.06);
+    w.fx.aberration(0.5);
+    this.em({
+      x,
+      y,
+      life: 0.45,
+      size: 60,
+      sizeEnd: 520,
+      a: 0.9,
+      ...this.th.fl,
+      kind: PK.BrushWake,
+    });
+    for (let k = 0; k < 60; k++) {
+      const a = rr(0, Math.PI * 2),
+        sp = rr(250, 900);
+      this.em({
+        x: x + Math.cos(a) * 60,
+        y: y + Math.sin(a) * 60,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        drag: 2.2,
+        life: rr(0.3, 0.7),
+        size: k % 3 ? rr(5, 10) : rr(14, 34),
+        sizeEnd: 2,
+        a: 0.9,
+        ...this.th.sp,
+        kind: k % 3 ? PK.Ember : PK.Spark,
+      });
+    }
+    w.audio.sfx('explode_m', { vol: .3 });
+  }
+
+  private strokeDrops(): void {
+    for (let i = 0; i < 34; i++) {
+      this.em({
+        x: rr(20, PLAY_W - 20),
+        y: STROKE.cy + rr(-70, 70),
+        vx: rr(-40, 40),
+        vy: rr(-30, 60),
+        grav: 1800,
+        life: 0.38,
+        size: rr(4, 11),
+        sizeEnd: 2,
+        r: 0.02,
+        g: 0.012,
+        b: 0.01,
+        a: 0.95,
+        kind: PK.Ink,
+      });
+    }
+  }
+
+  /** 每帧持续发射：螺旋吸入、光晕、字上火星、朱雀火星、火墙与着火敌机。 */
+  private emitContinuous(c: Cast, dt: number, T: number): void {
+    const p = this.w.player;
+    // 减少动态效果时保留实体、字与命中点，只减掉周围的涡流、火星和密集火雨。
+    const reduced = this.w.brush.reducedMotion;
+    const ambientDt = reduced ? .4 * dt : dt;
+    // 能量光晕随字数升档
+    if (T < RELEASE) {
+      const lv = c.level,
+        e = reduced ? 1 : 1 + 0.25 * Math.sin(T * 30);
+      const pulse = T >= CHARGE ? 1 + 5 * (T - CHARGE) : 1;
+      const k = 0.45 + 0.1 * lv;
+      this.em({
+        x: p.x,
+        y: p.y,
+        life: 0.05,
+        size: AURA[lv] * e * pulse * 1.5,
+        r: this.th.auraS[0],
+        g: this.th.auraS[1],
+        b: this.th.auraS[2],
+        a: 0.5,
+        kind: PK.Ink,
+      });
+      this.em({
+        x: p.x,
+        y: p.y,
+        life: 0.05,
+        size: AURA[lv] * e * pulse,
+        r: this.th.aura[0] * k,
+        g: this.th.aura[1] * k,
+        b: this.th.aura[2] * k,
+        a: 0.22,
+        kind: PK.Dot,
+      });
+    }
+    // 螺旋吸入
+    if (T >= 0.08 && T < CHARGE) {
+      c.carry.spiral += SPIRAL_RATE[c.level] * ambientDt;
+      while (c.carry.spiral >= 1) {
+        c.carry.spiral--;
+        const arm = Math.floor(Math.random() * 5),
+          R = 70 + 650 * Math.random() ** 1.6;
+        const th = (arm * Math.PI * 2) / 5 + 1.4 * Math.log(R / 60) - T * 6.5;
+        const x = p.x + Math.cos(th) * R,
+          y = p.y + Math.sin(th) * R;
+        if (x < -20 || x > PLAY_W + 20 || y < -20 || y > PLAY_H + 20) continue;
+        const vin = R * 0.6,
+          white = Math.random() < 0.25;
+        this.em({
+          x,
+          y,
+          vx: vin * (-Math.cos(th) + 1.1 * Math.sin(th)),
+          vy: vin * (-Math.sin(th) - 1.1 * Math.cos(th)),
+          life: 0.3,
+          size: rr(4, 8),
+          ...(white ? this.th.spW : this.th.sp),
+          a: 0.9,
+          kind: PK.Spark,
+        });
+      }
+    }
+    // 字上沿冒火星
+    if (T < FLY0[0] + 0.1) {
+      c.carry.spark += 46 * ambientDt * c.level;
+      while (c.carry.spark >= 1) {
+        c.carry.spark--;
+        const i = Math.floor(Math.random() * c.level);
+        if (!c.landed[i]) continue;
+        const [gx, gy] = c.glyphs[i].origin,
+          s = i === 4 ? GLYPH_LAST : GLYPH;
+        this.em({
+          x: gx + rr(-0.4, 0.4) * s,
+          y: gy - s * 0.35 + rr(-0.15, 0.15) * s,
+          vx: rr(-30, 30),
+          vy: rr(-260, -130),
+          drag: 0.8,
+          life: rr(0.4, 0.7),
+          size: rr(2.5, 4.5),
+          ...this.th.sp,
+          kind: PK.Ember,
+        });
+      }
+    }
+    // 朱雀的火星
+    if (c.color === 'red' && T >= 1.2 && T < Math.min(c.fade0, c.finishAt)) {
+      const pose = this.birdPose(T);
+      c.carry.flame += 412 * ambientDt;
+      while (c.carry.flame >= 1) {
+        c.carry.flame--;
+        const k = Math.random() < 0.5 ? -1 : 1,
+          wing = Math.random() < 0.7;
+        const [x, y] = wing ? wingPoint(pose,k,rr(.35,.965),rr(.28,.65)) : birdPoint(pose,rr(-20,20),rr(40,224));
+        this.em({
+          x,
+          y,
+          vx: rr(-50, 50),
+          vy: rr(-40, 90),
+          drag: 1.5,
+          life: rr(0.25, 0.5),
+          size: rr(4, 8),
+          sizeEnd: 1.5,
+          a: 0.9,
+          ...this.th.sp,
+          kind: PK.Ember,
+        });
+        if (Math.random() < 0.3)
+          this.em({
+            x,
+            y: y - 10,
+            vx: rr(-30, 30),
+            vy: rr(-120, -50),
+            drag: 0.8,
+            life: rr(0.5, 0.8),
+            size: rr(14, 22),
+            sizeEnd: rr(30, 46),
+            a: 0.5,
+            r: 0.95,
+            g: 0.26,
+            b: 0.04,
+            r1: 0.3,
+            g1: 0.09,
+            b1: 0.04,
+            kind: PK.SmokeShape,
+          });
+      }
+    }
+    // 朱雀尾：边缘冒火星，尾端散成黑烟
+    if (c.color === 'red' && T >= 1.3 && T < Math.min(c.fade0, c.finishAt)) {
+      const pose = this.birdPose(T);
+      c.carry.tail += 260 * ambientDt;
+      while (c.carry.tail >= 1) {
+        c.carry.tail--;
+        const s2 = rr(0.2, 1),
+          [x, y] = tailPoint(pose, Math.floor(Math.random() * 3), s2);
+        if (s2 < 0.85)
+          this.em({
+            x: x + rr(-10, 10),
+            y,
+            vx: rr(-60, 60),
+            vy: rr(-60, 40),
+            drag: 2,
+            life: rr(0.25, 0.5),
+            size: 3.5,
+            ...this.th.sp,
+            kind: PK.Spark,
+          });
+        else
+          this.em({
+            x,
+            y,
+            vx: rr(-30, 30),
+            vy: rr(20, 90),
+            drag: 1,
+            life: rr(0.5, 0.8),
+            size: rr(16, 24),
+            sizeEnd: rr(36, 52),
+            a: 0.45,
+            r: 0.95,
+            g: 0.26,
+            b: 0.04,
+            r1: 0.3,
+            g1: 0.09,
+            b1: 0.04,
+            kind: PK.SmokeShape,
+          });
+      }
+    }
+    // 青龙与八卦圈的火花（水光碎沫、电火花）
+    if (c.color !== 'red' && T >= 1.0 && T < Math.min(c.fade0 + 0.2, c.finishAt)) {
+      const fp = this.formPose(T);
+      c.carry.flame += (c.color === 'blue' ? 520 : 380) * ambientDt;
+      while (c.carry.flame >= 1) {
+        c.carry.flame--;
+        let x: number, y: number;
+        if (c.color === 'blue') {
+          if (T < BURST) { x=fp.cx+rr(-40,40); y=fp.cy+rr(-40,40); }
+          else {
+            const body=this.dragonSpine(fp).joints;
+            const q=body[Math.floor(Math.random()*body.length)], d=(Math.random()<.5 ? -1 : 1)*q.r*1.23;
+            x=q.x+Math.cos(q.h)*d; y=q.y+Math.sin(q.h)*d;
+          }
+        } else {
+          const k = Math.floor(Math.random() * 8);
+          [x, y] = guaPos(fp, k, rr(-0.2, 0.2) * fp.R);
+        }
+        const ve = c.color === 'blue' ? 60 : 160;
+        this.em({
+          x: x + rr(-8, 8),
+          y: y + rr(-8, 8),
+          vx: rr(-ve, ve),
+          vy: rr(-ve, ve * 0.4),
+          drag: 2,
+          life: rr(0.2, 0.45),
+          size: c.color === 'blue' ? rr(3, 6) : 3.5,
+          ...(Math.random() < 0.3 ? this.th.spW : this.th.sp),
+          kind: PK.Spark,
+        });
+      }
+    }
+    // 翅尖火星与龙鳞溅水沿着飞行切线向两侧甩开，保留中间的可读空间。
+    if (c.color !== 'purple' && T >= RELEASE && T < c.wall0) {
+      const bird=c.color==='red' ? this.birdPose(T) : null;
+      const scales=!bird ? this.dragonSpine(this.formPose(T)).joints : null;
+      const n=Math.round(9*Math.min(1,ambientDt*60));
+      for (let k=0;k<n;k++) {
+        const side=k%2 ? 1 : -1;
+        const at=scales?.[Math.floor(rr(1,14))];
+        const h=bird?.rot ?? at?.h ?? 0;
+        const [x,y]=bird ? wingPoint(bird,side,rr(.28,1),.73)
+          : [at!.x+Math.cos(h)*side*at!.r,at!.y+Math.sin(h)*side*at!.r];
+        const d=rr(125,356)*side;
+        this.em({ x,y, vx:Math.cos(h)*d-Math.sin(h)*84,vy:Math.sin(h)*d+Math.cos(h)*84,
+          grav:bird ? -157 : 372, drag:1.7, life:rr(.21,.43), size:bird ? rr(4,8) : rr(5,13), sizeEnd:1,
+          a:bird ? .93:.71, ...(bird ? this.th.sp : this.th.fl), kind:bird ? PK.Ember : PK.Dot });
+      }
+    }
+    // 神兽飞过的路线留下火迹／水流，粒子停留约 1 秒，几趟的路线叠在屏上
+    if ((c.color === 'red' || c.color === 'blue') && c.route && T >= RELEASE && T <= RELEASE + c.route.total + 0.02) {
+      const q = c.route.at(T - RELEASE),
+        last = c.lastPos ?? [q.x, q.y],
+        dist = Math.hypot(q.x - last[0], q.y - last[1]),
+        n = Math.min(60, Math.ceil(dist / 22)),
+        spread = c.color === 'red' ? 70 * this.bodyScale : 38 * this.bodyScale;
+      for (let k = 1; k <= n; k++) {
+        const f = k / n,
+          x = last[0] + (q.x - last[0]) * f,
+          y = last[1] + (q.y - last[1]) * f;
+        if (c.color === 'red') {
+          // 火烟：朱红偏橙的烟芯向暗红、焦褐过渡，再加少量发光余烬
+          this.em({
+            x: x + rr(-spread, spread),
+            y: y + rr(-spread, spread) * 0.5,
+            vx: rr(-30, 30),
+            vy: rr(-60, -10),
+            drag: 1.2,
+            life: rr(0.8, 1.2),
+            size: rr(26, 40) * this.bodyScale,
+            sizeEnd: rr(50, 76) * this.bodyScale,
+            a: 1,
+            r: 0.7,
+            g: 0.1,
+            b: 0.02,
+            r1: 0.22,
+            g1: 0.04,
+            b1: 0.02,
+            kind: PK.SmokeShape,
+          });
+          this.em({
+            x: x + rr(-spread, spread),
+            y: y + rr(-spread, spread) * 0.5,
+            vx: rr(-40, 40),
+            vy: rr(-90, -20),
+            drag: 0.8,
+            life: rr(0.8, 1.3),
+            size: rr(3, 6),
+            ...this.th.sp,
+            kind: PK.Ember,
+          });
+        } else {
+          // 水流：青色光团与向外散开的水环
+          // 漩涡段不再放光团，避免叠成大圆盘
+          const coil = !!c.attacks[3] && T >= c.attacks[3].start;
+          if (!coil)
+            this.em({
+              x: x + rr(-spread, spread),
+              y: y + rr(-spread, spread) * 0.5,
+              vx: rr(-20, 20),
+              vy: rr(-20, 20),
+              drag: 1,
+              life: rr(0.8, 1.1),
+              size: rr(60, 100) * this.bodyScale,
+              sizeEnd: 30,
+              r: 0.1,
+              g: 0.7,
+              b: 1.0,
+              a: 0.35,
+              kind: PK.Dot,
+            });
+          if (k % 2 && !coil && !reduced)
+            this.em({
+              x: x + rr(-spread, spread),
+              y,
+              life: 0.58,
+              size: 15,
+              sizeEnd: 88,
+              r: 0.3,
+              g: 1.4,
+              b: 2,
+              a: 0.32,
+              kind: PK.Ring,
+            });
+        }
+      }
+      c.lastPos = [q.x, q.y];
+    }
+    // 朱 3 级火羽雨：凤炸开后火羽从上方落满全屏
+    if (c.rainAt > 0 && T >= c.rainAt && T < c.finishAt + 0.1) {
+      c.carry.tail += 90 * ambientDt;
+      while (c.carry.tail >= 1) {
+        c.carry.tail--;
+        this.em({
+          x: rr(0, PLAY_W),
+          y: rr(-60, 500),
+          vx: rr(-30, 30),
+          vy: rr(260, 520),
+          drag: 0.3,
+          life: rr(0.6, 1),
+          size: rr(5, 8),
+          sizeEnd: 2,
+          ...this.th.sp,
+          kind: PK.Ember,
+        });
+        this.em({
+          x: rr(0, PLAY_W),
+          y: rr(-60, 500),
+          vx: 0,
+          vy: rr(500, 800),
+          drag: 0.3,
+          life: rr(0.3, 0.5),
+          size: 4,
+          ...this.th.sp,
+          kind: PK.Spark,
+        });
+      }
+    }
+    // 着火的敌机
+    for (const [e, until] of c.burning) {
+      if (e.dead || T > until) {
+        c.burning.delete(e);
+        continue;
+      }
+      this.em({
+        x: e.x + rr(-e.radius, e.radius) * 0.7,
+        y: e.y + rr(-e.radius, e.radius * 0.3),
+        vx: rr(-20, 20),
+        vy: rr(-140, -60),
+        drag: 1,
+        life: 0.4,
+        size: rr(12, 22),
+        sizeEnd: 3,
+        a: c.color === 'red' ? 0.7 : 0.5,
+        ...this.th.fl,
+        kind: c.color === 'red' ? PK.Flame : PK.Dot,
+      });
+    }
+  }
+
+  /**
+   * 墨沿火翼、水脊或分叉的雷纹升起。以演出的时间采样，避免高帧率和化形慢镜
+   * 在同一行反复叠墨。弹幕继续按原时机清除，不受画质、落墨位置影响。
+   */
+  private wave(dt: number): void {
+    const w = this.w, c = this.cast!, T = c.age;
+    if (T < WAVE0) return;
+    const compact = w.brush.reducedMotion || this.degraded;
+    const cols = compact ? 5 : 9;
+    const cx = c.glyphs[4].origin[0];
+    while (c.carry.wv / 30 <= Math.min(T - WAVE0, 1.56)) {
+      const t = c.carry.wv++ / 30;
+      const front = PLAY_H + 110 - (PLAY_H + 365) * t / 1.43;
+      for (let i = 0; i < cols; i++) {
+        const x = (i + .5 + rr(-.26, .26)) * PLAY_W / cols;
+        const d = (x - cx) / (PLAY_W * .5);
+        const curl = Math.sin(d * 10 + t * 7);
+        const rise = c.color === 'red' ? 160 * Math.abs(d) - 65
+          : c.color === 'blue' ? 200 * Math.exp(-8 * (d - .46 * Math.sin(6 * t)) ** 2) - 55
+          : 95 * Math.sin(14 * d + 4 * t) + 45 * Math.cos(6 * d - 7 * t);
+        const y = front - rise + curl * 52 + rr(-32, 32);
+        if (y < -120 || y > PLAY_H + 110) continue;
+        const vx = curl * 170 + rr(-80, 80);
+        const radius = (compact ? 76 : 52) * rr(.58, 1.24);
+        w.r.fluid.splat({ x, y, r: radius, vx, vy: rr(-330, -95), ink: this.th.waveInk });
+        this.waveFx(x, y, vx, compact);
+      }
+    }
+    if (Math.floor((T - dt) * 10) !== Math.floor(T * 10)) w.clearBullets(true);
+  }
+
+  draw(): void {
+    const c = this.cast,
+      r = this.w.r;
+    if (!c) {
+      const aim = this.inkAim, link = this.strokeLink;
+      if (aim && link) {
+        const e = aim.target;
+        drawStrokeLock(r.ribbonMid, link.color, e.x, e.y, e.radius, link.remaining,
+          this.w.player.weapon === link.color, this.w.brush.reducedMotion);
+      }
+      return;
+    }
+    const T = c.age,
+      S = r.spell,
+      reduced = this.w.brush.reducedMotion;
+    // 接上时留住原来的笔锋，随首字合拢，击中后向外洇开。
+    const first = c.glyphs[0];
+    if (c.guided && T < first.at + .14 && (c.landed[0] || this.w.targetable(c.guided))) {
+      const t = T - first.at;
+      const spread = reduced ? 0 : -20 * smoothstep(0, first.at, T) + 60 * smoothstep(0, .14, t);
+      drawStrokeLock(r.ribbonMid, c.color, first.aim?.[0] ?? c.guided.x, first.aim?.[1] ?? c.guided.y,
+        c.guided.radius + spread, 1, true, reduced, 1 - smoothstep(0, .14, t));
+    }
+    // 机身可能被神兽或横幅盖住。沿用慢飞的顶层机心，显示当前可以移动的位置。
+    const player = this.w.player;
+    if (!player.focus) {
+      const mark = r.atlas.get('player_focus');
+      const scale = player.hitR / mark.radius;
+      r.top.push(mark, player.x, player.y, 0, scale, scale, 0, 0, 0, 2, 2, 2);
+    }
+    // 字与流体同层，抢先落下的首字也要在当帧绘出，避免积到下一帧叠影。
+    r.fluidReal = T >= Math.min(WAVE0 - .1, first.at - DROP);
+    // 压暗背景（只乘亮度，不去色），火焰才有深色底可以透出来
+    r.mantraDim = 1 - 0.62 * smoothstep(0, 0.2, T) * (1 - smoothstep(1.9, 2.4, T));
+    // 屏幕震动：落定瞬间按各字力度，随后衰减
+    const since = T - c.shakeAt,
+      amp = since < 0.4 && !reduced ? c.shakeAmp * Math.exp(-since * 22) : 0;
+    r.mantraShake[0] = Math.cos(T * 137) * amp;
+    r.mantraShake[1] = Math.sin(T * 173) * amp;
+    // 墨色暗角：只压暗，保留颜色
+    S.vignette =
+      0.7 * (T < 0.15 ? Ease.outCubic(T / 0.15) : 1) * (T > RELEASE ? 1 - clamp((T - RELEASE) / 0.5, 0, 1) : 1);
+    // 立绘笔触
+    if (T >= 0.05 && T < 0.9) {
+      S.stroke = {
+        head: (PLAY_W + 300) * outQuart(clamp((T - 0.05) / 0.12, 0, 1)) - 140,
+        exit: clamp((T - 0.7) / 0.2, 0, 1),
+        alpha: 1,
+        slide: -20 * clamp((T - 0.05) / 0.85, 0, 1),
+      };
+    }
+    // 字
+    const col = c.color,
+      pose = this.birdPose(T),
+      lv = c.level,
+      fp = col === 'red' ? null : this.formPose(T);
+    for (let i = 0; i < 5; i++) {
+      const { at, origin, aim, span, arc } = c.glyphs[i];
+      if (T < at - DROP) continue;
+      const base = i === 4 ? GLYPH_LAST : GLYPH;
+      const u = clamp((T - (at - DROP)) / DROP, 0, 1);
+      const entry = reduced ? 1 : 1.86;
+      let size = base * (u < 1 ? entry + (1 - entry) * backOut(u) : 1);
+      let alpha = u < 1 ? Math.min(1, u * 2.5) : 1;
+      if (u >= 1) size *= 1 + 0.07 * Math.exp(-(T - at) * 25);
+      if (aim) drawSealStrike(r.ribbonMid, col, i, origin, aim, span, T - at, reduced);
+      if (aim && arc && T < at + .18) {
+        const a = 1 - smoothstep(.03, .18, T - at);
+        if (reduced || this.degraded) r.ribbonMid.line(...aim, ...arc, 5, RS.Glow, 1.5, .4, 2.5, a);
+        else drawThunder(r.ribbonMid, arc[0], arc[1], i + 1, T, a, aim);
+      }
+      let [x, y] = origin;
+      let dx = 0,
+        dy = -1,
+        stretch = 1,
+        spread = 0,
+        flash = 0;
+      const heat = 0.1 + 0.13 * lv + (T >= CHARGE ? 0.3 : 0);
+      if (T >= FLY0[i]) {
+        const g = this.glyphNow(i, T);
+        x = g.x;
+        y = g.y;
+        dx = g.dx;
+        dy = g.dy;
+        stretch = 1 + 1.5 * Math.sin(Math.PI * g.fly);
+        spread = 0.35 * Math.sin(Math.PI * g.fly) ** 2;
+        if (i === 4) {
+          size = base * (col === 'red' ? (pose.sx + pose.sy) / 2 : 0.9) * (1 - 0.15 * Math.sin(Math.PI * g.fly));
+          // 敕字收在召唤中心，避免明亮的大字挡住新展开的凤胸或龙首。
+          const dissolve = col === 'purple' ? smoothstep(1.22, 1.4, T) : smoothstep(BURST, RELEASE, T);
+          size *= 1 - .68 * dissolve;
+          alpha *= 1 - dissolve;
+          flash = reduced ? 0 : Math.sin(Math.PI * dissolve) * .8;
+        } else {
+          size = base * (1 - 0.35 * g.fly);
+          alpha = g.fly >= 1 ? clamp(1 - (T - FLY0[i] - FLY[i]) / 0.1, 0, 1) : 1;
+        }
+      }
+      if (alpha > 0.01) S.addGlyph({ cell: i, x, y, size, dx, dy, stretch, alpha, heat, flash, spread });
+      // 结印：字后拖火焰丝带
+      const tr = c.trail[i];
+      if (tr.length > 2 && T >= FLY0[i]) {
+        drawGlyphTrail(r.ribbonMid, col, tr, T, size / base, alpha, reduced || this.degraded);
+      }
+    }
+    // 火墙（蓝为水幕）只跟着第一趟向上的神兽
+    const wallA = T >= RELEASE ? 1 - smoothstep(c.wall0, c.wall0 + 0.3, T) : 0;
+    const light=(.78+1.1*(1-smoothstep(.04,.34,since)))*(reduced ? .32 : 1);
+    if (col === 'red') {
+      const bird = this.birdPose(T);
+      r.relief.illuminate(bird.cx,bird.cy,684,bird.alpha*bird.build*light,2.3,.55,.1);
+      this.phoenix.draw(S.sprites, bird, reduced || this.degraded);
+      this.drawFallingFeathers(S.sprites,bird);
+      drawQuills(S.sprites,r.ribbonTop,c.feathers,T,reduced || this.degraded);
+      // 火舌由两边羽缘扬起，跃动范围与翅膀一起转，不再用横贯全屏的亮带压住敌阵。
+      if (wallA > .01 && T<c.wall0) for (const side of [-1,1]) {
+        const [x,y]=wingPoint(bird,side,.55,.56);
+        S.sprites.add({tex:'zhu-wall',x,y,w:307*bird.sx,h:154*bird.sy,rot:(bird.rot ?? 0)+side*bird.flap,
+          alpha:.62*wallA,seed:side,scroll:T*.29,wob:.022,xwin:[0,1]});
+      }
+    } else if (col === 'blue') {
+      const spine=this.dragonSpine(fp!),head=spine.joints[0];
+      r.relief.illuminate(head.x,head.y,573,spine.reveal*fp!.alpha*light,.14,1.25,1.93);
+      this.dragon.draw(S.sprites, r.ribbonTop, fp!, spine, reduced || this.degraded);
+      if (c.route && T >= RELEASE) {
+        // 3 级漩涡：水环在屏幕中心转紧
+        const v = c.attacks[3];
+        if (v && T >= v.start) {
+          const u = clamp((T - v.start) / (v.end - v.start), 0, 1),
+            fade = 1 - smoothstep(c.fade0, c.fade0 + 0.25, T);
+          drawWhirlpool(r.ribbonMid, PLAY_W / 2, 600, T, u, fade);
+        }
+      }
+    } else {
+      const point=c.thunder!.previous;
+      r.relief.illuminate(point?.[0]??fp!.cx,point?.[1]??fp!.cy,778,
+        light*fp!.alpha*smoothstep(.95,1.35,T),1,.43,2.14);
+      c.thunder!.draw(S,r.ribbonMid,r.ribbonTop,fp!,reduced||this.degraded,reduced);
+    }
+  }
+}

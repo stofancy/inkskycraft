@@ -1,10 +1,11 @@
-// 体积火球：0.5× 分辨率 + 自适应 36–56 步 + 快速单采样自阴影，片元吞吐提升 35–50× 并保留火莲层次。
+// 半分辨率体积烟火。球内积分，密度与受光复用同一份三维噪声。
 import { PLAY_H, PLAY_W } from '../types';
 import type { ExplosionPalette } from '../game/api';
+import type { StormDraw } from './spell';
 import { Program, Target, FS_TRI_VS, fullscreen, type GL } from './util';
 
 const MAX_FIREBALLS = 32;
-const QH = 2.15;
+const QH = 1.95;
 
 const VS = `#version 300 es
 layout(location=0) in vec4 aA;  // x y R t0
@@ -37,9 +38,6 @@ flat in vec4 vB;
 flat in vec4 vC;
 out vec4 o;
 
-float gAge, gSeedA, gRad, gRise, gEro, gSmoke, gRotC, gRotS, gOpen, gLarge;
-vec3 gOff;
-
 vec3 heatCol(float T, float ink) {
   if (vC.y > 0.5 && vC.y < 1.5) {
     vec3 jade = mix(vec3(0.008, 0.16, 0.12), vec3(0.045, 1.2, 0.85), smoothstep(0.12, 0.8, T));
@@ -51,112 +49,65 @@ vec3 heatCol(float T, float ink) {
   c = mix(c, vec3(2.4, 0.79, 0.09), smoothstep(0.60, 0.94, T));
   c = mix(c, vec3(3.4, 2.45, 1.05), smoothstep(1.02, 1.36, T));
   vec3 vermilion = mix(vec3(1.3, 0.055, 0.008) * smoothstep(0.04, 0.6, T), vec3(2.4, 0.72, 0.09), smoothstep(0.72, 1.28, T));
-  return mix(c, vermilion, ink * 0.72);
-}
-
-// 2 次 3D 采样（RG 打包低/中频 + 高频）构成主火莲体积
-float dens(vec3 p, out float fold, out float throat) {
-  if (vC.y > 0.5) {
-    float a = atan(p.y, p.x);
-    p.xy *= 1.0 + (vC.y < 1.5 ? 0.12 * cos(a * 6.0) : 0.15 * sin(a * 3.0 + gSeedA * 8.0));
-    p.z *= vC.y < 1.5 ? 1.25 : 0.84;
-  }
-  vec3 w = (p - vec3(0.0, gRise, 0.0)) / gRad;
-  w.x -= 0.09 * gOpen * sin(gSeedA * 18.0 + w.y * 2.1);
-  vec3 q = vec3(w.x * gRotC - w.z * gRotS, w.y - gAge * 0.18, w.x * gRotS + w.z * gRotC) * 0.34 + gOff;
-  vec2 br = texture(uNoise, q).rg;
-  float broad = br.r;
-  float rolls = br.g;
-  float grain = texture(uNoise, q * 4.8 + 0.73).r;
-  w += vec3(broad - 0.5, rolls - 0.5, grain - 0.5) * vec3(0.26, 0.22, 0.16);
-  float angle = atan(w.y * 1.14, w.x);
-  float petal = sin(angle * 5.0 + gSeedA * 15.0 + 0.9 * w.z + rolls * 2.0);
-  float secondary = sin(angle * 3.0 - gSeedA * 21.0);
-  float radial = length(vec2(w.x, w.y * 1.13));
-  float ring = mix(0.34, 0.67, gOpen) + 0.050 * petal * gLarge + 0.052 * secondary + (broad - 0.5) * 0.18;
-  float curl = 0.15 * sin(angle * 5.0 + gSeedA * 15.0 + 0.7) + 0.11 * secondary + 0.10 * w.y;
-  float tube = mix(0.39, 0.28, gOpen) + (rolls - 0.5) * 0.085;
-  float rim = tube - length(vec2(radial - ring, (w.z - curl) * 0.82));
-  rim += 0.09 * gLarge * gOpen * pow(max(petal, 0.0), 3.0) * smoothstep(0.40, 0.80, radial);
-  vec3 crownP = w - vec3(-0.13 * gLarge, 0.47 + 0.08 * secondary, -0.17);
-  crownP.x += 0.11 * sin(w.y * 3.0 + gSeedA * 6.0);
-  float crown = (0.46 - length(crownP * vec3(0.89, 1.35, 1.03)) + (broad - 0.5) * 0.30 + (rolls - 0.5) * 0.13) * (0.65 + 0.35 * gSmoke);
-  float back = 0.34 - length((w - vec3(0.07, -0.10, -0.29)) * vec3(1.0, 1.08, 1.1)) - gOpen * 0.08;
-  float shape = min(max(rim, max(crown, back)), length(vec3(w.x * 1.06, (w.y + 0.04) * 1.22, (w.z - 0.32) * 0.63)) - mix(0.06, 0.38, gOpen));
-  float detail = (rolls - 0.5) * 0.20 + (grain - 0.5) * 0.14;
-  float erosion = gEro * (0.10 + 0.21 * (1.0 - rolls));
-  fold = clamp(0.55 + (rolls - 0.5) * 1.7 + (grain - 0.5) * 0.55, 0.0, 1.0);
-  float inner = 1.0 - smoothstep(ring - 0.08, ring + 0.13, radial);
-  float crease = pow(1.0 - abs(sin(rolls * 10.0 + w.z * 2.2 + radial * 1.4)), 2.0);
-  throat = clamp(inner * (0.20 + 0.80 * crease) + crease * 0.13, 0.0, 1.0) * (0.68 + 0.32 * (1.0 - smoothstep(-0.26, 0.24, w.z)));
-  return smoothstep(-0.016, 0.105, shape + detail - erosion) * (0.66 + 0.34 * fold);
-}
-
-// 轻量单采样自阴影密度估计（省去每步 6 次 3D 采样与多次 atan/sin）
-float densShadow(vec3 p) {
-  vec3 w = (p - vec3(0.0, gRise, 0.0)) / gRad;
-  float d = length(w * vec3(1.0, 1.08, 1.0));
-  if (d > 1.35) return 0.0;
-  vec3 q = vec3(w.x * gRotC - w.z * gRotS, w.y - gAge * 0.18, w.x * gRotS + w.z * gRotC) * 0.34 + gOff;
-  vec2 br = texture(uNoise, q).rg;
-  float shell = mix(0.85, 1.12, gOpen) - d + (br.r - 0.5) * 0.45 + (br.g - 0.5) * 0.2 - gEro * 0.25;
-  return smoothstep(-0.05, 0.28, shell);
+  return mix(c, vermilion, ink * 0.30);
 }
 
 void main() {
   float age = uTime - vA.w;
-  float dur = vB.x;
-  float u = age / dur;
+  float u = age / vB.x;
   if (u < 0.0 || u >= 1.0) discard;
-  float ink = vB.z, power = vB.w;
-  gAge = age; gSeedA = vB.y;
-  gLarge = smoothstep(32.0, 105.0, vA.z);
-  gOff = vec3(fract(vB.y * 7.31), fract(vB.y * 3.17), fract(vB.y * 5.53));
-  float ang = age * 0.20 * (vB.y > 0.5 ? 1.0 : -1.0);
-  gRotC = cos(ang); gRotS = sin(ang);
-  float burst = 1.0 - exp(-age * 13.0);
-  gOpen = smoothstep(0.025, 0.36, u);
-  gRad = mix(0.18, 0.81, burst) + 0.27 * smoothstep(0.08, 0.48, u);
-  gRise = 0.28 * smoothstep(0.12, 0.9, u);
-  gEro = smoothstep(0.52, 1.0, u);
-  gSmoke = smoothstep(0.12, 0.58, u);
-  float heat = exp(-u * mix(3.3, 3.8, ink)) * (1.0 - smoothstep(0.64, 0.93, u));
+  float seed = vB.y, ink = vB.z;
+  vec3 origin = fract(seed * vec3(7.31, 3.17, 5.53));
+  // 爆心骤然扩张，外缘减速后烟气开始抬升。
+  float front = 1.0 - exp(-23.0 * age);
+  float smoke = smoothstep(0.075, 0.55, u);
+  float lift = smoothstep(0.085, 1.0, u);
+  float radius = 0.19 + 0.74 * front + 0.18 * smoke;
+  vec2 drift = vec2((seed - 0.5) * 0.55, 0.61) * lift;
+  vec2 p = (vec2(vQ.x, -vQ.y) * ${QH.toFixed(2)} - drift) / radius;
+  p.y *= mix(1.07, 0.90, smoke);
+  float r2 = dot(p, p);
+  if (r2 >= 1.82) discard;
+  float zh = sqrt(1.82 - r2);
+  int steps = int(vC.x);
+  float ds = 2.0 * zh / float(steps);
+  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  vec3 albedo = mix(vec3(0.175,0.138,0.113), vec3(0.094,0.092,0.091), ink);
+  if (vC.y > 0.5) albedo = vC.y < 1.5 ? vec3(0.054,0.14,0.122) : vec3(0.126,0.071,0.162);
+  float heat = 1.0 - smoothstep(0.022, 0.48, u);
+  float erosion = 0.31 * smoothstep(0.23, 0.96, u);
+  vec3 sum = vec3(0.0);
+  float trans = 1.0;
+  // 边缘的灰烬先冷却。让浓烟沿纵深成团，光从烟团间的缝隙穿出。
+  vec3 q0 = origin + vec3(0.0,-u * 0.43,age * 0.14);
+  vec2 eddy = texture(uNoise, q0 + vec3(p * 0.63,0.12)).rg - 0.5;
+  vec2 curls = texture(uNoise, q0 + vec3(p * 2.31 + eddy * 0.46,0.14)).rg - 0.5;
+  float ash = dot(eddy, vec2(1.76,1.2)) + dot(curls, vec2(0.82,0.53));
+  float crust = smoothstep(-0.13,0.46,ash + r2 * 0.43 - 0.21) * front;
 
-  vec2 pxy = vec2(vQ.x, -vQ.y) * ${QH.toFixed(2)};
-  float bound = gRad * 1.65;
-  vec2 offset = pxy - vec2(0.0, gRise);
-  float zh2 = bound * bound - dot(offset, offset);
-  if (zh2 <= 0.0) discard;
-  float zh = sqrt(zh2);
-  int N = int(vC.x);
-  float ds = 2.0 * zh / float(N);
-  float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  vec3 albedo = mix(vec3(0.11, 0.075, 0.055), vec3(0.025, 0.030, 0.034), ink);
-  if (vC.y > 0.5) albedo = vC.y < 1.5 ? vec3(0.018, 0.065, 0.055) : vec3(0.055, 0.022, 0.074);
-  vec3 S = vec3(0.0);
-  float Tr = 1.0;
-  float kExt = mix(5.0, 7.2, gSmoke);
-  for (int i = 0; i < 64; i++) {
-    if (i >= N) break;
-    vec3 p = vec3(pxy, zh - (float(i) + jit) * ds);
-    float fold, throat;
-    float rho = dens(p, fold, throat);
-    if (rho < 0.005) continue;
-    float a = 1.0 - exp(-rho * kExt * ds);
-    float Tt = heat * (0.045 + 2.65 * throat) * (0.65 + 0.55 * fold);
-    float dl = densShadow(p + uSun * 0.24 * gRad);
-    float dif = clamp(0.50 + (rho - dl) * 1.65, 0.0, 1.0) * exp(-dl * 1.45);
-    float up = clamp((p.y - gRise) / gRad * 0.5 + 0.5, 0.0, 1.0);
-    vec3 sm = albedo * (uAmb * (0.42 + 0.43 * up) + uSunCol * dif * 1.85);
-    sm += vec3(0.32, 0.045, 0.006) * heat * throat * (1.0 - dif) * 0.16;
-    vec3 em = heatCol(Tt, ink) * power * 0.82;
-    S += Tr * a * (em + sm);
-    Tr *= 1.0 - a;
-    if (Tr < 0.022) break;
+  for (int i = 0; i < 20; ++i) {
+    if (i >= steps) break;
+    vec3 w = vec3(p, zh - (float(i) + jitter) * ds);
+    vec3 q = q0 + w * 0.52;
+    vec2 billow = texture(uNoise, q).rg - 0.5;
+    vec2 folds = texture(uNoise, q * 3.83 + billow.r * 0.26 - vec3(0.0, u, 0.0)).rg - 0.5;
+    float d = length(w);
+    float shape = 0.82 - d + ash * 0.28 + dot(billow,vec2(0.83,0.51)) + dot(folds,vec2(0.43,0.2));
+    float rho = smoothstep(-0.045,0.17,shape - erosion) * (0.74 + billow.g * 0.44);
+    if (rho < 0.004) continue;
+    float a = 1.0 - exp(-rho * ds * (4.0 + 3.8 * crust));
+    float shadow = texture(uNoise, q + uSun * 0.115).r - 0.5;
+    float sun = clamp(0.26 + dot(w,uSun) * 0.58 + (billow.r-shadow) * 2.5,0.0,1.0);
+    vec3 soot = albedo * (uAmb * 0.43 + uSunCol * sun * sun * 1.84);
+    float temperature = heat * max(0.0, 2.0 - d * 1.97 - billow.g * 1.38 + folds.r * 1.39
+      + 0.76 * (1.0-front) - 0.34 * smoke - 1.74 * crust);
+    vec3 flame = heatCol(temperature, ink) * vB.w * smoothstep(0.01,0.18,temperature);
+    sum += trans * a * (soot + flame);
+    trans *= 1.0 - a;
+    if (trans < 0.025) break;
   }
-  float fade = 1.0 - smoothstep(0.82, 1.0, u);
-  float A = (1.0 - Tr) * fade * mix(0.93, 0.98, ink);
-  o = vec4(S * fade, A);
+  float fade = (1.0 - smoothstep(0.32, 0.99, u)) * (1.0 - 0.27 * smoke);
+  o = vec4(sum, 1.0 - trans) * fade;
 }`;
 
 const COMP = `#version 300 es
@@ -165,6 +116,38 @@ uniform sampler2D uTex;
 in vec2 vUv;
 out vec4 o;
 void main() { o = texture(uTex, vUv); }`;
+
+// 八卦阵的雷云与爆烟共用体噪声和半分辨率缓冲。云环随阵眼收卷，亮边追随亮起的卦位。
+const STORM = `#version 300 es
+precision highp float;
+precision highp sampler3D;
+uniform sampler3D uNoise;
+uniform vec4 uCloud;
+uniform vec3 uSpin;
+in vec2 vUv;
+out vec4 o;
+void main(){
+  vec2 p=(vec2(vUv.x,1.-vUv.y)*vec2(${PLAY_W.toFixed(1)},${PLAY_H.toFixed(1)})-uCloud.xy)/uCloud.z;
+  float d=length(p);
+  if(d<.42||d>1.68){o=vec4(0);return;}
+  float t=uSpin.x, phi=1.36*d-.95*t;
+  vec2 q=mat2(cos(phi),sin(phi),-sin(phi),cos(phi))*p;
+  vec2 a=texture(uNoise,vec3(.53*q,.26*t)).rg;
+  vec2 b=texture(uNoise,vec3(q*.94+.43*a,.47*t+.4)).rg;
+  vec2 c=texture(uNoise,vec3(q*3.8-.34*b,.63*t)).rg;
+  float f=dot(a,vec2(.39,.16))+dot(b,vec2(.19,.135))+dot(c,vec2(.083,.042));
+  float density=f-.35-1.26*pow(abs(d-1.03+.2*(b.y-.5)),2.);
+  float vapor=smoothstep(-.15,.32,density);
+  float rim=exp(-110.*pow(abs(density-.062),2.));
+  float light=dot(p/d,vec2(cos(uSpin.y),sin(uSpin.y)));
+  float flash=uSpin.z*(.32+.95*smoothstep(.25,1.,light));
+  vec3 color=mix(vec3(.008,.0015,.022),vec3(.071,.024,.158),.42+f*.47);
+  color+=vec3(.13,.068,.222)*rim*(.81+c.g);
+  color+=vec3(.46,.203,1.08)*flash*(rim*.72+c.x*.33);
+  color+=vec3(.76,.48,.23)*pow(rim,3.)*smoothstep(.59,.83,c.y)*(.45+flash);
+  float alpha=vapor*.89*uCloud.w*smoothstep(.42,.75,d)*(1.-smoothstep(1.38,1.68,d));
+  o=vec4(color*alpha,alpha);
+}`;
 
 interface Ball { x: number; y: number; R: number; t0: number; dur: number; seed: number; ink: number; power: number; steps: number; palette: number }
 
@@ -224,6 +207,7 @@ function makeNoise(gl: GL): WebGLTexture {
 
 export class FireballSystem {
   private prog: Program;
+  private storm: Program;
   private comp: Program;
   private vao: WebGLVertexArrayObject;
   private vbo: WebGLBuffer;
@@ -240,6 +224,7 @@ export class FireballSystem {
 
   constructor(readonly gl: GL) {
     this.prog = new Program(gl, VS, FS);
+    this.storm = new Program(gl, FS_TRI_VS, STORM);
     this.comp = new Program(gl, FS_TRI_VS, COMP);
     this.noise = makeNoise(gl);
     this.target = new Target(gl, 8, 8, 'rgba16f');
@@ -262,7 +247,7 @@ export class FireballSystem {
 
   spawn(time: number, x: number, y: number, R: number, dur: number, seed: number, ink = 0, power = 1, palette: ExplosionPalette = 'fire'): void {
     if (this.balls.length >= MAX_FIREBALLS) this.balls.shift();
-    const steps = Math.max(30, Math.min(58, Math.round((40 + Math.min(R, 140) * 0.12) * this.quality)));
+    const steps = Math.max(8, Math.min(20, Math.round((9 + R * .075) * this.quality)));
     this.balls.push({ x, y, R, t0: time, dur, seed, ink, power, steps, palette: palette === 'cyan' ? 1 : palette === 'violet' ? 2 : 0 });
   }
 
@@ -274,7 +259,8 @@ export class FireballSystem {
       const b = B[i];
       const u = (time - b.t0) / b.dur;
       if (u < 0 || u >= 1) continue;
-      const h = Math.exp(-u * 3.2) * b.power;
+      if (u >= .56) continue;
+      const h = Math.exp(-u * 5.8) * b.power;
       const rad = b.R * (0.9 + 0.8 * Math.min(1, u * 3));
       if (b.palette === 1) fn(b.x, b.y, rad, 0.12 * h, 1.0 * h, 0.72 * h);
       else if (b.palette === 2) fn(b.x, b.y, rad, 0.7 * h, 0.16 * h, 1.1 * h);
@@ -283,7 +269,7 @@ export class FireballSystem {
     }
   }
 
-  draw(time: number, scene: Target): void {
+  draw(time: number, scene: Target, sky:StormDraw|null): void {
     const B = this.balls;
     let w = 0;
     for (let i = 0; i < B.length; i++) {
@@ -291,7 +277,7 @@ export class FireballSystem {
       if (dt < b.dur && dt > -0.5) B[w++] = b;
     }
     B.length = w;
-    if (!w) return;
+    if (!w && !sky) return;
     const D = this.data;
     let n = 0;
     for (let i = 0; i < w; i++) {
@@ -300,19 +286,26 @@ export class FireballSystem {
       const o = n++ * 12;
       D[o] = b.x; D[o + 1] = b.y; D[o + 2] = b.R; D[o + 3] = b.t0;
       D[o + 4] = b.dur; D[o + 5] = b.seed; D[o + 6] = b.ink; D[o + 7] = b.power;
-      D[o + 8] = b.steps; D[o + 9] = b.palette; D[o + 10] = 0; D[o + 11] = 0;
+      D[o + 8] = w > 10 ? 8 : b.steps; D[o + 9] = b.palette; D[o + 10] = 0; D[o + 11] = 0;
     }
-    if (!n) return;
+    if (!n && !sky) return;
     const gl = this.gl;
     this.target.bind([0, 0, 0, 0]);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, 0, n * 12);
-    this.prog.use().set('uView', PLAY_W, PLAY_H).set('uTime', time).set('uSun', this.sun).set('uSunCol', this.sunCol).set('uAmb', this.amb).tex('uNoise', this.noise, gl.TEXTURE_3D);
-    gl.bindVertexArray(this.vao);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
-    gl.bindVertexArray(null);
+    if (sky) {
+      this.storm.use().tex('uNoise',this.noise,gl.TEXTURE_3D)
+        .set('uCloud',sky.x,sky.y,sky.r,sky.alpha).set('uSpin',sky.age,sky.angle,sky.flash);
+      fullscreen(gl);
+    }
+    if (n) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, 0, n * 12);
+      this.prog.use().set('uView', PLAY_W, PLAY_H).set('uTime', time).set('uSun', this.sun).set('uSunCol', this.sunCol).set('uAmb', this.amb).tex('uNoise', this.noise, gl.TEXTURE_3D);
+      gl.bindVertexArray(this.vao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+      gl.bindVertexArray(null);
+    }
     scene.bind();
     this.comp.use().tex('uTex', this.target.tex);
     fullscreen(gl);

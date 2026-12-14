@@ -1,160 +1,108 @@
-// 素材音频入口：流式 BGM + 全套高保真 SFX/语音 + 双总线子弹时间混音。
-// 离线合成工具（playEv/scheduleSteps/makeSongOut）独立导出，Vite 自动 Tree-Shake 出主游戏包。
-import type { BeatInfo, GameAudio, MusicId, Sfx } from '../types';
-import { buildGraph, type Graph } from './engine';
-import { playSfx, SFX_LIMITS } from './sfx';
+import type { GameAudio, MusicId } from '../types';
+import { DEFAULT_SETTINGS } from '../types';
+import { buildGraph, updateFocus, type Graph } from './engine';
+import { MUSIC_MAP } from './materials';
 import { SampleAudio } from './samples';
 
-export { playEv, scheduleSteps, makeSongOut } from './offline';
-
-/** 轻量曲目 BPM 常量表，避免主游戏打包 354 行离线曲谱 songs.ts。 */
-const SONG_BPM: Record<MusicId, number> = {
-  title: 72,
-  stage1: 110,
-  stage2: 96,
-  stage3: 132,
-  boss: 140,
-  finalboss: 150,
-  clear: 100,
-  gameover: 60,
-  ending: 84,
-};
-
-const MAX_GLOBAL_VOICES = 28;
-
 export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null } {
-  let G: Graph | null = null;
-  let samples: SampleAudio | null = null;
-  let wanted: MusicId | null = null;
   let ctx: AudioContext | null = null;
-  let vols = { master: 0.8, music: 0.7, sfx: 0.9 };
-  let slow = -1;
+  let graph: Graph | null = null;
+  let samples: SampleAudio | null = null;
+  let loading: Promise<void> | undefined;
   let pending: { id: MusicId | null; fade: number } | null = null;
-  const last: Record<string, number> = {};
-  const live: Record<string, number[]> = {};
-  const globalLive: number[] = [];
-  let initP: Promise<void> | null = null;
+  let musicPaused = false;
+  let { masterVol, musicVol, sfxVol, voiceEnabled } = DEFAULT_SETTINGS;
+  let slow = 0;
 
-  const applyVols = () => {
-    if (!G) return;
-    const t = G.ctx.currentTime;
-    G.master.gain.setTargetAtTime(0.9 * vols.master, t, 0.03);
-    G.musicIn.gain.setTargetAtTime(0.2 * vols.music, t, 0.03);
-    G.sfxIn.gain.setTargetAtTime(0.85 * vols.sfx, t, 0.03);
-    G.heroBus.gain.setTargetAtTime(vols.sfx, t, 0.03);
-    G.sfxWet.gain.setTargetAtTime(vols.sfx, t, 0.03);
-    samples?.setMusicVolume(vols.music);
-  };
+  function applyVolumes() {
+    if (!graph) return;
+    const t = graph.ctx.currentTime;
+    graph.master.gain.setTargetAtTime(.94 * masterVol, t, .02);
+    graph.musicIn.gain.setTargetAtTime(musicVol, t, .02);
+    graph.heroBus.gain.setTargetAtTime(sfxVol, t, .02);
+    graph.sfxIn.gain.setTargetAtTime(sfxVol * (1 - .45 * slow), t, .035);
+    // 音效调小时同步减轻对配乐的压低，包含正在播放的长提示。
+    const duck = Math.min(1, sfxVol / DEFAULT_SETTINGS.sfxVol);
+    if (duck !== graph.musicDuck) {
+      graph.musicDuck = duck;
+      if (t < graph.mixUntil) updateFocus(graph);
+    }
+  }
 
-  const startMusic = (id: MusicId | null, fade: number) => {
-    if (!G || !ctx) return;
-    if (!id) { samples?.stopMusic(fade); return; }
-    if (!samples?.music(id, fade)) samples?.silence(`music:${id}`);
-  };
+  function pause() {
+    samples?.pauseMusic();
+    if (ctx && ctx.state !== 'closed') void ctx.suspend();
+  }
+  function resume() {
+    if (document.hidden) return;
+    if (ctx?.state === 'suspended') void ctx.resume().catch(() => {});
+    if (!musicPaused) samples?.resumeMusic();
+  }
 
-  const api: GameAudio & { diagnostics(): SampleAudio | null } = {
+  return {
     diagnostics: () => samples,
     init() {
-      if (initP) {
-        if (ctx?.state === 'suspended') void ctx.resume();
-        samples?.resumeMusic();
-        return initP;
+      if (loading) {
+        resume();
+        return loading;
       }
-      initP = (async () => {
-        const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        ctx = new AC({ latencyHint: 'interactive' });
-        G = buildGraph(ctx);
-        samples = new SampleAudio(G);
-        applyVols();
-        if (ctx.state === 'suspended') { try { await ctx.resume(); } catch { /* 需要用户手势 */ } }
-        document.addEventListener('visibilitychange', () => {
-          if (!document.hidden && ctx?.state === 'suspended') void ctx.resume();
-        });
-        // BGM 为流式播放，首曲零等待立刻启动
-        if (pending) { startMusic(pending.id, pending.fade); pending = null; }
-        else if (wanted) startMusic(wanted, 0.6);
-        await samples.load();
-      })();
-      return initP;
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      ctx = new AC({ latencyHint: 'interactive' });
+      graph = buildGraph(ctx);
+      samples = new SampleAudio(graph);
+      applyVolumes();
+      document.addEventListener('visibilitychange', () => document.hidden ? pause() : resume());
+      window.addEventListener('pagehide', pause);
+      window.addEventListener('pageshow', resume);
+      if (document.hidden) pause();
+      else resume();
+      if (pending) samples.music(pending.id, pending.fade);
+      if (musicPaused) samples.pauseMusic();
+      pending = null;
+      return loading = samples.load();
     },
-    sfx(id: Sfx, opts) {
-      if (!G || !ctx) return;
-      if (ctx.state === 'suspended') void ctx.resume();
-      const now = ctx.currentTime;
-
-      // 清理全局活跃声部，控制总复音上限
-      let gw = 0;
-      for (let i = 0; i < globalLive.length; i++) if (globalLive[i] > now) globalLive[gw++] = globalLive[i];
-      globalLive.length = gw;
-
-      const lim = SFX_LIMITS[id];
-      const priority = id === 'player_die' || id === 'warning' || id === 'seal' || id === 'extend' || id.startsWith('bomb') || id.startsWith('menu_') || id.startsWith('move:');
-      if (!priority && globalLive.length >= MAX_GLOBAL_VOICES) return;
-
-      if (lim) {
-        if (now - (last[id] ?? -9) < lim.gap) return;
-        const l = (live[id] ??= []);
-        let lw = 0;
-        for (let i = 0; i < l.length; i++) if (l[i] > now) l[lw++] = l[i];
-        l.length = lw;
-        if (l.length >= lim.max) return;
-        l.push(now + lim.life);
-        last[id] = now;
-        globalLive.push(now + Math.min(lim.life, 0.45));
-      } else {
-        globalLive.push(now + 0.35);
-      }
-
-      try {
-        if (samples?.sfx(id, opts)) return;
-        const fallback =
-          id.startsWith('move:') ? (id === 'move:guard' ? 'seal' : 'slash')
-          : id.startsWith('companion:') ? 'item'
-          : id.startsWith('boss:') ? 'warning'
-          : id.startsWith('bomb_') ? 'bomb'
-          : id === 'item_bomb' || id === 'item_ink' ? 'item'
-          : id === 'counter_success' ? 'seal'
-          : id === 'counter_fail' ? 'menu_back'
-          : id === 'skill_unlock' ? 'extend'
-          : id === 'boss_part' ? 'explode_m'
-          : id === 'bullet_time' ? 'brush_start'
-          : id.startsWith('hit_') && id !== 'hit_armor' ? 'hit'
-          : id;
-        samples?.fallback(id, fallback);
-        playSfx(G, fallback as Sfx, now + 0.005, opts);
-      } catch { /* 忽略 */ }
+    sfx(id, opts) {
+      if (!samples || document.hidden || sfxVol <= 0 || (opts?.vol ?? 1) <= 0) return;
+      if (ctx?.state === 'suspended') resume();
+      samples.sfx(id, opts, voiceEnabled);
     },
-    music(id, fadeSec = 1) {
-      wanted = id;
-      if (!G) { pending = { id, fade: fadeSec }; return; }
-      if (id && samples?.playing?.id === id) return;
-      startMusic(id, fadeSec);
+    music(id, fade = 1) {
+      musicPaused = false;
+      if (!samples) pending = { id, fade };
+      else samples.music(id, fade);
     },
-    setSlowmo(a) {
-      const clamped = Math.max(0, Math.min(1, a));
-      // 脏检查：避免每帧 60Hz × 3 次无效 AudioParam 调度
-      if (Math.abs(clamped - slow) < 0.004) return;
-      slow = clamped;
-      if (!G) return;
-      const t = G.ctx.currentTime;
-      const top = Math.min(20000, G.ctx.sampleRate * 0.45);
-      G.lp.frequency.setTargetAtTime(top * Math.pow(820 / top, slow), t, 0.08);
-      G.revOut.gain.setTargetAtTime(0.42 + 0.65 * slow, t, 0.1);
-      G.det.offset.setTargetAtTime(-130 * slow, t, 0.1);
-      samples?.setSlowmo(slow);
+    setMusicPaused(paused) {
+      // 暂停菜单可继续发声。切回标签页、再次解锁音频都要保留菜单的暂停状态。
+      musicPaused = paused;
+      if (paused) samples?.pauseMusic();
+      else samples?.resumeMusic();
+    },
+    setSlowmo(amount) {
+      const v = Math.max(0, Math.min(1, amount));
+      if (!graph || Math.abs(v - slow) < .004) return;
+      slow = v;
+      const t = graph.ctx.currentTime;
+      const top = Math.min(20000, graph.ctx.sampleRate * .45);
+      graph.lp.frequency.setTargetAtTime(top * Math.pow(1500 / top, slow), t, .07);
+      graph.sfxIn.gain.setTargetAtTime(sfxVol * (1 - .45 * slow), t, .035);
     },
     setBrushLoop(active, speed = 0) {
       samples?.setBrushLoop(active, speed);
     },
-    setVolumes(m, mu, s) { vols = { master: m, music: mu, sfx: s }; applyVols(); },
-    beat(): BeatInfo {
-      if (G && ctx && samples?.playing) {
-        const track = samples.playing, bpm = SONG_BPM[track.id] ?? 110;
-        const beat = ((ctx.currentTime - track.started) * bpm) / 60 % 4;
-        return { beat, phase: beat % 1, bpm };
-      }
-      return { beat: 0, phase: 0, bpm: 100 };
+    setVolumes(m, mu, s, voices = voiceEnabled) {
+      masterVol = m;
+      musicVol = mu;
+      sfxVol = s;
+      if (voiceEnabled && !voices) samples?.stopVoice();
+      voiceEnabled = voices;
+      applyVolumes();
+    },
+    beat() {
+      const track = samples?.playing;
+      if (!track) return { beat: 0, phase: 0, bpm: 100 };
+      const bpm = MUSIC_MAP[track.id].bpm;
+      const beat = (track.deck.el.currentTime * bpm) / 60 % 4;
+      return { beat, phase: beat % 1, bpm };
     },
   };
-  return api;
 }

@@ -1,4 +1,5 @@
 import type { SpriteDef } from './types';
+import { ZHUQUE_PARTS } from './zhuque';
 import { PAL, brushStroke, inkOutline, goldTrim, glowDot, symmetric, pathFrom } from './style';
 import type { Pt } from './style';
 import { plate, line, groove, dots, feather, ellipsePath, bevel, litFill, bboxOf } from './b1_helpers';
@@ -180,4 +181,46 @@ const missile: SpriteDef = {
   },
 };
 
-export const PLAYER_SPRITES: SpriteDef[] = [player, missile];
+// 白芯与碰撞半径一致，留一层浓墨，弹幕和泼墨掠过时仍能定位。
+const focus: SpriteDef = {
+  id: 'player_focus', w: 34, h: 34, radius: 3.2,
+  draw(ctx) {
+    ctx.fillStyle = '#051216';
+    ctx.beginPath(); ctx.arc(0, 0, 7.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fffef1';
+    ctx.beginPath(); ctx.arc(0, 0, this.radius!, 0, Math.PI * 2); ctx.fill();
+  },
+};
+
+// 常态只取神兽原画中的一小片，在通用图集内烘焙，飞羽不再用实色三角片拼成。
+const plume: SpriteDef = {
+  id:'player_plume', w:24, h:64, image:'art/vfx/bomb/phoenix.webp',
+  articulate(c,img) {
+    const w=img.width/2, h=img.height/2;
+    c.drawImage(img,w,h,w,h,-32,-32,64,64);
+  },
+  glow(c) {
+    c.strokeStyle='#ff9c27';
+    c.lineWidth=1.7;
+    c.beginPath(); c.moveTo(-2,-28); c.bezierCurveTo(6,-8,-3,12,-3,27); c.stroke();
+  },
+  draw(c) {
+    c.fillStyle='#bb3412';
+    c.beginPath(); c.moveTo(0,-30); c.bezierCurveTo(12,0,8,9,-4,29);
+    c.bezierCurveTo(-7,11,-10,-8,0,-30); c.fill();
+  },
+};
+const wardHead: SpriteDef = {
+  id:'player_ward_head', w:48, h:48, image:'art/vfx/bomb/azure.webp',
+  draw(c) { glowDot(c,0,0,19,PAL.gold,.8); },
+};
+const wardBody: SpriteDef = {
+  id:'player_ward_body', w:32, h:32, frames:2, image:'art/vfx/bomb/loong.webp',
+  articulate(c,img,frame) {
+    const w=img.width/2, h=img.height/2;
+    c.drawImage(img,w*frame,0,w,h,-16,-16,32,32);
+  },
+  draw(c) { glowDot(c,0,0,14,'#52e8bf',.65); },
+};
+
+export const PLAYER_SPRITES: SpriteDef[] = [player, missile, focus, plume, wardHead, wardBody, ...ZHUQUE_PARTS];

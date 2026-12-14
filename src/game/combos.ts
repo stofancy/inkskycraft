@@ -6,10 +6,10 @@ interface Event { kind: ComboEvent; source?: DamageSource; time: number; serial:
 export interface ComboMove { id: string; name: string; sequence: ComboEvent[]; window: number; cost: number; description: string; talent?: string }
 
 export const COMBO_MOVES: ComboMove[] = [
-  { id: 'drawcut', name: '跟笔追击', sequence: ['shoot', 'brushRelease'], window: 2.2, cost: 0.08, description: '命中 → 收笔：赤燕沿预示线追击', talent: 'W1' },
-  { id: 'jade', name: '收笔护航', sequence: ['focus', 'brushRelease'], window: 3.5, cost: 0.06, description: '集中 → 收笔：老盾展开有限护盾', talent: 'Q2' },
-  { id: 'prison', name: '圈封标记', sequence: ['brushRelease', 'seal'], window: 1, cost: 0.12, description: '收笔成封：墨鸢标记有效敌人', talent: 'W2' },
-  { id: 'lance', name: '标记追雷', sequence: ['focus', 'weaponChange', 'shoot'], window: 2.5, cost: 0.08, description: '集中 → 换色 → 命中：墨鸢指向目标', talent: 'T1' },
+  { id: 'drawcut', name: '跟笔追击', sequence: ['shoot', 'brushRelease'], window: 2.2, cost: 0, description: '命中 → 收笔：赤燕追击', talent: 'W1' },
+  { id: 'jade', name: '收笔护航', sequence: ['focus', 'brushRelease'], window: 3.5, cost: 0, description: '集中 → 收笔：老盾挡六发普通弹', talent: 'Q2' },
+  { id: 'prison', name: '圈封标记', sequence: ['brushRelease', 'seal'], window: 1, cost: 0, description: '画圈封敌：墨鸢标记敌人', talent: 'W2' },
+  { id: 'lance', name: '标记追雷', sequence: ['focus', 'weaponChange', 'shoot'], window: 2.5, cost: 0, description: '集中 → 换色 → 命中：墨鸢标记敌人', talent: 'T1' },
 ];
 
 /** 预按序列长度降序排列，避免每次 record() 分配并重排数组。 */
@@ -65,16 +65,13 @@ export class ComboSystem {
       if (move.talent && !this.progression.has(move.talent)) continue;
       if ((this.cooldown.get(move.id) ?? 0) > this.time) continue;
       if (!this.match(move)) continue;
-      if (this.w.player.ink < move.cost) continue;
       if (!this.execute(move)) continue;
-      this.w.player.ink -= move.cost;
       this.cooldown.set(move.id, this.time + 3.5);
       this.lastName = move.name;
       this.lastTimer = 2.6;
       this.total++;
-      this.w.ui.popup(this.w.player.x, this.w.player.y - 95, `${move.name}！`, 'seal');
-      if (move.talent) this.progression.trigger(move.talent);
-      this.w.fx.shake(0.1);
+      // 标记追雷在首雷真正击中标记时计数，落标本身不抢占重击冷却。
+      if (move.talent && move.id !== 'lance') this.progression.trigger(move.talent);
       this.progression.grant('combat', 2);
       return move.id;
     }
@@ -101,8 +98,8 @@ export class ComboSystem {
     switch (move.id) {
       case 'drawcut': return this.companions.burst('chiyan', 1);
       case 'jade': return this.companions.burst('laodun', 1);
-      case 'prison':
-      case 'lance': return this.companions.burst('moyuan', 1);
+      case 'prison': return this.companions.burst('moyuan', 1);
+      case 'lance': return this.companions.burst('moyuan', 1, this.w.player.thunderLock);
     }
     return false;
   }

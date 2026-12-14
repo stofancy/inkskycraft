@@ -1,6 +1,7 @@
 // 道具：浮游反弹（P/武器/炸弹等）、下落（金印奖牌）、自动吸附（子弹化成的金）。
 import { PLAY_H, PLAY_W, type WeaponColor } from '../types';
 import type { ItemKind } from './enemy';
+import { Rng } from '../core/math';
 
 export type ItemType = ItemKind | 'gold';
 
@@ -9,16 +10,23 @@ export class Item {
   age = 0;
   dead = false;
   homing = false;
+  reeled = false;
   constructor(readonly kind: ItemType) {}
 }
 
-const WEAPON_CYCLE: WeaponColor[] = ['red', 'blue', 'purple'];
 const SPRITE: Record<ItemType, string> = {
   p: 'item_p', weapon: 'item_red', bomb: 'item_bomb', missile: 'item_missile', medal: 'item_medal', ink: 'item_ink', '1up': 'item_1up', gold: 'item_medal',
 };
 
 export class Items {
   list: Item[] = [];
+  // 物品的飞行方向决定能否接住升级。焰羽、笔屑和渲染帧数不能改变它。
+  private drops = new Rng();
+  seed = 0;
+  start(seed: number): void {
+    this.seed = seed >>> 0;
+    this.drops = new Rng(this.seed);
+  }
   /** 奖牌漏接回调。 */
   onMedalMissed: (() => void) | null = null;
 
@@ -27,28 +35,23 @@ export class Items {
     it.x = x;
     it.y = y;
     if (kind === 'gold') {
-      const a = Math.random() * 6.2831853;
-      const sp = 90 + Math.random() * 80;
+      const a = this.drops.next() * 2 * Math.PI;
+      const sp = this.drops.range(90,170);
       it.vx = Math.cos(a) * sp;
       it.vy = Math.sin(a) * sp - 70;
     } else if (kind === 'medal') {
-      it.vx = (Math.random() - 0.5) * 60;
+      it.vx = this.drops.range(-30,30);
       it.vy = -160;
     } else {
-      it.vx = (Math.random() - 0.5) * 140;
+      it.vx = this.drops.range(-70,70);
       it.vy = -180;
     }
     this.list.push(it);
     return it;
   }
 
-  /** 武器水晶当前颜色。 */
-  static weaponColor(it: Item): WeaponColor {
-    return WEAPON_CYCLE[Math.floor(it.age / 1.6) % 3];
-  }
-
-  static sprite(it: Item): string {
-    if (it.kind === 'weapon') return 'item_' + Items.weaponColor(it);
+  static sprite(it: Item, weapon: WeaponColor): string {
+    if (it.kind === 'weapon') return 'item_' + weapon;
     return SPRITE[it.kind];
   }
 

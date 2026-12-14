@@ -48,6 +48,7 @@ try {
     await page.evaluate(() => { tick(); tick(); });
     for (const key of keys) await page.keyboard.up('Arrow' + key);
   }
+  await page.evaluate(() => { const w=__game.world; w.shoot(w.player.x,w.player.y-86,0,0); });
   await page.keyboard.press('KeyF');
   assert.equal(await page.evaluate(() => { tick(); return __game.world.moves.lastId; }), 'guard');
 
@@ -60,13 +61,13 @@ try {
       const lives = p.lives;
       w.shoot(p.x, p.y, 0, 0);
       tick();
-      if (p.alive) throw Error('中弹当帧未判死');
+      if (bombs ? !(p.deathbombT > 0) : p.alive) throw Error('中弹判定或决死窗口错误');
       const initialDrops = w.items.list.length;
       if (rescue) {
         window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyX' }));
         window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyX' }));
       }
-      for (let i = 0; i < 10; i++) tick();
+      for (let i = 0; i < 42; i++) tick();
       return { initialDrops, alive: p.alive, lost: lives - p.lives, bombs: p.bombs, power: p.power,
         weapon: p.weapon, missile: p.missile, noMiss: w.noMiss, drops: w.items.list.map(i => i.kind) };
     }
@@ -81,24 +82,46 @@ try {
 
   const damage = await page.evaluate(() => {
     const g = window.__game, w = g.world;
-    function mouthDamage(breakArmor) {
+    function mouthDamage(choice) {
       g.toTitle();
-      g.onTestStart({ chapter: 3, checkpoint: 'KUN', bossPhase: 3, companions: [], passives: [], god: true });
+      g.onTestStart({ chapter: 3, checkpoint: 'KUN', bossPhase: 3, companions: ['moyuan', 'chiyan'], passives: [], god: true });
+      w.player.missile = 4;
+      w.player.autoFire = true;
+      const move = (code, arrived) => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { code }));
+        for (let i = 0; i < 160 && !arrived(); i++) tick();
+        window.dispatchEvent(new KeyboardEvent('keyup', { code }));
+      };
+      // 展印前就停在中印的位置，仍应等到超时，无印进入下一阶段。
+      if (choice == null) move('ArrowUp', () => w.player.y <= 625);
       for (let i = 0; i < 720 && w.bossE?.children.length !== 3; i++) tick();
       const boss = w.bossE;
-      if (boss?.children.length !== 3) throw Error('未进入鲲的三垣撤签阶段');
-      for (const node of boss.children.slice(breakArmor ? 0 : 1)) {
-        w.damage(node, 500, node.x, node.y, true, 'purple');
+      if (!boss?.data.offer) throw Error('未进入鲲的三垣择一阶段');
+      if (choice == null && Math.abs(w.player.y - boss.children[1].y) > 20) throw Error('未提前停在中印');
+      for (const n of boss.children) w.damage(n, 500, n.x, n.y, true, 'purple');
+      for (let i = 0; i < 360; i++) tick();
+      if (boss.data.firstNode != null || boss.children.some(n => n.hp !== n.maxHp)) throw Error('流弹代选');
+      if (choice === 0) {
+        const left = boss.children[0];
+        move('ArrowLeft', () => w.player.x <= left.x);
+        move('ArrowUp', () => w.player.y <= left.y);
+      } else if (choice != null) {
+        const n = boss.children[choice];
+        if (!w.brush.pointerDown(1, n.x, n.y - 120)) throw Error('未能落笔');
+        w.brush.pointerMove(1, n.x, n.y + 120, true);
       }
       for (let i = 0; i < 3000 && boss.data.bodyPhase !== 'mouth'; i++) tick();
-      if (boss.data.bodyPhase !== 'mouth' || !!boss.data.armorBroken !== breakArmor) throw Error('撤签结果异常');
+      const seals = w.liveEnemies().filter(n => n.data.skySeal != null);
+      if (boss.data.bodyPhase !== 'mouth' || boss.data.firstNode !== choice ||
+          seals.length !== Number(choice != null) || seals[0]?.data.skySeal !== choice ||
+          boss.data.armorBroken !== (choice === 0) || boss.data.suppressed !== (choice === 2)) throw Error('夺印结果异常');
       const hp = boss.hp;
       w.damage(boss, 100, boss.x, boss.y, true, 'red');
       return hp - boss.hp;
     }
-    return [mouthDamage(false), mouthDamage(true)];
+    return [undefined, 0, 1, 2].map(mouthDamage);
   });
-  assert.deepEqual(damage, [85, 100]);
+  assert.deepEqual(damage, [85, 100, 85, 85]);
   console.log({ pause: ['KeyX', 'GamepadB'], deaths, damage });
 } finally {
   await browser.close();

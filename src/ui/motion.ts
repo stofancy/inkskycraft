@@ -135,7 +135,7 @@ export class Motion {
     let popCount = 0;
     for (const e of this.active) if (e.el.classList.contains('pop')) popCount++;
     if (popCount >= MOTION.maxPopups) { done(); return; }
-    const duration = kind === 'graze' ? 650 : kind === 'score' ? 1000 : 1500;
+    const duration = kind === 'graze' ? 650 : kind === 'sealCount' ? 820 : kind === 'score' ? 1000 : 1500;
     const entry = this.reduced ? 100 : 200;
     const frames: Keyframe[] = this.reduced ? [
       { opacity: 0, offset: 0, easing: EASING.cubic }, { opacity: 1, offset: entry / duration },
@@ -147,17 +147,5 @@ export class Motion {
       { opacity: 0, transform: 'translate(-50%,-50%) translateY(-18px) scale(.98)', offset: 1 },
     ];
     this.play(el, frames, { duration }, true, done);
-  }
-
-  /** 长篇结尾滚动保持阅读速度；结束后固化终态位置，避免回弹到顶部。 */
-  credits(el: HTMLElement, distance: number) {
-    if (this.reduced) return;
-    this.play(
-      el,
-      [{ transform: 'translateY(100cqh)', easing: EASING.cubic }, { transform: 'translateY(0)', offset: 0.35 }, { transform: `translateY(${distance}px)`, offset: 1 }],
-      { duration: 52000 },
-      false,
-      () => { el.style.transform = `translateY(${distance}px)`; },
-    );
   }
 }

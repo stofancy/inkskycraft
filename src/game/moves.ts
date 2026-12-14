@@ -1,39 +1,58 @@
 import { DirectionBuffer, directionFromAxes, type Command } from '../core/commands';
 import { clamp, segDist2 } from '../core/math';
 import { RS } from '../gl/ribbons';
-import { PLAY_H, PLAY_W, type MoveId, type WeaponColor } from '../types';
+import { PLAY_H, PLAY_W, type InputState, type MoveId, type Settings, type WeaponColor } from '../types';
 import type { Enemy } from './enemy';
 import type { World } from './world';
 
 export interface ActiveMove extends Command { id: MoveId; name: string; input: string; effect: string; cost: number; cooldown: number }
 
+const GUARD: ActiveMove = { id: 'guard', name: '回墨护身', sequence: [2, 2, 8, 8], input: '↓ ↓ ↑ ↑', window: 1.4, cost: 0.18, cooldown: 6, effect: '提前 0.3 秒可接普通弹，接到才耗墨。擦弹后反弹返一半墨。躲开硬弹和激光' };
+const CUT: ActiveMove = { id: 'cut', name: '一笔破阵', sequence: [2, 3, 6], input: '↓ ↘ →', window: 1.2, cost: 0.12, cooldown: 4, effect: '前方笔锋造成 55 点墨伤害，清开一条弹路' };
+
 export const ACTIVE_MOVES: readonly ActiveMove[] = [
-  { id: 'guard', name: '回墨护身', sequence: [2, 2, 8, 8], input: '↓ ↓ ↑ ↑', window: 1.4, cost: 0.18, cooldown: 6, effect: '立即清掉身边普通敌弹，硬弹与激光仍需躲避' },
-  { id: 'cut', name: '一笔破阵', sequence: [2, 3, 6], input: '↓ ↘ →', window: 1.2, cost: 0.12, cooldown: 4, effect: '前方笔锋造成 55 点墨伤害，清开一条弹路' },
-  { id: 'dash', name: '飞身追击', sequence: [8, 6], input: '↑ →', window: 1.2, cost: 0.15, cooldown: 5, effect: '向前突进 160，短暂接触保护，保持移动与切色' },
-  { id: 'assist', name: '伙伴合击', sequence: [4, 2, 6], input: '← ↓ →', window: 1.2, cost: 0.25, cooldown: 10, effect: '伙伴锁定同一目标，各执行一次追击、护送或牵制' },
+  GUARD,
+  CUT,
+  { id: 'dash', name: '飞身追击', sequence: [8, 6], input: '↑ →', window: 1.2, cost: 0.15, cooldown: 5, effect: '单键沿移动方向突进，未按方向或搓招时向前。短暂无敌，贴边受阻不耗墨' },
+  { id: 'assist', name: '伙伴合击', sequence: [4, 2, 6], input: '← ↓ →', window: 1.2, cost: 0.25, cooldown: 10, effect: '伙伴追击主武器命中的敌人，停火时追击近敌。无人接敌不耗墨' },
   { id: 'counter', name: '回身反击', sequence: [2, 4], input: '↓ ←', window: 1.2, cost: 0.10, cooldown: 5, effect: '0.4 秒内拦一发普通敌弹，返出 45 点墨锋；硬弹与激光穿过' },
 ];
+
+export function quickMoveFor(choice: Settings['quickMove'], device: InputState['device']) {
+  const id = choice === 'auto' ? (device === 'touch' ? 'cut' : undefined) : choice;
+  return id && ACTIVE_MOVES.find(m => m.id === id);
+}
 
 /** 按序列长度降序排列；同长度下三正交向跨度的 assist 优先于后缀重叠的 cut，消除 ←↙↓↘→ 歧义。 */
 const SORTED_MOVES: readonly ActiveMove[] = [...ACTIVE_MOVES].sort((a, b) =>
   (b.sequence.length - a.sequence.length) || (a.id === 'assist' ? -1 : b.id === 'assist' ? 1 : 0),
 );
 
-interface Afterimage { x: number; y: number; age: number }
 interface Visual {
   id: MoveId; x: number; y: number; age: number; duration: number;
   color: WeaponColor; target: Enemy | null; endX: number; endY: number;
-  angle: number; origins: { x: number; y: number }[];
-  ghosts?: Afterimage[];
+  angle: number;
+  trail?: number[];
 }
-interface Dash { left: number; traveled: number; visual: Visual }
+type Aim = Pick<InputState, 'axisX' | 'axisY'>;
+interface Dash { left: number; traveled: number; dx: number; dy: number; visual: Visual }
 interface Counter { left: number; angle: number }
 
+const GUARD_RADIUS = 155;
+const GUARD_LEAD = .3;
+const EARLY_PRESS = .12;
+const DASH_RANGE = 160;
+const DASH_TIME = .18;
+const DASH_GRACE = .12;
+const dashWidth: number[] = [];
 const arcScratch = new Float32Array(33 * 2);
 
 export class MoveSystem {
   readonly buffer = new DirectionBuffer();
+  quickChoice: Settings['quickMove'] = 'auto';
+  private guardLead = 0;
+  private guardFree = false;
+  private queued?: { move: ActiveMove; aim?: Aim };
   private time = 0;
   private readonly readyAt = new Map<string, number>();
   private visuals: Visual[] = [];
@@ -43,6 +62,7 @@ export class MoveSystem {
   private resetSerial = -1;
   feedback = '';
   private feedbackLeft = 0;
+  private awaitingAssist = false;
   total = 0;
   lastId = '';
   lastCleared = 0;
@@ -52,7 +72,12 @@ export class MoveSystem {
 
   constructor(readonly w: World) {}
 
-  resetInput(): void { this.buffer.clear(); }
+  resetInput(): void {
+    this.buffer.clear();
+    this.guardLead = 0;
+    this.guardFree = false;
+    this.queued = undefined;
+  }
 
   resetStage(): void {
     this.resetInput();
@@ -76,21 +101,35 @@ export class MoveSystem {
   }
 
   get hitstopRemaining(): number { return this.stopLeft; }
+  hitstop(seconds: number): void { this.stopLeft = Math.max(this.stopLeft, seconds); }
   get counterRemaining(): number { return this.counter?.left ?? 0; }
 
-  private hasActiveCompanion(): boolean {
-    const c = this.w.companions;
-    if (!c.team.length) return false;
-    if (c.testSelection === null) return true;
-    for (let i = 0; i < c.team.length; i++) if (c.testSelection.has(c.team[i].kind)) return true;
-    return false;
+  private get canUse(): boolean {
+    const w = this.w;
+    return w.player.alive && w.player.entering <= 0 && !w.player.deathbombT && !w.brush.active && !w.challengeState &&
+      !w.trial && !w.inheriting && !w.awaitingSeal && !w.stageSealed && !w.transforming;
+  }
+
+  private commandMove(): ActiveMove {
+    const move = SORTED_MOVES.find(m => this.buffer.matches(m, this.time));
+    // 连推半圈是合击。向左躲弹、回中停顿后另起的 ↓↘→ 是破阵，不能多扣 13% 墨。
+    if (move?.id === 'assist' && this.buffer.matches(CUT, this.time)) {
+      const h = this.buffer.history;
+      for (let i = h.length - 1; i > 0; i--) {
+        if (h[i].direction !== 2) continue;
+        if (h[i - 1].direction === 5 && h[i].time - h[i - 1].time > .12) return CUT;
+        break;
+      }
+    }
+    return move ?? GUARD;
   }
 
   update(realDt: number, dt = realDt): void {
     const { input, player: p } = this.w;
     this.time += realDt;
     if (this.feedbackLeft > 0) {
-      this.feedbackLeft = Math.max(0, this.feedbackLeft - realDt);
+      this.feedbackLeft = this.awaitingAssist && this.w.companions.assistReady
+        ? 0 : Math.max(0, this.feedbackLeft - realDt);
       if (!this.feedbackLeft) this.feedback = '';
     }
     if (!p.alive || p.entering > 0) {
@@ -99,29 +138,29 @@ export class MoveSystem {
       this.stopLeft = 0;
     }
 
+    // 闪身与正常飞行共用真实时间，顿帧时两者都停，慢放不会延长无敌。
+    const flightDt = dt > 0 ? realDt : 0;
     let vw = 0;
     for (let i = 0; i < this.visuals.length; i++) {
       const v = this.visuals[i];
-      v.age += dt;
-      if (v.ghosts) for (let j = 0; j < v.ghosts.length; j++) v.ghosts[j].age += dt;
+      v.age += v.id === 'dash' ? flightDt : dt;
       if (v.age < v.duration) this.visuals[vw++] = v;
     }
     this.visuals.length = vw;
 
-    if (this.dash) {
+    if (this.dash && flightDt) {
       const d = this.dash;
-      d.left = Math.max(0, d.left - dt);
-      const travel = 160 * (1 - Math.pow(d.left / 0.18, 3)), delta = travel - d.traveled, old = p.y;
-      p.y = clamp(p.y - delta, 50, PLAY_H - 36);
-      this.lastDistance += old - p.y;
+      d.left = Math.max(0, d.left - flightDt);
+      const travel = DASH_RANGE * (1 - (d.left / DASH_TIME) ** 3), delta = travel - d.traveled;
+      const x = p.x, y = p.y;
+      p.x = clamp(x + d.dx * delta, 26, PLAY_W - 26);
+      p.y = clamp(y + d.dy * delta, 50, PLAY_H - 36);
+      this.lastDistance += Math.hypot(p.x - x, p.y - y);
       d.traveled = travel;
-      p.invuln = Math.max(p.invuln, d.left + 0.025);
-      // 采集真实位移轨迹作为残影队列
-      const g = d.visual.ghosts!;
-      if (delta > 0.5 && (g.length === 0 || (g[g.length - 1].x - p.x) ** 2 + (g[g.length - 1].y - p.y) ** 2 > 400)) {
-        g.push({ x: p.x, y: p.y, age: 0 });
-        if (g.length > 6) g.shift();
-      }
+      p.invuln = Math.max(p.invuln, d.left + DASH_GRACE);
+      // 飞行、贴边和转向都按实际位置留痕。突进结束后，余墨留在原处。
+      const path = d.visual.trail!;
+      if (Math.hypot(path[path.length - 2] - p.x, path[path.length - 1] - p.y) > 4) path.push(p.x, p.y);
       if (!d.left) this.dash = null;
     }
     if (this.counter) {
@@ -135,66 +174,147 @@ export class MoveSystem {
       this.resetInput();
       this.resetSerial = input.resetSerial;
     }
-    if (!p.alive || p.entering > 0 || this.w.brush.active || this.w.challengeState) {
+    if (!this.canUse) {
       this.resetInput();
       this.counter = null;
-      if (input.pressed('move')) this.say('出招暂不可用');
+      if (input.pressed('move') || input.pressed('guard')) this.say('出招暂不可用');
       return;
     }
     this.buffer.sample(directionFromAxes(input.axisX, input.axisY), this.time);
-    if (!input.pressed('move')) return;
-
-    let move: ActiveMove | undefined;
-    for (let i = 0; i < SORTED_MOVES.length; i++) {
-      if (this.buffer.matches(SORTED_MOVES[i], this.time)) { move = SORTED_MOVES[i]; break; }
-    }
-    if (!move) {
-      this.resetInput();
-      this.say('指令未完成 · 按箭头再试');
+    // 护身可以略早按。等弹期间只有范围提示，反弹、耗墨、顿帧和冷却都在接到时结算。
+    const press = input.pressed('move') || input.pressed('guard');
+    if (this.guardLead > 0 && !press) {
+      // 替身最后一瞬按下的免墨护身，等弹时免墨消失，不能改成付费。
+      if (this.guardFree && !this.w.paperDecoy.freeMove) {
+        this.resetInput();
+        this.say('免墨已尽 · 未扣墨', true);
+        return;
+      }
+      const guard = this.guardOpportunity;
+      if (guard) {
+        this.cast(GUARD, undefined, guard === 'refund');
+        return;
+      }
+      this.guardLead -= realDt;
+      if (this.guardLead < 1e-6) {
+        this.guardLead = 0;
+        this.say('未接到普通弹 · 不耗墨', true);
+      }
       return;
     }
+    if (!press && !this.queued) return;
+    // 提前输入保留按下时的招式和朝向。冷却归零后只尝试一次，新的指令可随时覆盖。
+    let move = this.queued?.move ?? GUARD;
+    let aim = this.queued?.aim;
+    if (press) {
+      this.queued = undefined;
+      this.guardLead = 0;
+      move = GUARD;
+      aim = undefined;
+    }
+    // E / L3 始终护身。闪避时刚好经过出招方向也不会误触突进。
+    if (press && !input.pressed('guard')) {
+      const key = input.movePick?.();
+      const quick = quickMoveFor(key?.id ?? this.quickChoice, input.device);
+      move = quick ?? this.commandMove();
+      // 搓招 ↑ → 的末方向只用于识别指令，沿用向前冲。单键则跟随按键或摇杆。
+      if (quick?.id === 'dash') aim = key && (key.axisX || key.axisY) ? key : input;
+    }
     const cd = this.remaining(move);
-    if (cd > 0) { this.say(`${move.name} · 冷却 ${cd.toFixed(1)} 秒`); return; }
-    if (move.id === 'assist' && !this.hasActiveCompanion()) { this.say('没有出战伙伴'); return; }
-    if (p.ink < move.cost) { this.say(`墨不足 · 需要 ${Math.round(move.cost * 100)}%`); return; }
+    if (cd > 1e-6) {
+      if (cd > EARLY_PRESS) { this.say(`${move.name} · 冷却 ${cd.toFixed(1)} 秒`); return; }
+      if (press && p.ink >= this.cost(move)) {
+        this.queued = { move, aim: aim && { axisX: aim.axisX, axisY: aim.axisY } };
+      } else if (press) this.say(`墨不足 · 需要 ${Math.round(move.cost * 100)}%`);
+      return;
+    }
+    this.queued = undefined;
+    if (move.id === 'assist' && !this.w.companions.canPursue()) { this.say('需赤燕或墨鸢'); return; }
+    if (p.ink < this.cost(move)) { this.say(`墨不足 · 需要 ${Math.round(move.cost * 100)}%`); return; }
+    const guard = move.id === 'guard' ? this.guardOpportunity : undefined;
+    if (move.id === 'guard' && !guard) {
+      this.resetInput();
+      this.guardLead = GUARD_LEAD;
+      this.guardFree = this.w.paperDecoy.freeMove;
+      return;
+    }
+    // 由实际出手的伙伴演示追击、缚敌和护送，避免题字先报成功。
+    if (move.id === 'assist' && !this.w.companions.supply(1)) {
+      this.say(this.w.companions.canPursue(true) ? '先射中敌人' : '等伙伴归队');
+      this.awaitingAssist = true;
+      return;
+    }
 
+    this.cast(move, aim, guard === 'refund');
+  }
+
+  private cast(move: ActiveMove, aim?: Aim, refund = false): void {
     this.resetInput();
-    p.ink -= move.cost;
+    if (move.id === 'dash' && !this.startDash(aim)) {
+      this.say('已到边缘 · 换方向闪身');
+      return;
+    }
+    if (this.w.paperDecoy.freeMove) this.w.paperDecoy.spendMove();
+    else this.w.player.ink -= move.cost * (refund ? .5 : 1);
     this.readyAt.set(move.id, this.time + move.cooldown);
     this.execute(move);
     this.total++;
     this.lastId = move.id;
-    this.say(`${move.name}！`, true);
+    if (refund) this.w.player.triggerFlare();
+    this.say(refund ? '擦弹反击 · 返墨 9%' : `${move.name}！`, true);
+  }
+
+  private startDash(aim?: Aim): boolean {
+    const p = this.w.player;
+    const x = aim?.axisX ?? 0, y = aim?.axisY ?? 0;
+    const length = Math.hypot(x, y);
+    const dx = length ? x / length : 0, dy = length ? y / length : -1;
+    const endX = clamp(p.x + dx * DASH_RANGE, 26, PLAY_W - 26);
+    const endY = clamp(p.y + dy * DASH_RANGE, 50, PLAY_H - 36);
+    // 连一个擦弹半径都挪不开时，既不扣墨、进冷却，也不能原地蹭无敌。
+    if (Math.hypot(endX - p.x, endY - p.y) < p.grazeR) return false;
+    const visual = this.addVisual('dash', DASH_TIME + DASH_GRACE);
+    this.dash = { left: DASH_TIME, traveled: 0, dx, dy, visual };
+    p.invuln = Math.max(p.invuln, DASH_TIME + DASH_GRACE);
+    this.w.fx.impulse(dx * 7, dy * 7);
+    return true;
   }
 
   private say(text: string, success = false): void {
+    this.awaitingAssist = false;
     this.feedback = text;
     this.feedbackLeft = 1.8;
     if (!success) this.w.audio.sfx('menu_back');
   }
 
-  private remaining(m: ActiveMove): number { return Math.max(0, (this.readyAt.get(m.id) ?? 0) - this.time); }
+  private cost(m: ActiveMove): number { return this.w.paperDecoy.freeMove ? 0 : m.cost; }
+  private remaining(m: ActiveMove): number {
+    return this.w.paperDecoy.freeMove ? 0 : Math.max(0, (this.readyAt.get(m.id) ?? 0) - this.time);
+  }
 
-  private target(): Enemy | null {
-    const w = this.w, last = w.lastWeaponTarget;
-    if (last && w.targetable(last)) return last;
-    for (let i = 0; i < w.enemies.length; i++) {
-      const e = w.enemies[i];
-      if (w.targetable(e) && w.companions.isMarked(e)) return e;
+  /** 先躲过再回击。只奖励还在反弹范围内的擦弹，一次护身最多返还一半实付墨量。 */
+  get guardOpportunity(): 'catch' | 'refund' | undefined {
+    const { player: p, bullets } = this.w;
+    if (!this.canUse || p.ink < this.cost(GUARD) || this.remaining(GUARD) > 1e-6) return;
+    let nearby = false;
+    for (const b of bullets.list) {
+      if (b.dead || b.hard || b.warning || (b.x - p.x) ** 2 + (b.y - p.y) ** 2 >= (GUARD_RADIUS + b.radius) ** 2) continue;
+      if (b.grazed && !this.w.paperDecoy.freeMove) return 'refund';
+      nearby = true;
     }
-    return w.nearestEnemy(w.player.x, w.player.y, PLAY_H);
+    return nearby ? 'catch' : undefined;
   }
 
   get hud() {
-    const p = this.w.player;
-    const baseOk = p.alive && p.entering <= 0 && !this.w.brush.active && !this.w.challengeState;
-    const hasComp = this.hasActiveCompanion();
+    const baseOk = this.canUse;
     return {
       feedback: this.feedback,
       history: this.buffer.icons,
+      quickId: quickMoveFor(this.quickChoice, this.w.input.device)?.id,
+      guardPending: this.guardLead > 0,
       moves: ACTIVE_MOVES.map((m) => ({
-        id: m.id, name: m.name, input: m.input, cost: m.cost, cooldown: this.remaining(m),
-        available: baseOk && (m.id !== 'assist' || hasComp),
+        id: m.id, name: m.name, input: m.input, cost: this.cost(m), cooldown: this.remaining(m),
+        available: baseOk && (m.id !== 'assist' || this.w.companions.assistReady),
       })),
     };
   }
@@ -203,8 +323,7 @@ export class MoveSystem {
     const p = this.w.player;
     const v: Visual = {
       id, x: p.x, y: p.y, age: 0, duration, color: p.weapon, target, endX, endY, angle,
-      origins: this.w.companions.team.map((s) => ({ x: s.x, y: s.y })),
-      ghosts: id === 'dash' ? [{ x: p.x, y: p.y, age: 0 }] : undefined,
+      trail: id === 'dash' ? [p.x, p.y] : undefined,
     };
     this.visuals.push(v);
     return v;
@@ -227,9 +346,13 @@ export class MoveSystem {
         const b = bl[i];
         if (b.dead || b.hard) continue;
         const hit = isGuard
-          ? (b.x - x) ** 2 + (b.y - y) ** 2 < (155 + b.radius) ** 2
+          ? (b.x - x) ** 2 + (b.y - y) ** 2 < (GUARD_RADIUS + b.radius) ** 2
           : segDist2(b.x, b.y, x, y - 25, x, y - 430) < (34 + b.radius) ** 2;
-        if (hit) { b.dead = true; this.lastCleared++; w.fx.gold(b.x, b.y); }
+        if (hit) {
+          if (isGuard) w.riposte.catch(b);
+          else { b.dead = true; w.fx.gold(b.x, b.y); }
+          this.lastCleared++;
+        }
       }
       if (!isGuard) {
         const snap = w.enemies.slice();
@@ -244,23 +367,12 @@ export class MoveSystem {
       this.addVisual(move.id, 0.65);
       w.fx.ink(x, y - 35, isGuard ? 100 : 45, 0.8);
     }
-    if (move.id === 'dash') {
-      const vis = this.addVisual('dash', 0.55);
-      this.dash = { left: 0.18, traveled: 0, visual: vis };
-      p.invuln = Math.max(p.invuln, 0.22);
-      w.fx.impulse(0, -7);
-    }
-    if (move.id === 'assist') {
-      const target = this.target();
-      w.companions.supply(1);
-      this.addVisual('assist', 1.05, target);
-    }
     if (move.id === 'counter') {
       this.counter = { left: 0.4, angle: -Math.PI * 0.5 };
     }
     this.stopLeft = Math.max(this.stopLeft, move.id === 'cut' ? 0.065 : 0.045);
     w.fx.shake(move.id === 'cut' ? 0.13 : 0.075);
-    w.r.moveTitles.spawn(move.id, w.real);
+    w.r.moveTitles.spawn(move.id, w.real, x, y);
     w.audio.sfx(`move:${move.id}`);
   }
 
@@ -272,7 +384,7 @@ export class MoveSystem {
     const bl = w.bullets.list;
     for (let i = 0; i < bl.length; i++) {
       const b = bl[i];
-      if (b.dead || b.hard) continue;
+      if (b.dead || b.hard || b.warning) continue;
       const d2 = (b.x - p.x) ** 2 + (b.y - p.y) ** 2;
       if (d2 < bestD2) { bestD2 = d2; nearest = b; }
     }
@@ -301,36 +413,13 @@ export class MoveSystem {
       if (v.id === 'cut' || v.id === 'guard') { r.ribbonMid.move(v.id, v.x, v.y, v.age); continue; }
       const alpha = Math.min(1, (v.duration - v.age) / 0.18);
       if (v.id === 'dash') {
-        const endX = p.x, endY = p.y;
-        r.ribbonMid.strip([v.x, v.y + 12, (v.x + endX) * 0.5, (v.y + endY) * 0.5 + 20, endX, endY + 25], [2, 14, 4], RS.Trail, 1.8, 1.05, 0.2, alpha * 0.6);
-        const ghosts = v.ghosts;
-        if (ghosts) {
-          for (let gi = 0; gi < ghosts.length; gi++) {
-            const g = ghosts[gi];
-            const ga = Math.max(0, 1 - g.age / 0.35) * alpha * 0.34;
-            if (ga > 0.02) {
-              const s = 0.78 + 0.16 * (gi / Math.max(1, ghosts.length));
-              r.air.push(p.sprite, g.x, g.y, 0, s, s, 0, 0.35, 0.45, 1.5, 1.15, 0.5, ga);
-            }
-          }
-        }
-      } else if (v.id === 'assist') {
-        const target = v.target && !v.target.dead ? v.target : null, tx = target?.x ?? v.x, ty = target?.y ?? v.y - 110;
-        const u = clamp((v.age - 0.12) / 0.45, 0, 1);
-        const cr = v.color === 'blue' ? 0.12 : v.color === 'purple' ? 1.1 : 1.8;
-        const cg = v.color === 'blue' ? 1.25 : v.color === 'purple' ? 0.3 : 0.35;
-        const cb = v.color === 'blue' ? 0.9 : v.color === 'purple' ? 1.7 : 0.1;
-        for (let i = 0; i < v.origins.length; i++) {
-          const o = v.origins[i];
-          const pts: number[] = [], width: number[] = [];
-          const a = (i - 1) * 1.4, ca = Math.cos(a) * 90, sa = Math.sin(a) * 50;
-          for (let j = 0; j <= 20; j++) {
-            const t = (j / 20) * u, st = Math.sin(t * Math.PI);
-            pts.push(o.x + (tx - o.x) * t + st * ca, o.y + (ty - o.y) * t + st * sa);
-            width.push(4 * Math.sin((j / 20) * Math.PI) + 1);
-          }
-          r.ribbonMid.strip(pts, width, RS.InkTrail, cr, cg, cb, alpha * 0.65);
-        }
+        const path = v.trail!;
+        const n = path.length / 2;
+        if (n < 2) continue;
+        // 墨锋从起点收细，金线亮在机身这一端，避免残影看起来像另一架可操控的战机。
+        for (let i = 0; i < n; i++) dashWidth[i] = alpha * (1 + 17 * Math.sin(i / n * Math.PI));
+        r.ribbonMid.strip(path, dashWidth, RS.Calligraphy, .88, .27, .045, .82 * alpha);
+        r.ribbonMid.strip(path, 8 * alpha, RS.Trail, 2.1, 1.5, .45, alpha);
       } else {
         const target = v.target && !v.target.dead ? v.target : null, tx = target?.x ?? v.endX, ty = target?.y ?? v.endY;
         const cr = v.color === 'blue' ? 0.1 : v.color === 'purple' ? 1.0 : 1.4;
@@ -346,6 +435,14 @@ export class MoveSystem {
         }
         r.ribbonMid.strip(pts, width, RS.Calligraphy, cr, cg, cb, alpha);
       }
+    }
+    if (this.guardLead > 0) {
+      for (let i = 0; i <= 32; i++) {
+        const a = i * Math.PI / 16;
+        arcScratch[i * 2] = p.x + Math.cos(a) * GUARD_RADIUS;
+        arcScratch[i * 2 + 1] = p.y + Math.sin(a) * GUARD_RADIUS;
+      }
+      r.ribbonTop.strip(arcScratch, 4, RS.Wall, .18, 1.4, 1.2, .75);
     }
     if (this.counter) {
       for (let i = 0; i <= 32; i++) {

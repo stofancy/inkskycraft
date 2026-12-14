@@ -10,10 +10,16 @@ export function artURL(path: string): string {
 }
 
 export async function loadSpriteImages(defs: SpriteDef[]): Promise<SpriteImages> {
-  defs.forEach(spriteFrames);
-  const paths = new Set(defs.flatMap(d => d.sheet ? [d.sheet.image] : d.image ? typeof d.image === 'string' ? [d.image] : d.image : []));
+  const paths = new Set<string>();
+  for (const def of defs) {
+    const count = spriteFrames(def);
+    if (def.sheet) paths.add(def.sheet.image);
+    else if (typeof def.image === 'string') paths.add(def.image);
+    else if (def.image) for (const path of def.image.slice(0, count)) paths.add(path);
+  }
   const images: SpriteImages = new Map();
   await Promise.all([...paths].map(async path => {
+    // 小于原帧一半时 ImageBitmap 的采样与 img 不同，会改变透明边缘的碰撞遮罩。
     const image = new Image();
     try {
       image.src = artURL(path);
@@ -37,8 +43,10 @@ export function drawSprite(ctx: CanvasRenderingContext2D, def: SpriteDef, frame:
     const col = index % sheet.columns, row = Math.floor(index / sheet.columns);
     const x0 = Math.round(col * image.width / sheet.columns), x1 = Math.round((col + 1) * image.width / sheet.columns);
     const y0 = Math.round(row * image.height / sheet.rows), y1 = Math.round((row + 1) * image.height / sheet.rows);
-    ctx.drawImage(image, x0, y0, x1 - x0, y1 - y0, -def.w * scale / 2, -def.h * scale / 2, def.w * scale, def.h * scale);
-  } else if (image) ctx.drawImage(image, -def.w * scale / 2, -def.h * scale / 2, def.w * scale, def.h * scale);
+    const dx = sheet.trimX ?? 0, dy = sheet.trimY ?? 0;
+    ctx.drawImage(image, x0 + dx, y0 + dy, x1 - x0 - 2 * dx, y1 - y0 - 2 * dy, -def.w * scale / 2, -def.h * scale / 2, def.w * scale, def.h * scale);
+  } else if (image && def.articulate) def.articulate(ctx, image, frame);
+  else if (image) ctx.drawImage(image, -def.w * scale / 2, -def.h * scale / 2, def.w * scale, def.h * scale);
   else if (def.draw) def.draw(ctx, frame);
   else {
     ctx.fillStyle = '#ff00ff';

@@ -3,7 +3,7 @@ import type { Bg3D } from '../gl/scene3d';
 
 /**
  * 第一幕 · 墨山晓（真 3D 场景：高度场群山 + 实例化松林 + 谷雾，透视俯视摄像机，见 src/gl/scene3d.ts）
- * uP0.x 蚀 0..1：霓虹裂纹从高处山体向下蔓延（脚本建议 scroll 0..8000 为 0；8000→15000 升到 1）
+ * uP0.x 蚀 0..1：朱金矿脉从高处山体向下蔓延
  * uP0.y 雾 0..1：谷雾浓度（默认 0.5）
  * uP0.z 晨光 0..1：0 冷白晓色 → 1 暖金朝霞（默认 0.35，建议随 scroll 缓慢升高）
  * uP0.w 未使用
@@ -18,7 +18,8 @@ import type { Bg3D } from '../gl/scene3d';
  */
 const GLSL = `
 float pathC(float y) { return 450.0 + 34.0 * sin(y * 0.0011 + 4.0) + 12.0 * sin(y * 0.0037 + 1.0); }
-float streamX(float y) { return pathC(y) + 90.0 * sin(y * 0.0045 + 2.0) + 3.0 * sin(y * 0.05); }
+float streamX(float y) { return pathC(y) + 76.0 * sin(y * 0.0045 + 2.0) + 9.0 * sin(y * 0.017); }
+float streamWidth(float y) { return 30.0 + 7.0 * sin(y * 0.012) + 4.0 * sin(y * 0.031); }
 
 // 瀑布表：(y0, 侧 -1 左 / +1 右, 尺度, 种子)
 const int NWF = 8;
@@ -71,14 +72,9 @@ float terrainH(vec2 w, int oct) {
     h = mix(h, min(h, hc), smoothstep(55.0, 14.0, dist));
   }
   // 溪床
-  float bed = smoothstep(12.0, 3.0, abs(w.x - streamX(w.y))) * (1.0 - smoothstep(20.0, 60.0, h));
-  return max(h - 4.0 * bed, -6.0);
-}
-
-// 溪流遮罩
-float streamMask(vec2 w) {
-  float wd = 8.0 + 3.0 * sin(w.y * 0.021);
-  return smoothstep(wd, wd - 2.5, abs(w.x - streamX(w.y)));
+  float bank = abs(w.x - streamX(w.y)) - streamWidth(w.y);
+  float bed = (1.0 - smoothstep(-3.0, 13.0, bank)) * (1.0 - smoothstep(20.0, 60.0, h));
+  return mix(h, -2.0, bed);
 }
 // 瀑布遮罩：x 覆盖，y 边缘（1 = 水边），z 沿程 t，w 横向坐标（带符号，用于水纹）
 vec4 wfMask(vec2 w) {
@@ -98,11 +94,11 @@ vec4 wfMask(vec2 w) {
   return best;
 }
 
-vec3 paperTone() { return mix(hexc(0xf0eadc), hexc(0xf7e6c4), uP0.z); }
-vec3 inkTone() { return clamp(hexc(0x2e363e) / vec3(0.86), 0.02, 0.9); }
+vec3 paperTone() { return mix(hexc(0x92b3ac), hexc(0xf4cd8e), uP0.z); }
+vec3 inkTone() { return hexc(0x28454a); }
 vec3 sunDir() { return normalize(vec3(-0.78, 0.12, 0.48)); }
 vec3 sunCol() { return mix(vec3(0.95, 1.0, 1.05), vec3(1.25, 1.0, 0.78), uP0.z); }
-vec3 skyAmb() { return vec3(0.62, 0.64, 0.68); }
+vec3 skyAmb() { return vec3(0.37, 0.56, 0.60); }
 
 vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
   mat = 0.0;
@@ -141,17 +137,26 @@ vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
   vec3 col = absorb(paper, inkT, D * 2.2);
   col *= mix(vec3(1.0), vec3(1.08, 1.0, 0.90), sunLit * (0.3 + 0.7 * uP0.z));
 
-  // 水：溪流与瀑布
-  float sm = streamMask(p.xy) * step(p.z, 24.0);
+  // 溪水沿深槽流动，浅滩处有断续的白沫。水面纹理横向跟随河道。
+  float x = p.x - streamX(p.y), width = streamWidth(p.y);
+  float edge = width - abs(x) + 4.0 * (st - 0.5);
+  float sm = smoothstep(-2.5, 2.5, edge) * (1.0 - smoothstep(8.0, 22.0, p.z));
   vec4 wf = wfMask(p.xy);
   float wcov = max(sm, wf.x);
   if (wcov > 0.0) {
-    float fl = smoothstep(0.55, 0.85, vnoise(vec2(p.x * 0.6, (p.y + uTime * 60.0 * flow) * 0.05)));
-    vec3 wc = mix(paper * 1.02, hexc(0x8fa3a8), 0.25 + 0.35 * fl);
-    float streak = smoothstep(0.40, 0.8, vnoise(vec2(wf.w * 0.7, (wf.z * 190.0 + uTime * 45.0 * flow) * 0.10)));
-    vec3 fc = mix(paper * 1.12, hexc(0x9fb4b8), 0.50 * (1.0 - streak));
-    fc = absorb(fc, inkT, wf.y * 0.9);
-    wc = mix(wc, fc, step(sm, wf.x));
+    float y = p.y + uTime * 70.0 * flow;
+    float fl = vnoise(vec2(0.24 * x, y * 0.033));
+    float foam = (1.0 - smoothstep(1.0, 9.0, edge)) * smoothstep(0.23, 0.78, fl);
+    float glint = smoothstep(0.83, 1.0, sin(y * 0.28 + 7.0 * fl)) * fl;
+    vec3 wc = mix(hexc(0x164854), hexc(0x78b4aa), 0.27 + 0.36 * fl + 0.23 * sunLit);
+    wc += hexc(0xffefb8) * (0.46 * foam + 0.27 * glint);
+    if (wf.x > sm) {
+      // 顺瀑布的源头流往潭底。平方根使水线在下落时拉长、加速。
+      float h = sqrt(wf.z) - uTime * 0.39 * flow;
+      float streak = smoothstep(0.40, 0.8, vnoise(vec2(wf.w * 0.7, h * 24.0)));
+      wc = mix(hexc(0x73abae), hexc(0xfff4cd), 0.35 + 0.65 * streak);
+      wc = absorb(wc, inkT, wf.y * 0.62);
+    }
     col = mix(col, wc, wcov);
     mat = 1.0;
   }
@@ -164,7 +169,7 @@ vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
   col *= 1.0 - 0.18 * smoothstep(2.5, 0.0, abs(abs(p.x - pc) - 6.0)) * step(0.5, fract(p.y / 14.0)) * path;
   if (path > 0.3) mat = 2.0;
 
-  // 蚀：霓虹裂纹自高处山体向下爬
+  // 蚀沿矿脉缓慢发亮，避免临近青、紫弹色。
   if (corr > 0.001 && p.z > 6.0) {
     vec2 pw = p.xy + 45.0 * vec2(vnoise(p.xy * 0.02), vnoise(p.xy * 0.02 + 7.0)) - 22.0;
     vec2 q = pw * 0.0085; vec2 iq = floor(q), fq = fract(q);
@@ -179,20 +184,20 @@ vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
     float region = smoothstep(1.05 - corr * 1.05, 1.3 - corr * 1.05, altc * 0.85 + fbm(p.xy * 0.006, 2) * 0.4) * (1.0 - wcov);
     float crack = smoothstep(0.035 + 0.03 * vnoise(p.xy * 0.03), 0.0, edgeC) * region * step(0.28, hash21(iq + floor(F1 * 3.0)));
     float halo = smoothstep(0.30, 0.0, edgeC) * region;
-    float pulse = 0.75 + 0.25 * sin(uTime * 2.0 + hash21(iq) * 20.0 + uBeat * 6.28);
-    vec3 neon = mix(hexc(0x3ff4ff), hexc(0xff3fbf), smoothstep(0.35, 0.65, vnoise(p.xy * 0.004 + 2.0)));
+    float pulse = 0.75 + 0.25 * sin(uTime * 1.6 + hash21(iq) * 20.0);
+    vec3 vein = mix(hexc(0xd14a25), hexc(0xffc36e), smoothstep(0.35, 0.65, vnoise(p.xy * 0.004 + 2.0)));
     col = absorb(col, vec3(0.6, 0.55, 0.6), halo * 0.6);
-    col += neon * crack * 0.85 * pulse + neon * halo * 0.04;
+    col += vein * crack * 0.48 * pulse + vein * halo * 0.06;
   }
-  col += dyn * paper * (0.5 * (1.0 - D * 0.5));
+  col += dyn * paper * (0.30 * (1.0 - D * 0.5));
   return col;
 }
 
 // ---- 谷雾 ----
 float fogDensity(vec3 p) {
   float top = smoothstep(190.0, 20.0, p.z);
-  float n = fbm(vec2(p.x * 0.0055 + uTime * 0.010, p.y * 0.0048 + p.z * 0.004), 3);
-  float d = top * (0.25 + 1.5 * smoothstep(0.30, 0.75, n)) * 0.0040 * (0.25 + 1.5 * uP0.y);
+  float n = fbm(vec2(p.x * 0.0048 + uTime * 0.045, p.y * 0.009 + p.z * 0.004), 2);
+  float d = top * (0.18 + 1.46 * smoothstep(0.23, 0.64, n)) * 0.0033 * (0.25 + 1.5 * uP0.y);
   for (int i = 0; i < NWF; i++) {
     vec4 f = WF[i];
     if (abs(p.y - f.x) > 260.0 * f.z + 100.0) continue;
@@ -297,7 +302,22 @@ function pineMesh(): Float32Array {
 const SCENE: Bg3D = {
   glsl: GLSL,
   fogTop: 220,
-  models: [{ mesh: pineMesh(), cell: 14, cols: 82, rows: 118, place: PINE_PLACE, shade: PINE_SHADE }],
+  // 山后的云影沿峡谷向下掠过。斜照经过雾时散射，近景的战机和机心不染雾。
+  compHook: `
+vec3 compHook(vec3 col, vec4 fog, vec2 uv) {
+  vec2 p = uv * vec2(PLAY_W, PLAY_H);
+  float across = (p.y - PLAY_H + 0.64 * p.x) / (1.0 + 0.00052 * p.x);
+  vec2 q = vec2(p.x * 0.0022 + uTime * 0.063, (across + uScroll * 0.54) * 0.007);
+  float wisps = vnoise(q * vec2(3.3, 0.82) - vec2(0.0, uTime * 0.12));
+  float mist = vnoise(q) * 0.62 + vnoise(q * vec2(2.0, 3.2) + wisps) * 0.38;
+  float light = smoothstep(0.29, 0.88, mist);
+  float gold = light * (0.26 + 0.74 * uP0.z);
+  vec3 c = col * fog.a + fog.rgb;
+  c *= mix(vec3(0.40, 0.73, 0.92), vec3(1.12, 1.04, 0.94), light);
+  c += hexc(0xffc565) * gold * (0.068 + 0.43 * (1.0 - fog.a));
+  return c;
+}`,
+  models: [{ mesh: pineMesh(), cell: 14, cols: 82, rows: 118, place: PINE_PLACE, shade: PINE_SHADE, sparse: true }],
 };
 
 export const BG_STAGE1: BgDef = {
@@ -305,13 +325,4 @@ export const BG_STAGE1: BgDef = {
   tint: 0xb9a888,
   params: { p0: [0, 0.5, 0.35, 0], p1: [1, 1, 0, 0] },
   scene3d: SCENE,
-  fg: `
-void main() {
-  vec2 base = vec2(vUv.x * PLAY_W, vUv.y * PLAY_H);
-  float y = base.y + uScroll * 1.7;
-  float n = fbm(vec2(base.x * 0.0028 + uTime * 0.02, y * 0.0017) + 11.0, 3);
-  float a = smoothstep(0.52, 0.86, n) * 0.20 * (0.3 + 0.7 * uP0.y);
-  vec3 c = mix(hexc(0xf1ece0), hexc(0xffe9c0), uP0.z);
-  fragColor = vec4(c * a, a);
-}`,
 };

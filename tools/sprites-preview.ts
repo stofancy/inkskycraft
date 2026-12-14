@@ -9,7 +9,8 @@ const scale = parseFloat(q.get('scale') ?? '2');
 const bgMode = q.get('bg') ?? 'sky';
 const BG: Record<string, string> = { paper: '#e9dfc8', dark: '#0e0c0a', sky: 'linear' };
 const grid = document.getElementById('grid')!;
-const images = await loadSpriteImages(ALL_SPRITES);
+const selected = ALL_SPRITES.filter(def => !filters.length || filters.some(f => def.id.startsWith(f)));
+const images = await loadSpriteImages(selected);
 
 function render(def: (typeof ALL_SPRITES)[number], frame: number): HTMLCanvasElement {
   const W = Math.ceil(def.w * scale), H = Math.ceil(def.h * scale);
@@ -48,8 +49,7 @@ function render(def: (typeof ALL_SPRITES)[number], frame: number): HTMLCanvasEle
   return out;
 }
 
-for (const def of ALL_SPRITES) {
-  if (filters.length && !filters.some((f) => def.id.startsWith(f))) continue;
+for (const def of selected) {
   const cell = document.createElement('div');
   cell.className = 'cell';
   const frames = spriteFrames(def);
@@ -61,3 +61,4 @@ for (const def of ALL_SPRITES) {
   cell.appendChild(label);
   grid.appendChild(cell);
 }
+images.clear();
