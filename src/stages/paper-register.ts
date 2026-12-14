@@ -11,8 +11,10 @@ const X = 450, TOP = 259;
 export const ROW_HALF = 82, STAMP_RADIUS = 80;
 const SCROLL_H = 286, STAMP_LIFT = 144, STEP = 154;
 const FLIGHT = .85, LOCK = 1.25, UNFOLD = .19;
-// 两枚朱结和底下的签纸共用原来的血条。截印只剪绳，末笔留给玩家。
-const TAG = .25, KNOT = (1-TAG)/2;
+// 每行内外各两结。射碎从右到左松一结，圈印能解一对。末笔留给玩家。
+export const ROW_HP = 200;
+const TAG = .25, KNOT = (1-TAG)/4;
+const knotSide = (count:number) => count%2 ? -1 : 1;
 export function knots(p:Enemy) {
   return p.data.shotArmor===undefined ? 0 : Math.max(0, Math.ceil((p.hpFrac-TAG)/KNOT));
 }
@@ -113,8 +115,8 @@ export class PaperRegister {
     }
     const focus = this.focus;
     if (focus && !knots(focus.part)) return (key ? key+' + → ' : '')+'横划除名，或开火';
-    if (this.counters===1 && !this.missed) return '再截一印 · 云梭备墨';
-    return (key ? key+' + → ' : '')+'横划削绳 · 截印解结';
+    if (this.counters===1 && !this.missed) return '再截一印 · 圈印解双结';
+    return (key ? key+' + → ' : '')+'横划削绳 · 圈印解双结';
   }
 
   constructor(readonly w:World, readonly head:Enemy, readonly harbor:PaperHarbor) {
@@ -125,20 +127,21 @@ export class PaperRegister {
     this.scroll.data.decorative = true;
     const pilot = CREW_ROLES[this.ship.data.crew[0]];
     this.rows = [pilot ? '云梭·'+pilot : '云梭','朱雀'].map((name,i) => {
-      const part = w.spawn({sprite:'pd-register',hp:128,radius:23,noCollide:true},X,tagY(i));
+      const part = w.spawn({sprite:'pd-register',hp:ROW_HP,radius:23,noCollide:true},X,tagY(i));
       part.phaseLock = true;
       part.data.contentRole = 'part';
       part.data.paperOwner = head;
       part.data.shotArmor = .2;
+      const row = {part,name,burnedAt:Infinity,wetUntil:0};
       // 大圈同时罩住两行时只磨损封绳，不能绕过截印。泼墨仍由纸龙锁定单行。
       part.data.applyDamage = (amount:number,source:DamageSource,_x:number,_y:number,kind:HitKind) => {
-        // 泼墨削朱结，绳断后可直接焚签。返矢即使和大招重叠也只按自己的笔力削绳。
-        const tied = source==='ink' && knots(part);
-        part.hp -= amount * (tied ? kind==='mantra' ? .68 : .09 : 1);
+        // 朱痕未干时再叠墨只能磨绳。抢在落印前泼墨仍能撕整行，射击不受湿纸影响。
+        const scrape = source==='ink' && knots(part) && (kind!=='mantra' || w.t<row.wetUntil);
+        part.hp -= amount * (scrape ? .09 : 1);
       };
       part.data.brushRadius = 2;
       part.data.name = name;
-      return {part,name,burnedAt:Infinity,wetUntil:0};
+      return row;
     });
     head.data.paperPen = (left:boolean) => {
       // 印离开卷面后，单独按住画笔就能描一圈。带方向起笔仍按原来的顺序横划名字。
@@ -193,12 +196,14 @@ export class PaperRegister {
       this.counters++;
       this.loosenedUntil = w.t + 2.25;
       w.journal?.event(outcome==='catch' ? '圈夺官印' : '击碎官印');
+      const count = outcome==='catch' ? 2 : 1;
       for (const {part} of this.rows) if (knots(part)) {
-        const side = knots(part)===2 ? 1 : -1;
+        const tied = knots(part);
         const before = part.hp;
-        part.hp = Math.max(TAG*part.maxHp,before-KNOT*part.maxHp);
+        part.hp = Math.max(TAG*part.maxHp,before-count*KNOT*part.maxHp);
         w.journal?.hit('counter',before-part.hp);
-        w.fx.burst(part.x+side*78,part.y,14,143,[1.75,1.24,.45]);
+        for (let n=tied;n>knots(part);n--)
+          w.fx.burst(part.x+knotSide(n)*78,part.y,10,143,[1.75,1.24,.45]);
       }
     }
     if (outcome==='catch') {
@@ -221,8 +226,8 @@ export class PaperRegister {
     if (outcome!=='expire') w.clearBullets(true);
     this.stamp = this.head.data.stampHit = null;
     this.lit = -1;
-    // 漏接后追印，成功截印则留足主动落笔的空档。
-    this.next = w.t + (this.landed ? 1.42 : 3.45);
+    // 趁绳松能横划，松绳尚未结束，下一枚印就已经离手。
+    this.next = w.t + (this.landed ? 1.42 : 1.95);
   }
 
   private returnStamp() {
@@ -292,6 +297,7 @@ export class PaperRegister {
     if (elapsed < 0) return;
     if (!this.landed) {
       this.landed = this.missed = true;
+      this.rows[this.lit].wetUntil = w.t + INK_DRY;
       w.journal?.event(this.lit ? '官印落地' : '官印落船');
       w.sfx('boss:paper_stamp');
       w.fx.impulse(0,8);
@@ -325,8 +331,9 @@ export class PaperRegister {
         else {
           // 名签的整条横线都算命中，包括贴边没碰到中心点的笔。朱痕未干时换行更快。
           const fresh = w.t>=row.wetUntil;
-          const side = knots(p)===2 ? 1 : -1;
-          p.hp -= fresh ? 9 : 1;
+          const side = knotSide(knots(p));
+          // 截印拉松绳头后，一划能剪进绳芯。只在卷面上反复划，仍可逐行磨开。
+          p.hp -= fresh ? (this.loosened ? 12 : 6) : 1;
           if (fresh) row.wetUntil = w.t + INK_DRY;
           w.fx.burst(p.x+side*78,p.y,fresh ? 10 : 3,104,[1.66,.82,.33]);
           if (fresh) w.sfx('boss:paper_cut',{take:1,vol:.56});
@@ -359,7 +366,7 @@ export class PaperRegister {
       this.releasedAt = w.t;
       if (this.swift) {
         w.sfx('boss:paper_swift');
-        w.say(this.ship.data.crew[0]===0 ? '工头' : '墨鸢','得意','两枚印都拦下了！给你留壶墨！',2.6);
+        w.say(this.ship.data.crew[0]===0 ? '工头' : '墨鸢','得意','官印都拦下了！给你留壶墨！',2.6);
         w.ui.popup(clamp(this.ship.x,172,728),this.ship.y-74,'抢先撕令 · 云梭备墨','chain');
       }
       w.fx.shockwave(X,TOP+SCROLL_H/2,206,5,.42);

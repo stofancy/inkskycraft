@@ -40,9 +40,9 @@ const names: Record<Move, string> = {
 const CHAIN_SLACK = 650;
 const STAGGER_SECS = .82;
 const moves: Record<number, Move[]> = {
-  1: ['claw', 'fire', 'bite', 'tail', 'cloud'],
+  1: ['claw', 'fire', 'bite', 'tail', 'cloud', 'fire', 'claw', 'bite'],
   2: ['wall', 'tail', 'coil', 'cloud', 'fire', 'bite'],
-  4: ['coil', 'wall', 'cloud', 'fire', 'bite', 'tail'],
+  4: ['coil', 'wall', 'cloud', 'fire', 'bite', 'tail', 'fire', 'coil', 'bite', 'wall', 'tail', 'cloud'],
 };
 
 export class PaperMotion {
@@ -75,6 +75,8 @@ export class PaperMotion {
 
   /** 龙爪钩住云梭：停下当前招式，进入锁链拉扯。 */
   hook(claw: Enemy, ship: Point) {
+    // 开场钩住船时，第一招断路还没起手。松钩后从它接着打。
+    if (this.age < this.wind) this.round--;
     this.move = 'tether';
     this.age = 0;
     this.shadow = false;

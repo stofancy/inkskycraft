@@ -52,7 +52,7 @@ try {
       dispatchEvent(new KeyboardEvent('keyup', { code }));
     };
     const until = ratio => {
-      for (let i = 0; i < 1800; i++) {
+      for (let i = 0; i < 3600; i++) {
         step();
         const head = w.bossE;
         if (head?.data.paperBattle?.phase === 1 && head.hp > 0 && head.hp <= head.maxHp * ratio) return head;

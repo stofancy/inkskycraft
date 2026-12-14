@@ -148,6 +148,7 @@ try {
         check(seal.data.front && seal.data.shotArmor>1, '飞到官印正面没有亮出弱点');
         until(()=>!book.stamp||book.landed,'瞄准后大印没有落下');
         check(book.loosened && !book.landed && seal.hp<=0 && !p.deathbombT,'对准大印没能打落');
+        check(book.rows.every(({part})=>part.hpFrac>.625 && part.hpFrac<=.8125),'射碎一印应各解一结');
       } else {
         until(()=>p.deathbombT>0,'原地持续开火意外躲过落印');
         check(book.landed && book.goal.x===p.x,'大印偏离预告');
@@ -247,12 +248,12 @@ try {
     check(r.returning && !r.returning.repair && !w.targetable(r.returning.part), '满甲截印没有回墨或仍有危险判定');
     until(() => !r.returning, '印没有飞回朱雀', 48);
     check(p.ink>spent+.15, '回墨未生效');
-    check(r.counters===1 && r.rows.every(({part})=>part.hpFrac===.625), '第一次截印没有各松一结');
+    check(r.counters===1 && r.rows.every(({part})=>part.hpFrac===.625), '第一次圈印没有解开两行外结');
     hold(21, 'KeyC', 'ArrowLeft');
-    check(r.left===2 && r.rows[0].part.hpFrac<.625,'一结仍在时应削绳');
+    check(r.left===2 && r.rows[0].part.hpFrac<.625,'内结仍在时应削绳');
     until(()=>r.lit===0 && r.progress>.1,'第二枚印没有转向云梭',390);
     hold(61,'KeyC');
-    check(r.counters===2 && r.rows.every(({part})=>part.hpFrac===.25),'第二次截印没能解开余结');
+    check(r.counters===2 && r.rows.every(({part})=>part.hpFrac===.25),'第二次圈印没能解开内结');
     hold(21, 'KeyC', 'ArrowLeft');
     check(r.left===1,'解结后横划应只消掉对应名字');
     hold(21, 'KeyC', 'ArrowRight');
@@ -261,13 +262,14 @@ try {
     check(w.chapterPath.cloudShip?.release==='swift','两次截印未给后程留墨');
 
     // 不落笔也能在停火前射穿两行。中线贯穿仍应看到官印从朱雀转向云梭。
+    const phaseFrames = () => Math.ceil(w.bossPhaseLimit*60)+30;
     const beam = start(3), decree = beam.register;
     p.setWeapon('blue',false);
     Object.assign(p,{x:450,y:960,power:5,missile:0,entering:0,autoFire:true});
     dispatchEvent(new KeyboardEvent('keydown',{code:'ShiftLeft'}));
     until(()=>decree.lit===1 && decree.canTrace,'中线开火跳过首印');
     until(()=>decree.lit===0 && decree.canTrace,'中线开火跳过压船',480);
-    until(()=>!decree.left || !beam.enabled,'中线射击无法结束查封令',1500);
+    until(()=>!decree.left || !beam.enabled,'中线射击无法结束查封令',phaseFrames());
     dispatchEvent(new KeyboardEvent('keyup',{code:'ShiftLeft'}));
     check(!decree.left && !decree.swift,'纯射击未在停火前通关，或漏印仍得抢先奖励');
 
@@ -275,7 +277,7 @@ try {
     hold(21,'KeyC','ArrowRight');
     const remaining = pending.rows[0].part.hp;
     check(remaining>0 && remaining<pending.rows[0].part.maxHp,'停火前缺少受损名签');
-    until(() => !timeout.enabled, '查封令到时未能停火', 1650);
+    until(() => !timeout.enabled, '查封令到时未能停火', phaseFrames());
     check(pending.left===2 && pending.rows[0].part.hp===remaining && !pending.stamp && !w.bulletCount(),
       '停火后必须保留实际剩余血量');
     hold(21,'KeyC','ArrowRight');
@@ -288,7 +290,7 @@ try {
     const topRow = distant.register.rows[0].part;
     p.setWeapon('purple',false);
     Object.assign(p,{x:450,y:1164,power:5,missile:0,entering:0});
-    until(() => !distant.enabled, '底边等待查封令停火', 1650);
+    until(() => !distant.enabled, '底边等待查封令停火', phaseFrames());
     check(topRow.hp>0 && p.y-topRow.y>760 && !p.missile,'名签测试未覆盖远距无墨矢');
     p.autoFire = true;
     until(() => distant.phase===4,'紫电在底边射不到停火后的上行名签',1200);

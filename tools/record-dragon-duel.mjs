@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { record } from './record-game.mjs';
 import { duel, red } from './dragon-duel.mjs';
 
-const {duel:run, marks, duration} = await record(duel,150,{ ...red, id:'red', film:true });
+const {duel:run, marks, duration} = await record(duel,360,{ ...red, id:'red', film:true });
 assert.ok(!run.god && !run.options.fullInk && !run.options.fullBombs);
 assert.equal(run.result,'broken');
 assert.equal(run.continues,0);

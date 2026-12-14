@@ -75,7 +75,7 @@ try {
       }
       const at = w.t, limit = w.bossPhaseLimit, hp = e.maxHp;
       let first = null, peak = 0, atFive = null, left = e.hp;
-      for (let i=0; i<3600 && e.hp>0 && w.bossPhaseLimit && e.data.phase===bossPhase; i++) {
+      for (let i=0; i<=limit*60 && e.hp>0 && w.bossPhaseLimit && e.data.phase===bossPhase; i++) {
         // 超时的开局再试一次，只横移。找亮节、供墨桩，见青桩就诱铜雀撞桩。
         if (follow && i%6===0) {
           const live=w.enemies.filter(n=>!n.dead && n.alpha>.4 && n.y>20 && n.y<p.y);

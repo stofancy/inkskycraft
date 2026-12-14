@@ -147,7 +147,7 @@ try {
         await page.evaluate(duel,{...kit,film:true});
         return page.evaluate(()=>{
           const r=window.recorder;
-          for (let i=0;i<180;i++) {
+          for (let i=0;i<360;i++) {
             if (r.advance(60)) return r.stats().duel.bars.map(b=>b.journal);
           }
           throw Error('重练未正常退场');

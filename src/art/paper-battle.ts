@@ -316,10 +316,11 @@ function register(c:Ctx,w:World,r:PaperRegister) {
     const ready=w.brush.active&&strikesRow(y,w.brush.pts);
     const tied = knots(p);
     c.save();
-    // 每截一印，两行各松一端。射击和横划也能逐颗拆结。
+    // 每端各一内结、一外结。右外先松，圈夺一次同时松两颗。
     if (age===0 && p.data.shotArmor !== undefined) {
       for (const d of [-1,1]) {
-        const loose = tied < (d===1 ? 2 : 1);
+        const count = d===1 ? Math.floor(tied/2) : Math.ceil(tied/2);
+        const loose = !count;
         const slack = loose ? 17 : i===r.lit ? 5 : 0;
         c.save(); c.translate(x+d*86,y); c.scale(d,1);
         c.beginPath();
@@ -328,10 +329,13 @@ function register(c:Ctx,w:World,r:PaperRegister) {
         c.strokeStyle='#592318'; c.lineWidth=5; c.stroke();
         c.strokeStyle=loose?'#ffce67':'#ce4121'; c.lineWidth=2.5; c.stroke();
         if (!loose) {
-          c.translate(-6,slack); c.rotate(Math.PI/4);
-          c.fillStyle='#8f1b09'; c.fillRect(-9,-9,18,18);
-          c.strokeStyle=wetUntil>w.t ? ivory : '#ffc473'; c.lineWidth=2.5; c.strokeRect(-7,-7,14,14);
-          c.fillStyle=amber; c.fillRect(-2,-2,4,4);
+          for (let j=0;j<count;j++) {
+            c.save(); c.translate(-8+19*j,slack); c.rotate(Math.PI/4);
+            c.fillStyle='#8f1b09'; c.fillRect(-9,-9,18,18);
+            c.strokeStyle=wetUntil>w.t ? ivory : '#ffc473'; c.lineWidth=2.5; c.strokeRect(-7,-7,14,14);
+            c.fillStyle=amber; c.fillRect(-2,-2,4,4);
+            c.restore();
+          }
         }
         c.restore();
       }
@@ -381,7 +385,7 @@ function register(c:Ctx,w:World,r:PaperRegister) {
         arrow(c,tip,y+19,1,ivory); c.restore();
       }
       if (ready || !r.canTrace) {
-        const hint = ready ? '松手' : !r.canDraw ? '开火' : !tied ? '横划除名' : wetUntil>w.t ? '墨未干' : tied===2 ? '横划削绳' : '还剩一结';
+        const hint = ready ? '松手' : !r.canDraw ? '开火' : !tied ? '横划除名' : wetUntil>w.t ? '墨未干' : tied>=2 ? '横划削绳' : '还剩一结';
         message(c,hint,x+side*190,y,ready||!tied ? mint : ivory);
       }
     }

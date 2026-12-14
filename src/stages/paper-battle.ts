@@ -9,7 +9,7 @@ import { hailCloudShip, sayLine } from './dialogue1';
 import { PaperMotion } from './paper-motion';
 import { paperSpine, type PaperSpine } from './paper-spine';
 import { CREW_ROLES, PaperHarbor } from './paper-harbor';
-import { PaperRegister } from './paper-register';
+import { PaperRegister, ROW_HP } from './paper-register';
 
 export const PAPER_PHASES = ['巡检', '钩船', '查封令', '失控'] as const;
 const SCALE = 1.55;
@@ -60,6 +60,7 @@ export class PaperBattle extends PaperMotion {
   private still = {x:0,y:0,at:0};
   pinMark?: { x:number; y:number; bullet:Bullet; flight:number; travel:number };
   private lastClaw = -1;
+  private hookSide = 0;
   private casts = new WeakMap<object,{phase:number; focus?:Enemy}>();
   claw:Enemy | null = null;
   gripAt = 0;
@@ -137,7 +138,7 @@ export class PaperBattle extends PaperMotion {
     if (p===h) amount *= h.frame===2 ? 1.35 : this.exposed || this.tether?.stagger ? 1.24 :
       this.tether ? .31 : this.phase===4 ? .7 : .44;
     else if (!p.data.paperOpen) amount *= .24;
-    else amount *= this.phase===4 ? .5 + (p.data.heat ?? 0)*1.18 : .84;
+    else amount *= this.phase===4 ? .36 + (p.data.heat ?? 0)*1.52 : .84;
     if (source==='ink' || source==='blue' || source==='companion') {
       const high = this.high[source];
       this.high[source] = Math.max(high,amount);
@@ -249,8 +250,10 @@ export class PaperBattle extends PaperMotion {
       h.glow = .6+.24*Math.sin(w.t*14);
       h.tint = [1.47,1.14,.84];
     } else if (folded) h.tint = [.60,.79,1];
-    // 失控时热浪从龙首传向尾尖。冷下来的龙节照常可打，追着金缝移枪伤害更高。
-    const ember = ((w.t-this.phaseAt)*2.6) % (bodies.length+3) - 1;
+    // 热浪到尾尖后折返。每程之间空出三节，首尾的灯也能熄灭再点亮。
+    const travel = (w.t-this.phaseAt)*2.6, span = bodies.length+3;
+    const front = travel%span - 1;
+    const ember = Math.floor(travel/span)%2 ? bodies.length-1-front : front;
     bodies.forEach((b,i)=>{
       const gap = block && (this.warning||attack) && (i===4||i===5);
       const safe = sweep && Math.abs(b.x-this.gap)<85;
@@ -384,15 +387,19 @@ export class PaperBattle extends PaperMotion {
       if (striking) this.reachClaw();
     }
     if (this.phase!==2) return;
-    if (w.t>=harbor.nextHook && !harbor.chain && !this.shadow && !this.active && !this.warning) {
+    // 只在开场或收势接钩。连着出钩优先换到船的另一侧，保留射爪的通道。
+    const ready = this.round===1 && this.age<this.wind || this.age>=this.wind+this.warn+this.strike;
+    if (ready && w.t>=harbor.nextHook && !harbor.chain && !this.shadow && !this.tether) {
       // 从靠近玩家的一排出爪，避开背后的龙节和龙头，一级直射也能沿链打到爪尖。
-      const reach = (c:Enemy) => c.y + .27*Math.abs(c.x-harbor.ship.x);
+      const reach = (c:Enemy) => c.y + .27*Math.abs(c.x-harbor.ship.x)
+        - (Math.sign(c.x-harbor.ship.x)===this.hookSide ? 180 : 0);
       const claw = this.claws.map(a=>a.part)
         .filter(c=>c.parent && c.x>78 && c.x<822 && c.y>126 && c.y<570)
         .sort((a,b)=>reach(b)-reach(a))[0];
       if (claw) {
         enable(claw,true);
         claw.data.shotArmor = .46;
+        this.hookSide = Math.sign(claw.x-harbor.ship.x);
         harbor.cast(this,claw);
       }
     }
@@ -447,7 +454,7 @@ export class PaperBattle extends PaperMotion {
       this.nextSpiral = now+.13/rate;
       const n = this.spiralStep++;
       const b = this.bodies[n%10];
-      if (b.alpha>.55 && b.y<900) {
+      if (b.alpha>.55 && b.y<900 && !(phase===4 && this.exposed)) {
         for (const side of [0,PI])
           this.shoot(b.x,b.y,n*.57+side,118+phase*7,{shape:'rice',color:n%2?'gold':'amber',size:10,angVel:.38}, side===0);
         if (!busy && (phase>=2 || n%2===0))
@@ -465,7 +472,7 @@ export class PaperBattle extends PaperMotion {
         this.shoot(m.x,m.y,a+i*.135,158+phase*10,{shape:'flame',color:'amber',size:13});
       if (fire) w.sfx('enemy_shot_big');
     }
-    if (this.active && move==='tail' && now>=this.nextEmber) {
+    if (this.active && move==='tail' && now>=this.nextEmber && !(phase===4 && this.exposed)) {
       this.nextEmber = now+.21/w.difficulty.aggression;
       for (const s of [-1,0,1]) this.shoot(this.tail.x,this.tail.y,PI/2+s*.52,57,{shape:'star',color:'amber',size:10});
     }
@@ -490,8 +497,8 @@ export class PaperBattle extends PaperMotion {
     else if (this.shadow) h.data.hudHint = '纸龙潜云 · 离开原位';
     else if ((this.warning||this.active) && (move==='cloud'||move==='bite')) h.data.hudHint = '避开龙口扑击';
     else if (h.frame===2) h.data.hudHint = '龙口张开 · 瞄准金颊';
-    else if (this.exposed) h.data.hudHint = '护鳞已破 · 追打金色龙首';
-    else if (phase===4) h.data.hudHint = this.w.t-this.phaseAt>12 ? '击破夺宝 · 撑过也能学招' : '失控 · 追打金色龙节';
+    else if (this.exposed) h.data.hudHint = phase===4 ? '火星已熄 · 追打金色龙首' : '护鳞已破 · 追打金色龙首';
+    else if (phase===4) h.data.hudHint = this.w.t-this.phaseAt>48 ? '击破夺宝 · 撑过也能学招' : '追打金色龙节 · 破灯熄火';
     else if (this.tether?.stagger) h.data.hudHint = '断钩 · 追打龙首';
     else h.data.hudHint = '打掉亮灯 · 消弹破鳞';
   }
@@ -614,11 +621,16 @@ export class PaperBattle extends PaperMotion {
     this.nextFan = w.t+1.2;
     h.data.phaseIndex = phase;
     if (phase===2) {
+      // 钩船震响时接回断桥的管弦声，展卷后退到丝弦，留出听落印的空间。
+      w.music('raid', .62);
       // 第一帧就确定出击爪，避免上个动作收尾的雷先伤龙身又反噬一次。
       this.harbor.nextHook = w.t;
       for (const a of this.claws) a.part.data.paperOwner = h;
     }
-    if (phase===3) this.register = new PaperRegister(w,h,this.harbor);
+    if (phase===3) {
+      w.music('paper', .84);
+      this.register = new PaperRegister(w,h,this.harbor);
+    }
     if (phase===4) {
       w.music('raid', .48);
       w.sfx('boss:paper_open');
@@ -733,7 +745,7 @@ export class PaperBattle extends PaperMotion {
         }
         if (n===3) sayLine(w,'M1-PD-ORDER');
         const broken = yield* w.phase(h,{
-          name:'纸龙 · '+PAPER_PHASES[n-1], hp:[1000,1080,256,1180][n-1],time:[36,36,25,36][n-1],
+          name:'纸龙 · '+PAPER_PHASES[n-1], hp:[1560,1690,2*ROW_HP,2240][n-1],time:[54,63,39,72][n-1],
         },()=>this.phaseFight(n));
         h.data.phaseResults.push({phase:n,broken});
         if (this.register) {
