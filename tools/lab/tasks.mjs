@@ -33,6 +33,12 @@ export function targets(run) {
 const withOutput = new Set(['companions','departures','ending','integration','moves','pipeline','race',
   'seal-motion','sheets','smoke','test-menu','touch','vfx']);
 
+// 战斗报告不依赖截图。每一轮都保留可按阶段、配装和出招追查的原始数值。
+const combatReports = new Map([
+  ['boss-pressure','pressure.json'], ['dragon-duel','duel.json'], ['wave-pressure','waves.json'],
+  ['firepower','firepower.json'], ['boss-builds','builds.json'],
+]);
+
 export async function runStep(step, dir, options, server, exec) {
   const {id,target} = step;
   const url = await server.url(target);
@@ -66,7 +72,7 @@ export async function runStep(step, dir, options, server, exec) {
   if (url) {
     args.push(url);
     if (name === 'pilgrimage') args.push(join(dir,'journey.png'),join(dir,'journey.json'),join(dir,'combat.json'));
-    else if (name === 'boss-pressure') args.push('--out='+join(dir,'pressure.json'));
+    else if (combatReports.has(name)) args.push('--out='+join(dir,combatReports.get(name)));
     else if (options.shots || withOutput.has(name)) args.push(dir);
     else if (name === 'raid' || name === 'ink') args.push('--no-shots');
     if (name === 'seal-motion' && !options.bench) args.push('--motion-only');

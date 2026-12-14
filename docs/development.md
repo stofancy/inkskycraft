@@ -24,6 +24,8 @@ npm run check:changed
 | 从标题到结局 | `npm run e2e` | 操作、输入切换、通关、重走旅途与结局 |
 | 分支或战斗机制有变动 | `npm run check:gameplay` | 核心玩法与普通难度通关 |
 | 火力、擦弹和回笔 | `npm run lab -- test firepower boss-builds boss-pressure graze brush-seals` | 实际命中、四级与满级站桩时间、两套横斩搭配、450 组保留受击的首领战、金羽收放和近身接弹 |
+| 纸龙连战和战报 | `npm run lab -- test dragon-duel paper combat-storage combat-targets combat-log` | 六套配装连续打四段，左右两侧移位截印，拆件与救场记账，重试留档和本机导出 |
+| 笔墨、命中与大招 | `npm run lab -- test ink-material combat-art dry-brush mantra-tactics mantra --shots` | 飞白、回锋、墨墙、三色集中、各阶泼墨形态与攻击判定 |
 | 满级横扫 | `npm run lab -- test wave-pressure formations lantern-rank` | 三色横扫所有普通编队、基于实战碰撞遮罩统计发射与飞入下方四成的弹数、主动断阵和无伤通路 |
 | 短局连战 | `npm run lab -- test nine-patterns nine nine-plates dry-nine --shots` | 三位阵主变招、六招传承、招谱九格与同招换阵、压线圈令和取消、输入阵号、手柄和触屏换色与收笔、存档隔离、主动破招与三色站桩对照 |
 | 救桥和纸龙 | `npm run lab -- test bridge dragon --shots` | 多项合并去重，保留逐场证据。纸龙还会检查不同位置的出招机会 |
@@ -44,10 +46,23 @@ npm run check:changed
 - `assets` 和 `build` 使用同一份运行资源清单。安装支持 WebP 的 Pillow 后会逐张解码 PNG 与 WebP，拦截损坏和整张透明的图片，把宽高写入 `assets.json`。缺少解码支持时保留文件头、摘要与构建副本比对，报告会标明跳过。切图和对比仍需要 Pillow。
 - `smoke` 在浏览器中用真实键鼠点击开始、切换光束、右移、拖画、验证配乐、暂停、恢复、二次确认回标题。不修改战斗状态。
 - `boss-pressure` 在演武里给定装备，按实际出牌顺序选招。自动射击并按住集中，保留伙伴、受击和复飞。25 段首领战 × 3 种武器 × 2 套配置 × 3 个高度。每组受击、掉命、击破和计时见 `pressure.json`，与免伤测输出的 `firepower` 分开看。
-- `pilgrimage` 从空存档、默认射击和普通难度开始，固定种子 1745，保留碰撞和掉命，脚本操作三幕，下载本局画卷。跳过逐帧渲染和声音。检查 `journey.json` 和 `journey.png`。
+- `firepower`、`boss-builds`、`wave-pressure` 分别留存 `firepower.json`、`builds.json` 和 `waves.json`。数值报告与可选的截图分开保存。
+- `pilgrimage` 从空存档、默认射击和普通难度开始，固定种子 1745，保留碰撞和掉命，脚本操作三幕，下载本局画卷。跳过逐帧渲染和声音。检查 `journey.json` 和 `journey.png`。从本机读取的 `combat.json` 要与三幕掉命数、纸龙四段和当前构建版本相符。
+- `dragon-duel` 把六套配装连续打纸龙的结果写进 `duel.json`。查出招看 `actions`，查官印何时被谁截下看 `stamps`，查实际扣血、装备和掉命看 `journal`。按段并列显示战斗秒、实操秒和出招数。
 - `expansion` 在本轮构建版用无敌、自动射击和脚本操作分别跑三档难度，核对首领阶段、救援、商店与结局。`expansion-hard` 等名称可单独运行。
 - `nine-plates` 常规试打七个阵号，同时检查真实碰撞下传招的命中和消弹、三色站桩、结算写入。手工复测用 `node tools/validate-nine-plates.mjs "$GAME" --sweep`，把 `GAME` 设为预览地址或单文件 URL。补 0013、0010，三档难度各试九对招式，另试常规选牌和调试局不入谱。
 - `test-menu` 用新构建版验收演武菜单，检查火力和追踪矢预览、换装重试和实际装配。`boss-movement` 另测四级雷弧前飞拆掉双翼。`file-test-menu` 使用新单文件。模拟手柄和模拟触摸的结果只说明输入路径可用。
+
+## 复查玩家的一局
+
+暂停或从标题页进「设置 → 战斗记录」。先核对版本、主线或演武、难度和开段装备。选「导出 JSON」保存单局。浏览器只在本地留最近六局，不传回开发者。存储被禁用时可在刷新前导出。
+
+```bash
+node tools/combat-report.mjs 记录.json
+node tools/combat-report.mjs 旧版.json 新版.json > 前后对照.txt
+```
+
+先看「速破」所在段。它只标记实操不超过十秒、血量确实打空的击破。区分机关解围、选印、超时与停火后补救。再看实扣最多的来源，按该段的战斗时间找升级、断链、截印、破件和泼墨。遇到「计账偏差」先核对拆件折算与绕过量。日志没有逐帧输入，种子和配装只能帮助构造复现条件，不能据此还原一次操作。
 
 ## 批量复现战斗镜头
 

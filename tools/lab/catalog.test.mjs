@@ -24,7 +24,7 @@ test('所有检查均可执行一次。打包、三档预览、单文件检查�
   for (const [i,step] of plan.entries()) {
     for (const id of step.needs) assert.ok(ids(plan.slice(0,i)).includes(id), step.id);
   }
-  for (const id of ['weapons','firepower','boss-builds','boss-pressure','wave-pressure','graze','formations','sparrow','mantra','mantra-tactics','paper',
+  for (const id of ['weapons','firepower','boss-builds','boss-pressure','wave-pressure','graze','formations','sparrow','mantra','mantra-tactics','paper','dragon-duel',
     'inheritance','raid','lifeline','direct-moves','brush-seals','drill-path','trace','pilgrimage'])
     assert.ok(groups.gameplay.includes(id), '缺少实战检查 ' + id);
   assert.ok(!checks.includes('moves-expanded') && !recordings.includes('game'));
@@ -48,8 +48,19 @@ test('传参使用独立输出位置，验证器脚本均存在，不会意外�
     if (step.target!=='node') assert.ok(args.includes(step.id==='offline' ? server.html : 'test://' + step.target),step.id);
     if (step.id.startsWith('expansion-')) assert.deepEqual(args.slice(2),['diff='+step.id.slice(10),dir]);
     if (step.id.endsWith('pilgrimage')) assert.deepEqual(args.slice(2),[dir+'/journey.png',dir+'/journey.json',dir+'/combat.json']);
-    if (step.id === 'boss-pressure') assert.deepEqual(args.slice(2),['--out='+dir+'/pressure.json']);
     if (step.id === 'raid') assert.equal(args[2],'--no-shots');
+  }
+});
+
+test('五套战斗样本始终按场次留存，截图选项不会覆盖报告路径', async () => {
+  const server = {url: async ()=>'test://dev'};
+  const files = {'boss-pressure':'pressure','dragon-duel':'duel','boss-builds':'builds','wave-pressure':'waves',firepower:'firepower'};
+  for (const step of planTests(Object.keys(files))) {
+    const dir = '/tmp/本次 输出/'+step.id;
+    for (const shots of [true,false]) {
+      const args = await runStep(step,dir,{shots},server,async args=>args);
+      assert.deepEqual(args.slice(1),['test://dev','--out='+dir+'/'+files[step.id]+'.json']);
+    }
   }
 });
 
