@@ -69,6 +69,7 @@ export function selectTests(paths) {
       if (steps.has(id) || id === 'expansion') add(id);
     }
     if (/^tools\/(lab[./]|check-gameplay)/.test(file) || file === 'package.json') add('unit','smoke');
+    if (file === 'tools/dragon-duel.mjs') add('dragon-duel','dry-dragon-duel');
     if (file === 'tools/lab/nine-player.mjs') add('nine-plates','dry-nine');
     if (file === 'tools/lab/scene.mjs') add('scene-1-RAID');
     if (file === 'tools/lab/assets.mjs') add('assets');

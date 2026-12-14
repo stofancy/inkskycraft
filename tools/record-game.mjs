@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 import { runnerImport } from 'vite';
 
-export async function record(setup, maxSeconds = 45) {
+export async function record(setup, maxSeconds = 45, options) {
   const keyframes = process.argv.includes('--keyframes');
   const dry = process.argv.includes('--dry');
   const compact = process.argv.includes('--compact');
@@ -18,7 +18,7 @@ export async function record(setup, maxSeconds = 45) {
     const page = await browser.newPage();
     const viewport = compact ? {width:960,height:720} : {width:1280,height:960};
     const errors = await prepareRecording(page, url, viewport, {dry});
-    await page.evaluate(setup);
+    await page.evaluate(setup, options);
     const client = await page.createCDPSession();
     const stride = dry ? 2400 : keyframes ? 36 : compact ? 3 : 2;
     const mode = dry ? 'dry' : keyframes ? 'keyframes' : compact ? 'compact' : 'standard';

@@ -91,6 +91,7 @@ test('只改文档不跑浏览器，未知模块回归核心玩法，改辅助�
   const names = paths => ids(planTests(Object.values(selectTests(paths)).flat()));
   assert.deepEqual(names(['tools/validate-moves-expanded.mjs']),['moves']);
   assert.deepEqual(names(['tools/record-cloud-escort.mjs']),['dry-cloud-escort']);
+  assert.deepEqual(names(['tools/dragon-duel.mjs']),['dragon-duel','dry-dragon-duel']);
   assert.ok(names(['tools/record-game.mjs']).includes('dry-mantra'));
   assert.ok(names(['tools/render-mix.mjs']).includes('mix'));
   assert.ok(names(['src/game/new-system.ts']).includes('paper'));
