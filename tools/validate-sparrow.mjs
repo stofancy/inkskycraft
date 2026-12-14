@@ -39,7 +39,8 @@ function start(phase, counter, armor) {
 function run(phase, dps, counter = false, armor = 0) {
   const w = start(phase, counter, armor);
   let frames = 0, hp = 1, wasOpen = false, opened = false, waves = 0;
-  for (let i = 0; i < 1500; i++) {
+  // 最长的尾剑横江有 44 秒，停火组需要等完整时限和换招。
+  for (let i = 0; i < 55 * 60; i++) {
     w.tick(1 / 60);
     const b = w.bossE;
     if (!w.bossPhaseLimit || w.activeBossPhase !== phase) {
@@ -105,7 +106,7 @@ for (const [armor, hp] of [[0, .49], [49, .41], [50, .33]]) {
 function locksUntil(done, x = 450, y = 930) {
   const w = start(5);
   Object.assign(w.player, { x, y, invuln: 0 });
-  for (let i = 0; i < 1300; i++) {
+  for (let i = 0; i < 45 * 60; i++) {
     w.tick(1 / 60);
     if (!w.bossPhaseLimit || w.activeBossPhase !== 5) continue;
     if (done(w)) return w;
