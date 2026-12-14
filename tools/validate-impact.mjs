@@ -238,16 +238,29 @@ assert.equal(sounds.length,3);
 assert.equal(steel.hitShake+steel.flash,0,'不再扣血的龙节不应重复震动');
 factor=1;
 steel.hp=1;
+tones.length=0;
 w.damage(steel,25,280,210,false,'red');
 w.fx.drawDamage(steel,w.t);
 assert.equal(tones.at(-1),1,'实际扣血受剩余血量影响时，尾刀不应被误读为擦甲');
 assert.equal(sounds.at(-1)[0],'hit_red');
+// 归零的部件还会在场上一帧。同帧追击只能看见原来的尾刀，不能补一记格挡。
+assert.equal(steel.hp,0);
+const lastHit=tones.splice(0);
 steel.invulnerable=true;
 w.damage(steel,5,280,210,false,'red');
 w.fx.drawDamage(steel,w.t);
+assert.deepEqual(tones,lastHit,'已归零的部件重复产生受击反馈');
+assert.equal(sounds.length,4);
+
+// 下一管恢复血量后，护甲才是真实可碰撞的格挡目标。
+steel.hp=steel.maxHp;
+w.damage(steel,5,280,210,false,'red');
+w.fx.drawDamage(steel,w.t);
+assert.equal(steel.hp,steel.maxHp);
 assert.equal(tones.at(-1),0);
+assert.equal(sounds.length,4);
 w.audio=armorTest;
-console.log('擦甲、露金、普通命中、无效穿透和尾刀反馈通过。');
+console.log('擦甲、露金、普通命中、无效穿透、尾刀和换段格挡反馈通过。');
 
 function scatter(seed, sparkCount) {
   w.newGame(seed);
