@@ -354,6 +354,18 @@ const hornet: SpriteDef = {
 // 笔尖就是判定点。细金圈在深色背景上可见，外侧墨边压住亮处。
 const brushTip: SpriteDef = {
   id: 'fx_brush_tip', w: 64, h: 116, pivot: [0, 39],
+  image: 'art/vfx/ink-brush.webp',
+  articulate(c, img) {
+    c.translate(0, 39);
+    c.strokeStyle = '#142120dd'; c.lineWidth = 4.5;
+    c.beginPath(); c.arc(0, 0, 10, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = '#ffde92'; c.lineWidth = 2; c.stroke();
+    c.shadowColor = '#151409bb'; c.shadowBlur = 2.5; c.shadowOffsetX = 1; c.shadowOffsetY = 1;
+    // 笔毫末梢在原图宽度的 48%，与纸面上的实际采样位置对齐。
+    c.drawImage(img, -23, -96, 48, 96);
+    c.shadowColor = 'transparent';
+    c.fillStyle = '#fff8d5'; c.beginPath(); c.arc(0, 0, 2.6, 0, Math.PI * 2); c.fill();
+  },
   draw(c) {
     c.translate(0, 39);
     c.lineJoin = c.lineCap = 'round';

@@ -15,7 +15,7 @@ const INK_PER_UNIT = 1 / 2600;
 const STEP = 7;
 const HALF_W = 18;
 
-interface Stroke { pts: number[]; spds: number[]; t: number; dur: number }
+interface Stroke { pts: number[]; spds: number[]; pools: number[]; t: number; dur: number }
 interface CounterCircle { x:number; y:number; radius:number; name:string; targets:Enemy[] }
 interface Stamp { x: number; y: number; scale: number; t: number; rot: number; reduced: boolean }
 
@@ -27,6 +27,9 @@ export class Brush {
   released: readonly number[] = [];
   /** 与 pts 逐点对应的运笔速率（px/s），用于速度压感：快细飞白、慢粗浓墨。 */
   private spds: number[] = [];
+  /** 只有停笔的采样点存蓄墨量。落在纸上的墨池随同这一笔留下。 */
+  private pools: number[] = [];
+  private movedAt = 0;
   private t = 0;
   private pointer: number | null = null;
   private sampleTime = 0;
@@ -247,6 +250,10 @@ export class Brush {
         }
         this.append(this.nibX, this.nibY, realDt);
       }
+      const dwell = this.t - this.movedAt - .075;
+      if (this.active && dwell > 0) {
+        this.pools[(this.pts.length >> 1) - 1] = 1 - Math.exp(-dwell * 6.5);
+      }
       if (this.quietIn > 0 && (this.quietIn -= realDt) <= 0) w.audio.setBrushLoop?.(true, 0);
       // 球停在笔上时留足主动收笔的时间。超时等球继续飞，不能由自动收笔替玩家展翼。
       const expired = this.timeLeft < 0 && w.bridge?.attack?.ward !== 'caught';
@@ -310,6 +317,7 @@ export class Brush {
     const d = Math.hypot(x - lx, y - ly);
     const speed = dt > 1e-4 ? d / dt : 0;
     if (d < STEP) return;
+    this.movedAt = this.t;
     this.quietIn = .08;
     w.audio.setBrushLoop?.(true, speed);
     // 快速拖画可能只有首尾两个事件，按距离补齐中间的判定点。
@@ -352,6 +360,8 @@ export class Brush {
     this.pts = [x, y];
     this.w.nine?.startStroke(this.pts);
     this.spds = [0];
+    this.pools = [];
+    this.movedAt = 0;
     this.w.audio.sfx('brush_start', this.w.race ? { vol: .38 } : undefined);
     this.w.audio.sfx('bullet_time', { vol: 0.45 });
     this.w.audio.setBrushLoop?.(true, 0);
@@ -365,6 +375,7 @@ export class Brush {
     this.active = false;
     this.pts = [];
     this.spds = [];
+    this.pools = [];
     this.w.audio.setBrushLoop?.(false);
   }
 
@@ -379,9 +390,10 @@ export class Brush {
     this.pointer = null;
     this.active = false;
     this.w.audio.setBrushLoop?.(false);
-    const pts = this.pts, spds = this.spds, hasStroke = this.hasStroke;
+    const { pts, spds, pools, hasStroke } = this;
     this.pts = [];
     this.spds = [];
+    this.pools = [];
     const trial = this.w.trial;
     if (trial && !trial.submit(this.w, pts)) return;
     const raid = this.w.bridge;
@@ -392,9 +404,9 @@ export class Brush {
     }
     if (!hasStroke) return;
     this.released = pts;
-    this.strokes.push({ pts, spds, t: 0, dur: 0.9 });
+    this.strokes.push({ pts, spds, pools, t: 0, dur: 0.9 });
     if (trial?.kind === 'bridge' || trial?.kind === 'cut') return;
-    this.resolve(pts, spds);
+    this.resolve(pts, spds, pools);
     if (trial?.kind === 'seal') this.w.clearBullets(true);
   }
 
@@ -445,7 +457,7 @@ export class Brush {
     return { x, y, scale: small };
   }
 
-  private resolve(pts: number[], spds: number[]): void {
+  private resolve(pts: number[], spds: number[], pools: number[]): void {
     const w = this.w;
     const n = pts.length >> 1;
     w.audio.sfx('brush_release');
@@ -614,7 +626,7 @@ export class Brush {
     }
     if (slashed) w.ui.popup(pts[(n - 1) * 2], pts[(n - 1) * 2 + 1] - 30, `斩 ×${slashed}`, 'chain');
     // 成墙时连同压感交给墨墙，只渲染一份笔迹。
-    if (!loops.length && !w.trial && w.riposte.wall(pts, bb, spds)) this.strokes.pop();
+    if (!loops.length && !w.trial && w.riposte.wall(pts, bb, spds, pools)) this.strokes.pop();
     w.mantra.aimStroke(pts, hitSet, loops);
     // 一笔圈中领队时，当笔也能接住刚落下的令。
     w.nine?.collectOrder(pts,loops);
@@ -632,9 +644,9 @@ export class Brush {
     }
     for (const s of this.strokes) {
       const u = s.t / s.dur;
-      inkStroke(r.ribbonTop, s.pts, s.spds, 1 - u, Math.min(1, u * 4));
+      inkStroke(r.ribbonTop, s.pts, s.spds, 1 - u, Math.min(1, u * 4), false, false, s.pools);
     }
-    if (this.active) inkStroke(r.ribbonTop, this.pts, this.spds, 1, 0, false, trial?.ready);
+    if (this.active) inkStroke(r.ribbonTop, this.pts, this.spds, 1, 0, false, trial?.ready, this.pools);
     if (this.active && this.pts.length >= 12) {
       const anchor = closingPoint(this.pts);
       if (anchor >= 0) {
@@ -658,8 +670,12 @@ export class Brush {
     if (this.active) {
       const n = this.pts.length;
       const x = this.pts[n - 2], y = this.pts[n - 1];
-      const scale = this.pointer === null ? 1 : .78;
-      r.top.add('fx_brush_tip', { x, y, rot: x > PLAY_W - 55 ? -.5 : .5, sx: scale, sy: scale });
+      const scale = this.pointer === null ? 1 : .90;
+      // 靠近右边缘时逐渐换腕。按住时笔肚压扁，毫尖仍准确指向接触点。
+      const press = this.reducedMotion ? 0 : this.pools[(n >> 1) - 1] ?? 0;
+      const tilt = .51 - 1.04 * clamp((x - PLAY_W + 166) / 135, 0, 1);
+      r.top.add('fx_brush_tip', { x, y, rot: tilt * (1 + .2 * press),
+        sx: scale * (1 + .13 * press), sy: scale * (1 - .055 * press) });
     }
   }
 
@@ -671,6 +687,7 @@ export class Brush {
     this.active = false;
     this.pts = [];
     this.spds = [];
+    this.pools = [];
     this.released = [];
     this.strokes.length = 0;
     this.stamps.length = 0;

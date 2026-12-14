@@ -9,7 +9,7 @@ import type { FirePath } from './bridge-raid';
 import { salvoTarget, type Enemy } from './enemy';
 import type { World } from './world';
 
-interface Wall { pts: number[]; speeds: number[]; box: ReturnType<typeof polyBounds>; left: number; sill?: number[] }
+interface Wall { pts: number[]; speeds: number[]; pools?: number[]; box: ReturnType<typeof polyBounds>; left: number; sill?: number[] }
 interface Dart {
   x: number; y: number; target: Enemy; age: number; angle: number; power: number; curve: number;
   core: boolean;
@@ -54,7 +54,7 @@ export class Riposte {
     this.count = this.charge = this.rush = this.nextShot = 0;
   }
 
-  wall(pts: number[], box: Wall['box'], speeds: number[]) {
+  wall(pts: number[], box: Wall['box'], speeds: number[], pools?: number[]) {
     if (!longEnough(box)) return false;
     if (this.walls.length === 2) this.walls.shift();
     // 预警出现时立刻横划，墨墙要能等到最慢难度的火球飞到红线中点。
@@ -63,7 +63,7 @@ export class Riposte {
     const life = !raid ? 1.6 : raid.plan.resolved === 0 ? 3.65 : WALL_LIFE;
     // 搭桥的描金沿桥板下缘走。实际接弹仍用原笔迹和包围盒。
     const sill = raid?.plan.resolved === 0 ? raid.plan.stroke.map((v, i) => i % 2 ? v + 23 : v) : undefined;
-    this.walls.push({ pts, speeds, box, left: life, sill });
+    this.walls.push({ pts, speeds, pools, box, left: life, sill });
     return true;
   }
 
@@ -220,7 +220,7 @@ export class Riposte {
 
   draw(r: Renderer) {
     const raid = this.w.bridge, path = raid?.firePath;
-    for (const { pts, speeds, left, sill } of this.walls) {
+    for (const { pts, speeds, pools, left, sill } of this.walls) {
       let a = Math.min(1, left * (raid ? 1.25 : 3));
       if (sill) {
         r.ribbonTop.strip(sill, 6, RS.Wall, .018, .49, .36, a * .8);
@@ -231,7 +231,7 @@ export class Riposte {
         const u = strokeCrossing(pts, path);
         if (left <= path.delay || (u <= 1 && !reaches(path, u, left))) a *= Math.max(.12, 1 - raid.attack.elapsed * 3);
       }
-      inkStroke(r.ribbonTop, pts, speeds, a, 1, true);
+      inkStroke(r.ribbonTop, pts, speeds, a, 1, true, false, pools);
     }
     for (const { x, y, angle, age, power, core } of this.darts) {
       const width = power > 20 ? 9 : power < 5 ? 3 : 6;

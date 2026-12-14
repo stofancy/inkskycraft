@@ -12,6 +12,7 @@ export enum RS {
   Writing = 22,    // 玩家运笔与纸上余墨
   InkWall = 23,    // 保留原笔锋的接弹墨墙
   InkDrop = 24,    // 起笔积墨与散点
+  InkWash = 25,    // 宣纸渗墨
   Beam = 0,        // 激光（加色）
   Wall = 1,        // 招式描金
   Brush = 2,       // 招式朱砂飞白
@@ -64,7 +65,24 @@ void main() {
   int s = int(vStyle + 0.5);
   vec3 c = vCol.rgb;
   float A = vCol.a;
-  if (s == 22 || s == 23) {
+  if (s == 25) {
+    float x = u + c.r;
+    // 两层流痕在纸纤维处断续。水的外沿比饱墨走得更远，干后留下不完整的墨线。
+    float swirl = noise(vec2(x * .016, v * 2.)) - .5;
+    vec2 p = vec2(x * .053, v * 3.3 + .67 * swirl);
+    float fibre = noise(p * vec2(4., 5.));
+    float tooth = hash(floor(vec2(x * .65, v * 46.)));
+    float water = .52 * noise(p) + .28 * fibre + .2 * tooth;
+    float tip = smoothstep(0., min(67., vLen * .4), vLen-u);
+    float reach = abs(v + .12 + .28 * swirl) + .35 * (.5 - water);
+    float edge = (.34 + .11*c.g + .24*water + .19*swirl) * (.23 + .77*tip);
+    float seam = 1. - smoothstep(.0, .085, abs(reach - edge));
+    float wet = 1. - smoothstep(.09, edge + .22, reach);
+    float a = (.61 * wet + .43 * seam * water) * A * tip;
+    a *= (.48 + .66 * water) * (1. - smoothstep(.79, .98, abs(v)));
+    vec3 tint = mix(vec3(.29,.32,.30), vec3(.018,.041,.048), .75*wet+.24*seam);
+    o = vec4(tint * a, a);
+  } else if (s == 22 || s == 23) {
     // u 为笔程，v 沿法线。色槽传入纸纹偏移、洇开量和试炼接通标志。
     // 不用帧时间或总长驱动噪声，拖画和成墙时已落下的毛束都留在原处。
     float x = u + c.r;
@@ -75,19 +93,21 @@ void main() {
     float radius = (.49 + .08 * load + .26 * drag + .12 * turn) * (1. - .94 * lift);
     float offset = (.19 * turn + .21 * drag + .09 * lift) * (1. - lift);
     float across = (v - offset) / radius;
-    float bundle = noise(vec2(x * .012, across * 4. + turn));
-    float hair = noise(vec2(x * .029, across * 9. + bundle));
+    float bundle = noise(vec2(x * .014, across * 3.1 + turn));
+    float hair = noise(vec2(x * .031, across * 8. + bundle + .63 * turn));
     float paper = noise(vec2(x * .20, v * 7.));
     float grain = hash(floor(vec2(x * .76, v * 29.)));
     float border = abs(v - offset) - radius + .17 * (.5 - bundle)
                   + .10 * (.5 - paper) + .05 * (.5 - grain);
-    float dry = smoothstep(.24, .79, abs(across + .14)) * (1. - .86 * load);
-    float gaps = smoothstep(.37, .56, .7 * hair + .3 * bundle + .11 * (grain - .5));
-    float ink = (1. - smoothstep(-.045, .028, border)) * mix(1., gaps, dry);
+    float dry = smoothstep(.18, .86, abs(across + .21 + .56*turn)) * (1. - .86 * load);
+    float strand = noise(vec2(x * .019, 11. * across + .72 * bundle + .69 * turn));
+    float gaps = smoothstep(.31, .63, .42*hair + .33*bundle + .25*strand + .11*(grain-.5));
+    float streak = smoothstep(.7, .98, strand + .21*(hair-.5)) * smoothstep(23., 136., u);
+    float ink = (1. - smoothstep(-.045, .028, border)) * mix(1., gaps, dry) * (1.-.68*streak);
     // 水先渗入纸纤维，墨粒停在毛束和水痕边缘。淡纸色衬出暗景中的断锋。
     float spread = (.14 + .22 * paper + .16 * c.g) * (1. - .87 * lift);
     float wet = 1. - smoothstep(-.04, spread, border);
-    float rim = smoothstep(.04, .14, border) * (1. - smoothstep(.14, .33, border)) * (1. - lift);
+    float rim = smoothstep(.04, .14, border) * (1. - smoothstep(.14, .33, border)) * (1. - lift) * paper;
     float alpha = ink + (1. - ink) * (.34 * wet + .21 * rim) * (1. - .7 * dry);
     alpha *= A * (1. - smoothstep(.85, 1., abs(v))) * smoothstep(0., 4., vLen - u);
     vec3 soot = mix(vec3(.008,.011,.012), vec3(.085,.119,.116),
@@ -104,10 +124,13 @@ void main() {
   } else if (s == 24) {
     vec2 q = vec2(2. * u / vLen - 1., v);
     float p = noise(q * 3. + c.r);
-    float d = length(q) + .22 * (p - .5) + .09 * (hash(floor(q * 19.) + c.r) - .5);
-    float ink = 1. - smoothstep(.58, .71, d);
-    float a = A * (ink + .27 * (1. - ink) * (1. - smoothstep(.65, .97, d)));
-    o = vec4(mix(vec3(.11,.15,.14), vec3(.01,.014,.015), ink) * a, a);
+    float threads = .7 * noise(q * 9. + c.r) + .3 * hash(floor(q * 29.) + c.r);
+    float d = length(q) + .32 * (p - .5) + .24 * (threads - .5);
+    float ink = 1. - smoothstep(.47 - .11 * c.g, .66 - .08 * c.g, d);
+    float fade = (1. - smoothstep(.89,.99,length(q)));
+    float rim = 1. - smoothstep(.0, .085, abs(d - .7 - .07*c.g));
+    float a = A * (ink + (.32 + .13*c.g) * (1.-ink) * (1.-smoothstep(.37, .99, d)) + .21*rim) * fade;
+    o = vec4(mix(vec3(.10,.135,.13), vec3(.008,.011,.012), ink) * a, a);
   } else if(s == 21){
     float av = abs(v);
     float flow = noise(vec2(u * .035 - uTime * 6., v * 2.5 + uTime * .7)) * .6 + noise(vec2(u * .1 - uTime * 11., v * 5.)) * .4;

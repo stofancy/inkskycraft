@@ -147,6 +147,7 @@ async function checkView(page, mobile) {
   await page.evaluate(pts => {
     const w = window.__game.world;
     const wall = w.riposte.walls[0];
+    if (!(wall.pools?.[pts.length/2-1] > .5)) throw Error('停笔后墨池丢失');
     if (wall.pts.length !== pts.length || pts.some((v,i) => wall.pts[i] !== v)) throw Error('成墙偏离笔迹');
     for (let i = 0; i < 150 && wall.left > .16; i++) step();
     if (wall.left <= 0 || wall.left > .16) throw Error('未进入消散期');
