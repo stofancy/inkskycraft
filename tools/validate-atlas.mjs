@@ -126,7 +126,8 @@ async function validate(scale, limit, glowScale = scale) {
     const images = Array.isArray(def.image) ? def.image : null;
     assert.equal(info.frames.length, def.sheet?.count ?? def.frames ?? images?.length ?? 1, def.id);
     for (const [index, frame] of info.frames.entries()) {
-      if (def.articulate) {
+      // 只有参与碰撞的分件才烘焙逐帧遮罩。笔尖、飞羽、游龙装饰必须保持空遮罩。
+      if (def.articulate && masked(def.id) && detail > 0) {
         assert.ok(frame.mask?.some(Boolean) && frame.mask.length === info.mask.length, def.id+' 分镜缺少遮罩');
         assert.notEqual(frame.mask,info.mask);
       } else assert.equal(frame.mask,undefined);
