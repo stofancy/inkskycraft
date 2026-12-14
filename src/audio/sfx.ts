@@ -26,6 +26,8 @@ const cues: Record<Clip, Cue> = {
   shot_red: { gap: .083, gain: .69 },
   shot_blue: { gap: .23, gain: .73 },
   shot_purple: { gap: .2, gain: .8 },
+  // 两翼追踪矢共用一次掠风，跟着实际齐射出声。
+  missile: { gap: .56, gain: .62 },
   hit, hit_blue: hit, hit_purple: hit,
   hit_armor: { gap: .26, gain: 1.5 },
   // 常规齐射退到中景。部件断裂、槌落和鲸口闭合，跟随实际出手，保持清晰的起音。
@@ -112,7 +114,6 @@ const overrides: Partial<Record<Effect, Cue>> = {
   // 破招以筝扫弦接住爆裂声，危险预警的长锣仍能独立起音。
   boss_phase: { group: 'boss_phase', gap: .7, gain: .65, foreground: true, focus: [.38, .46] },
   enemy_shot: { group: 'enemy', gap: .54, gain: .15 },
-  missile: { group: 'missile', gap: 1.08, rest: .74, gain: .32 },
   'move:dash': { group: 'move:dash', gap: .23, gain: 1, foreground: true },
   // 决死最短只有 400 毫秒。越过预警的鼓点直接敲锣，收短余响给泼墨或坠机。
   'move:deathbomb': { group: 'move:deathbomb', gap: .4, gain: .81, foreground: true, focus: [.32, .25], trim: [.155, .265] },

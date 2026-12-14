@@ -40,7 +40,7 @@ export const VOICE_EVENTS: Record<string, string[]> = {
 };
 
 export const TAKES = {
-  shot_red: 4, shot_blue: 4, shot_purple: 4, hit: 4, hit_blue: 4, hit_purple: 4, hit_armor: 4, ricochet: 4,
+  shot_red: 4, shot_blue: 4, shot_purple: 4, missile: 3, hit: 4, hit_blue: 4, hit_purple: 4, hit_armor: 4, ricochet: 4,
   salvo: 2, fracture: 2, bronze: 2, hinge: 2, pearl: 2, surf: 2, thunder_drum: 2, wingbeat: 2, lion: 2, inhale: 1, jaws: 1,
   explode_s: 4, explode_m: 3, explode_l: 3, explode_boss: 1, slash: 3, graze: 3, item: 3,
   brush_start: 2, brush_release: 2, brush_loop: 1, menu_move: 2, menu_ok: 1, menu_back: 1,
@@ -65,7 +65,7 @@ export type Effect = Exclude<Sfx, `move:${string}` | `companion:${string}` | `bo
   | 'boss:lion' | 'boss:drum' | 'boss:wingbeat' | 'boss:inhale' | 'boss:jaws'
   | `boss:${Extract<Clip, `paper_${string}`>}`;
 export const EFFECTS: Record<Effect, Clip> = {
-  shot_red: 'shot_red', shot_blue: 'shot_blue', shot_purple: 'shot_purple', missile: 'shot_purple',
+  shot_red: 'shot_red', shot_blue: 'shot_blue', shot_purple: 'shot_purple', missile: 'missile',
   hit: 'hit', hit_red: 'hit', hit_blue: 'hit_blue', hit_purple: 'hit_purple', hit_armor: 'hit_armor', hit_weak: 'paper_cut',
   explode_s: 'explode_s', explode_m: 'explode_m', explode_l: 'explode_l', explode_boss: 'explode_boss',
   graze: 'graze', item: 'item', item_bomb: 'item', item_ink: 'water', medal: 'medal',

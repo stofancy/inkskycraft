@@ -109,7 +109,7 @@ try {
     audio.sfx('shot_red');
     return { rate, picked, heavy, events: samples.log.map(e => e.material),
       red: count('shot_red', 7 / 60, 90), blue: count('shot_blue', 9 / 60, 90),
-      purple: count('shot_purple', 8 / 60, 90), hit: count('hit_blue', .05, 100),
+      purple: count('shot_purple', 8 / 60, 90), missile: count('missile', .75, 12), hit: count('hit_blue', .05, 100),
       armor: count('hit_armor', .05, 100), weak: count('hit_weak', .05, 100),
       coins: count('medal', .05, 20) };
   });
@@ -118,6 +118,7 @@ try {
   // 60 帧下红羽跟每轮齐射，水束和雷弧隔次接续。持续命中既不能静音，也不能每帧都敲。
   assert.deepEqual(cues.red, [90, true]);
   for (const result of [cues.blue, cues.purple]) assert.deepEqual(result, [45, true]);
+  assert.deepEqual(cues.missile, [12, true]);
   assert.deepEqual(cues.hit, [25, true]);
   assert.deepEqual(cues.armor, [17, true]);
   assert.deepEqual(cues.weak, [8, true]);
