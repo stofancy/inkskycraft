@@ -330,9 +330,13 @@ for (const mask of [0, 1, 2, 3]) {
   assert.equal(w.chapterPath.riverSeals ?? 0, seals);
   until(() => w.bossE?.data.partType === 'chain');
   const parts = w.bossE.data.parts;
-  for (const n of [parts[1], parts[0], parts[2]]) if (!n.dead) {
-    until(() => p.ink >= Math.max(.37, w.progression.brushMods.minInk));
-    circle(n, 52);
+  // 先解右链选岸。回墨恰好错过预警时，等下一次开锁或停火再补圈。
+  for (const n of [parts[1], parts[0], parts[2]]) {
+    for (let attempt = 0; attempt < 3 && !n.dead; attempt++) {
+      until(() => n.dead || ((n.data.charging || !w.fightingBoss) && p.ink >= w.progression.brushMods.minInk));
+      if (!n.dead) circle(n, 52);
+    }
+    assert.ok(n.dead, '塔链仍未打开 '+n.data.tier);
   }
   until(() => cue('tide'));
   assert.equal(cue('tide').x, 675);

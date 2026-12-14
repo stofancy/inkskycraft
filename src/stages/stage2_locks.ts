@@ -1,4 +1,4 @@
-import { approach, clamp, Ease, lerp } from '../core/math';
+import { approach, clamp, Ease, lerp, pointInPoly } from '../core/math';
 import type { Co, G, PhaseOpts } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { turnTide } from './stage2_tide';
@@ -44,6 +44,11 @@ export function* bloom(g:G,n:Enemy,time:number):Generator<unknown,boolean,unknow
   return true;
 }
 
+// 与光路、扇浪和双环预警共用开锁时机。暖色锁芯可以单圈截招，暗锁也能射击或逐次磨损。
+const lit=(n:Enemy)=>!!(n.data.charging || n.data.volley);
+const bright:[number,number,number]=[1.48,1.23,.76];
+const dim:[number,number,number]=[.68,.82,.98];
+
 // 锁和珠沿水道露出正面。贴着预警线一侧仍可打满，横移出射界时平滑减伤。
 // 与攻击共用阶段作用域，停火补救、下一轮复用塔心和实珠时均恢复原状。
 export function* lineUp(g:G,parts:Enemy[],width=94):Co {
@@ -52,11 +57,14 @@ export function* lineUp(g:G,parts:Enemy[],width=94):Co {
       for(const n of parts)if(!n.dead){
         const dx=Math.abs(g.player.x-n.x);
         const aim=clamp(2-dx/width,0,1);
-        const open=n.data.charging || n.data.volley || n.data.bloomBroken;
+        const open=lit(n) || n.data.bloomBroken;
         if(n.phaseLock){
           const petal=n.data.bloom=approach(n.data.bloom??0,open?1:0,14,g.dt);
           n.data.shotArmor=lerp(.42,1,aim)*lerp(.36,1.17,petal);
-        }else n.data.shotArmor=lerp(.32,1,aim)*(open ? 1.5 : 1);
+        }else{
+          n.data.shotArmor=lerp(.32,1,aim)*(open ? 1.5 : 1);
+          n.tint=open ? bright : dim;
+        }
         n.glow=(open ? 2 : 1)+.5*aim;
       }
       yield;
@@ -65,12 +73,13 @@ export function* lineUp(g:G,parts:Enemy[],width=94):Co {
     for(const n of parts){
       n.data.shotArmor=n.data.charging=n.data.bloom=undefined;
       n.glow=1;
+      if(!n.phaseLock)n.tint=[1,1,1];
     }
   }
 }
 
 export function lockHint(kind:'chain'|'hinge'|'lock'|'brace',left:number,armed=false) {
-  if(armed)return kind==='chain' ? `圈链或瞄准亮链 · 剩 ${left} 道` : `圈锁或瞄准亮锁 · 剩 ${left} 把`;
+  if(armed)return kind==='chain' ? `圈一条亮链或射击 · 剩 ${left} 道` : `圈一把亮锁或射击 · 剩 ${left} 把`;
   if(kind==='chain')return `圈链或射击 · 剩 ${left} 道`;
   if(kind==='brace')return `圈镜架或射击 · 剩 ${left} 座`;
   return `圈锁或射击 · 剩 ${left} 把`;
@@ -82,6 +91,17 @@ export function* dismantle(g:G,body:Enemy,parts:Enemy[],kind:'chain'|'hinge'|'lo
   const total=parts.reduce((sum,n)=>sum+n.maxHp,0);
   const opened=new Set<Enemy>();
   function* monitor(armed:boolean):Co {
+    // 同一笔套住几把锁时，各自磨损，不能一圈拆掉整组。停火后仍可直接圈掉剩余锁。
+    for(const n of parts)n.data.sealScale=(loops:number[][])=>{
+      if(armed){
+        if(!lit(n))return .18;
+        // 取本帧开始时的锁，避免同一笔先磨断残血锁，后结算的锁又被当成单圈。
+        if(parts.some(other=>other!==n && !opened.has(other) &&
+          loops.some(loop=>pointInPoly(other.x,other.y,loop))))return .34;
+      }
+      // 困难档渡口锁有 175 血，仍让一级笔的 160 点圈伤在预警中打断。
+      return kind==='hinge' ? 1.1 : 1;
+    };
     body.data.hudHint=lockHint(kind,parts.length-opened.size,armed);
     for(;;){
       // 同一笔打破两侧时，从战机更靠近的一岸下水。
@@ -109,7 +129,7 @@ export function* dismantle(g:G,body:Enemy,parts:Enemy[],kind:'chain'|'hinge'|'lo
   });
   if(!broken){
     const finishRecovery = g.journal?.beginRecovery();
-    g.caption('青璃','水面静了。圈住亮处，或飞近些对准它开火！',2.5);
+    g.caption('青璃','水面静了。圈住剩下的锁，或飞近些对准它开火！',2.5);
     g.player.ink=Math.max(.7,g.player.ink);
     yield* monitor(false);
     finishRecovery?.();

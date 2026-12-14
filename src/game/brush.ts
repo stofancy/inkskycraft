@@ -96,6 +96,9 @@ export class Brush {
         return '继续按住，等墨圈合拢';
       const caught=targets.filter(n=>this.w.targetable(n)&&pointInPoly(n.x,n.y,pts));
       if (!caught.length) return '目标已离圈，松手再试';
+      const lock=caught[0].data;
+      if (lock.sealScale && !lock.charging && !lock.volley && this.w.fightingBoss)
+        return '锁未亮 · 现在松手只能磨损';
       return '松手圈住'+(caught.length===1 && targets.length===2 ? '一扣' : name);
     }
     const {input}=this.w;
@@ -106,6 +109,9 @@ export class Brush {
     if (b.data.latches && hint?.startsWith('圈双扣')) return '按住 '+key+' '+hint;
     if (ring.targets[0].data.cue==='finWave') return '按住 '+key+' 圈鳍，或去鳍下引雷';
     if (b.data.partType==='lock' && b.data.parts[0].data.volley?.cross && ring.targets[0]===b.data.parts[1]) return;
+    const target=ring.targets[0].data;
+    if (target.sealScale && !target.charging && !target.volley && this.w.fightingBoss)
+      return '等亮起再按住 '+key+' 圈'+ring.name;
     return '按住 '+key+' 圈'+ring.name;
   }
 
@@ -523,13 +529,16 @@ export class Brush {
         // 重圈仍可打断鱼鳍和鹏翼的新一轮蓄力。每个目标在本次封印期内只受一次重击、记一次分。
         e.data.lastSealedAt = w.t;
         const boss = e.phaseLock || !!e.def.boss;
-        if (!boss && !e.parent?.phaseLock) e.sealed = Math.max(e.sealed, sealDuration);
+        if (!boss && !e.parent?.phaseLock && !e.data.sealScale) e.sealed = Math.max(e.sealed, sealDuration);
         const phase=salvoTarget(e).data.phase;
-        if (e.hp <= 0 || (e.data.sealImpactUntil > w.t && e.data.sealPhase === phase)) continue;
+        if (e.hp <= 0) continue;
+        // 整笔只圈中一把已亮的锁时允许立刻破锁，不让先前的擦伤吞掉这次反制。
+        const scale = e.data.sealScale?.(loops);
+        if ((scale ?? 0) < 1 && e.data.sealImpactUntil > w.t && e.data.sealPhase === phase) continue;
         e.data.sealImpactUntil = w.t + sealDuration;
         e.data.sealPhase = phase;
         sealedEnemies++;
-        w.damage(e, (boss ? 260 : 160) * w.progression.brushMods.damageScale * brushImpact(e,true), e.x, e.y, true, 'ink');
+        w.damage(e, (boss ? 260 : 160) * w.progression.brushMods.damageScale * brushImpact(e,true) * (scale ?? 1), e.x, e.y, true, 'ink');
       }
       for (let bi = 0; bi < bl.length; bi++) {
         const b = bl[bi];

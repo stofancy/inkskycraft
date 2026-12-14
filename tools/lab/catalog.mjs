@@ -10,7 +10,7 @@ function scripts(prefix, omit) {
 
 export const recordings = scripts('record-', ['game']);
 export const checks = scripts('validate-', ['moves-expanded','expansion','offline']);
-export const logic = ['art-load','atlas','boss-waves','combat-storage','combat-targets','drill-path','fins','formations','impact','ink-material','lantern-rank','mantra-tactics','nine-patterns','progression','shop','shore-wing','sparrow'];
+export const logic = ['art-load','atlas','boss-waves','combat-storage','combat-targets','drill-path','fins','formations','impact','ink-material','lantern-rank','lock-timing','mantra-tactics','nine-patterns','progression','shop','shore-wing','sparrow'];
 const offline = ['smoke','pilgrimage','mantra','paper','inheritance','lifeline','nine','test-menu'].map(s => 'file-' + s);
 export const groups = {
   daily: ['typecheck','logic','assets','smoke','pilgrimage'],
@@ -108,6 +108,7 @@ export function selectTests(paths) {
       rule(/stage3_(boss|storm|seals)|\/game\/(brush|player|world|enemy)\.ts$/,'fins');
       rule(/stage2_(fork|tide|boss)|river-(fork|boss)|\/gl\/river\.ts$/,'river-path');
       rule(/stage2_(tide|boss|locks|pagoda)|stage3_(seals|boss|storm)|river-boss|kunpeng/,'shore-wing');
+      rule(/stage2_(boss|locks|pagoda)|\/game\/(brush|enemy|world)\.ts$/,'lock-timing');
       rule(/stage[123]_boss|stage2_(locks|pagoda)|stage3_storm|\/game\/world\.ts$/,'trace');
       rule(/\/(input|paper-decoy|touch)\.ts$/,'direct-moves');
       rule(/\/(bolt|thunder|ribbons|player)\.ts$/,'weapons');

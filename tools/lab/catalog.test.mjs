@@ -97,6 +97,7 @@ test('关键模块选中自己的实战脚本，通关、机关和画面断言�
     'src/stages/stage3_metamorph.ts':['metamorph','boss-waves'],
     'src/stages/stage2_fork.ts':['river-path'],
     'src/stages/stage2_tide.ts':['river-path','shore-wing','boss-pressure'],
+    'src/stages/stage2_locks.ts':['lock-timing','shore-wing','trace'],
     'src/stages/stage3_seals.ts':['metamorph','combat','shore-wing','fins'],
     'src/stages/test.ts':['test-menu','drill'],
     'src/ui/index.ts':['integration'],

@@ -98,7 +98,7 @@ function* hinges(g:G,body:Enemy,shells:Enemy[]):Co {
 
 // 东西两楼照出同一个倒影。两环从不同距离同时穿过旧机位，先开任一侧就能让这对倒影消散。
 function* crossing(g:G,body:Enemy,left:Enemy,right:Enemy):Co {
-  const x=g.player.x, y=g.player.y, warn=.92*g.difficulty.warn;
+  const x=g.player.x, y=g.player.y, warn=.92*g.difficulty.warn, flight=1.15;
   const linked=()=>!finished(left)&&!finished(right);
   const hint='开一侧楼锁，截断双环';
   const pair=[left,right];
@@ -114,17 +114,23 @@ function* crossing(g:G,body:Enemy,left:Enemy,right:Enemy):Co {
     for(const n of pair){
       const {angle,cross}=n.data.volley;
       const color=n===left?'cyan':'magenta';
-      g.shoot(n.x,n.y,angle,cross/1.15,{shape:'ring',color,size:19,
+      g.shoot(n.x,n.y,angle,cross/flight,{shape:'ring',color,size:19,
         update:b=>{
           if(linked())return;
           g.fx.burst(b.x,b.y,7,84,[.5,1.54,1.42]);
           return false;
         }});
       n.data.volley=undefined;
+      // 双环已离锁，交会之前仍可单圈任一侧打散两环。
+      n.data.charging=true;
     }
-    yield* g.wait(2.45/g.difficulty.aggression-warn);
+    const rest=2.45/g.difficulty.aggression-warn;
+    const start=g.t;
+    yield* g.until(()=>!linked(),Math.min(flight,rest));
+    for(const n of pair)n.data.charging=false;
+    yield* g.wait(rest-(g.t-start));
   }finally{
-    for(const n of pair)n.data.volley=undefined;
+    for(const n of pair)n.data.volley=n.data.charging=undefined;
     if(body.data.hudHint===hint)body.data.hudHint=lockHint('lock',body.data.parts.filter((n:Enemy)=>!finished(n)).length,true);
   }
 }
@@ -144,6 +150,19 @@ function* releaseNames(g:G,body:Enemy):Co {
   yield* dismantle(g,body,locks,'lock',{hp:435,time:20,name:'解开三楼名册'},function*(){
     // 弹体一生成就有碰撞。先让锁芯蓄紫光，开火前被击破的那一路直接空出来。
     const warn=.68*g.difficulty.warn;
+    // 中楼先预警，两岸随后一同亮起，仍能任选一岸。在同一轮内保留各自完整的预警时间。
+    function* volley(group:Enemy[],angVel:number):Co {
+      for(const n of group)if(!finished(n)){
+        n.data.volley={start:g.t,warn,angle:DOWN-Math.sign(n.offX)*.28,spread:.88,count:5};
+      }
+      yield* g.wait(warn);
+      if(group.some(n=>!finished(n)))g.sfx('enemy_shot_big');
+      for(const n of group)if(!finished(n)){
+        const {angle,count,spread}=n.data.volley;
+        n.data.volley=undefined;
+        g.fan(n.x,n.y,angle,count,spread,132,{shape:'orb',color:'violet',angVel});
+      }
+    }
     try{
       for(let k=0;;k++){
         if(k%2 && !body.data.dockChosen && g.player.alive && g.player.y>locks[0].y+160
@@ -151,17 +170,14 @@ function* releaseNames(g:G,body:Enemy):Co {
           yield* crossing(g,body,locks[0],locks[2]);
           continue;
         }
-        for(const [i,n] of locks.entries())if(!finished(n)){
-          n.data.volley={start:g.t,warn,angle:DOWN-(i-1)*.28,spread:.88,count:5};
+        const spin=k%2 ? .05 : -.05;
+        const delay=finished(locks[1]) ? 0 : .46*g.difficulty.warn;
+        if(delay){
+          g.fork(volley([locks[1]],spin));
+          yield* g.wait(delay);
         }
-        yield* g.wait(warn);
-        if(locks.some(n=>!finished(n)))g.sfx('enemy_shot_big');
-        for(const n of locks)if(!finished(n)){
-          const {angle,count,spread}=n.data.volley;
-          n.data.volley=undefined;
-          g.fan(n.x,n.y,angle,count,spread,132,{shape:'orb',color:'violet',angVel:(k%2?1:-1)*.05});
-        }
-        yield* g.wait(2.45/g.difficulty.aggression-warn);
+        yield* volley([locks[0],locks[2]],spin);
+        yield* g.wait(2.45/g.difficulty.aggression-warn-delay);
       }
     }finally{
       for(const n of locks)n.data.volley=undefined;
