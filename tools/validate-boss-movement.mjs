@@ -208,11 +208,22 @@ try {
       until(() => p.deathbombT > 0, 600);
       check(w.bullets.list.some(b => b.dead), '原地不动未被瞄准弹命中');
 
-      // 紫雷可拆翼。原地等到停火仍需主动开锁，再用纯方向键和初级火羽解完整阵。
+      // 只吃前三次火力不再能从底边自动拆净双翼。留翼时下一段的瞄准羽必须真的能打中。
       begin(3, 'PENG', 1);
       p.power = 4;
       hold('Digit3', 1);
-      until(() => eye()?.data.recovery, 4000);
+      until(() => eye() || !safe(), 2400);
+      check(safe() && w.bossE.data.brokenWings.includes(false), '四级雷弧在底边自动拆净鹏翼或没撑过首段');
+      until(() => p.deathbombT > 0, 1200);
+      check(!eye()?.data.recovery, '停火后仍会受到瞄准羽伤害');
+
+      // 六级雷弧可以在限时内拆翼。原地等到停火仍需主动开锁，再用纯方向键和初级火羽解完整阵。
+      begin(3, 'PENG', 1);
+      p.power = 6;
+      hold('Digit3', 1);
+      until(() => eye(), 2400);
+      check(w.bossE.data.brokenWings.every(Boolean), '六级雷弧未能拆掉两翼');
+      until(() => eye()?.data.recovery, 2000);
       tick(750);
       check(safe() && eye()?.invulnerable && w.bossE.hpFrac === 1, '停火后自动破阵');
       p.power = 1;

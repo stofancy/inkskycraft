@@ -13,7 +13,7 @@ const Fin: EnemyDef = {
   deform: { sway: 5, breath: .016, speed: 2.1, weight: [.15, 1] },
 };
 const Wing: EnemyDef = {
-  sprite: 'b_peng_wing', hp: 220, armor: .8, score: 5000, noCollide: true, drops: 'ink',
+  sprite: 'b_peng_wing', hp: 345, armor: .8, score: 5000, noCollide: true, drops: 'ink',
   deform: { sway: 6, breath: .02, speed: 2.6, weight: [.15, 1] },
 };
 
@@ -23,6 +23,7 @@ function pair(g: G, body: Enemy, def: EnemyDef, socket: string, color: string, l
     ...def,
     onDeath(n) {
       unpinWing(g,n);
+      n.data.gazeBeam?.kill();
       g.fx.shockwave(n.x, n.y, 315, 9, .55);
       g.clearBullets();
       if (parts.every(p => p.dead)) body.hp = 0;
@@ -45,8 +46,20 @@ function raise(g: G, parts: Enemy[], angle: number, sec: number) {
 function* gaze(g: G, body: Enemy): Co {
   const eyes = pair(g, body, Eye, 'eyeL', 'red', '断眼停光', 'eye');
   body.invulnerable = false;
-  body.data.weakLabel = '火羽打亮眼，出光前横移';
-  for (const n of eyes) n.tint = [.62, .81, .94];
+  const aim = '火羽打亮眼，出光前横移';
+  body.data.weakLabel = aim;
+  for (const n of eyes) {
+    n.tint = [.62, .81, .94];
+    // 眼甲的收益在截断光柱。大圈可以磨损两侧，精准落笔才抵消这一道光。
+    n.data.sealScale = (loops: number[][]) => {
+      const both = eyes.some(e => e !== n && !e.dead && loops.some(poly => pointInPoly(e.x, e.y, poly)));
+      if (n.data.gazeBeam && !both) {
+        n.data.gazeBeam.kill();
+        n.data.cutBeam = n.data.gazeBeam;
+      }
+      return .45;
+    };
+  }
   yield* g.phase(body, { hp: 1050, time: 23, name: '北冥开眼' }, function* () {
     // 正面打进睁开的眼甲，留出侧身错开光柱的余量。偏在中路的锁雷仍会磨损眼甲。
     body.shotWindows = eyes;
@@ -62,6 +75,7 @@ function* gaze(g: G, body: Enemy): Co {
         }
       } finally {
         body.shotWindows = body.data.cue = undefined;
+        for (const n of eyes) n.data.gazeBeam = n.data.cutBeam = undefined;
       }
     })());
     for (let i = 0; ; i++) {
@@ -70,6 +84,7 @@ function* gaze(g: G, body: Enemy): Co {
         yield* g.wait(.75);
         continue;
       }
+      body.data.weakLabel = aim;
       eye.data.charging = true;
       eye.data.dodgeAt = Infinity;
       eye.glow = 3;
@@ -82,10 +97,31 @@ function* gaze(g: G, body: Enemy): Co {
       // 激光在生成帧已经推进一步，横移箭头与实际光柱使用同一只时钟。
       eye.data.dodgeAt = g.t + warn - g.dt - .52;
       g.fx.charge(eye.x, eye.y, 88, warn, [.25, 1.55, 2]);
-      g.laser(eye.x, eye.y, PI / 2, { warn: 1.2, duration: .55, width: 24, color: 'cyan', follow: eye });
-      g.force({ x: eye.x, y: 745, radius: 520, strength: 83, duration: 1.2, mode: 'attract' });
-      yield* g.until(() => eye.dead, warn);
+      g.journal?.event(eye.mirror ? '右眼聚光' : '左眼聚光');
+      const beam = g.laser(eye.x, eye.y, PI / 2, { warn: 1.2, duration: .55, width: 24, color: 'cyan', follow: eye });
+      body.data.weakLabel = '单圈亮眼截光，或横移';
+      g.force({ x: eye.x, y: 745, radius: 520, strength: 83, duration: 1.2, mode: 'attract', source:beam });
+      eye.data.gazeBeam = beam;
+      yield* g.until(() => eye.dead || eye.data.cutBeam === beam, warn);
+      eye.data.gazeBeam = undefined;
+      body.data.weakLabel = aim;
+      if (!eye.dead && eye.data.cutBeam === beam) {
+        eye.data.cutBeam = undefined;
+        g.fx.clearCharges();
+        g.sfx('counter_success');
+        g.fx.shockwave(eye.x, eye.y, 147, 6, .36);
+        body.data.weakLabel = '光柱已断 · 追亮眼';
+        g.journal?.event('圈眼截光');
+        eye.data.dodgeAt = Infinity;
+        yield* g.until(() => eye.dead, .72);
+        eye.data.charging = false;
+        eye.glow = 1;
+        eye.tint = [.62, .81, .94];
+        yield* g.wait(.48);
+        continue;
+      }
       if (!eye.dead) {
+        g.journal?.event('出招 · 鲲眼光柱');
         // 一眼竖扫，另一眼在吸力结束后记住机位，吐出一枚先停后快的金环。
         // 拆掉任一只眼就永久解开夹击。贴身时不从暗处出弹。
         const other = eyes[1 - i % 2];
@@ -145,6 +181,7 @@ function* opening(g: G, body: Enemy, parts: Enemy[], kind: '鳍' | '翼'): Co {
     const a = attacks.find(a => a.n === part);
     if (!a || a.stopped) return;
     a.stopped = true;
+    g.journal?.event('截住' + (part.mirror ? '右' : '左') + kind);
     for (const beam of a.beams) beam.kill();
     part.glow = 1;
     g.fork(part.tween('offRot', part.mirror ? .19 : -.19, Math.max(.26, start + .58 - g.t)));
@@ -371,7 +408,7 @@ function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
       const d = w.mirror ? 1 : -1;
       // 收拢的羽片遮住翼根，抬翼蓄风时反而露出破绽。等它放完再换边就错过了。
       body.data.weakLabel = (d < 0 ? '左翼' : '右翼') + '蓄风 · 打亮翼';
-      w.data.shotArmor = 1.6;
+      w.data.shotArmor = 2.15;
       w.tint = [1.42, 1.14, .86];
       w.glow = 2.25;
       g.fork(body.tween('angle', d * .07, .63));
@@ -385,7 +422,7 @@ function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
         });
         g.fork(wingWarning(g, body, beams, 1.12 * g.difficulty.warn));
         if (!body.data.suppressed) {
-          g.force({ x: w.x, y: 745, radius: 425, mode: 'wind', vx: -d, strength: 87, duration: 1.1 });
+          g.force({ x: w.x, y: 745, radius: 425, mode: 'wind', vx: -d, strength: 87, duration: 1.1, source:w });
         }
         yield* g.until(() => w.dead, 1.12 * g.difficulty.warn + .44);
         if (!w.dead) {

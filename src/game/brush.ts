@@ -71,7 +71,7 @@ export class Brush {
     return inp.pressed('brush') || !!(inp.buffered?.('brush', 110) && inp.down('brush'));
   }
 
-  // 只在亮鳍、双扣合拢或战机已选择的锁列提供范本。起笔后墨圈不再追着目标跑。
+  // 在聚光、掀浪、双扣合拢或已对准锁列时提供范本。起笔后墨圈不再追着目标跑。
   private counterCircle(b:Enemy): CounterCircle | undefined {
     const {latches, partType, parts} = b.data;
     if (latches) {
@@ -79,6 +79,9 @@ export class Brush {
       if (targets.length && targets.every(n=>Math.abs(n.x-b.x)<75)) {
         return {x:b.x,y:b.y+216,radius:100,name:targets.length===2?'双扣':'锁扣',targets};
       }
+    } else if (b.data.cue === 'whaleGaze') {
+      const eye = b.shotWindows?.find(n => !n.dead && n.data.gazeBeam && !n.data.gazeBeam.dead);
+      if (eye) return {x:eye.x,y:eye.y,radius:73,name:'亮眼',targets:[eye]};
     } else if (partType==='chain'||partType==='lock'||partType==='hinge') {
       const target = (parts as Enemy[]).find(n=>n.def.sealBreak && this.w.targetable(n) && Math.abs(n.x-this.w.player.x)<97);
       if (target) return {x:target.x,y:target.y,radius:78,name:target.data.weakLabel,targets:[target]};
@@ -97,6 +100,7 @@ export class Brush {
       const caught=targets.filter(n=>this.w.targetable(n)&&pointInPoly(n.x,n.y,pts));
       if (!caught.length) return '目标已离圈，松手再试';
       const lock=caught[0].data;
+      if (lock.bodyPhase === 'eye' && !lock.gazeBeam) return '已错过截光，松手收笔';
       if (lock.sealScale && !lock.charging && !lock.volley && this.w.fightingBoss)
         return '锁未亮 · 现在松手只能磨损';
       return '松手圈住'+(caught.length===1 && targets.length===2 ? '一扣' : name);
@@ -110,6 +114,7 @@ export class Brush {
     if (ring.targets[0].data.cue==='finWave') return '按住 '+key+' 圈鳍，或去鳍下引雷';
     if (b.data.partType==='lock' && b.data.parts[0].data.volley?.cross && ring.targets[0]===b.data.parts[1]) return;
     const target=ring.targets[0].data;
+    if (target.gazeBeam) return '按住 '+key+' 圈亮眼，或横移避光';
     if (target.sealScale && !target.charging && !target.volley && this.w.fightingBoss)
       return '等亮起再按住 '+key+' 圈'+ring.name;
     return '按住 '+key+' 圈'+ring.name;

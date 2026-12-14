@@ -11,7 +11,12 @@ import type { Enemy, EnemyDef, ExplosionSize, ItemKind } from './enemy';
 export type { Co };
 export type ExplosionPalette = 'neon' | 'fire' | 'ink' | 'cyan' | 'violet';
 export interface ChallengeOpts { action: 'bomb' | 'focus'; title: string; hint: string; duration: number }
-export interface ForceOpts { x: number; y: number; radius: number; strength: number; duration: number; mode: 'attract' | 'repel' | 'wind'; vx?: number; vy?: number }
+export interface ForceOpts {
+  x: number; y: number; radius: number; strength: number; duration: number;
+  mode: 'attract' | 'repel' | 'wind'; vx?: number; vy?: number;
+  /** 光束被截住、起风的部件被拆掉时，力场也失效。 */
+  source?: Enemy | Laser;
+}
 
 /** 敌方激光。 */
 export interface LaserOpts {
@@ -111,7 +116,7 @@ export interface ChapterPath {
 
 export interface G {
   /** 只由限时结束后仍需操作的机关开启，补救结束时调用返回的回调。 */
-  readonly journal?: { beginRecovery(): (() => void) | undefined };
+  readonly journal?: { beginRecovery(): (() => void) | undefined; event(label: string): void };
   readonly chapterPath: ChapterPath;
   /** 关卡已进行时间（秒）。 */
   readonly t: number;

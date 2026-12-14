@@ -1,4 +1,4 @@
-// node tools/validate-lock-timing.mjs。第二幕三组锁，模拟真实墨耗、按帧收笔、射击与掉命。
+// node tools/validate-lock-timing.mjs。第二幕三组锁、鲲眼，模拟真实墨耗、按帧收笔、射击与掉命。
 // 独立演练直接入段，保留精灵挂点与圆形碰撞，省略绘制、声音和像素遮罩。
 import assert from 'node:assert/strict';
 import { runnerImport } from 'vite';
@@ -6,11 +6,12 @@ import { runnerImport } from 'vite';
 globalThis.WebGL2RenderingContext = {};
 globalThis.matchMedia = () => ({ matches:false });
 const entry = 'lock-timing';
-const { module:{ World, Pagoda, Mirage, ALL_SPRITES } } = await runnerImport(entry, {
+const { module:{ World, Pagoda, Mirage, Kun, ALL_SPRITES } } = await runnerImport(entry, {
   configFile:false, plugins:[{
     name:entry, resolveId:id=>id===entry ? entry : null,
     load:id=>id===entry ? `
       export { World } from '/src/game/world.ts';
+      export { Kun } from '/src/stages/stage3_boss.ts';
       export { Pagoda, Mirage } from '/src/stages/stage2_boss.ts';
       export { ALL_SPRITES } from '/src/art/index.ts';
     ` : null,
@@ -29,22 +30,23 @@ function begin(kind, {level=1, difficulty='normal', rescued=0}={}) {
   w.setDifficulty(difficulty);
   w.newGame(1745);
   w.resetStage();
-  w.stageIndex=2;
+  const gaze=kind==='eye';
+  w.stageIndex=gaze?3:2;
   w.companions.setTestSelection([]);
   w.progression.brushLevel=level;
   if(rescued)w.recordRescue(rescued);
   p.autoFire=false;
   p.ink=1;
-  const tower=kind==='chain', phase={chain:1,hinge:2,lock:3}[kind];
-  w.root.run(w.boss(tower?Pagoda:Mirage,450,tower?-180:-240,{startPhase:phase,warning:false,music:false}));
+  const tower=kind==='chain', phase={chain:1,hinge:2,lock:3,eye:1}[kind];
+  w.root.run(w.boss(gaze?Kun:tower?Pagoda:Mirage,450,tower?-180:-240,{startPhase:phase,warning:false,music:false}));
   const tick=()=>w.tick(1/60);
   function until(done,limit=360){
     while(!done() && limit-->0)tick();
     assert.ok(done(),kind+' '+w.t.toFixed(2)+'s '+done);
   }
   until(()=>w.fightingBoss);
-  const boss=w.bossE, parts=boss.data.parts;
-  assert.equal(boss.data.partType,kind);
+  const boss=w.bossE, parts=gaze?boss.shotWindows:boss.data.parts;
+  assert.equal(gaze ? parts[0].data.bodyPhase : boss.data.partType,kind);
   function circle(targets){
     const xs=targets.map(n=>n.x), ys=targets.map(n=>n.y);
     const x=(Math.min(...xs)+Math.max(...xs))/2, y=(Math.min(...ys)+Math.max(...ys))/2;
@@ -133,3 +135,36 @@ for(const kind of ['chain','hinge','lock']){
   circle(parts);
   assert.ok(parts.every(n=>n.dead),'停火后未能圈锁补救');
 }
+
+// 只有聚光预警内的单眼圈封才能断光。拆眼和截光立即停止同一股吸力。
+for (const device of ['touch','keyboard','gamepad','both','early','destroy']) {
+  const {w,p,parts,input,tick,circle,until}=begin('eye',{difficulty:'hard',level:1});
+  const eye=parts.find(n=>n.data.charging);
+  if(device==='early')circle([eye]);
+  until(()=>eye.data.gazeBeam);
+  const beam=eye.data.gazeBeam;
+  if(device==='both')circle(parts);
+  if(device==='early'||device==='both'){
+    assert.ok(eye.hp<eye.maxHp && !beam.dead);
+    until(()=>beam.t>=beam.o.warn);
+    continue;
+  }
+  if(device==='destroy')w.damage(eye,eye.hp*2,eye.x,eye.y,true,'ink');
+  else if(device==='touch')circle([eye]);
+  else {
+    input.device=device;
+    assert.ok(w.hud(60).boss.hint.includes(device==='gamepad'?'RT':'C'));
+    let pressing=true;
+    input.pressed=input.down=k=>pressing&&k==='brush';
+    tick();
+    input.pressed=()=>false;
+    until(()=>w.hud(60).boss.hint==='松手圈住亮眼',72);
+    pressing=false;
+    tick();
+  }
+  tick();
+  assert.ok(beam.dead && !parts[1].dead && !w.forces.length,device+' 仍在吸附或误伤另一眼');
+  if(device!=='destroy')assert.ok(!eye.dead && w.hud(60).boss.hint.includes('光柱已断'),device);
+  assert.equal(p.lives,p.startLives);
+}
+console.log('键盘、手柄、指绘都能在预警内单圈截光，抢圈和套双眼仍会出光');

@@ -108,7 +108,7 @@ export function selectTests(paths) {
       rule(/stage3_(boss|storm|seals)|\/game\/(brush|player|world|enemy)\.ts$/,'fins');
       rule(/stage2_(fork|tide|boss)|river-(fork|boss)|\/gl\/river\.ts$/,'river-path');
       rule(/stage2_(tide|boss|locks|pagoda)|stage3_(seals|boss|storm)|river-boss|kunpeng/,'shore-wing');
-      rule(/stage2_(boss|locks|pagoda)|\/game\/(brush|enemy|world)\.ts$/,'lock-timing');
+      rule(/stage2_(boss|locks|pagoda)|stage3_boss|\/game\/(brush|enemy|world)\.ts$/,'lock-timing');
       rule(/stage[123]_boss|stage2_(locks|pagoda)|stage3_storm|\/game\/world\.ts$/,'trace');
       rule(/\/(input|paper-decoy|touch)\.ts$/,'direct-moves');
       rule(/\/(bolt|thunder|ribbons|player)\.ts$/,'weapons');

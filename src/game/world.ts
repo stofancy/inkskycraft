@@ -408,7 +408,7 @@ export class World implements G {
     for (let i = 0; i < this.forces.length; i++) {
       const f = this.forces[i];
       f.left -= dt;
-      if (f.left > 0) {
+      if (f.left > 0 && !f.source?.dead) {
         const dx = f.x - p.x, dy = f.y - p.y, d2 = dx * dx + dy * dy;
         if (p.alive && d2 < f.radius * f.radius && !this.challengeState) {
           const distance = Math.sqrt(d2);

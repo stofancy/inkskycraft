@@ -33,13 +33,13 @@ function until(test, n = 600) {
   while (!test() && n-- > 0) tick();
   assert.ok(test(), w.t.toFixed(2) + ' ' + test);
 }
-function begin(def, diff) {
+function begin(def, diff, startPhase = def === Mirage ? 4 : 2) {
   w.setDifficulty(diff);
   w.newGame();
   w.resetStage();
   p.entering = p.invuln = p.bombs = input.axisX = 0;
   p.autoFire = false;
-  w.root.run(w.boss(def, 450, -180, {warning:false, startPhase:def === Mirage ? 4 : 2}));
+  w.root.run(w.boss(def, 450, -180, {warning:false, startPhase}));
 }
 
 for (const diff of ['easy','normal','hard']) {
@@ -95,5 +95,29 @@ for (const diff of ['easy','normal','hard']) {
     assert.equal(p.alive, dodge);
     if (!dodge) assert.equal(w.lastImpact?.kind, 'laser');
   }
-  console.log(diff, '退潮、四舟反潮、引雷撤离、落雷命中通过');
+  // 抬锤和选边同时发生，非致命援雷只有选对锤才截招。选错边必须仍能观察到落锤和紫雷。
+  for (const intercept of [true, false]) {
+    begin(Leigong, diff, 1);
+    w.recordRescue(3);
+    until(() => cue('stormAid') && w.lasers.length);
+    const beam = w.lasers[0], raised = beam.o.follow;
+    const other = w.enemies.find(n => n !== raised && n.def.sprite === 'm_leigong_hammer');
+    assert.ok(raised.frame && !other.frame && raised.x < other.x);
+    const target = intercept ? raised : other;
+    p.x = target.x; p.y = 800;
+    until(() => !cue('stormAid'));
+    assert.ok(!target.dead && target.hp < target.maxHp);
+    if (intercept) {
+      until(() => beam.dead, 4);
+      assert.ok(!beam.firedSfx && w.bossE.data.hudHint.includes('援雷截锤'));
+      until(() => !raised.frame);
+      assert.equal(w.bulletCount(), 0);
+    } else {
+      until(() => cue('hammerFork'));
+      assert.ok(beam.firedSfx && raised.hp === raised.maxHp);
+      until(() => w.bulletCount() > 0);
+    }
+    assert.ok(p.alive && p.lives === p.startLives);
+  }
+  console.log(diff, '退潮、四舟反潮、援雷截锤与错手、引雷撤离、落雷命中通过');
 }
