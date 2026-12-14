@@ -49,6 +49,7 @@ npm run check:changed
 - `firepower`、`boss-builds`、`wave-pressure` 分别留存 `firepower.json`、`builds.json` 和 `waves.json`。数值报告与可选的截图分开保存。
 - `pilgrimage` 从空存档、默认射击和普通难度开始，固定种子 1745，保留碰撞和掉命，脚本操作三幕，下载本局画卷。跳过逐帧渲染和声音。检查 `journey.json` 和 `journey.png`。从本机读取的 `combat.json` 要与三幕掉命数、纸龙四段和当前构建版本相符。
 - `dragon-duel` 把六套配装连续打纸龙的结果写进 `duel.json`。查出招看 `actions`，查官印何时被谁截下看 `stamps`，查实际扣血、装备和掉命看 `journal`。按段并列显示战斗秒、实操秒和出招数。
+- `node tools/validate-dragon-duel.mjs "$GAME" --sweep --out=sweep.json` 另打 84 局，`GAME` 可填离线 HTML 路径或预览地址。54 局用六套装备轮换高度和难度，30 局主动追龙首、钩爪和亮鳞，含 15 局无敌对照。此项单独运行，不增加日常回归耗时。用 `--measure` 量旧版时会跳过新版平衡和战报断言。
 - `expansion` 在本轮构建版用无敌、自动射击和脚本操作分别跑三档难度，核对首领阶段、救援、商店与结局。`expansion-hard` 等名称可单独运行。
 - `nine-plates` 常规试打七个阵号，同时检查真实碰撞下传招的命中和消弹、三色站桩、结算写入。手工复测用 `node tools/validate-nine-plates.mjs "$GAME" --sweep`，把 `GAME` 设为预览地址或单文件 URL。补 0013、0010，三档难度各试九对招式，另试常规选牌和调试局不入谱。
 - `test-menu` 用新构建版验收演武菜单，检查火力和追踪矢预览、换装重试和实际装配。`boss-movement` 另测四级雷弧前飞拆掉双翼。`file-test-menu` 使用新单文件。模拟手柄和模拟触摸的结果只说明输入路径可用。
