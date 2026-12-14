@@ -51,11 +51,14 @@ try {
     until(()=>w.bossE?.data.paperBattle?.phase===4);
     w.checkpointTarget='SPARROW';
     Object.assign(w.testOptions,{checkpoint:'SPARROW',bossPhase:1});
-    // 失控要先撑满整段。决死窗口暂停战斗时钟，再单独检查返巡与传招。
-    const dragon=w.bossE;
-    const limit=w.bossPhaseLimit;
-    until(()=>dragon.data.paperBattle.burning>=0, Math.ceil(60*(limit+p.startLives*p.deathbombWindow))+20);
-    if (dragon.data.bossResult!=='survived' || dragon.hp<=0) throw Error('停火没有保留纸龙返巡');
+    // 全程不开枪，遇到致命一击才用有限的泼墨。不能靠站桩等到传招，也不能跳过末段计时。
+    const dragon=w.bossE, start=w.t, limit=w.bossPhaseLimit;
+    for(let f=0; f<60*(limit+22) && dragon.data.paperBattle.burning<0 && g.state!=='gameover';f++) {
+      if(p.deathbombT>0 && p.bombs) press('KeyX');
+      else step();
+    }
+    if (dragon.data.bossResult!=='survived' || dragon.hp<=0 || w.t-start<limit-.03)
+      throw Error('停火没有保留纸龙返巡 '+[g.state,w.t,dragon.hp,p.lives]);
     until(()=>w.inheriting,240);
     step(42);
     if (!w.paperDecoy.bond || w.brush.pointerDown(1,450,650)) throw Error('传招状态有误');
@@ -93,7 +96,13 @@ try {
     check(m.total===2 && m.lastId==='dash' && p.ink<.02 && w.paperDecoy.state==='spent','无墨追击失败');
     step(23); press('KeyQ');
     check(m.total===2,'反复享用替身');
+    // 第一击可以在零库存下被替身拦截。第二击要验证决死窗口，先按实战规则拾取一枚泼墨。
+    if(!p.bombs) {
+      w.items.spawn('bomb',p.x,p.y);
+      step(2);
+    }
     const bombs=p.bombs;
+    check(bombs>0,'决死前未能拾取泼墨');
     hit();
     check(p.deathbombT>0,'替身已消耗，第二击应进入决死');
     press('KeyX');

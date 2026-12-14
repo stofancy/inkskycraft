@@ -103,10 +103,7 @@ export class World implements G {
   private arrival?: HudState['arrival'];
   get arrivalActive() { return !!this.arrival; }
   // 接过纸替身、原契或原签时仍可追拾掉落物，停火以免遮住卷面。
-  get inheriting() {
-    const e=this.bossE;
-    return this.arrival?.id==='PAPER' || !!e?.data.writ || !!(e?.data.paperBurned && !e.dead);
-  }
+  get inheriting() { return this.arrival?.id === 'PAPER' || !!this.bossE?.data.writ; }
   readonly progression: Progression;
   readonly companions: CompanionSystem;
   readonly combos: ComboSystem;
@@ -171,7 +168,7 @@ export class World implements G {
   // 放线时纸龙还在近景，等它掠过才自动起枪。手动射击仍由玩家决定。
   get canAutoFire(): boolean {
     const paper = this.bossE?.data.paperBattle;
-    return this.enemies.length > 0 && (!paper || paper.releaseT >= 1);
+    return this.enemies.length > 0 && (!paper || paper.enabled || !!paper.register?.left);
   }
   get activeBossPhase(): number { return this.bossE?.data.phase ?? 1; }
   private releaseBomb = 0;
@@ -185,7 +182,7 @@ export class World implements G {
   get awaitingSeal(): boolean {
     const phase = this.bossE?.data;
     const lock: Enemy | undefined = phase?.finalLock;
-    return !!phase?.finalStroke || !!lock && (lock.dead || lock.hp <= 0);
+    return !!phase?.paperBurned || !!phase?.finalStroke || !!lock && (lock.dead || lock.hp <= 0);
   }
   get transforming(): boolean { return !!this.bossE?.data.metamorph; }
   private bossPhases = 0;
@@ -1721,10 +1718,13 @@ export class World implements G {
       this.ui.popup(e.x, e.y + 88, e.data.objective ? '敌方停火' : '撑过攻势', 'info');
     }
     if (this.bossPhases > 0 && broken) {
-      this.audio.sfx('boss_phase');
-      this.fx.explosion(e.x, e.y, 'l');
-      this.fx.flash(0.3);
-      this.fx.impulse(0, 10);
+      if(e.data.paperBattle) e.data.paperBattle.loosen();
+      else {
+        this.audio.sfx('boss_phase');
+        this.fx.explosion(e.x, e.y, 'l');
+        this.fx.flash(0.3);
+        this.fx.impulse(0, 10);
+      }
       e.invulnerable = true;
       yield* wait(e.def.boss?.departure ? .62 : 1.2);
       e.invulnerable = false;

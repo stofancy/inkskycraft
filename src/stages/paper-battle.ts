@@ -754,9 +754,7 @@ export class PaperBattle extends PaperMotion {
         h.x=cubic(x0,x1,x2,x3); h.y=cubic(y0,y1,y2,y3);
         h.angle=Math.atan2(slope(y0,y1,y2,y3),slope(x0,x1,x2,x3))-PI/2;
         if(!sound && k>=.119) { sound++; w.sfx('seal',{vol:.61}); }
-        if(sound===1 && k>=.196) { sound++; w.sfx('boss:paper_cut'); }
-        if(sound===2 && k>=.302) { sound++; w.sfx('roar'); }
-        if(sound===3 && k>=.522) { sound++; w.sfx('rush',{pan:-.6}); }
+        if(sound===1 && k>=.196) { sound++; w.sfx('boss:paper_roar',{pan:.12}); }
       } else {
         const a=k*PI;
         h.x=-190+1010*k;
@@ -770,14 +768,32 @@ export class PaperBattle extends PaperMotion {
     }
   }
 
+  shed?:{at:number;x:number;y:number;side:number};
+
+  loosen() {
+    const {w,head:h}=this;
+    const side=h.x>450 ? -1 : 1;
+    this.shed={at:w.t,x:h.x,y:h.y,side};
+    // 破令自带撕卷与接人声，换招时把这一声放轻。
+    w.sfx('boss:paper_fold',{vol:this.phase===3?.38:1,pan:(h.x-450)/590});
+    w.fx.impulse(side*2,4);
+    for(const [i,p] of [h,...this.bodies].entries()) p.data.relayAt=w.t+i*.065;
+  }
+
   private *settle():Co {
     // 既有阶段切换会等待 1.2 秒。利用这段时间收招盘身，尾巴仍跟随头部。
     const {w,head:h} = this;
     while (this.burning<0) {
       if (!this.enabled && this.phase>0) {
-        h.x += (clamp(h.x,200,700)-h.x)*Math.min(1,4*w.dt);
-        h.y += (266-h.y)*Math.min(1,3.8*w.dt);
-        h.angle += angleDiff(h.angle,0)*Math.min(1,3*w.dt);
+        const shed=this.shed;
+        if(shed) {
+          const k=smooth((w.t-shed.at)/1.2);
+          const lift=Math.sin(PI*Math.sqrt(k));
+          const side=shed.side;
+          h.x=shed.x+(450-side*139-shed.x)*k+side*102*lift;
+          h.y=shed.y+(268-shed.y)*k-(w.brush.reducedMotion?35:119)*lift;
+          h.angle+=angleDiff(h.angle,-side*(lift*.87-.22*k))*Math.min(1,7*w.dt);
+        }
         this.pose(w.dt);
         this.harbor.tick();
         if (this.register && !this.register.left) this.register.tick(false);
@@ -793,6 +809,7 @@ export class PaperBattle extends PaperMotion {
       durability:this.harbor.durability, tint:[...this.harbor.ship.tint],
       clawHp:this.claws.map(a=>a.fallen===Infinity ? a.part.hp : 0),
     };
+    this.shed=undefined;
     this.begin(phase);
     this.attackRound = -1;
     this.openedAt = -10;
@@ -861,8 +878,7 @@ export class PaperBattle extends PaperMotion {
           last++;
           w.fx.burst(p.x,p.y,p===h?34:7,143,[1.91,.96,.21]);
           if (p===h) {
-            w.sfx('boss:paper_open');
-            w.sfx('rush',{vol:.58,pan:-.32});
+            w.sfx('boss:paper_gift');
             w.fx.impulse(0,3);
           }
         }

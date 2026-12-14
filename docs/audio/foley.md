@@ -1,6 +1,6 @@
 # 飞行与救援拟音来源
 
-[成品目录](../../public/audio/sfx/organic/)共有 79 组、148 个 Ogg Vorbis 文件。全部以现场拟音或真实乐器的录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
+[成品目录](../../public/audio/sfx/organic/)共有 83 组、152 个 Ogg Vorbis 文件。全部以现场拟音或真实乐器的录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
 
 ## 剪辑和播放
 
@@ -39,13 +39,24 @@
 | `bomb_red` | 两次扑翼后羽梢擦过 | `metamorph_wings`、`shot_red`、`shot_purple`、`bullet_time`、`brush_loop`、`seal` |
 | `bomb_blue` | 入水、卷浪与水滴 | `metamorph_dive`、`water`、`metamorph_wings`、`ending_oars`、`shot_blue` |
 | `bomb_purple` | 金石先响，雷声两次错开 | `explode_l`、`ricochet`、`laser_fire`、`explode_boss`、`hit_armor`、`slash` |
-| `paper_wind` | 风筝放线时纸与布迎风翻动 | `shot_purple`、`laser_charge`、`metamorph_wings`、`bullet_time`、`menu_back`、`brush_release`、`shot_red` |
+| `paper_wind` | 掀起长卷时纸与布迎风翻动 | `shot_purple`、`laser_charge`、`metamorph_wings`、`bullet_time`、`menu_back`、`brush_release`、`shot_red` |
 | `paper_open` | 纸鳞依次展开，约 440 毫秒后木扣卡紧。两段轮换 | `shot_purple`、`menu_move`、`menu_back`、`lamp`、`brush_start`、`shot_red`、`seal`、`hit`、`plank`、`hit_armor` |
 | `paper_grab`、`paper_stamp` | 落爪接短刮擦，大印落下保留框鼓余振 | `explode_s`、`warning`、`hit_armor`、`plank`、`hit`、`brush_start`、`explode_m`、`shot_purple`、`menu_back`、`seal` |
 | `paper_hook` | 挂钩入木，链节收紧 | `plank`、`hit_armor`、`slash`、`water`、`item`、`ricochet` |
 | `paper_cut_1` | 断链时一声金响 | `graze`、`slash`、`hit_armor`、`item`、`ricochet`、`counter_success` |
 | `paper_cut_2` | 划掉名签时的撕纸与木击 | `graze`、`menu_back`、`brush_release`、`shot_purple`、`hit`、`plank`、`lamp`、`brush_start` |
-| `paper_burn` | 以纸面摩擦、拍翼与碎纸声表现逐节烧尽，爆裂声由每节消散动作另行触发 | `shot_purple`、`brush_release`、`metamorph_wings`、`brush_loop`、`explode_boss`、`menu_back`、`laser_charge`、`menu_move`、`brush_start`、`shot_red`、`graze` |
+| `paper_burn` | 以纸面摩擦、拍翼与碎纸声表现逐节烧尽，末尾交给小龙的扫弦 | `shot_purple`、`brush_release`、`metamorph_wings`、`brush_loop`、`explode_boss`、`menu_back`、`laser_charge`、`menu_move`、`brush_start`、`shot_red`、`graze` |
+
+### 破卷与归袖
+
+用 `node tools/paper-foley.mjs` 可以从游戏中已有的实录重新剪出下面四段。传入目录可把试剪单独保存。各层的取材、切点、频段、速度和电平在[剪辑脚本](../../tools/paper-foley.mjs)中。
+
+| 录音 | 画面上的起点和声音 |
+| --- | --- |
+| `paper_roar` | 卷面开裂先响撕纸。龙首露出时接入低吼、实录鼓点和布片掠风。 |
+| `paper_fold` | 一段击破时篾架松开，纸片、木扣与印章声从击破处响起。 |
+| `paper_stream` | 第一对焰心出膛。水浪、布匹和火凤扑翼错开起音，留出截焰的撕纸声。 |
+| `paper_gift` | 纸身烧到额印时，翻纸和扫弦带出替身。归袖时单独触发 `decoy`，后续首领战挡击仍用同一声。 |
 
 ## 伙伴、救援和三幕收笔
 

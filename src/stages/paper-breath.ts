@@ -37,8 +37,7 @@ export class PaperBreath {
     if(!this.feeding || !this.owner.active || w.t<this.next) return;
     const {x,y}=h.anchor('mouth');
     if(!this.next) {
-      w.sfx('roar',{pan:(x-450)/620});
-      w.sfx('boss:paper_burn',{vol:.75});
+      w.sfx('boss:paper_stream',{pan:(x-450)/620});
     }
     // 先聚后散。两道焰心的间隔不随弹速改变，转向之后也能按预告避开。
     const speed=408;

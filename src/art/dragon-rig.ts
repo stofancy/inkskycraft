@@ -8,7 +8,7 @@ import { paperSkin, ease as smooth, ivory } from './dragon-skin';
 import { bequeath } from './dragon-ward';
 import { crown } from './dragon-crown';
 import { reliefStamp } from './boss-rig';
-import { splitScroll, twinFire } from './dragon-wind';
+import { splitScroll, twinFire, looseSeals } from './dragon-wind';
 
 function scatter(r:Renderer,b:PaperBattle,p:Enemy,at:number) {
   const t=b.w.t-b.burning-at*.176-.105;
@@ -204,6 +204,7 @@ export function drawDragonRig(r:Renderer,b:PaperBattle) {
   }
   m.focus(0,0,1);
   splitScroll(r,b);
+  looseSeals(r,b);
   twinFire(r,b);
   if(defeated && exit>0) bequeath(r,t,exit,b.w.player,reduced);
 }

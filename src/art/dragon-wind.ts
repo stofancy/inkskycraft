@@ -78,3 +78,34 @@ export function twinFire(r:Renderer,b:PaperBattle) {
     flush();
   }
 }
+
+// 朱印解体，长纸条卷起。一旦松开就留在破印的位置，龙转身时不会把纸片一并带走。
+export function looseSeals(r:Renderer,b:PaperBattle) {
+  const s=b.shed;
+  if(!s || b.w.brush.reducedMotion) return;
+  const age=b.w.t-s.at;
+  const m=r.relief, paper=r.atlas.get('pd-xuan');
+  m.illuminate(s.x,s.y,228,.85*(1-ease(age/.37)),1.73,.83,.13);
+  for(let i=0;i<22;i++) {
+    const k=age-.021*(i%6);
+    if(k<=0 || k>=1.09) continue;
+    const seed=2.39996*i, dx=Math.cos(seed), dy=Math.sin(seed);
+    const gust=(1-.48*k)*k*(220+135*Math.sin(seed*1.72));
+    const wave=seed+6.4*k;
+    const x=s.x+dx*(51+gust)-s.side*86*k;
+    const y=s.y+dy*(54+gust)+38*k+96*k*k;
+    const large=i%3===0;
+    const tint=large?[1.28,.065,.016]:ivory;
+    const size=large?119:52;
+    m.pose(x,y,seed+Math.sin(4.1*seed)*k*3,1,tint,ease((1.09-k)*2)*ease(k*10),0);
+    m.grid(paper,0,7,4,(u,v)=>{
+      const a=u*4.3+wave, width=(v-.5)*size*.26;
+      const near=width*Math.cos(a);
+      const vx=size*(u-.57)+Math.sin(16*v+seed+u)*3;
+      const vy=near+size*.17*Math.sin(a);
+      const edge=Math.abs(v-.5)>.47?1:0;
+      m.point(.046*i+.027*u,.47+v*.05,vx,vy,width*Math.sin(a)+size*.13*Math.cos(a),
+        edge*.83,edge*.47,edge*.035);
+    });
+  }
+}

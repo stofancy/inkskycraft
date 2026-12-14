@@ -64,6 +64,10 @@ const cues: Record<Clip, Cue> = {
   mantra_start: { gap: .6, gain: .4, foreground: true, focus: [1.17, .34, 'spell'], trim: [0, .19] },
   mantra_hit: { gap: .075, gain: [.52, .64, .63, .66, .48], foreground: true },
   mantra_finale: { gap: .6, gain: .54, foreground: true },
+  paper_roar: { gap: 1.7, gain: .98, foreground: true, focus: [1.32, .47] },
+  paper_stream: { gap: 1.4, gain: .91, foreground: true, focus: [1.17, .52] },
+  paper_fold: { gap: .52, gain: .83, foreground: true, focus: [.5, .48] },
+  paper_gift: { gap: 1.7, gain: .98, foreground: true, focus: [1.27, .56] },
   paper_wind: { gap: .62, gain: .68, foreground: true },
   paper_open: { gap: .55, gain: .72, foreground: true },
   paper_grab: { gap: .38, gain: .75, foreground: true, focus: [.24, .58] },
@@ -76,7 +80,7 @@ const cues: Record<Clip, Cue> = {
   light_street: { gap: .63, gain: .83, foreground: true, focus: [.6, .48] },
   paper_deed: { gap: .48, gain: [.67, .68], foreground: true, focus: [.24, .66] },
   paper_stamp: { gap: .52, gain: .76, foreground: true, focus: [.37, .47] },
-  // 逐节烧尽时收住连续的小爆裂，龙头的最后一击由原有大爆炸发声。
+  // 焚身的纸声从尾烧到额印，留出小龙出印的扫弦。
   paper_burn: { gap: 2.8, gain: .79, foreground: true, focus: [2.23, .46] },
   graze: { gap: .36, rest: .19, gain: .54 },
   medal: { ...pickups, gain: .32 }, item: pickups, water: pickups,
