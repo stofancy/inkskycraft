@@ -56,7 +56,12 @@ void main(){
   float spec=pow(max(0.,dot(n,normalize(l+vec3(0.,0.,1.)))),22.);
   vec4 a=texture(atlas,tex);
   // 转动的纸偶有两张按五官对准的投影。只给需要过渡的面额外取样。
-  if(glow.w<0.) {
+  if(glow.w<0. && paper.w>.5) {
+    // 脊上的画从颈贯到尾，青墨只吃进宣纸。保留纸鳞本身的折边和纤维。
+    vec3 scroll=texture(atlas,glow.xyz).rgb;
+    float dye=1.-smoothstep(.15,.811,dot(scroll,vec3(.18,.72,.10)));
+    a.rgb*=1.-dye*(-glow.w)*vec3(1.,.851,.714);
+  } else if(glow.w<0.) {
     vec4 b=texture(atlas,glow.xyz);
     // 近颊、眉骨和鬃尖按朝向分别转入视野。覆盖同一折面时保留一层清楚的墨线。
     float approach=-glow.w;
@@ -92,7 +97,9 @@ void main(){
     float thread=1.-smoothstep(.008,.026,knot);
     float cord=1.-smoothstep(.003,.012,abs(knot-.023));
     float lantern=smoothstep(.08,.41,rib)*max(0.,1.-width*2.39);
+    float depth=1.-smoothstep(-115.,68.,p.z);
     lit*=mix(vec3(1.,.993,.96),vec3(.079,.24,.305),blue);
+    lit*=1.-depth*vec3(.28,.13,.053);
     lit*=1.-.22*shade-.34*notch-.094*splint;
     lit+=a.a*(fillet*.61+rim*.16)*vec3(1.,.57,.18)*(.43+.76*sun);
     lit+=a.a*vec3(.27,.108,.021)*lantern*(1.-.77*splint);
@@ -102,9 +109,9 @@ void main(){
       vec2 q=uv-.5;
       float cut=paper.w-1.;
       // 一端顺纸纹斜撕，近看可见长短纤维。洞后还有独立深度的横箍和篾条。
-      q.y+=q.x*.093;
-      float fibers=.087*fibrous(q*vec2(28.,8.))+.042*fibrous(q*vec2(107.,39.));
-      float edge=length(q*vec2(.59,1.))-.291*cut+fibers;
+      q.y+=q.x*.19+.019*sin(q.x*21.);
+      float fibers=.109*fibrous(q*vec2(32.,7.))+.036*fibrous(q*vec2(107.,39.));
+      float edge=length(q*vec2(.57,1.))-.301*cut+fibers;
       if(edge<0.) discard;
       lit*=mix(vec3(.31,.11,.049),vec3(1.),smoothstep(.003,.065,edge));
       lit+=a.a*vec3(1.34,.51,.12)*(1.-smoothstep(.001,.014,edge));
@@ -307,20 +314,20 @@ export class Relief {
     }
   }
 
-  // 共用已分配的自发光属性通道。该纸面的两个角度都从原画图集取色。
+  // 共用自发光通道投第二层原画。角度贴图和贯穿龙身的山水都取自同一图集。
   project(sprite:SpriteInfo,frame:number,weight:number) {
     this.second=sprite.frames[frame];
     this.mix=weight;
   }
 
-  point(u:number,v:number,x:number,y:number,z:number, red=0,green=0,blue=0, altU=0,altV=0) {
+  point(u:number,v:number,x:number,y:number,z:number, red=0,green=0,blue=0, altU=0,altV=0, shade=1) {
     const d=this.data, f=this.frame;
     let i=this.count++*STRIDE;
     x*=this.sx; y*=this.sy;
     d[i++]=this.x+x*this.cs-y*this.sn; d[i++]=this.y+x*this.sn+y*this.cs;
     d[i++]=z*this.scale;
     d[i++]=f.u0+(f.u1-f.u0)*u; d[i++]=f.v0+(f.v1-f.v0)*v; d[i++]=f.layer;
-    d[i++]=this.r; d[i++]=this.g; d[i++]=this.b; d[i++]=this.a;
+    d[i++]=this.r*shade; d[i++]=this.g*shade; d[i++]=this.b*shade; d[i++]=this.a;
     d[i++]=red; d[i++]=green; d[i++]=blue; d[i++]=this.flash;
     d[i++]=u; d[i++]=v; d[i++]=this.ash; d[i++]=this.vellum;
     const g=f.glow, s=this.second;

@@ -34,7 +34,7 @@ function front(x:number,y:number,up:boolean):Node {
 
 function profile(x:number,y:number):Node {
   const u=.415+(cs*x-sn*y)/273, v=.506+(sn*x+cs*y)/273;
-  const eye=spot(u-.353,v-.514,.058,.039);
+  const eye=spot(u-.353,v-.514,.049,.03);
   const seal=spot(u-.293,v-.392,.05,.075);
   const mouth=spot(u-.282,v-.692,.125,.068);
   const snout=spot(u-.162,v-.643,.237,.163);
@@ -115,7 +115,7 @@ export function foldedHead(r:Renderer,h:Face,t:number,motion:number,turn:number,
   const tilt=turn*.184+.047*motion*Math.sin(3.6*t);
   const pitch=.085*fire+.049*Math.sin(t*3.3)*motion;
   const ct=Math.cos(tilt),st=Math.sin(tilt),cp=Math.cos(pitch),sp=Math.sin(pitch);
-  const base=159, eyes=(.48+.18*Math.sin(t*6.6)+.29*fire+relay)*ease((entry-.125)*32);
+  const base=159, eyes=(.32+.13*Math.sin(t*6.6)+.14*fire+relay)*ease((entry-.125)*32);
   const close=.078*Math.sin(t*3.2)*motion+.342*(1-fire)-.04;
   const cj=Math.cos(close),sj=Math.sin(close);
   const face=r.atlas.get('pd-scroll-face'),silk=r.atlas.get('pd-silk');

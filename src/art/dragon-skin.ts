@@ -11,7 +11,7 @@ export const relayLight=(p:Enemy,t:number)=>Math.max(0,1-Math.abs(t-(p.data.rela
 const STEPS=12;
 interface Ring {
   x:number; y:number; z:number;
-  tx:number; ty:number; bank:number; radius:number;
+  tx:number; ty:number; bank:number; radius:number; left:number; right:number;
 }
 const spine:Ring[]=[];
 function hermite(a:number,b:number,c:number,d:number,t:number) {
@@ -25,7 +25,7 @@ function bend(b:PaperBattle,t:number,motion:number) {
     const a=points[i-1]??b.head, p=points[i], c=points[i+1]??p, d=points[i+2]??c;
     for(let j=0;j<(i===n?1:STEPS);j++) {
       const v=j/STEPS, s=i+v, at=i*STEPS+j;
-      const k=spine[at]??(spine[at]={x:0,y:0,z:0,tx:0,ty:0,radius:0,bank:0});
+      const k=spine[at]??(spine[at]={x:0,y:0,z:0,tx:0,ty:0,radius:0,bank:0,left:0,right:0});
       k.x=hermite(a.x,p.x,c.x,d.x,v);
       k.y=hermite(a.y,p.y,c.y,d.y,v);
       k.z=85-16*s+(32+12*motion)*Math.sin(s*1.07-t*1.91)*ease(s*.67);
@@ -37,6 +37,19 @@ function bend(b:PaperBattle,t:number,motion:number) {
     const k=spine[i], a=spine[Math.max(0,i-1)], c=spine[Math.min(n*STEPS,i+1)];
     const dx=c.x-a.x, dy=c.y-a.y, len=Math.hypot(dx,dy)||1;
     k.tx=dx/len; k.ty=dy/len;
+    // 盘身时，上层的影子落在下层。每半节投一次，横截面两边的遮光量交给网格插值。
+    k.left=k.right=1;
+    for(let j=-STEPS;j<=n*STEPS;j=j<0?0:j+STEPS/2) {
+      if(Math.abs(j-i)<STEPS*1.45) continue;
+      const q=j<0?undefined:spine[j], dz=(q?.z??178)-k.z;
+      if(dz<16) continue;
+      const x=(q?.x??b.head.x)+dz*.19-k.x, y=(q?.y??b.head.y)+dz*.26-k.y;
+      const fall=1/((q?.radius??80)+43+dz*.21)**2;
+      const xx=k.ty*k.radius*.75, yy=k.tx*k.radius*.75;
+      const occlude=.64*ease((dz-16)/56);
+      k.left=Math.min(k.left,1-occlude*ease(1-((x-xx)**2+(y+yy)**2)*fall));
+      k.right=Math.min(k.right,1-occlude*ease(1-((x+xx)**2+(y-yy)**2)*fall));
+    }
   }
 }
 
@@ -93,7 +106,7 @@ function mountSeal(r:Renderer,b:PaperBattle,i:number,open:number,fire:number,t:n
 }
 
 // 蒙皮内的竹笼。环箍和三道纵篾都有真实弧度，转身时能看到对面的纸背。
-function ribs(r:Renderer,b:PaperBattle,i:number,p:Enemy,heat:number) {
+function ribs(r:Renderer,i:number,p:Enemy,heat:number,age:number,motion:number) {
   const m=r.relief, stock=r.atlas.get('pd-xuan'), silk=r.atlas.get('pd-silk');
   const fade=p.alpha*(1-ease((p.data.curl||0)*1.44));
   m.pose(0,0,0,1,[.12,.066,.047],fade,0);
@@ -106,18 +119,41 @@ function ribs(r:Renderer,b:PaperBattle,i:number,p:Enemy,heat:number) {
   // 由尾到颈的光透到箍背。内纸的朝向与外皮相反。
   m.grid(stock,0,10,STEPS,(u,v)=>{
     const k=spine[i*STEPS+Math.round(v*STEPS)];
-    const glow=(.14+heat*1.2)*Math.sin(Math.PI*v);
+    const glow=(.084+heat*1.36)*Math.sin(Math.PI*v)*(.46+.54*Math.sin(Math.PI*u));
     place(k,(u-.5)*Math.PI,.51,v,u,glow);
   });
   m.pose(0,0,0,1,[.84,.76,.72],fade,p.flash*.3);
-  for(const j of [3,5,7]) {
+  for(const j of [4,7]) {
     const k=spine[i*STEPS+j];
-    m.grid(silk,0,2,11,(u,v)=>place(k,(v-.5)*3,.84,u,v,heat*.31,(u-.5)*5.6));
+    m.grid(silk,0,2,11,(u,v)=>place(k,(v-.5)*3,.84,u,v,heat*.31,(u-.5)*3.4+7*(v-.5)));
   }
-  for(const angle of [-.62,0,.62]) {
+  // 受力断开的一根纵篾还翘在破口上。竹骨的走势随每段转角不同。
+  const skew=.49*Math.sin(17.1*i);
+  for(const side of [-1,1]) {
     m.grid(silk,0,2,STEPS,(u,v)=>{
       const k=spine[i*STEPS+Math.round(v*STEPS)];
-      place(k,angle+k.bank+(u-.5)*.15,.87,u,v,heat*.21);
+      const lifted=side>0?Math.sin(v*Math.PI)*.08:0;
+      place(k,side*.39+k.bank+(u-.5)*.086+(.76+skew)*(v-.5),.83+lifted,u,v,.077+heat*.21);
+    });
+  }
+  // 破口卷起两片纸。纸根扎在边缘，湿的纸尖受背风，每处残片的长度和折向都不同。
+  const roll=ease(age/.19), hot=(1-ease(age/.73));
+  for(const side of [-1,1]) {
+    const root=5+((i+(side===1?2:0))%4);
+    const k=spine[i*STEPS+root];
+    const gust=motion*Math.sin(8.1*age+3*i+side);
+    const length=roll*(14+10*hot+5*gust+skew*11);
+    const theta=k.bank+side*.52;
+    const width=k.radius*(.54+.28*side*skew);
+    m.pose(k.x,k.y,Math.atan2(k.ty,k.tx),1,[.92,.79,.66],fade*roll,p.flash*.18);
+    m.grid(stock,0,5,6,(u,v)=>{
+      const tip=1-.36*Math.abs(u-.3)-.27*u+.15*Math.cos(27*u+i);
+      const d=v*tip, n=(u-.5)*width*(1-d*.5);
+      const bend=d*(1.32+gust*.49)+.23*(u-.5)+skew;
+      const depth=k.z+k.radius*Math.cos(theta)+d*length*Math.cos(bend)+n*.12;
+      const across=k.radius*Math.sin(theta)+side*d*length*Math.sin(bend);
+      const ember=(u**5+v**5)*(.3+hot+heat*.81);
+      m.point(.16+.48*u,.31+.39*v,n+length*d*.79,across,depth,ember,ember*.4,.05*ember);
     });
   }
 }
@@ -135,9 +171,11 @@ function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
   const age=t-(d.tearAt??-100);
   const ripped=d.tearAt!==undefined && !open;
   const cut=ripped?ease(age/.102)*(.74+.21*ease((.64-age)/.39)+.12*ash):0;
-  if(cut>0) ribs(r,b,i,p,Math.max(fire,1-ease(age/.8),ash));
+  if(cut>0) ribs(r,i,p,Math.max(fire,1-ease(age/.8),ash),age,motion);
   fins(r,b,i,t,motion);
   m.pose(0,0,0,1,p.tint,alpha,p.flash*.49,ash,1,0,1+cut);
+  m.project(r.atlas.get('pd-xuan'),0,.74);
+  const wake=1-ease(Math.abs(i-15*(b.releaseT-.196))*.42);
   m.grid(stock,0,24,STEPS,(u,v)=>{
     const k=spine[i*STEPS+Math.round(v*STEPS)], s=i+v;
     const a=(u-.5)*TAU+k.bank;
@@ -150,8 +188,12 @@ function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
     const strip=Math.max(0,1-Math.abs(Math.hypot(.59*(v-.5),(u-.5)*1.83)-.19)*10);
     const lift=hot*rim*6+ash*v*33+cut*strip*(8+5*Math.cos(11*u+13*v-4*t));
     const x=(radius+lift)*sin, z=k.z+cos*radius+ash*lift;
-    const through=along*(.039+fire*.54+open*.29+hot*.69+relay*1.37+drawIn*.98)+.75*hot*rim+ash*2;
-    m.point(v,clamp(.5+(u-.5)*1.83,.01,.99),k.x-k.ty*x,k.y+k.tx*x,z,through,through*(hot?.126:.43),through*.046);
+    const through=along*(.046+fire*.54+open*.29+hot*.69+relay*1.37+drawIn*.98+wake*.34)+.75*hot*rim+ash*2;
+    const across=.5+.5*sin, shade=k.left+(k.right-k.left)*across;
+    const mural=(i%4+v)/4;
+    m.point(v,clamp(.5+(u-.5)*1.83,.01,.99),k.x-k.ty*x,k.y+k.tx*x,z,
+      through,through*(hot?.126:.43),through*.046,
+      (i&4)?1-mural:mural,clamp(.5+(u-.5)*1.19,.01,.99),shade);
   });
   if(open) mountSeal(r,b,i,open,active?1:.38,t);
   if(ripped && age<.64 && motion>.5) {
