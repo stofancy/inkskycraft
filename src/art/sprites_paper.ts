@@ -1,12 +1,8 @@
-// 纸扎龙灯。头像与鳞片按招式切帧，所有连接点均以各自精灵原点计。
+// 纸扎龙灯。战场、纸替身和碰撞都使用同一套灯笼原画。
 import type { SpriteDef } from './types';
 
 const piece = (name: string) => 'art/bosses/ch1/zhilong3/' + name + '.png';
 export const PAPER_SPRITES: SpriteDef[] = [
-  // 雕塑表皮另装箱。实体、碰撞与玩家纸偶仍共用原来的骨架和遮罩。
-  { id:'pd-crown', w:214, h:222, image:'art/bosses/ch1/zhilong3/jade-head.webp' },
-  { id:'pd-lamella', w:128, h:172, image:'art/bosses/ch1/zhilong3/jade-scale.webp' },
-  { id:'pd-fan', w:128, h:138, image:'art/bosses/ch1/zhilong3/jade-fan.webp' },
   {
     id:'pd-shade', w:192, h:192,
     draw(c) {
@@ -16,31 +12,49 @@ export const PAPER_SPRITES: SpriteDef[] = [
     },
   },
   {
-    id:'pd-jaw', w:62, h:86,
+    id:'pd-silk', w:16, h:64,
     draw(c) {
-      c.beginPath(); c.moveTo(-27,-39); c.lineTo(-24,14); c.lineTo(-16,32);
-      c.lineTo(0,40); c.lineTo(16,32); c.lineTo(24,14); c.lineTo(27,-39); c.closePath();
-      const fire=c.createRadialGradient(0,2,2,0,2,34);
-      fire.addColorStop(0,'#fffad4'); fire.addColorStop(.26,'#ffba28');
-      fire.addColorStop(.64,'#9e250b'); fire.addColorStop(.98,'#2b0d0a');
-      c.fillStyle=fire; c.fill(); c.lineWidth=5; c.strokeStyle='#442018'; c.stroke();
-      c.strokeStyle='#ffc669'; c.lineWidth=2; c.stroke();
-      for(const side of [-1,1]) for(let i=0;i<4;i++) {
-        c.save(); c.translate(side*(22-i*i*.7),-9+i*11); c.scale(side,1);
-        c.beginPath(); c.moveTo(0,6); c.lineTo(-9,i===2?-21:-9); c.lineTo(2,-3);
-        c.fillStyle='#fff1c1'; c.fill(); c.strokeStyle='#7a3a12'; c.lineWidth=1; c.stroke(); c.restore();
-      }
+      const thread=c.createLinearGradient(-8,0,8,0);
+      thread.addColorStop(0,'#621f1400'); thread.addColorStop(.11,'#722719');
+      thread.addColorStop(.31,'#cf6823'); thread.addColorStop(.54,'#ffeb96');
+      thread.addColorStop(.70,'#ffe8a7'); thread.addColorStop(.89,'#923914');
+      thread.addColorStop(1,'#54221300');
+      c.fillStyle=thread; c.fillRect(-8,-32,16,64);
     },
   },
   {
-    id:'pd-head', w:128, h:139, radius:46,
+    id:'pd-head', w:128, h:139, radius:46, albedoScale:1.75,
     image:['head-closed','head-turn','head-open'].map(piece),
     anchors:{neck:[0,-48], eye:[0,35], mouth:[0,57]},
   },
   {
-    id:'pd-body', w:90, h:132, radius:35,
+    id:'pd-body', w:90, h:132, radius:35, albedoScale:1.25,
     image:['body-closed','body-open'].map(piece),
     anchors:{jointIn:[0,-39], jointOut:[0,39], clawL:[-27,0], clawR:[27,0], tail:[0,44]},
+    // 纸壳在铜框内透出篾骨。颜色只落在原画已有的不透明度上，碰撞遮罩不变。
+    articulate(c,image,frame) {
+      c.drawImage(image,-45,-66,90,132);
+      if (frame) return;
+      c.save();
+      c.globalCompositeOperation='source-atop';
+      const edge=c.createRadialGradient(0,0,5,0,0,39);
+      edge.addColorStop(0,'#ffd97518');
+      edge.addColorStop(.58,'#da712757');
+      edge.addColorStop(.82,'#85311a8c');
+      edge.addColorStop(1,'#69281620');
+      c.fillStyle=edge; c.fillRect(-32,-39,64,78);
+      c.lineWidth=1.35;
+      for (const y of [-26,-13,0,13,26]) {
+        c.beginPath(); c.moveTo(-30,y);
+        c.quadraticCurveTo(0,y*1.31,30,y);
+        c.strokeStyle='#803d1857'; c.stroke();
+      }
+      for (const d of [-1,1]) {
+        c.beginPath(); c.moveTo(d*10,-34); c.quadraticCurveTo(d*17,0,d*10,34);
+        c.strokeStyle='#7b341944'; c.stroke();
+      }
+      c.restore();
+    },
     glow(c, frame) {
       if (!frame) return;
       const light = c.createRadialGradient(0,0,2,0,0,35);

@@ -1,4 +1,4 @@
-// 纸龙以原有脊柱为骨架。鳞甲沿两侧的销轴打开，里层灯火和纸面受光分别计算。
+// 纸扎龙灯的开合、转身和焚解都跟随同一组灯节关节。
 import { clamp } from '../core/math';
 import type { Renderer } from '../gl/renderer';
 import { RS } from '../gl/ribbons';
@@ -12,123 +12,130 @@ export function dragonPass(b:PaperBattle) {
   return b.releaseT>=1 || b.w.brush.reducedMotion ? 1 : 1+1.12*Math.sin(Math.PI*b.releaseT)**4;
 }
 
-function fan(r:Renderer,b:PaperBattle,time:number,motion:number) {
+// 尾梢的四片素纸从同一枚铜钉展开。蓄力时先张扇，扫过后再收拢。
+function fan(r:Renderer,b:PaperBattle,t:number,motion:number) {
   const p=b.tail, m=r.relief;
-  if(p.dead || p.alpha<=0) return;
-  const info=r.atlas.get('pd-fan'), ash=p.data.curl||0;
-  const sweep=b.move==='tail' && (b.active||b.warning);
-  const spread=sweep ? .95+.29*Math.sin(Math.PI*b.progress) :
-    .67+.085*motion*Math.sin(time*3.9)+Math.abs(p.offRot)*.18;
-  m.pose(p.x,p.y,p.angle,p.scaleX,p.tint,p.alpha,p.flash,ash);
-  m.grid(info,0,16,8,(u,v)=>{
-    const rib=u*2-1, fold=Math.cos(rib*7*Math.PI), tip=v*v;
-    const drag=(p.offRot*20+9*Math.sin(5*time-3*v))*motion*tip;
-    const x=rib*63*(1+(spread-1)*v)+drag;
-    const y=v*130-11-Math.abs(rib)*v*spread*6;
-    const z=fold*6*v+(1-rib*rib)*15+tip*18*Math.sin(time*3-2*v)*motion;
-    m.point(u,v,x,y,z,ash*2+Number(sweep)*tip*.47,ash*.46,0);
-  });
-}
-
-function vertebra(r:Renderer,b:PaperBattle,p:Enemy,i:number,t:number,motion:number) {
-  if(p.dead || p.alpha<=0 || p.x < -170 || p.x>1070 || p.y < -180 || p.y>1380) return;
-  const m=r.relief, info=r.atlas.get('pd-lamella'), ash=p.data.curl||0;
-  const heat=b.phase===4 ? p.data.heat||0 : 0;
-  const open=!!p.data.paperOpen, warning=!!p.data.warning;
-  const hot=b.phase===4 ? heat*(p.data.lampLeft>0?1:.16) : open?1:0;
-  // 铰链需要一小段行程。开灯的第一帧就能看见金线，熄灯时余热沿折缝退走。
-  const goal=open ? b.phase===4 ? .14+.86*hot : 1 : warning ? .17 : 0;
-  if(p.data.hingeGoal!==goal && b.phase!==4) {
-    p.data.hingeStart=p.data.hinge??goal;
-    p.data.hingeAt=t;
-  }
-  p.data.hingeGoal=goal;
-  const phase=b.phase===4 ? goal : p.data.hingeStart+(goal-p.data.hingeStart)*smooth((t-p.data.hingeAt)/.16);
-  p.data.hinge=phase;
-  const lift=Math.max(phase,ash);
-  const breathing=t*4-i*.73;
-  const roll=Math.sin(breathing)*.12*motion+Math.sin((i ? b.bodies[i-1] : b.head).angle-p.angle)*.24;
-  const s=p.scaleX*(1+.032*motion*Math.sin(breathing)+p.squash*.23);
-  const rim=p.data.danger ? 1.3+.28*motion*Math.cos(breathing*2) : 0;
-  const glow=Math.max(hot,warning ? .54 : 0)+ash;
-  const flare=glow*(1.55+.23*Math.sin(t*16-i));
-  m.pose(p.x,p.y,p.angle,s,ivory,p.alpha,p.flash*.42,ash);
-  // 轴心接住扭转的两节。直视处有明火，包铜的暗部在两侧保留轮廓。
-  m.grid(p.info,1,6,8,(u,v)=>{
-    const x=(u-.5)*68,y=(v-.5)*117;
-    const core=flare*Math.max(0,1-x*x/285-y*y/1140);
-    m.point(u,v,x,y,10-x*x*.016,core*1.78,core*.86,core*.17);
-  });
-  m.pose(p.x,p.y,p.angle,s,p.tint,p.alpha,p.flash*.68,ash);
-  for(const side of [-1,1]) {
-    const a=lift*1.11+ash*.85+side*roll;
-    const sn=Math.sin(a),cs=Math.cos(a);
-    m.grid(info,0,5,8,(u,v)=>{
-      const q=side<0 ? 1-u : u, end=2*v-1;
-      const span=43*q, hinge=(34-end*end*16);
-      const fold=21*(1-q*q)*(1-end*end*.48)+Math.cos(v*Math.PI*6)*2;
-      const x=hinge+(span-hinge)*cs+sn*(fold*.31+lift*4)+ash*ash*36;
-      const z=(hinge-span)*sn+fold*cs;
-      const edge=flare*(1-q)**3*(1-.8*end*end);
-      const red=rim*q*q*(1-end*end*.8);
-      m.point(.5+side*q*.5,1-v,side*x,end*52+ash*ash*17*side,z,edge+red,edge*.38+red*.064,edge*.05);
-    });
-  }
-}
-
-/** 张口先昂首、再放下下颌，合口时上颌压回。鼻端的火光跟随咬合处。 */
-function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
-  const p=b.head,m=r.relief;
-  if(p.dead||p.alpha<=0) return;
-  const face=r.atlas.get('pd-crown');
+  if (p.dead || p.alpha<=0) return;
   const ash=p.data.curl||0;
-  const mouth=(b.move==='bite'||b.move==='cloud'||b.move==='fire') && b.enabled && !b.tether;
-  const elapsed=b.age-b.wind;
-  const jaw=mouth ? smooth(elapsed/.35)*smooth((b.warn+b.strike+.16-elapsed)/.26) : 0;
-  const pulse=.5+.5*Math.sin(t*7);
-  const tilt=Math.sin(b.bodies[0].angle-p.angle)*.32+Math.sin(t*3.6)*.073*motion;
-  const pitch=jaw*.38+Math.sin(t*3.2)*.036*motion;
-  const fire=Math.max(jaw,b.exposed ? .72 : 0,ash);
-  const beat=1+motion*(.018*Math.sin(t*3.2)+.06*Math.sin(b.progress*Math.PI)*Number(b.active));
-  const scale=p.scaleX*beat;
-  const dx=p.hitDirX*p.hitShake*.62;
-  m.pose(p.x+8,p.y-4,p.angle,scale,ivory,p.alpha*.86,0);
-  m.grid(r.atlas.get('pd-shade'),0,1,1,(u,v)=>m.point(u,v,(u-.5)*204,(v-.5)*203,0));
-  if(jaw>.001) {
-    m.pose(p.x+dx,p.y,p.angle,scale,ivory,p.alpha*jaw,p.flash);
-    m.grid(r.atlas.get('pd-jaw'),0,8,8,(u,v)=>{
-      const x=(u-.5)*55, y=14+v*(41+36*jaw);
-      const glow=jaw*(1.7+pulse)*Math.max(0,1-(v-.66)**2*10-x*x*.0026);
-      m.point(u,v,x,y,3+x*x*.019,glow*1.7,glow*.74,glow*.1);
-    });
-  }
-  m.pose(p.x+dx,p.y,p.angle,scale,p.tint,p.alpha,p.flash*.68,ash);
-  const ct=Math.cos(tilt),st=Math.sin(tilt),cp=Math.cos(pitch),sp=Math.sin(pitch);
-  m.grid(face,0,20,20,(u,v)=>{
-    const side=u*2-1,x=side*80,y=(v-.5)*159;
-    const arch=Math.max(0,1-side*side*1.72);
-    // 鼻梁、额冠和角尖各有自己的高度，侧首时视差沿鳞线传到眼窝。
-    const z=arch*(17+24*Math.max(0,1-5*(v-.5)**2))+
-       Math.max(0,1-v*2)*Math.abs(side)*63;
-    const bank=z*ct-x*st, flare=Math.abs(side)**3;
-    const crest=motion*flare*(4.8*Math.sin(t*5-v*6)+9*fire);
-    const X=x*ct+(z-16)*st+side*crest;
-    const Y=y*cp-bank*sp-14*jaw-6+crest*.52;
-    const eyes=Math.max(0,1-75*(Math.abs(side)-.23)**2-152*(v-.59)**2);
-    const eyeLight=eyes*(.34+.22*pulse+.53*fire);
-    const jewel=Math.max(0,1-side*side*96-(v-.48)**2*117)*(.065+.44*fire);
-    const breath=jaw*Math.max(0,v*5-4.23)*1.9;
-    const w=eyeLight+jewel+breath+ash*2;
-    m.point(u,v,X,Y,y*sp+bank*cp,w,w*.42,w*.08);
+  const sweep=b.move==='tail' ? smooth((b.age-b.wind)/.5)*(1-smooth((b.progress-.72)/.28)) : 0;
+  const spread=.73+.56*sweep+.09*Math.abs(p.offRot)+motion*.05*Math.sin(t*3.9);
+  m.pose(p.x,p.y,p.angle,p.scaleX,p.tint,p.alpha,p.flash,ash);
+  m.grid(p.info,0,12,8,(u,v)=>{
+    const rib=u*2-1, tip=v*v;
+    const drag=motion*tip*(p.offRot*19+6*Math.sin(4*t-3*v));
+    const x=rib*49*(1+(spread-1)*smooth(v*2.8))+drag;
+    const y=(v-.11)*109-8*sweep*rib*rib*v;
+    const z=6*Math.cos(rib*5*Math.PI)*v+tip*motion*9*Math.sin(t*3-2*v);
+    const light=ash*2+sweep*tip*.45;
+    m.point(u,v,x,y,z,light,light*.44,light*.08);
   });
 }
 
-// 脱落的甲片在气流里翻面，先向外掀起再下坠。每一节的花纹来自它自己的表皮。
+// 节距只有 78。纸面留在两根横梁之间，颈口处只让两枚小铜套相接。
+// 帧 0 是合拢的灯，帧 1 的中间是烛芯。开门时整扇纸绕两侧的灯骨转动。
+function lantern(r:Renderer,b:PaperBattle,p:Enemy,i:number,t:number,motion:number) {
+  if (p.dead || p.alpha<=0 || p.x < -170 || p.x>1070 || p.y < -180 || p.y>1380) return;
+  const m=r.relief, ash=p.data.curl||0, d=p.data;
+  const beat=t*4-i*.73;
+  const hot=d.paperOpen && d.lampLeft>0 ? b.phase===4 ? d.heat : 1 : 0;
+  const goal=d.warning ? .13 : smooth((hot-.08)*1.7);
+  if (d.hingeGoal!==goal && b.phase!==4) {
+    d.hingeStart=d.hinge??goal;
+    d.hingeAt=t;
+  }
+  d.hingeGoal=goal;
+  const door=b.phase===4 ? goal : d.hingeStart+(goal-d.hingeStart)*smooth((t-d.hingeAt)/.18);
+  d.hinge=door;
+  const tilt=(i ? b.bodies[i-1] : b.head).angle-p.angle;
+  const roll=Math.sin(beat)*.082*motion+Math.sin(tilt)*.18;
+  const wick=door*(1.03+.15*Math.sin(t*16-i));
+  const s=p.scaleX;
+  m.pose(p.x,p.y,p.angle,s,p.tint,p.alpha,p.flash*.58,ash);
+  // 两个铜接口与灯芯始终固定在骨架上。纸门合起时仍可见一点透光。
+  m.grid(p.info,1,14,12,(u,v)=>{
+    const x=(u-.5)*84, y=(v-.5)*93;
+    const wing=Math.sign(x)*Math.max(0,Math.abs(x)-12);
+    const fire=wick*Math.max(0,1-x*x*.006-y*y*.00185);
+    m.point(u,v,x-wing*(1-door),y,1-x*x*.013+wing*roll,fire*1.2,fire*.45,fire*.034);
+  });
+  for(const side of [-1,1]) {
+    const a=door*1.24+ash*.89+side*roll*(1-door);
+    const sn=Math.sin(a),cs=Math.cos(a);
+    m.grid(p.info,0,6,12,(u,v)=>{
+      const q=side<0 ? 1-u : u, y=(v-.5)*93;
+      const span=32*q, arch=1-Math.min(1,(y/29)**4);
+      const paper=arch*(1-Math.min(1,span/23)**2);
+      const hinge=22*arch;
+      const fold=paper*8;
+      const x=span*cs+door*hinge*(1-cs)+ash*ash*28;
+      const z=(hinge-span)*sn+fold*cs;
+      const rim=d.danger ? 1.7*arch*q*q : 0;
+      const light=paper*(.18+.1*motion*Math.sin(beat)+wick*.39+ash);
+      m.point(.5+side*q*.5,v,side*x,y,z,light+rim,light*.46+rim*.064,light*.06);
+    });
+  }
+}
+
+// 纸角和颊扇靠后，额灯、长吻向前。转身靠折面的高低带出侧向视差。
+function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
+  const p=b.head, m=r.relief;
+  if(p.dead||p.alpha<=0) return;
+  const ash=p.data.curl||0;
+  const elapsed=b.age-b.wind;
+  const jaw=p.frame===2 ? smooth(elapsed/.25)*smooth((b.warn+b.strike+.06-elapsed)/.23) : 0;
+  const fire=Math.max(jaw,b.exposed ? .8 : 0,ash);
+  const turn=Math.sin(b.bodies[0].angle-p.angle);
+  const tilt=turn*.39+Math.sin(t*3.6)*.064*motion;
+  const pitch=jaw*.29+Math.sin(t*3.2)*.033*motion;
+  const scale=p.scaleX*(1+motion*(.013*Math.sin(t*3.2)+.05*Math.sin(b.progress*Math.PI)*Number(b.active)));
+  const dx=p.hitDirX*p.hitShake*.62;
+  // 颈口随龙首转向，套在脊柱起点上。大幅回头时也能看见纸颈穿过铜套。
+  m.pose(p.x,p.y,p.angle,p.scaleX,p.tint,p.alpha,0,ash);
+  m.grid(b.bodies[0].info,0,4,4,(u,v)=>{
+    const side=u*2-1;
+    m.point(.5+side*.136,.066+v*.33,side*(9+4*v),p.info.anchors.neck[1]-5+v*32,4-side*side*5);
+  });
+  m.pose(p.x+5,p.y-6,p.angle,scale,ivory,p.alpha*.73,0);
+  m.grid(r.atlas.get('pd-shade'),0,1,1,(u,v)=>m.point(u,v,(u-.5)*162,(v-.5)*167,0));
+  m.pose(p.x+dx,p.y,p.angle,scale,p.tint,p.alpha,p.flash*.53,ash);
+  const ct=Math.cos(tilt),st=Math.sin(tilt),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  // 须根收在上颌背后，转头、张口和压镜时都走龙首的局部坐标。
+  const silk=r.atlas.get('pd-silk');
+  for(const d of [-1,1]) {
+    m.grid(silk,0,2,28,(u,v)=>{
+      const flow=motion*Math.sin(4.3*t-6*v+d)*v;
+      const drift=turn*26*v*v+flow*15;
+      const x=6+65*(1-(1-v)**6)+10*Math.sin(v*9)*v+8*fire*v;
+      const y=43+224*v*(1-v)**5-112*v**1.53+flow*13;
+      const width=(u-.5)*(5.5-5.1*v);
+      const a=smooth(v*4.3)*Math.PI*.5;
+      const edge=(1-v)*(.27+fire*.28);
+      m.point(u,v,d*(x+width*Math.sin(a))+drift+10*st,y+width*Math.cos(a),3,edge,edge*.47,.03);
+    });
+  }
+  m.grid(p.info,jaw>.08 ? 2:0,18,22,(u,v)=>{
+    const side=u*2-1,x=side*67,y=(v-.5)*145;
+    const arch=Math.max(0,1-side*side*2.1);
+    const z=arch*(13+18*Math.max(0,1-4*(v-.54)**2))+
+       Math.max(0,1-v*2)*Math.abs(side)*43;
+    const bank=z*ct-x*st;
+    const crest=motion*Math.abs(side)**3*(4.2*Math.sin(t*5-v*6)+8*fire);
+    const X=x*ct+(z-11)*st+side*crest;
+    const Y=y*cp-bank*sp+crest*.29+9*jaw*smooth((v-.61)*3.6);
+    const eyes=Math.max(0,1-104*(Math.abs(side)-.22)**2-205*(v-.64)**2);
+    const jewel=Math.max(0,1-side*side*86-(v-.56)**2*340);
+    const breath=jaw*Math.max(0,1-25*side*side-48*(v-.77)**2);
+    const light=eyes*(.46+.16*Math.sin(t*7)+.31*fire)+jewel*(.16+.55*fire)+breath+ash*2;
+    m.point(u,v,X,Y,y*sp+bank*cp,light,light*.54,light*.07);
+  });
+}
+
+// 灯笼焚解时，纸屑取自这节灯自己的纸面。
 function scatter(r:Renderer,b:PaperBattle,p:Enemy,at:number) {
   const t=b.w.t-b.burning-at*.176-.105;
   if(t<=0 || t>1) return;
   const m=r.relief, face=p===b.head;
-  const skin=r.atlas.get(face ? 'pd-crown' : p===b.tail ? 'pd-fan' : 'pd-lamella');
+  const skin=p.info;
   for(let j=0;j<(face?12:6);j++) {
     const a=j*2.39996+at*1.62, v=100+91*Math.cos(a*5), dx=Math.cos(a), dy=Math.sin(a);
     const x=p.x+dx*(32+v*t)+t*t*67, y=p.y+dy*(36+v*t)-94*t+194*t*t;
@@ -143,23 +150,22 @@ function scatter(r:Renderer,b:PaperBattle,p:Enemy,at:number) {
   }
 }
 
-// 肩到腕是一副连在龙节上的折甲。各片沿弯曲的臂骨相压，伸直时才能看全。
-// 肩膀和爪尖仍由实战骨架定位，发力的光从肩口一路走到指尖。
+// 肩到腕是一具可伸缩的纸筒，起落由肩与腕两个真实关节带动。
 function sleeve(r:Renderer,b:PaperBattle,p:Enemy,motion:number) {
   const a=p.parent!.anchor(p.mirror?'clawR':'clawL'), hand=p.local(...p.jointRoot);
   const dx=hand.x-a.x,dy=hand.y-a.y,d=Math.hypot(dx,dy);
   if (d<22) return;
-  const m=r.relief, skin=r.atlas.get('pd-lamella'), n=8;
+  const m=r.relief, skin=b.bodies[0].info, n=11;
   const slack=Math.min(120,d*.19)*(b.gripAt&&!b.reboundAt ? .4:1)*(p.mirror ? -1:1);
   const reach=clamp((b.age-b.wind)/b.warn,0,1);
   const open=smooth(d/170);
   m.pose(a.x,a.y,Math.atan2(-dx,dy),1,p.tint,p.alpha*open,p.flash*.4);
-  for (let i=n-1;i>=0;i--) m.grid(skin,0,6,6,(u,v)=>{
-    const q=(i+v*1.35-.18)/n, side=u*2-1;
+  for (let i=n-1;i>=0;i--) m.grid(skin,0,5,6,(u,v)=>{
+    const q=(i+v*1.16-.08)/n, side=u*2-1;
     const flex=.68+.22*motion*Math.sin(b.w.t*4.1-3*q);
     const x0=slack*flex*Math.sin(Math.PI*q);
     const turn=Math.atan2(slack*flex*Math.PI*Math.cos(Math.PI*q),d);
-    const radius=(31-13*q+13*(1-q)**3+9*q**6)*open;
+    const radius=(17-6*q+8*(1-q)**3+5*q**6)*open;
     const x=side*radius;
     const z=radius*(1-side*side)*.56+v*6;
     const heat=motion*clamp(1-5*Math.abs(q-reach),0,1)*clamp(1-side*side*2,0,1);
@@ -263,7 +269,7 @@ export function drawDragonRig(r:Renderer,b:PaperBattle) {
   cover(r,b);
   r.relief.focus(b.head.x,b.head.y,dragonPass(b));
   fan(r,b,t,motion);
-  for(let i=b.bodies.length-1;i>=0;i--) vertebra(r,b,b.bodies[i],i,t,motion);
+  for(let i=b.bodies.length-1;i>=0;i--) lantern(r,b,b.bodies[i],i,t,motion);
   crown(r,b,t,motion);
   talons(r,b,motion);
   if(b.burning>=0 && b.head.data.bossResult==='broken' && motion===1) {

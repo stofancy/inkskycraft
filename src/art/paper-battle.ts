@@ -41,41 +41,8 @@ function meter(c:Ctx,x:number,y:number,width:number,t:number,color:string) {
   c.fillStyle=color; c.fillRect(x-width/2,y,width*clamp(t,0,1),6);
 }
 
-function whiskers(c:Ctx,b:PaperBattle) {
-  const {head:h,w} = b;
-  const near=dragonPass(b), t=w.t, pitch=h.frame===2?1:0;
-  c.save();
-  c.globalAlpha=h.alpha*.94;
-  // 查封令在龙首前方，须尖不能盖住姓名和笔迹。
-  if (b.register) {
-    const s=b.register.scroll;
-    c.beginPath(); c.rect(-100,-100,1100,1400); c.rect(s.x-148,s.y-139,296,278);
-    c.clip('evenodd');
-  }
-  c.translate(h.x,h.y);
-  c.rotate(h.angle);
-  c.scale(near,near);
-  const silk=c.createLinearGradient(0,99,0,-127);
-  silk.addColorStop(0,'#672812'); silk.addColorStop(.12,'#fff7c7');
-  silk.addColorStop(.55,'#ffbd50'); silk.addColorStop(1,'#b73415');
-  for (const d of [-1,1]) {
-    const flow=w.brush.reducedMotion?0:1;
-    const wave = Math.sin(4.2*t+d)*19*flow;
-    const x = d*(131+wave+pitch*18), y=89-pitch*26;
-    const tip=d*(139+Math.sin(4.2*t+d-1.6)*34*flow);
-    c.beginPath(); c.moveTo(d*20,y);
-    c.bezierCurveTo(d*96,y+57+wave,x*1.19,48,x,6);
-    c.bezierCurveTo(x*.84,-38,tip*1.31,-64,tip,-115+wave);
-    c.bezierCurveTo(tip*1.27,-64,x*.81,-38,x-d*3,6);
-    c.bezierCurveTo(x*1.17,48,d*96,y+50+wave,d*21,y-5);
-    c.closePath(); c.fillStyle=silk; c.fill();
-    c.strokeStyle='#5b290fcc'; c.lineWidth=1.1; c.stroke();
-    // 颊边细须回卷，迟于长须一个波峰。
-    c.beginPath(); c.moveTo(d*24,y-9);
-    c.bezierCurveTo(d*54,y+24,x,82,x*.91,33+wave*.55);
-    c.strokeStyle='#ffdb86'; c.lineWidth=1.65; c.stroke();
-  }
-  c.restore();
+function kiteLines(c:Ctx,b:PaperBattle) {
+  const h=b.head, near=dragonPass(b);
   if (b.releaseT<1) {
     for (const [i,p] of b.harbor.kites.entries()) {
       const x=(i?1:-1)*68*near, y=-76*near;
@@ -156,12 +123,18 @@ function scales(c:Ctx,b:PaperBattle) {
       if (near) ring(c,0,0,n.radius*.55,danger);
       c.restore();
     } else if (n.data.warning || n.data.paperOpen && n.alpha>.5 && (phase<4 || n.data.hot && n.data.lampLeft>0)) {
+      // 亮灯时沿着两扇纸门露出金边，横梁与铜套保持可见。
       c.save();
       c.translate(x,y);
-      c.rotate(w.t*1.6);
-      for (const t of [0,.25,.5,.75]) {
-        c.beginPath(); c.arc(0,0,(n.data.warning?44:35+pulse*3)*s,TAU*t,TAU*(t+.12));
-        outline(c,n.data.warning?amber:ivory,3);
+      c.rotate(n.angle); c.scale(s,s);
+      const half=(n.data.warning ? 30 : 39)+3*pulse;
+      for(const side of [-1,1]) {
+        c.beginPath();
+        c.moveTo(side*(half-11),-29);
+        c.quadraticCurveTo(side*(half+13),0,side*(half-11),29);
+        c.quadraticCurveTo(side*(half+1),0,side*(half-11),-29);
+        c.fillStyle=n.data.warning ? amber : '#fff5c3'; c.fill();
+        c.strokeStyle='#622d10'; c.lineWidth=1.8; c.stroke();
       }
       c.restore();
     }
@@ -544,7 +517,7 @@ function paperDragon(c:Ctx,w:World,b:PaperBattle) {
   const {ship,durability}=b.harbor;
   const swift = b.register ? b.register.swift && b.register.tearProgress>.76 : w.chapterPath.cloudShip?.release==='swift';
   drawCloudShip(c,w,ship,durability,swift);
-  whiskers(c,b);
+  kiteLines(c,b);
   if (b.enabled) {
     if (b.move==='claw' && b.claw?.parent && (b.warning || b.gripAt && !b.reboundAt)) {
       const wrist=b.claw.local(...b.claw.jointRoot);
