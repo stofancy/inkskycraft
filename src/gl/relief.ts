@@ -112,6 +112,7 @@ export class Relief {
   private lr=0; private lg=0; private lb=0;
   private spots=new Float32Array(8);
   private hues=new Float32Array(8);
+  private fracture?:{age:number; direction:number; id:number; index:number};
   private frame!:SpriteInfo['frames'][number];
   private r=1; private g=1; private b=1; private a=1; private flash=0;
 
@@ -158,7 +159,50 @@ export class Relief {
     this.r=tint[0]; this.g=tint[1]; this.b=tint[2]; this.a=alpha; this.flash=flash;
   }
 
-  grid(sprite:SpriteInfo, frame:number, columns:number, rows:number, vertex:(u:number,v:number)=>void) {
+  /** 临时复用断件前的曲面和材质。飞羽、挂灯独立抛出，整块翼甲沿不规则接缝裂开。 */
+  detach(age:number,direction:number,id:number,shape:()=>void) {
+    this.fracture={age,direction,id,index:0};
+    shape();
+    this.fracture=undefined;
+  }
+
+  grid(sprite:SpriteInfo,frame:number,columns:number,rows:number,vertex:(u:number,v:number)=>void) {
+    const fall=this.fracture;
+    if(!fall) { this.patch(sprite,frame,columns,rows,vertex); return; }
+    const loose=columns<=8;
+    const nx=loose ? 1 : columns>18 ? 4 : 2, ny=loose ? 1 : 2;
+    for(let j=0;j<ny;j++) for(let i=0;i<nx;i++) {
+      const first=this.count;
+      this.patch(sprite,frame,Math.ceil(columns/nx),Math.ceil(rows/ny),(u,v)=>{
+        const a=(i+u)/nx, b=(j+v)/ny;
+        // 相邻断口用同一个原始纹理坐标，第一帧没有裂隙。两次剪切都固定外缘。
+        const s=loose ? a : a+a*(1-a)*(.18*Math.sin(14*b+5*a)+.068*Math.sin(31*b));
+        vertex(s,loose ? b : b+.32*b*(1-b)*Math.sin(21*s+3*b));
+      });
+      this.tumble(first,fall.age,fall.direction,fall.id+fall.index++*2.39996,loose);
+    }
+  }
+
+  private tumble(first:number,t:number,side:number,seed:number,loose:boolean) {
+    const d=this.data, end=this.count*STRIDE;
+    let x=0,y=0,z=0;
+    for(let i=first*STRIDE;i<end;i+=STRIDE) { x+=d[i]; y+=d[i+1]; z+=d[i+2]; }
+    const n=this.count-first;
+    x/=n; y/=n; z/=n;
+    const spin=Math.sin(seed), tilt=Math.cos(seed*1.53);
+    const reach=loose ? (1-Math.exp(-2.3*t))*.44 : t;
+    const dx=(side*(127+69*tilt)+(x-this.x)*.8+58*spin)*reach;
+    const dy=(spin*159-117+(y-this.y)*1.13)*reach+(loose?355:676)*t*t;
+    const roll=t*(spin*5+1.13)*side, pitch=t*(tilt*6+3);
+    const sn=Math.sin(roll), cs=Math.cos(roll), sp=Math.sin(pitch), cp=Math.cos(pitch);
+    for(let i=first*STRIDE;i<end;i+=STRIDE) {
+      const rx=d[i]-x, ry=d[i+1]-y, rz=d[i+2]-z;
+      const up=ry*cp-rz*sp;
+      d[i]=x+dx+rx*cs-up*sn; d[i+1]=y+dy+rx*sn+up*cs; d[i+2]=z+ry*sp+rz*cp;
+    }
+  }
+
+  private patch(sprite:SpriteInfo, frame:number, columns:number, rows:number, vertex:(u:number,v:number)=>void) {
     const total=this.count+(columns+1)*(rows+1);
     if(total*STRIDE>this.data.length) {
       const vertices=new Float32Array(total*2*STRIDE), indices=new Uint16Array(total*12);

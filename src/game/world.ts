@@ -117,6 +117,7 @@ export class World implements G {
   nine: NineRun | null = null;
   readonly contentStats = { bodies: 0, types: new Set<string>(), challenges: 0, successes: 0, failures: 0, milestones: 0 };
   enemies: Enemy[] = [];
+  private readonly detached: { part:Enemy; at:number; side:number }[] = [];
   readonly closeShots: Bullet[] = [];
   private enemyById = new Map<number, Enemy>();
   private lasers: EnemyLaser[] = [];
@@ -215,6 +216,7 @@ export class World implements G {
     this.root.cancel();
     this.root = new Scope();
     this.enemies.length = 0;
+    this.detached.length = 0;
     this.closeShots.length = 0;
     this.enemyById.clear();
     this.lastWeaponTarget = null;
@@ -375,6 +377,7 @@ export class World implements G {
     this.dt = dt;
     Clock.dt = dt;
     this.t += dt;
+    while (this.detached.length && this.t - this.detached[0].at >= .83) this.detached.shift();
     if (this.arrival && (this.arrival.progress += dt / (this.inheriting ? 2.55 : 1.94)) >= 1) this.arrival = undefined;
     this.time += dt;
     this.real += realDt;
@@ -818,6 +821,12 @@ export class World implements G {
   /** 击破（有分数、爆炸、掉落）。 */
   kill(e: Enemy): void {
     if (e.dead) return;
+    if (e.parent?.def.boss && !e.parent.dead && !this.brush.reducedMotion) {
+      switch(e.def.sprite) {
+        case 'b_sparrow_wing': case 'b_peng_wing': case 'b_kun_fin': case 'm_leigong_hammer':
+          this.detached.push({part:e,at:this.t,side:e.x<e.parent.x ? -1:1});
+      }
+    }
     e.dead = true;
     this.enemyById.delete(e.id);
     e.scope.cancel();
@@ -1006,6 +1015,14 @@ export class World implements G {
     // 龙身按尾到首提交折面。钩爪、官印、名签仍在最前，碰撞和瞄准沿用原骨架。
     const dragon = this.bossE?.data.paperBattle;
     const pass = dragon ? dragonPass(dragon) : 1;
+    // 掉落物置于活动关节之后，和伤害、掉落、瞄准完全分离。断下的部件只保留不到一秒。
+    for (const {part,at,side} of this.detached) {
+      const age=this.t-at;
+      const alpha=part.alpha*Math.min(1,(.83-age)/.49);
+      const sx=part.scaleX*(part.mirror ? -1 : 1);
+      r.relief.pose(part.x,part.y,part.angle,sx,part.tint,alpha,Math.max(0,.64-4*age),0,part.scaleY);
+      r.relief.detach(age,side,part.id,()=>bossParts[part.def.sprite](r.relief,part,1,at));
+    }
     if (dragon) drawDragonRig(r,dragon);
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
