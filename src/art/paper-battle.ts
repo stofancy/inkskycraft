@@ -89,7 +89,7 @@ function passage(c:Ctx,b:PaperBattle) {
   c.restore();
 }
 
-// 让正在扫人的鳞片亮出朱边。留下甲面，近身才描出碰撞区域。
+// 扫向玩家的灯节亮出朱边，近身才描出碰撞区域。
 
 function scales(c:Ctx,b:PaperBattle) {
   const {w,head,bodies,phase} = b;

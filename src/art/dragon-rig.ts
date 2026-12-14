@@ -7,6 +7,7 @@ import type { PaperBattle } from '../stages/paper-battle';
 
 const smooth=(t:number)=>{ t=clamp(t,0,1); return t*t*(3-2*t); };
 const ivory=[1,1,1];
+const relayLight=(p:Enemy,t:number)=>Math.max(0,1-Math.abs(t-(p.data.relayAt??-1)-.06)/.118);
 
 export function dragonPass(b:PaperBattle) {
   return b.releaseT>=1 || b.w.brush.reducedMotion ? 1 : 1+1.12*Math.sin(Math.PI*b.releaseT)**4;
@@ -49,8 +50,14 @@ function lantern(r:Renderer,b:PaperBattle,p:Enemy,i:number,t:number,motion:numbe
   const tilt=(i ? b.bodies[i-1] : b.head).angle-p.angle;
   const roll=Math.sin(beat)*.082*motion+Math.sin(tilt)*.18;
   const wick=door*(1.03+.15*Math.sin(t*16-i));
-  const s=p.scaleX;
-  m.pose(p.x,p.y,p.angle,s,p.tint,p.alpha,p.flash*.58,ash);
+  // 放线时从颈口逐节燃起。灯灭后纸面留下青灰的篾影，和未受击的暖灯区分。
+  const lit=smooth((b.releaseT-.58)*24-i);
+  const flash=relayLight(p,t);
+  const lamp=d.lampLeft<=0 ? 0 : lit;
+  const s=p.scaleX, tint=p.tint;
+  const glow=.66+.095*motion*Math.sin(beat)+1.85*lit*(1-lit)+flash;
+  const shell=[tint[0]*.51,tint[1]*.52,tint[2]*.60];
+  m.pose(p.x,p.y,p.angle,s,tint,p.alpha,p.flash*.58,ash);
   // 两个铜接口与灯芯始终固定在骨架上。纸门合起时仍可见一点透光。
   m.grid(p.info,1,14,12,(u,v)=>{
     const x=(u-.5)*84, y=(v-.5)*93;
@@ -58,6 +65,7 @@ function lantern(r:Renderer,b:PaperBattle,p:Enemy,i:number,t:number,motion:numbe
     const fire=wick*Math.max(0,1-x*x*.006-y*y*.00185);
     m.point(u,v,x-wing*(1-door),y,1-x*x*.013+wing*roll,fire*1.2,fire*.45,fire*.034);
   });
+  m.pose(p.x,p.y,p.angle,s,shell,p.alpha,p.flash*.58,ash,s,lamp*glow);
   for(const side of [-1,1]) {
     const a=door*1.24+ash*.89+side*roll*(1-door);
     const sn=Math.sin(a),cs=Math.cos(a);
@@ -70,8 +78,9 @@ function lantern(r:Renderer,b:PaperBattle,p:Enemy,i:number,t:number,motion:numbe
       const x=span*cs+door*hinge*(1-cs)+ash*ash*28;
       const z=(hinge-span)*sn+fold*cs;
       const rim=d.danger ? 1.7*arch*q*q : 0;
-      const light=paper*(.18+.1*motion*Math.sin(beat)+wick*.39+ash);
-      m.point(.5+side*q*.5,v,side*x,y,z,light+rim,light*.46+rim*.064,light*.06);
+      const light=paper*(wick*.39+ash);
+      const flare=(.23+.72*paper)*flash;
+      m.point(.5+side*q*.5,v,side*x,y,z,light+rim+flare,light*.46+rim*.064+flare*.57,light*.06+flare*.08);
     });
   }
 }
@@ -84,6 +93,7 @@ function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
   const elapsed=b.age-b.wind;
   const jaw=p.frame===2 ? smooth(elapsed/.25)*smooth((b.warn+b.strike+.06-elapsed)/.23) : 0;
   const fire=Math.max(jaw,b.exposed ? .8 : 0,ash);
+  const flash=relayLight(p,t);
   const turn=Math.sin(b.bodies[0].angle-p.angle);
   const tilt=turn*.39+Math.sin(t*3.6)*.064*motion;
   const pitch=jaw*.29+Math.sin(t*3.2)*.033*motion;
@@ -125,7 +135,7 @@ function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
     const eyes=Math.max(0,1-104*(Math.abs(side)-.22)**2-205*(v-.64)**2);
     const jewel=Math.max(0,1-side*side*86-(v-.56)**2*340);
     const breath=jaw*Math.max(0,1-25*side*side-48*(v-.77)**2);
-    const light=eyes*(.46+.16*Math.sin(t*7)+.31*fire)+jewel*(.16+.55*fire)+breath+ash*2;
+    const light=eyes*(.46+.16*Math.sin(t*7)+.31*fire+flash)+jewel*(.16+.55*fire+2*flash)+breath+ash*2;
     m.point(u,v,X,Y,y*sp+bank*cp,light,light*.54,light*.07);
   });
 }
@@ -155,21 +165,23 @@ function sleeve(r:Renderer,b:PaperBattle,p:Enemy,motion:number) {
   const a=p.parent!.anchor(p.mirror?'clawR':'clawL'), hand=p.local(...p.jointRoot);
   const dx=hand.x-a.x,dy=hand.y-a.y,d=Math.hypot(dx,dy);
   if (d<22) return;
-  const m=r.relief, skin=b.bodies[0].info, n=11;
+  const m=r.relief, skin=b.bodies[0].info, folds=16;
   const slack=Math.min(120,d*.19)*(b.gripAt&&!b.reboundAt ? .4:1)*(p.mirror ? -1:1);
   const reach=clamp((b.age-b.wind)/b.warn,0,1);
   const open=smooth(d/170);
   m.pose(a.x,a.y,Math.atan2(-dx,dy),1,p.tint,p.alpha*open,p.flash*.4);
-  for (let i=n-1;i>=0;i--) m.grid(skin,0,5,6,(u,v)=>{
-    const q=(i+v*1.16-.08)/n, side=u*2-1;
-    const flex=.68+.22*motion*Math.sin(b.w.t*4.1-3*q);
-    const x0=slack*flex*Math.sin(Math.PI*q);
-    const turn=Math.atan2(slack*flex*Math.PI*Math.cos(Math.PI*q),d);
-    const radius=(17-6*q+8*(1-q)**3+5*q**6)*open;
+  // 褶数固定。拉直时折峰下降，收爪时折峰挤在一起，露出两侧的竹条。
+  const lift=4+8*(1-smooth(d/740));
+  m.grid(skin,0,6,folds*2,(u,v)=>{
+    const side=u*2-1, ridge=(v*folds*2)%2;
+    const flex=.7+.21*motion*Math.sin(b.w.t*4-3*v);
+    const x0=slack*flex*Math.sin(Math.PI*v);
+    const turn=Math.atan2(slack*flex*Math.PI*Math.cos(Math.PI*v),d);
+    const radius=(13-5*v+6*(1-v)**3+6*v**6+ridge*2)*open;
     const x=side*radius;
-    const z=radius*(1-side*side)*.56+v*6;
-    const heat=motion*clamp(1-5*Math.abs(q-reach),0,1)*clamp(1-side*side*2,0,1);
-    m.point(u,v,x0+x*Math.cos(turn),q*d-x*Math.sin(turn),z,heat*.92,heat*.33,heat*.03);
+    const z=radius*(1-side*side)*.38+lift*ridge;
+    const heat=motion*clamp(1-6*Math.abs(v-reach),0,1)*clamp(1-side*side*2,0,1);
+    m.point(.5+.34*side,.36+ridge*.27,x0+x*Math.cos(turn),v*d-x*Math.sin(turn),z,heat*.89,heat*.36,heat*.04);
   });
 }
 

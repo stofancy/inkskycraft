@@ -23,47 +23,34 @@ export const PAPER_SPRITES: SpriteDef[] = [
     },
   },
   {
-    id:'pd-head', w:128, h:139, radius:46, albedoScale:1.75,
+    id:'pd-head', w:128, h:139, radius:46, albedoScale:2.25,
     image:['head-closed','head-turn','head-open'].map(piece),
     anchors:{neck:[0,-48], eye:[0,35], mouth:[0,57]},
   },
   {
-    id:'pd-body', w:90, h:132, radius:35, albedoScale:1.25,
+    id:'pd-body', w:90, h:132, radius:35, albedoScale:1.4,
     image:['body-closed','body-open'].map(piece),
     anchors:{jointIn:[0,-39], jointOut:[0,39], clawL:[-27,0], clawR:[27,0], tail:[0,44]},
-    // 纸壳在铜框内透出篾骨。颜色只落在原画已有的不透明度上，碰撞遮罩不变。
-    articulate(c,image,frame) {
-      c.drawImage(image,-45,-66,90,132);
+    // 篾骨只遮住灯芯透出的光，熄灯时还原素纸。命中仍看原来的纸壳。
+    glow(c, frame) {
+      const light=c.createRadialGradient(0,0,2,0,0,40);
+      light.addColorStop(0,frame ? '#fff' : '#ffe7a5');
+      light.addColorStop(.38,frame ? '#fff6d9':'#ffbb63');
+      light.addColorStop(.72,frame ? '#b89548':'#cc541e');
+      light.addColorStop(1,'#000');
+      c.fillStyle=light; c.fillRect(-32,-39,64,78);
       if (frame) return;
-      c.save();
-      c.globalCompositeOperation='source-atop';
-      const edge=c.createRadialGradient(0,0,5,0,0,39);
-      edge.addColorStop(0,'#ffd97518');
-      edge.addColorStop(.58,'#da712757');
-      edge.addColorStop(.82,'#85311a8c');
-      edge.addColorStop(1,'#69281620');
-      c.fillStyle=edge; c.fillRect(-32,-39,64,78);
-      c.lineWidth=1.35;
+      c.lineWidth=1.65;
+      c.strokeStyle='#411b12ac';
       for (const y of [-26,-13,0,13,26]) {
         c.beginPath(); c.moveTo(-30,y);
         c.quadraticCurveTo(0,y*1.31,30,y);
-        c.strokeStyle='#803d1857'; c.stroke();
+        c.stroke();
       }
       for (const d of [-1,1]) {
         c.beginPath(); c.moveTo(d*10,-34); c.quadraticCurveTo(d*17,0,d*10,34);
-        c.strokeStyle='#7b341944'; c.stroke();
+        c.stroke();
       }
-      c.restore();
-    },
-    glow(c, frame) {
-      if (!frame) return;
-      const light = c.createRadialGradient(0,0,2,0,0,35);
-      light.addColorStop(0,'#ffffff');
-      light.addColorStop(.28,'#fff6d9');
-      light.addColorStop(.65,'#b89548');
-      light.addColorStop(1,'#000000');
-      c.fillStyle = light;
-      c.fillRect(-35,-40,70,80);
     },
   },
   { id:'pd-claw', w:80, h:96, radius:30, image:piece('claw'), anchors:{root:[12,-36]} },

@@ -47,7 +47,7 @@ export class PaperBattle extends PaperMotion {
   private exposedUntil = 0;
   get exposed() { return this.w.t < this.exposedUntil; }
 
-  // 打掉亮灯或扯断索，趁冷青鳞片掀起追击。已有破口可续，但不叠倍率。
+  // 打灭灯芯或扯断索，趁龙首亮金时追击。已有破口可续，但不叠倍率。
   private expose(seconds:number, action:string) {
     const {head:h,w} = this;
     if (!this.exposed) {
@@ -191,6 +191,10 @@ export class PaperBattle extends PaperMotion {
     if (p !== h && p.data.paperOpen && (this.phase!==4 || p.data.hot) && p.data.lampLeft > 0) {
       p.data.lampLeft -= amount;
       if (p.data.lampLeft <= 0) {
+        // 破灯的这一节熄灭，余火逐节回到额灯。判定仍从命中当帧生效。
+        const broken=this.bodies.indexOf(p);
+        for (let i=0;i<broken;i++) this.bodies[i].data.relayAt=w.t+.044*(broken-i);
+        h.data.relayAt=w.t+.044*(broken+1);
         this.expose(this.phase===4 ? 2.35 : 1.35,'破灯 · 追龙首');
         w.fx.shockwave(p.x,p.y,153,4,.32);
         w.fx.burst(p.x,p.y,11,114,[1.9,1.28,.38]);
@@ -601,7 +605,7 @@ export class PaperBattle extends PaperMotion {
       enable(p,false);
       p.data.danger = p.data.warning = false;
       p.data.burnUntil = 0;
-      p.data.shotArmor = p.data.lampLeft = undefined;
+      p.data.shotArmor = p.data.lampLeft = p.data.relayAt = undefined;
       p.tint = [1,1,1];
       p.glow = 0;
       if (p.parent || p===h) p.alpha = 1;

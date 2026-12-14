@@ -151,8 +151,9 @@ export class Atlas {
         const img = path && images.get(path);
         const maxW = img ? Math.min(targetW, img.width) : targetW;
         const maxH = img ? Math.min(targetH, img.height) : targetH;
-        const drawW = Math.min(maxW, Math.max(1, Math.ceil(def.w * detail)));
-        const drawH = Math.min(maxH, Math.max(1, Math.ceil(def.h * detail)));
+        // 有近景的独立分件可超出常规战场尺寸，仍以原图像素为上限。分镜继续受单格限制。
+        const drawW = Math.min(img ? img.width : targetW, Math.max(1, Math.ceil(def.w * detail)));
+        const drawH = Math.min(img ? img.height : targetH, Math.max(1, Math.ceil(def.h * detail)));
         const mask = masks.has(def.id) && (!!def.articulate || n < 8 || f % 4 === 0);
         albJobs.push({ def, frame: f, kind: mask ? 'masked' : 'albedo', pw: drawW + PAD * 2, ph: drawH + PAD * 2, drawW, drawH, x: 0, y: 0, layer: 0 });
         if (def.glow) this.glowFrames.push({ def, frame: f, kind: 'glow', pw: maxW + PAD * 2, ph: maxH + PAD * 2, drawW: maxW, drawH: maxH, x: 0, y: 0, layer: 0 });
