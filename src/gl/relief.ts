@@ -1,6 +1,6 @@
 // 有厚度的折面零件。与精灵共享图集和投影坐标，按关节的遮挡顺序一次提交。
 import type { Atlas, SpriteInfo } from './atlas';
-import { Program, type GL } from './util';
+import { Program, type GL, type Target, type DepthTarget } from './util';
 import { PLAY_W, PLAY_H } from '../types';
 
 const VS = `#version 300 es
@@ -8,17 +8,17 @@ layout(location=0) in vec3 pos;
 layout(location=1) in vec3 uv;
 layout(location=2) in vec4 tint;
 layout(location=3) in vec4 lamp;
-layout(location=4) in vec3 sheet;
+layout(location=4) in vec4 sheet;
 layout(location=5) in vec4 emission;
 uniform vec2 size;
 out vec3 p, tex;
 out vec4 color, light;
-out vec3 paper;
+out vec4 paper;
 out vec4 glow;
 void main(){
   p=pos; tex=uv; color=tint; light=lamp; paper=sheet;
   glow=emission;
-  gl_Position=vec4((pos.xy/size*2.-1.)*vec2(1.,-1.),0.,1.);
+  gl_Position=vec4((pos.xy/size*2.-1.)*vec2(1.,-1.),clamp(-pos.z/1800.,-.998,.998),1.);
 }`;
 
 const FS = `#version 300 es
@@ -26,12 +26,13 @@ precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray atlas;
 uniform sampler2DArray lights;
+uniform bool volume;
 uniform vec4 source;
 uniform vec4 bounce;
 uniform vec4 pointLight[2], hue[2];
 in vec3 p, tex;
 in vec4 color, light;
-in vec3 paper;
+in vec4 paper;
 in vec4 glow;
 out vec4 o;
 float grain(vec2 p){
@@ -53,9 +54,34 @@ void main(){
   float rim=pow(1.-clamp(n.z,0.,1.),2.);
   float spec=pow(max(0.,dot(n,normalize(l+vec3(0.,0.,1.)))),22.);
   vec4 a=texture(atlas,tex);
-  if(a.a<.006) discard;
+  if(a.a<(volume?.065:.006)) discard;
   vec3 lit=a.rgb*color.rgb*(vec3(.52,.59,.72)+sun*vec3(.83,.69,.51))*side;
   lit+=a.a*(vec3(1.,.77,.42)*spec*.20+vec3(.28,.51,.67)*rim*.32);
+  if(volume){
+    // 纸背透暖光，低处接峡谷的青色反光。保留金箔边缘，纤维不能像金属一样整面发亮。
+    float graze=pow(1.-max(0.,n.z),3.);
+    float rimGold=max(0.,dot(n.xy,vec2(-.84,-.54)));
+    lit=a.rgb*color.rgb*(vec3(.49,.59,.71)+vec3(.92,.82,.69)*sun);
+    lit+=a.a*(graze*(vec3(.065,.22,.27)+vec3(1.32,.63,.16)*rimGold)+.12*spec);
+  }
+  if(paper.w>.5){
+    // 龙皮上是一幅连续的山水。金边随一层层斜裁的纸鳞起伏，不能在关节处重起。
+    vec2 uv=paper.xy;
+    float width=abs(uv.y-.5);
+    float row=uv.y*16.;
+    float sideFold=fract(row)-.5;
+    float s=uv.x*37.+.5*mod(floor(row),2.)+.48*smoothstep(.0,.52,abs(sideFold));
+    float seam=abs(fract(s)-.5);
+    float aa=clamp(fwidth(uv.x)*18.,.012,.18);
+    float visible=smoothstep(.01,.133,width);
+    float outline=1.-smoothstep(.0,.034+aa,seam);
+    float lap=smoothstep(.48-aa,.5,fract(s))*(1.-smoothstep(.5,.78,fract(s)));
+    float back=smoothstep(.104,.135,width);
+    float band=1.-smoothstep(.003,.009,abs(width-.119));
+    lit*=mix(vec3(1.),vec3(.086,.245,.293),back);
+    lit*=1.-visible*lap*.52;
+    lit+=a.a*(outline*visible*.59+band*.73)*vec3(.92,.48,.097)*(.48+.64*sun);
+  }
   lit+=a.a*(light.rgb+light.a*vec3(1.2,1.04,.86));
   // 关节上的灯、眼、炮口使用和底色同一个曲面。限在轮廓内，外面的光晕交给泛光。
   if(glow.w>0.) lit+=texture(lights,glow.xyz).rgb*glow.w*a.a;
@@ -93,7 +119,7 @@ void main(){
   o=vec4(lit,a.a)*color.a;
 }`;
 
-const STRIDE=21;
+const STRIDE=22;
 
 /** 在每个格点写入零件坐标、纸面高度和自发光。坐标原点与挂点一致。 */
 export class Relief {
@@ -106,7 +132,7 @@ export class Relief {
   private count=0;
   private length=0;
   private ox=0; private oy=0; private zoom=1;
-  private x=0; private y=0; private cs=1; private sn=0; private scale=1; private ash=0;
+  private x=0; private y=0; private cs=1; private sn=0; private scale=1; private ash=0; private vellum=false;
   private sx=1; private sy=1; private glow=0;
   private lx=0; private ly=0; private fall=0; private cast=0;
   private lr=0; private lg=0; private lb=0;
@@ -116,7 +142,9 @@ export class Relief {
   private frame!:SpriteInfo['frames'][number];
   private r=1; private g=1; private b=1; private a=1; private flash=0;
 
-  constructor(private gl:GL, readonly atlas:Atlas) {
+  private first3d=0;
+  private end3d=0;
+  constructor(private gl:GL, readonly atlas:Atlas, private depth:DepthTarget) {
     this.prog=new Program(gl,VS,FS);
     this.vao=gl.createVertexArray()!;
     this.vbo=gl.createBuffer()!;
@@ -124,11 +152,18 @@ export class Relief {
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.ibo);
-    for(const [location,n,offset] of [[0,3,0],[1,3,3],[2,4,6],[3,4,10],[4,3,14],[5,4,17]]) {
+    for(const [location,n,offset] of [[0,3,0],[1,3,3],[2,4,6],[3,4,10],[4,4,14],[5,4,18]]) {
       gl.enableVertexAttribArray(location);
       gl.vertexAttribPointer(location,n,gl.FLOAT,false,STRIDE*4,offset*4);
     }
     gl.bindVertexArray(null);
+  }
+
+  /** 一段共享深度的关节。其余纸面仍按画家顺序画，近身时远侧龙爪会被胸腹遮住。 */
+  volume(draw:()=>void) {
+    this.first3d=this.length;
+    draw();
+    this.end3d=this.length;
   }
 
   focus(x:number,y:number,zoom:number) {
@@ -150,7 +185,8 @@ export class Relief {
     h[i]=r; h[i+1]=g; h[i+2]=b; h[i+3]=strength;
   }
 
-  pose(x:number,y:number,angle:number,scale:number, tint:readonly number[], alpha:number,flash:number,ash=0,scaleY=scale,glow=0) {
+  pose(x:number,y:number,angle:number,scale:number, tint:readonly number[], alpha:number,flash:number,ash=0,scaleY=scale,glow=0,vellum=false) {
+    this.vellum=vellum;
     this.x=this.ox+(x-this.ox)*this.zoom; this.y=this.oy+(y-this.oy)*this.zoom;
     this.sx=scale*this.zoom; this.sy=scaleY*this.zoom;
     this.scale=Math.min(Math.abs(this.sx),Math.abs(this.sy)); this.ash=ash;
@@ -230,7 +266,7 @@ export class Relief {
     d[i++]=f.u0+(f.u1-f.u0)*u; d[i++]=f.v0+(f.v1-f.v0)*v; d[i++]=f.layer;
     d[i++]=this.r; d[i++]=this.g; d[i++]=this.b; d[i++]=this.a;
     d[i++]=red; d[i++]=green; d[i++]=blue; d[i++]=this.flash;
-    d[i++]=u; d[i++]=v; d[i++]=this.ash;
+    d[i++]=u; d[i++]=v; d[i++]=this.ash; d[i++]=this.vellum?1:0;
     const g=f.glow;
     if(g && this.glow>0) {
       d[i++]=g.u0+(g.u1-g.u0)*u; d[i++]=g.v0+(g.v1-g.v0)*v; d[i++]=g.layer;
@@ -238,7 +274,7 @@ export class Relief {
     } else d[i+3]=0;
   }
 
-  draw() {
+  draw(scene:Target) {
     if(!this.length) { this.douse(); return; }
     const gl=this.gl;
     this.prog.use().set('size',PLAY_W,PLAY_H).tex('atlas',this.atlas.albedo,gl.TEXTURE_2D_ARRAY)
@@ -251,7 +287,27 @@ export class Relief {
     gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);
     gl.bufferData(gl.ARRAY_BUFFER,this.data,gl.STREAM_DRAW,0,this.count*STRIDE);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,this.indices,gl.STREAM_DRAW,0,this.length);
-    gl.drawElements(gl.TRIANGLES,this.length,gl.UNSIGNED_SHORT,0);
+    const a=this.first3d, b=this.end3d;
+    if(b>a) {
+      if(a) gl.drawElements(gl.TRIANGLES,a,gl.UNSIGNED_SHORT,0);
+      // 与碎片和雷电共用同尺寸深度缓冲。直接写当前 HDR 场景，省掉一次全屏拷贝。
+      this.depth.ensure(scene.w,scene.h);
+      scene.bind();
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,this.depth.depth);
+      gl.depthMask(true);
+      gl.clearDepth(1);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      this.prog.set('volume',1);
+      gl.drawElements(gl.TRIANGLES,b-a,gl.UNSIGNED_SHORT,a*2);
+      this.prog.set('volume',0);
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,null);
+      this.first3d=this.end3d=0;
+    }
+    if(this.length>b) gl.drawElements(gl.TRIANGLES,this.length-b,gl.UNSIGNED_SHORT,b*2);
     gl.bindVertexArray(null);
     this.length=this.count=0;
   }

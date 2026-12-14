@@ -1,8 +1,13 @@
-// 纸扎龙灯。战场、纸替身和碰撞都使用同一套灯笼原画。
+// 画卷纸龙。原件保留纸替身与战斗骨架的挂点，立体纸面有独立的取样精度。
 import type { SpriteDef } from './types';
 
 const piece = (name: string) => 'art/bosses/ch1/zhilong3/' + name + '.png';
+const roll = (name:string) => 'art/bosses/ch1/long-scroll/'+name+'.webp';
 export const PAPER_SPRITES: SpriteDef[] = [
+  { id:'pd-gorge', w:720, h:1080, image:roll('gorge') },
+  { id:'pd-scroll-face', w:556, h:556, image:[roll('crown'),roll('front')] },
+  { id:'pd-scroll-parts', w:720, h:720, image:roll('limbs') },
+  { id:'pd-xuan', w:460, h:460, image:roll('scroll') },
   {
     id:'pd-shade', w:192, h:192,
     draw(c) {

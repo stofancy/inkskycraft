@@ -19,6 +19,7 @@ import { River, type RiverFrame } from './river';
 import { GpuTimer, Lights, Scene3D, SceneTargets } from './scene3d';
 import { SpriteRenderer, type SpriteLayer } from './sprites';
 import { Relief } from './relief';
+import { PaintedGorge, type GorgeView } from './painted-gorge';
 import { ThunderSystem } from './thunder';
 import { ImpactSystem } from './impact';
 import { InkBursts } from './ink-bursts';
@@ -53,6 +54,8 @@ export class Renderer {
   readonly atlas: Atlas;
   sprites!: SpriteRenderer;
   relief!: Relief;
+  private gorge!: PaintedGorge;
+  gorgeView?: GorgeView;
   bullets!: BulletRenderer;
   ribbons!: RibbonRenderer;
   fluid!: Fluid;
@@ -167,7 +170,9 @@ export class Renderer {
     const defs = extraSprites?.length ? [...ALL_SPRITES, ...extraSprites] : ALL_SPRITES;
     await this.atlas.build(defs, this.texScale, (p) => onProgress(p * 0.85), this.glowScale());
     this.sprites = new SpriteRenderer(gl, this.atlas);
-    this.relief = new Relief(gl, this.atlas);
+    const sharedDepth = new DepthTarget(gl);
+    this.relief = new Relief(gl, this.atlas, sharedDepth);
+    this.gorge = new PaintedGorge(gl, this.atlas);
     this.bullets = new BulletRenderer(gl);
     this.ribbons = new RibbonRenderer(gl);
     const ultra = settings.quality === 'ultra';
@@ -176,7 +181,6 @@ export class Renderer {
     this.partLow = new ParticleSystem(gl, PARTICLES[this.quality]);
     this.partHigh = new ParticleSystem(gl, PARTICLES[this.quality] * 2);
     this.fireballs = new FireballSystem(gl);
-    const sharedDepth = new DepthTarget(gl);
     this.debris = new DebrisSystem(gl, sharedDepth);
     this.thunder = new ThunderSystem(gl, sharedDepth);
     this.impact = new ImpactSystem(gl);
@@ -380,12 +384,23 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     // 1. 背景
     gl.disable(gl.BLEND);
     if (tm && tm.only === 'bg') tm.begin('bg');
+    const paper=this.gorgeView;
+    this.gorgeView=undefined;
+    const valley=paper && paper.entrance>=.102 && paper.opacity===1;
     if (P.s3) {
       const lightTex = this.collectLights(time, real);
-      P.s3.render(this.scene, {
+      if (!valley) P.s3.render(this.scene, {
         time, scroll, beat, flash: bgFlash, params: this.bgParams,
         lightTex, lightK: this.lightBufK,
       }, this.lights);
+      if (paper) {
+        this.scene.bind();
+        if (!valley) {
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+        }
+        this.gorge.draw(paper,lightTex,this.lightBufK);
+      }
       this.lights.endFrame();
     } else {
       const scaled = (P.def.scale ?? 1) !== 1;
@@ -428,7 +443,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     if (this.bgId !== 'title') this.fluid.composite(time, 1.6);
     this.partLow.draw();
     // 6. 空中敌机 → 7. 碎片/火球/墨爆 → 8. 玩家与光带 → 9. 道具
-    this.relief.draw();
+    this.relief.draw(this.scene);
     S.draw(this.air);
     // 落笔在机甲表面，破裂的纸屑、火芯和来弹会盖过墨迹。仍在手里的笔留在最上层。
     this.ribbons.draw(this.ribbonInk, time);
@@ -444,7 +459,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.impact.draw(time, this.scene);
     S.draw(this.items);
     // 10. 前景（云、雨）
-    if (P.fg) {
+    if (P.fg && !paper) {
       this.setBgUniforms(P.fg, this.scene.w, this.scene.h, time, scroll, beat, bgFlash);
       fullscreen(gl);
     }
