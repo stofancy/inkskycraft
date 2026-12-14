@@ -12,6 +12,7 @@ const arts = {
   'nine-rings':'三环开道', 'nine-bells':'双响追风', 'nine-twin':'照水分身', 'nine-parasol':'青伞翻浪', 'nine-cross':'双鲤织波',
 };
 const results = { active:'交战中', broken:'击破', survived:'超时撑过', cut:'机关解围', left:'中断' };
+const recoveries = { active:'补救中', completed:'补救完成', left:'补救中断' };
 const statuses = { active:'进行中', left:'退出', lost:'墨尽', won:'胜利', restart:'重开' };
 const difficulties = { easy:'简单', normal:'普通', hard:'困难' };
 const usage = '用法　node tools/combat-report.mjs 记录.json [更多记录.json ...]\n无参数或 - 从标准输入读取一局。每份输入须为游戏导出的单局 JSON。';
@@ -45,9 +46,12 @@ function phase(b, index) {
   if (!object(b) || !text(b.boss) || !b.boss || !Number.isInteger(b.phase) || b.phase < 1 ||
       !text(b.name) || !text(b.result) || !Object.hasOwn(results, b.result) || !number(b.seconds) ||
       (b.inputSeconds !== undefined && !number(b.inputSeconds)) ||
+      (b.recovery !== undefined && (b.result !== 'survived' || !object(b.recovery) ||
+        !number(b.recovery.inputSeconds) || !text(b.recovery.result) || !Object.hasOwn(recoveries, b.recovery.result))) ||
       (b.offer !== undefined && typeof b.offer !== 'boolean')) throw Error('第 ' + index + ' 段字段异常');
   const title = b.name.startsWith(b.boss + ' · ') ? b.name.slice(b.boss.length + 3) : b.name;
-  const heading = b.boss + ' · 第 ' + b.phase + ' 段 ' + title + '　实操 ' + time(b.inputSeconds) + '　战斗 ' + time(b.seconds);
+  const heading = b.boss + ' · 第 ' + b.phase + ' 段 ' + title +
+    (b.recovery ? '　限时内实操 ' : '　实操 ') + time(b.inputSeconds) + '　战斗 ' + time(b.seconds);
   if (b.offer || b.name === '三垣择一') {
     const choice = b.result === 'broken' ? '已取印' : b.result === 'active' ? '选印中' : '未取印';
     return [heading + '　' + choice + '（不计伤害）'];
@@ -61,7 +65,8 @@ function phase(b, index) {
   const fast = b.result === 'broken' && b.inputSeconds > 0 && b.inputSeconds <= 10 &&
     b.hp > 0 && b.remaining === 0 && !bypass;
   const lines = [heading + '　' + results[b.result] + (fast ? '【速破】' : ''), '  开段　' + kit(b.kit)];
-  lines.push('  实扣 ' + (actual >= 0 ? fmt(actual) : '异常') + ' / ' + fmt(b.hp) + '　余血 ' + fmt(b.remaining) +
+  if (b.recovery) lines.push('  停火后' + recoveries[b.recovery.result] + '　另用实操 ' + time(b.recovery.inputSeconds));
+  lines.push((b.recovery ? '  限时内实扣 ' : '  实扣 ') + (actual >= 0 ? fmt(actual) : '异常') + ' / ' + fmt(b.hp) + '　余血 ' + fmt(b.remaining) +
     (bypass ? '　机关绕过 ' + fmt(bypass) + '（不计伤害）' : ''));
   if (hits.length) lines.push('  已记来源　' + hits.map(([kind,n]) =>
     name(sources, kind) + ' ' + fmt(n) + '（' + (100*n/total).toFixed(1) + '%）').join('　'));
@@ -90,7 +95,7 @@ export function combatReport(run) {
     if (number(run[key])) stats.push(label + ' ' + run[key]);
   lines.push(stats.join('　'));
   for (const [i, bar] of run.bars.entries()) lines.push('', ...phase(bar, i+1));
-  if (!run.bars.length) lines.push('尚无首领交战记录。');
+  if (!run.bars.length) lines.push('尚无首领血条记录。收尾封印不单独计时。');
   lines.push('', '记录时装备　' + kit(run.kit));
   const changes = notes(run.changes).filter(n => /习得|购入|火力|升至|进入|续关/.test(n.label));
   if (changes.length) {

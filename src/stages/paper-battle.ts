@@ -738,10 +738,12 @@ export class PaperBattle extends PaperMotion {
         h.data.phaseResults.push({phase:n,broken});
         if (this.register) {
           if (!broken) {
+            const finishRecovery = w.journal?.beginRecovery();
             // 计时结束只停火。卷轴保留实际剩余血量，射击或画笔都能完成。
             w.caption('小满','还差最后几笔，划掉名字，或开火打穿封条！',3);
             while (this.register.left) { this.register.tick(false); yield; }
             h.hp = 0;
+            finishRecovery?.();
             yield* w.wait(.72);
           }
           w.chapterPath.cloudShip = {

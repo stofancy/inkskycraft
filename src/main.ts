@@ -175,9 +175,15 @@ async function boot(): Promise<void> {
     last = now;
     if (game!.world.mantra.cast) game!.world.mantra.observeFrameTime(dt * 1000);
     // 最多追四步。容忍 rAF 时间戳的取整误差，把余量留到下一帧，避免刷新率偏离 60 时累积漂移。
-    acc += Math.min(dt, 4 * STEP);
+    const advance = Math.min(dt, 4 * STEP);
+    let skipped = !lostFocus && drawnState === 'playing' && game!.state === 'playing' ? dt - advance : 0;
+    acc += advance;
     while (acc >= STEP - 0.0002) {
       input.poll();
+      if (skipped > 0) {
+        if (!input.pressed('pause')) game!.world.journal.addFrameDelay(skipped);
+        skipped = 0;
+      }
       game!.update(STEP);
       acc -= STEP;
       redraw = true;

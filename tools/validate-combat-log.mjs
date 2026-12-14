@@ -140,6 +140,34 @@ try {
   assert.ok(await page.$eval(action('log-newer'), b => b.disabled));
   await page.tap(action('log-back'));
   await page.waitForSelector(live + '.settings-panel');
+  // 从收尾封印起练没有单独血条。随后停在查封令超时一秒，验证触屏上能区分两个时段。
+  await page.evaluate(() => {
+    const g = window.__game, w = g.world;
+    const opts = { bossPhase:3, god:true, weapon:'red', power:6, missile:2, brushPower:1, bombLevel:1,
+      companions:[], passives:[] };
+    const step = () => { g.input.poll(); g.update(1/60); };
+    g.applySettings({ ...g.settings, autoFire:false });
+    g.onTestStart({ ...opts, chapter:3, checkpoint:'PENG' });
+    for (let i=0; i<900 && w.bossE?.data.phase !== 3; i++) step();
+    if (w.bossE?.data.phase !== 3) throw Error('未进入天城封印');
+    g.onQuitToTitle();
+    g.onTestStart({ ...opts, chapter:1, checkpoint:'SERPENT' });
+    for (let i=0; i<900 && !w.bossPhaseLimit; i++) step();
+    for (let i=0; i<2400 && w.bossPhaseLimit; i++) step();
+    for (let i=0; i<60; i++) step();
+    g.onPause();
+  });
+  await page.waitForSelector(action('combat-log'));
+  await page.tap(action('combat-log'));
+  await shot('04-touch-recovery');
+  const timed = (await records())[0].bars[0];
+  assert.equal(timed.result, 'survived');
+  assert.deepEqual(timed.recovery, { result:'active', inputSeconds:1 });
+  const details = await page.$eval(scroll, el => el.innerText);
+  for (const label of ['补救中', '限时内实操', '超时余血', '补救另用 1.00 秒', '限时内伤害'])
+    assert.ok(details.includes(label), label);
+  await page.tap(action('log-older'));
+  assert.match(await page.$eval(scroll, el => el.innerText), /封印不单独计时/);
   assert.deepEqual(errors, []);
   console.log('已验证纸龙首段实扣血、暂停导出、重试、刷新与触屏换局', { actual, damage, sources: bar.damage });
 } finally {

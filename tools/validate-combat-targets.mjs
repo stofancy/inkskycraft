@@ -67,4 +67,32 @@ for (const [def, phase] of [[Pagoda,1], [Pagoda,3], [Mirage,1], [Leigong,2], [Pe
     assert.ok(Math.abs(bar.damage.blue + bar.remaining - bar.hp) < .01, bar.name);
   }
   console.log(bar.name, bar.damage, bar.remaining, '/', bar.hp);
+  if (def === Kun) continue;
+
+  // 超时后雷公直接退场，其余测试段需停火补救。先等一秒，再逐一射穿剩余目标。
+  const boss = w.bossE;
+  for (let i = 0; i < 3000 && w.bossPhaseLimit; i++) w.tick(1/60);
+  for (let i = 0; i < 60; i++) w.tick(1/60);
+  w.journal.save();
+  const first = () => readCombatLogs().runs[0].bars[0];
+  const timed = first();
+  assert.equal(timed.result, 'survived', bar.name);
+  if (def === Leigong) {
+    assert.equal(timed.recovery, undefined);
+    continue;
+  }
+  assert.deepEqual(timed.recovery, { inputSeconds:1, result:'active' }, bar.name);
+  for (let i = 0; i < 180 && boss.data.phase === phase; i++) {
+    const parts = boss.data.combatTargets ?? boss.data.paperBattle?.register?.rows.map(r => r.part);
+    const next = parts?.find(p => !p.dead && p.hp > 0);
+    if (next && def === Peng) Object.assign(w.player, { x:next.x, y:next.y + 100 });
+    if (next && !next.invulnerable) w.damage(next, 10000, next.x, next.y, true, 'blue');
+    w.tick(1/60);
+  }
+  w.journal.save();
+  const completed = first();
+  assert.equal(completed.recovery.result, 'completed', bar.name);
+  assert.ok(completed.recovery.inputSeconds > 1, bar.name);
+  assert.deepEqual(completed, { ...timed, recovery:completed.recovery }, bar.name + ' 补救改写了限时内的结果');
+  console.log('  补救完成', completed.recovery.inputSeconds, '秒');
 }

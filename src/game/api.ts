@@ -110,6 +110,8 @@ export interface ChapterPath {
 }
 
 export interface G {
+  /** 只由限时结束后仍需操作的机关开启，补救结束时调用返回的回调。 */
+  readonly journal?: { beginRecovery(): (() => void) | undefined };
   readonly chapterPath: ChapterPath;
   /** 关卡已进行时间（秒）。 */
   readonly t: number;

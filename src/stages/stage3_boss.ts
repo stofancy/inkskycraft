@@ -510,10 +510,12 @@ function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
   body.data.objective = true;
   const broken = yield* g.phase(body, { hp: 900, time: 28, name: '三垣逆转' }, () => expose(false));
   if (!broken) {
+    const finishRecovery = g.journal?.beginRecovery();
     // 超时保留击破进度并停止出招，空过整段也要亲手射穿城锁。
     body.invulnerable = true;
     g.caption('墨鸢', '风停了。飞进金圈或圈住阵眼，再开火！', 3);
     yield* expose(true);
+    finishRecovery?.();
   }
   body.data.combatTargets = undefined;
   body.data.objective = false;

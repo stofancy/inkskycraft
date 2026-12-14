@@ -18,7 +18,7 @@ Object.defineProperty(globalThis, 'localStorage', { value: {
 const load = name => import('../src/game/combat-log.ts?' + name);
 const world = {
   t: 0, kills: 0, stageIndex: 1, currentCheckpoint: 'SERPENT', diffId: 'normal',
-  player: { weapon: 'red', power: 4, missile: 1, lives: 3, bombs: 2 },
+  player: { alive:true, entering:0, weapon: 'red', power: 4, missile: 1, lives: 3, bombs: 2 },
   progression: { brushLevel: 1, bombLevel: 1, learned: () => [{ id: 'W1' }] },
   companions: { team: [{ name: '赤燕', kind: 'chiyan', level: 1 }, { name: '墨鸢', kind: 'moyuan', level: 2 }],
     testSelection: new Set(['chiyan']) },
@@ -68,6 +68,17 @@ log.save();
 log.close('survived');
 assert.deepEqual(last().damage, { mechanism: 100, blue: 40 });
 assert.equal(last().remaining, 360, '等待结束不能清空机关余血');
+
+const recovered = log.beginRecovery();
+log.tick(2);
+log.save();
+assert.deepEqual(last().recovery, { inputSeconds:2, result:'active' });
+assert.equal(reload.readCombatLogs().runs[0].bars.at(-1).recovery.result, 'left');
+log.tick(1);
+recovered();
+assert.deepEqual(last().recovery, { inputSeconds:3, result:'completed' });
+assert.equal(last().remaining, 360);
+assert.deepEqual(last().damage, { mechanism:100, blue:40 });
 
 const eyes = Array.from({ length: 3 }, () => ({ maxHp: 145, hp: 145 }));
 objective('三垣逆转', 900, eyes);
@@ -119,6 +130,26 @@ log.stage('演武');
 world.kills = 5;
 log.finish('restart');
 assert.equal(readCombatLogs().runs[0].kills, 90, '回援后丢失上一幕的击破数');
+// 10 Hz 前台每帧追四步，仍应记录完整的 12 秒实操，战斗时钟只走 8 秒。
+log.start('演武');
+objective('低帧', 500);
+for (let i = 0; i < 120; i++) {
+  log.addFrameDelay(1/10 - 4/60);
+  for (let j = 0; j < 4; j++) { world.t += 1/60; log.tick(1/60); }
+}
+world.player.entering = 1;
+log.addFrameDelay(2);
+world.player.entering = 0;
+world.player.alive = false;
+log.addFrameDelay(2);
+world.player.alive = true;
+log.close('survived');
+assert.deepEqual([last().inputSeconds, last().seconds], [12, 8]);
+const abandoned = log.beginRecovery();
+log.tick(.75);
+log.finish('restart');
+abandoned();
+assert.deepEqual(last().recovery, { inputSeconds:.75, result:'left' });
 for (let i = 1; i <= 6; i++) {
   log.start('演武 ' + i);
   log.finish('left');
@@ -141,7 +172,7 @@ try {
 // 单条损坏不应拖累其他局。旧版记录可能没有伙伴等级。
 const legacy = { ...run, kit: { ...run.kit, crewLevels: undefined } };
 raw = JSON.stringify([null, { ...run, kit: { ...run.kit, weapon: { toString: 0 } } },
-  { ...run, bars: [{ ...bar, damage: [] }] }, legacy]);
+  { ...run, bars: [{ ...bar, damage: [] }] }, { ...run, bars: [{ ...bar, result:'survived', recovery:{} }] }, legacy]);
 assert.deepEqual(readCombatLogs().runs.map(r => r.id), [run.id]);
 for (raw of ['bad JSON', '{}', ' '.repeat(2_000_001)]) assert.deepEqual(readCombatLogs().runs, []);
 log.save();

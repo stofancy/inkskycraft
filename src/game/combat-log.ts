@@ -27,6 +27,7 @@ export interface BarLog {
   seconds: number;
   inputSeconds: number;
   result: 'active' | 'broken' | 'survived' | 'cut' | 'left';
+  recovery?: { inputSeconds: number; result: 'active' | 'completed' | 'left' };
   damage: Partial<Record<HitKind, number>>;
   events: { at: number; label: string }[];
   kit: CombatKit;
@@ -78,6 +79,9 @@ function valid(run: CombatLog): boolean {
       && (b.offer === undefined || typeof b.offer === 'boolean')
       && (b.bypassed === undefined || Number.isFinite(b.bypassed))
       && ['active','broken','survived','cut','left'].includes(b.result) && notes(b.events)
+      && (b.recovery === undefined || (b.result === 'survived' && b.recovery &&
+        Number.isFinite(b.recovery.inputSeconds) && b.recovery.inputSeconds >= 0 &&
+        ['active','completed','left'].includes(b.recovery.result)))
       && b.damage && typeof b.damage === 'object' && !Array.isArray(b.damage)
       && Object.keys(b.damage).every(k => ['red','blue','purple','missile','ink','companion','mantra','burn','counter','neutral','mechanism'].includes(k))
       && Object.values(b.damage).every(n => Number.isFinite(n) && n >= 0));
@@ -105,7 +109,10 @@ export function readCombatLogs(): { runs: CombatLog[]; persistent: boolean } {
   const runs = structuredClone(recent());
   for (const run of runs) if (run.status === 'active' && run.id !== currentId) {
     run.status = 'left';
-    for (const bar of run.bars) if (bar.result === 'active') bar.result = 'left';
+    for (const bar of run.bars) {
+      if (bar.result === 'active') bar.result = 'left';
+      if (bar.recovery?.result === 'active') bar.recovery.result = 'left';
+    }
   }
   // 旧版把择印结束的 1 点占位值记成了伤害。只修正读取副本。
   for (const run of runs) for (const bar of run.bars) if (bar.name === '三垣择一' && !bar.offer) {
@@ -126,7 +133,7 @@ function loadout(w: World): CombatKit {
   };
 }
 
-// 输入秒数只在 World.tick 走动，包含执笔慢放、顿帧和决死。战斗秒数与首领血条同钟。
+// 输入秒数包含执笔慢放、顿帧和决死。战斗秒数与首领血条同钟。
 export class CombatJournal {
   private run?: CombatLog;
   private bar?: BarLog;
@@ -160,6 +167,11 @@ export class CombatJournal {
       this.note('进入' + this.w.stageName);
       this.save();
     }
+  }
+
+  // 只有前台动画帧会补入限步丢掉的时间，逐步演练仍使用传入的 dt。
+  addFrameDelay(seconds: number) {
+    if (this.run && this.w.player.alive && this.w.player.entering <= 0) this.elapsed += seconds;
   }
 
   tick(dt: number) {
@@ -269,6 +281,22 @@ export class CombatJournal {
     this.save();
   }
 
+  // 阶段已经结算。只另计补救实操，保留限时结束时的余血和各来源。
+  beginRecovery() {
+    const bar = this.run?.bars.at(-1);
+    if (bar?.result !== 'survived' || bar.recovery) return;
+    const recovery: NonNullable<BarLog['recovery']> = { inputSeconds:0, result:'active' };
+    bar.recovery = recovery;
+    this.inputAt = this.elapsed;
+    this.save();
+    return () => {
+      if (recovery.result !== 'active') return;
+      recovery.inputSeconds = hundredth(this.elapsed - this.inputAt);
+      recovery.result = 'completed';
+      this.save();
+    };
+  }
+
   private snapshot() {
     if (!this.bar || !this.boss) return;
     const b = this.bar;
@@ -301,6 +329,11 @@ export class CombatJournal {
     if (!r) return;
     this.trackKit();
     this.snapshot();
+    const recovery = r.bars.at(-1)?.recovery;
+    if (recovery?.result === 'active') {
+      recovery.inputSeconds = hundredth(this.elapsed - this.inputAt);
+      if (r.status !== 'active') recovery.result = 'left';
+    }
     this.nextSave = this.elapsed + 5;
     r.kit = loadout(this.w);
     r.stage = this.w.stageIndex;

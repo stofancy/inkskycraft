@@ -108,9 +108,11 @@ export function* dismantle(g:G,body:Enemy,parts:Enemy[],kind:'chain'|'hinge'|'lo
     yield* monitor(true);
   });
   if(!broken){
+    const finishRecovery = g.journal?.beginRecovery();
     g.caption('青璃','水面静了。圈住亮处，或飞近些对准它开火！',2.5);
     g.player.ink=Math.max(.7,g.player.ink);
     yield* monitor(false);
+    finishRecovery?.();
   }
   body.data.combatTargets=undefined;
   body.data.objective=false;
@@ -135,6 +137,7 @@ export function* expose(g:G,body:Enemy,target:Enemy,phase:PhaseOpts,attack:()=>C
   if(opening)body.run((function*():Co {breach=yield* opening;})());
 
   function* life(armed:boolean):Co {
+    const finishRecovery = armed ? undefined : g.journal?.beginRecovery();
     if(breach===undefined)yield* g.until(()=>breach!==undefined);
     body.data.hudHint=aim;
     if(target.invulnerable){
@@ -173,6 +176,7 @@ export function* expose(g:G,body:Enemy,target:Enemy,phase:PhaseOpts,attack:()=>C
       yield;
     }
     body.hp=0;
+    finishRecovery?.();
     shield(target);
     body.data.cue=undefined;
     if(dive){

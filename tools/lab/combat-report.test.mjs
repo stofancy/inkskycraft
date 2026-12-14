@@ -95,3 +95,18 @@ test('命令行从标准输入读取，截断退出码为 1', () => {
   assert.match(bad.stderr, /JSON/);
   assert.doesNotMatch(bad.stderr, /private|\.mjs/);
 });
+
+test('超时补救另计实操，保持限时内余血和伤害，无补救的离场不加时', () => {
+  const timed = { ...bar, result:'survived', remaining:50, damage:{red:200} };
+  for (const [result, label] of [['completed','补救完成'], ['left','补救中断'], ['active','补救中']]) {
+    const s = report({ ...timed, recovery:{ result, inputSeconds:3.25 } });
+    assert.match(s, /限时内实操 10.00 秒.*超时撑过/);
+    assert.ok(s.includes('停火后' + label + '　另用实操 3.25 秒'));
+    assert.match(s, /限时内实扣 200 .*余血 50/);
+    assert.doesNotMatch(s, /速破|计账偏差/);
+  }
+  assert.doesNotMatch(report(timed), /补救/);
+  assert.match(report(), /封印不单独计时/);
+  assert.throws(() => report({ ...timed, recovery:{ result:'active', inputSeconds:-1 } }));
+  assert.throws(() => report({ ...bar, recovery:{ result:'completed', inputSeconds:2 } }));
+});

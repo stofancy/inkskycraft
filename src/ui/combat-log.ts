@@ -50,6 +50,7 @@ function phaseTitle(bar: BarLog) {
 }
 
 function phaseResult(bar: BarLog) {
+  if (bar.recovery) return { active:'补救中', completed:'补救完成', left:'补救中断' }[bar.recovery.result];
   if (!bar.offer) return result[bar.result];
   return bar.result === 'active' ? '选印中' : bar.result === 'broken' ? '已取印' : '未取印';
 }
@@ -60,18 +61,19 @@ function segment(parent: HTMLElement, bar: BarLog) {
   add(head, 'span', '', bar.boss + ' · 第 ' + bar.phase + ' 段　' + phaseTitle(bar));
   add(head, 'b', '', phaseResult(bar));
   const times = add(section, 'div', 'log-times');
-  add(times, 'strong', '', '实操 ' + seconds(bar.inputSeconds));
+  add(times, 'strong', '', (bar.recovery ? '限时内实操 ' : '实操 ') + seconds(bar.inputSeconds));
   add(times, 'span', '', '战斗 ' + seconds(bar.seconds));
   if (bar.offer) {
     add(times, 'span', '', '选印不计伤害');
     return;
   }
-  add(times, 'span', '', '余血 ' + points(bar.remaining) + ' / ' + points(bar.hp));
+  add(times, 'span', '', (bar.recovery ? '超时余血 ' : '余血 ') + points(bar.remaining) + ' / ' + points(bar.hp));
 
+  if (bar.recovery) add(section, 'p', 'log-key', '停火后补救另用 ' + seconds(bar.recovery.inputSeconds) + '，已计入本局实操。');
   if (bar.bypassed) add(section, 'p', 'log-key', '封住机关时剩余的 ' + points(bar.bypassed) + ' 点血量不计入伤害。');
   const damage = Object.entries(bar.damage).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   const total = damage.reduce((sum, [, n]) => sum + n, 0);
-  add(section, 'h4', '', '本段伤害　' + (total ? points(total) + ' · 各来源占比' : '暂无伤害'));
+  add(section, 'h4', '', (bar.recovery ? '限时内伤害　' : '本段伤害　') + (total ? points(total) + ' · 各来源占比' : '暂无伤害'));
   const rows = add(section, 'div', 'log-damage');
   for (const [kind, n] of damage) {
     add(rows, 'span', '', source[kind as HitKind] ?? kind);
@@ -113,13 +115,13 @@ function display(parent: HTMLElement, run: CombatLog) {
           const cell = add(summary, 'div');
           add(cell, 'span', '', phaseTitle(bar) || '第 ' + bar.phase + ' 段');
           add(cell, 'strong', '', seconds(bar.inputSeconds));
-          add(cell, 'span', '', phaseResult(bar));
+          add(cell, 'span', '', phaseResult(bar) + (bar.recovery ? ' +' + seconds(bar.recovery.inputSeconds) : ''));
         }
       }
       for (const bar of bars.reverse()) segment(parent, bar);
       end = start;
     }
-  } else add(parent, 'p', 'log-key', '本局尚无首领交战记录。');
+  } else add(parent, 'p', 'log-key', '本局尚无首领血条记录。收尾封印不单独计时。');
   const end = add(parent, 'section');
   kit(end, run.kit, '本局');
   if (run.changes.length) {
