@@ -60,7 +60,7 @@ function* dropTiers(g:G,e:Enemy):Co {
           impact(g,tier);
           impact(g,e);
           g.fx.push(n.x,n.y,0,192,144);
-          g.sfx('plank',{vol:.72});
+          g.sfx('boss:hinge',{pan:(n.x-450)/530});
           for(const d of [-1,1])g.fan(n.x,n.y,angle+d*.4,3,.33,135,
             {color:'cyan',shape:'rice',delay:.16});
         }
@@ -131,7 +131,7 @@ function* sluice(g:G,heart:Enemy,boat:Enemy|undefined):Co {
     for(let k=skipped;!stopped && k<2;k++){
       // 两道水幕向对岸铺开。第一道留宽口，后一拍从内侧收窄，塔心正下方始终可追射。
       impact(g,heart.parent!);
-      g.sfx('mantra_drop',{vol:.7});
+      g.sfx('boss:surf',{pan:d*.38,vol:k ? .74 : 1});
       g.fx.push(heart.x,heart.y,-d*140,135,130);
       g.fan(heart.x,heart.y,Math.PI/2+d*(k ? .62 : firstAngle),8,k ? 1.04 : .68,152+k*16,
         {color:k ? 'violet' : 'cyan',shape:'petal'});

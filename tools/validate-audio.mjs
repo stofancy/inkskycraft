@@ -73,6 +73,12 @@ try {
       for (let i = 0; i < n; i++) if (director.cue(id, key, i * step)) played++;
       return [played, !!director.cue(id, key, n * step + .5)];
     };
+    const volleys = new SoundDirector();
+    let heavy = 0;
+    for (let i = 0; i < 60; i++) {
+      volleys.cue('enemy_shot', EFFECTS.enemy_shot, i / 60);
+      if (volleys.cue('enemy_shot_big', EFFECTS.enemy_shot_big, i / 60)) heavy++;
+    }
     const audio = window.audioPreview;
     const samples = audio.diagnostics();
     const picked = [];
@@ -101,13 +107,14 @@ try {
     audio.sfx('shot_red');
     samples.buffers = backup;
     audio.sfx('shot_red');
-    return { rate, picked, events: samples.log.map(e => e.material),
+    return { rate, picked, heavy, events: samples.log.map(e => e.material),
       red: count('shot_red', 7 / 60, 90), blue: count('shot_blue', 9 / 60, 90),
       purple: count('shot_purple', 8 / 60, 90), hit: count('hit_blue', .05, 100),
       armor: count('hit_armor', .05, 100), weak: count('hit_weak', .05, 100),
       coins: count('medal', .05, 20) };
   });
   assert.equal(cues.rate, 1);
+  assert.equal(cues.heavy, 3);
   // 60 帧下红羽跟每轮齐射，水束和雷弧隔次接续。持续命中既不能静音，也不能每帧都敲。
   assert.deepEqual(cues.red, [90, true]);
   for (const result of [cues.blue, cues.purple]) assert.deepEqual(result, [45, true]);

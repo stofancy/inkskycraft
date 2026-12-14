@@ -111,7 +111,7 @@ export function* escortPearl(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
         const {angle,count,spread}=jewel.data.volley;
         jewel.data.volley=jewel.data.charging=undefined;
         impact(g,body);
-        g.sfx('enemy_shot_big');
+        g.sfx('boss:pearl',{pan:(jewel.x-450)/530});
         g.fan(450-side*215,410,Math.PI/2-side*.1,7,1.12,156,{shape:'rice',color:'violet',update});
         g.fan(jewel.x,jewel.y,angle,count,spread,168,{shape:'petal',color:'cyan',update});
         volley++;
@@ -148,7 +148,7 @@ export function* tideVolleys(g:G,target:Enemy,fleet:boolean,opening:(warn:number
     target.data.charging=false;
     if(!stopped){
       impact(g,target.parent!);
-      g.sfx('mantra_drop',{vol:.68});
+      g.sfx('boss:surf',{pan:(target.x-450)/540});
       for(const d of [-1,1]){
         const x=target.x-d*target.radius*target.scaleX;
         g.fan(x,target.y,Math.PI/2+d*(fleet ? .47 : .4),
@@ -276,7 +276,7 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
       g.sfx('boss_part');
       g.clearBullets(true);
     }else if(ebb){
-      g.sfx('enemy_shot_big');
+      g.sfx('boss:surf');
       const {angles,radius}=ebb;
       for(const a of angles){
         g.shoot(target.x+radius*Math.cos(a),target.y+radius*Math.sin(a),a,fleet ? 128 : 205,{color:'cyan',shape:'petal'});

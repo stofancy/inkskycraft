@@ -129,7 +129,7 @@ function* guardBack(g: G, tail: Enemy): Co {
       yield* g.wait(warn);
       tail.data.cue = undefined;
       tail.glow = 1;
-      g.sfx('enemy_shot_big');
+      g.sfx('boss:bronze');
       for (const dx of [0, -20, 20]) {
         g.shoot(x + dx, dx ? -45 : -18, PI / 2, 415, { shape: 'petal', color: 'amber', size: 16 });
       }
@@ -154,7 +154,7 @@ function* struggle(g: G, parts: SparrowParts, count: number): Co {
     yield* body.moveTo(450 + side * 112, 265, .65, 'inOutQuad');
     const beak = body.anchor('beak');
     release(parts);
-    g.sfx('enemy_shot_big', { pan: side * .27, vol: .64 });
+    g.sfx('boss:bronze', { pan: side * .27, vol: .64 });
     g.fan(beak.x, beak.y, PI / 2 + side * .18, count, 1.15, 155, { shape: 'petal', color: 'magenta' });
     spread(g, wings, -.38, 1, .21);
     g.fork(body.tween('angle', 0, .35));
@@ -208,10 +208,10 @@ function* wingVolley(g: G, parts: SparrowParts): Co {
     release(parts, stopped() ? -1 : 1);
     for (const anchor of ['gun1', 'gun2', 'gun3']) {
       if (stopped()) break;
+      if (anchor === 'gun1') g.sfx('boss:bronze', { pan: side * .55 });
       for (const w of active) if (!w.dead) {
         const dir = w.mirror ? 1 : -1;
         if (anchor === 'gun1') g.journal?.event(w.mirror ? '出招 · 右翼炮' : '出招 · 左翼炮');
-        g.sfx('enemy_shot_big', { pan: dir * .55 });
         const m = w.anchor(anchor);
         g.fx.burst(m.x, m.y, 8, 125, [1.5, .7, .2], .3);
         g.fan(m.x, m.y, PI / 2 + dir * .27, 4, .27, 240, { shape: 'petal', color: 'amber', size: 10 });
@@ -665,7 +665,7 @@ function* swordSweep(g: G, parts: SparrowParts): Co {
 function* openLocks(g: G, [fan, row]: Enemy[], gap: number): Co {
   const count = Math.round(9 * g.difficulty.count);
   const clear = (lock: Enemy) => Math.hypot(lock.x - g.player.x, lock.y - g.player.y) > 120;
-  g.sfx('enemy_shot_big', { pan: -gap * .3 });
+  g.sfx('boss:bronze', { pan: -gap * .3 });
   // 贴身处不出弹。先慢后快，给下一次横移留出时间。
   // 一羽落在上一轮留下的安全列，简单模式减少总数时仍需换边。
   const crossing = 90 / 214;
@@ -784,7 +784,7 @@ function* finalVolley(g: G, parts: SparrowParts): Co {
       release(parts);
       spread(g, wings, split ? -.52 : .48, split ? .72 : 1.02, .32);
       g.fork(tail.tween('offRot', side * .33, .5));
-      g.sfx('enemy_shot_big');
+      g.sfx('boss:bronze');
       g.journal?.event(split ? '出招 · 分流返光' : '出招 · 追身返光');
       const orb = { shape: 'orb', color: 'magenta', size: 11 } as const;
       for (const speed of [210, 155]) {

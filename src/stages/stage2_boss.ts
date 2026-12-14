@@ -54,7 +54,7 @@ function* reflection(g:G,body:Enemy,jewel:Enemy):Co {
       jewel.data.charging=false;
       if(!stopped){
         impact(g,body);
-        g.sfx('enemy_shot_big');
+        g.sfx('boss:pearl',{pan:(jewel.x-450)/530});
         g.fan(jewel.x,jewel.y,angle,volley.count,volley.spread,k%2 ? 181 : 163,{shape:'rice',color:'cyan'});
       }
       yield* g.wait(1.25/g.difficulty.aggression);
@@ -90,7 +90,7 @@ function* hinges(g:G,body:Enemy,shells:Enemy[]):Co {
           // 壳只压住未打开的一侧，已经打开的出口始终能安全穿过。
           impact(g,shell);
           impact(g,body);
-          g.sfx('mantra_drop',{vol:.8});
+          g.sfx('boss:surf',{pan:side*.53});
           g.fx.impulse?.(side*2,4);
           g.fan(n.x,n.y,DOWN+side*(k%4<2 ? .07 : -.14),7,.67,155,{shape:'petal',color:'violet'});
           g.fx.push(n.x,n.y,0,160,120);
@@ -138,7 +138,7 @@ function* crossing(g:G,body:Enemy,left:Enemy,right:Enemy):Co {
     yield* g.until(()=>!linked(),warn);
     if(!linked())return;
     impact(g,body);
-    g.sfx('enemy_shot_big');
+    g.sfx('boss:pearl');
     for(const n of pair){
       const {angle,cross}=n.data.volley;
       const color=n===left?'cyan':'magenta';
@@ -186,7 +186,7 @@ function* releaseNames(g:G,body:Enemy):Co {
         n.data.volley={start:g.t,warn,angle:DOWN-side*(angVel<0 ? .28 : .09),spread:.88,count:5};
       }
       yield* g.wait(warn);
-      if(group.some(n=>!finished(n)))g.sfx('enemy_shot_big');
+      if(group.some(n=>!finished(n)))g.sfx('boss:hinge');
       for(const n of group)if(!finished(n)){
         const {angle,count,spread}=n.data.volley;
         n.data.volley=undefined;

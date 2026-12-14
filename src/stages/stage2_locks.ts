@@ -156,7 +156,7 @@ function* looseAxle(g:G,body:Enemy,n:Enemy,kind:LockKind):Co {
       impact(g,body);
       if(shell)impact(g,shell);
       g.fx.push(n.x,n.y,-side*155,160,145);
-      g.sfx('mantra_drop',{vol:.7});
+      g.sfx(kind==='lock' ? 'boss:pearl' : 'boss:hinge',{pan:(n.x-450)/530});
       if(rays){
         const hinge=kind==='hinge';
         g.fan(n.x,n.y,rays.angle,rays.count,rays.spread,hinge ? 180 : 215,

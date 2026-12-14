@@ -7,6 +7,7 @@ function fan(g:G, fish:Enemy, angle:number, echo:boolean) {
   const y=fish.y+68;
   if(!g.player.alive || g.player.y<y+170)return;
   fish.frame=2;
+  g.sfx(echo?'boss:pearl':'boss:surf',{vol:.79,pan:(fish.x-450)/540});
   g.fan(fish.x,y,angle,echo?5:4,1.04,312,{
     color:echo?'violet':'cyan',shape:'petal',size:12,life:4.4,
   });

@@ -39,7 +39,8 @@ export const VOICE_EVENTS: Record<string, string[]> = {
 };
 
 export const TAKES = {
-  shot_red: 4, shot_blue: 4, shot_purple: 4, hit: 4, hit_armor: 4, ricochet: 4,
+  shot_red: 4, shot_blue: 4, shot_purple: 4, hit: 4, hit_blue: 4, hit_purple: 4, hit_armor: 4, ricochet: 4,
+  salvo: 2, fracture: 2, bronze: 2, hinge: 2, pearl: 2, surf: 2, thunder_drum: 2, wingbeat: 2, inhale: 1, jaws: 1,
   explode_s: 4, explode_m: 3, explode_l: 3, explode_boss: 1, slash: 3, graze: 3, item: 3,
   brush_start: 2, brush_release: 2, brush_loop: 1, menu_move: 2, menu_ok: 1, menu_back: 1,
   lamp: 3, festival: 3,
@@ -59,10 +60,12 @@ export type Effect = Exclude<Sfx, `move:${string}` | `companion:${string}` | `bo
   | 'move:dash' | 'move:cut' | 'move:guard' | 'move:counter' | 'move:assist' | 'move:deathbomb' | 'move:paper_decoy'
   | 'boss:cloud_tow' | 'boss:boat_free' | 'boss:light_street' | 'boss:bridge_break' | 'boss:bridge_splash'
   | 'boss:join_wings' | 'boss:return_names' | 'boss:bind_sky'
+  | 'boss:bronze' | 'boss:hinge' | 'boss:pearl' | 'boss:surf'
+  | 'boss:drum' | 'boss:wingbeat' | 'boss:inhale' | 'boss:jaws'
   | `boss:${Extract<Clip, `paper_${string}`>}`;
 export const EFFECTS: Record<Effect, Clip> = {
   shot_red: 'shot_red', shot_blue: 'shot_blue', shot_purple: 'shot_purple', missile: 'shot_purple',
-  hit: 'hit', hit_red: 'hit', hit_blue: 'hit', hit_purple: 'hit', hit_armor: 'hit_armor', hit_weak: 'paper_cut',
+  hit: 'hit', hit_red: 'hit', hit_blue: 'hit_blue', hit_purple: 'hit_purple', hit_armor: 'hit_armor', hit_weak: 'paper_cut',
   explode_s: 'explode_s', explode_m: 'explode_m', explode_l: 'explode_l', explode_boss: 'explode_boss',
   graze: 'graze', item: 'item', item_bomb: 'item', item_ink: 'water', medal: 'medal',
   powerup: 'extend', weapon_change: 'slash',
@@ -78,6 +81,8 @@ export const EFFECTS: Record<Effect, Clip> = {
   'boss:boat_free': 'boat_free', 'boss:light_street': 'light_street',
   'boss:bridge_break': 'bridge_break', 'boss:bridge_splash': 'water',
   'boss:join_wings': 'join_wings', 'boss:return_names': 'return_names', 'boss:bind_sky': 'bind_sky',
+  'boss:bronze': 'bronze', 'boss:hinge': 'hinge', 'boss:pearl': 'pearl', 'boss:surf': 'surf',
+  'boss:drum': 'thunder_drum', 'boss:wingbeat': 'wingbeat', 'boss:inhale': 'inhale', 'boss:jaws': 'jaws',
   brush_start: 'brush_start', brush_release: 'brush_release', bullet_time: 'bullet_time',
   slash: 'slash', seal: 'seal', roar: 'roar', ricochet: 'ricochet', rush: 'rush',
   lamp: 'lamp', festival: 'festival',
@@ -85,8 +90,8 @@ export const EFFECTS: Record<Effect, Clip> = {
   plank: 'plank', safe: 'safe', counter_success: 'counter_success', counter_fail: 'counter_fail',
   skill_unlock: 'extend', player_die: 'explode_l', extend: 'extend', warning: 'warning',
   menu_move: 'menu_move', menu_ok: 'menu_ok', menu_back: 'menu_back',
-  enemy_shot: 'shot_blue', enemy_shot_big: 'shot_red', laser_charge: 'laser_charge',
-  laser_fire: 'laser_fire', thunder: 'explode_l', boss_phase: 'extend', boss_part: 'explode_m',
+  enemy_shot: 'salvo', enemy_shot_big: 'salvo', laser_charge: 'laser_charge',
+  laser_fire: 'laser_fire', thunder: 'explode_l', boss_phase: 'extend', boss_part: 'fracture',
   stage_clear: 'counter_success',
 };
 

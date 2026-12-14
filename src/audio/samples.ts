@@ -60,7 +60,7 @@ export class SampleAudio {
       if (/^(menu_|xiaoman-bridge|bridge_break_|water_1)/.test(key)) return 3;
       if (/^(xiaoman-(cross|clear|return)|plank_|safe_|counter_fail_|laser_|roar_|brush_)/.test(key)) return 2;
       // 连射时先备好三色、命中和击破的第一声，再补齐轮换录音。
-      if (/^(shot_\w+|hit|hit_armor|explode_[sml])_1$/.test(key) || key === 'paper_cut_2') return 2;
+      if (/^(shot_\w+|hit|hit_\w+|explode_[sml])_1$/.test(key) || key === 'paper_cut_2') return 2;
       if (key.startsWith('mantra_hit_')) return 1; // 五个落字按顺序连用。
       if (/^(ending_oars|cloud_tow|paper_swift|boat_free|light_street|join_wings|return_names|bind_sky)_/.test(key)) return -1;
       return key.endsWith('_1') ? 1 : 0;

@@ -46,7 +46,7 @@ function* hammerFork(g: G, body: Enemy, h: Enemy): Co {
   }
   if (!clear()) return;
   if (echo) g.journal?.event('出招 · 鼓心返雷');
-  g.sfx('enemy_shot_big', { vol: .62, pan: (x - 450) / 450 });
+  g.sfx('boss:drum', { vol: .66, pan: (x - 450) / 450 });
   for (const a of rays) {
     if (a === aim) g.shoot(x, y, a, 510, { shape: 'big', color: 'magenta', size: 20 });
     else {
@@ -83,7 +83,7 @@ function* swing(g: G, body: Enemy, h: Enemy, restX: number, restY: number, warn:
       h.offY = restY;
       h.syncToParent();
       g.journal?.event('出招 · 雷锤');
-      g.sfx('thunder');
+      g.sfx('boss:drum', { pan: side * .44 });
       g.fx.impulse?.(0, 7);
       g.fx.shockwave(h.x, h.y, 162, 5, .4);
       yield* hammerFork(g, body, h);
@@ -239,7 +239,7 @@ function* doubleBeat(g: G, drum: Enemy): Co {
       drum.offY = 184;
       g.fork(drum.tween('offY', 175, .31, 'outBack'));
       g.fx.shockwave(drum.x, drum.y, 128, 5, .4);
-      g.sfx('enemy_shot_big');
+      g.sfx('boss:drum', { take: k + 1 });
       for (const side of sides) g.fan(side.x, side.y, side.aim, 7, side.spread, 144 + k * 32,
         { color: 'magenta', shape: 'orb', angVel: side.bend, life: 6 });
     }

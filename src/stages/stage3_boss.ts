@@ -228,7 +228,11 @@ function* opening(g: G, body: Enemy, parts: Enemy[], kind: '鳍' | '翼'): Co {
     }
     yield;
   }
-  for (const { n, beams, stopped } of attacks) if (!stopped && !n.dead) {
+  const striking = attacks.filter(a => !a.stopped && !a.n.dead);
+  if (striking.length) g.sfx(wing ? 'boss:wingbeat' : 'boss:surf', {
+    pan: striking.length === 2 ? 0 : striking[0].n.mirror ? .48 : -.48,
+  });
+  for (const { n, beams } of striking) {
     n.glow = 1;
     const d = n.mirror ? 1 : -1;
     g.fork(n.tween('offRot', d * .2, .23, 'inQuad'));
@@ -315,6 +319,7 @@ function* fins(g: G, body: Enemy): Co {
       if (!stopped()) {
         g.fx.impulse?.(0, 5);
         g.journal?.event('出招 · 翻鳍');
+        g.sfx('boss:surf', { pan: d * .48 });
       }
       for (let j = 0; j < (solo ? 3 : 2) && !n.dead && !stopped(); j++) {
         g.fan(n.x, n.y, PI / 2 + d * (solo ? .94 - .21 * j : .7), 6, solo ? .54 : .83, 165 + 25 * j, { shape: 'petal', color: 'cyan' });
@@ -385,6 +390,7 @@ function* swallow(g: G, body: Enemy, ally?: Enemy): Co {
     const beam = g.laser(x, 455, PI / 2, { warn: 1.55, duration: .42, width: 46, color: 'red' });
     try {
       g.fx.charge(x, 455, 110, warn, [1.9, .54, .21]);
+      g.sfx('boss:inhale', { pan: (x - 450) / 630 });
       if (!body.data.suppressed) {
         const power = (132 - fins * 34) * (body.data.escaped ? .45 : 1);
         g.force({ x, y: 680, radius: 810, strength: power, duration: warn, mode: 'attract' });
@@ -405,6 +411,7 @@ function* swallow(g: G, body: Enemy, ally?: Enemy): Co {
         yield;
       }
       g.journal?.event('出招 · 吞天');
+      g.sfx('boss:jaws', { pan: (x - 450) / 530 });
       if (flight > 0 && g.player.flight === flight && Math.abs(g.player.x - x) > 115) {
         body.data.escaped = true;
         beam.kill();
@@ -552,6 +559,7 @@ function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
           w.syncToParent();
           const p = w.anchor('gun2');
           g.journal?.event(sweep ? '出招 · 掠空' : '出招 · 振翼');
+          g.sfx('boss:wingbeat', { pan: d * .57 });
           g.fan(p.x, p.y, PI / 2 + d * (sweep ? -.45 : .36), 8, .95, 171,
             { shape: 'petal', color: 'amber', angVel: sweep ? d * .2 : 0 });
           g.fx.impulse?.(0, 5);

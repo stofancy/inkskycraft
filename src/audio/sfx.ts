@@ -20,13 +20,25 @@ const finale: Cue = { group: 'seal', gap: .24, gain: .81, foreground: true, focu
 // 失控时十余节纸身接连脱落，保留大破和每一字的起音，纸屑只作远景。
 const cinders: Cue = { gap:.49, gain:.21 };
 const burningUnderSpell: Cue = { gap: 2.8, gain: .36, foreground: true, focus: [2.23, .46, 'spell'] };
+const hit: Cue = { group: 'hit', gap: .17, gain: 1.77 };
 const cues: Record<Clip, Cue> = {
   // 红羽跟齐射，水束和雷弧每两次脉冲接一段。持续开火与命中都只按实际发声计时。
   shot_red: { gap: .083, gain: .69 },
   shot_blue: { gap: .23, gain: .73 },
   shot_purple: { gap: .2, gain: .8 },
-  hit: { gap: .17, gain: 1.77 },
+  hit, hit_blue: hit, hit_purple: hit,
   hit_armor: { gap: .26, gain: 1.5 },
+  // 常规齐射退到中景。部件断裂、槌落和鲸口闭合，跟随实际出手，保持清晰的起音。
+  salvo: { gap: .47, gain: .29 },
+  fracture: { gap: .28, gain: .66, foreground: true, focus: [.32, .62] },
+  bronze: { gap: .32, gain: .72, foreground: true },
+  hinge: { gap: .51, gain: .8, foreground: true },
+  pearl: { gap: .37, gain: .69, foreground: true },
+  surf: { gap: .36, gain: .62, foreground: true },
+  thunder_drum: { gap: .41, gain: .78, foreground: true, focus: [.37, .54] },
+  wingbeat: { gap: .47, gain: .77, foreground: true },
+  inhale: { gap: 1.18, gain: .63, foreground: true },
+  jaws: { gap: .8, gain: .74, foreground: true, focus: [.33, .57] },
   explode_s: { gap: .18, gain: .54 },
   explode_m: { gap: .21, gain: .63 },
   explode_l: { gap: .32, gain: .72 },
@@ -97,8 +109,7 @@ const overrides: Partial<Record<Effect, Cue>> = {
   powerup: { group: 'powerup', gap: .75, gain: .45, foreground: true },
   // 破招以筝扫弦接住爆裂声，危险预警的长锣仍能独立起音。
   boss_phase: { group: 'boss_phase', gap: .7, gain: .65, foreground: true, focus: [.38, .46] },
-  enemy_shot: { group: 'enemy', gap: .5, rest: .35, gain: .14 },
-  enemy_shot_big: { group: 'enemy', gap: .5, rest: .35, gain: .28 },
+  enemy_shot: { group: 'enemy', gap: .54, gain: .15 },
   missile: { group: 'missile', gap: 1.08, rest: .74, gain: .32 },
   'move:dash': { group: 'move:dash', gap: .23, gain: 1, foreground: true },
   // 决死最短只有 400 毫秒。越过预警的鼓点直接敲锣，收短余响给泼墨或坠机。
