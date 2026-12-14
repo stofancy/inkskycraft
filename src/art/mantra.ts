@@ -1,7 +1,7 @@
 // 游戏加载器与离线包共用清单，只带入实际绘制的神兽分件和书法字。
 export const BOMB_TEXTURES = [
   'phoenix', 'zhu-feathers', 'zhu-wall',
-  'blue-head', 'blue-strip', 'purple-taiji', 'purple-gua', 'purple-bolt',
+  'azure', 'loong', 'blue-strip', 'purple-taiji', 'purple-gua', 'purple-bolt',
 ] as const;
 export type BombTex = typeof BOMB_TEXTURES[number];
 export const bombPath = (id: BombTex) => `art/vfx/bomb/${id}.webp`;

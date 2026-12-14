@@ -238,3 +238,34 @@ for (const hz of [30,60]) for (const focus of [false,true]) for (const x of [50,
   }
 }
 console.log('火羽在左右边线和中路分别散射、收束，30/60 帧多羽同靶只扣一次血');
+
+// 从场边、上方、中线放青龙。每个转身有完整的命中窗口，出屏和入水都在护身结束之前。
+const { module:{ dragonRoute } }=await runnerImport('/src/game/mantra-dragon.ts',{configFile:false});
+for (let grade=0;grade<4;grade++) for (const x of [336,450,564]) for (const y of [628,895]) {
+  for (const aim of [30,380,450,658,870]) {
+    const {route,cuts}=dragonRoute(x,y,aim,grade);
+    assert.equal(cuts.length,grade+1);
+    assert.ok(cuts.at(-1)<1.68 && cuts.every((t,i)=>t-(cuts[i-1]??0)>.15));
+    for (const cut of cuts.slice(0,-1)) {
+      const p=route.at(cut);
+      assert.ok(p.x>75 && p.x<825 && p.y>100 && p.y<1100);
+      assert.ok(Math.abs(route.atDistance(p.d).t-cut)<1e-6);
+    }
+  }
+}
+for (const hz of [30,60]) {
+  const w=practice('blue',1);
+  const target=unit(w,{...Chariot,hp:10000},450,225);
+  const prop=unit(w,{...Chariot,hp:10000},448,223,'prop');
+  w.player.bomb();
+  while(w.mantra.cast.age<1.445) w.tick(1/hz);
+  const loot=w.items.spawn('ink',449,205), far=w.items.spawn('ink',36,180);
+  let sealed=false;
+  for (let i=0;i<hz*.7;i++) {
+    w.tick(1/hz);
+    if (target.sealed>0) sealed=true;
+    assert.equal(prop.sealed,0);
+  }
+  assert.ok(sealed && loot.reeled && !far.reeled);
+}
+console.log('青龙场内换道，压住沿途敌机并回收近处掉落，远处物品及机关不受牵引');

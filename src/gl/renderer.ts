@@ -441,7 +441,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     }
     // 11. 高层粒子 → 12. 题字/敌弹 → 13. 一笔与敌方激光 → 14. 印章
     if (this.fluidReal) {
-      this.spell.drawBack(real);
+      this.spell.drawBack();
       this.spell.drawGlyphs(real);
     }
     this.partHigh.draw();

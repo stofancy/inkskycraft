@@ -7,6 +7,7 @@ import { BIRD_TARGETS, WING_SPAN, birdPoint, tailPoint, wingPoint, Phoenix, type
   fireQuills, quillX, quillY, drawQuills, type FireQuill } from './mantra-bird';
 import { Ease, clamp, pointInPoly, smoothstep } from '../core/math';
 import { Route } from './mantra-route';
+import { WaterDragon, dragonRoute, type Spine } from './mantra-dragon';
 import { PK, type ParticleSpec } from '../gl/particles';
 import { RS } from '../gl/ribbons';
 import { STROKE, type SpellLayer } from '../gl/spell';
@@ -27,12 +28,9 @@ const CHARGE = 1.35,
   RELEASE = 1.45,
   WAVE0 = 0.15,
   TOTAL = 3.25;
-const DRAGON_R = 260,
-  DRAGON_LEN = 1700; // 青龙盘绕半径与身长
 const BURST = 1.28; // 红、青：神兽从字里炸出的时刻
 const STRIKE = 1.6; // 紫：首轮天雷
 const FINISH = 2.65; // 全屏收尾爆炸，最后一档随路线延后，最晚 3.2
-const DRAGON_V = 4200; // 青龙直行速度
 const PILLAR_AT = 2.55; // 紫 3 级：第五轮雷柱
 const STAGGER = 0.022; // 紫 2 级起每轮八个卦位依次亮的间隔
 const V1_DUR = 2.6; // V1 墨浪的时间基准（秒）
@@ -40,9 +38,6 @@ const SPIRAL_RATE = [120, 200, 300, 420, 560, 760]; // 每秒螺旋粒子数，�
 const AURA = [50, 70, 90, 110, 130, 170];
 const GLYPH = 150,
   GLYPH_LAST = 230;
-const SPINE_N = 28;
-// 收掉神兽贴图最外沿。高倍放大和斜向转身时，不能把首尾相接的采样缝画成细线。
-const FEATHER_EDGE: [number, number] = [.024, .976];
 /** 神兽的一段命中：飞过这一段时，轮廓首次碰到的目标各吃一次 40 点。 */
 interface Attack {
   start: number;
@@ -51,13 +46,6 @@ interface Attack {
   hit: Set<Enemy>;
 }
 type ContactShape = { x: number; y: number; r: number }[];
-interface Spine {
-  pts: [number, number][];
-  nx: number[];
-  ny: number[];
-  head: [number, number];
-  ang: number;
-}
 
 // 翼展、两列竖书、四方拱印。字留在立绘下方，笔锋另行落到敌阵。
 const LETTERS: Record<WeaponColor, [number, number][]> = {
@@ -223,7 +211,7 @@ export class Mantra {
   private inkAim?: { color: WeaponColor; target: Enemy; until: number };
   private spineCache?: { T: number; cx: number; cy: number; spine: Spine };
   private readonly phoenix = new Phoenix();
-  private readonly dragonStrip = new Float32Array(SPINE_N * 10);
+  private readonly dragon = new WaterDragon();
   constructor(readonly w: World) {}
 
   observeFrameTime(ms: number): void {
@@ -359,74 +347,17 @@ export class Mantra {
     c.fade0=RELEASE+route.total;
   }
   private planDragon(c: Cast): void {
-    const g = c.grade,
-      [cx, cy] = this.formCenter();
-    c.anchor = [cx, cy];
-    const V = DRAGON_V,
-      yTop = -120,
-      yBot = PLAY_H + 120;
-    let route: Route;
-    if (g === 0) {
-      const target = this.targets()[0];
-      const h0 = target ? clamp(Math.atan2(target.x - cx, -Math.min(-120, target.y - cy)), -0.45, 0.45) : 0;
-      route = new Route(cx, cy, h0).line((cy + 350) / Math.cos(h0), V);
-      this.segment(c, 0, route.total);
-    } else {
-      // 每一趟整段穿过屏幕、飞出边缘，屏外短弧掉头换纵线；3 级第三趟入屏后盘成漩涡
-      const [A, B, C] = this.lanes(cx, g);
-      const turn = (from: number, to: number, down: boolean) => (to > from ? 1 : -1) * (down ? -1 : 1) * Math.PI;
-      route = new Route(cx, cy, 0).line(cy - yTop, V);
-      route.arc(Math.abs(B - A) / 2, turn(A, B, false), V);
-      const m1 = route.total;
-      this.segment(c, 0, m1);
-      route.line(yBot - yTop, V);
-      if (g === 1) {
-        route.line(500, V);
-        this.segment(c, m1, route.total);
-      } else {
-        route.arc(Math.abs(C - B) / 2, turn(B, C, true), V);
-        const m2 = route.total;
-        this.segment(c, m1, m2);
-        if (g === 2) {
-          route.line(yBot - yTop + 500, V);
-          this.segment(c, m2, route.total);
-        } else {
-          // 第三趟从底部入屏升到中央，在屏幕中心盘成漩涡
-          route.line(yBot - 600, V);
-          const m3 = route.total,
-            spin = C > PLAY_W / 2 ? -1 : 1;
-          for (const r of [190, 125, 70]) route.arc(r, spin * Math.PI, V * 0.6);
-          this.segment(c, m2, m3);
-          this.segment(c, m3, route.total);
-        }
-      }
+    const [x,y] = c.anchor = this.formCenter();
+    const aim=c.guided && this.w.targetable(c.guided) ? c.guided : this.targets()[0];
+    const {route,cuts}=dragonRoute(x,y,aim?.x ?? this.w.player.x,c.grade);
+    c.route=route;
+    let last=0;
+    for (const end of cuts) {
+      this.segment(c,last,end);
+      last=end;
     }
-    c.route = route;
-    if (g === 3) {
-      c.fade0 = RELEASE + route.total + 0.1;
-      c.finishAt = clamp(RELEASE + route.total + 0.1, FINISH, 3.2);
-    } else c.fade0 = RELEASE + route.total;
-  }
-  /** 青 2、3 级三趟的纵线：与上一趟至少隔 150。3 级末趟落在 250 或 650，漩涡中心正好在屏幕中线。 */
-  private lanes(A: number, g: number): [number, number, number] {
-    if (g === 3) {
-      const C = A < PLAY_W / 2 ? 650 : 250;
-      let B = 450,
-        best = -Infinity;
-      for (let x = 100; x <= 800; x += 25) {
-        if (Math.min(Math.abs(x - A), Math.abs(x - C)) < 150) continue;
-        if (-Math.abs(x - 450) > best) {
-          best = -Math.abs(x - 450);
-          B = x;
-        }
-      }
-      return [A, B, C];
-    }
-    const d = A < PLAY_W / 2 ? 1 : -1,
-      B = A + d * 200;
-    let C = B + d * 200;
-    if (C < 100 || C > 800) C = A - d * 200;
-    return [A, B, C];
+    c.fade0=RELEASE+route.total+(c.grade===3 ? .07 : 0);
+    c.finishAt=clamp(c.fade0,FINISH,3.15);
   }
 
   private get th(): Theme {
@@ -717,124 +648,12 @@ export class Mantra {
         w:55,h:78,rot:(older.rot ?? 0)+side*(.48+age*3.4),alpha:.94*(1-age/.65),glow:.22,wob:.006});
     }
   }
-  /** 青龙：贴图龙身盘绕飞机，蓄力收紧；释放后随激流冲上屏幕。 */
-  /** 龙头在 t 时刻的位置：从字心炸出，绕圈（顺时针，从左侧起、回到左侧）游一整圈，再沿正上方猛冲。 */
-  private dragonHead(t: number, cx: number, cy: number): [number, number] {
-    const R = DRAGON_R;
-    if (t <= BURST) return [cx, cy];
-    if (t <= RELEASE) {
-      const u = (t - BURST) / (RELEASE - BURST),
-        th = -Math.PI + 2 * Math.PI * u,
-        r = R * smoothstep(0, 0.28, u);
-      const center = 1 - smoothstep(0.8, 1, u);
-      return [cx + Math.cos(th) * r * center, cy + Math.sin(th) * r * center];
-    }
-    const q = this.cast?.route?.at(t - RELEASE);
-    return q ? [q.x, q.y] : [cx, cy];
-  }
-  /** 龙身脊线：沿龙头走过的轨迹按等弧长取点（头在前），叠加越近尾越大的横向摆动。 */
   private dragonSpine(fp: FormPose): Spine {
-    // 碰撞、飞沫和绘制在同一时刻共用一条脊线。结印中飞机可移动，锚点也要一致。
     const last = this.spineCache;
     if (last && last.T === fp.T && last.cx === fp.cx && last.cy === fp.cy) return last.spine;
-    const T = fp.T,
-      H = 0.003,
-      N = SPINE_N,
-      L = DRAGON_LEN;
-    const hist: [number, number][] = [this.dragonHead(T, fp.cx, fp.cy)];
-    const arc: number[] = [0];
-    for (let t = T - H; arc[arc.length - 1] < L && t > BURST - 0.05; t -= H) {
-      const q = this.dragonHead(t, fp.cx, fp.cy),
-        pr = hist[hist.length - 1];
-      hist.push(q);
-      arc.push(arc[arc.length - 1] + Math.hypot(q[0] - pr[0], q[1] - pr[1]));
-    }
-    const total = Math.min(L, arc[arc.length - 1]);
-    const pts: [number, number][] = [],
-      nx: number[] = [],
-      ny: number[] = [];
-    let j = 0;
-    for (let i = 0; i < N; i++) {
-      const s = (total * i) / (N - 1);
-      while (j < arc.length - 2 && arc[j + 1] < s) j++;
-      const seg = arc[j + 1] - arc[j] || 1,
-        f = clamp((s - arc[j]) / seg, 0, 1),
-        p0 = hist[j],
-        p1 = hist[Math.min(j + 1, hist.length - 1)];
-      pts.push([p0[0] + (p1[0] - p0[0]) * f, p0[1] + (p1[1] - p0[1]) * f]);
-    }
-    for (let i = 0; i < N; i++) {
-      const a = pts[Math.max(0, i - 1)],
-        b = pts[Math.min(N - 1, i + 1)];
-      const dx = b[0] - a[0],
-        dy = b[1] - a[1],
-        l = Math.hypot(dx, dy) || 1;
-      nx.push(-dy / l);
-      ny.push(dx / l);
-    }
-    // 摆动：越近尾越大；释放后身体拉直，摆幅收小
-    const calm = 1 - 0.75 * smoothstep(0, 0.3, T - RELEASE);
-    for (let i = 1; i < N; i++) {
-      const f = i / (N - 1),
-        s = total * f,
-        off = Math.sin(s * 0.016 - T * 9) * (4 + 40 * f * f) * calm;
-      pts[i][0] += nx[i] * off;
-      pts[i][1] += ny[i] * off;
-    }
-    const h = pts[0],
-      q = this.dragonHead(T - 0.012, fp.cx, fp.cy);
-    const ang = Math.atan2(h[1] - q[1], h[0] - q[0]);
-    const spine = { pts, nx, ny, head: h, ang: Math.hypot(h[0] - q[0], h[1] - q[1]) < 0.01 ? -Math.PI / 2 : ang };
-    this.spineCache = { T, cx: fp.cx, cy: fp.cy, spine };
+    const spine=this.dragon.pose(fp,this.cast!.route,this.bodyScale,BURST,RELEASE);
+    this.spineCache = { T:fp.T, cx:fp.cx, cy:fp.cy, spine };
     return spine;
-  }
-  private drawDragonSprite(sp: SpellLayer['sprites'], fp: FormPose): void {
-    const T = fp.T,
-      a = fp.alpha * smoothstep(BURST - 0.02, BURST + 0.03, T);
-    if (a < 0.01) return;
-    const sp2 = this.dragonSpine(fp),
-      N = sp2.pts.length;
-    const grow = (1 + 0.35 * outQuart(Math.min(1, fp.tau))) * this.bodyScale;
-    const data = this.dragonStrip;
-    let s = 0;
-    for (let i = 0; i < N; i++) {
-      if (i) s += Math.hypot(sp2.pts[i][0] - sp2.pts[i - 1][0], sp2.pts[i][1] - sp2.pts[i - 1][1]);
-      const f = i / (N - 1),
-        half = (150 * grow * (1 - 0.7 * Math.pow(f, 1.1))) / 0.8 / 2;
-      const u = ((s - T * 260) / (half * 2 * 0.8 * 4)) * 1.0;
-      const al = a * (1 - smoothstep(0.82, 1, f) * 0.85);
-      for (let side = 0; side < 2; side++) {
-        const o = i * 10 + side * 5,
-          k = side ? 1 : -1;
-        data[o] = sp2.pts[i][0] + sp2.nx[i] * half * k;
-        data[o + 1] = sp2.pts[i][1] + sp2.ny[i] * half * k;
-        data[o + 2] = u;
-        data[o + 3] = side;
-        data[o + 4] = al;
-      }
-    }
-    sp.addStrip({ tex: 'blue-strip', data, count: N, glow: 0.05, top: true });
-    const hs =
-      450 *
-      this.bodyScale *
-      (1 +
-        0.45 * outQuart(Math.min(1, fp.tau)) +
-        0.12 * Math.max(0, Math.sin((T - RELEASE) * 22)) * (T > RELEASE && T < RELEASE + 0.3 ? 1 : 0));
-    sp.add({
-      tex: 'blue-head',
-      x: sp2.head[0],
-      y: sp2.head[1],
-      w: hs,
-      h: hs,
-      ax: 0.04,
-      ay: 0.45,
-      xwin: FEATHER_EDGE,
-      rot: sp2.ang,
-      alpha: a,
-      wob: 0.01,
-      glow: 0.12,
-      top: true,
-    });
   }
   /** 紫：墨紫太极与八个卦位，随圈涨大；落雷时卦位依次亮金。 */
   private drawGuaSprites(sp: SpellLayer['sprites'], fp: FormPose): void {
@@ -893,6 +712,7 @@ export class Mantra {
     const c = this.cast;
     if (c?.route) return c.anchor;
     const p = this.w.player;
+    if (c?.color==='blue') return [clamp(p.x,336,PLAY_W-336),clamp(p.y-220,628,895)];
     return [clamp(p.x, 240, PLAY_W - 240), Math.max(330, p.y - 220)];
   }
   private formPose(T: number): FormPose {
@@ -1423,24 +1243,17 @@ export class Mantra {
     }
     const fp = this.formPose(T),
       spine = this.dragonSpine(fp);
-    const shape = spine.pts.map(([x, y], i) => ({
-      x,
-      y,
-      r: (150 * (1 + 0.35 * outQuart(fp.tau)) * this.bodyScale * (1 - 0.7 * (i / (SPINE_N - 1)) ** 1.1)) / 0.8 / 2,
-    }));
-    const hs = 450 * (1 + 0.45 * outQuart(fp.tau)) * this.bodyScale;
-    for (let i = 0; i <= 4; i++)
-      shape.push({
-        x: spine.head[0] + Math.cos(spine.ang) * hs * i * 0.2,
-        y: spine.head[1] + Math.sin(spine.ang) * hs * i * 0.2,
-        r: hs * 0.23,
-      });
+    const shape:ContactShape=[...spine.joints,...spine.claws];
+    const q=spine.joints[0], hs=spine.hs;
+    // 额、吻分别贴近青龙实际轮廓，鹿角、飘须及水雾不造成身躯撞击。
+    shape.push({x:q.x,y:q.y,r:hs*.25},
+      {x:q.x+Math.sin(q.h)*hs*.29,y:q.y-Math.cos(q.h)*hs*.29,r:hs*.113});
     // 3 级漩涡段：盘成漩涡的水幕罩住中心一圈
     if (c.grade === 3 && c.attacks[3] && T >= c.attacks[3].start) shape.push({ x: PLAY_W / 2, y: 600, r: 260 });
     return shape;
   }
 
-  private swept(e: Enemy, before: ContactShape, after: ContactShape): boolean {
+  private swept(e: Pick<Enemy,'x'|'y'|'radius'>, before: ContactShape, after: ContactShape): boolean {
     return after.some((b, i) => {
       const a = before[i] ?? b;
       const dx = b.x - a.x,
@@ -1470,6 +1283,14 @@ export class Mantra {
       const to = counting ? Math.min(until, beatAt) : until;
       const before = this.shape(from),
         after = this.shape(to);
+      if (c.color === 'blue') {
+        // 卷回真实擦过的战利品。金屑已有自吸，远处升级仍要玩家自己去接。
+        for (const it of this.w.items.list) {
+          if (it.homing || it.dead || it.kind==='gold' || !this.swept({x:it.x,y:it.y,radius:27},before,after)) continue;
+          it.homing=it.reeled=true;
+          this.w.fx.burst(it.x,it.y,7,125,[.42,1.31,1.52],.36);
+        }
+      }
       if (counting)
         for (const e of this.w.enemies) {
           if (!this.w.targetable(e) || c.contact.has(e)) continue;
@@ -1486,6 +1307,10 @@ export class Mantra {
             a.hit.add(e);
             this.damage(e, 40, a.hitKey);
             c.burning.set(e, T + 0.4);
+            if (c.color==='blue' && canLink(e)) {
+              e.sealed=Math.max(e.sealed,.46);
+              e.scope.paused=true;
+            }
           }
       }
       if (counting && to >= beatAt - 1e-8) {
@@ -1740,8 +1565,12 @@ export class Mantra {
         c.carry.flame--;
         let x: number, y: number;
         if (c.color === 'blue') {
-          [x, y] = T < BURST ? [fp.cx + rr(-40, 40), fp.cy + rr(-40, 40)]
-            : this.dragonSpine(fp).pts[Math.floor(Math.random() * SPINE_N)];
+          if (T < BURST) { x=fp.cx+rr(-40,40); y=fp.cy+rr(-40,40); }
+          else {
+            const body=this.dragonSpine(fp).joints;
+            const q=body[Math.floor(Math.random()*body.length)], d=(Math.random()<.5 ? -1 : 1)*q.r*1.23;
+            x=q.x+Math.cos(q.h)*d; y=q.y+Math.sin(q.h)*d;
+          }
         } else {
           const k = Math.floor(Math.random() * 8);
           [x, y] = guaPos(fp, k, rr(-0.2, 0.2) * fp.R);
@@ -1760,25 +1589,21 @@ export class Mantra {
         });
       }
     }
-    // 火墙（青为激流飞沫）：沿朱雀 / 青龙途经之处升起
+    // 翅尖火星与龙鳞溅水沿着飞行切线向两侧甩开，保留中间的可读空间。
     if (c.color !== 'purple' && T >= RELEASE && T < c.wall0) {
-      const headY = c.color === 'red' ? this.birdPose(T).cy : this.dragonHead(T, ...this.formCenter())[1];
-      const n = Math.round(12 * Math.min(1, dt * 60));
-      for (let k = 0; k < n; k++) {
-        const y = headY + rr(-10, Math.max(40, c.anchor[1] - headY + 40));
-        this.em({
-          x: rr(0, PLAY_W),
-          y,
-          vx: rr(-30, 30),
-          vy: rr(-200, -80),
-          drag: 1,
-          life: rr(0.3, 0.55),
-          size: c.color === 'red' ? rr(4, 8) : rr(6, 12),
-          sizeEnd: 2,
-          a: c.color === 'red' ? 0.9 : 0.6,
-          ...(c.color === 'red' ? this.th.sp : this.th.fl),
-          kind: c.color === 'red' ? PK.Ember : PK.Dot,
-        });
+      const bird=c.color==='red' ? this.birdPose(T) : null;
+      const scales=!bird ? this.dragonSpine(this.formPose(T)).joints : null;
+      const n=Math.round(9*Math.min(1,ambientDt*60));
+      for (let k=0;k<n;k++) {
+        const side=k%2 ? 1 : -1;
+        const at=scales?.[Math.floor(rr(1,14))];
+        const h=bird?.rot ?? at?.h ?? 0;
+        const [x,y]=bird ? wingPoint(bird,side,rr(.28,1),.73)
+          : [at!.x+Math.cos(h)*side*at!.r,at!.y+Math.sin(h)*side*at!.r];
+        const d=rr(125,356)*side;
+        this.em({ x,y, vx:Math.cos(h)*d-Math.sin(h)*84,vy:Math.sin(h)*d+Math.cos(h)*84,
+          grav:bird ? -157 : 372, drag:1.7, life:rr(.21,.43), size:bird ? rr(4,8) : rr(5,13), sizeEnd:1,
+          a:bird ? .93:.71, ...(bird ? this.th.sp : this.th.fl), kind:bird ? PK.Ember : PK.Dot });
       }
     }
     // 神兽飞过的路线留下火迹／水流，粒子停留约 1 秒，几趟的路线叠在屏上
@@ -2071,12 +1896,8 @@ export class Mantra {
           alpha:.62*wallA,seed:side,scroll:T*.29,wob:.022,xwin:[0,1]});
       }
     } else if (col === 'blue') {
-      this.drawDragonSprite(S.sprites, fp!);
+      this.dragon.draw(S.sprites, r.ribbonTop, fp!, this.dragonSpine(fp!), reduced || this.degraded);
       if (c.route && T >= RELEASE) {
-        const head = c.route.at(T - RELEASE);
-        const hy = this.dragonHead(T, fp!.cx, fp!.cy);
-        const up = clamp(Math.cos(head.h) * 3, 0, 1) * wallA;
-        if (up > 0.01) S.wall = { head: hy[1] - 40, len: 210, alpha: up, sweep: (T - RELEASE) * 9 };
         // 3 级漩涡：水环在屏幕中心转紧
         const v = c.attacks[3];
         if (v && T >= v.start) {

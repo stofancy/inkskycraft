@@ -57,17 +57,18 @@ export function drawGlyphTrail(
   }
 }
 
-/** 青龙末趟，两圈激流反向收拢。 */
+/** 回潮时三道水线先后向中心收卷，外缘留白沫，内缘散开。 */
 export function drawWhirlpool(b: RibbonBatch, x: number, y: number, T: number, u: number, fade: number): void {
-  if (fade * u <= 0) return;
-  for (let i = 0; i < 2; i++) {
-    const r = (i ? 150 : 250) * (1.3 - .3 * u);
-    for (let k = 0; k <= 32; k++) {
-      const angle = k * Math.PI / 16 + T * (i ? -7 : 5);
-      stroke[2 * k] = x + Math.cos(angle) * r;
-      stroke[2 * k + 1] = y + Math.sin(angle) * r;
+  if (fade*u<=0) return;
+  for (let i=0; i<3; i++) {
+    for (let k=0; k<=42; k++) {
+      const s=k/42, a=i*Math.PI*2/3+T*4.2-s*4.87;
+      const r=(72+295*s+14*Math.sin(4*a+T*4))*(1.12-.31*u);
+      stroke[2*k]=x+Math.cos(a)*r;
+      stroke[2*k+1]=y+Math.sin(a)*r;
+      widths[k]=(22+16*Math.cos(a*2.84))*Math.sin(Math.PI*s)**.47;
     }
-    b.strip(stroke, i ? 24 : 34, RS.WaterBody, 1, 1, 1, .6 * u * fade, 33);
+    b.strip(stroke,widths,RS.Surf,.035,.43,.65,.76*smoothstep(0,.55,u)*fade,43);
   }
 }
 

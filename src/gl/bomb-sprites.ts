@@ -6,7 +6,7 @@ import { publicURL } from '../core/assets';
 import { BOMB_TEXTURES, type BombTex, bombPath } from '../art/mantra';
 
 /** 图集列行数；未列出的是单图。 */
-const ATLAS: Partial<Record<BombTex, [number, number]>> = { phoenix: [2, 2], 'zhu-feathers': [2, 2], 'purple-gua': [4, 2] };
+const ATLAS: Partial<Record<BombTex, [number, number]>> = { phoenix: [2, 2], loong: [2, 2], 'zhu-feathers': [2, 2], 'purple-gua': [4, 2] };
 const TILED: BombTex[] = ['zhu-wall', 'blue-strip'];
 
 export interface BombSprite {

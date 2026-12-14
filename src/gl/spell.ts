@@ -154,34 +154,6 @@ void main(){
   o=vec4((col*cov+uRim*rim*.8)*al,cov*al);
 }`;
 
-const WALL_FS = `#version 300 es
-precision highp float;
-uniform vec4 uWall;   // 前沿 y、衰减长度、整体透明、左右横扫相位（青）
-uniform float uTime;
-in vec2 vW;out vec4 o;
-${COMMON}
-void main(){
-  bool water=uTheme>.5&&uTheme<1.5;
-  float tilt=water?sin(uWall.w)*.1*(vW.x-450.):0.;
-  float d0=vW.y-uWall.x-tilt;
-  if(d0<-130.||d0>uWall.y*5.){o=vec4(0.);return;}
-  float n,m;
-  if(water){n=fbm(vec2(vW.x*.014-uTime*2.6,vW.y*.02+uTime*1.1));m=fbm(vec2(vW.x*.05-uTime*5.,vW.y*.04));}
-  else{n=fbm(vec2(vW.x*.028,vW.y*.011+uTime*3.));m=fbm(vec2(vW.x*.09,vW.y*.02+uTime*5.));}
-  float d=d0+(n-.5)*60.;
-  float I=exp(-max(d,0.)/uWall.y)*smoothstep(-40.,8.,d);
-  float f=I*(.45+n*.9+(m-.5)*.5);
-  float a=smoothstep(.22,.6,f)*uWall.z;
-  float dk=smoothstep(.04,.45,f)*.8*uWall.z;
-  vec3 col=ramp(min(f*1.05,.9));
-  if(water){
-    float foam=smoothstep(-18.,4.,d)*(1.-smoothstep(4.,34.,d))*(.5+.8*m);
-    col=mix(col,vec3(2.2,3.0,3.2),clamp(foam,0.,1.)*.85);
-    a=max(a,clamp(foam,0.,1.)*.8*uWall.z);
-  }
-  o=vec4(col*a+darkc()*dk*(1.-a),a+dk*(1.-a));
-}`;
-
 const VIGNETTE_FS = `#version 300 es
 precision highp float;
 uniform float uAmt;in vec2 vUv;out vec4 o;
@@ -209,12 +181,6 @@ export interface StrokeDraw {
   exit: number;
   alpha: number;
   slide: number;
-}
-export interface WallDraw {
-  head: number;
-  len: number;
-  alpha: number;
-  sweep?: number;
 }
 export interface TaijiDraw {
   x: number;
@@ -258,12 +224,10 @@ export class SpellLayer {
   theme = 0;
   glyphs: GlyphDraw[] = [];
   stroke: StrokeDraw | null = null;
-  wall: WallDraw | null = null;
   taiji: TaijiDraw | null = null;
   readonly sprites: BombSprites;
   private progGlyph: Program;
   private progStroke: Program;
-  private progWall: Program;
   private progVig: Program;
   private progTaiji: Program;
   private vao: WebGLVertexArrayObject;
@@ -278,7 +242,6 @@ export class SpellLayer {
     this.sprites = new BombSprites(gl);
     this.progGlyph = new Program(gl, GLYPH_VS, GLYPH_FS);
     this.progStroke = new Program(gl, QUAD_VS, STROKE_FS);
-    this.progWall = new Program(gl, QUAD_VS, WALL_FS);
     this.progVig = new Program(gl, FS_TRI_VS, VIGNETTE_FS);
     this.progTaiji = new Program(gl, QUAD_VS, TAIJI_FS);
     this.vao = gl.createVertexArray()!;
@@ -354,7 +317,7 @@ export class SpellLayer {
     if (this.glyphs.length < 8) this.glyphs.push(g);
   }
 
-  drawBack(time: number): void {
+  drawBack(): void {
     const gl = this.gl;
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -362,18 +325,6 @@ export class SpellLayer {
       this.progVig.use().set('uAmt', this.vignette);
       fullscreen(gl);
     }
-    if (this.wall) {
-      const w = this.wall;
-      this.progWall
-        .use()
-        .set('uRect', 0, w.head - 80 - (this.theme === 1 ? 170 : 0), PLAY_W, PLAY_H)
-        .set('uWall', w.head, w.len, w.alpha, w.sweep ?? 0)
-        .set('uTime', time)
-        .set('uTheme', this.theme);
-      gl.bindVertexArray(this.vao);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    }
-    this.wall = null;
     this.vignette = 0;
   }
 
@@ -448,7 +399,6 @@ export class SpellLayer {
     this.vignette = 0;
     this.glyphs.length = 0;
     this.stroke = null;
-    this.wall = null;
     this.taiji = null;
     this.sprites.clear();
   }

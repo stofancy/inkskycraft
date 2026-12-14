@@ -90,23 +90,22 @@ export class Route {
     }
     return this;
   }
-  /** 时间 s（秒）处的位置与朝向；超出范围停在两端。 */
-  at(s: number): { x: number; y: number; h: number } {
+  /** 飞行按时间找头，躯干与尾鳍则从头向后量取同一段轨迹。 */
+  at(s: number): RoutePoint { return this.sample(s, 't'); }
+  atDistance(d: number): RoutePoint { return this.sample(d, 'd'); }
+
+  private sample(s: number, key: 't' | 'd'): RoutePoint {
     const a = this.pts;
     if (s <= 0) return a[0];
-    if (s >= this.end.t) return this.end;
-    let lo = 0,
-      hi = a.length - 1;
+    if (s >= this.end[key]) return this.end;
+    let lo = 0, hi = a.length - 1;
     while (hi - lo > 1) {
       const m = (lo + hi) >> 1;
-      if (a[m].t <= s) lo = m;
+      if (a[m][key] <= s) lo = m;
       else hi = m;
     }
-    const f = (s - a[lo].t) / (a[hi].t - a[lo].t || 1);
-    return {
-      x: a[lo].x + (a[hi].x - a[lo].x) * f,
-      y: a[lo].y + (a[hi].y - a[lo].y) * f,
-      h: a[lo].h + (a[hi].h - a[lo].h) * f,
-    };
+    const p = a[lo], q = a[hi], f = (s - p[key]) / (q[key] - p[key] || 1);
+    return { x:p.x+(q.x-p.x)*f, y:p.y+(q.y-p.y)*f, h:p.h+(q.h-p.h)*f,
+      d:p.d+(q.d-p.d)*f, t:p.t+(q.t-p.t)*f };
   }
 }
