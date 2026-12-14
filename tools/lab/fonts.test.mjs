@@ -15,6 +15,7 @@ function fixture(t, tools = false) {
   for (const path of ['tools/fonts', 'src/ui/fonts.ts', 'public/fonts', tools ? 'assets/fonts' : report]) {
     cpSync(join(root, path), file(path), { recursive: true });
   }
+  symlinkSync(join(root, 'node_modules'), file('node_modules'), 'junction');
   if (tools) symlinkSync(join(root, '.venv'), file('.venv'));
   const source = text => writeFileSync(file('src/sample.ts'), text);
   const run = (success = true) => {
@@ -29,6 +30,14 @@ test('没有工具时能复用已提交子集，明确报告缺字，拒绝缺�
   const { file, source, run } = fixture(t);
   source('const s = "小满";');
   assert.match(run(), /已记录子集覆盖/);
+  source('const shader = `#version 300 es\n// 龘\nvoid main() { /* 龘 */ }`;');
+  assert.match(run(), /已记录子集覆盖/);
+  source('const s = `小满 // 龘`;');
+  assert.match(run(), /缺少汉字：龘/);
+  source('const regex = /["]/g; const s = `小满${flag ? `过${place}龘` : "过桥"}`;');
+  assert.match(run(), /缺少汉字：龘/);
+  source('const html = `<img src="${path}" alt="龘">`;');
+  assert.match(run(), /缺少汉字：龘/);
   source('const s = "小满龘";');
   assert.match(run(), /缺少汉字：龘/);
   source('const s = "\\u{9F98}";');

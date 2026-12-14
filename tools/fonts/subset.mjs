@@ -2,34 +2,51 @@
 // npm run fonts:subset；正文 source 与数字 numericSource 独立配置，并附各自许可。
 // 外部动态文案应登记 extraText；每次构建重新取源码字集，不读取 studio 或依赖外网。
 import { createHash } from 'node:crypto';
+import { parseSync } from 'vite';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 const root = resolve(import.meta.dirname, '../..');
 const config = JSON.parse(readFileSync(join(import.meta.dirname, 'config.json'), 'utf8'));
 const text = [config.extraText, config.numericText];
+// 与构建共用 TypeScript 解析器。正则中的引号、嵌套模板和转义字符不会截断后续菜单。
+function collect(node) {
+  if (!node?.type) return;
+  if (node.type === 'Literal') {
+    if (typeof node.value === 'string') text.push(node.value);
+    return;
+  }
+  if (node.type === 'TemplateLiteral') {
+    let literal = node.quasis.map(q => q.value.cooked ?? q.value.raw).join(' ');
+    // 只过滤内嵌 GLSL 注释，保留普通文案中的斜线。
+    if (/#version 300 es|\bvoid\s+main\s*\(|\b[biu]?vec[234]\s+\w+/.test(literal)) {
+      literal = literal.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+    }
+    text.push(literal);
+    node.expressions.forEach(collect);
+    return;
+  }
+  for (const child of Object.values(node)) {
+    if (Array.isArray(child)) child.forEach(collect);
+    else if (child?.type) collect(child);
+  }
+}
 function scan(dir) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, e.name);
     if (e.isDirectory()) { scan(path); continue; }
-    if (!e.name.endsWith('.ts') || ['fonts.ts', 'css.ts'].includes(e.name)) continue;
-    // 忽略注释；收集引号及模板字面量。模板插值中的固定文字也纳入字集。
-    const source = readFileSync(path, 'utf8');
-    const literals = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
-    for (const match of source.matchAll(literals)) {
-      if (match[0].startsWith('/')) continue;
-      text.push(match[0].slice(1, -1).replace(/\\\\|\\u(?:([0-9a-fA-F]{4})|\{([0-9a-fA-F]{1,6})\})/g,
-        (raw, fixed, braced) => fixed || braced ? String.fromCodePoint(parseInt(fixed ?? braced, 16)) : raw));
-    }
+    if (!e.name.endsWith('.ts') || e.name === 'fonts.ts') continue;
+    const { program, errors } = parseSync(path, readFileSync(path, 'utf8'));
+    if (errors.length) throw new Error(path + ': ' + errors[0].message);
+    collect(program);
   }
 }
 scan(join(root, 'src'));
 scan(join(root, 'tools')); // 包含预览样例中可见的文字。
-// 模板中有 SVG/HTML：去掉标签，保留文字与实体；保守包含普通源码字符串。
+// ASCII 已全覆盖。保留 HTML 的 alt、title 等中文，图片不可用时仍能读到替代文本。
 const requested = new Set(Array.from({ length: 95 }, (_, i) => String.fromCodePoint(i + 32)));
 for (const chunk of text) {
-  const visible = chunk.replace(/<\/?[a-z][^>]*>/gi, '').replace(/&(?:amp|lt|gt|quot|nbsp);/g, ' ');
-  for (const c of visible) if (!/\s/u.test(c)) requested.add(c);
+  for (const c of chunk) if (!/\s/u.test(c)) requested.add(c);
 }
 // 顺序、出现次数、空白和注释不影响子集。检测输入与产物时一律读实际内容。
 const corpus = [...requested].sort().join('');
