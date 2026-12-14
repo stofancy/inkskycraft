@@ -365,7 +365,7 @@ const brushTip: SpriteDef = {
     gold.addColorStop(.58, '#edb254'); gold.addColorStop(1, '#8d491a');
     const hair = c.createLinearGradient(0, -36, 0, -5);
     hair.addColorStop(0, '#ac8b51'); hair.addColorStop(.35, '#fffbda');
-    hair.addColorStop(.6, '#ffca91'); hair.addColorStop(.7, '#da431d'); hair.addColorStop(1, '#8e1d13');
+    hair.addColorStop(.41, '#afaa8e'); hair.addColorStop(.6, '#425050'); hair.addColorStop(1, '#0c1717');
     const part = (d: string, color: string | CanvasGradient, width = 3) => {
       const path = new Path2D(d);
       c.lineWidth = width; c.strokeStyle = '#191e1c'; c.stroke(path);
@@ -377,6 +377,9 @@ const brushTip: SpriteDef = {
     part('M-7 -37 C-15 -17 1 -17 0 0 C9 -10 12 -23 7 -37Z', hair, 4);
     c.strokeStyle = '#fff3d5'; c.lineWidth = 1.8;
     c.beginPath(); c.moveTo(-5, -31); c.quadraticCurveTo(-6, -23, -1, -17); c.stroke();
+    c.strokeStyle = '#14231fb5'; c.lineWidth = 1.3;
+    c.beginPath(); c.moveTo(1, -27); c.quadraticCurveTo(-1, -20, 2, -8);
+    c.moveTo(6, -29); c.quadraticCurveTo(4, -25, 4, -15); c.stroke();
     part('M-8 -46H8V-33H-8Z', gold);
     part('M-6 -94H6V-86H-6Z', gold);
     c.fillStyle = '#672b18'; c.fillRect(-8, -41, 16, 3);

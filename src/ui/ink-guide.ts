@@ -284,15 +284,9 @@ function demonstration(c: Ctx, s: InkTrial, w: World) {
 
 function cursor(c: Ctx, w: World, s: InkTrial) {
   const { pts, active } = w.brush;
-  const color = active && s.ready ? jade : gold;
-  if (active) {
-    c.beginPath();
-    for (let i = 0; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]);
-    c.lineWidth = 20; c.strokeStyle = s.ready ? '#114839ee' : '#971e11ea'; c.stroke();
-    c.lineWidth = 6; c.strokeStyle = color; c.stroke();
-    if (s.kind === 'boss' || s.kind === 'seal') circle(c, pts[0], pts[1], 24, white, 4);
-  }
   if (!active) return;
+  const color = s.ready ? jade : gold;
+  if (s.kind === 'boss' || s.kind === 'seal') circle(c, pts[0], pts[1], 24, white, 4);
   const x = pts[pts.length - 2], y = pts[pts.length - 1];
   circle(c, x, y, 12, ink);
   circle(c, x, y, 9, color, 4);
@@ -690,8 +684,8 @@ export class InkGuide {
     }
     c.fillStyle = s.target ? '#09171344' : '#fae6b51a';
     c.fillRect(0, 0, 900, 1200);
-    if (s.kind === 'bridge') drawRescueBridge(c, w.real, s.construction, s.crossing, s.stroke, s.reverse);
-    if (s.kind === 'seal') drawRescueBridge(c, w.real, 0, 0, []);
+    // 落笔后桥工走到前景。玩家即使停在桥面，也不会遮住被救的人。
+    if (s.kind === 'bridge' && s.resolved >= 0) drawRescueBridge(c, w.real, s.construction, s.crossing, s.stroke, s.reverse);
     if (s.kind === 'cut') drawInkLock(c, s.elapsed, s.resolved);
     if (s.linked) {
       drawFinale(c, s, w);

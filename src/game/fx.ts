@@ -100,29 +100,40 @@ export class FxSystem implements Fx {
     const k = K[size], si = SIZE_IDX[size];
     const sk = Math.sqrt(k);
     const ink = chapterInk || palette === 'ink';
-    const cold = !chapterInk && palette === 'cyan', electric = !chapterInk && palette === 'violet';
+    const cold = palette === 'cyan', electric = palette === 'violet';
     const color: RGB = cold ? [0.12, 1.6, 1.05] : electric ? [1.2, 0.25, 1.8] : [2.2, 1.2, 0.32];
     const R = FIRE_R[size] * (ink ? 1.1 : 1), dur = FIRE_DUR[size] * (ink ? 1.25 : 1);
-    if (chapterInk) this.r.inkBursts.spawn(this.high.time, x, y, size, this.rr(-0.25, 0.25));
-    else this.r.fireballs.spawn(this.high.time, x, y, R, dur, this.rng.next(), ink ? 1 : 0, palette === 'fire' ? 1.1 : 0.85, palette);
-    if (!cold && !electric) this.inkDrops.push({ t: dur * 0.5, x, y, r: R * 0.5, d: ink ? 0.85 : 0.6 });
-    if (!cold && !electric && k >= 3) {
+    // 原本第一幕只抽一次转角，其他幕只抽一次体积种子。共用这一次抽样，保留后续战斗序列。
+    const seed = this.rng.next(), reduced = this.motion.matches;
+    const power = palette === 'ink' ? .74 : palette === 'fire' ? 1.1 : .94;
+    if (chapterInk) this.r.inkBursts.spawn(this.high.time, x, y, size, seed * 6.2831853, palette, reduced);
+    this.r.fireballs.spawn(this.high.time, x, y, R * (reduced ? .72 : 1), dur * .78,
+      seed, ink ? 1 : 0, power * (reduced ? .58 : 1), palette);
+    const wet = chapterInk || !(cold || electric);
+    if (wet) this.inkDrops.push({ t: dur * 0.36, x, y, r: R * 0.5, d: ink ? .34 : .42 });
+    if (wet && k >= 3) {
       const extra = k >= 5 ? 3 : 1;
       for (let i = 0; i < extra; i++) {
         const a = this.rng.next() * 6.2831853, d = R * this.rr(0.25, 0.5);
         this.inkDrops.push({ t: dur * this.rr(0.42, 0.6), x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, r: R * 0.3, d: 0.5 });
       }
     }
-    this.high.emitRaw(x, y, 0, 0, 0.10 + 0.008 * k, 0, 0, 12 * sk, 30 * sk, 0, 0,
-      color[0], color[1], color[2], 0.65, color[0], color[1], color[2], PK.Dot);
-    if (cold || electric) {
+    this.high.emitRaw(x, y, 0, 0, 0.09 + 0.01 * k, 0, 0, 19 * sk, 42 * sk, 0, 0,
+      color[0], color[1], color[2], reduced ? .24 : .8, color[0], color[1], color[2], PK.Dot);
+    if (!chapterInk && (cold || electric)) {
       this.radialRaw(x, y, this.n(18 * k), 180 * sk, 650 * sk, cold ? 0.6 : 0.35, 2.8, 0, cold ? 4 : 2.4, -1, cold ? 8 : 0,
         color[0], color[1], color[2], 1, color[0] * 0.18, color[1] * 0.18, color[2] * 0.18, cold ? PK.Shard : PK.Spark);
     } else if (!ink) {
       this.radialRaw(x, y, this.n(24 * k), 260 * sk, 900 * sk, 0.6, 3.0, 0, 3, -1, 0, 3.0, 1.9, 0.75, 1, 1.3, 0.32, 0.05, PK.Spark);
       this.radialRaw(x, y, this.n(10 * k), 40 * sk, 220 * sk, 1.6, 1.6, -40, 2.2, -1, 0, 2.2, 0.8, 0.18, 1, 0.6, 0.1, 0.02, PK.Ember);
     } else {
-      this.radialRaw(x, y, this.n(14 * k), 50 * sk, 260 * sk, 1.7, 1.5, -30, 2.4, -1, 0, 2.4, 0.24, 0.06, 1, 0.6, 0.05, 0.01, PK.Ember);
+      // 同一批的随机预算拆成高速抛射与慢速余烬，两者均为每粒五次采样。
+      const count = this.n(14 * k), fast = Math.round(count * (reduced ? .11 : .26));
+      const speed = sk * (reduced ? .52 : 1);
+      this.radialRaw(x, y, fast, 310 * speed, 760 * speed, .29, 4.7, 135, 3.8, .16, 0,
+        color[0], color[1], color[2], .68, color[0] * .6, color[1] * .25, color[2] * .4, PK.Spark);
+      this.radialRaw(x, y, count - fast, 120 * speed, 570 * speed, .98, 3.4, -80, 3.5, .16, 0,
+        color[0], color[1], color[2], .94, color[0] * .35, color[1] * .08, color[2] * .18, PK.Ember);
     }
     if (!chapterInk && palette === 'neon') {
       const cnt = this.n(7 * k);
@@ -133,20 +144,21 @@ export class FxSystem implements Fx {
           c[0], c[1], c[2], 1, c[0] * 0.3, c[1] * 0.3, c[2] * 0.3, PK.Spark);
       }
     }
-    this.r.debris.spawn(this.high.time, x, y, sk, this.n((ink ? 3 : 7) * k), this.rng.next(), chapterInk ? 'ink' : palette);
-    this.radialRaw(x, y, this.n((ink ? 16 : 8) * k), 150 * sk, 520 * sk, 1.2, 4, 160, 5 * sk, 2 / (5 * sk), 0, 0.02, 0.018, 0.016, 0.92, 0.02, 0.018, 0.016, PK.Ink);
+    this.r.debris.spawn(this.high.time, x, y, sk, this.n((reduced ? 3 : 7) * k),
+      this.rng.next(), chapterInk && !cold && !electric ? 'ink' : palette, this.low, this.high, reduced);
+    this.radialRaw(x, y, this.n((ink ? 16 : 8) * k), 230 * sk, 690 * sk, .87, 4.6, 160, 4 * sk, 2 / (5 * sk), 0, 0.02, 0.018, 0.016, 0.92, 0.02, 0.018, 0.016, PK.Ink);
     const fl = this.r.fluid;
-    fl.splat({ x, y, r: 18 * sk + 6, radial: true, vx: 420 * sk, ink: [0.015, 0.012, 0.012, ink ? 0.9 : 0.55], glow: ink ? undefined : [color[0] * 0.45 * sk, color[1] * 0.45 * sk, color[2] * 0.45 * sk] });
+    fl.splat({ x, y, r: 18 * sk + 6, radial: true, vx: 420 * sk, ink: [0.015, 0.012, 0.012, ink ? .54 : .44], glow: ink ? undefined : [color[0] * 0.45 * sk, color[1] * 0.45 * sk, color[2] * 0.45 * sk] });
     if (!chapterInk && palette === 'neon' && k >= 2) {
       const c = this.rng.pick(NEON);
       fl.splat({ x, y, r: 26 * sk, glow: [c[0] * 0.5, c[1] * 0.5, c[2] * 0.5] });
     }
-    this.shockwave(x, y, 70 * k, 5 * sk, 0.35 + 0.08 * k);
-    if (k >= 3) this.shockwave(x, y, R * 1.25, k >= 5 ? 5 : 2.4, k >= 5 ? 1.3 : 0.8);
-    const li = ink ? 0.25 : LIGHT_INT[si];
-    this.r.lights.pulse(x, y, LIGHT_RAD[si], color[0] * li, color[1] * li, color[2] * li, 0.5 + 0.1 * k);
-    this.shake(SHAKE_AMT[si]);
-    if (k >= 3) this.flash(k >= 5 ? 0.07 : 0.025, color);
+    if (!reduced) this.shockwave(x, y, 70 * k, 5 * sk, 0.26 + 0.05 * k);
+    if (!reduced && k >= 3) this.shockwave(x, y, R * 1.25, k >= 5 ? 5 : 2.4, k >= 5 ? 1.3 : 0.8);
+    const li = LIGHT_INT[si] * (reduced ? .35 : ink ? .8 : 1);
+    this.r.lights.pulse(x, y, LIGHT_RAD[si], color[0] * li, color[1] * li, color[2] * li, 0.17 + 0.035 * k);
+    if (!reduced) this.shake(SHAKE_AMT[si]);
+    if (!reduced && k >= 3) this.flash(k >= 5 ? 0.07 : 0.025, color);
     const pan = (x / PLAY_W) * 2 - 1;
     this.audio.sfx(size === 's' ? 'explode_s' : size === 'm' ? 'explode_m' : size === 'l' ? 'explode_l' : 'explode_boss', { pan: pan * 0.6 });
   }
@@ -160,10 +172,10 @@ export class FxSystem implements Fx {
     state.next[source] = now + (blocked ? 0.16 : source === 'red' ? 0.065 : 0.11);
     const c: RGB = source === 'blue' ? [0.1, 1.45, 1.0] : source === 'purple' ? [1.1, 0.3, 1.6] : source === 'red' ? [2.0, 0.45, 0.06] : [0.7, 0.34, 0.12];
     if (!blocked) {
-      this.radialRaw(x, y, this.n(source === 'blue' ? 3 : 2), 75, 190, source === 'blue' ? 0.24 : 0.15, 5, 0, source === 'blue' ? 3 : 1.6, -1, source === 'blue' ? 9 : 0,
+      this.radialRaw(x, y, this.n(source === 'blue' ? 3 : 2), 110, 330, source === 'blue' ? 0.24 : 0.15, 5, 0, source === 'blue' ? 4 : 2.8, -1, source === 'blue' ? 9 : 0,
         c[0], c[1], c[2], 1, c[0], c[1], c[2], source === 'blue' ? PK.Shard : PK.Spark);
-      this.high.emitRaw(x, y, 0, 0, 0.045, 0, 0, 4, 7, 0, 0,
-        c[0], c[1], c[2], 0.4, c[0], c[1], c[2], PK.Dot);
+      this.high.emitRaw(x, y, 0, 0, 0.095, 0, 0, 10, 21, 0, 0,
+        c[0], c[1], c[2], this.motion.matches ? .28 : .7, c[0], c[1], c[2], PK.Dot);
     }
     const cs = enemy.cosA, sn = enemy.sinA, dx = x - enemy.x, dy = y - enemy.y;
     const lx = (dx * cs + dy * sn) / (enemy.scaleX || 1), ly = (-dx * sn + dy * cs) / (enemy.scaleY || 1);
@@ -225,9 +237,8 @@ export class FxSystem implements Fx {
       if (s.blocked && age > 0.28) continue;
       const dx = s.x * enemy.scaleX, dy = s.y * enemy.scaleY;
       const x = enemy.x + dx * cs - dy * sn, y = enemy.y + dx * sn + dy * cs;
-      this.r.impact.hit(x, y, s.source, age, s.blocked, enemy.alpha);
-      if (s.blocked) continue;
-      this.r.impact.scar(x, y, enemy.angle + s.angle, s.size, s.source, Math.exp(-age * 3.5), enemy.alpha * 0.85);
+      if (!s.blocked) this.r.impact.scar(x, y, enemy.angle + s.angle, s.size, s.source, Math.exp(-age * 3.5), enemy.alpha * 0.85);
+      this.r.impact.hit(x, y, s.source, age, s.blocked, enemy.alpha, s.angle + s.time * 3.7, this.motion.matches);
     }
   }
 

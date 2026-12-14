@@ -5,6 +5,7 @@ import { firstArtOrigin } from '../art/first-art';
 import { PK } from '../gl/particles';
 import type { Renderer } from '../gl/renderer';
 import { RS } from '../gl/ribbons';
+import { inkStroke } from '../gl/ink-stroke';
 import { brushImpact, cutPower, salvoTarget, type Enemy } from './enemy';
 import type { World } from './world';
 import { BANKS, DECK } from './ink-trial';
@@ -41,7 +42,6 @@ export class Brush {
   private sawWetCut = false;
   private strokes: Stroke[] = [];
   stamps: Stamp[] = [];
-  private wdScratch = new Float32Array(1280);
   private readonly motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
   get reducedMotion(): boolean { return this.motionPreference.matches; }
   /** 本关封印计数（结算用）。 */
@@ -321,11 +321,16 @@ export class Brush {
       const px = lx + (x - lx) * f, py = ly + (y - ly) * f;
       this.pts.push(px, py);
       this.spds.push(speed);
-      // 粒子层在笔迹下方。沿重采样后的笔路向两侧甩出朱砂，快划也能越过笔锋。
+      // 散墨带着行笔惯性向外飞。沿用上一版的随机采样次数，避免扰动战斗随机序列。
       if (this.pts.length % 6 === 0) {
-        const spray = (this.pts.length % 12 ? 1 : -1) * (100 + Math.random() * 75) / d;
-        w.r.partHigh.emitRaw(px, py, (ly - y) * spray, (x - lx) * spray, .48, 3.2, 85, 4.6, .7, 0, 0,
-          2.8, .65, .16, 1, 1.6, .24, .08, PK.Ember);
+        const roll = Math.random();
+        const spray = (roll < .5 ? -1 : 1) * (150 + Math.abs(roll - .5) * 300);
+        const lead = Math.min(165, speed * .15);
+        const vx = ((ly - y) * spray + (x - lx) * lead) / d;
+        const vy = ((x - lx) * spray + (y - ly) * lead) / d;
+        const size = 3 + 7 * roll * roll;
+        w.r.partHigh.emitRaw(px, py, vx, vy, .66, 5, 60, size, size * .51, 0, 0,
+          .008, .012, .012, .93, .035, .05, .05, PK.Ink);
       }
     }
     p.ink = Math.max(0, p.ink - d * cost);
@@ -389,7 +394,7 @@ export class Brush {
     this.released = pts;
     this.strokes.push({ pts, spds, t: 0, dur: 0.9 });
     if (trial?.kind === 'bridge' || trial?.kind === 'cut') return;
-    this.resolve(pts);
+    this.resolve(pts, spds);
     if (trial?.kind === 'seal') this.w.clearBullets(true);
   }
 
@@ -440,7 +445,7 @@ export class Brush {
     return { x, y, scale: small };
   }
 
-  private resolve(pts: number[]): void {
+  private resolve(pts: number[], spds: number[]): void {
     const w = this.w;
     const n = pts.length >> 1;
     w.audio.sfx('brush_release');
@@ -608,8 +613,8 @@ export class Brush {
       w.addScore(sealedEnemies * 3000 + sealedBullets * 200);
     }
     if (slashed) w.ui.popup(pts[(n - 1) * 2], pts[(n - 1) * 2 + 1] - 30, `斩 ×${slashed}`, 'chain');
-    // 成墙后由墙体接管这一笔，朱砂余迹和流体光点都不应盖住拦弹状态。
-    if (!loops.length && !w.trial && w.riposte.wall(pts, bb)) this.strokes.pop();
+    // 成墙时连同压感交给墨墙，只渲染一份笔迹。
+    if (!loops.length && !w.trial && w.riposte.wall(pts, bb, spds)) this.strokes.pop();
     w.mantra.aimStroke(pts, hitSet, loops);
     // 一笔圈中领队时，当笔也能接住刚落下的令。
     w.nine?.collectOrder(pts,loops);
@@ -620,22 +625,16 @@ export class Brush {
   }
 
   draw(r: Renderer, time: number): void {
-    // 飞白随笔程固定。封印与短斩在松手时先洇开，再收锋。
-    const count = this.strokes.length + (this.active ? 1 : 0);
-    for (let i = 0; i < count; i++) {
-      const s = this.strokes[i];
-      const pts = s?.pts ?? this.pts, speeds = s?.spds ?? this.spds;
-      const n = pts.length >> 1;
-      if (n < 2) continue;
-      const u = s ? s.t / s.dur : 0;
-      const wet = s ? Math.max(0, 1 - u * 4) : 0;
-      if (this.wdScratch.length < n) this.wdScratch = new Float32Array(n * 2);
-      for (let j = 0; j < n; j++) {
-        const pressure = clamp(1.28 - speeds[j] / 1350, .81, 1.28);
-        this.wdScratch[j] = HALF_W * pressure * (1 + .42 * wet - .38 * u);
-      }
-      r.ribbonTop.strip(pts, this.wdScratch, RS.Brush, 1.24 + wet, .065 + wet * .36, .018, 1 - u, n);
+    const trial = this.w.trial;
+    // 试炼的桥景与战斗共用背景层，避免前景画布遮住笔迹、笔杆和紫弹。
+    if (trial && (trial.kind === 'seal' || (trial.kind === 'bridge' && trial.resolved < 0))) {
+      r.drawRiver(time, 0, 0, trial.stroke, trial.reverse, [], 1);
     }
+    for (const s of this.strokes) {
+      const u = s.t / s.dur;
+      inkStroke(r.ribbonTop, s.pts, s.spds, 1 - u, Math.min(1, u * 4));
+    }
+    if (this.active) inkStroke(r.ribbonTop, this.pts, this.spds, 1, 0, false, trial?.ready);
     if (this.active && this.pts.length >= 12) {
       const anchor = closingPoint(this.pts);
       if (anchor >= 0) {
