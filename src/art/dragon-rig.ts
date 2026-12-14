@@ -56,7 +56,7 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
     const tow=b.harbor.chain?.claw===p && b.harbor.chain.cut===Infinity;
     const release=b.reboundAt ? smooth((now-b.reboundAt)/.52) : 0;
     const load=strike ? smooth(b.age/b.wind)*(1-release) : tow ? .66:0;
-    const grab=strike && (b.gripAt||b.reboundAt);
+    const grab=strike && b.landedAt;
     if(grab && b.active) rake(r,b,now-grab,motion);
     const close=grab ? smooth((now-grab+.09)/.2)*(1-release) : 0;
     const size=p.scaleX*80;
@@ -147,16 +147,22 @@ export function drawDragonRig(r:Renderer,b:PaperBattle) {
   const intro=b.releaseT, exit=b.burning>=0?t-b.burning:0;
   const defeated=h.data.bossResult==='broken';
   const fly=h.data.startPhase>1?0:smooth((intro-.18)*3.8)*smooth((.79-intro)*3.7);
-  const dive=b.enabled && b.move==='claw' ? smooth((b.age-b.wind-b.warn+.41)/.38)
-    *(b.reboundAt ? 1-smooth((t-b.reboundAt)*1.5) : 1) : 0;
+  const dive=b.plunge;
   const zoom=reduced?1:1+1.14*fly;
-  const shock=b.reboundAt ? Math.max(0,1-(t-b.reboundAt)*3) : 0;
+  const shock=b.landedAt ? Math.max(0,1-(t-b.landedAt)*3) : 0;
   r.gorgeView={t,x:h.x,y:h.y,entrance:Math.min(1,intro*1.21),
     flame:b.phase===4?1:0,dive:motion*Math.max(fly,dive),
     opacity:1-smooth((exit-(defeated?2:1.36))/.88),tremor:shock*motion};
   cover(r,b);
   if(!b.spine.p.length) return;
   const m=r.relief;
+  if(b.cord?.cut===Infinity) {
+    const {x,y}=b.target, size=206+52*(1-dive);
+    m.pose(x,y,-.18,1,[1.7,.18,.14],.32+dive*.25,0);
+    m.grid(r.atlas.get('pd-scroll-parts'),0,1,1,(u,v)=>{
+      m.point(.5*u,.5*v,(u-.5)*size,(v-.56)*size*.83,0,.07,.015,0);
+    });
+  }
   m.focus(h.x,h.y,zoom);
   const shade=r.atlas.get('pd-shade');
   for (const p of [h,...b.bodies]) {

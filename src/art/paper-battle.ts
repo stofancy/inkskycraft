@@ -75,20 +75,54 @@ function passage(c:Ctx,b:PaperBattle) {
   c.restore();
 }
 
-// 扫向玩家的灯节亮出朱边，近身才描出碰撞区域。
+function drawCord(c:Ctx,b:PaperBattle) {
+  if(!b.cord) return;
+  const {line,cut}=b.cord, w=b.w;
+  const age=Math.max(0,w.t-cut), torn=cut!==Infinity;
+  const k=clamp(age/.46,0,1);
+  const ready=w.brush.active && crossesChain(w.brush.pts,line);
+  const pulse=w.brush.reducedMotion?.5:Math.sin(w.t*9)*.5+.5;
+  c.save(); c.globalAlpha=1-k; c.lineCap='round';
+  for(const d of [-1,1]) {
+    c.beginPath();
+    for(let i=0;i<=6;i++) {
+      const j=12+2*i*d, curl=(1-i/6)**1.4;
+      const x=line[j]+d*curl*k*(94+42*Math.cos(15*k+i*.75));
+      const y=line[j+1]+d*curl*k*213;
+      c.lineTo(x,y);
+    }
+    c.strokeStyle='#2d1115'; c.lineWidth=10; c.stroke();
+    c.strokeStyle=ready?mint:'#f63822'; c.lineWidth=7; c.stroke();
+    c.strokeStyle=ready?ivory:'#ffc16e'; c.lineWidth=2.2;
+    c.setLineDash([10,5]); c.lineDashOffset=-w.t*d*34; c.stroke(); c.setLineDash([]);
+  }
+  if(!torn&&b.plunge<.53) {
+    const x=line[12], y=line[13];
+    const l=clamp(x,118,782);
+    c.beginPath(); c.moveTo(l-96,y); c.lineTo(l+96,y);
+    c.setLineDash([7,6]); outline(c,ready?mint:ivory,2.2); c.setLineDash([]);
+    for (const d of [-1,1]) arrow(c,l+d*(104-14*pulse),y,-d,mint);
+    const side=l<450?1:-1;
+    message(c,ready?'松笔':'划断',l+side*78,y-27,ready?mint:ivory);
+  }
+  c.restore();
+}
 
 function warning(c:Ctx,b:PaperBattle) {
   const {move,head:h,w,age,wind,warn,target} = b;
   if (b.phase===3||b.tether) return;
   const pct=clamp((age-wind)/warn,0,1);
+  drawCord(c,b);
   if (move==='claw' && b.claw?.parent && (b.warning || b.gripAt && !b.reboundAt)) {
     const {x,y}=target;
     c.save(); c.translate(x,y);
     if (b.warning) {
       c.scale(1,.8);
+      // 落爪范围固定，金边按实际剩余时间收束。
       c.beginPath(); c.arc(0,0,85,0,TAU);
-      c.fillStyle='#ef4a2036'; c.fill(); outline(c,danger);
-      ring(c,0,0,85+47*(1-pct),amber);
+      c.fillStyle='#b4242326'; c.fill(); outline(c,danger,3);
+      c.beginPath(); c.arc(0,0,89+31*(1-pct),-TAU*.25,TAU*(pct-.25));
+      outline(c,amber,4);
       arrow(c,-102,0,-1,ivory); arrow(c,102,0,1,ivory);
     } else {
       ring(c,0,0,64,danger,clamp(1-(w.t-b.gripAt)/1.6,0,1));

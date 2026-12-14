@@ -113,8 +113,24 @@ try {
     }
 
     check(tracked.size===2, '两段都应实际躲过存活的直针');
-    const patrol = start(1);
-    until(() => patrol.move === 'claw' && patrol.warning, '首段缺少拍爪预警');
+    for (const route of ['keyboard','pointer','dodge']) {
+      const b=start(1);
+      until(()=>b.cord && b.warning, '首段缺少龙爪引线');
+      const {line}=b.cord, target=b.target;
+      if (route==='dodge') {
+        hold(32,'ArrowLeft');
+        until(()=>b.landedAt, '龙爪未按预告着地');
+        const palm=b.claw.local(0,32);
+        check(Math.hypot(palm.x-target.x,palm.y-target.y)<2 && !b.gripAt && !b.cord,
+          '扑击落点偏离预告，或未能避开');
+      } else {
+        if(route==='keyboard') hold(22,'KeyC','ArrowRight');
+        else draw(t=>[line[12]-130+t*260,line[13]]);
+        check(b.cord?.cut<Infinity && b.exposed && !b.head.data.paperPen,'横笔未能截停扑击');
+        step(110);
+        check(!b.landedAt && !b.cord && !b.gripAt,'断线后仍有抓取或落爪');
+      }
+    }
     for (const route of ['keyboard', 'pointer', 'shoot']) {
       const b = start(2);
       until(() => b.harbor.chain?.hooked, '未实际钩到云梭');

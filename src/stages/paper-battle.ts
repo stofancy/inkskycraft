@@ -8,7 +8,7 @@ import type { Bullet, BulletStyle } from '../game/bullets';
 import { hailCloudShip, sayLine } from './dialogue1';
 import { PaperMotion } from './paper-motion';
 import { paperSpine, type PaperSpine } from './paper-spine';
-import { CREW_ROLES, PaperHarbor } from './paper-harbor';
+import { CREW_ROLES, PaperHarbor, crossesChain } from './paper-harbor';
 import { PaperRegister, ROW_HP } from './paper-register';
 
 export const PAPER_PHASES = ['巡检', '钩船', '查封令', '失控'] as const;
@@ -103,7 +103,10 @@ export class PaperBattle extends PaperMotion {
   private casts = new WeakMap<object,{phase:number; focus?:Enemy}>();
   claw:Enemy | null = null;
   gripAt = 0;
-  reboundAt = 0;
+  private seenCut:readonly number[]=[];
+  // 腕下引线既是警戒线，也是可下笔的纸扎绳。断开后两截沿原路弹回去。
+  cord?: {line:number[]; cut:number};
+  landedAt=0;
   releaseT = 0;
   burning = -1;
 
@@ -371,11 +374,54 @@ export class PaperBattle extends PaperMotion {
     }
   }
 
+  private unthread() {
+    if(this.cord) this.head.data.paperPen=undefined;
+    this.cord=undefined;
+  }
+
+  private tetherWrist(c:Enemy) {
+    const {w,target}=this;
+    if(!this.cord) {
+      this.cord={line:[],cut:Infinity};
+      this.seenCut=w.brush.released;
+      this.head.data.paperPen=(left:boolean)=>{
+        const l=this.cord!.line;
+        return [clamp(l[12]+(left?134:-134),12,888),l[13]];
+      };
+      w.player.ink=Math.max(w.player.ink,.42);
+    }
+    const {line}=this.cord, p=c.local(0,33);
+    for(let i=0;i<=12;i++) {
+      const u=i/12;
+      line[i*2]=p.x+(target.x-p.x)*u+23*Math.sin(u*Math.PI)*(1-this.plunge);
+      line[i*2+1]=p.y+(target.y-p.y)*u;
+    }
+    const stroke=w.brush.released;
+    const crossed=stroke!==this.seenCut && crossesChain(stroke,line);
+    this.seenCut=stroke;
+    if (!crossed) return;
+    this.cord.cut=w.t;
+    this.head.data.paperPen=undefined;
+    this.parry();
+    this.expose(2.45,'断引线 · 追龙首');
+    this.strikeDragon(48,'counter');
+    w.sfx('boss:paper_cut');
+    w.fx.impulse(0,-5);
+    w.fx.shockwave(line[12],line[13],191,6,.41);
+    w.fx.burst(line[12],line[13],19,169,[2.1,1.2,.35]);
+    w.player.ink=Math.min(1,w.player.ink+.15);
+    for (const shot of w.bullets.list) {
+      if(!shot.dead && !shot.hard && Math.hypot(shot.x-target.x,shot.y-target.y)<224) w.bulletToGold(shot);
+    }
+  }
+
   private reachClaw() {
     const {w,target:t,claw:c} = this;
     if (!c?.parent) return;
     const now = w.t, elapsed = this.age-this.wind-this.warn;
     if (elapsed>=0 && !this.gripAt && !this.reboundAt) {
+      this.landedAt=now;
+      this.unthread();
       this.harbor.crash(t.x,t.y,108);
       for (let i=-2;i<=2;i++) {
         w.r.fluid.splat({x:t.x+i*33,y:t.y-20-i*6,r:19,
@@ -397,25 +443,38 @@ export class PaperBattle extends PaperMotion {
       else if (now-this.gripAt>=1.6) c.def.noCollide = false;
     }
     if (this.reboundAt) this.strike = Math.min(this.strike,elapsed+1.14);
-    const reach = this.reboundAt ? 1-smooth((now-this.reboundAt)/.81) : smooth(this.age/this.wind);
-    const lift = elapsed<0 ? 154*(1-smooth((elapsed+.32)/.32)) : 0;
-    const base = c.parent, root = c.local(...c.jointRoot);
-    c.followRot = false;
-    c.scaleX = c.scaleY = 1.35+1.06*reach;
-    c.angle += angleDiff(c.angle,-.18)*reach;
-    const tip = c.local(0,32), at = c.local(...c.jointRoot);
-    const dx = root.x+(t.x-tip.x+at.x-root.x)*reach-base.x;
-    const dy = root.y+(t.y-lift-tip.y+at.y-root.y)*reach-base.y;
-    c.offX=(dx*base.cosA+dy*base.sinA)/base.scaleX;
-    c.offY=(-dx*base.sinA+dy*base.cosA)/base.scaleY;
+    const lift=smooth((this.age/this.wind-.4)*1.85);
+    const reach=this.reboundAt?1-smooth((now-this.reboundAt)/.7):lift;
+    const base=c.parent, dive=this.plunge;
+    const side=c.mirror?1:-1;
+    const shoulder=base.local(side*13,0);
+    const wrist=c.local(0,-31);
+    c.followRot=false;
+    c.scaleX=c.scaleY=1.14+(.44+.56*dive)*reach;
+    c.angle+=angleDiff(c.angle,-.18)*reach;
+    // 普通收爪时腕点贴肩。扑击时手指的判定中心抵达锁定位置，掌心向上抬后才抓拢。
+    const dx=clamp(t.x-shoulder.x,-134,134);
+    const windX=shoulder.x+dx;
+    const windY=shoulder.y+79+15*Math.sin(4*now);
+    const span=c.scaleY*63;
+    const hitX=t.x+c.sinA*span,hitY=t.y-c.cosA*span;
+    const x=wrist.x+(windX+(hitX-windX)*dive-wrist.x)*reach;
+    const y=wrist.y+(windY+(hitY-windY)*dive-wrist.y)*reach;
+    const root=c.local(...c.jointRoot), shifted=c.local(0,-31);
+    const rx=x+root.x-shifted.x-base.x, ry=y+root.y-shifted.y-base.y;
+    c.offX=(rx*base.cosA+ry*base.sinA)/base.scaleX;
+    c.offY=(-rx*base.sinA+ry*base.cosA)/base.scaleY;
     c.syncToParent();
+    if(this.warning) this.tetherWrist(c);
+    if(this.cord && now-this.cord.cut>.5) this.unthread();
   }
 
   private hands() {
     const {w,harbor} = this;
     if (this.move==='claw' && this.round!==this.lastClaw) {
       this.lastClaw = this.round;
-      this.claw = this.claws.find(a=>a.fallen===Infinity)?.part ?? null;
+      this.claw=this.claws.find(a=>a.fallen===Infinity && a.part.parent===this.bodies[1])?.part ?? null;
+      this.landedAt=0;
       this.gripAt = this.reboundAt = 0;
       if (!this.claw) this.start();
     }
@@ -425,8 +484,10 @@ export class PaperBattle extends PaperMotion {
       if (c.hp<=0) {
         this.dropClaw(a,true);
         if (c===this.claw) {
-          this.gripAt=0; this.reboundAt=w.t;
-          this.strike=Math.min(this.strike,Math.max(0,this.age-this.wind-this.warn)+.5);
+          this.unthread();
+          this.gripAt=0;
+          this.parry();
+          this.expose(1.92,'断爪 · 追龙首');
         }
         continue;
       }
@@ -548,7 +609,7 @@ export class PaperBattle extends PaperMotion {
       Math.abs(this.w.player.x-this.gap)<=75 ? '已避开龙尾 · 提防敌弹' : '避开龙尾，飞入青线间';
     else if (this.passage) h.data.hudHint = this.passage.crossed ? '已穿鳞 · 避开红鳞' :
       this.w.player.ink<1 ? '避开红鳞，穿青缝回墨' : '避开红鳞，穿青缝得分';
-    else if (this.warning && move==='claw') h.data.hudHint = '离开爪下红圈';
+    else if (this.warning && move==='claw') h.data.hudHint = '横划红绳，或飞出爪印';
     else if (this.shadow) h.data.hudHint = '纸龙潜云 · 离开原位';
     else if ((this.warning||this.active) && (move==='cloud'||move==='bite')) h.data.hudHint = '飞出朱线，避开龙口';
     else if (h.frame===2) h.data.hudHint = '龙口张开 · 瞄准金颊';
@@ -597,6 +658,7 @@ export class PaperBattle extends PaperMotion {
     this.enabled = this.shadow = false;
     this.pinMark = undefined;
     this.passage = undefined;
+    this.unthread();
     this.harbor.cut(this,false);
     this.tether = null;
     this.gripAt = this.reboundAt = 0;

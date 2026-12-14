@@ -58,6 +58,21 @@ export class PaperMotion {
   gap = 450;
   dir = 1;
   tailSet = false;
+  // 预告末尾才扑下。着地后可以抓住，也可能提前被笔锋截停。
+  reboundAt = 0;
+  private aborted?:Point;
+  get plunge() {
+    if(!this.enabled||this.move!=='claw'||this.aborted) return 0;
+    const fall=clamp((this.age-this.wind-this.warn+.59)/.59);
+    const back=this.reboundAt?smooth((this.w.t-this.reboundAt-.1)/.84):0;
+    return smooth(fall**1.6)*(1-back);
+  }
+  protected parry() {
+    this.aborted={x:this.head.x,y:this.head.y};
+    this.reboundAt=this.w.t;
+    this.age=this.wind+this.warn;
+    this.strike=1.04;
+  }
   warn = 1.15;
   wind = 1.34;
   strike = 1.4;
@@ -123,6 +138,8 @@ export class PaperMotion {
     this.move = this.phase === 3 ? 'fire' : moveset[this.round % moveset.length];
     this.dir = this.round++ % 2 ? -1 : 1;
     this.tailSet = false;
+    this.aborted=undefined;
+    this.reboundAt=0;
     // 失控后龙尾收紧就顺势横拦。仅缩短转身与收势，玩家读红线的时间不变。
     this.wind = this.phase===4 ? 1.08 : 1.34;
     this.rest = this.phase===4 ? .92 : 1.32;
@@ -132,6 +149,7 @@ export class PaperMotion {
     const p = this.w.player;
     this.target = {x:p.x, y:p.y};
     this.warn = this.paceMul * this.w.difficulty.warn * (this.move === 'tail' ? 1.35 : 1.06);
+    if (this.move==='claw') this.warn=this.paceMul*this.w.difficulty.warn*1.64;
     this.launch =
       this.move === 'cloud'
         ? { x: this.target.x >= 450 ? 65 : 835, y: 1090 }
@@ -168,6 +186,11 @@ export class PaperMotion {
     const tether = this.tether;
     const ahead = (n: number): Point => ({ x: h.x - Math.sin(h.angle) * n, y: h.y + Math.cos(h.angle) * n });
     if (tether) pos = this.tetherGoal(tether, dt);
+    else if (this.move==='claw' && (this.warning||this.active)) {
+      // 锁住旧机位，先提肩蓄势，再让颈腰、肩和掌沿同一条曲线扑到落点。回身走外弧。
+      this.dive(dt);
+      return;
+    }
     else if (t < this.wind) {
       // 各段首尾方向相接：先顺着龙头朝向飞出，到起手点时已经朝着出招方向，路线不原地折返。
       this.c1 ??= ahead(260);
@@ -237,6 +260,31 @@ export class PaperMotion {
       (this.warning || this.active) ? 2 : this.warning || this.tether ? 1 : 0;
     this.shadow = this.move === 'cloud' && t < this.wind + this.warn - .42;
   }
+  private dive(dt:number) {
+    const {head:h,launch:a,target,aborted}=this;
+    const side=target.x>450?-1:1;
+    const v=this.plunge;
+    const aim={x:target.x+side*147,y:clamp(target.y-35,197,1107)};
+    const retreat=this.reboundAt?smooth((this.clock-this.reboundAt)/.91):0;
+    const load=this.warning?Math.sin(Math.PI*clamp((this.age-this.wind)/(this.warn-.38))):0;
+    const goal=aborted ? mix(aborted,a,retreat) : mix(a,aim,v);
+    goal.y-=48*load;
+    goal.x+=side*(aborted?68:103)*Math.sin(Math.PI*retreat)-side*load*36;
+    const align=this.warning?1-Math.exp(-dt*11):1;
+    if(v>0 || aborted) {
+      h.x=goal.x; h.y=goal.y;
+    } else {
+      h.x+=(goal.x-h.x)*align; h.y+=(goal.y-h.y)*align;
+    }
+    const look=Math.atan2(target.y-a.y,target.x-a.x);
+    const face=look+wrap(PI*.5+.65*side-look)*v;
+    this.heading=wrap(face+side*Math.sin(retreat*PI)*(aborted?-.86:.67));
+    h.angle+=wrap(this.heading-PI*.5-h.angle)*(1-Math.exp(-dt*11));
+    this.speed=0;
+    this.lastGoal=goal;
+    h.frame=aborted?2:1;
+  }
+
   /** 出招开头的飞行方向，起手前的路线按它收尾。 */
   private lead(): Point {
     const d =
