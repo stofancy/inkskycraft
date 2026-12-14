@@ -70,7 +70,7 @@ async function attribution({starts, voices}) {
     assert.ok(row, 'public/audio/credits.html 缺少曲目 ' + id);
     return row[2] + ' · ' + row[3].replaceAll('<br>', ' / ').replace(/<a href="([^"]+)">([^<]+)<\/a>/g, '$2 $1');
   });
-  if (parts.some(p => p.includes('commons.wikimedia.org'))) parts.push('管弦乐录音 Musopen (CC0)');
+  if (parts.some(p => p.includes('commons.wikimedia.org'))) parts.push('管弦乐录音 Musopen（公有领域或 CC0，详见各曲来源）');
   if (parts.some(p => p.includes('freesound.org'))) parts.push('上述民族器乐选段经剪辑、调音与混合，CC BY 4.0 https://creativecommons.org/licenses/by/4.0/');
   parts.push('拟音 Freesound、Versilian Community Sample Library (CC0)');
   const cast = {xiaoman:'小满', worker:'工头', kun:'衡天'};

@@ -1,12 +1,13 @@
 // 长曲在切换时流式播放，短音和角色语音共用解码缓存。
 import type { MusicId, Sfx } from '../types';
 
-interface Track { name: string; bpm: number; loop: boolean }
+interface Track { name: string; bpm: number; loop: boolean; dawnInterlude?: boolean }
 export const MUSIC_MAP: Record<MusicId, Track> = {
   title: { name: '墨空', bpm: 72, loop: true },
   stage1: { name: '晓山返笔', bpm: 116, loop: true },
-  paper: { name: '纸龙巡检', bpm: 120, loop: true },
-  raid: { name: '吞桥兽', bpm: 132, loop: true },
+  paper: { name: '纸龙巡检', bpm: 120, loop: true, dawnInterlude: true },
+  ashes: { name: '逆鳞 · 纸龙失控', bpm: 144, loop: true, dawnInterlude: true },
+  raid: { name: '吞桥兽', bpm: 132, loop: true, dawnInterlude: true },
   race: { name: '百灯竞渡', bpm: 142, loop: false },
   stage2: { name: '灯河还名', bpm: 96, loop: true },
   stage3: { name: '云垣断律', bpm: 132, loop: true },

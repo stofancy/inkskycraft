@@ -637,7 +637,7 @@ export class PaperBattle extends PaperMotion {
       this.register = new PaperRegister(w,h,this.harbor);
     }
     if (phase===4) {
-      w.music('raid', .48);
+      w.music('ashes', .48);
       w.sfx('boss:paper_open');
     }
     try {

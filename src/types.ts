@@ -285,7 +285,7 @@ export type Sfx =
   | `move:${MoveId}`;
 
 export type MusicId =
-  | 'title' | 'stage1' | 'stage2' | 'stage3' | 'raid' | 'paper' | 'race'
+  | 'title' | 'stage1' | 'stage2' | 'stage3' | 'raid' | 'paper' | 'ashes' | 'race'
   | 'boss' | 'mirage' | 'kun' | 'finalboss' | 'clear' | 'gameover' | 'ending';
 
 export interface BeatInfo {

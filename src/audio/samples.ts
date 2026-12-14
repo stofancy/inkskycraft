@@ -132,7 +132,7 @@ export class SampleAudio {
     this.status['music:' + id] = 'idle';
   }
 
-  private get inDawnInterlude() { return this.track?.id === 'raid' || this.track?.id === 'paper'; }
+  private get inDawnInterlude() { return this.track && MUSIC_MAP[this.track.id].dawnInterlude; }
 
   private releaseIdleDecks() {
     // 断桥和纸龙战后回到原乐句。离线混音用的是预解码缓存，无媒体播放器可回收。
