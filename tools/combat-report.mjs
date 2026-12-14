@@ -75,8 +75,13 @@ function phase(b, index) {
   if (actual < 0) lines.push('  【计账偏差】余血与绕过量之和超过总血量');
   else if (Math.abs(delta) > .005 * (hits.length + 2) + 1e-8)
     lines.push('  【计账偏差】来源合计 ' + fmt(total) + '，比实扣' + (delta > 0 ? '多 ' : '少 ') + fmt(Math.abs(delta)));
-  const events = notes(b.events).filter(n => /换色|火力|升至|泼墨|失去一命|续关/.test(n.label));
-  if (events.length) lines.push('  段内战斗时间　' + events.map(n => time(n.at) + ' ' + n.label).join('　'));
+  // 与游戏内的时间线一致。拆件和截招经常决定战斗长度，不能只保留升级和泼墨。
+  const events = notes(b.events).slice(-100);
+  if (events.length) {
+    if (events.length === 100) lines.push('  （仅列最近 100 条事件）');
+    for (const [i,n] of events.entries())
+      lines.push((i ? '　　　　　　　' : '  段内战斗时间　') + time(n.at) + ' ' + n.label);
+  }
   return lines;
 }
 
@@ -93,6 +98,8 @@ export function combatReport(run) {
   if (number(run.started) && run.started < 8.64e15) stats.unshift(new Date(run.started).toLocaleString('zh-CN', { hour12:false }));
   for (const [key, label] of [['kills','击破'], ['hits','掉命'], ['casts','泼墨']])
     if (number(run[key])) stats.push(label + ' ' + run[key]);
+  if (Number.isInteger(run.dropSeed) && run.dropSeed >= 0 && run.dropSeed <= 0xffffffff)
+    stats.push('掉落种子 ' + run.dropSeed);
   lines.push(stats.join('　'));
   for (const [i, bar] of run.bars.entries()) lines.push('', ...phase(bar, i+1));
   if (!run.bars.length) lines.push('尚无首领血条记录。收尾封印不单独计时。');

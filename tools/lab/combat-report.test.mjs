@@ -110,3 +110,12 @@ test('超时补救另计实操，保持限时内余血和伤害，无补救的�
   assert.throws(() => report({ ...timed, recovery:{ result:'active', inputSeconds:-1 } }));
   assert.throws(() => report({ ...bar, recovery:{ result:'completed', inputSeconds:2 } }));
 });
+
+test('保留纸龙拉钩、截印和拆件归因，装备没有改变的阶段也能追溯', () => {
+  const events = ['钩住云梭','横断锁链','官印落船','拆掉雷锤 · 本体扣 411.4 · 部件受伤 笔墨 63.49、援雷 42.27']
+    .map((label, i) => ({ at:i / 2, label }));
+  const s = combatReport({ ...run, dropSeed:3918500348, bars:[{ ...bar, events }] });
+  assert.match(s, /掉落种子 3918500348/);
+  assert.match(s, /段内战斗时间　0.00 秒 钩住云梭\s+0.50 秒 横断锁链\s+1.00 秒 官印落船\s+1.50 秒 拆掉雷锤.*援雷 42.27/);
+  assert.doesNotMatch(s, /计账偏差/);
+});
