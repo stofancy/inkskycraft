@@ -8,7 +8,7 @@ import { TEST_CHECKPOINTS } from '../stages/checkpoints';
 
 const source: Record<HitKind, string> = {
   red: '火羽', blue: '光束', purple: '雷弧', missile: '追踪矢', ink: '笔墨',
-  companion: '伙伴', mantra: '泼墨', burn: '灼烧', counter: '反击', neutral: '其他',
+  companion: '伙伴', mantra: '泼墨', burn: '灼烧', counter: '反击', mechanism: '机关', neutral: '其他',
 };
 const arts = new Map([...TALENTS, ...NINE_ARTS].map(t => [t.id, t.name]));
 const result = { active: '交战中', broken: '击破', survived: '撑过', cut: '解围', left: '中断' };
@@ -49,16 +49,26 @@ function phaseTitle(bar: BarLog) {
   return bar.name.startsWith(bar.boss + ' · ') ? bar.name.slice(bar.boss.length + 3) : bar.name;
 }
 
+function phaseResult(bar: BarLog) {
+  if (!bar.offer) return result[bar.result];
+  return bar.result === 'active' ? '选印中' : bar.result === 'broken' ? '已取印' : '未取印';
+}
+
 function segment(parent: HTMLElement, bar: BarLog) {
   const section = add(parent, 'section');
   const head = add(section, 'h3');
   add(head, 'span', '', bar.boss + ' · 第 ' + bar.phase + ' 段　' + phaseTitle(bar));
-  add(head, 'b', '', result[bar.result]);
+  add(head, 'b', '', phaseResult(bar));
   const times = add(section, 'div', 'log-times');
   add(times, 'strong', '', '实操 ' + seconds(bar.inputSeconds));
   add(times, 'span', '', '战斗 ' + seconds(bar.seconds));
+  if (bar.offer) {
+    add(times, 'span', '', '选印不计伤害');
+    return;
+  }
   add(times, 'span', '', '余血 ' + points(bar.remaining) + ' / ' + points(bar.hp));
 
+  if (bar.bypassed) add(section, 'p', 'log-key', '封住机关时剩余的 ' + points(bar.bypassed) + ' 点血量不计入伤害。');
   const damage = Object.entries(bar.damage).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   const total = damage.reduce((sum, [, n]) => sum + n, 0);
   add(section, 'h4', '', '本段伤害　' + (total ? points(total) + ' · 各来源占比' : '暂无伤害'));
@@ -103,7 +113,7 @@ function display(parent: HTMLElement, run: CombatLog) {
           const cell = add(summary, 'div');
           add(cell, 'span', '', phaseTitle(bar) || '第 ' + bar.phase + ' 段');
           add(cell, 'strong', '', seconds(bar.inputSeconds));
-          add(cell, 'span', '', result[bar.result]);
+          add(cell, 'span', '', phaseResult(bar));
         }
       }
       for (const bar of bars.reverse()) segment(parent, bar);

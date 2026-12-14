@@ -101,6 +101,7 @@ export function* dismantle(g:G,body:Enemy,parts:Enemy[],kind:'chain'|'hinge'|'lo
   }
   mark(body,kind,parts);
   body.data.objective=true;
+  body.data.combatTargets=parts;
   const broken=yield* g.phase(body,phase,function*(){
     g.fork(attack());
     g.fork(lineUp(g,parts));
@@ -111,6 +112,7 @@ export function* dismantle(g:G,body:Enemy,parts:Enemy[],kind:'chain'|'hinge'|'lo
     g.player.ink=Math.max(.7,g.player.ink);
     yield* monitor(false);
   }
+  body.data.combatTargets=undefined;
   body.data.objective=false;
   body.data.cue=body.data.hudHint=undefined;
 }
@@ -140,7 +142,7 @@ export function* expose(g:G,body:Enemy,target:Enemy,phase:PhaseOpts,attack:()=>C
       target.data.weakLabel=tower ? '塔心' : '实珠 · 双波纹';
       target.data.weakWeapon='blue';
       target.glow=1.65;target.alpha=1;
-      if(breach)g.damage(target,target.maxHp*breach,target.x,target.y,true,'ink');
+      if(breach)g.damage(target,target.maxHp*breach,target.x,target.y,true,'ink','mechanism');
       if(target.hp>0){
         mark(body,tower ? 'heart' : 'phantom',tower ? [target] : opts.phantoms??[]);
         if(armed)g.fork(attack());
@@ -185,6 +187,7 @@ export function* expose(g:G,body:Enemy,target:Enemy,phase:PhaseOpts,attack:()=>C
   const broken=yield* g.phase(body,phase,function*(){
     target.phaseLock=true;
     target.hp=target.maxHp=body.maxHp;
+    body.data.combatTargets=[target];
     if(opts.final)body.data.finalLock=target;
     if(opts.boat){
       const turned=yield* turnTide(g,opts.boat,target,!tower);
@@ -195,6 +198,7 @@ export function* expose(g:G,body:Enemy,target:Enemy,phase:PhaseOpts,attack:()=>C
     yield* life(true);
   });
   if(!broken)yield* life(false);
+  body.data.combatTargets=undefined;
   body.data.objective=false;
   body.data.hudHint=undefined;
 }

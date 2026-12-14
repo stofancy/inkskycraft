@@ -767,6 +767,8 @@ export class World implements G {
     else e.hp -= actual;
     if (pool === this.bossE || (e.def.sprite === 'pd-register' && e.data.paperOwner === this.bossE)) {
       this.journal.hit(kind, before - Math.max(0,pool.hp));
+    } else if (this.bossE?.data.combatTargets) {
+      this.journal.hitPart(e, kind, before - Math.max(0, pool.hp));
     }
     if (primary) this.lastWeaponTarget = e;
     e.lastDamageSource = source;

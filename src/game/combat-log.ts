@@ -3,7 +3,7 @@ import type { Enemy } from './enemy';
 import type { Difficulty } from '../core/difficulty';
 import type { WeaponColor } from '../types';
 
-export type HitKind = WeaponColor | 'missile' | 'ink' | 'companion' | 'mantra' | 'burn' | 'counter' | 'neutral';
+export type HitKind = WeaponColor | 'missile' | 'ink' | 'companion' | 'mantra' | 'burn' | 'counter' | 'neutral' | 'mechanism';
 export interface CombatKit {
   weapon: WeaponColor;
   power: number;
@@ -22,6 +22,8 @@ export interface BarLog {
   name: string;
   hp: number;
   remaining: number;
+  offer?: boolean;
+  bypassed?: number;
   seconds: number;
   inputSeconds: number;
   result: 'active' | 'broken' | 'survived' | 'cut' | 'left';
@@ -73,9 +75,11 @@ function valid(run: CombatLog): boolean {
     && Math.abs(run.started) < 8.64e15 && kit(run.kit) && notes(run.changes)
     && Array.isArray(run.bars) && run.bars.length <= 60 && run.bars.every(b => b && short(b.boss) && short(b.name)
       && [b.phase,b.hp,b.remaining,b.seconds,b.inputSeconds].every(Number.isFinite) && kit(b.kit)
+      && (b.offer === undefined || typeof b.offer === 'boolean')
+      && (b.bypassed === undefined || Number.isFinite(b.bypassed))
       && ['active','broken','survived','cut','left'].includes(b.result) && notes(b.events)
       && b.damage && typeof b.damage === 'object' && !Array.isArray(b.damage)
-      && Object.keys(b.damage).every(k => ['red','blue','purple','missile','ink','companion','mantra','burn','counter','neutral'].includes(k))
+      && Object.keys(b.damage).every(k => ['red','blue','purple','missile','ink','companion','mantra','burn','counter','neutral','mechanism'].includes(k))
       && Object.values(b.damage).every(n => Number.isFinite(n) && n >= 0));
 }
 
@@ -102,6 +106,12 @@ export function readCombatLogs(): { runs: CombatLog[]; persistent: boolean } {
   for (const run of runs) if (run.status === 'active' && run.id !== currentId) {
     run.status = 'left';
     for (const bar of run.bars) if (bar.result === 'active') bar.result = 'left';
+  }
+  // 旧版把择印结束的 1 点占位值记成了伤害。只修正读取副本。
+  for (const run of runs) for (const bar of run.bars) if (bar.name === '三垣择一' && !bar.offer) {
+    bar.offer = true;
+    bar.hp = bar.remaining = 0;
+    bar.damage = {};
   }
   return { runs, persistent };
 }
@@ -196,6 +206,10 @@ export class CombatJournal {
     this.bar = { boss:boss.def.boss?.name ?? boss.def.name ?? boss.def.sprite, phase:boss.data.phase, name,
       hp:boss.maxHp, remaining:boss.hp, seconds:0, inputSeconds:0, kit:loadout(this.w), result:'active',
       events:[], damage:{} };
+    if (boss.data.offer) {
+      this.bar.offer = true;
+      this.bar.hp = this.bar.remaining = 0;
+    }
     this.run.bars.push(this.bar);
     if (this.run.bars.length > 60) this.run.bars.shift();
     this.save();
@@ -230,9 +244,17 @@ export class CombatJournal {
     this.note(school[this.w.player.weapon] + (rescue ? ' · 决死泼墨' : ' · 泼墨'));
   }
 
+  // 雷鼓、三垣各阵眼和水路锁具按各自血量折算到主血条。未登记的挂件不算。
+  hitPart(part: Enemy, kind: HitKind, amount: number) {
+    const parts: Enemy[] | undefined = this.boss?.data.combatTargets;
+    if (!this.bar || !parts?.includes(part)) return;
+    const total = parts.reduce((n,p) => n + p.maxHp, 0);
+    if (total > 0) this.hit(kind, amount * this.bar.hp / total);
+  }
+
   hit(kind: HitKind, amount: number) {
     const b = this.bar;
-    if (!b || !(amount > 0)) return;
+    if (!b || b.offer || !(amount > 0)) return;
     b.damage[kind] = (b.damage[kind] ?? 0) + amount;
   }
 
@@ -252,11 +274,25 @@ export class CombatJournal {
     const b = this.bar;
     b.inputSeconds = hundredth(this.elapsed - this.inputAt);
     b.seconds = hundredth(this.w.t - this.at);
+    if (b.offer) return;
+    const parts: Enemy[] | undefined = this.boss.data.combatTargets;
+    if (parts) {
+      // 同步读取部件，避开主血条晚一帧更新和塔链向上取整。封锁时未打掉的余量单列。
+      const scale = b.hp / parts.reduce((n,p) => n + p.maxHp, 0);
+      let live = 0, bypassed = 0;
+      for (const p of parts) {
+        if (p.dead) bypassed += Math.max(0,p.hp);
+        else live += Math.max(0,p.hp);
+      }
+      b.remaining = hundredth(live * scale);
+      if (bypassed > 0) b.bypassed = hundredth(bypassed * scale);
+      return;
+    }
     b.remaining = hundredth(Math.max(0,this.boss.hp));
     // 铜雀卸翼、破印等关卡事件会直接改动主血条，不经过普通的命中结算。
     if (b.result === 'active' && !this.boss.data.objective) {
       const other = b.hp - b.remaining - Object.values(b.damage).reduce((n,v)=>n+v,0);
-      if (other > .05) this.hit('neutral',other);
+      if (other > .05) this.hit('mechanism',other);
     }
   }
 

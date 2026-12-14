@@ -256,7 +256,7 @@ function* windup(g: G, n: Enemy, volley: SignVolley, beams: Laser[]): Co {
       if (n.dead || !n.parent) return;
       g.fx.shockwave(n.x, n.y, 196, 5, .43);
       if (wing && !wing.dead && (yield* pinWing(g,n,wing))) return;
-      g.damage(n.parent, n.parent.maxHp * .09, n.x, n.y, true, 'ink');
+      g.damage(n.parent, n.parent.maxHp * .09, n.x, n.y, true, 'ink', 'mechanism');
       return;
     }
     seen = stroke;

@@ -200,6 +200,7 @@ export const Leigong: EnemyDef = {
     g.fork(drum.tween('offRot', PI, .66));
     yield* drum.tween('offY', 175, .66, 'outBack');
     drum.invulnerable = drum.data.decorative = false;
+    e.data.combatTargets = [drum];
     e.data.objective = true;
     const broken = yield* g.phase(e, { hp: 720, time: DRUM_TIME, name: '鼓心原签' }, function* () {
       g.fork((function* (): Co {
@@ -240,6 +241,7 @@ export const Leigong: EnemyDef = {
         drum.glow = 1;
       }
     });
+    e.data.combatTargets = undefined;
     e.data.objective = false;
     if (broken) {
       g.caption('雷公', '看原签。下城出墨，只为救急。', 2.4);

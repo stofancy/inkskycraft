@@ -80,7 +80,7 @@ function* returnSeals(g:G,heart:Enemy,boat:Enemy,count:number):Co {
     if(heart.hp<=0)break;
     g.sfx('boss_part',{vol:.72});
     g.fx.shockwave(heart.x,heart.y,186,4,.38);
-    g.damage(heart,.2*heart.maxHp,heart.x,heart.y,true,'ink');
+    g.damage(heart,.2*heart.maxHp,heart.x,heart.y,true,'ink','mechanism');
   }
   heart.data.launch=undefined;
   boat.vy=215;

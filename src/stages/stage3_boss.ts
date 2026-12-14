@@ -290,7 +290,7 @@ function* swallow(g: G, body: Enemy, ally?: Enemy): Co {
         body.data.weakLabel = '吸口反噬';
         g.sfx('counter_success');
         g.fx.shockwave(x, 455, 275, 9, .55);
-        g.damage(body, body.maxHp * .22, x, 455, false, 'ink');
+        g.damage(body, body.maxHp * .22, x, 455, false, 'ink', 'mechanism');
         g.clearBullets();
       } else {
         body.data.weakLabel = '再躲一次';
@@ -506,6 +506,7 @@ function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
       g.fx.shockwave(n.x, n.y, 380, 9, .55);
     }
   }
+  body.data.combatTargets = nodes;
   body.data.objective = true;
   const broken = yield* g.phase(body, { hp: 900, time: 28, name: '三垣逆转' }, () => expose(false));
   if (!broken) {
@@ -514,6 +515,7 @@ function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
     g.caption('墨鸢', '风停了。飞进金圈或圈住阵眼，再开火！', 3);
     yield* expose(true);
   }
+  body.data.combatTargets = undefined;
   body.data.objective = false;
 }
 

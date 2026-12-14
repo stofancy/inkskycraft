@@ -41,7 +41,7 @@ const [bar] = run.bars;
 assert.deepEqual(bar.kit.crewLevels, { 赤燕: 1 });
 assert.deepEqual(run.kit.crewLevels, { 赤燕: 2 });
 assert.equal(run.kit.weapon, 'blue');
-assert.deepEqual([bar.seconds, bar.inputSeconds, bar.damage.neutral], [3, 5, 5]);
+assert.deepEqual([bar.seconds, bar.inputSeconds, bar.damage.mechanism], [3, 5, 5]);
 assert.deepEqual(bar.events.map(e => e.label), run.changes.map(e => e.label));
 assert.deepEqual(run.changes.map(e => e.at), [5, 5, 5]);
 assert.deepEqual(bar.events.map(e => e.at), [3, 3, 3]);
@@ -51,6 +51,60 @@ assert.deepEqual([stale.status, stale.bars[0].result], ['left', 'left']);
 assert.equal(readCombatLogs().runs[0].status, 'active');
 
 log.close('left');
+const last = () => readCombatLogs().runs[0].bars.at(-1);
+function objective(name, hp, parts) {
+  boss.data = { phase: 2, objective: true, combatTargets: parts };
+  boss.hp = boss.maxHp = hp;
+  log.open(boss, name);
+}
+const heart = { maxHp: 500, hp: 500 };
+objective('取回原契', 500, [heart]);
+heart.hp -= 100;
+log.hitPart(heart, 'mechanism', 100);
+log.hitPart({}, 'ink', 100); // 虚珠和其他挂件不能进入实珠血量。
+heart.hp -= 40;
+log.hitPart(heart, 'blue', 40);
+log.save();
+log.close('survived');
+assert.deepEqual(last().damage, { mechanism: 100, blue: 40 });
+assert.equal(last().remaining, 360, '等待结束不能清空机关余血');
+
+const eyes = Array.from({ length: 3 }, () => ({ maxHp: 145, hp: 145 }));
+objective('三垣逆转', 900, eyes);
+eyes[0].hp = -80;
+eyes[0].dead = true;
+log.hitPart(eyes[0], 'red', 145);
+eyes[1].hp /= 2;
+log.hitPart(eyes[1], 'mantra', 72.5);
+log.save();
+assert.deepEqual(last().damage, { red: 300, mantra: 150 });
+assert.equal(last().remaining, 450);
+log.close('left');
+
+const chain = { maxHp: 120, hp: 120 };
+objective('拆链', 240, [chain]);
+chain.hp = 90;
+log.hitPart(chain, 'purple', 30);
+chain.dead = true;
+log.close('cut');
+assert.deepEqual(last().damage, { purple: 60 });
+assert.equal(last().bypassed, 180);
+assert.equal(last().remaining, 0);
+
+objective('查封令', 256);
+boss.hp = 128;
+log.hit('ink', 128);
+log.save();
+log.close('left');
+assert.deepEqual(last().damage, { ink: 128 });
+boss.data = { offer: {}, phase: 4 };
+boss.hp = boss.maxHp = 1;
+log.open(boss, '三垣择一');
+boss.hp = 0;
+log.close('broken');
+assert.equal(last().offer, true);
+assert.deepEqual(last().damage, {});
+assert.equal(last().hp, 0);
 world.kills = 85;
 log.save();
 world.returnTrip = {};
@@ -104,4 +158,4 @@ const privatePage = await load('private');
 new privatePage.CombatJournal(world).start('演武');
 assert.equal(privatePage.readCombatLogs().persistent, false);
 assert.equal(privatePage.readCombatLogs().runs[0].mode, '演武');
-console.log('通过：战斗与实操计时、换色和成长、刷新、六局上限、缓存与跨页、损坏数据、写满与禁用存储。');
+console.log('通过：机关扣血与折算、封解和选印、战斗与实操计时、换色和成长、刷新、六局上限、缓存与跨页、损坏数据、写满与禁用存储。');

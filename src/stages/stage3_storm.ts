@@ -127,7 +127,7 @@ export function* strikePart(g:G,target:Enemy):Generator<unknown,boolean,unknown>
   p.data.linkTo=target.id;
   try {
     if(yield* chargePillar(p,g,3.3,1.3,target)){
-      g.damage(target,190,target.x,target.y,false,'ink');
+      g.damage(target,190,target.x,target.y,false,'ink','mechanism');
       g.clearBullets(true);
       return true;
     }

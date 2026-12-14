@@ -69,7 +69,7 @@ export function* escortPearl(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
           g.fork(jewel.tween('offY',240,.48,'outBack'));
           g.fork(boat.moveBy(0,22,.26,'outQuad'));
           g.clearBullets(true);
-          g.damage(jewel,jewel.maxHp*.23,jewel.x,jewel.y,true,'ink');
+          g.damage(jewel,jewel.maxHp*.23,jewel.x,jewel.y,true,'ink','mechanism');
           yield* g.wait(.94);
           body.data.hudHint='射击实珠';
           fireAt=g.t+1.5;
@@ -154,7 +154,7 @@ export function sendBoats(g:G,targets:Enemy[],label:string,first=1) {
       if(!n.dead){
         n.data.byBoat=true;
         g.fx.burst(n.x,n.y,16,140,[1.7,1.2,.45]);
-        g.damage(n,n.hp,n.x,n.y,true,'ink');
+        g.damage(n,n.hp,n.x,n.y,true,'ink','mechanism');
       }
       boat.data.escortTarget=undefined;
       boat.vx=boat.x<450 ? 110 : -110;
