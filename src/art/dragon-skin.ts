@@ -1,0 +1,141 @@
+// 竹篾给定龙身轮廓。一整幅山水蒙在弯曲的骨架上，折鳞、封签和背鳍沿同一根脊柱生长。
+import { clamp, TAU } from '../core/math';
+import type { Enemy } from '../game/enemy';
+import type { Renderer } from '../gl/renderer';
+import type { PaperBattle } from '../stages/paper-battle';
+
+export const ease=(v:number)=>{const s=clamp(v,0,1); return s*s*(3-2*s);};
+export const ivory=[1,1,1];
+export const relayLight=(p:Enemy,t:number)=>Math.max(0,1-Math.abs(t-(p.data.relayAt??-1)-.06)/.118);
+
+const STEPS=10;
+interface Ring {
+  x:number; y:number; z:number;
+  tx:number; ty:number; bank:number; radius:number;
+}
+const spine:Ring[]=[];
+function hermite(a:number,b:number,c:number,d:number,t:number) {
+  return b+.5*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)));
+}
+
+// 弯曲处共用横截面，节与节之间不会跳纹。首尾错开纵深，回身时前一弯从后一弯上面越过。
+function bend(b:PaperBattle,t:number,motion:number) {
+  const points=b.spine.p, n=b.bodies.length;
+  for(let i=0;i<=n;i++) {
+    const a=points[i-1]??b.head, p=points[i], c=points[i+1]??p, d=points[i+2]??c;
+    for(let j=0;j<(i===n?1:STEPS);j++) {
+      const v=j/STEPS, s=i+v, at=i*STEPS+j;
+      const k=spine[at]??(spine[at]={x:0,y:0,z:0,tx:0,ty:0,radius:0,bank:0});
+      k.x=hermite(a.x,p.x,c.x,d.x,v);
+      k.y=hermite(a.y,p.y,c.y,d.y,v);
+      k.z=85-16*s+(32+12*motion)*Math.sin(s*1.07-t*1.91)*ease(s*.67);
+      k.radius=(40+4*Math.sin(.76*s)-24*Math.pow(s/n,1.8))*(1+.034*motion*Math.cos(s*2.2-t*3));
+      k.bank=.18+.47*motion*Math.sin(s*.92-t*1.58);
+    }
+  }
+  for(let i=0;i<=n*STEPS;i++) {
+    const k=spine[i], a=spine[Math.max(0,i-1)], c=spine[Math.min(n*STEPS,i+1)];
+    const dx=c.x-a.x, dy=c.y-a.y, len=Math.hypot(dx,dy)||1;
+    k.tx=dx/len; k.ty=dy/len;
+  }
+}
+
+// 纸鳍顺流而伏，转弯时外侧张开，内侧随竹篾收拢。
+function fins(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
+  const m=r.relief, p=b.bodies[i], skin=r.atlas.get('pd-scroll-parts');
+  const ash=p.data.curl||0, fade=1-ease(ash*1.55);
+  if(fade<=0) return;
+  for(const side of [-1,1]) for(let j=0;j<2;j++) {
+    const q=(i*STEPS+1+j*5), k=spine[q], l=spine[q+4];
+    const turn=clamp((k.tx*l.ty-k.ty*l.tx)*side,-.56,.56);
+    const fan=motion*Math.sin(5.6*t-i*2.4-j*1.2+side);
+    const flick=1+turn*.57+fan*.15;
+    const length=k.radius*(2.44+.36*side+.19*fan);
+    const height=k.radius*(side===1?1.66:1.05)*flick;
+    const tint=side===1?ivory:[.58,.8,.78];
+    m.pose(k.x,k.y,Math.atan2(k.ty,k.tx),1,tint,p.alpha*fade,p.flash*.22,0);
+    m.grid(skin,0,7,4,(u,v)=>{
+      const tip=u*u;
+      const y=side*(k.radius*.71+height*((.72-v)+.09*tip*fan)+turn*length*tip*.37);
+      const z=k.z+k.radius*(.33-.45*v+.18*Math.sin(7*u-v*4)+.3*tip*fan);
+      m.point(.5+.5*u,.5+.5*v,u*length,y,z);
+    });
+  }
+}
+
+// 里层的朱砂被掀开的金边包住。只在可打时亮起，热浪和命中光都走纸面自身的坐标。
+function mountSeal(r:Renderer,b:PaperBattle,i:number,open:number,fire:number,t:number) {
+  const p=b.bodies[i], k=spine[i*STEPS+STEPS/2], m=r.relief;
+  const scroll=r.atlas.get('pd-xuan'), face=r.atlas.get('pd-scroll-face');
+  const w=Math.max(20,k.radius*.69), h=w*1.33;
+  const flicker=.7+.25*Math.sin(t*7.2+i*.5);
+  const alpha=p.alpha*ease(open*5);
+  m.pose(k.x,k.y,Math.atan2(k.ty,k.tx)+Math.PI*.5,1,ivory,alpha,p.flash*.57);
+  for(const side of [-1,1]) {
+    const angle=1.23*open, cs=Math.cos(angle), sn=Math.sin(angle);
+    m.grid(scroll,0,5,8,(u,v)=>{
+      const end=1-Math.abs(2*v-1)**1.66;
+      const x=w*(1.38-.12*v), out=w*1.56*end*u;
+      const z=k.z+k.radius*.54+6*(1-u)+sn*out;
+      const gold=1.64*ease((u-.66)*3)*fire;
+      m.point(i*.086+.09*u,.43+.24*v,side*(x+out*(.48-cs)),(v-.5)*h*2.41,z,gold,.62*gold,.23*gold);
+    });
+  }
+  // 印纹也印在龙的额上。折口盖在下层卷面上，中央随呼吸鼓起。
+  m.grid(face,0,10,12,(u,v)=>{
+    const x=u*2-1, y=v*2-1;
+    const dx=x*w*(.92-.21*y*y)*open;
+    const z=k.z+k.radius+6+open*(7-8*x*x-4*y*y);
+    const edge=ease((Math.max(Math.abs(x),Math.abs(y))-.68)*4.7);
+    const light=(.25+.43*flicker+edge*1.52)*fire;
+    m.point(.24+.114*u,.331+.14*v,dx,y*h,z,light,.52*light,.043*light);
+  });
+}
+
+function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
+  const m=r.relief, p=b.bodies[i], d=p.data;
+  if(p.dead || p.alpha<=0) return;
+  const active=b.enabled && d.paperOpen && d.lampLeft>0 && (b.phase<4||d.hot);
+  const warn=b.enabled && d.warning;
+  const open=active?1:warn?.35:0;
+  const ash=d.curl||0, fire=(b.phase===4&&b.enabled ? d.heat??0:0);
+  const hot=d.danger&&b.enabled?1:0, relay=relayLight(p,t);
+  const alpha=p.alpha, stock=r.atlas.get('pd-xuan');
+  fins(r,b,i,t,motion);
+  m.pose(0,0,0,1,p.tint,alpha,p.flash*.49,ash,1,0,true);
+  m.grid(stock,0,24,STEPS,(u,v)=>{
+    const k=spine[i*STEPS+Math.round(v*STEPS)], s=i+v;
+    const a=(u-.5)*TAU+k.bank;
+    const fold=1-.032*Math.cos(TAU*s*3)+.012*Math.cos(10*a-s*4);
+    const radius=k.radius*fold;
+    const sin=Math.sin(a), cos=Math.cos(a);
+    const along=Math.sin(v*Math.PI), rim=Math.max(0,.38-cos)*along;
+    const lift=hot*rim*6+ash*v*33;
+    const x=(radius+lift)*sin, z=k.z+cos*radius+ash*lift;
+    const through=along*(.13+fire*.97+open*.66+hot*.76+relay*1.65)+.75*hot*rim+ash*2;
+    m.point(s/b.bodies.length,u,k.x-k.ty*x,k.y+k.tx*x,z,through,through*(hot?.126:.43),through*.046);
+  });
+  if(open) mountSeal(r,b,i,open,active?1:.38,t);
+}
+
+function plume(r:Renderer,b:PaperBattle,t:number,motion:number) {
+  const p=b.tail, m=r.relief, k=spine[b.bodies.length*STEPS];
+  if(p.dead || p.alpha<=0) return;
+  const fire=b.move==='tail' && (b.warning||b.active)?1:0;
+  const size=152+37*fire;
+  m.pose(k.x,k.y,p.angle,1,p.tint,p.alpha,p.flash*.46,p.data.curl||0);
+  m.grid(r.atlas.get('pd-scroll-parts'),0,11,14,(u,v)=>{
+    const flow=motion*(Math.sin(4.4*t-6*v)*16+p.offRot*32)*v*v;
+    const side=u-.56;
+    const width=size*(.77+.18*v+fire*.24);
+    const z=k.z+Math.cos(17*side+v*4)*12+v*flow*.6;
+    const light=fire*v*v;
+    m.point(u*.5,(v+1)*.5,side*width+flow,(v-.108)*size,z,light,light*.18,0);
+  });
+}
+
+export function paperSkin(r:Renderer,b:PaperBattle,t:number,motion:number) {
+  bend(b,t,motion);
+  plume(r,b,t,motion);
+  for(let i=b.bodies.length-1;i>=0;i--) section(r,b,i,t,motion);
+}

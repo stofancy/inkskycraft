@@ -55,7 +55,6 @@ export function crossesChain(points:readonly number[],line:readonly number[]) {
 
 export class PaperHarbor {
   readonly ship:Enemy;
-  readonly kites:Enemy[];
   covers:Cover[] = [];
   chain:Chain | null = null;
   durability = 100;
@@ -70,7 +69,6 @@ export class PaperHarbor {
   constructor(private w:World) {
     this.ship = this.prop('pd-ship',257,1220);
     this.ship.data.crew = cloudCrew(w);
-    this.kites = [-1,1].map(()=>this.prop('e_kite',0,0,.72));
     this.seen = w.brush.released;
     this.terrain();
   }
@@ -128,16 +126,6 @@ export class PaperHarbor {
       const bridge=c.part.def.sprite==='pd-bridge';
       w.sfx(bridge?'explode_m':'explode_s',{pan:(c.hitX-450)/570});
       if (this.covers.every(v=>v.part.dead)) this.nextCover = w.t+3;
-    }
-  }
-
-  entrance(h:Enemy,k:number) {
-    for (const [i,p] of this.kites.entries()) {
-      const side=i?1:-1, span=152+158*Math.sin(k*Math.PI)**2;
-      p.x=h.x+side*span*h.cosA+span*.66*h.sinA;
-      p.y=h.y+side*span*h.sinA-span*.66*h.cosA;
-      p.angle=h.angle+Math.PI+side*.4;
-      p.alpha = clamp((1-k)*4,0,1);
     }
   }
 
@@ -253,6 +241,6 @@ export class PaperHarbor {
   }
 
   dispose() {
-    for (const e of [this.ship,...this.kites,...this.covers.map(c=>c.part)]) this.w.remove(e);
+    for (const e of [this.ship,...this.covers.map(c=>c.part)]) this.w.remove(e);
   }
 }

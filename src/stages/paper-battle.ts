@@ -239,10 +239,12 @@ export class PaperBattle extends PaperMotion {
         c.alpha = clamp(1-t/1.15,0,1);
       } else {
         const [x,y] = c.parent!.info.anchors[a.side<0?'clawL':'clawR'];
-        c.offX=x; c.offY=y;
+        const fore=c.parent===this.bodies[1];
+        const stride=Math.sin(w.t*2.57+a.side+(fore?0:2.8));
+        c.offX=x*(fore?2.21:2.07); c.offY=y-6+stride*11;
         c.followRot = true;
-        c.scaleX = c.scaleY = 1.35;
-        c.offRot = -a.side*(.7+.09*Math.sin(w.t*2));
+        c.scaleX = c.scaleY = fore?1.14:.96;
+        c.offRot = -a.side*(.61+.24*stride);
         c.syncToParent();
       }
     }
@@ -624,28 +626,39 @@ export class PaperBattle extends PaperMotion {
   private *enter(start:number):Co {
     const {w,head:h,harbor} = this;
     h.stop();
-    h.data.action = '风筝放线';
+    h.data.action = '破卷而出';
     w.sfx('boss:paper_wind');
     if (start===1) sayLine(w,'M1-PD-IN');
-    const begin = w.t;
-    const duration = start===1?3.1:2.25;
+    const begin=w.t, duration=start===1?3.56:2.25;
+    let sound=0;
     for (;;) {
-      const k = this.releaseT = clamp((w.t-begin)/duration,0,1);
-      // 放线时先从云后压到镜头前，再抬首掠过。收势处看向原来的巡检路线。
-      const a=k*PI, pass=start===1 ? Math.sin(a)**2 : 0;
-      const offsetX=110+119*Math.sin(2*a), offsetY=68-100*Math.sin(2*a);
-      const velocity=start===1 ? PI*Math.sin(2*a) : 0;
-      h.x = -190+1010*k+offsetX*pass;
-      h.y = 280+151*Math.sin(a)+offsetY*pass;
-      h.angle = Math.atan2(151*PI*Math.cos(a)+offsetY*velocity-pass*200*PI*Math.cos(2*a),
-        1010+offsetX*velocity+pass*238*PI*Math.cos(2*a))-PI/2;
+      const k=this.releaseT=clamp((w.t-begin)/duration,0,1);
+      if (start===1) {
+        // 破纸、探首、擦镜、回旋。相邻曲线共享切线，尾巴走龙首刚刚飞过的轨迹。
+        const [a,z,x0,y0,x1,y1,x2,y2,x3,y3]=k<.29
+          ? [0,.29,185,-375,425,-342,878,93,683,325]
+          : k<.57 ? [.29,.57,683,325,533,504,314,626,167,480]
+          : k<.78 ? [.57,.78,167,480,13,327,96,146,351,149]
+          : [.78,1,351,149,578,152,687,344,820,280];
+        const q=(k-a)/(z-a), p=1-q;
+        const cubic=(x:number,y:number,l:number,m:number)=>p*p*p*x+3*p*p*q*y+3*p*q*q*l+q*q*q*m;
+        const slope=(x:number,y:number,l:number,m:number)=>p*p*(y-x)+2*p*q*(l-y)+q*q*(m-l);
+        h.x=cubic(x0,x1,x2,x3); h.y=cubic(y0,y1,y2,y3);
+        h.angle=Math.atan2(slope(y0,y1,y2,y3),slope(x0,x1,x2,x3))-PI/2;
+        if(!sound && k>=.105) { sound++; w.sfx('boss:paper_cut'); }
+        if(sound===1 && k>=.265) { sound++; w.sfx('roar'); }
+        if(sound===2 && k>=.526) { sound++; w.sfx('rush',{pan:-.6}); }
+      } else {
+        const a=k*PI;
+        h.x=-190+1010*k;
+        h.y=280+151*Math.sin(a);
+        h.angle=Math.atan2(151*PI*Math.cos(a),1010)-PI/2;
+      }
       this.pose(w.dt);
-      harbor.entrance(h,k);
       harbor.tick();
       if (k>=1) break;
       yield;
     }
-    for (const n of harbor.kites) w.remove(n);
   }
 
   private *settle():Co {

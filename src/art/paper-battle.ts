@@ -8,7 +8,6 @@ import { knots, strikesRow, ROW_HALF, STAMP_RADIUS, type PaperRegister } from '.
 import { handScroll } from './hand-scroll';
 import { drawCloudShip } from './paper-escort';
 import { drawPaperWake } from './paper-wake';
-import { dragonPass } from './dragon-rig';
 import { drawPorterTorso } from './rescue-bridge';
 import type { CloudEscort } from '../stages/stage1_boss';
 
@@ -39,20 +38,6 @@ function arrow(c:Ctx,x:number,y:number,dir:number,color:string) {
 function meter(c:Ctx,x:number,y:number,width:number,t:number,color:string) {
   c.fillStyle=ink; c.fillRect(x-width/2-2,y-2,width+4,10);
   c.fillStyle=color; c.fillRect(x-width/2,y,width*clamp(t,0,1),6);
-}
-
-function kiteLines(c:Ctx,b:PaperBattle) {
-  if (b.releaseT<1) {
-    const h=b.head, {pivot,zoom}=dragonPass(b);
-    const headX=pivot+(h.x-pivot)*zoom;
-    for (const [i,p] of b.harbor.kites.entries()) {
-      const x=(i?1:-1)*68*zoom, y=-76*zoom;
-      c.save(); c.globalAlpha=p.alpha*.71;
-      c.beginPath(); c.moveTo(headX+h.cosA*x-h.sinA*y,h.y+h.cosA*y+h.sinA*x);
-      c.quadraticCurveTo(p.x-52,p.y-62,p.x,p.y);
-      c.strokeStyle='#fff1b7'; c.lineWidth=1.4; c.stroke(); c.restore();
-    }
-  }
 }
 
 // 两节软纸的接口就是穿行口。边缘沿龙骨分开，两笔青烟从缝里卷出来。
@@ -91,56 +76,6 @@ function passage(c:Ctx,b:PaperBattle) {
 }
 
 // 扫向玩家的灯节亮出朱边，近身才描出碰撞区域。
-
-function scales(c:Ctx,b:PaperBattle) {
-  const {w,head,bodies,phase} = b;
-  const pulse = w.brush.reducedMotion ? .5 : .5+.5*Math.cos(w.t*7);
-  if (b.passage) passage(c,b);
-  // 张口和护鳞掀开时，两瓣金箔贴住龙颊。扑击路线仍由红线指向旧机位。
-  if ((head.frame===2 || b.exposed) && !head.invulnerable) {
-    const inset = w.brush.reducedMotion ? 0 : 8*pulse;
-    c.save(); c.translate(head.x,head.y); c.rotate(head.angle);
-    for (const side of [-1,1]) {
-      c.beginPath();
-      c.moveTo(side*(99+inset),-25);
-      c.quadraticCurveTo(side*(114+inset),10,side*(92+inset),46);
-      outline(c,amber,3);
-      arrow(c,side*(91+inset),11,-side,ivory);
-    }
-    c.restore();
-  }
-  for (let i=0;i<bodies.length;i++) {
-    const n=bodies[i], {x,y,scaleX:s} = n;
-    if (n.data.danger) {
-      const near=Math.hypot(w.player.x-x,w.player.y-y)<175;
-      c.save(); c.translate(x,y); c.rotate(n.angle); c.scale(s,s);
-      for (const side of [-1,1]) {
-        c.beginPath(); c.moveTo(side*22,-37);
-        c.quadraticCurveTo(side*54,-6,side*24,42);
-        c.quadraticCurveTo(side*37,0,side*22,-37);
-        c.fillStyle='#c7380b'; c.fill();
-        c.strokeStyle=near ? '#ffedb0' : '#ff864e'; c.lineWidth=2; c.stroke();
-      }
-      if (near) ring(c,0,0,n.radius*.55,danger);
-      c.restore();
-    } else if (n.data.warning || n.data.paperOpen && n.alpha>.5 && (phase<4 || n.data.hot && n.data.lampLeft>0)) {
-      // 亮灯时沿着两扇纸门露出金边，横梁与铜套保持可见。
-      c.save();
-      c.translate(x,y);
-      c.rotate(n.angle); c.scale(s,s);
-      const half=(n.data.warning ? 30 : 39)+3*pulse;
-      for(const side of [-1,1]) {
-        c.beginPath();
-        c.moveTo(side*(half-11),-29);
-        c.quadraticCurveTo(side*(half+13),0,side*(half-11),29);
-        c.quadraticCurveTo(side*(half+1),0,side*(half-11),-29);
-        c.fillStyle=n.data.warning ? amber : '#fff5c3'; c.fill();
-        c.strokeStyle='#622d10'; c.lineWidth=1.8; c.stroke();
-      }
-      c.restore();
-    }
-  }
-}
 
 function warning(c:Ctx,b:PaperBattle) {
   const {move,head:h,w,age,wind,warn,target} = b;
@@ -518,13 +453,12 @@ function paperDragon(c:Ctx,w:World,b:PaperBattle) {
   const {ship,durability}=b.harbor;
   const swift = b.register ? b.register.swift && b.register.tearProgress>.76 : w.chapterPath.cloudShip?.release==='swift';
   drawCloudShip(c,w,ship,durability,swift);
-  kiteLines(c,b);
   if (b.enabled) {
     if (b.move==='claw' && b.claw?.parent && (b.warning || b.gripAt && !b.reboundAt)) {
       const wrist=b.claw.local(...b.claw.jointRoot);
       meter(c,wrist.x,wrist.y-37,84,b.claw.hpFrac,danger);
     }
-    if (b.phase!==3) scales(c,b);
+    if (b.passage) passage(c,b);
     warning(c,b);
     if (b.phase===2||b.phase===3||durability<95) {
       const low = cloudWings(durability)===1;
