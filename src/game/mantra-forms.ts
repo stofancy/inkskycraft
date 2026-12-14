@@ -13,12 +13,14 @@ export interface FormPose {
   alpha: number;
   /** 八卦圈旋转角。 */
   rot?: number;
+  /** 阵盘绕横轴俯仰。落雷、外框和接触点都从同一张盘上取。 */
+  pitch?: number;
 }
 
 export function guaPos(p: FormPose, k: number, extra = 0): [number, number] {
   const a = (p.rot ?? 0) + (k * Math.PI) / 4 - Math.PI / 2,
     r = p.R + extra;
-  return [p.cx + Math.cos(a) * r, p.cy + Math.sin(a) * r];
+  return [p.cx + Math.cos(a) * r, p.cy + Math.sin(a) * r*Math.cos(p.pitch??0)];
 }
 
 // strip 同步拷入顶点缓冲。各条笔迹依次提交，弧线和卦环可共用临时点列。
@@ -159,7 +161,7 @@ export function drawBaguaFrame(b: RibbonBatch, p: FormPose): void {
     for (let i = 0; i <= n; i++) {
       const angle = (p.rot ?? 0) + Math.PI * 2 * i / n + (outer ? Math.PI / 8 : 0);
       stroke[i * 2] = p.cx + radius * Math.cos(angle);
-      stroke[i * 2 + 1] = p.cy + radius * Math.sin(angle);
+      stroke[i * 2 + 1] = p.cy + radius * Math.sin(angle)*Math.cos(p.pitch??0);
     }
     b.strip(stroke, outer ? 8 : 6, RS.InkHalo, .22, .04, .33, .9 * a, n + 1);
     b.strip(stroke, outer ? 2.3 : 1.8, RS.Glow, 2.8, 1.7, .52, a, n + 1);

@@ -26,6 +26,8 @@ precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray atlas;
 uniform sampler2DArray lights;
+uniform vec4 source;
+uniform vec4 bounce;
 in vec3 p, tex;
 in vec4 color, light;
 in vec3 paper;
@@ -56,6 +58,15 @@ void main(){
   lit+=a.a*(light.rgb+light.a*vec3(1.2,1.04,.86));
   // 关节上的灯、眼、炮口使用和底色同一个曲面。限在轮廓内，外面的光晕交给泛光。
   if(glow.w>0.) lit+=texture(lights,glow.xyz).rgb*glow.w*a.a;
+  if(source.w>0.) {
+    // 技能扫过时，金属的高光随来光方向移动。背向光源的一侧保留暗部。
+    vec3 ray=vec3(source.xy-p.xy,143.-p.z);
+    float fall=max(0.,1.-dot(ray,ray)*source.z);
+    vec3 dir=normalize(ray);
+    float bright=max(0.,dot(n,dir));
+    float glint=pow(max(0.,dot(n,normalize(dir+vec3(0.,0.,1.)))),14.);
+    lit+=bounce.rgb*(a.rgb*(.26+bright*.92)+a.a*(.12*bright+glint*.5+rim*.28))*source.w*fall*fall;
+  }
   if(paper.z>0.){
     // 火先沿纸缝撕开，再烧到两侧。纤维坐标固着在翻起的纸面上。
     vec2 q=paper.xy;
@@ -83,6 +94,8 @@ export class Relief {
   private ox=0; private oy=0; private zoom=1;
   private x=0; private y=0; private cs=1; private sn=0; private scale=1; private ash=0;
   private sx=1; private sy=1; private glow=0;
+  private lx=0; private ly=0; private fall=0; private cast=0;
+  private lr=0; private lg=0; private lb=0;
   private frame!:SpriteInfo['frames'][number];
   private r=1; private g=1; private b=1; private a=1; private flash=0;
 
@@ -103,6 +116,12 @@ export class Relief {
 
   focus(x:number,y:number,zoom:number) {
     this.ox=x; this.oy=y; this.zoom=zoom;
+  }
+
+  illuminate(x:number,y:number,radius:number,power:number,r:number,g:number,b:number) {
+    if(power<=this.cast) return;
+    this.lx=x; this.ly=y; this.fall=1/(radius*radius); this.cast=power;
+    this.lr=r; this.lg=g; this.lb=b;
   }
 
   pose(x:number,y:number,angle:number,scale:number, tint:readonly number[], alpha:number,flash:number,ash=0,scaleY=scale,glow=0) {
@@ -151,10 +170,13 @@ export class Relief {
   }
 
   draw() {
-    if(!this.length) return;
+    if(!this.length) { this.cast=0; return; }
     const gl=this.gl;
     this.prog.use().set('size',PLAY_W,PLAY_H).tex('atlas',this.atlas.albedo,gl.TEXTURE_2D_ARRAY)
-      .tex('lights',this.atlas.glow,gl.TEXTURE_2D_ARRAY);
+      .tex('lights',this.atlas.glow,gl.TEXTURE_2D_ARRAY)
+      .set('source',this.lx,this.ly,this.fall,this.cast)
+      .set('bounce',this.lr,this.lg,this.lb,1);
+    this.cast=0;
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);
     gl.bufferData(gl.ARRAY_BUFFER,this.data,gl.STREAM_DRAW,0,this.count*STRIDE);

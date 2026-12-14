@@ -1,4 +1,4 @@
-// 泼墨大招的贴图精灵：朱雀翼、身、火羽、火墙。贴图在 public/art/vfx/bomb/，到位前不画。
+// 神兽的鳞、羽、阵盘沿飞行姿态投影。雾和火墙沿用四角面。
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL } from './util';
 
@@ -30,29 +30,65 @@ export interface BombSprite {
   reveal?: number; // 显现进度 0..1（沿笔画推进的遮罩）
   revMode?: 1 | 2; // 1：翼，从右缘翼根向左；2：身，从胸口向头尾
   xwin?: [number, number]; // 只画贴图横向这一段（软边）
+  dome?: number; // 凸起高度，单位与战场相同
+  bank?: number; // 零件自身纵轴的扭转
+  pitch?: number; // 绕场景横轴的俯仰，与阵盘和卦位共用
 }
+
+// 材质在动，光源固定在头顶偏左。背光处留冷边，正面让釉面的高光掠过。
+const SHADING = `
+vec3 metal(vec3 pigment,float opacity,vec3 pos,float heat){
+  vec3 n=cross(dFdy(pos),dFdx(pos));
+  n*=inversesqrt(max(dot(n,n),.000001));
+  if(n.z<0.) n=-n;
+  vec3 sun=normalize(vec3(-.43,-.67,.79));
+  float direct=max(0.,dot(n,sun));
+  float edge=pow(1.-max(n.z,0.),2.);
+  float highlight=pow(max(0.,dot(n,normalize(sun+vec3(0.,0.,1.)))),24.);
+  return pigment*(vec3(.52,.56,.68)+vec3(.79,.71,.55)*direct)
+       +opacity*(vec3(1.,.89,.6)*highlight*(.24+.24*heat)+vec3(.18,.48,.68)*edge*.54);
+}`;
 
 const VS = `#version 300 es
 uniform vec4 uP;   // x y w h
 uniform vec4 uQ;   // ax ay rot flip
 uniform vec4 uC;   // 图集：u0 v0 du dv
+uniform vec4 uModel; // 边分段数、拱高、绕主轴翻转、阵面倾角
 out vec2 vUV;
+out vec3 vPos;
 void main(){
-  vec2 c=vec2(float(gl_VertexID&1),float(gl_VertexID>>1));
+  int id=gl_VertexID;
+  vec2 c=vec2(float(id&1),float(id>>1));
+  if(uModel.x>0.){
+    int n=int(uModel.x),j=id/6,k=id%6;
+    vec2 d=vec2(k==1||k==4||k==5?1.:0.,k==2||k==3||k==5?1.:0.);
+    c=(vec2(j%n,j/n)+d)/uModel.x;
+  }
   vec2 l=(c-uQ.xy)*uP.zw; if(uQ.w>.5)l.x=-l.x;
+  vec2 q=2.*c-1.;
+  float h=uModel.y*max(0.,1.-dot(q,q));
+  float bank=uModel.z;
+  vec2 xz=vec2(l.x*cos(bank)+h*sin(bank),h*cos(bank)-l.x*sin(bank));
+  l.x=xz.x;
   float cs=cos(uQ.z),sn=sin(uQ.z);
-  vec2 p=uP.xy+vec2(l.x*cs-l.y*sn,l.x*sn+l.y*cs);
+  vec2 pos=vec2(l.x*cs-l.y*sn,l.x*sn+l.y*cs);
+  float ca=cos(uModel.w),sa=sin(uModel.w);
+  vec2 p=uP.xy+vec2(pos.x,pos.y*ca-xz.y*sa);
+  vPos=vec3(p,pos.y*sa+xz.y*ca);
   gl_Position=vec4(p.x/${PLAY_W.toFixed(1)}*2.-1.,1.-p.y/${PLAY_H.toFixed(1)}*2.,0,1);
   vUV=uC.xy+c*uC.zw;
 }`;
 const FS = `#version 300 es
 precision highp float;
 in vec2 vUV;uniform sampler2D uTex;
+in vec3 vPos;
+uniform vec4 uModel;
 uniform vec4 uE; // alpha glow wob time
 uniform vec4 uC; // 图集边界
 uniform vec4 uF; // 横向滚动 seed 平铺
 uniform float uClip;uniform float uMode;uniform vec4 uW; // reveal mode xa xb
 out vec4 o;
+${SHADING}
 float hash(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
 void main(){
@@ -94,6 +130,7 @@ void main(){
     c+=vec3(1.5,.7,.2)*front*t.a*1.2;
   }
   if(uW.w>uW.z)cl*=smoothstep(uW.z-.02,uW.z+.06,vUV.x)*(1.-smoothstep(uW.w-.06,uW.w+.02,vUV.x));
+  if(uModel.x>0.)c=metal(c,t.a,vPos,uE.y);
   o=vec4(c*flick*uE.x*cl,t.a*uE.x*cl);
 }`;
 
@@ -104,15 +141,38 @@ export interface BombStrip {
   count: number;
   glow?: number;
   top?: boolean;
+  arch: number;
+  sweep: number;
+  twist: number;
 }
+// 每个实例读取相邻的两根翼骨或脊节。六道弦向截面共用原先的边缘顶点，边缝不脱节。
 const SVS = `#version 300 es
-layout(location=0) in vec4 a;layout(location=1) in float al;
-out vec2 vUV;out float vA;
-void main(){gl_Position=vec4(a.x/${PLAY_W.toFixed(1)}*2.-1.,1.-a.y/${PLAY_H.toFixed(1)}*2.,0,1);vUV=a.zw;vA=al;}`;
+layout(location=0) in vec4 a0;layout(location=1) in float al0;
+layout(location=2) in vec4 b0;layout(location=3) in float bl0;
+layout(location=4) in vec4 a1;layout(location=5) in float al1;
+layout(location=6) in vec4 b1;layout(location=7) in float bl1;
+uniform vec4 profile;
+out vec2 vUV;out float vA;out vec3 vPos;
+void main(){
+  float end=float(gl_VertexID&1);
+  float u=(float(gl_InstanceID)+end)/profile.w;
+  float v=float(gl_VertexID>>1)/6.;
+  vec4 a=mix(a0,a1,end),b=mix(b0,b1,end),s=mix(a,b,v);
+  float camber=4.*v*(1.-v);
+  float z=profile.x*camber+profile.y*u*u+profile.z*u*(v-.5);
+  vec2 p=s.xy+(b.xy-a.xy)*(.00075*profile.z*u*camber);
+  vPos=vec3(p,z);
+  gl_Position=vec4(p.x/${PLAY_W.toFixed(1)}*2.-1.,1.-p.y/${PLAY_H.toFixed(1)}*2.,0,1);
+  vUV=s.zw;vA=mix(mix(al0,al1,end),mix(bl0,bl1,end),v);
+}`;
 const SFS = `#version 300 es
 precision highp float;
-in vec2 vUV;in float vA;uniform sampler2D uTex;uniform float uG;out vec4 o;
-void main(){vec4 t=texture(uTex,vUV);o=vec4(t.rgb*(1.+uG),t.a)*vA;}`;
+in vec2 vUV;in float vA;in vec3 vPos;uniform sampler2D uTex;uniform float uG;out vec4 o;
+${SHADING}
+void main(){
+  vec4 t=texture(uTex,vUV);
+  o=vec4(metal(t.rgb*(1.+uG),t.a,vPos,uG),t.a)*vA;
+}`;
 
 export class BombSprites {
   private sprog: Program;
@@ -133,10 +193,11 @@ export class BombSprites {
     gl.bindVertexArray(this.svao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.svbo);
     gl.bufferData(gl.ARRAY_BUFFER, 4 * 5 * 2 * 64, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 20, 0);
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 20, 16);
+    for(let i=0;i<8;i++) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i,i%2 ? 1 : 4,gl.FLOAT,false,40,20*(i>>1)+16*(i%2));
+      gl.vertexAttribDivisor(i,1);
+    }
     gl.bindVertexArray(null);
     this.loaded = Promise.all(BOMB_TEXTURES.map(async f => {
       const img = new Image();
@@ -190,8 +251,8 @@ export class BombSprites {
         this.sprog.tex('uTex', t);
       }
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, st.data, 0, st.count * 10);
-      this.sprog.set('uG', st.glow ?? 0);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, st.count * 2);
+      this.sprog.set('uG', st.glow ?? 0).set('profile',st.arch,st.sweep,st.twist,st.count-1);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,14,st.count-1);
     }
     strips.length = keep;
     if (texture) gl.bindVertexArray(null);
@@ -242,7 +303,10 @@ export class BombSprites {
         .set('uC', u0, v0, du, dv)
         .set('uE', s.alpha, s.glow ?? 0, s.wob ?? 0.012, time)
         .set('uF', s.scroll ?? 0, s.seed ?? 0, TILED.includes(s.tex) ? 1 : 0, 0);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      const n=s.dome ? (s.w>245 ? 16 : 8) : 0;
+      p.set('uModel',n,s.dome??0,s.bank??0,s.pitch??0);
+      if(n)gl.drawArrays(gl.TRIANGLES,0,n*n*6);
+      else gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
     }
     list.length = keep;
     if (texture) gl.bindVertexArray(null);

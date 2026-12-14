@@ -53,7 +53,7 @@ export class ThunderWheel {
     this.previous=undefined;
     this.done=0;
     const e=targets[0];
-    const heading=e ? Math.atan2(e.x-p.cx,p.cy-e.y) : 0;
+    const heading=e ? Math.atan2(e.x-p.cx,(p.cy-e.y)/Math.cos(p.pitch??0)) : 0;
     this.start=(Math.round((heading-(p.rot ?? 0))*4/Math.PI)+80)%8;
     this.sense=round%2 ? 1 : -1;
   }
@@ -69,6 +69,7 @@ export class ThunderWheel {
   }
   column(x:number,y:number,targets:Enemy[],at:number) {
     this.done=8;
+    this.previous=[x,y];
     this.lit.fill(at);
     this.arcs.push({id:++this.count,at,from:[x,-60],end:[x,y],kind:'column'});
     for (const e of targets) this.arcs.push({id:++this.count,at,from:[x,clamp(e.y-100,40,y-38)],
@@ -89,9 +90,9 @@ export class ThunderWheel {
       if (ring>3) {
         // 太极与双龙铜环反向旋动。落雷时刻随八卦绕行，金色从内圈传到卦爻。
         sp.add({tex:'purple-taiji',x:cx,y:cy,w:ring*1.1,h:ring*1.1,
-          rot:-turn*1.4,alpha:alpha*bloom,wob:.003});
+          rot:-turn*1.4,alpha:alpha*bloom,wob:.003,dome:ring*.05,pitch:p.pitch});
         sp.add({tex:'drum',x:cx,y:cy,w:ring,h:ring,rot:turn*.54-.2,
-          alpha:alpha*bloom,wob:0,glow:.055+impact*.29});
+          alpha:alpha*bloom,wob:0,glow:.055+impact*.29,dome:ring*(.105+.072*impact),pitch:p.pitch});
       }
       for (let k=0; k<8; k++) {
         const appear=smoothstep(.96+.031*k,1.13+.031*k,T);
@@ -100,7 +101,10 @@ export class ThunderWheel {
         const amp=1-smoothstep(.011,.112,T-this.lit[k]);
         const [x,y]=guaPos(p,k);
         const w=.60*R*(1+amp*.13);
-        sp.add({tex:'purple-gua',cell:k,x,y,w,h:w,rot:turn+k*Math.PI/4,alpha:a,glow:amp*.78,wob:0});
+        // 八枚卦牌依次从刃面翻到正面。闪电只从实际亮起的卦位发出。
+        const bank=reduced ? 0 : (1-appear)*1.45-.49*amp;
+        sp.add({tex:'purple-gua',cell:k,x,y,w,h:w,rot:turn+k*Math.PI/4,alpha:a,glow:amp*.78,wob:0,
+          dome:.094*w,pitch:p.pitch,bank});
         if (!compact && amp>.12) {
           const q=guaPos(p,k,-R*.43);
           drawThunder(front,x,y,72+k,T,.69*a*amp,q);

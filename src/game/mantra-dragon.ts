@@ -108,7 +108,8 @@ export class WaterDragon {
         data[j+4]=a*.61*(1-smoothstep(.86,1,f));
       }
     }
-    sp.addStrip({tex:'blue-strip',data,count:N,glow:.07,top:true});
+    sp.addStrip({tex:'blue-strip',data,count:N,glow:.07,top:true,arch:36*scale,
+      sweep:77*scale*Math.sin(p.T*3),twist:37*scale*Math.cos(p.T*4.4)});
     if (!simple) for (const side of [-1,1]) {
       for (let i=0;i<N;i++) {
         const q=joints[i], r=q.r*side*(1.4+.27*Math.cos(p.T*11-i*.72));
@@ -120,18 +121,18 @@ export class WaterDragon {
     }
     const tail=joints[N-1], tailH=scale*225*smoothstep(80,790,length);
     if (tailH>1) sp.add({tex:'loong',cell:1,x:tail.x,y:tail.y,w:tailH,h:tailH,ax:.485,ay:.12,
-      rot:tail.h+Math.sin(p.T*13)*.29,alpha:a,glow:.05,top:true,wob:0});
+      rot:tail.h+Math.sin(p.T*13)*.29,alpha:a,glow:.05,top:true,wob:0,dome:tailH*.09,bank:.5*Math.sin(p.T*10)});
     // 小段互相压住鳞缘，末端收尖。幼龙出水时按实际长度增加节数，避免所有鳞片堆在一点。
     const stride=Math.max(1,Math.ceil((simple ? 1.85 : 1)*LENGTH/Math.max(1,length*1.08)));
     for (let i=N-1;i>0;i-=stride) {
       const q=joints[i];
       for (const arm of s.claws) if (arm.joint<=i && arm.joint>i-stride) {
         sp.add({tex:'loong',cell:2,x:arm.ax,y:arm.ay,w:arm.size,h:arm.size,rot:arm.rot,
-          flip:arm.side>0,ax:.81,ay:.64,alpha:a,glow:.045,wob:0,top:true});
+          flip:arm.side>0,ax:.81,ay:.64,alpha:a,glow:.045,wob:0,top:true,dome:arm.size*.13,bank:arm.side*.3});
       }
       const w=q.r*2.73;
       sp.add({tex:'loong',cell:0,x:q.x,y:q.y,w,h:Math.max(simple?129:80,w*.97),rot:q.h,
-        ax:.514,ay:.51,alpha:a,glow:.03,wob:0,top:true});
+        ax:.514,ay:.51,alpha:a,glow:.03,wob:0,top:true,dome:q.r*.84,bank:.29*Math.sin(p.T*7-i*.46)});
     }
     const head=joints[0];
     // 耳后鬃鳍顺着水势展开，龙角从鬃毛之上掠过。
@@ -144,6 +145,6 @@ export class WaterDragon {
         alpha:a*.94,wob:.003,glow:.08,top:true});
     }
     sp.add({tex:'azure',x:head.x,y:head.y,w:hs,h:hs,ax:.50,ay:.4,
-      rot:head.h,alpha:a,glow:.055,top:true,wob:0});
+      rot:head.h,alpha:a,glow:.055,top:true,wob:0,dome:hs*.21,bank:.22*Math.sin(p.T*6.4)});
   }
 }

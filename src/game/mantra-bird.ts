@@ -103,7 +103,8 @@ export class Phoenix {
         }
         x=xx; y=yy;
       }
-      sp.addStrip({tex:'phoenix', data, count:n, top:true, glow:.14});
+      sp.addStrip({tex:'phoenix',data,count:n,top:true,glow:.14,arch:15*p.sx,
+        sweep:p.sy*56*Math.sin(p.time*8-i),twist:22*p.sx*Math.sin(p.time*6+i)});
     }
     for (const side of [-1,1]) {
       // 每根飞羽有自己的羽轴、根部与稍滞后的张角。
@@ -114,7 +115,7 @@ export class Phoenix {
         const len = p.sy*(121+32*u)*(.62+.38*p.build);
         const angle=side*(2.80-u*1.52+p.flap*.8+.13*Math.sin(15*p.time-j*.37));
         sp.add({tex:'phoenix',cell:3,x,y,w:len*1.35,h:len,ax:.44,ay:.94,rot:rot+angle,
-          alpha:a*.96,glow:.11,wob:0,flip:side<0});
+          alpha:a*.96,glow:.11,wob:0,flip:side<0,dome:len*.076,bank:side*(p.bank+.36*Math.sin(j*.51+p.time*9))});
       }
       const data=this.mesh[side<0 ? 3 : 4];
       for (let i=0;i<n;i++) for (let k=0;k<2;k++) {
@@ -123,12 +124,13 @@ export class Phoenix {
         data[o]=x;data[o+1]=y;
         data[o+2]=.994-.49*u; data[o+3]=k ? .496 : .005; data[o+4]=a;
       }
-      sp.addStrip({tex:'phoenix',data,count:n,top:true,glow:.06});
+      sp.addStrip({tex:'phoenix',data,count:n,top:true,glow:.06,arch:48*p.sy,
+        sweep:p.sx*(side*p.bank*184+Math.sin(p.flap)*152),twist:p.sy*(47-.72*p.flap*116)});
     }
     const swell=1+.09*Math.sin((p.time-1.22)*17)*(1-smoothstep(1.34,1.64,p.time));
     const [x,y]=birdPoint(p,0,0);
     sp.add({tex:'phoenix',cell:0,x,y,w:310*p.sx*swell,h:338*p.sy,ax:.51,ay:.54,rot:rot+p.bank*.11,
-      alpha:a,glow:.075,wob:0,top:true});
+      alpha:a,glow:.075,wob:0,top:true,dome:67*p.sx,bank:p.bank*.82});
   }
 }
 

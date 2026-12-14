@@ -601,6 +601,8 @@ export class Mantra {
       cx: bx + (PLAY_W / 2 - bx) * smoothstep(0,1,tau),
       cy: by + (507-by) * smoothstep(0,1,tau),
       R: 239 * this.bodyScale * smoothstep(.96,1.35,T) * (1-this.collapse(T)),
+      pitch: this.w.brush.reducedMotion ? 0 : .21+.72*(1-smoothstep(.98,1.48,T))+
+        .38*Math.sin(tau*Math.PI)+.63*this.collapse(T),
       T,
       tau,
       alpha: 1 - smoothstep(c.finishAt, c.finishAt + 0.2, T),
@@ -1744,8 +1746,10 @@ export class Mantra {
     }
     // 火墙（蓝为水幕）只跟着第一趟向上的神兽
     const wallA = T >= RELEASE ? 1 - smoothstep(c.wall0, c.wall0 + 0.3, T) : 0;
+    const light=(.78+1.1*(1-smoothstep(.04,.34,since)))*(reduced ? .32 : 1);
     if (col === 'red') {
       const bird = this.birdPose(T);
+      r.relief.illuminate(bird.cx,bird.cy,684,bird.alpha*bird.build*light,2.3,.55,.1);
       this.phoenix.draw(S.sprites, bird, reduced || this.degraded);
       this.drawFallingFeathers(S.sprites,bird);
       drawQuills(S.sprites,r.ribbonTop,c.feathers,T,reduced || this.degraded);
@@ -1756,7 +1760,9 @@ export class Mantra {
           alpha:.62*wallA,seed:side,scroll:T*.29,wob:.022,xwin:[0,1]});
       }
     } else if (col === 'blue') {
-      this.dragon.draw(S.sprites, r.ribbonTop, fp!, this.dragonSpine(fp!), reduced || this.degraded);
+      const spine=this.dragonSpine(fp!),head=spine.joints[0];
+      r.relief.illuminate(head.x,head.y,573,spine.reveal*fp!.alpha*light,.14,1.25,1.93);
+      this.dragon.draw(S.sprites, r.ribbonTop, fp!, spine, reduced || this.degraded);
       if (c.route && T >= RELEASE) {
         // 3 级漩涡：水环在屏幕中心转紧
         const v = c.attacks[3];
@@ -1767,6 +1773,9 @@ export class Mantra {
         }
       }
     } else {
+      const point=c.thunder!.previous;
+      r.relief.illuminate(point?.[0]??fp!.cx,point?.[1]??fp!.cy,778,
+        light*fp!.alpha*smoothstep(.95,1.35,T),1,.43,2.14);
       c.thunder!.draw(S,r.ribbonMid,r.ribbonTop,fp!,reduced||this.degraded,reduced);
     }
   }
