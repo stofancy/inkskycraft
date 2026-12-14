@@ -44,8 +44,11 @@ export function collect(folder,step) {
       (j.verifiedBuild ? ' · 与构建版逐字节一致' : '');
   } else if (step.files.includes('journey.json')) {
     const j = read('journey.json');
+    const dragon = step.files.includes('combat.json') ?
+      read('combat.json').bars.filter(b=>b.boss==='纸龙').map(b=>b.inputSeconds) : [];
     step.summary = '普通难度 · 种子 ' + j.seed + ' · 获救 ' + j.ending.savedByStage.join(' / ') +
-      ' · 得分 ' + j.ending.finalScore + ' · 脚本操作，跳过逐帧渲染和声音';
+      ' · 得分 ' + j.ending.finalScore + (dragon.length ? ' · 纸龙实操秒 ' + dragon.join(' / ') : '') +
+      ' · 脚本操作，跳过逐帧渲染和声音';
   } else if (step.files.includes('墨空.html.json')) {
     const j = read('墨空.html.json');
     step.summary = j.matchedAssets + '/' + j.expectedAssets + ' 项资源 · ' + (j.bytes/1048576).toFixed(1) + ' MiB · SHA-256 ' + j.sha256;

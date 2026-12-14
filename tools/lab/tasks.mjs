@@ -65,7 +65,7 @@ export async function runStep(step, dir, options, server, exec) {
   if (name === 'sheet-tool') args.push(dir);
   if (url) {
     args.push(url);
-    if (name === 'pilgrimage') args.push(join(dir,'journey.png'),join(dir,'journey.json'));
+    if (name === 'pilgrimage') args.push(join(dir,'journey.png'),join(dir,'journey.json'),join(dir,'combat.json'));
     else if (name === 'boss-pressure') args.push('--out='+join(dir,'pressure.json'));
     else if (options.shots || withOutput.has(name)) args.push(dir);
     else if (name === 'raid' || name === 'ink') args.push('--no-shots');

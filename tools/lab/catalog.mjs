@@ -138,7 +138,7 @@ export function selectTests(paths) {
       rule(/\/sheets[./]|\/(playback|animation)\.ts$/,'sheets');
       rule(/pipeline[./]|\/(animation|renderer|thunder)\.ts$/,'pipeline');
     }
-    if (/vite\.config|package-lock|^tsconfig/.test(file)) add('daily','release');
+    if (/vite\.config|^tools\/build-revision\.mjs$|package-lock|^tsconfig/.test(file)) add('daily','release');
     if (!ids.size) add('daily','gameplay');
     Object.defineProperty(hits,file,{value:[...ids],enumerable:true});
   }

@@ -47,7 +47,7 @@ test('传参使用独立输出位置，验证器脚本均存在，不会意外�
     assert.ok(existsSync(join(root,args[0])), args[0]);
     if (step.target!=='node') assert.ok(args.includes(step.id==='offline' ? server.html : 'test://' + step.target),step.id);
     if (step.id.startsWith('expansion-')) assert.deepEqual(args.slice(2),['diff='+step.id.slice(10),dir]);
-    if (step.id.endsWith('pilgrimage')) assert.deepEqual(args.slice(2),[dir+'/journey.png',dir+'/journey.json']);
+    if (step.id.endsWith('pilgrimage')) assert.deepEqual(args.slice(2),[dir+'/journey.png',dir+'/journey.json',dir+'/combat.json']);
     if (step.id === 'boss-pressure') assert.deepEqual(args.slice(2),['--out='+dir+'/pressure.json']);
     if (step.id === 'raid') assert.equal(args[2],'--no-shots');
   }
@@ -91,6 +91,7 @@ test('只改文档不跑浏览器，未知模块回归核心玩法，改辅助�
 
 test('关键模块选中自己的实战脚本，通关、机关和画面断言相互补充', () => {
   const cases = {
+    'tools/build-revision.mjs':['pilgrimage','preview-pilgrimage','file-pilgrimage'],
     'src/ui/guardian.ts':['guardian','smoke'],
     'src/game/impact.ts':['hit-view','impact','pilgrimage'],
     'src/stages/stage3_metamorph.ts':['metamorph','boss-waves'],

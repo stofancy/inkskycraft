@@ -6,6 +6,7 @@ import {mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import puppeteer from 'puppeteer-core';
+import {buildRevision} from './build-revision.mjs';
 
 const url = new URL(process.argv[2] ?? 'http://127.0.0.1:5173/');
 assert.ok(!url.search, '请用无调试参数的游戏入口');
@@ -32,8 +33,24 @@ try {
   console.log(summary);
   if (process.argv[4]) await writeFile(process.argv[4], summary + '\n');
   assert.deepEqual(errors, []);
+  // 从玩家所在的浏览器存档读回。不能用模拟器另算一套快杀时间，也要保留中断时最后一份记录。
+  const combat = await page.evaluate(()=>JSON.parse(localStorage.getItem('inksky.combat.v1') ?? '[]')[0]);
+  if (process.argv[5] && combat) await writeFile(process.argv[5], JSON.stringify(combat,null,2) + '\n');
   assert.equal(report.state, 'ending', '普通路线未抵达结局，检查最后一幕的事件与提示');
   assert.deepEqual(report.stages.map(s => s.stage), [1, 2, 3]);
+  assert.equal(combat?.mode,'主线');
+  assert.equal(combat.status,'won');
+  assert.equal(combat.stage,3);
+  if (process.argv[5]) assert.equal(combat.revision, buildRevision(), '战报版本和本批构建不一致');
+  const duel = combat.bars.filter(b=>b.boss==='纸龙');
+  assert.deepEqual(duel.map(b=>b.phase),[1,2,3,4],'完整主线丢失纸龙战报');
+  assert.equal(combat.hits,report.stages.reduce((n,s)=>n+s.deaths.length,0),'主线掉命数不符');
+  for (const b of combat.bars) {
+    const paid = Object.values(b.damage).reduce((a,n)=>a+n,0);
+    assert.ok(Math.abs(b.hp - b.remaining - (b.bypassed ?? 0) - paid) < .1,b.name+' 实扣伤害和来源之和不符');
+    assert.ok(b.inputSeconds>0 && b.result!=='active',b.name+' 战报未结段');
+  }
+  console.log('主线战报 · 纸龙分段实操秒',duel.map(b=>b.inputSeconds).join(' / '));
   assert.deepEqual(report.ending.savedByStage, report.stages.map(s => s.rescued));
   assert.equal(report.ending.finalScore, report.stages.at(-1).total);
   assert.ok(ink.length === 3 && ink.every(p => p.length >= 8 && p.length <= 192));
