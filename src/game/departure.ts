@@ -135,11 +135,11 @@ export function* deliverWrit(w: World, body: Enemy, page: Writ): Co {
     for (const c of parts) c.alpha = 1 - ease((t - .36) / .44);
     if (!opened && t >= .12) {
       opened = true;
-      w.sfx('boss:paper_open');
+      w.sfx('boss:paper_deed', { take: 1 });
     }
     if (!stamped && t >= .46) {
       stamped = true;
-      w.sfx('boss:paper_stamp', {vol:.7});
+      w.sfx('boss:paper_deed', { take: 2 });
       if (tower) wake(w,x,y+130);
     }
     yield;
