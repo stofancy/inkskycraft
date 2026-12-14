@@ -739,7 +739,10 @@ export class PaperBattle extends PaperMotion {
     const begin=w.t, duration=start===1?4.38:2.25;
     let sound=0;
     for (;;) {
-      const k=this.releaseT=clamp((w.t-begin)/duration,0,1);
+      // 在点睛处按笔，离纸后加速。总长和回到战场的最后一弯保持不变。
+      const time=clamp((w.t-begin)/duration,0,1);
+      const hold=start===1 ? .094*smooth(time/.314)*smooth((.76-time)/.446) : 0;
+      const k=this.releaseT=time-hold;
       if (start===1) {
         // 点睛、破卷、擦镜、回旋。先让墨迹蓄住，抬首时实际关节逐节离开纸面。
         const path=clamp((k-.177)/.823,0,1);
@@ -752,8 +755,9 @@ export class PaperBattle extends PaperMotion {
         const slope=(x:number,y:number,l:number,m:number)=>p*p*(y-x)+2*p*q*(l-y)+q*q*(m-l);
         h.x=cubic(x0,x1,x2,x3); h.y=cubic(y0,y1,y2,y3);
         h.angle=Math.atan2(slope(y0,y1,y2,y3),slope(x0,x1,x2,x3))-PI/2;
-        if(!sound && k>=.119) { sound++; w.sfx('seal',{vol:.61}); }
-        if(sound===1 && k>=.196) { sound++; w.sfx('boss:paper_roar',{pan:.12}); }
+        if(!sound && k>=.094) { sound++; w.sfx('brush_start',{pan:.29,vol:.82}); }
+        if(sound===1 && k>=.119) { sound++; w.sfx('seal',{vol:.56}); }
+        if(sound===2 && k>=.196) { sound++; w.sfx('boss:paper_roar',{pan:.12}); }
       } else {
         const a=k*PI;
         h.x=-190+1010*k;

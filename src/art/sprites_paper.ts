@@ -8,6 +8,8 @@ export const PAPER_SPRITES: SpriteDef[] = [
   { id:'pd-scroll-face', w:556, h:556, image:[roll('crown'),roll('front'),roll('nape')], imageScale:[.972,.972,.972] },
   { id:'pd-scroll-parts', w:720, h:720, image:roll('limbs') },
   { id:'pd-vellum', w:384, h:384, image:roll('vellum') },
+  { id:'pd-brush', w:240, h:456, image:'art/vfx/ink-brush.webp' },
+  { id:'pd-bloom', w:408, h:408, image:roll('blot') },
   { id:'pd-xuan', w:460, h:460, image:roll('scroll') },
   {
     id:'pd-shade', w:192, h:192,

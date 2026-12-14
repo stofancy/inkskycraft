@@ -121,8 +121,9 @@ void main(){
     vec3 bright=light.rgb*smoothstep(.18,.31,light.r);
     lit=mix(lit,(print+bright)*a.a,clamp(imprint,0.,1.));
     if(imprint>1.) {
-      float soak=1.-smoothstep(1.,2.,imprint);
-      float bleed=soak*1.37-.55*val-.33*fibrous(p.xy*.047);
+      // 卷中那一笔从左尾扎向右首。先显焦墨，再把淡处的纸纹晕出来。
+      float front=(2.-imprint)*1.77-.31;
+      float bleed=front-.00092*p.x+.00048*p.y-.22*val-.27*fibrous(p.xy*.031);
       if(bleed<.04) discard;
       lit*=.5+.5*smoothstep(.02,.32,bleed);
     }

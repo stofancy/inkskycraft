@@ -95,7 +95,7 @@ export function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
   const roar=ease((entry-.23)*7)*ease((.62-entry)*8);
   const jaw=h.frame===2 ? ease(elapsed/.23)*ease((b.warn+b.strike+.06-elapsed)/.24) : 0;
   const fire=Math.max(roar,jaw,b.exposed?.8:0,ash,b.register?.raising??0,b.register?.stagger??0);
-  const flare=ease((entry-.106)/.043)*ease((.29-entry)/.095);
+  const flare=ease((entry-.127)/.031)*ease((.29-entry)/.095);
   const relay=relayLight(h,t)+flare*1.36, turn=Math.sin(b.bodies[0].angle-h.angle);
   foldedHead(r,h,t,motion,turn,fire,relay,entry,ash,h.hitDirX*h.hitShake*.61);
 }
@@ -115,7 +115,7 @@ export function foldedHead(r:Renderer,h:Face,t:number,motion:number,turn:number,
   const tilt=turn*.184+.047*motion*Math.sin(3.6*t);
   const pitch=.085*fire+.049*Math.sin(t*3.3)*motion;
   const ct=Math.cos(tilt),st=Math.sin(tilt),cp=Math.cos(pitch),sp=Math.sin(pitch);
-  const base=159, eyes=(.48+.18*Math.sin(t*6.6)+.29*fire+relay)*ease((entry-.093)*34);
+  const base=159, eyes=(.48+.18*Math.sin(t*6.6)+.29*fire+relay)*ease((entry-.125)*32);
   const close=.078*Math.sin(t*3.2)*motion+.342*(1-fire)-.04;
   const cj=Math.cos(close),sj=Math.sin(close);
   const face=r.atlas.get('pd-scroll-face'),silk=r.atlas.get('pd-silk');

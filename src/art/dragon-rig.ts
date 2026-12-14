@@ -7,7 +7,7 @@ import { paperSkin, ease as smooth, ivory } from './dragon-skin';
 import { bequeath } from './dragon-ward';
 import { crown } from './dragon-crown';
 import { reliefStamp } from './boss-rig';
-import { splitScroll, twinFire, looseSeals } from './dragon-wind';
+import { dab, awaken, splitScroll, twinFire, looseSeals } from './dragon-wind';
 
 function scatter(r:Renderer,b:PaperBattle,p:Enemy,at:number) {
   const t=b.w.t-b.burning-at*.176-.105;
@@ -182,7 +182,7 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
   const dive=b.plunge;
   const zoom=reduced?1:1+1.14*fly;
   const shock=b.landedAt ? Math.max(0,1-(t-b.landedAt)*3) : 0;
-  const print=first?1-peel+1-smooth((intro-.034)/.095):0;
+  const print=first?1-peel+1-clamp((intro-.036)/.084,0,1):0;
   const entrance=first?Math.min(1,.104*smooth(intro/.067)+Math.max(0,intro-.157)*1.51):intro*1.35;
   const settle=defeated?smooth((exit-1.52)/1.15):0;
   // 等传招的画卷铺开，再悄悄接回晓山。泼墨尚未收势时也留在峡谷。
@@ -202,6 +202,7 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
     });
   }
   rake(r,b,t,motion);
+  if(first && intro>.114 && intro<.324) dab(r,intro);
   m.focus(h.x,h.y,zoom);
   const shade=r.atlas.get('pd-shade');
   for (const p of [h,...b.bodies]) {
@@ -227,6 +228,7 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
     reliefStamp(m,(1-q)*motion,0,t,motion);
   }
   m.focus(0,0,1);
+  if(first && intro<.357) awaken(r,b);
   splitScroll(r,b);
   looseSeals(r,b);
   twinFire(r,b);
