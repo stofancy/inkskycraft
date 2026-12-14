@@ -21,7 +21,7 @@ function breakPart(part: Enemy, g: G, fraction: number) {
   const body = part.parent;
   if (!body || body.invulnerable || body.hp <= 0) return;
   g.fx.shockwave(part.x, part.y, 190, 7, .5);
-  g.damage(body, body.maxHp * fraction, part.x, part.y, false, 'ink', 'counter');
+  g.damage(body, body.maxHp * fraction, part.x, part.y, false, 'ink', 'disarm');
 }
 
 const Wing: EnemyDef = {
@@ -54,6 +54,7 @@ const SwordHilt: EnemyDef = {
 };
 function mark(part: Enemy, color: string, label: string, parent?: Enemy): Enemy {
   part.data.contentRole = 'prop';
+  if (part.def.onDeath) part.data.bodyPhase = 'sparrow';
   part.data.weakWeapon = color;
   part.data.weakLabel = label;
   part.data.linkTo = parent?.id;
@@ -139,6 +140,7 @@ function* wingVolley(g: G, { body, wings, core, tail }: SparrowParts): Co {
     }
     for (const w of active) if (!w.dead) {
       const dir = w.mirror ? 1 : -1;
+      g.journal?.event(w.mirror ? '出招 · 右翼炮' : '出招 · 左翼炮');
       g.sfx('enemy_shot_big', { pan: dir * .55 });
       for (const anchor of ['gun1', 'gun2', 'gun3']) {
         const m = w.anchor(anchor);
@@ -222,6 +224,7 @@ function* returnLight(g:G, boat:Enemy, escort:CloudEscort, body:Enemy, core:Enem
       g.sfx('counter_success');
       g.fx.burst(core.x,core.y,22*power,194,[.73,1.86,1.5]);
       g.fx.shockwave(core.x,core.y,100+72*power,7,.46);
+      g.journal?.event(power===2 ? '双帆合击' : '青帆回击');
       g.damage(body,body.maxHp*.08*power,core.x,core.y,false,'ink','counter');
       break;
     }
@@ -294,7 +297,10 @@ function* cutSupply(g: G, { body, core }: SparrowParts): Co {
         g.fork(boat.moveBy(-16, 9, .27));
         g.fork(p.tween('offX', p.offX + (boat.x - p.x) * .4, .27, 'inQuad'));
         yield* p.tween('offY', 300, .27, 'inQuad');
-        if (!p.dead) g.damage(p, p.maxHp, p.x, p.y, false, 'ink');
+        if (!p.dead) {
+          g.journal?.event('桥工拔桩');
+          g.damage(p, p.maxHp, p.x, p.y, false, 'ink', 'mechanism');
+        }
       }
       if (escort) {
         escort.pull = undefined;
@@ -340,7 +346,8 @@ function* cutSupply(g: G, { body, core }: SparrowParts): Co {
         if (guard.rebound && !guard.pillar.dead) {
           const p = guard.pillar;
           g.fx.burst(p.x,p.y,17,133,[.56,1.68,1.34],.32);
-          g.damage(p,p.maxHp*.38,p.x,p.y+23,false,'ink');
+          g.journal?.event('借光回击供墨桩');
+          g.damage(p,p.maxHp*.38,p.x,p.y+23,false,'ink','counter');
         }
         escort.guard = undefined;
         body.data.hudHint = escort.guards && pillars.filter(p=>!p.dead).length>1 ? '再挡一次，横移选一列' : undefined;
@@ -427,6 +434,7 @@ function* baitDive(g: G, { body, wings, core, tail }: SparrowParts): Co {
       spread(g, wings, .48, .5, warn);
       g.fork(tail.tween('scaleX', .36, warn));
       yield* body.moveTo(route, 231, warn);
+      g.journal?.event('出招 · 俯冲');
       // 鸟喙撞向桩顶。红线仍指向旧机位，临门一闪才有反击距离。
       const beak = body.info.anchors.beak[1];
       yield* body.moveTo(hit ? x : route, post.y - beak, .34, 'inQuad');
@@ -440,6 +448,7 @@ function* baitDive(g: G, { body, wings, core, tail }: SparrowParts): Co {
         g.fx.burst(x, post.y, 44, 250, [.25, 1.5, 1.7]);
         g.remove(post);
         g.clearBullets();
+        g.journal?.event('诱敌撞桩');
         g.damage(body, body.maxHp * .42, x, post.y, false, 'ink', 'counter');
         g.drop('ink', x, 715);
         g.fork(body.tween('angle', x < 450 ? .24 : -.24, .35, 'outBack'));
@@ -504,6 +513,7 @@ function* swordSweep(g: G, { body, wings, tail, core }: SparrowParts): Co {
         }
         pose(0);
       } else {
+        g.journal?.event('断翼 · 尾剑挥空');
         chest(core, 2, 1.35, '挥空 · 打剑柄或红心');
         g.fan(body.x, hilt.y, PI / 2, 5, 1.3, 150, { shape: 'petal', color: 'magenta' });
         yield* g.wait(.72);
@@ -565,6 +575,7 @@ function* pairedLocks(g: G, { body, core }: SparrowParts): Co {
       if (locks.every(l => l.dead)) break;
       const gap = k % 2 ? -1 : 1;
       if (locks.every(l => !l.dead)) {
+        g.journal?.event('双扣合拢');
         for (const lock of locks) lock.offX = 0;
         body.data.weakLabel = gap > 0 ? '圈双扣 · 中线偏右躲' : '圈双扣 · 中线偏左躲';
       }
@@ -616,6 +627,7 @@ function* finalVolley(g: G, { body, wings, core }: SparrowParts): Co {
     yield* g.wait(.6);
     spread(g, wings, -.25, .87, .32);
     g.sfx('enemy_shot_big');
+    g.journal?.event(split ? '出招 · 分流返光' : '出招 · 追身返光');
     const orb = { shape: 'orb', color: 'magenta', size: 11 } as const;
     for (const speed of [210, 155]) {
       // 单独发射中线弹，防止难度折算后扇弹变偶数，原地不动反而躲过整招。

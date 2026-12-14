@@ -8,7 +8,7 @@ const [{ output }] = await build({
   build: { write: false, lib: { entry, formats: ['es'], fileName: 'test' } },
   plugins: [{ name: entry, resolveId: id => id.endsWith('/' + entry) ? entry : null, load: id => id !== entry ? null : `
     export { World } from '/src/game/world.ts';
-    export { Serpent } from '/src/stages/stage1_boss.ts';
+    export { Serpent, Sparrow } from '/src/stages/stage1_boss.ts';
     export { Pagoda, Mirage } from '/src/stages/stage2_boss.ts';
     export { Leigong } from '/src/stages/stage3_leigong.ts';
     export { Kun, Peng } from '/src/stages/stage3_boss.ts';
@@ -19,7 +19,7 @@ globalThis.WebGL2RenderingContext = {};
 globalThis.matchMedia = () => ({ matches: false });
 const local = new Map();
 Object.defineProperty(globalThis, 'localStorage', { value: { getItem:k => local.get(k), setItem:(k,v) => local.set(k,v) } });
-const { World, Serpent, Pagoda, Mirage, Leigong, Kun, Peng, readCombatLogs, ALL_SPRITES } =
+const { World, Serpent, Sparrow, Pagoda, Mirage, Leigong, Kun, Peng, readCombatLogs, ALL_SPRITES } =
   await import('data:text/javascript;base64,' + Buffer.from(output[0].code).toString('base64'));
 const defs = new Map(ALL_SPRITES.map(s => [s.id, s]));
 const quiet = new Proxy({}, { get: () => () => {} });
@@ -135,4 +135,36 @@ for (const [def,phase,kind] of [[Leigong,1,'hammer'],[Kun,1,'eye'],[Kun,2,'fin']
   assert.ok(Math.abs(end.damage.disarm-hp)<.01 && end.remaining===0,kind+' 拆件直接扣血重复或漏记');
   assert.ok(Math.abs(end.hp-Object.values(end.damage).reduce((n,v)=>n+v,0))<.01);
   console.log(end.name,end.damage,event.label);
+}
+
+// 铜雀通过 World.damage 反噬，不能重复加上 breakPart 的差值。翼炮可跨段，尾刀不计溢伤。
+for (const [phase,label] of [[1,'左翼炮'],[2,'供墨桩'],[4,'剑柄'],[5,'锁扣']]) {
+  const input = {device:'keyboard',axisX:0,axisY:0,down:()=>false,weaponPick:()=>null,pressed:()=>false,consume:()=>{}};
+  const w = new World(renderer,quiet,quiet,input);
+  w.setDifficulty('normal');
+  w.newGame();
+  w.resetStage();
+  Object.assign(w.player,{x:450,y:1040,entering:0,invuln:999,autoFire:false});
+  w.journal.start('演武');
+  w.root.run(w.boss(Sparrow,450,-100,{warning:false,startPhase:phase,music:false}));
+  const find = () => w.bossE?.children.find(p=>p.data.weakLabel===label && !p.dead && !p.invulnerable);
+  for(let i=0;i<500 && !(find() && w.bossPhaseLimit);i++) w.tick(1/60);
+  const part=find(),boss=w.bossE;
+  assert.ok(part && boss.data.phase===phase,label);
+  const hit=(e,v,s)=>w.damage(e,v,e.x,e.y,true,'ink',s);
+  hit(part,9,'ink');
+  assert.equal(boss.hp,boss.maxHp);
+  if(phase===1)hit(boss,boss.hp-4,'counter');
+  const before=boss.hp;
+  hit(part,3000,'missile');
+  w.journal.save();
+  const bar=readCombatLogs().runs[0].bars.at(-1);
+  const paid=before-boss.hp;
+  assert.ok(paid>0 && Math.abs(paid-bar.damage.disarm)<.01,label);
+  assert.equal(bar.damage.missile,undefined);
+  assert.ok(Math.abs(bar.hp-bar.remaining-Object.values(bar.damage).reduce((n,v)=>n+v,0))<.01);
+  const trace=bar.events.find(e=>e.label.includes('拆掉'+label));
+  assert.ok(trace && trace.label.includes('部件受伤 笔墨 9、追踪矢 '),label);
+  if (phase===1)assert.ok(trace.label.includes('本体扣 4 ·') && !bar.remaining);
+  console.log(bar.name,bar.damage,trace.label);
 }

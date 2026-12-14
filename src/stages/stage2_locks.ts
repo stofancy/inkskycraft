@@ -38,6 +38,7 @@ export function* bloom(g:G,n:Enemy,time:number):Generator<unknown,boolean,unknow
   const sign=n.parent!.data, hint=sign.hudHint;
   n.data.charging=false;
   n.data.bloomBroken=true;
+  g.journal?.event(n.def.sprite===core.sprite ? '圈住塔心截浪' : '圈住实珠截浪');
   sign.hudHint='截住了，追打亮心';
   try { yield* g.wait(1.16); }
   finally { n.data.bloomBroken=undefined; sign.hudHint=hint; }
@@ -108,6 +109,7 @@ export function* dismantle(g:G,body:Enemy,parts:Enemy[],kind:'chain'|'hinge'|'lo
       const fresh=parts.filter(n=>!opened.has(n)&&finished(n));
       if(fresh.length>1)fresh.sort((a,b)=>Math.abs(a.x-g.player.x)-Math.abs(b.x-g.player.x));
       for(const n of fresh){
+        if(armed)g.journal?.event((n.data.byBoat ? '灯舟拆开' : '拆开')+n.data.weakLabel);
         onBreak(n,parts.indexOf(n),!opened.size);
         opened.add(n);
         if(!n.dead)g.remove(n);
@@ -165,6 +167,7 @@ export function* expose(g:G,body:Enemy,target:Enemy,phase:PhaseOpts,attack:()=>C
       target.data.weakLabel=tower ? '塔心' : '实珠 · 双波纹';
       target.data.weakWeapon='blue';
       target.glow=1.65;target.alpha=1;
+      if(opening)g.journal?.event(breach ? '划断紫缆' : '拆开镜架');
       if(breach)g.damage(target,target.maxHp*breach,target.x,target.y,true,'ink','mechanism');
       if(target.hp>0){
         mark(body,tower ? 'heart' : 'phantom',tower ? [target] : opts.phantoms??[]);

@@ -271,8 +271,8 @@ export class CombatJournal {
     if (parts?.includes(part)) {
       const total = parts.reduce((n,p) => n + p.maxHp, 0);
       if (total > 0) this.hit(kind, amount * this.bar.hp / total);
-    } else if (part.parent === this.boss && pairNames.has(part.data.bodyPhase)) {
-      // 双锤、鲲眼、鱼鳍与鹏翼仍允许攻击本体。打在部件上的伤害不直接扣主血条。
+    } else if (part.parent === this.boss && (pairNames.has(part.data.bodyPhase) || part.data.bodyPhase === 'sparrow')) {
+      // 独立部件的损伤只进明细，拆掉时再按实际反噬记入主血条。
       let hits = this.partHits.get(part);
       if (!hits) this.partHits.set(part, hits = {});
       hits[kind] = (hits[kind] ?? 0) + amount;
@@ -280,13 +280,15 @@ export class CombatJournal {
   }
 
   breakPart(part: Enemy, loss: number) {
-    const name = pairNames.get(part.data.bodyPhase);
+    const sparrow = part.data.bodyPhase === 'sparrow';
+    const name = sparrow ? part.data.weakLabel : pairNames.get(part.data.bodyPhase);
     if (!name || !this.bar || part.parent !== this.boss || !(loss > 0)) return;
     // 实际掉多少记多少，不把整条血按最后一击归给某一把武器。
     const hits = this.partHits.get(part);
     const detail = hits ? (Object.keys(hits) as HitKind[]).map(k=>hitNames[k]+' '+hundredth(hits[k]!)).join('、') : '';
     this.partHits.delete(part);
-    this.hit('disarm',loss);
+    // 铜雀在 onDeath 里调用 World.damage，已经扣过一次。其余双侧部件直接改写本体血量。
+    if (!sparrow) this.hit('disarm',loss);
     this.event('拆掉'+name+' · 本体扣 '+hundredth(loss)+(detail ? ' · 部件受伤 '+detail : ''));
   }
 

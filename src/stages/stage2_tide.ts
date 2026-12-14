@@ -69,6 +69,7 @@ export function* escortPearl(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
           g.fork(jewel.tween('offY',240,.48,'outBack'));
           g.fork(boat.moveBy(0,22,.26,'outQuad'));
           g.clearBullets(true);
+          g.journal?.event('牵绳撞珠');
           g.damage(jewel,jewel.maxHp*.23,jewel.x,jewel.y,true,'ink','mechanism');
           yield* g.wait(.94);
           body.data.hudHint='射击实珠';
@@ -199,6 +200,7 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
       yield;
     }
     const success=d.progress>=1;
+    g.journal?.event(success ? count ? count+' 船回援 · 金环反潮' : '金环反潮' : '错过金环 · 退潮');
     d.mode=success ? 'return' : 'miss';
     const begin=g.t;
     const top=d.crest;
