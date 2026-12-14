@@ -181,34 +181,40 @@ const hash = (n: number): number => {
 
 /** 天雷从屏顶、引雷从亮起的卦位落向目标。垂直于雷弧加抖动，两端始终接住。 */
 export function drawThunder(
-  b: RibbonBatch, tx: number, ty: number, seed: number, T: number, alpha: number, from?: [number, number],
+  b: RibbonBatch, tx: number, ty: number, seed: number, T: number, alpha: number, from?: [number, number], power=1,
 ): void {
   if (alpha <= 0.01) return;
-  const frame = Math.floor(T * 30), n = 14;
+  const frame = Math.floor(T * 14);
   const x0 = from?.[0] ?? tx + (hash(seed * 7.3) - .5) * 80;
   const y0 = from?.[1] ?? -40;
   const dx = tx - x0, dy = ty - y0, len = Math.hypot(dx, dy);
   if (len < 32) return;
   const ux = dx / len, uy = dy / len;
-  for (let i = 0; i <= n; i++) {
-    const t = i / n,
-      j = (hash(seed * 31 + i * 5.7 + frame * 13.1) - 0.5) * 2;
-    const amp = Math.min(46, len * .1) * j * Math.sin(Math.PI * t);
-    stroke[i * 2] = x0 + dx * t + uy * amp;
-    stroke[i * 2 + 1] = y0 + dy * t - ux * amp;
+  const n=clamp(Math.ceil(len/18),10,54);
+  const size=(from ? 15 : 23)*power;
+  // 粗折线在整次放电内保持，细枝沿着它重新击穿。观众能追到同一条电弧的去向。
+  for (let i=0; i<=n; i++) {
+    const t=i/n, s=seed*31+i*5.7;
+    const j=.53*Math.sin(t*12+seed*4.3)+.25*Math.cos(t*27+seed*2.65)+
+      .56*(hash(s)-.5)+.34*(hash(s+frame*13.1)-.5);
+    const d=Math.min(60,len*.112)*j*Math.sin(Math.PI*t);
+    stroke[2*i]=x0+dx*t+uy*d;
+    stroke[2*i+1]=y0+dy*t-ux*d;
   }
-  mantraBolt(b, n, from ? 18 : 30, alpha);
-  b.strip(stroke, from ? 4 : 7, RS.Lightning, 1, 1, 1, alpha, n + 1);
-  // 主干已经进顶点缓冲，可以原地描分叉。
-  const bi = 5 + Math.floor(hash(seed + frame) * 5),
-    sd = hash(seed * 3 + frame) < 0.5 ? -1 : 1;
-  stroke[0] = stroke[bi * 2];
-  stroke[1] = stroke[bi * 2 + 1];
-  const step = Math.min(40, len * .06);
-  for (let i = 1; i <= 5; i++) {
-    const off = step * (sd * i * .7 + (hash(seed + i + frame * 3) - .5) * .6);
-    stroke[2 * i] = stroke[0] + ux * step * i + uy * off;
-    stroke[2 * i + 1] = stroke[1] + uy * step * i - ux * off;
+  mantraBolt(b,n,size,alpha);
+  b.strip(stroke,size*.146,RS.Lightning,1.08,.76,1.38,alpha,n+1);
+  // 短弧只分一支。长弧从起点向外分叉，下一次取点始终落在第七个点之后。
+  const count=clamp(Math.ceil(len/275),1,5);
+  for(let k=0;k<count;k++) {
+    const bi=Math.floor((.26+k*.55/count)*n);
+    const fx=stroke[bi*2],fy=stroke[bi*2+1];
+    const sign=hash(seed*3+k)<.5 ? -1 : 1, step=Math.min(32,len*.045);
+    for(let i=0;i<=6;i++){
+      const off=step*(sign*i*.69+(hash(i+seed*2+k*31+frame)-.5)*(i?1:0));
+      const t=step*i*(.64+.26*Math.sin(k*7+seed));
+      stroke[2*i]=fx+ux*t+uy*off;
+      stroke[2*i+1]=fy+uy*t-ux*off;
+    }
+    mantraBolt(b,6,size*.39,alpha*.77);
   }
-  mantraBolt(b, 5, from ? 8 : 12, alpha * .8);
 }

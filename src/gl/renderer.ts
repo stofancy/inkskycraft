@@ -425,7 +425,8 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     // 6. 空中敌机 → 7. 碎片/火球/墨爆 → 8. 玩家与光带 → 9. 道具
     S.draw(this.air);
     this.debris.draw(time, this.scene);
-    this.fireballs.draw(time, this.scene);
+    this.fireballs.draw(time, this.scene, this.spell.storm);
+    this.spell.storm=null;
     this.inkBursts.draw(time);
     S.draw(this.inkBursts.layer);
     this.inkBursts.layer.clear();

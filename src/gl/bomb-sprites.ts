@@ -72,6 +72,16 @@ void main(){
   r=mix(r,vec3(1.05,.26,.06),smoothstep(.45,.75,l));
   r=mix(r,vec3(1.4,.85,.4),smoothstep(.8,.97,l));
   vec3 c=(uMode>.5?r*t.a:t.rgb)*(1.+uE.y);
+  // 卦爻保留手绘的飞白。深色釉面上只让爻与细窄的刻边吃金光。
+  if (uMode<-.5) {
+    float band=(1.-smoothstep(.24,.61,l))*smoothstep(.28,.87,la);
+    float chisel=clamp(.48+4.2*(l-texture(uTex,uv-vec2(.0005,.0013)).r),0.,1.);
+    vec3 jade=mix(vec3(.017,.004,.042),vec3(.29,.084,.45),.36*l+.64*chisel);
+    vec3 gold=mix(vec3(.83,.31,.052),vec3(1.55,1.23,.53),chisel+.20*sin(st.y*17.+st.x*2.));
+    float energy=uE.y;
+    c=mix(jade,gold,band)*(1.+energy)+vec3(.5,.27,1.85)*energy*(.86-.61*band);
+    c*=t.a;
+  }
   float flick=uMode>.5 ? .92+.08*sin(uE.w*18.+uF.y*7.+lu*5.) : 1.;
   float cl=uClip>0.?1.-smoothstep(uClip-.06,uClip,vUV.y):1.;
   if(uW.y>.5){
@@ -208,7 +218,7 @@ export class BombSprites {
       }
       if (texture !== t) {
         texture = t;
-        p.tex('uTex', t).set('uMode', s.tex.startsWith('zhu') ? 1 : 0);
+        p.tex('uTex', t).set('uMode', s.tex.startsWith('zhu') ? 1 : s.tex==='purple-gua' ? -1 : 0);
       }
       const cell = s.cell ?? -1,
         at = ATLAS[s.tex],

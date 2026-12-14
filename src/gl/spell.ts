@@ -182,41 +182,9 @@ export interface StrokeDraw {
   alpha: number;
   slide: number;
 }
-export interface TaijiDraw {
-  x: number;
-  y: number;
-  r: number;
-  rot: number;
-  alpha: number;
+export interface StormDraw {
+  x:number; y:number; r:number; angle:number; age:number; flash:number; alpha:number;
 }
-
-const TAIJI_FS = `#version 300 es
-precision highp float;
-uniform vec4 uT; // x y r rot
-uniform vec2 uA; // alpha time
-in vec2 vW;out vec4 o;
-void main(){
-  vec2 p=vW-uT.xy;float c=cos(uT.w),s=sin(uT.w);p=vec2(p.x*c+p.y*s,-p.x*s+p.y*c);
-  float R=uT.z,r=length(p);
-  if(r>R*1.5){o=vec4(0.);return;}
-  float q=r/R;
-  // 太极：右半白、左半深紫，上下各一个小半圆互换，各带一个对色小点
-  float yang=p.x>0.?1.:0.;
-  float upper=length(p-vec2(0.,-R*.5))-R*.5, lower=length(p-vec2(0.,R*.5))-R*.5;
-  float v=yang;
-  if(upper<0.)v=1.;
-  if(lower<0.)v=0.;
-  if(length(p-vec2(0.,-R*.5))<R*.14)v=0.;
-  if(length(p-vec2(0.,R*.5))<R*.14)v=1.;
-  float body=1.-smoothstep(R-1.5,R,r);
-  vec3 white=vec3(1.7,1.55,2.1),dark=vec3(.05,.012,.1);
-  vec3 col=mix(dark,white,v);
-  float rim=exp(-pow((r-R)/(R*.06),2.));
-  float glow=exp(-max(r-R,0.)/(R*.28))*(1.-body);
-  vec3 em=vec3(1.5,.55,2.8)*(rim*1.2+glow*.7);
-  float al=uA.x;
-  o=vec4((col*body+em)*al,body*al);
-}`;
 
 export class SpellLayer {
   vignette = 0;
@@ -224,12 +192,11 @@ export class SpellLayer {
   theme = 0;
   glyphs: GlyphDraw[] = [];
   stroke: StrokeDraw | null = null;
-  taiji: TaijiDraw | null = null;
+  storm: StormDraw | null = null;
   readonly sprites: BombSprites;
   private progGlyph: Program;
   private progStroke: Program;
   private progVig: Program;
-  private progTaiji: Program;
   private vao: WebGLVertexArrayObject;
   private ultTex: WebGLTexture[] = [];
   private titleTex: WebGLTexture[] = [];
@@ -243,7 +210,6 @@ export class SpellLayer {
     this.progGlyph = new Program(gl, GLYPH_VS, GLYPH_FS);
     this.progStroke = new Program(gl, QUAD_VS, STROKE_FS);
     this.progVig = new Program(gl, FS_TRI_VS, VIGNETTE_FS);
-    this.progTaiji = new Program(gl, QUAD_VS, TAIJI_FS);
     this.vao = gl.createVertexArray()!;
     this.loaded = this.load();
   }
@@ -331,20 +297,6 @@ export class SpellLayer {
   drawGlyphs(time: number): void {
     const gl = this.gl;
     this.sprites.draw(time);
-    if (this.taiji) {
-      const t = this.taiji,
-        R = t.r * 1.5;
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      this.progTaiji
-        .use()
-        .set('uRect', t.x - R, t.y - R, t.x + R, t.y + R)
-        .set('uT', t.x, t.y, t.r, t.rot)
-        .set('uA', t.alpha, time);
-      gl.bindVertexArray(this.vao);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      this.taiji = null;
-    }
     const n = this.glyphs.length;
     if (!n) return;
     for (let i = 0; i < n; i++) {
@@ -399,7 +351,7 @@ export class SpellLayer {
     this.vignette = 0;
     this.glyphs.length = 0;
     this.stroke = null;
-    this.taiji = null;
+    this.storm = null;
     this.sprites.clear();
   }
 }

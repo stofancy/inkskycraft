@@ -7,7 +7,7 @@ const switches = {red:'换朱', blue:'换青', purple:'换紫'};
 const forms = {
   red: ['展翼散出六羽', '八羽破阵', '回身扑击', '回扑后落羽雨'],
   blue: ['破浪收宝', '折返回卷', '换道三冲', '三冲后盘成漩涡'],
-  purple: ['齐落两轮雷', '转阵落雷三轮', '连落四轮雷', '第五轮降雷柱'],
+  purple: ['两轮连锁雷', '三轮逐敌', '四轮跳雷', '追击后降雷柱'],
 };
 
 export const spellTitle = (color: WeaponColor) => SPELL_THEMES[colors.indexOf(color)].title;
@@ -88,7 +88,7 @@ export function mantraBook(level: number, device: InputState['device'], current?
   const grade = Math.min(level - 1, 3);
   const art = (id: BombTex) => '<img alt="" src="' + publicURL(bombPath(id)) + '">';
   const plumage = '<em style="background-image:url(' + publicURL(bombPath('phoenix')) + ')"></em>';
-  const pictures = [plumage.repeat(3), art('azure'), art('purple-taiji') + art('purple-bolt')];
+  const pictures = [plumage.repeat(3), art('azure'), art('purple-taiji') + art('drum') + art('purple-bolt')];
   const bonus = level === 1 ? '下一级伤害 +10%' : '等级增伤 +' + ((level - 1) * 10) + '%';
   return '<div class="mantra-top"><b>三色泼墨 · ' + level + ' 级</b><span>' + bonus + '</span><span class="mantra-input">' + spellControls(device) + '</span></div>' +
     '<div class="mantra-list">' + colors.map((color, i) => '<div class="incantation" data-spell="' + color + '"' +

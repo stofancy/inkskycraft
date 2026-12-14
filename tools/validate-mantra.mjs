@@ -87,6 +87,7 @@ try {
       if (color==='red') check(cast.attacks.length===(grade>=2?2:1) && cast.rained===(grade===3),'火羽未按档位折返或洒落');
       if (color==='blue') check(art.has('loong'), '青龙只剩头部');
       if (color==='blue') check(cast.attacks.length===grade+1,'青龙折返次数不符');
+      if (color==='purple') check(art.has('drum') && art.has('purple-taiji'), '雷阵缺少双龙铜环或太极');
       if (color==='purple') check(cast.lightningRound===grade+2,'八卦落雷次数不符');
       scenes.push([level,color,cast.attacks.length,cast.lightningRound]);
     }

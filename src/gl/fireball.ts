@@ -1,6 +1,7 @@
 // 半分辨率体积烟火。球内积分，密度与受光复用同一份三维噪声。
 import { PLAY_H, PLAY_W } from '../types';
 import type { ExplosionPalette } from '../game/api';
+import type { StormDraw } from './spell';
 import { Program, Target, FS_TRI_VS, fullscreen, type GL } from './util';
 
 const MAX_FIREBALLS = 32;
@@ -116,6 +117,38 @@ in vec2 vUv;
 out vec4 o;
 void main() { o = texture(uTex, vUv); }`;
 
+// 八卦阵的雷云与爆烟共用体噪声和半分辨率缓冲。云环随阵眼收卷，亮边追随亮起的卦位。
+const STORM = `#version 300 es
+precision highp float;
+precision highp sampler3D;
+uniform sampler3D uNoise;
+uniform vec4 uCloud;
+uniform vec3 uSpin;
+in vec2 vUv;
+out vec4 o;
+void main(){
+  vec2 p=(vec2(vUv.x,1.-vUv.y)*vec2(${PLAY_W.toFixed(1)},${PLAY_H.toFixed(1)})-uCloud.xy)/uCloud.z;
+  float d=length(p);
+  if(d<.42||d>1.68){o=vec4(0);return;}
+  float t=uSpin.x, phi=1.36*d-.95*t;
+  vec2 q=mat2(cos(phi),sin(phi),-sin(phi),cos(phi))*p;
+  vec2 a=texture(uNoise,vec3(.53*q,.26*t)).rg;
+  vec2 b=texture(uNoise,vec3(q*.94+.43*a,.47*t+.4)).rg;
+  vec2 c=texture(uNoise,vec3(q*3.8-.34*b,.63*t)).rg;
+  float f=dot(a,vec2(.39,.16))+dot(b,vec2(.19,.135))+dot(c,vec2(.083,.042));
+  float density=f-.35-1.26*pow(abs(d-1.03+.2*(b.y-.5)),2.);
+  float vapor=smoothstep(-.15,.32,density);
+  float rim=exp(-110.*pow(abs(density-.062),2.));
+  float light=dot(p/d,vec2(cos(uSpin.y),sin(uSpin.y)));
+  float flash=uSpin.z*(.32+.95*smoothstep(.25,1.,light));
+  vec3 color=mix(vec3(.008,.0015,.022),vec3(.071,.024,.158),.42+f*.47);
+  color+=vec3(.13,.068,.222)*rim*(.81+c.g);
+  color+=vec3(.46,.203,1.08)*flash*(rim*.72+c.x*.33);
+  color+=vec3(.76,.48,.23)*pow(rim,3.)*smoothstep(.59,.83,c.y)*(.45+flash);
+  float alpha=vapor*.89*uCloud.w*smoothstep(.42,.75,d)*(1.-smoothstep(1.38,1.68,d));
+  o=vec4(color*alpha,alpha);
+}`;
+
 interface Ball { x: number; y: number; R: number; t0: number; dur: number; seed: number; ink: number; power: number; steps: number; palette: number }
 
 /** 预打包 48³ RG8 可平铺 3D 噪声（R=宽频，G=2× 卷云频，单次采样抵两次，启动快 2.4×）。 */
@@ -174,6 +207,7 @@ function makeNoise(gl: GL): WebGLTexture {
 
 export class FireballSystem {
   private prog: Program;
+  private storm: Program;
   private comp: Program;
   private vao: WebGLVertexArrayObject;
   private vbo: WebGLBuffer;
@@ -190,6 +224,7 @@ export class FireballSystem {
 
   constructor(readonly gl: GL) {
     this.prog = new Program(gl, VS, FS);
+    this.storm = new Program(gl, FS_TRI_VS, STORM);
     this.comp = new Program(gl, FS_TRI_VS, COMP);
     this.noise = makeNoise(gl);
     this.target = new Target(gl, 8, 8, 'rgba16f');
@@ -234,7 +269,7 @@ export class FireballSystem {
     }
   }
 
-  draw(time: number, scene: Target): void {
+  draw(time: number, scene: Target, sky:StormDraw|null): void {
     const B = this.balls;
     let w = 0;
     for (let i = 0; i < B.length; i++) {
@@ -242,7 +277,7 @@ export class FireballSystem {
       if (dt < b.dur && dt > -0.5) B[w++] = b;
     }
     B.length = w;
-    if (!w) return;
+    if (!w && !sky) return;
     const D = this.data;
     let n = 0;
     for (let i = 0; i < w; i++) {
@@ -253,17 +288,24 @@ export class FireballSystem {
       D[o + 4] = b.dur; D[o + 5] = b.seed; D[o + 6] = b.ink; D[o + 7] = b.power;
       D[o + 8] = w > 10 ? 8 : b.steps; D[o + 9] = b.palette; D[o + 10] = 0; D[o + 11] = 0;
     }
-    if (!n) return;
+    if (!n && !sky) return;
     const gl = this.gl;
     this.target.bind([0, 0, 0, 0]);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, 0, n * 12);
-    this.prog.use().set('uView', PLAY_W, PLAY_H).set('uTime', time).set('uSun', this.sun).set('uSunCol', this.sunCol).set('uAmb', this.amb).tex('uNoise', this.noise, gl.TEXTURE_3D);
-    gl.bindVertexArray(this.vao);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
-    gl.bindVertexArray(null);
+    if (sky) {
+      this.storm.use().tex('uNoise',this.noise,gl.TEXTURE_3D)
+        .set('uCloud',sky.x,sky.y,sky.r,sky.alpha).set('uSpin',sky.age,sky.angle,sky.flash);
+      fullscreen(gl);
+    }
+    if (n) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, 0, n * 12);
+      this.prog.use().set('uView', PLAY_W, PLAY_H).set('uTime', time).set('uSun', this.sun).set('uSunCol', this.sunCol).set('uAmb', this.amb).tex('uNoise', this.noise, gl.TEXTURE_3D);
+      gl.bindVertexArray(this.vao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+      gl.bindVertexArray(null);
+    }
     scene.bind();
     this.comp.use().tex('uTex', this.target.tex);
     fullscreen(gl);

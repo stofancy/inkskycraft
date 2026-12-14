@@ -1,12 +1,13 @@
 // 泼墨：起手 15 点、五字各 20 点、神兽／雷轮各 40 点、接触每拍 16 点、收尾 40 点。
 // 形态决定路线和攻击次数。同一波命中龙身多节时，共用的血条只扣一次。
 import {
-  drawBaguaFrame, drawGlyphTrail, drawSealStrike, drawStrokeLock, drawThunder, drawWhirlpool, guaPos, type FormPose,
+  drawGlyphTrail, drawSealStrike, drawStrokeLock, drawThunder, drawWhirlpool, guaPos, type FormPose,
 } from './mantra-forms';
 import { BIRD_TARGETS, WING_SPAN, birdPoint, tailPoint, wingPoint, Phoenix, type BirdPose,
   fireQuills, quillX, quillY, drawQuills, type FireQuill } from './mantra-bird';
 import { Ease, clamp, pointInPoly, smoothstep } from '../core/math';
 import { Route } from './mantra-route';
+import { ThunderWheel, chainOrder } from './mantra-thunder';
 import { WaterDragon, dragonRoute, type Spine } from './mantra-dragon';
 import { PK, type ParticleSpec } from '../gl/particles';
 import { RS } from '../gl/ribbons';
@@ -32,7 +33,7 @@ const BURST = 1.28; // 红、青：神兽从字里炸出的时刻
 const STRIKE = 1.6; // 紫：首轮天雷
 const FINISH = 2.65; // 全屏收尾爆炸，最后一档随路线延后，最晚 3.2
 const PILLAR_AT = 2.55; // 紫 3 级：第五轮雷柱
-const STAGGER = 0.022; // 紫 2 级起每轮八个卦位依次亮的间隔
+const STAGGER = 0.022; // 雷从这一卦跳到下一卦的间隔
 const V1_DUR = 2.6; // V1 墨浪的时间基准（秒）
 const SPIRAL_RATE = [120, 200, 300, 420, 560, 760]; // 每秒螺旋粒子数，随落字升档
 const AURA = [50, 70, 90, 110, 130, 170];
@@ -186,17 +187,13 @@ export interface Cast {
   focused: boolean;
   feathers: FireQuill[];
   featherHit: Set<Enemy>;
-  pillar: { x: number; y: number } | null;
+  thunder?: ThunderWheel;
   wall0: number;
-  burstDone: number;
   contact: Set<Enemy>;
   contactBeat: number;
   lightningRound: number;
-  strikeAt: number;
   finished: boolean;
   burst: boolean;
-  struck: boolean;
-  strikePts: [number, number][];
   inkDrops: boolean;
   released: boolean;
   releasedAt: number;
@@ -546,17 +543,13 @@ export class Mantra {
       focused:p.focus || w.input.down('focus'),
       feathers:[],
       featherHit:new Set(),
-      pillar: null,
+      thunder:p.weapon==='purple' ? new ThunderWheel() : undefined,
       wall0: 0,
-      burstDone: 8,
       contact: new Set(),
       contactBeat: 0,
       lightningRound: 0,
-      strikeAt: -9,
       finished: false,
       burst: false,
-      struck: false,
-      strikePts: [],
       inkDrops: false,
       released: false,
       releasedAt: 0,
@@ -655,52 +648,6 @@ export class Mantra {
     this.spineCache = { T:fp.T, cx:fp.cx, cy:fp.cy, spine };
     return spine;
   }
-  /** 紫：墨紫太极与八个卦位，随圈涨大；落雷时卦位依次亮金。 */
-  private drawGuaSprites(sp: SpellLayer['sprites'], fp: FormPose): void {
-    const T = fp.T,
-      c = this.cast!;
-    if (fp.alpha < 0.01) return;
-    drawBaguaFrame(this.w.r.ribbonMid, fp);
-    const tj =
-      85 * smoothstep(1.15, 1.4, T) * (1 + 0.7 * outQuart(fp.tau)) * (c.grade === 3 ? 1 + 0.7 * this.collapse(T) : 1);
-    if (tj > 1)
-      sp.add({
-        tex: 'purple-taiji',
-        x: fp.cx,
-        y: fp.cy,
-        w: tj * 3.4,
-        h: tj * 3.4,
-        rot: T * 1.6,
-        alpha: fp.alpha,
-        wob: 0.006,
-        top: true,
-      });
-    const sc = Math.sqrt(fp.R / 185);
-    for (let k = 0; k < 8; k++) {
-      const a = fp.alpha * smoothstep(0.95 + 0.035 * k, 1.15 + 0.035 * k, T);
-      if (a < 0.01 || sc < 0.05) continue;
-      const lit = c.grade >= 2 ? 1 - clamp((T - this.litAt(c, k)) / 0.16, 0, 1) : 0,
-        pop = T >= this.litAt(c, k) ? lit : 0;
-      const [x, y] = guaPos(fp, k);
-      sp.add({
-        tex: 'purple-gua',
-        cell: k,
-        x,
-        y,
-        w: 170 * sc * (1 + 0.13 * pop),
-        h: 170 * sc * (1 + 0.13 * pop),
-        rot: (fp.rot ?? 0) + (k * Math.PI) / 4,
-        alpha: a,
-        glow: .65 * pop,
-        wob: 0.006,
-        top: true,
-      });
-    }
-  }
-  /** 第 k 个卦位这一轮亮起的时刻（2 级起依次亮，之前八个一起）。 */
-  private litAt(c: Cast, k: number): number {
-    return c.strikeAt + (c.grade >= 2 ? k * STAGGER : 0);
-  }
   /** 紫 3 级第五轮前八卦收向中央太极，0 到 1。 */
   private collapse(T: number): number {
     const c = this.cast!;
@@ -713,7 +660,7 @@ export class Mantra {
     if (c?.route) return c.anchor;
     const p = this.w.player;
     if (c?.color==='blue') return [clamp(p.x,336,PLAY_W-336),clamp(p.y-220,628,895)];
-    return [clamp(p.x, 240, PLAY_W - 240), Math.max(330, p.y - 220)];
+    return [clamp(p.x,390,510),clamp(p.y-260,462,747)];
   }
   private formPose(T: number): FormPose {
     const c = this.cast!,
@@ -729,13 +676,13 @@ export class Mantra {
       };
     const tau = clamp((T - RELEASE) / this.contactWindow, 0, 1);
     return {
-      cx: bx + (PLAY_W / 2 - bx) * tau,
-      cy: by + (PLAY_H * 0.28 - by) * tau,
-      R: 250 * this.bodyScale * smoothstep(0.95, 1.35, T) * (1 - this.collapse(T)),
+      cx: bx + (PLAY_W / 2 - bx) * smoothstep(0,1,tau),
+      cy: by + (507-by) * smoothstep(0,1,tau),
+      R: 239 * this.bodyScale * smoothstep(.96,1.35,T) * (1-this.collapse(T)),
       T,
       tau,
       alpha: 1 - smoothstep(c.finishAt, c.finishAt + 0.2, T),
-      rot: c.grade === 0 ? 0 : (T - 0.95) * 1.5 + tau * 2,
+      rot: (this.w.brush.reducedMotion ? .17 : 1)*((T-1.35)*.93 + tau*1.4 + this.collapse(T)*1.45),
     };
   }
   /** 第 i 个字结印时飞向的目标点。 */
@@ -857,14 +804,14 @@ export class Mantra {
       this.screenHits('release');
     }
     if (c.released) this.advanceAttacks(c, T);
-    if (c.color === 'purple') {
-      while (c.lightningRound < 2 + c.grade && T >= this.roundAt(c, c.lightningRound)) {
-        c.lightningRound++;
-        c.struck = true;
-        this.strike(c, c.grade === 3 && c.lightningRound === 5);
+    if (c.thunder) {
+      const wheel=c.thunder;
+      // 到下一轮之前先补齐上一轮真正发生的接触，低帧率不能跳过最后一个卦位。
+      while (c.lightningRound < 2+c.grade && T >= this.roundAt(c,c.lightningRound)) {
+        while (wheel.done<8) this.strikeBurst(c,wheel,wheel.done++);
+        this.strike(c,wheel,this.roundAt(c,c.lightningRound++));
       }
-      // 本轮八个卦位依次落雷时的火花、冲击环
-      while (c.burstDone < 8 && T >= this.litAt(c, c.burstDone)) this.strikeBurst(c, c.burstDone++);
+      while (wheel.done<8 && T>=wheel.at+wheel.done*STAGGER) this.strikeBurst(c,wheel,wheel.done++);
     }
     if (c.feathers.length) this.advanceQuills(c);
     if (c.rainAt > 0 && !c.rained && T >= c.rainAt) {
@@ -880,11 +827,6 @@ export class Mantra {
       w.fx.shockwave(PLAY_W / 2, PLAY_H / 2, PLAY_H, 24 * strength, .35);
       w.fx.shake(.6 * strength);
       w.audio.sfx('explode_l');
-      if (c.color === 'purple' && c.grade < 3) {
-        c.strikePts = [[PLAY_W / 2, this.formPose(T).cy]];
-        c.strikeAt = T;
-        c.burstDone = 8;
-      }
     }
     if (!c.inkDrops && T >= 0.7) {
       c.inkDrops = true;
@@ -904,54 +846,59 @@ export class Mantra {
     return c.grade === 3 && i === 4 ? PILLAR_AT : STRIKE + i * 0.2;
   }
 
-  /** 紫：每轮八道天雷按目标分配，伤害一次结算；第五轮（3 级）是竖贯屏幕的雷柱，分枝劈向各目标。 */
-  private strike(c: Cast, pillar: boolean): void {
-    const w = this.w,
-      fp = this.formPose(c.age);
-    // 分配雷束时选不同主体；伤害调用保留全部部位，交给 damage 按 hitKey 去重。
-    const subjects = new Set<Enemy>();
-    const targets = this.targets()
-      .sort((a, b) => this.owner(b).hp - this.owner(a).hp)
-      .filter((e) => {
-        const owner = this.owner(e);
-        if (subjects.has(owner)) return false;
-        subjects.add(owner);
-        return true;
-      })
-      .slice(0, 8);
-    // 同一目标只劈一次。曾经把八道闪电和八个爆心全叠在惟一的首领身上。
-    // 空场保留八方雷。对敌时八个卦位依次亮起，只有命中位置发出雷光。
-    c.strikePts = targets.length
-      ? targets.map(e => [e.x, e.y])
-      : Array.from({ length: 8 }, (_, k) => guaPos(fp, k));
-    c.strikeAt = c.age;
-    c.burstDone = pillar ? 8 : 0;
-    const hitKey = new Set<Enemy>();
-    // 雷柱下端停在机头上方，不穿过自机
-    c.pillar = pillar ? { x: fp.cx, y: this.w.player.y - 90 } : null;
-    for (const e of w.enemies)
-      if (
-        w.targetable(e) &&
-        (c.strikePts.some(([x, y]) => Math.hypot(e.x - x, e.y - y) <= 100 + e.radius) ||
-          (c.pillar && Math.abs(e.x - c.pillar.x) <= 90 + e.radius && e.y <= c.pillar.y + e.radius))
-      )
-        this.damage(e, 40, hitKey);
-    w.fx.flash(pillar ? 0.26 : 0.1, [0.8, 0.65, 1]);
-    w.fx.aberration(pillar ? 1.2 : 0.9);
-    w.moves.hitstop(pillar ? 0.08 : 0.05);
-    c.shakeAmp = pillar ? 22 : 16;
-    c.shakeAt = c.age;
-    w.audio.sfx('explode_m', { vol: .45 });
-    if (pillar) this.strikeBurstAt(c, c.pillar!.x, c.pillar!.y - 400, true);
-  }
-  private strikeBurst(c: Cast, k: number): void {
-    const pt = c.strikePts[k];
-    if (pt) this.strikeBurstAt(c, pt[0], pt[1], false);
-    // 亮起的卦位放一点金光
-    if (c.grade >= 2 && !this.w.brush.reducedMotion) {
-      const [x, y] = guaPos(this.formPose(c.age), k);
-      this.em({ x, y, life: 0.18, size: 44, sizeEnd: 124, r: 2.6, g: 1.9, b: 0.5, a: 0.56, kind: PK.Ring });
+  /** 转阵时定下次序，真正打到这一跳才扣血。各次溅射共用一份本轮命中记录。 */
+  private strike(c: Cast, wheel: ThunderWheel, at:number): void {
+    const w=this.w, fp=this.formPose(at);
+    const subjects=new Set<Enemy>();
+    const foes=this.targets().filter(e=>{
+      const owner=this.owner(e);
+      if (subjects.has(owner)) return false;
+      subjects.add(owner);
+      return true;
+    });
+    const priority=c.guided ?? (c.focused ? w.lastWeaponTarget ?? undefined : undefined);
+    const order=chainOrder(foes,priority);
+    wheel.begin(order,fp,at,c.lightningRound);
+    const pillar=c.grade===3 && c.lightningRound===5;
+    if (pillar) {
+      const x=clamp(order[0]?.x ?? fp.cx,113,787), y=clamp(w.player.y-90,270,1070);
+      wheel.column(x,y,order,at);
+      for (const e of w.enemies) {
+        if (!w.targetable(e)) continue;
+        const direct=Math.abs(e.x-x)<=87+e.radius && e.y<=y+e.radius;
+        if (direct || order.some(q=>Math.hypot(e.x-q.x,e.y-q.y)<=100+e.radius))
+          this.damage(e,40,wheel.hit);
+      }
+      this.strikeBurstAt(c,x,clamp(order[0]?.y ?? fp.cy,85,y),true);
     }
+    const quiet=w.brush.reducedMotion;
+    if (!quiet && (pillar || c.lightningRound===1)) w.fx.flash(pillar ? .20:.092,[.8,.65,1]);
+    if (!quiet) w.fx.aberration(pillar ? .88:.32);
+    if (pillar || c.lightningRound===1) w.moves.hitstop(pillar ? .072:.043);
+    c.shakeAmp=pillar ? 16 : 7;
+    c.shakeAt=at;
+    if (pillar) w.audio.sfx('mantra_thunder',{take:2,vol:.84});
+    else if (c.lightningRound>1) w.audio.sfx('mantra_metal',{take:1+(c.lightningRound%3),
+      pan:clamp(((order[0]?.x ?? fp.cx)-450)/1000,-.32,.32),vol:c.lightningRound%2 ? .47:.32});
+  }
+
+  private strikeBurst(c: Cast, wheel:ThunderWheel, k:number): void {
+    const w=this.w, at=wheel.at+k*STAGGER;
+    const fp=this.formPose(at), target=wheel.targets[k];
+    const valid=target && w.targetable(target);
+    const [x,y]=wheel.point(fp,k,at,valid ? [target.x,target.y] : undefined);
+    // 落雷附近的旁敌会被波及。计划中的下一名目标仍要等雷弧落到自己头上。
+    if (valid || !wheel.targets.length) {
+      const tx=valid ? target.x : x, ty=valid ? target.y : y;
+      for (const e of w.enemies) {
+        if (e!==target && wheel.targets.includes(e)) continue;
+        if (w.targetable(e) && Math.hypot(e.x-tx,e.y-ty)<=100+e.radius)
+          this.damage(e,40,wheel.hit);
+      }
+      this.strikeBurstAt(c,tx,ty,false);
+    }
+    if (!w.brush.reducedMotion) this.em({x,y,life:.16,size:16,sizeEnd:65,
+      r:2.6,g:1.9,b:.5,a:.52,kind:PK.Spark});
   }
   private strikeBurstAt(c: Cast, x: number, y: number, big: boolean): void {
     const w = this.w;
@@ -1213,10 +1160,10 @@ export class Mantra {
     const c = this.cast!;
     if (c.color === 'purple') {
       const fp = this.formPose(T);
-      const shape: ContactShape = [{ x: fp.cx, y: fp.cy, r: 145 }];
+      const shape: ContactShape = [{ x: fp.cx, y: fp.cy, r: 84 + fp.R*.43 }];
       for (let k = 0; k < 8; k++) {
         const [x, y] = guaPos(fp, k);
-        shape.push({ x, y, r: 95 * Math.sqrt(fp.R / 185) });
+        shape.push({ x, y, r: fp.R*.254 });
       }
       return shape;
     }
@@ -1907,71 +1854,7 @@ export class Mantra {
         }
       }
     } else {
-      this.drawGuaSprites(S.sprites, fp!);
-      // 天雷：普通轮八个卦位依次落；3 级第五轮是竖贯屏幕的雷柱，分出枝雷
-      if (c.struck) {
-        if (c.pillar) {
-          const dt2 = T - c.strikeAt,
-            a = dt2 < 0.12 ? 1 : 1 - clamp((dt2 - 0.12) / 0.35, 0, 1) ** 1.6;
-          const { x: px, y: py } = c.pillar;
-          S.sprites.add({
-            tex: 'purple-bolt',
-            x: px,
-            y: py + 20,
-            w: 560,
-            h: py + 160,
-            ax: 0.5,
-            ay: 1,
-            alpha: a,
-            glow: 0.5,
-            wob: 0.01,
-            top: true,
-          });
-          if (!reduced) drawThunder(r.ribbonMid, px, py, 20, T, a * 0.7);
-          c.strikePts.forEach(([x, y], k) => {
-            const oy = clamp(y, 140, py - 60),
-              len = Math.hypot(px - x, oy - y);
-            S.sprites.add({
-              tex: 'purple-bolt',
-              x,
-              y,
-              w: 150,
-              h: len,
-              ax: 0.5,
-              ay: 1,
-              rot: Math.atan2(px - x, -(oy - y)),
-              alpha: a,
-              glow: 0.3,
-              wob: 0.01,
-              seed: k,
-              top: true,
-            });
-          });
-        } else
-          c.strikePts.forEach(([x, y], k) => {
-            const dt2 = T - this.litAt(c, k),
-              a = dt2 >= 0 && dt2 < 0.28 ? 1 - Math.pow(dt2 / 0.28, 1.6) : 0;
-            if (a <= 0) return;
-            S.sprites.add({
-              tex: 'purple-bolt',
-              x,
-              y: y + 20,
-              w: c.finished ? 340 : 190,
-              h: y + 100,
-              ax: 0.5,
-              ay: 1,
-              alpha: a,
-              glow: 0.3,
-              wob: 0.01,
-              seed: k,
-              top: true,
-            });
-            if (!reduced && !this.degraded) {
-              const from = !c.finished && c.strikePts.length <= 4 ? guaPos(fp!, k) : undefined;
-              drawThunder(r.ribbonMid, x, y, k + 1, T, a * .6, from);
-            }
-          });
-      }
+      c.thunder!.draw(S,r.ribbonMid,r.ribbonTop,fp!,reduced||this.degraded,reduced);
     }
   }
 }

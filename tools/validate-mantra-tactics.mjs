@@ -269,3 +269,34 @@ for (const hz of [30,60]) {
   assert.ok(sealed && loot.reeled && !far.reeled);
 }
 console.log('青龙场内换道，压住沿途敌机并回收近处掉落，远处物品及机关不受牵引');
+
+// 同一轮只让雷弧落到时才扣血。第一个蓄势者左侧两架紧挨，溅射也不能抢走下一跳。
+for (const hz of [60,30]) for (const level of [1,3,5]) {
+  const w=practice('purple', level);
+  const units=[[234,161],[211,161],[370,360],[555,193],[768,234],[830,450],[119,480],[440,724]]
+    .map(([x,y])=>unit(w,{...Chariot,hp:4000},x,y));
+  units[1].data.charging=true;
+  w.player.bomb();
+  const c=w.mantra.cast, hits=[];
+  const apply=w.damage.bind(w);
+  w.damage=(...args)=>{
+    if (c.lightningRound && !c.finished && args[6]==='mantra' && args[1]===40*c.power) {
+      hits.push({i:units.indexOf(args[0]), round:c.lightningRound, at:c.age, time:c.thunder.at});
+    }
+    return apply(...args);
+  };
+  while (w.mantra.cast) w.tick(1/hz);
+  assert.equal(hits.length,8*(c.grade+2));
+  for (let round=1;round<=c.grade+2;round++) {
+    const row=hits.filter(v=>v.round===round);
+    assert.equal(new Set(row.map(v=>v.i)).size,8);
+    if (round===5) {
+      assert.ok(row.every(v=>v.at===row[0].at));
+    } else {
+      assert.equal(row[0].i,1);
+      assert.equal(row[1].i,0);
+      assert.ok(row.every((v,i)=>v.at>=v.time+.022*i-1e-5 && v.at<v.time+.022*i+1/hz+.001));
+    }
+  }
+}
+console.log('八卦按落雷先后逐架扣血，溅射不截跳、蓄势处优先，收阵雷柱与分叉只计一次');
