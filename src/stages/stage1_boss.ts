@@ -678,7 +678,7 @@ export const Sparrow: EnemyDef = {
     if (start === 1) {
       sayLine(g, 'M1-TQ-IN');
       e.data.weakWeapon = 'red';
-      yield* phase({ hp: 700, time: 21, name: '铜翼开屏' }, wingVolley);
+      yield* phase({ hp: 700, time: 23, name: '铜翼开屏' }, wingVolley);
     }
     if (start <= 2) {
       heart(core, 0);

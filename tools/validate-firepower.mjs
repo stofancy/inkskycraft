@@ -186,8 +186,10 @@ try {
     if (!args.includes('--measure')) {
       assert.ok(early.length<=Math.floor(rows.length*.08),'第一幕拾取三次就能站定速破 '+JSON.stringify(early));
       const stalled=output.retries.filter(r=>!r.broken);
-      assert.ok(kill.length>=rows.length*.5 && stalled.length<=Math.ceil(rows.length*.1),
-        '起步装备跟着弱点也经常打不穿 '+JSON.stringify(stalled));
+      assert.ok(kill.length>=rows.length*.5, '起步装备站桩击破不足一半 '+kill.length+'/'+rows.length);
+      assert.ok(stalled.length<=Math.ceil(rows.length*.1), '起步装备跟着弱点也经常打不穿 '+JSON.stringify(stalled));
+      assert.ok(!stalled.some(r=>r.checkpoint==='SERPENT' && r.bossPhase===4 && r.color==='purple'),
+        '四级集中雷对准亮鳞仍打不穿失控阶段');
       assert.ok(kill.filter(b=>b.t<=10).length<=Math.ceil(rows.length*.1),'数次拾取后已有多段可以站桩十秒速破');
     }
   }
