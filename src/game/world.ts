@@ -186,7 +186,8 @@ export class World implements G {
   stageName = '';
 
   constructor(readonly r: Renderer, readonly audio: GameAudio, readonly ui: GameUI, readonly input: Input) {
-    this.fx = new FxSystem(r, audio, this.rng);
+    // 画质与绘制频率会改变特效抽样数。亮鳞、掉落等实战随机序列独立。
+    this.fx = new FxSystem(r, audio, new Rng(20261001));
     this.player = new Player(this);
     this.mantra = new Mantra(this);
     this.brush = new Brush(this);
@@ -830,7 +831,7 @@ export class World implements G {
     if (close && p.alive) {
       // 贴脸击破回墨的视觉飞墨反馈
       for (let i = 0; i < 4; i++) {
-        this.r.partHigh.emitRaw(e.x, e.y, dx * 2.4 + this.rng.range(-50, 50), dy * 2.4 + this.rng.range(-50, 50),
+        this.r.partHigh.emitRaw(e.x, e.y, dx * 2.4 + this.fx.rng.range(-50, 50), dy * 2.4 + this.fx.rng.range(-50, 50),
           0.32, 1.2, 0, 3.2, 1.0, 0, 0,
           1.9, 0.5, 0.2, 0.9, 0.9, 0.15, 0.05, PK.Dot);
       }
@@ -1024,7 +1025,7 @@ export class World implements G {
         }
       }
       if (sealed && emitParticles && this.frameNo % 3 === 0) {
-        r.partHigh.emitRaw(e.x + this.rng.range(-e.radius, e.radius), e.y + this.rng.range(-e.radius, e.radius), 0, -40,
+        r.partHigh.emitRaw(e.x + this.fx.rng.range(-e.radius, e.radius), e.y + this.fx.rng.range(-e.radius, e.radius), 0, -40,
           0.6, 0, 0, 2.5, 0.5, 0, 0,
           2.2, 0.3, 0.1, 1, 2.2, 0.3, 0.1, PK.Ember);
       }
@@ -1576,7 +1577,7 @@ export class World implements G {
     const n = big ? 14 : 6;
     for (let i = 0; i < n; i++) {
       const r = e.radius * 1.1;
-      this.fx.explosion(e.x + this.rng.range(-r, r), e.y + this.rng.range(-r, r), i % 3 === 0 ? 'l' : 'm', this.damagePalette(e.lastDamageSource), this.r.bgId === 'stage1');
+      this.fx.explosion(e.x + this.fx.rng.range(-r, r), e.y + this.fx.rng.range(-r, r), i % 3 === 0 ? 'l' : 'm', this.damagePalette(e.lastDamageSource), this.r.bgId === 'stage1');
       e.flash = 1;
       e.hitShake = 9;
       if (i === n - 2 && big) this.dramaSlow = 0.28;
@@ -1588,17 +1589,17 @@ export class World implements G {
     this.fx.shockwave(e.x, e.y, 700, 30, 1.2);
     this.r.fluid.splat({ x: e.x, y: e.y, r: 70, radial: true, vx: 1400, ink: [0.015, 0.012, 0.012, 0.9], glow: [1.6, 0.6, 0.2] });
     for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * 6.2831853 + this.rng.range(-0.2, 0.2), d = this.rng.range(20, 90), sp = this.rng.range(500, 1100), warm = this.rng.next();
+      const a = (i / 12) * 6.2831853 + this.fx.rng.range(-0.2, 0.2), d = this.fx.rng.range(20, 90), sp = this.fx.rng.range(500, 1100), warm = this.fx.rng.next();
       this.r.fluid.splat({
-        x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d, r: this.rng.range(16, 32), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d, r: this.fx.rng.range(16, 32), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
         ink: i % 2 ? [0.015, 0.012, 0.012, 0.8] : undefined, glow: [2.6, 1.0 + warm * 0.8, 0.3 + warm * 0.3],
       });
     }
     const leafCnt = Math.round(200 * this.fx.density);
     for (let i = 0; i < leafCnt; i++) {
-      const a = this.rng.next() * 6.2831853, sp = this.rng.range(100, 900);
+      const a = this.fx.rng.next() * 6.2831853, sp = this.fx.rng.range(100, 900);
       this.r.partHigh.emitRaw(e.x, e.y, Math.cos(a) * sp, Math.sin(a) * sp,
-        this.rng.range(1, 2.5), 1.5, 60, 3.5, 0.7, 0, 10,
+        this.fx.rng.range(1, 2.5), 1.5, 60, 3.5, 0.7, 0, 10,
         2.2, 1.5, 0.4, 1, 2.2, 1.5, 0.4, PK.Leaf);
     }
     this.remove(e);

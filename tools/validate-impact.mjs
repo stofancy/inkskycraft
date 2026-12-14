@@ -172,3 +172,14 @@ for (const q of points) {
   close(q.r, b.radius);
 }
 console.log('失手回看通过。近身弹群、弹池复用、附加圈、激光预警、泼墨自救和最后一架均已覆盖。');
+
+// 特效抽样曾与纸龙的亮鳞、击破掉落共用随机数。粒子密度变化不得把机关换到另一节。
+function particleProbe(density) {
+  const world = new World(renderer, quiet, quiet, input);
+  world.fx.density = density;
+  world.fx.explosion(272,340,'m','fire',true);
+  const target = world.spawn({sprite:'e_hornet', hp:100},450,320);
+  world.damage(target, 7, 448, 315, true, 'red');
+  return Array.from({length:10},()=>world.rng.next());
+}
+assert.deepEqual(particleProbe(1),particleProbe(2),'粒子密度改变了亮鳞候选顺序');

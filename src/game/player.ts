@@ -696,8 +696,8 @@ export class Player {
     this.respawnT = 1.4;
     w.noMiss = false;
     // 通用大爆炸自带与 player_die 相同的采样，阵亡只播一次。
-    w.r.fireballs.spawn(w.r.partHigh.time, this.x, this.y, 110, 1.9, w.rng.next());
-    w.r.debris.spawn(w.r.partHigh.time, this.x, this.y, 1.8, 24, w.rng.next(), 'fire');
+    w.r.fireballs.spawn(w.r.partHigh.time, this.x, this.y, 110, 1.9, w.fx.rng.next());
+    w.r.debris.spawn(w.r.partHigh.time, this.x, this.y, 1.8, 24, w.fx.rng.next(), 'fire');
     w.fx.burst(this.x, this.y, 78, 1580, [2.2, 1.2, .32]);
     w.fx.shockwave(this.x, this.y, 240, 16, .62);
     w.fx.shake(.32);

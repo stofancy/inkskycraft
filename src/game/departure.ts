@@ -20,7 +20,7 @@ function wake(w: World, x: number, y: number) {
     for (let j = 0; j < n; ++j) {
       const a = TAU * j / n, c = Math.cos(a), s = Math.sin(a);
       w.r.partHigh.emitRaw(x + c * 50, y + s * 13, c * 395, s * 91, 1.44, 1.05, 0,
-        w.rng.range(3, 7), 1, a, 0, .48, 1.52, 1.56, .91, .2, .6, .88, PK.Dot, .22 * i);
+        w.fx.rng.range(3, 7), 1, a, 0, .48, 1.52, 1.56, .91, .2, .6, .88, PK.Dot, .22 * i);
     }
   }
 }
@@ -83,10 +83,10 @@ export function* returnGuardian(w: World, body: Enemy, kind: Departure): Co {
       dust += w.dt * w.fx.density * (lift ? 150 : tired ? 28 : 90);
       while (dust >= 1) {
         dust--;
-        const side = w.rng.range(-1, 1);
+        const side = w.fx.rng.range(-1, 1);
         const px = lift ? x + side * 398 : body.x + side * scale * 216;
-        const py = lift ? w.rng.range(460, 1110) : body.y;
-        w.r.partHigh.emitRaw(px, py, side * (lift ? -104 : 122), lift ? -w.rng.range(320, 675) : 188,
+        const py = lift ? w.fx.rng.range(460, 1110) : body.y;
+        w.r.partHigh.emitRaw(px, py, side * (lift ? -104 : 122), lift ? -w.fx.rng.range(320, 675) : 188,
           1.55, .4, lift ? -34 : 84, 5, 2, side, 5 * side, 1.8, 1.1, .32, .95, 1.2, .56, .11, lift ? PK.Ember : PK.Leaf);
       }
     }
