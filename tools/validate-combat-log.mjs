@@ -44,7 +44,7 @@ try {
     const g = window.__game, w = g.world;
     g.input.onFirstGesture = null;
     g.onTestStart({ chapter: 1, checkpoint: 'SERPENT', bossPhase: 1, god: true,
-      weapon: 'red', power: 6, missile: 2, brushPower: 1, bombLevel: 1, companions: [], passives: [] });
+      weapon: 'red', power: 6, missile: 2, brushPower: 1, bombLevel: 1, companions: ['laodun'], passives: [] });
     const step = () => { g.input.poll(); g.update(1 / 60); };
     const press = code => {
       dispatchEvent(new KeyboardEvent('keydown', { code }));
@@ -62,6 +62,7 @@ try {
     until(.95);
     press('KeyX');
     const head = until(.2);
+    press('Digit2');
     press('Escape');
     return { hp: head.maxHp, remaining: head.hp, time: w.t, state: g.state };
   });
@@ -84,9 +85,15 @@ try {
   const run = await download(saved.started);
   assert.deepEqual(run, saved);
   assert.equal(run.casts, 1);
+  assert.ok(run.revision && (await page.$eval(scroll, el => el.innerText)).includes('版本'));
+  assert.equal(run.kit.weapon, 'blue');
+  assert.ok(run.changes.some(e => e.label.includes('换色')));
   assert.equal(run.bars.length, 1);
   const [bar] = run.bars;
   assert.equal(bar.phase, 1);
+  assert.equal(bar.kit.weapon, 'red');
+  assert.equal(bar.kit.crewLevels['老盾'], 1);
+  assert.ok(bar.events.some(e => e.label.includes('换色')));
   assert.equal(bar.hp, actual.hp);
   assert.ok(Math.abs(bar.remaining - actual.remaining) < .01);
   const damage = Object.values(bar.damage).reduce((sum, n) => sum + n, 0);
@@ -107,6 +114,8 @@ try {
   const history = await records();
   assert.deepEqual(history.map(r => r.status), ['left', 'restart']);
   assert.equal(history[1].id, saved.id);
+  assert.deepEqual(history[1].kit, saved.kit, '重试时上一局装备被重置覆盖');
+  assert.equal(history[1].bars[0].seconds, bar.seconds);
 
   // 启用触屏会重载页面，同一浏览器上下文保留两局存档。
   await page.setViewport({ width: 320, height: 568, isMobile: true, hasTouch: true });

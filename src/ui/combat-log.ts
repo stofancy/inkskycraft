@@ -1,13 +1,16 @@
 import { DIFFS } from '../core/difficulty';
 import { readCombatLogs, type BarLog, type CombatKit, type CombatLog, type HitKind } from '../game/combat-log';
 import { TALENTS } from '../game/progression';
+import { NINE_ARTS } from '../game/nine-arts';
 import type { InputState, UIEvents } from '../types';
 import { bindMenuTap } from './touch';
+import { TEST_CHECKPOINTS } from '../stages/checkpoints';
 
 const source: Record<HitKind, string> = {
   red: '火羽', blue: '光束', purple: '雷弧', missile: '追踪矢', ink: '笔墨',
   companion: '伙伴', mantra: '泼墨', burn: '灼烧', counter: '反击', neutral: '其他',
 };
+const arts = new Map([...TALENTS, ...NINE_ARTS].map(t => [t.id, t.name]));
 const result = { active: '交战中', broken: '击破', survived: '撑过', cut: '解围', left: '中断' };
 const status = { active: '进行中', left: '退出', lost: '墨尽', won: '胜利', restart: '重开' };
 const seconds = (n: number) => n.toFixed(2) + ' 秒';
@@ -27,8 +30,11 @@ function kit(parent: HTMLElement, k: CombatKit, label: string) {
   add(line, 'b', '', label);
   add(line, 'span', '', source[k.weapon] + ' ' + k.power + ' 级　追踪矢 ' + k.missile + ' 阶　笔力 ' + k.brush +
     ' 级　泼墨 ' + k.bomb + ' 级　余命 ' + k.lives + '　余墨弹 ' + k.bombs);
-  if (k.talents.length) add(line, 'p', '', '所学　' + k.talents.map(id => TALENTS.find(t => t.id === id)?.name ?? id).join('、'));
-  if (k.crew.length) add(line, 'p', '', '同行　' + k.crew.join('、'));
+  if (k.talents.length) add(line, 'p', '', '所学　' + k.talents.map(id => arts.get(id) ?? id).join('、'));
+  if (k.crew.length) add(line, 'p', '', '同行　' + k.crew.map(name => {
+    const level = k.crewLevels?.[name];
+    return typeof level === 'number' ? name + ' ' + level + ' 级' : name;
+  }).join('、'));
 }
 
 function timeline(parent: HTMLElement, events: BarLog['events']) {
@@ -39,11 +45,14 @@ function timeline(parent: HTMLElement, events: BarLog['events']) {
   }
 }
 
+function phaseTitle(bar: BarLog) {
+  return bar.name.startsWith(bar.boss + ' · ') ? bar.name.slice(bar.boss.length + 3) : bar.name;
+}
+
 function segment(parent: HTMLElement, bar: BarLog) {
   const section = add(parent, 'section');
   const head = add(section, 'h3');
-  const title = bar.name.startsWith(bar.boss + ' · ') ? bar.name.slice(bar.boss.length + 3) : bar.name;
-  add(head, 'span', '', bar.boss + ' · 第 ' + bar.phase + ' 段　' + title);
+  add(head, 'span', '', bar.boss + ' · 第 ' + bar.phase + ' 段　' + phaseTitle(bar));
   add(head, 'b', '', result[bar.result]);
   const times = add(section, 'div', 'log-times');
   add(times, 'strong', '', '实操 ' + seconds(bar.inputSeconds));
@@ -52,7 +61,7 @@ function segment(parent: HTMLElement, bar: BarLog) {
 
   const damage = Object.entries(bar.damage).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   const total = damage.reduce((sum, [, n]) => sum + n, 0);
-  add(section, 'h4', '', '伤害来源　' + (total ? '共 ' + points(total) : '暂无伤害'));
+  add(section, 'h4', '', '本段伤害　' + (total ? points(total) + ' · 各来源占比' : '暂无伤害'));
   const rows = add(section, 'div', 'log-damage');
   for (const [kind, n] of damage) {
     add(rows, 'span', '', source[kind as HitKind] ?? kind);
@@ -63,7 +72,7 @@ function segment(parent: HTMLElement, bar: BarLog) {
   }
   kit(section, bar.kit, '开段');
   if (bar.events.length) {
-    add(section, 'h4', '', '本段招式与事件 · 按战斗时间');
+    add(section, 'h4', '', '本段招式与事件 · 按战斗时间' + (bar.events.length >= 100 ? '（最近 100 条）' : ''));
     timeline(section, bar.events);
   }
 }
@@ -73,9 +82,14 @@ function display(parent: HTMLElement, run: CombatLog) {
   const header = add(parent, 'header');
   add(header, 'b', '', run.mode + ' · ' + DIFFS[run.difficulty].name + ' · 第 ' + run.stage + ' 幕');
   add(header, 'span', '', stamp + '　' + status[run.status]);
-  add(parent, 'p', '', '实操 ' + seconds(run.inputSeconds) + '　击破 ' + run.kills + '　掉命 ' + run.hits + '　泼墨 ' + run.casts + ' 次');
+  const version = run.revision === 'longmen' ? '版本号未知' : '版本 ' + run.revision.replace(/-dirty$/, '（含本地改动）');
+  const where = TEST_CHECKPOINTS[run.stage]?.find(cp => cp.id===run.checkpoint)?.label.split(' · ')[0];
+  add(parent, 'p', 'log-key', version + (where ? '　' + where : ''));
+  const stats = add(parent, 'div', 'log-times');
+  for (const entry of ['实操 ' + seconds(run.inputSeconds), '击破 ' + run.kills, '掉命 ' + run.hits, '泼墨 ' + run.casts + ' 次'])
+    add(stats, 'span', '', entry);
   if (run.bars.length) {
-    add(parent, 'p', 'log-key', '实操不计暂停，战斗时间受慢动作影响。伤害只计血条实际扣除。');
+    add(parent, 'p', 'log-key', '实操按实际操作时长计，不含暂停。战斗按首领计时，慢动作时走得更慢。');
     // 按遭遇分组，同一首领重试时重新计列，避免混淆两次交战的用时。
     for (let end = run.bars.length; end > 0;) {
       let start = end - 1;
@@ -87,7 +101,7 @@ function display(parent: HTMLElement, run: CombatLog) {
         const summary = add(parent, 'div', 'log-summary');
         for (const bar of bars) {
           const cell = add(summary, 'div');
-          add(cell, 'span', '', bar.name || '第 ' + bar.phase + ' 段');
+          add(cell, 'span', '', phaseTitle(bar) || '第 ' + bar.phase + ' 段');
           add(cell, 'strong', '', seconds(bar.inputSeconds));
           add(cell, 'span', '', result[bar.result]);
         }
@@ -99,10 +113,9 @@ function display(parent: HTMLElement, run: CombatLog) {
   const end = add(parent, 'section');
   kit(end, run.kit, '本局');
   if (run.changes.length) {
-    add(end, 'h4', '', '本局历程 · 按实操时间');
+    add(end, 'h4', '', '本局历程 · 按实操时间' + (run.changes.length >= 160 ? '（最近 160 条）' : ''));
     timeline(end, run.changes);
   }
-  add(end, 'p', 'log-key', '版本 ' + run.revision + '　' + run.checkpoint);
 }
 
 function download(run: CombatLog) {
@@ -137,7 +150,7 @@ export function combatLogPanel(root: HTMLElement, sound: UIEvents['onMenuSound']
   const newer = button(nav, 'log-newer', '较新 →', () => select(-1));
   const content = add(panel, 'div', 'log-scroll');
   const foot = add(panel, 'footer');
-  add(foot, 'div', '', persistent ? '仅存本机最近 6 局，不上传' : '本机存储不可用，关闭页面后记录会丢失，不上传');
+  add(foot, 'div', '', persistent ? '仅存本机最近 6 局，不上传' : '仅本页可用，刷新前请导出。记录不上传');
   const hint = add(foot, 'div');
   function device(d: InputState['device']) {
     hint.textContent = !runs.length ? '' : d === 'touch' ? '上下滑动翻阅' :

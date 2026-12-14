@@ -14,6 +14,7 @@ export interface CombatKit {
   bombs: number;
   talents: string[];
   crew: string[];
+  crewLevels?: Record<string, number>;
 }
 export interface BarLog {
   boss: string;
@@ -47,7 +48,7 @@ export interface CombatLog {
 }
 
 // 只收本机数值和局内标签。没有逐帧输入、录音、联网或跨存档标识。
-const KEY = 'inksky.combat.v1', KEEP = 6;
+const KEY = 'inksky.combat.v1', KEEP = 6, LIMIT = 2_000_000;
 const revision = typeof __INK_REVISION__ === 'string' ? __INK_REVISION__ : 'longmen';
 declare const __INK_REVISION__: string;
 const hundredth = (n: number) => Math.round(n * 100) / 100;
@@ -55,12 +56,15 @@ const school = { red: '朱火', blue: '青水', purple: '紫雷' };
 let currentId: string | undefined;
 let memory: CombatLog[] = [];
 let persistent = true;
+let cachedRaw: string | null | undefined;
 
 function valid(run: CombatLog): boolean {
   const short = (s: unknown) => typeof s === 'string' && s.length <= 180;
-  const kit = (k: CombatKit) => k && Object.hasOwn(school, k.weapon)
+  const kit = (k: CombatKit) => k && short(k.weapon) && Object.hasOwn(school, k.weapon)
     && [k.power, k.missile, k.brush, k.bomb, k.lives, k.bombs].every(Number.isFinite)
-    && [k.talents, k.crew].every(a => Array.isArray(a) && a.length <= 80 && a.every(short));
+    && [k.talents, k.crew].every(a => Array.isArray(a) && a.length <= 80 && a.every(short))
+    && (k.crewLevels === undefined || (k.crewLevels && typeof k.crewLevels === 'object' &&
+      !Array.isArray(k.crewLevels) && Object.values(k.crewLevels).every(Number.isFinite)));
   const notes = (a: CombatLog['changes']) => Array.isArray(a) && a.length <= 160
     && a.every(n => n && Number.isFinite(n.at) && short(n.label));
   return run && short(run.id) && short(run.revision) && short(run.mode) && short(run.checkpoint)
@@ -70,22 +74,25 @@ function valid(run: CombatLog): boolean {
     && Array.isArray(run.bars) && run.bars.length <= 60 && run.bars.every(b => b && short(b.boss) && short(b.name)
       && [b.phase,b.hp,b.remaining,b.seconds,b.inputSeconds].every(Number.isFinite) && kit(b.kit)
       && ['active','broken','survived','cut','left'].includes(b.result) && notes(b.events)
-      && b.damage && Object.keys(b.damage).every(k => ['red','blue','purple','missile','ink','companion','mantra','burn','counter','neutral'].includes(k))
-      && Object.values(b.damage).every(Number.isFinite));
+      && b.damage && typeof b.damage === 'object' && !Array.isArray(b.damage)
+      && Object.keys(b.damage).every(k => ['red','blue','purple','missile','ink','companion','mantra','burn','counter','neutral'].includes(k))
+      && Object.values(b.damage).every(n => Number.isFinite(n) && n >= 0));
 }
 
+// 保存时仍核对其他标签页的写入，内容相同就复用上次通过校验的记录。
 function recent() {
-  if (persistent) {
+  if (!persistent) return memory;
+  let raw;
+  try { raw = localStorage.getItem(KEY); }
+  catch { persistent = false; return memory; }
+  if (raw === cachedRaw) return memory;
+  cachedRaw = raw;
+  memory = [];
+  if (raw && raw.length <= LIMIT) {
     try {
-      const raw = localStorage.getItem(KEY);
-      if (raw && raw.length <= 2_000_000) {
-        try {
-          const rows = JSON.parse(raw);
-          if (Array.isArray(rows)) return rows.filter(valid).slice(0, KEEP) as CombatLog[];
-        } catch { /* 单独丢弃损坏的战报，进度另存。 */ }
-      }
-      return [];
-    } catch { persistent = false; }
+      const rows = JSON.parse(raw);
+      if (Array.isArray(rows)) memory = rows.filter(valid).slice(0, KEEP);
+    } catch { /* 损坏的战报不影响游戏进度。 */ }
   }
   return memory;
 }
@@ -101,10 +108,11 @@ export function readCombatLogs(): { runs: CombatLog[]; persistent: boolean } {
 
 function loadout(w: World): CombatKit {
   const {player: p, progression: g, companions: c} = w;
+  const team = c.team.filter(v=>!c.testSelection || c.testSelection.has(v.kind));
   return {
     weapon:p.weapon, power:p.power, missile:p.missile, brush:g.brushLevel, bomb:g.bombLevel,
     lives:p.lives, bombs:p.bombs, talents:g.learned().map(t=>t.id),
-    crew:c.team.filter(v=>!c.testSelection || c.testSelection.has(v.kind)).map(v=>v.name),
+    crew:team.map(v=>v.name), crewLevels:Object.fromEntries(team.map(v=>[v.name, v.level])),
   };
 }
 
@@ -119,7 +127,8 @@ export class CombatJournal {
   private nextSave = 0;
   private lastAction = '';
   private stageKills = 0;
-  constructor(private readonly w: World) {}
+  private readonly w: World;
+  constructor(w: World) { this.w = w; }
 
   start(mode: string) {
     this.finish('restart');
@@ -145,22 +154,41 @@ export class CombatJournal {
 
   tick(dt: number) {
     if (!this.run) return;
+    // tick 在当帧输入之前，上一帧结束发生的变化归到上一帧。
+    this.trackKit();
     this.elapsed += dt;
     if (this.bar) {
       const action = this.boss?.data.action;
       if (action && typeof action === 'string' && action !== this.lastAction) this.event(this.lastAction = action);
     }
-    const {player:p,progression:g} = this.w, k=this.run.kit;
+    if (this.elapsed >= this.nextSave) this.save();
+  }
+
+  private trackKit() {
+    if (!this.run) return;
+    const {player:p,progression:g,companions:c} = this.w, k=this.run.kit;
+    if (p.weapon !== k.weapon) {
+      this.note('换色 · ' + school[p.weapon]);
+      k.weapon = p.weapon;
+    }
     if (p.power !== k.power || p.missile !== k.missile || g.bombLevel !== k.bomb || g.brushLevel !== k.brush) {
       this.note('火力 ' + p.power + ' · 矢 ' + p.missile + ' · 笔力 ' + g.brushLevel + ' · 泼墨 ' + g.bombLevel);
-      this.run.kit = loadout(this.w);
+      k.power = p.power;
+      k.missile = p.missile;
+      k.brush = g.brushLevel;
+      k.bomb = g.bombLevel;
     }
-    if (this.elapsed >= this.nextSave) this.save();
+    for (const member of c.team) {
+      if (!k.crewLevels || k.crewLevels[member.name] === undefined || k.crewLevels[member.name] === member.level) continue;
+      this.note(member.name + '升至 ' + member.level + ' 级');
+      k.crewLevels[member.name] = member.level;
+    }
   }
 
   open(boss: Enemy, name: string) {
     if (!this.run) return;
     this.close('left');
+    this.trackKit();
     this.at = this.w.t;
     this.inputAt = this.elapsed;
     this.lastAction = '';
@@ -179,13 +207,16 @@ export class CombatJournal {
 
   event(label: string) {
     const bar = this.bar;
-    if (bar && bar.events.length < 100) bar.events.push({at:hundredth(this.w.t-this.at),label});
+    if (!bar) return;
+    if (bar.events.length === 100) bar.events.shift();
+    bar.events.push({at:hundredth(this.w.t-this.at),label});
   }
 
   note(label: string) {
     const run = this.run;
     if (!run) return;
-    if (run.changes.length < 160) run.changes.push({at:hundredth(this.elapsed),label});
+    if (run.changes.length === 160) run.changes.shift();
+    run.changes.push({at:hundredth(this.elapsed),label});
     this.event(label);
   }
 
@@ -208,6 +239,7 @@ export class CombatJournal {
   close(result: BarLog['result']) {
     const b = this.bar;
     if (!b) return;
+    this.trackKit();
     this.snapshot();
     b.result = result;
     for (const k of Object.keys(b.damage) as HitKind[]) b.damage[k] = hundredth(b.damage[k]!);
@@ -231,19 +263,26 @@ export class CombatJournal {
   save() {
     const r = this.run;
     if (!r) return;
+    this.trackKit();
     this.snapshot();
     this.nextSave = this.elapsed + 5;
     r.kit = loadout(this.w);
     r.stage = this.w.stageIndex;
     r.checkpoint = this.w.currentCheckpoint;
     r.inputSeconds = hundredth(this.elapsed);
-    r.kills = this.stageKills + this.w.kills;
-    const runs = [r, ...recent().filter(prev=>prev.id!==r.id)].slice(0,KEEP);
+    // 回援重置了场上的击破数，但已结算的本幕成绩仍然有效。
+    if (!this.w.returnTrip) r.kills = Math.max(r.kills, this.stageKills + this.w.kills);
+    memory = [r, ...recent().filter(prev=>prev.id!==r.id)].slice(0,KEEP);
     if (persistent) {
-      try { localStorage.setItem(KEY,JSON.stringify(runs)); return; }
+      try {
+        const raw = JSON.stringify(memory);
+        if (raw.length > LIMIT) { persistent = false; return; }
+        if (raw === cachedRaw) return;
+        localStorage.setItem(KEY,raw);
+        cachedRaw = raw;
+      }
       catch { persistent = false; }
     }
-    memory = runs;
   }
 
   finish(status: CombatLog['status']) {

@@ -1,0 +1,107 @@
+// node tools/validate-combat-storage.mjs  · 只使用进程内的假存储，重新加载模块模拟刷新。
+import assert from 'node:assert/strict';
+
+const key = 'inksky.combat.v1';
+let raw = null, quota = false, blocked = false;
+Object.defineProperty(globalThis, 'localStorage', { value: {
+  getItem(k) {
+    assert.equal(k, key);
+    if (blocked) throw new DOMException('禁止访问', 'SecurityError');
+    return raw;
+  },
+  setItem(k, value) {
+    assert.equal(k, key);
+    if (quota) throw new DOMException('空间不足', 'QuotaExceededError');
+    raw = value;
+  },
+} });
+const load = name => import('../src/game/combat-log.ts?' + name);
+const world = {
+  t: 0, kills: 0, stageIndex: 1, currentCheckpoint: 'SERPENT', diffId: 'normal',
+  player: { weapon: 'red', power: 4, missile: 1, lives: 3, bombs: 2 },
+  progression: { brushLevel: 1, bombLevel: 1, learned: () => [{ id: 'W1' }] },
+  companions: { team: [{ name: '赤燕', kind: 'chiyan', level: 1 }, { name: '墨鸢', kind: 'moyuan', level: 2 }],
+    testSelection: new Set(['chiyan']) },
+};
+const { CombatJournal, readCombatLogs } = await load('play');
+const log = new CombatJournal(world);
+const boss = { def: { name: '纸龙' }, data: { phase: 1 }, hp: 500, maxHp: 500 };
+log.start('演武');
+log.open(boss, '巡检');
+world.t = 3;
+log.tick(5);
+world.player.weapon = 'blue';
+world.progression.brushLevel++;
+world.companions.team[0].level++;
+boss.hp = 395;
+log.hit('red', 100);
+log.save();
+const [run] = readCombatLogs().runs;
+const [bar] = run.bars;
+assert.deepEqual(bar.kit.crewLevels, { 赤燕: 1 });
+assert.deepEqual(run.kit.crewLevels, { 赤燕: 2 });
+assert.equal(run.kit.weapon, 'blue');
+assert.deepEqual([bar.seconds, bar.inputSeconds, bar.damage.neutral], [3, 5, 5]);
+assert.deepEqual(bar.events.map(e => e.label), run.changes.map(e => e.label));
+assert.deepEqual(run.changes.map(e => e.at), [5, 5, 5]);
+assert.deepEqual(bar.events.map(e => e.at), [3, 3, 3]);
+const reload = await load('reload');
+const [stale] = reload.readCombatLogs().runs;
+assert.deepEqual([stale.status, stale.bars[0].result], ['left', 'left']);
+assert.equal(readCombatLogs().runs[0].status, 'active');
+
+log.close('left');
+world.kills = 85;
+log.save();
+world.returnTrip = {};
+world.kills = 1;
+log.save();
+world.returnTrip = undefined;
+world.kills = 0;
+log.save();
+world.stageIndex = 2;
+world.stageName = '灯河';
+log.stage('演武');
+world.kills = 5;
+log.finish('restart');
+assert.equal(readCombatLogs().runs[0].kills, 90, '回援后丢失上一幕的击破数');
+for (let i = 1; i <= 6; i++) {
+  log.start('演武 ' + i);
+  log.finish('left');
+}
+const records = JSON.parse(raw);
+assert.deepEqual(records.map(r => r.mode), ['演武 6', '演武 5', '演武 4', '演武 3', '演武 2', '演武 1']);
+const parse = JSON.parse;
+let parses = 0;
+try {
+  JSON.parse = (...args) => { parses++; return parse(...args); };
+  log.start('主线');
+  for (let i = 0; i < 10; i++) log.tick(5);
+  assert.equal(parses, 0, '同一页的周期保存重复解析了旧局');
+  raw = JSON.stringify([records[0], { ...records[1], id: '另一页' }]);
+  log.save();
+  assert.equal(parses, 1);
+  assert.equal(readCombatLogs().runs[2].id, '另一页');
+} finally { JSON.parse = parse; }
+
+// 单条损坏不应拖累其他局。旧版记录可能没有伙伴等级。
+const legacy = { ...run, kit: { ...run.kit, crewLevels: undefined } };
+raw = JSON.stringify([null, { ...run, kit: { ...run.kit, weapon: { toString: 0 } } },
+  { ...run, bars: [{ ...bar, damage: [] }] }, legacy]);
+assert.deepEqual(readCombatLogs().runs.map(r => r.id), [run.id]);
+for (raw of ['bad JSON', '{}', ' '.repeat(2_000_001)]) assert.deepEqual(readCombatLogs().runs, []);
+log.save();
+const lastGood = raw;
+quota = true;
+log.note('存储已满后继续记录');
+log.save();
+assert.equal(raw, lastGood);
+assert.equal(readCombatLogs().persistent, false);
+assert.equal(readCombatLogs().runs[0].changes.at(-1).label, '存储已满后继续记录');
+assert.equal((await load('disk')).readCombatLogs().runs[0].status, 'left');
+blocked = true;
+const privatePage = await load('private');
+new privatePage.CombatJournal(world).start('演武');
+assert.equal(privatePage.readCombatLogs().persistent, false);
+assert.equal(privatePage.readCombatLogs().runs[0].mode, '演武');
+console.log('通过：战斗与实操计时、换色和成长、刷新、六局上限、缓存与跨页、损坏数据、写满与禁用存储。');

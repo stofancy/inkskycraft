@@ -100,6 +100,7 @@ export class Game implements UIEvents {
     const w = this.world;
     if (this.state !== 'title' && !(w.nine && (this.state === 'paused' || this.state === 'results'))) return;
     if (!Number.isInteger(seed) || seed < 0 || seed > 9999) return;
+    w.journal.finish('restart');
     w.newGame();
     w.resetStage();
     this.restoreStage = this.loss = undefined;
@@ -127,6 +128,7 @@ export class Game implements UIEvents {
   onRaceStart(): void {
     const w = this.world;
     if (this.state !== 'title' && !(w.race && (this.state === 'paused' || this.state === 'results'))) return;
+    w.journal.finish('restart');
     w.newGame();
     w.resetStage();
     this.restoreStage = this.loss = undefined;
@@ -178,6 +180,7 @@ export class Game implements UIEvents {
   }
 
   private beginPractice(options: TestRunOptions): void {
+    this.world.journal.finish('restart');
     this.world.newGame();
     this.input.consume('bomb');
     this.input.consume('brush');
@@ -440,7 +443,6 @@ export class Game implements UIEvents {
   startStage(i: number, test?: TestRunOptions): void {
     const w = this.world;
     const def = test?.chapter === 4 ? FINAL_TEST_STAGE : this.debug.stage === 0 && !test ? TEST_STAGE : this.stages[i];
-    if (test) w.journal.finish('restart');
     this.stageIdx = i;
     this.loss = undefined;
     if (i === 0 || test) this.previousRecord = w.hiScore;

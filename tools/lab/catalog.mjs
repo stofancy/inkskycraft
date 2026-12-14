@@ -10,7 +10,7 @@ function scripts(prefix, omit) {
 
 export const recordings = scripts('record-', ['game']);
 export const checks = scripts('validate-', ['moves-expanded','expansion','offline']);
-export const logic = ['art-load','atlas','boss-waves','drill-path','formations','impact','ink-material','lantern-rank','mantra-tactics','nine-patterns','progression','shop','shore-wing','sparrow'];
+export const logic = ['art-load','atlas','boss-waves','combat-storage','drill-path','formations','impact','ink-material','lantern-rank','mantra-tactics','nine-patterns','progression','shop','shore-wing','sparrow'];
 const offline = ['smoke','pilgrimage','mantra','paper','inheritance','lifeline','nine','test-menu'].map(s => 'file-' + s);
 export const groups = {
   daily: ['typecheck','logic','assets','smoke','pilgrimage'],
