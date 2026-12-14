@@ -763,7 +763,7 @@ export class World implements G {
     // 龙身多节共用同一血条，名签则到下一帧才合计。按实际扣血记账，排除溢伤与单独拆掉的挂件。
     const pool = e.def.sprite === 'pd-register' ? e : e.data.paperOwner ?? e;
     const before = pool.hp;
-    if (e.data.applyDamage) e.data.applyDamage(actual, source, x, y);
+    if (e.data.applyDamage) e.data.applyDamage(actual, source, x, y, kind);
     else e.hp -= actual;
     if (pool === this.bossE || (e.def.sprite === 'pd-register' && e.data.paperOwner === this.bossE)) {
       this.journal.hit(kind, before - Math.max(0,pool.hp));

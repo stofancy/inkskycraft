@@ -174,13 +174,26 @@ try {
           // 六组只朝名签横划。精准双截、对准射印的捷径在 validate-paper 中另测。
           assert.ok(b.inputSeconds>10 && b.actions.filter(a=>a.move==='stamp').length>=2, row.id+' 跳过了查封令');
           const first=b.stamps?.[0];
-          assert.ok(first?.side && first.left>0 && !first.onAxis && b.journal.events.some(e=>e.label==='官印落地'),
+          const labels = b.journal.events.map(e=>e.label);
+          const chase = labels.indexOf('官印追朱雀'), ship = labels.indexOf('官印压云梭');
+          assert.ok(chase>=0 && ship>chase,row.id+' 缺少追人再压船');
+          const firstStamp = labels.slice(chase,ship);
+          assert.ok(first?.side && first.left>0 && !first.onAxis &&
+            !firstStamp.some(label=>label==='圈夺官印' || label==='击碎官印'),
             row.id+' 未主动瞄印却自动截下了侧印 '+JSON.stringify(first));
+          // 决死泼墨可能先烧掉追击目标。撤印与落印均须有明确的事件顺序。
+          const withdrawn = firstStamp.indexOf('除名撤印');
+          const burned = firstStamp.indexOf('朱雀除名');
+          assert.ok(firstStamp.includes('官印落地') || (burned>0 && withdrawn>burned &&
+            firstStamp.slice(0,burned).some(label=>label.includes('决死泼墨'))),
+            row.id+' 首印既未落地，也没有先泼墨解除对应名签 '+JSON.stringify(firstStamp));
         } else {
           assert.ok(b.inputSeconds>11 && b.actions.length>=2, row.id+' 缺少交锋 '+JSON.stringify(b));
         }
       }
     }
+    assert.ok(rows.filter(r=>r.bars[2].journal.events.some(e=>e.label==='官印落地')).length>=5,
+      '不瞄侧印时，至少五套配装应承受第一次砸印');
     assert.ok(rows.some(r=>r.casts>0) && rows.some(r=>r.rescues>0),'缺少主动或决死泼墨');
     assert.ok(rows.find(r=>r.id==='slash').bars[0].strokes>1,'未连续落笔');
     for (const n of [1,2,4]) {

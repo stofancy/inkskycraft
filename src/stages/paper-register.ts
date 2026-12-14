@@ -3,6 +3,7 @@ import { clamp, extractLoops, lerp, pointInPoly } from '../core/math';
 import { INK_DRY, type Enemy } from '../game/enemy';
 import type { DamageSource } from '../types';
 import type { World } from '../game/world';
+import type { HitKind } from '../game/combat-log';
 import { CREW_ROLES, type PaperHarbor } from './paper-harbor';
 
 type Point = { x:number; y:number };
@@ -110,8 +111,10 @@ export class PaperRegister {
       part.data.paperOwner = head;
       part.data.shotArmor = .2;
       // 大圈同时罩住两行时只磨损封绳，不能绕过截印。泼墨仍由纸龙锁定单行。
-      part.data.applyDamage = (amount:number,source:DamageSource) => {
-        part.hp -= source==='ink' && !w.mantra.cast && knots(part) ? amount*.09 : amount;
+      part.data.applyDamage = (amount:number,source:DamageSource,_x:number,_y:number,kind:HitKind) => {
+        // 泼墨削朱结，绳断后可直接焚签。返矢即使和大招重叠也只按自己的笔力削绳。
+        const tied = source==='ink' && knots(part);
+        part.hp -= amount * (tied ? kind==='mantra' ? .68 : .09 : 1);
       };
       part.data.brushRadius = 2;
       part.data.name = name;
@@ -181,6 +184,10 @@ export class PaperRegister {
       stamp.tint = [.52,1.95,1.75];
       this.returning = {part:stamp,x:stamp.x,y:stamp.y,at:w.t,repair:this.harbor.durability<100};
       w.fx.burst(stamp.x,stamp.y,18,145,[.54,1.85,1.42]);
+    } else if (outcome==='break' && stamp.hp>0) {
+      // 先烧掉被追的名字会撤令。没有截到印，不能误播夺印炸裂、加固或回墨。
+      if (!this.landed) w.journal?.event('除名撤印');
+      w.fx.burst(stamp.x,stamp.y,12,162,[1.56,1.12,.61]);
     } else if (outcome==='break') {
       w.fx.explosion(stamp.x,stamp.y,'m','fire');
       w.fx.burst(stamp.x,stamp.y,24,210,[1.8,.9,.25]);
@@ -191,7 +198,8 @@ export class PaperRegister {
     if (outcome!=='expire') w.clearBullets(true);
     this.stamp = this.head.data.stampHit = null;
     this.lit = -1;
-    this.next = w.t + (this.landed ? 2.25 : 3.45);
+    // 漏接后追印，成功截印则留足主动落笔的空档。
+    this.next = w.t + (this.landed ? 1.42 : 3.45);
   }
 
   private returnStamp() {
