@@ -6,7 +6,10 @@ import type { Bullet } from '../game/bullets';
 import { clamp, approach, segDist2, segIntersect } from '../core/math';
 import type { PaperMotion } from './paper-motion';
 
-interface Cover { part:Enemy; x:number; y:number; rx:number; ry:number; at:number }
+interface Cover {
+  part:Enemy; x:number; y:number; rx:number; ry:number; at:number;
+  hitAt:number; brokenAt:number; hitX:number; hitY:number;
+}
 interface Chain {
   claw:Enemy;
   at:number;
@@ -87,8 +90,9 @@ export class PaperHarbor {
       const part = this.prop(i===3?'pd-bridge':'pd-island',x,-135,scale);
       part.def.ground = true;
       part.mirror = i%2 === 1;
-      part.tint = [.72,.82,.85];
-      return {part,x,y,rx,ry,at:this.w.t+i*.12};
+      part.data.paperCover=true;
+      part.tint = i===3 ? [.88,.9,.91] : [.73,.84,.81];
+      return {part,x,y,rx,ry,at:this.w.t+i*.12,hitAt:-Infinity,brokenAt:Infinity,hitX:x,hitY:y};
     });
     this.mirrored = !this.mirrored;
     this.nextCover = Infinity;
@@ -100,8 +104,12 @@ export class PaperHarbor {
       if (c.part.dead || c.part.y < c.y-1) continue;
       const x = (b.x-c.x)/c.rx, y = (b.y-c.y)/c.ry;
       if (segDist2(0,0,x,y,x-b.vx*dt/c.rx,y-b.vy*dt/c.ry) >= 1) continue;
-      this.blocked++;
-      this.w.fx.burst(b.x,b.y,3,70,[.42,1.5,1.45],.25);
+      const w=this.w;
+      if (++this.blocked===1) {
+        w.ui.popup(c.x,Math.max(150,c.y-c.ry-22),c.part.def.sprite==='pd-bridge' ? '悬桥挡弹' : '浮岛挡弹','chain');
+      }
+      c.hitAt=w.t; c.hitX=b.x; c.hitY=b.y;
+      w.fx.burst(b.x,b.y,3,70,[.42,1.5,1.45],.25);
       return false;
     }
   };
@@ -110,10 +118,15 @@ export class PaperHarbor {
     const w = this.w;
     for (const c of this.covers) {
       if (c.part.dead || c.part.y < c.y-1 || ((x-c.x)/(c.rx+r))**2+((y-c.y)/(c.ry+r))**2 >= 1) continue;
+      // 这一帧就能从断口飞过。崩落残片只读最后一次接触点，不再拦弹。
+      c.brokenAt=w.t;
+      c.hitX=clamp(x,c.x-c.rx*.86,c.x+c.rx*.86);
+      c.hitY=clamp(y,c.y-c.ry,c.y+c.ry);
       w.remove(c.part);
-      w.fx.burst(c.x,c.y,33,240,[.9,.85,.69]);
-      w.fx.shockwave(c.x,c.y,175,5,.47);
-      w.sfx('explode_s');
+      w.fx.burst(c.hitX,c.hitY,33,240,[.9,.85,.69]);
+      w.fx.shockwave(c.hitX,c.hitY,175,5,.47);
+      const bridge=c.part.def.sprite==='pd-bridge';
+      w.sfx(bridge?'explode_m':'explode_s',{pan:(c.hitX-450)/570});
       if (this.covers.every(v=>v.part.dead)) this.nextCover = w.t+3;
     }
   }

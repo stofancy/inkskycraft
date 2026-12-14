@@ -5,7 +5,7 @@ import { Rng, angleTo, approach, clamp, segDist2 } from '../core/math';
 import { Clock, Scope, fork, until, wait, type Co } from '../core/tasks';
 import { PK } from '../gl/particles';
 import { drawSpirit, stepSpirit } from '../art/nine-spirits';
-import { dragonPass, drawDragonRig } from '../art/dragon-rig';
+import { drawDragonRig } from '../art/dragon-rig';
 import { bossParts } from '../art/boss-rig';
 import { workshopFrame } from '../art/workshop';
 import { tideBeat, turningTide } from '../art/turning-tide';
@@ -1014,9 +1014,8 @@ export class World implements G {
     // 相同战斗时间反复绘制，不再注入封印火星和激光光斑。
     const emitParticles = r.lastFrameTime !== this.time;
     const enemies = this.enemies;
-    // 龙身按尾到首提交折面。钩爪、官印、名签仍在最前，碰撞和瞄准沿用原骨架。
+    // 先画掩体，再从龙尾画到龙首与钩爪。官印和名签最前，碰撞与瞄准沿用原骨架。
     const dragon = this.bossE?.data.paperBattle;
-    const pass = dragon ? dragonPass(dragon) : 1;
     // 掉落物置于活动关节之后，和伤害、掉落、瞄准完全分离。断下的部件只保留不到一秒。
     for (const {part,at,side} of this.detached) {
       const age=this.t-at;
@@ -1041,10 +1040,8 @@ export class World implements G {
       const cr = e.tint[0] * (sealed ? 1.3 : 1), cg = e.tint[1] * (sealed ? 0.35 : 1), cb = e.tint[2] * (sealed ? 0.3 : 1);
       if (this.nine && e.def.sprite.startsWith('guard_')) {
         drawSpirit(r,e,ex,ey,sx,sy,cr,cg,cb,glow,this.brush.reducedMotion);
-      } else if (pass>1 && e.def.sprite==='pd-claw') {
-        r.air.push(e.info,dragon.head.x+(ex-dragon.head.x)*pass,dragon.head.y+(ey-dragon.head.y)*pass,
-          e.angle,sx*pass,sy*pass,e.frame,e.flash,glow,cr,cg,cb,e.alpha);
       } else if (e.def.ground) {
+        if (dragon && e.data.paperCover) continue; // 浮岛和悬桥由纸龙场景绘制，断口跟随碰撞。
         r.ground.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
       } else {
         r.shadows.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
@@ -1052,7 +1049,7 @@ export class World implements G {
         if (shape) {
           r.relief.pose(ex,ey,e.angle,sx,[cr,cg,cb],e.alpha,e.flash*.6,0,sy,glow*1.75);
           shape(r.relief,e,this.brush.reducedMotion ? .25 : 1,this.t);
-        } else if (!dragon || (e!==dragon.head && e!==dragon.tail && e.def.sprite!=='pd-body'))
+        } else if (!dragon || (e!==dragon.head && e!==dragon.tail && e.def.sprite!=='pd-body' && e.def.sprite!=='pd-claw'))
           r.air.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
       }
       this.fx.drawDamage(e,this.t);

@@ -56,7 +56,7 @@ export const PAPER_SPRITES: SpriteDef[] = [
   { id:'pd-tail', w:95, h:109, radius:32, image:piece('tail'), pivot:[0,-42], anchors:{root:[0,0]} },
   { id:'pd-ship', w:144, h:122, image:piece('migration-ship') },
   { id:'pd-island', w:154, h:231, image:piece('rock-medium-vine') },
-  { id:'pd-bridge', w:378, h:126, image:piece('bridge') },
+  { id:'pd-bridge', w:378, h:126, image:'art/bosses/ch1/zhilong3/jade-bridge.webp' },
   { id:'pd-scroll', w:304, h:286, image:'art/bosses/ch1/register/scroll.png' },
   { id:'pd-register', w:164, h:49, image:'art/bosses/ch1/register/ship-tag.png' },
   {

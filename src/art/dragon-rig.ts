@@ -142,12 +142,106 @@ function scatter(r:Renderer,b:PaperBattle,p:Enemy,at:number) {
   }
 }
 
+// 肩到腕是一副连在龙节上的折甲。各片沿弯曲的臂骨相压，伸直时才能看全。
+// 肩膀和爪尖仍由实战骨架定位，发力的光从肩口一路走到指尖。
+function sleeve(r:Renderer,b:PaperBattle,p:Enemy,motion:number) {
+  const a=p.parent!.anchor(p.mirror?'clawR':'clawL'), hand=p.local(...p.jointRoot);
+  const dx=hand.x-a.x,dy=hand.y-a.y,d=Math.hypot(dx,dy);
+  if (d<22) return;
+  const m=r.relief, skin=r.atlas.get('pd-lamella'), n=8;
+  const slack=Math.min(120,d*.19)*(b.gripAt&&!b.reboundAt ? .4:1)*(p.mirror ? -1:1);
+  const reach=clamp((b.age-b.wind)/b.warn,0,1);
+  const open=smooth(d/170);
+  m.pose(a.x,a.y,Math.atan2(-dx,dy),1,p.tint,p.alpha*open,p.flash*.4);
+  for (let i=n-1;i>=0;i--) m.grid(skin,0,6,6,(u,v)=>{
+    const q=(i+v*1.35-.18)/n, side=u*2-1;
+    const flex=.68+.22*motion*Math.sin(b.w.t*4.1-3*q);
+    const x0=slack*flex*Math.sin(Math.PI*q);
+    const turn=Math.atan2(slack*flex*Math.PI*Math.cos(Math.PI*q),d);
+    const radius=(31-13*q+13*(1-q)**3+9*q**6)*open;
+    const x=side*radius;
+    const z=radius*(1-side*side)*.56+v*6;
+    const heat=motion*clamp(1-5*Math.abs(q-reach),0,1)*clamp(1-side*side*2,0,1);
+    m.point(u,v,x0+x*Math.cos(turn),q*d-x*Math.sin(turn),z,heat*.92,heat*.33,heat*.03);
+  });
+}
+
+function talons(r:Renderer,b:PaperBattle,motion:number) {
+  const m=r.relief;
+  for (const {part:p} of b.claws) {
+    if (p.dead || p.alpha<=0) continue;
+    const strike=b.enabled && b.move==='claw' && b.claw===p && p.parent;
+    const tow=b.harbor.chain?.claw===p && b.harbor.chain.cut===Infinity;
+    if (strike) sleeve(r,b,p,motion);
+    const load=strike ? smooth(b.age/b.wind) : tow ? .66:0;
+    const grab=strike && (b.gripAt||b.reboundAt);
+    const closing=grab ? smooth((b.w.t-grab+.08)/.18) : 0;
+    const release=b.reboundAt ? smooth((b.w.t-b.reboundAt)/.52) : 0;
+    const spread=motion*(load*.52-closing*.98)*(1-release);
+    const fire=load*(1-release);
+    m.pose(p.x,p.y,p.angle,p.scaleX*(p.mirror?-1:1),p.tint,p.alpha,p.flash*.61,0,p.scaleY);
+    m.grid(p.info,0,12,13,(u,v)=>{
+      const q=smooth((v-.66)/.3), x=(u-.5)*80, y=(v-.5)*96;
+      const tip=q*fire*(.73+.24*motion*Math.sin(b.w.t*11));
+      m.point(u,v,x*(1+q*spread),y+q*spread*7,6-x*x*.014+q*spread*18,tip,tip*.39,tip*.07);
+    });
+  }
+}
+
+// 掩体与纸龙共用光照，但不随压镜放大。只有被挡下的弹才能点亮石面。
+// 悬桥从实际撞点剖开，断面先坠，随后两端的桥亭才脱离。浮岛散成石块。
+function cover(r:Renderer,b:PaperBattle) {
+  const m=r.relief, reduced=b.w.brush.reducedMotion;
+  for (const c of b.harbor.covers) {
+    const p=c.part, age=b.w.t-c.brokenAt, broken=age>=0;
+    if (age>=.84 || p.dead && !broken || p.alpha<=0) continue;
+    const {w,h}=p.info, s=p.scaleX, bridge=p.def.sprite==='pd-bridge';
+    const t=broken ? age : 0, k=reduced ? t*.12 : t;
+    const light=b.w.t-c.hitAt;
+    const alpha=p.alpha*smooth((.84-t)/.51);
+    const hit=(c.hitX-p.x)/s, center=clamp(.5+hit/w,.11,.89);
+    m.pose(p.x,p.y,0,s,p.tint,alpha,broken ? Math.max(0,.54-t*3.9) : 0);
+    function surface(u:number,v:number,side:number) {
+      let x=(u-.5)*w, y=(v-.5)*h;
+      const ridge=bridge ? 1-4*(v-.5)**2 : Math.sin(u*Math.PI)*Math.sin(v*Math.PI);
+      let z=bridge ? 8*ridge : 32*ridge+6*Math.sin(24*u+3*v);
+      let pulse=0, ember=0;
+      if (side) {
+        const span=w*(side<0 ? center : 1-center);
+        const hinge=x-side*w*.5;
+        const roll=-side*k*2.35, pitch=k*(side+2.4);
+        const up=y*Math.cos(pitch)-z*Math.sin(pitch);
+        z=y*Math.sin(pitch)+z*Math.cos(pitch);
+        x=side*(w*.5+93*k)+hinge*Math.cos(roll)-up*Math.sin(roll);
+        y=up*Math.cos(roll)+hinge*Math.sin(roll)+610*k*k-94*k;
+        ember=Math.max(0,1-t*3)*Math.max(0,Math.abs(hinge)/span-.86)*8;
+      } else if (!broken && light<.32) {
+        const wave=Math.hypot(x-hit,y-(c.hitY-p.y)/s)-light*296;
+        pulse=Math.max(0,1-Math.abs(wave)*.032)*(1-light/.32);
+      }
+      m.point(p.mirror?1-u:u,v,x,y,z,ember+.13*pulse,.55*ember+1.17*pulse,.12*ember+1.06*pulse);
+    }
+    if (broken && bridge) {
+      for (const side of [-1,1]) m.grid(p.info,0,10,12,(u,v)=>{
+        const seam=center+.018*Math.sin(v*18)+.009*Math.cos(v*42);
+        surface(side<0 ? u*seam : seam+u*(1-seam),v,side);
+      });
+    } else {
+      const slab=()=>m.grid(p.info,0,bridge ? 18:10,bridge ? 7:14,(u,v)=>surface(u,v,0));
+      if (broken) m.detach(k,hit>0 ? -1:1,p.id,slab);
+      else slab();
+    }
+  }
+}
+
 export function drawDragonRig(r:Renderer,b:PaperBattle) {
   const t=b.w.t, motion=b.w.brush.reducedMotion ? .23 : 1;
+  cover(r,b);
   r.relief.focus(b.head.x,b.head.y,dragonPass(b));
   fan(r,b,t,motion);
   for(let i=b.bodies.length-1;i>=0;i--) vertebra(r,b,b.bodies[i],i,t,motion);
   crown(r,b,t,motion);
+  talons(r,b,motion);
   if(b.burning>=0 && b.head.data.bossResult==='broken' && motion===1) {
     scatter(r,b,b.tail,0);
     for(let i=0;i<b.bodies.length;i++) scatter(r,b,b.bodies[i],b.bodies.length-i);

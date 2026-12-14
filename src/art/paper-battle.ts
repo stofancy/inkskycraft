@@ -87,40 +87,6 @@ function whiskers(c:Ctx,b:PaperBattle) {
   }
 }
 
-/** 伸爪时展开一节节折纸袖，肩和爪分别取真实的关节位置。 */
-function sleeve(c:Ctx,b:PaperBattle) {
-  const p=b.claw;
-  if (b.move!=='claw'||!p?.parent) return;
-  const a=p.parent.anchor(p.mirror?'clawR':'clawL'), z=p.local(...p.jointRoot);
-  const d=Math.hypot(z.x-a.x,z.y-a.y);
-  if (d<28) return;
-  c.save();
-  c.translate(a.x,a.y); c.rotate(Math.atan2(z.y-a.y,z.x-a.x));
-  const n=18, step=d/n, h=Math.min(12,2+d*.05);
-  // 肩部带动纸袖，波峰沿着折痕传到爪根；落爪后绷紧。
-  const slack = (b.gripAt && !b.reboundAt ? .36 : 1) * Math.min(d*.12,83);
-  const curve = (t:number) => Math.sin(Math.PI*t)*slack*
-    ((p.mirror?-1:1)*.76 + .29*Math.sin(4.7*b.w.t-t*4.2));
-  const grad=c.createLinearGradient(0,-h,0,h);
-  grad.addColorStop(0,'#8b4820'); grad.addColorStop(.26,'#ffdc91');
-  grad.addColorStop(.51,'#fffbe8'); grad.addColorStop(.8,'#d5994c'); grad.addColorStop(1,'#613419');
-  c.strokeStyle='#6c421c'; c.lineWidth=2;
-  for (let i=0;i<n;i++) {
-    const y=curve(i/n), z=curve((i+1)/n)-y;
-    c.save(); c.translate(i*step,y); c.transform(1,z/step,0,1,0,0);
-    c.fillStyle=grad;
-    c.beginPath(); c.moveTo(0,-h*.6); c.lineTo(step,-h);
-    c.lineTo(step,h); c.lineTo(0,h*.6); c.closePath();
-    c.fill(); c.stroke(); c.restore();
-  }
-  c.fillStyle=grad;
-  for (const x of [0,d]) {
-    c.beginPath(); c.arc(x,0,h+2,0,TAU); c.fill(); c.stroke();
-  }
-  c.restore();
-  if (b.warning||b.gripAt && !b.reboundAt) meter(c,z.x,z.y-37,84,p.hpFrac,danger);
-}
-
 // 两节软纸的接口就是穿行口。边缘沿龙骨分开，两笔青烟从缝里卷出来。
 function passage(c:Ctx,b:PaperBattle) {
   const quiet=b.w.brush.reducedMotion;
@@ -580,7 +546,10 @@ function paperDragon(c:Ctx,w:World,b:PaperBattle) {
   drawCloudShip(c,w,ship,durability,swift);
   whiskers(c,b);
   if (b.enabled) {
-    sleeve(c,b);
+    if (b.move==='claw' && b.claw?.parent && (b.warning || b.gripAt && !b.reboundAt)) {
+      const wrist=b.claw.local(...b.claw.jointRoot);
+      meter(c,wrist.x,wrist.y-37,84,b.claw.hpFrac,danger);
+    }
     if (b.phase!==3) scales(c,b);
     warning(c,b);
     if (b.phase===2||b.phase===3||durability<95) {
