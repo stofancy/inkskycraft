@@ -173,7 +173,8 @@ async function checkView(page, mobile) {
       if (!w.lastWeaponTarget) throw Error('主武器未命中铜雀');
       step(3);
     });
-    assert.ok((await shot(weapon + '-hit','hit')).contact, '命中位置缺少对应武器反馈');
+    const contact = (await shot(weapon + '-hit','hit')).contact;
+    assert.ok(contact && Math.abs(contact.age - .05) < .001, '跳过三帧后命中反馈时钟偏移 ' + JSON.stringify(contact));
     await tick(36);
     const focused = await shot(weapon + '-focus');
     assert.ok(focused.focus && focused.firing && focused.fold > .98 && focused.bullets, '集中射击或翼炮未出现');

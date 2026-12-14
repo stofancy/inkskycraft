@@ -373,6 +373,8 @@ export class World implements G {
     if (this.arrival && (this.arrival.progress += dt / (this.inheriting ? 2.55 : 1.94)) >= 1) this.arrival = undefined;
     this.time += dt;
     this.real += realDt;
+    // 一帧可包含多次战斗更新。所有新粒子和接触痕迹都从命中那一步开始计时。
+    this.r.partHigh.time = this.r.partLow.time = this.time;
 
     // 补间原地压缩
     let twW = 0;
@@ -981,8 +983,8 @@ export class World implements G {
 
   draw(): void {
     const r = this.r;
-    // 粒子时钟在 render 提交时更新。暂停、顿帧或高刷重复绘制同一刻，避免持续叠光。
-    const emitParticles = r.partHigh.time !== this.time;
+    // 相同战斗时间反复绘制，不再注入封印火星和激光光斑。
+    const emitParticles = r.lastFrameTime !== this.time;
     const enemies = this.enemies;
     // 折叠时颈节会绕到头部之上。只调整提交顺序，碰撞和瞄准顺序保持不变。
     const dragon = this.bossE?.data.paperBattle;

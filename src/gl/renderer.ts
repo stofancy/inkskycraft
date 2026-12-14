@@ -98,6 +98,7 @@ export class Renderer {
   private compactGlow = false;
   private lastReal = 0;
   private lastTime = 0;
+  get lastFrameTime() { return this.lastTime; }
   scene!: Target;
   private bgTarget!: Target;
   private river?: River;

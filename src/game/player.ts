@@ -928,7 +928,7 @@ export class Player {
           r.ribbonMid.line(g.x, g.y, ex, ey, width, RS.Beam, 1.85, .98, .12, .78);
         } else r.ribbonMid.line(g.x, g.y, ex, ey, 3.8, RS.Beam, .5, 1, .8, .86);
       }
-      if (r.partHigh.time !== w.time) {
+      if (r.lastFrameTime !== w.time) {
         r.partHigh.emitRaw(g.x, g.y, 0, 0, .06, 0, 0, hw, hw * .55, 0, 0,
           .1, 1.2, .85, .4, .1, 1.2, .85, PK.Dot);
       }

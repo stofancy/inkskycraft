@@ -10,7 +10,9 @@ globalThis.WebGL2RenderingContext = {};
 globalThis.matchMedia = () => ({matches:false});
 const { World } = await import('data:text/javascript;base64,' + Buffer.from(output[0].code).toString('base64'));
 const quiet = new Proxy({}, {get: () => () => {}});
+const particles = () => ({time:0, emitRaw(){}, emit(){}, reset(){}});
 const renderer = new Proxy({
+  partLow:particles(), partHigh:particles(),
   atlas: {get: id => ({id, frames:[{}], anchors:{}, maskR:0})},
   post: {shake:[0,0], waves:[]},
 }, {get: (obj, key) => obj[key] ?? quiet});
@@ -183,3 +185,18 @@ function particleProbe(density) {
   return Array.from({length:10},()=>world.rng.next());
 }
 assert.deepEqual(particleProbe(1),particleProbe(2),'粒子密度改变了亮鳞候选顺序');
+
+// 三步模拟才提交一帧时，不可等到绘制才让火星、烟雾和受击节流开始计时。
+start();
+const target = w.spawn({sprite:'e_hornet',hp:100, noCollide:true},380,270);
+const contact = [];
+renderer.impact = {scar(){},hit(_x,_y,source,age){if (source==='red') contact.push(age);}};
+tick();
+w.damage(target, 2, 380, 260, true, 'red');
+tick(3);
+w.fx.drawDamage(target,w.t);
+close(renderer.partLow.time,w.time);
+close(renderer.partHigh.time,w.time);
+assert.equal(contact.length,1);
+close(contact[0],.05);
+console.log('不同画质的实战随机数一致，合帧受击时钟通过。');
