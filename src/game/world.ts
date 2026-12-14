@@ -1029,7 +1029,7 @@ export class World implements G {
       r.relief.pose(part.x,part.y,part.angle,sx,part.tint,alpha,Math.max(0,.64-4*age),0,part.scaleY);
       r.relief.detach(age,side,part.id,()=>bossParts[part.def.sprite](r.relief,part,1,at));
     }
-    if (dragon) drawDragonRig(r,dragon);
+    if (dragon) drawDragonRig(r,dragon,this.arrival?.progress ?? 0);
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       if (e.dead) continue;

@@ -171,7 +171,7 @@ function cover(r:Renderer,b:PaperBattle) {
   }
 }
 
-export function drawDragonRig(r:Renderer,b:PaperBattle) {
+export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
   const h=b.head, t=b.w.t, reduced=b.w.brush.reducedMotion;
   const motion=reduced?.16:1;
   const intro=b.releaseT, exit=b.burning>=0?t-b.burning:0;
@@ -185,9 +185,12 @@ export function drawDragonRig(r:Renderer,b:PaperBattle) {
   const print=first?1-peel+1-smooth((intro-.034)/.095):0;
   const entrance=first?Math.min(1,.104*smooth(intro/.067)+Math.max(0,intro-.157)*1.51):intro*1.35;
   const settle=defeated?smooth((exit-1.52)/1.15):0;
-  r.gorgeView={t,x:h.x,y:h.y,entrance,
-    flame:b.phase===4?1-settle:0,dive:motion*Math.max(fly,dive),
-    opacity:1-smooth((exit-(defeated?3.33:1.36))/.88),tremor:shock*motion};
+  // 等传招的画卷铺开，再悄悄接回晓山。泼墨尚未收势时也留在峡谷。
+  const opacity=1-smooth((transfer-.24)/.51);
+  if(opacity>0) r.gorgeView={t,x:h.x,y:h.y,entrance,
+    flame:b.phase===4?(defeated?1-settle:1-smooth(exit/1.86)):0,dive:motion*Math.max(fly,dive),
+    opacity,tremor:shock*motion};
+  if(h.dead) return;
   cover(r,b);
   if(!b.spine.p.length) return;
   const m=r.relief;
