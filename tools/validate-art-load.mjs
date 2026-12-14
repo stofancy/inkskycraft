@@ -41,7 +41,28 @@ for (const actor of actors) {
   assert.equal(png.readUInt32BE(20), rows * meta.frameSize[1], image);
   paths.add(image);
 }
-const articulated = ALL_SPRITES.filter(d => d.articulate);
+// 笔和常态护阵复用泼墨图集的局部。逐一检查帧数，未知的新分件仍需显式登记。
+const panels = {
+  player_plume: ['bomb/phoenix',1],
+  player_ward_head: ['bomb/azure',1],
+  player_ward_body: ['bomb/loong',2],
+  fx_brush_tip: ['ink-brush',1],
+};
+for (const [id,[asset,count]] of Object.entries(panels)) {
+  const actor = ALL_SPRITES.find(d=>d.id===id);
+  assert.equal(actor?.image,'art/vfx/'+asset+'.webp',id);
+  assert.equal(actor.frames ?? 1, count, id);
+  assert.equal(typeof actor.draw,'function',id+' 缺少绘制回退');
+  if (id!=='player_ward_head') assert.equal(typeof actor.articulate,'function',id+' 丢失分件裁切');
+}
+for (const asset of [...Object.values(panels).map(p=>p[0]),'bomb/drum']) {
+  const webp = readFileSync(new URL('art/vfx/'+asset+'.webp', root));
+  assert.equal(webp.toString('ascii',8,16),'WEBPVP8X',asset);
+  assert.ok(webp[20]&16,asset+' 丢失透明通道');
+  const size = [webp.readUIntLE(24,3)+1,webp.readUIntLE(27,3)+1];
+  assert.deepEqual(size,asset==='ink-brush' ? [256,512] : [1254,1254],asset);
+}
+const articulated = ALL_SPRITES.filter(d => d.articulate && !Object.hasOwn(panels,d.id));
 const workshop = new Set();
 for (const actor of articulated) {
   assert.equal(actor.image, 'art/enemies/ch1/workshop/' + actor.id.slice(2) + '.png');
@@ -53,4 +74,4 @@ for (const actor of articulated) {
 }
 assert.equal(workshop.size,6,'山城机关原画未全部装配');
 assert.equal(paths.size, 12, '角色分镜登记数量变化，请确认后更新');
-console.log(`${actors.length} 个角色共享 ${paths.size} 张分镜，另有 ${workshop.size} 台关节机关。尺寸、帧数、帧率、播放方式、锚点、事件与切图报告一致。`);
+console.log(`${actors.length} 个角色共享 ${paths.size} 张分镜，另有 ${workshop.size} 台关节机关和 4 种战斗分件。尺寸、帧数、帧率、播放方式、锚点、事件与切图报告一致。`);

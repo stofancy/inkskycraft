@@ -1,5 +1,6 @@
 // 在光带批次内绘制真实接触点。正 y 沿着弹道向上。以碰撞时的相位推进，暂停时不闪烁。
 // c.r 为材质（-1 擦甲、0 弹开、1 火、2 水、3 雷、4 墨，弱点命中加 4），c.g 为每击扰动，c.b 为生存进度。
+// 擦甲时保留冷色亮边和小切口。命中弱点时叠一条金色裂口，底层仍能辨认武器。
 export const CONTACT_FS = `
 vec4 contactLight(vec2 q, vec3 c, float alpha) {
   bool weak = c.x>4.5;
@@ -27,7 +28,6 @@ vec4 contactLight(vec2 q, vec3 c, float alpha) {
   vec3 color, spray;
   float flare;
   if (c.x<-.5) {
-    // 鳞面接住大半力道。青白的细屑沿鳞缘向两侧擦过，受力处留下小切口。
     float lip = abs(p.y + .13 - .56*p.x*p.x - .22*(ridge-.5));
     float skim = exp(-27.*lip) * (1.-smoothstep(.32,.9,abs(p.x)));
     float glint = 1.-smoothstep(.0,.31,abs(abs(p.x)-.52*outflow));
@@ -79,7 +79,6 @@ vec4 contactLight(vec2 q, vec3 c, float alpha) {
   float a = alpha * decay * (1.-smoothstep(.72,.99,radius));
   vec3 hot = color * flare * (.24+.76*flash) + spray + vec3(3.7,3.2,2.6)*core;
   if (weak) {
-    // 沿撕开的裂口透出金光，底层仍能看清出手的是哪一系。
     float crack = abs(q.y-.4*q.x-.12*(ridge-.5));
     float torn = exp(-76.*crack) * (1.-smoothstep(.19,.81,abs(p.x)));
     hot += vec3(3.4,2.1,.42) * (torn*(.31+ridge) + .42*exp(-rr*9.)) * (.37+.63*flash);
