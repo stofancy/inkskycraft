@@ -755,7 +755,8 @@ export class World implements G {
 
   lastWeaponTarget: Enemy | null = null;
   damage(e: Enemy, amount: number, x = e.x, y = e.y, quiet = false, source: DamageSource = 'neutral', kind: HitKind = source): void {
-    if (e.dead || amount <= 0) return;
+    // 阶段部件归零后还会等到下一帧才退场。同帧追击不能让负血量抵掉另一件。
+    if (e.dead || amount <= 0 || (e.phaseLock && e.hp <= 0)) return;
     if (e.invulnerable) { this.fx.onDamage(e, source, x, y, 0, 'block'); return; }
     // 招式中的临时护甲只挡枪弹。画笔反制和机制破甲直接结算。
     const baseArmor = e.def.armor ?? 1;
@@ -764,12 +765,13 @@ export class World implements G {
     const primary = source === 'red' || source === 'blue' || source === 'purple';
     const weak = e.data.weakWeapon === source ? (e.def.weakScale ?? 1.35) : 1;
     const actual = amount * this.progression.primaryScale(source) * armor * weak * (primary ? this.companions.weaknessBonus(e) : 1);
-    // 龙身多节共用同一血条，名签则到下一帧才合计。按实际扣血记账，排除溢伤与单独拆掉的挂件。
-    const pool = e.def.sprite === 'pd-register' ? e : e.data.paperOwner ?? e;
+    // 龙身跟本体共用血量。名签等独立目标按各自实扣记账，不能等到下一帧汇总。
+    const owner = e.data.paperOwner;
+    const pool = owner && !owner.data.combatTargets?.includes(e) ? owner : e;
     const before = pool.hp;
     if (e.data.applyDamage) e.data.applyDamage(actual, source, x, y, kind);
     else e.hp -= actual;
-    if (pool === this.bossE || (e.def.sprite === 'pd-register' && e.data.paperOwner === this.bossE)) {
+    if (pool === this.bossE) {
       this.journal.hit(kind, before - Math.max(0,pool.hp));
     } else if (this.bossE?.data.combatTargets || (e.parent && e.data.bodyPhase)) {
       this.journal.hitPart(e, kind, before - Math.max(0, pool.hp));

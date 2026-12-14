@@ -148,6 +148,7 @@ export class PaperRegister {
       return [X+(left?108:-108), row?.part.y ?? tagY(0)];
     };
     head.data.objective = true;
+    head.data.combatTargets = this.rows.map(r=>r.part);
     head.maxHp = head.hp = this.rows.reduce((total,r)=>total+r.part.maxHp,0);
     w.journal?.objective(head.maxHp);
     w.player.ink = Math.max(.8,w.player.ink);
@@ -392,6 +393,7 @@ export class PaperRegister {
       this.returning = null;
     }
     this.head.data.objective = false;
+    this.head.data.combatTargets = undefined;
     this.head.data.paperPen = undefined;
     for (const row of this.rows) this.w.remove(row.part);
     this.w.remove(this.scroll);

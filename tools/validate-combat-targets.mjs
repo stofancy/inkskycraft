@@ -71,6 +71,22 @@ for (const [def, phase] of [[Pagoda,1], [Pagoda,3], [Mirage,1], [Leigong,2], [Pe
 
   // 超时后雷公直接退场，其余测试段需停火补救。先等一秒，再逐一射穿剩余目标。
   const boss = w.bossE;
+  if (def === Serpent) {
+    // 同帧雷弧先打穿一行，追踪矢还在命中已经归零的名签。不能透支下一行。
+    const [upper,lower] = boss.data.paperBattle.register.rows.map(r=>r.part);
+    const expected=lower.hp;
+    w.damage(upper,9000,upper.x,upper.y,true,'purple');
+    w.damage(upper,9000,upper.x,upper.y,true,'missile');
+    assert.equal(upper.hp,0,'追击让已除名的签纸出现负血量');
+    w.journal.save();
+    const sameFrame=readCombatLogs().runs[0].bars.at(-1);
+    assert.equal(sameFrame.remaining,expected,'暂停读到了上一帧的血量');
+    assert.equal(sameFrame.damage.missile,undefined);
+    assert.ok(Math.abs(sameFrame.damage.blue+sameFrame.damage.purple-upper.maxHp)<.01);
+    w.tick(1/60);
+    assert.equal(boss.hp,expected,'一笔划掉了另一张名签的血量');
+    assert.equal(boss.data.paperBattle.register.left,1);
+  }
   for (let i = 0; i < 3000 && w.bossPhaseLimit; i++) w.tick(1/60);
   for (let i = 0; i < 60; i++) w.tick(1/60);
   w.journal.save();
