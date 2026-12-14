@@ -261,7 +261,8 @@ w.checkpointTarget = 'SPARROW';
 until(() => w.currentCheckpoint === 'SPARROW');
 const pillars = () => w.liveEnemies().filter(n => n.data.weakLabel === '供墨桩');
 drill(() => {
-  until(() => pillars().length === 3);
+  // 不开火等开屏自然收招（42 秒），再等供墨桩落位。
+  until(() => pillars().length === 3, 55 * 60);
   until(() => !w.liveEnemies().some(n => n.data.towing));
   assert.equal(w.rescued, crew);
   assert.equal(pillars().length, 3-crew);
@@ -280,7 +281,7 @@ w.brush.pointerMove(1, right.x+55, right.y, true);
 tick();
 const residual = right.hp;
 assert(right.mirror && residual > 0 && residual < right.maxHp);
-until(() => w.activeBossPhase === 4, 3400);
+until(() => w.activeBossPhase === 4, (42 + 40 + 42 + 15) * 60);
 drill(() => {
   until(() => cue('swordSweep'));
   assert.equal(w.activeBossPhase, 4);
@@ -301,12 +302,25 @@ for (const phase of [2, 3]) {
   until(() => dragon()?.warning && dragon().claw);
   const index = dragon().claws.findIndex(a => a.part === dragon().claw);
   circle(dragon().claw, 78);
-  // 看着前两段自然超时，不能再沿用旧版的 50 秒预算。
-  for (let n=2; n<=phase; n++)
-    until(() => dragon()?.phase === n, Math.ceil((w.bossPhaseLimit+4)*60));
+  until(() => dragon()?.phase === 2, Math.ceil((w.bossPhaseLimit+4)*60));
+  if (phase === 3) {
+    // 错过前两次钩船，之后横划截链。全程放任拖拽会沉到零甲，无法再验证重练回滚。
+    const harbor = dragon().harbor;
+    until(() => harbor.durability <= 44);
+    until(() => {
+      if (dragon()?.phase === 3) return true;
+      const c = harbor.chain;
+      if (c?.hooked && c.cut === Infinity) {
+        const [x,y] = c.line.slice(12,14);
+        assert(w.brush.pointerDown(1, x-140, y+15));
+        w.brush.pointerMove(1, x+140, y-15, true);
+      }
+      return false;
+    }, Math.ceil((w.bossPhaseLimit+4)*60));
+  }
   const {durability, ship} = dragon().harbor;
   const tint = [...ship.tint];
-  if (phase === 3) assert(durability < 100, '未切链，船甲应受损');
+  if (phase === 3) assert(durability > 0 && durability < 100, '先漏钩再截链应留有受损的船甲');
   drill(() => {
     until(() => dragon()?.phase === phase);
     const {harbor, claws} = dragon();
@@ -422,8 +436,8 @@ chooseAlly(0);
 assert.equal(deflect(140), false);
 until(() => w.lasers.some(l => !l.dead));
 until(() => !w.lasers.some(l => !l.dead));
-const windup = w.t + .94;
-until(() => w.t >= windup);
+// 收口后、下一轮印出现前就起笔，让整笔跨过亮印时刻。
+until(() => w.bossE.data.gulp === undefined);
 assert(!cue('sealDuel'));
 assert(w.brush.pointerDown(1, 330, 430));
 until(() => cue('sealDuel'));
