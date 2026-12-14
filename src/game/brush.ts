@@ -568,11 +568,21 @@ export class Brush {
       w.fx.shake(0.45);
       w.fx.impulse(0, 8);
       w.fx.flash(0.18, [1.0, 0.25, 0.12]);
-      // 光圈留在闭环原位，按最大印章的尺寸封顶，避免红光漫过整屏。
+      // 沿玩家实际笔迹甩出朱砂。印心留空，后续回弹从这里穿过。
       const ringSize = Math.min(size, 320);
       w.r.partHigh.emitRaw(cx, cy, 0, 0, 0.42, 0, 0, ringSize * 0.35, ringSize * 0.95, 0, 0,
-        2.2, 0.45, 0.12, 0.68, 1.4, 0.18, 0.05, PK.Ring);
-      w.r.fluid.splat({ x: cx, y: cy, r: size * 0.35, radial: true, vx: 520, ink: [0.75, 0.06, 0.03, 0.55], glow: [1.4, 0.2, 0.06] });
+        2.2, 0.45, 0.12, 0.36, 1.4, 0.18, 0.05, PK.Ring);
+      const grains = Math.min(m, 28, Math.ceil(ringSize / 9));
+      for (let i = 0; i < grains; i++) {
+        const j = Math.floor(i*m/grains)*2, next = (j+2)%poly.length;
+        const x = poly[j], y = poly[j+1], dx = poly[next]-x, dy = poly[next+1]-y;
+        const along = (this.reducedMotion ? 18 : 96) / (Math.hypot(dx,dy)||1);
+        const spread = this.reducedMotion ? .12 : .68;
+        const wet = .5 + .5*Math.sin(1.82*i+cx*.029);
+        w.r.fluid.splat({x, y, r: 7 + 11*wet,
+          vx: (x-cx)*spread + along*dx, vy: (y-cy)*spread + along*dy,
+          ink: [.42,.053,.026,.16+.25*wet], glow: [.09+.08*wet,.038,.012]});
+      }
       const pl = w.r.partLow, ph = w.r.partHigh;
       const cnt = Math.round(90 * w.fx.density);
       const spanX = lbb.maxX - lbb.minX, spanY = lbb.maxY - lbb.minY;
