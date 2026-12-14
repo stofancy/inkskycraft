@@ -49,6 +49,10 @@ try {
         w.progression.has('R1'),w.shop.state.returnCharges,w.companions.team[0].level,w.score,w.hiScore];
     };
   });
+  const snapshot = () => page.evaluate(() => {
+    const {'inksky.combat.v1': combat, ...saves} = {...localStorage};
+    return {saves, records: JSON.parse(combat ?? '[]')};
+  });
   for(const [width,height,stage,id,phase,name] of [
     [1440,900,1,'W15',1,'墨蜗横扫'],[1024,768,1,'E06',1,'盾翼关'],
     [390,844,2,'W39',1,'封印救舟'],[568,320,1,'RAID',1,'吞桥兽'],
@@ -59,7 +63,9 @@ try {
     assert.equal(text,name);
     await delay(330);
     if(out)await page.screenshot({path:out+'/'+id+'.jpg'});
-    const before=await page.evaluate(()=>JSON.stringify(localStorage));
+    const before=await snapshot();
+    assert.equal(before.records[0]?.mode, '主线');
+    assert.equal(before.records[0].status, 'lost');
     const bounds=await page.evaluate(()=>{
       const buttons=[...document.querySelectorAll('.scr.on:not([aria-hidden]) .loss-menu .mi')];
       return buttons.map(el=>{
@@ -89,7 +95,13 @@ try {
     await click('retry-practice');
     assert.deepEqual(await page.evaluate(()=>window.inspect()),setup);
     await page.evaluate(()=>__game.onQuitToTitle());
-    assert.equal(await page.evaluate(()=>JSON.stringify(localStorage)),before,'练习篡改主线记录');
+    const after=await snapshot();
+    assert.deepEqual(after.saves,before.saves,'练习篡改主线进度或最高分');
+    // 战斗记录应新增两次重练，不能把这两场的装备或得分写回刚才失手的主线。
+    assert.deepEqual(after.records.slice(0,2).map(r=>[r.mode,r.status]),
+      [['重练','left'],['重练','restart']]);
+    assert.deepEqual(after.records.slice(2),before.records.slice(0,4),'练习篡改历史战报');
+    assert.equal(new Set(after.records.map(r=>r.id)).size,after.records.length);
   }
   assert.deepEqual(errors,[]);
 } finally { await browser.close(); }
