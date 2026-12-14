@@ -34,7 +34,6 @@ const STRIKE = 1.6; // 紫：首轮天雷
 const FINISH = 2.65; // 全屏收尾爆炸，最后一档随路线延后，最晚 3.2
 const PILLAR_AT = 2.55; // 紫 3 级：第五轮雷柱
 const STAGGER = 0.022; // 雷从这一卦跳到下一卦的间隔
-const V1_DUR = 2.6; // V1 墨浪的时间基准（秒）
 const SPIRAL_RATE = [120, 200, 300, 420, 560, 760]; // 每秒螺旋粒子数，随落字升档
 const AURA = [50, 70, 90, 110, 130, 170];
 const GLYPH = 150,
@@ -121,7 +120,7 @@ const THEMES: Record<WeaponColor, Theme> = {
     flash: [1, 0.93, 0.78],
     flashW: [0.9, 0.3, 0.15],
     flashAmt: 1.1,
-    waveInk: [0.012, 0.01, 0.01, 0.6],
+    waveInk: [.02, .006, .003, .32],
     sp: { r: 2.6, g: 1.25, b: 0.25, r1: 1.2, g1: 0.1, b1: 0.02 },
     spW: { r: 3, g: 2.2, b: 1.2, r1: 1.2, g1: 0.12, b1: 0.02 },
     fl: { r: 2.2, g: 0.6, b: 0.08, r1: 0.8, g1: 0.05, b1: 0.01 },
@@ -134,7 +133,7 @@ const THEMES: Record<WeaponColor, Theme> = {
     flash: [0.8, 0.95, 1],
     flashW: [0.15, 0.55, 0.8],
     flashAmt: 0.9,
-    waveInk: [0.004, 0.011, 0.014, 0.6],
+    waveInk: [.002, .013, .021, .34],
     sp: { r: 0.6, g: 2.0, b: 2.6, r1: 0.1, g1: 0.5, b1: 0.9 },
     spW: { r: 2.2, g: 3, b: 3.2, r1: 0.2, g1: 0.7, b1: 1.1 },
     fl: { r: 0.3, g: 1.5, b: 2.1, r1: 0.05, g1: 0.4, b1: 0.8 },
@@ -147,7 +146,7 @@ const THEMES: Record<WeaponColor, Theme> = {
     flash: [0.9, 0.82, 1],
     flashW: [0.5, 0.2, 0.8],
     flashAmt: 0.5,
-    waveInk: [0.011, 0.006, 0.016, 0.6],
+    waveInk: [.014, .004, .025, .32],
     sp: { r: 2.4, g: 1.6, b: 3, r1: 0.9, g1: 0.2, b1: 1.8 },
     spW: { r: 3.2, g: 2.8, b: 3.4, r1: 1.2, g1: 0.5, b1: 2 },
     fl: { r: 1.6, g: 0.5, b: 2.8, r1: 0.5, g1: 0.1, b1: 1.2 },
@@ -361,108 +360,31 @@ export class Mantra {
     return THEMES[this.cast?.color ?? 'red'];
   }
 
-  /** 本色的叶、花瓣（朱）、水珠与青色碎光（青）、电火花与紫色碎光（紫）。 */
-  private waveFx(x: number, y: number): void {
-    const col = this.cast!.color,
-      R = Math.random;
-    if (col === 'red') {
-      if (R() < 0.02) {
-        this.em({
-          x,
-          y,
-          vx: (R() - 0.5) * 300,
-          vy: -700 - R() * 500,
-          drag: 1.6,
-          life: 1.4,
-          size: 9,
-          r: 1,
-          g: 0.8,
-          b: 0.2,
-          a: 1,
-          kind: PK.Ink,
-        });
-        this.em({
-          x,
-          y,
-          vx: (R() - 0.5) * 200,
-          vy: -300 - R() * 400,
-          drag: 1.2,
-          grav: 60,
-          life: 1.8,
-          size: 10,
-          r: 0.8,
-          g: 0.06,
-          b: 0.04,
-          a: 1,
-          kind: PK.Ink,
-        });
-      }
-    } else if (col === 'blue') {
-      if (R() < 0.028)
-        this.em({
-          x,
-          y,
-          vx: (R() - 0.5) * 260,
-          vy: -500 - R() * 500,
-          drag: 1.4,
-          grav: 200,
-          life: 1.3,
-          size: 10,
-          sizeEnd: 16,
-          r: 0.5,
-          g: 1.6,
-          b: 2.2,
-          a: 0.55,
-          kind: PK.Ring,
-        });
-      if (R() < 0.03)
-        this.em({
-          x,
-          y,
-          vx: (R() - 0.5) * 300,
-          vy: -650 - R() * 450,
-          drag: 1.5,
-          life: 1.4,
-          size: 9,
-          r: 0.25,
-          g: 0.9,
-          b: 1,
-          a: 1,
-          kind: PK.Ink,
-        });
+  /** 浓墨后缘留少许飞白。彩色粒子嵌在浪尖，避开结印的正文。 */
+  private waveFx(x: number, y: number, vx: number, compact: boolean): void {
+    const color = this.cast!.color;
+    if (!compact) {
+      this.em({
+        x, y: y + rr(0, 52), vx: vx * .7, vy: rr(-850, -490), drag: 2.8, grav: 240, life: rr(.25, .68),
+        size: rr(2, 9), sizeEnd: 1, r: .009, g: .008, b: .012, a: .78, kind: PK.Ink,
+      });
+    }
+    if (Math.random() > (compact ? .14 : .36)) return;
+    if (color === 'red') {
+      this.em({
+        x, y, vx, vy: rr(-520, -270), drag: 2, life: rr(.36, .85), size: rr(3, 7), sizeEnd: .4,
+        ...this.th.sp, kind: PK.Ember,
+      });
+    } else if (color === 'blue') {
+      this.em({
+        x, y, vx, vy: rr(-570, -280), drag: 1.6, grav: 370, life: rr(.38, .76), size: rr(2, 5), sizeEnd: 1,
+        ...this.th.spW, a: .82, kind: PK.Dot,
+      });
     } else {
-      if (R() < 0.12)
-        this.em({
-          x,
-          y,
-          vx: (R() - 0.5) * 500,
-          vy: -500 - R() * 600,
-          drag: 2,
-          life: 0.5,
-          size: 4,
-          r: 2.6,
-          g: 1.6,
-          b: 3.2,
-          r1: 0.9,
-          g1: 0.2,
-          b1: 1.8,
-          kind: PK.Spark,
-        });
-      if (R() < 0.03)
-        this.em({
-          x,
-          y,
-          vx: (R() - 0.5) * 300,
-          vy: -650 - R() * 450,
-          drag: 1.5,
-          life: 1.4,
-          size: 9,
-          r: 0.65,
-          g: 0.3,
-          b: 1,
-          a: 1,
-          kind: PK.Ink,
-        });
+      this.em({
+        x, y, vx, vy: rr(-360, -200), drag: 2.6, life: rr(.12, .28), size: rr(1, 2.6),
+        ...this.th.sp, a: .86, kind: PK.Spark,
+      });
     }
   }
 
@@ -1684,41 +1606,32 @@ export class Mantra {
     }
   }
 
-  /** 全屏墨浪按 2.6 秒基准，从起手（0.15s）起算；墨浪自下而上扫 55% 行程。 */
+  /**
+   * 墨沿火翼、水脊或分叉的雷纹升起。以演出的时间采样，避免高帧率和化形慢镜
+   * 在同一行反复叠墨。弹幕继续按原时机清除，不受画质、落墨位置影响。
+   */
   private wave(dt: number): void {
-    const w = this.w,
-      c = this.cast!;
-    const T = c.age,
-      u = (T - WAVE0) / V1_DUR;
-    if (u < 0) return;
-    const waveY = PLAY_H + 80 - Math.min(1, u / 0.55) * (PLAY_H + 300);
-    if (u < 0.6) {
-      const compact = w.brush.reducedMotion || this.degraded;
-      const cols = compact ? 5 : 9;
+    const w = this.w, c = this.cast!, T = c.age;
+    if (T < WAVE0) return;
+    const compact = w.brush.reducedMotion || this.degraded;
+    const cols = compact ? 5 : 9;
+    const cx = c.glyphs[4].origin[0];
+    while (c.carry.wv / 30 <= Math.min(T - WAVE0, 1.56)) {
+      const t = c.carry.wv++ / 30;
+      const front = PLAY_H + 110 - (PLAY_H + 365) * t / 1.43;
       for (let i = 0; i < cols; i++) {
-        const x = (i + 0.5) * (PLAY_W / cols) + (Math.random() - 0.5) * 60;
-        w.r.fluid.splat({ x, y: waveY, r: compact ? 72 : 55, vx: (Math.random() - 0.5) * 300, vy: -1100, ink: this.th.waveInk });
-      }
-      const n = Math.round((compact ? 6 : 14 * w.fx.density) * Math.min(1, dt * 60));
-      for (let i = 0; i < n; i++) {
-        const x = Math.random() * PLAY_W;
-        this.em({
-          x,
-          y: waveY + Math.random() * 60,
-          vx: (Math.random() - 0.5) * 200,
-          vy: -500 - Math.random() * 600,
-          drag: 2,
-          grav: 300,
-          life: 1.2,
-          size: 4 + Math.random() * 7,
-          sizeEnd: 2,
-          r: 0.02,
-          g: 0.02,
-          b: 0.02,
-          a: 0.9,
-          kind: PK.Ink,
-        });
-        this.waveFx(x, waveY);
+        const x = (i + .5 + rr(-.26, .26)) * PLAY_W / cols;
+        const d = (x - cx) / (PLAY_W * .5);
+        const curl = Math.sin(d * 10 + t * 7);
+        const rise = c.color === 'red' ? 160 * Math.abs(d) - 65
+          : c.color === 'blue' ? 200 * Math.exp(-8 * (d - .46 * Math.sin(6 * t)) ** 2) - 55
+          : 95 * Math.sin(14 * d + 4 * t) + 45 * Math.cos(6 * d - 7 * t);
+        const y = front - rise + curl * 52 + rr(-32, 32);
+        if (y < -120 || y > PLAY_H + 110) continue;
+        const vx = curl * 170 + rr(-80, 80);
+        const radius = (compact ? 76 : 52) * rr(.58, 1.24);
+        w.r.fluid.splat({ x, y, r: radius, vx, vy: rr(-330, -95), ink: this.th.waveInk });
+        this.waveFx(x, y, vx, compact);
       }
     }
     if (Math.floor((T - dt) * 10) !== Math.floor(T * 10)) w.clearBullets(true);

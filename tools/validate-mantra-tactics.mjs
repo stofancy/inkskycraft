@@ -300,3 +300,31 @@ for (const hz of [60,30]) for (const level of [1,3,5]) {
   }
 }
 console.log('八卦按落雷先后逐架扣血，溅射不截跳、蓄势处优先，收阵雷柱与分叉只计一次');
+
+// 同一段慢镜以不同帧率推演。每帧铺一行浓墨会让高帧率的画面发黑。
+const { module: { Rng } } = await runnerImport('/src/core/math.ts', {configFile: false});
+for (const color of colors) {
+  const counts = [];
+  for (const hz of [30, 60, 120]) {
+    const w = practice(color);
+    let strokes = 0, curved = 0;
+    const row = [];
+    const random = Math.random, rng = new Rng(1745);
+    renderer.fluid = { splat(s) { if (s.ink && s.vy < 0) row.push(s.y); } };
+    try {
+      Math.random = () => rng.next();
+      w.player.bomb();
+      while (w.mantra.cast?.age < 1.7) {
+        row.length = 0;
+        w.tick(1 / hz);
+        if (row.length < 3) continue;
+        strokes += row.length;
+        if (Math.max(...row) - Math.min(...row) > 60) curved++;
+      }
+    } finally { delete renderer.fluid; Math.random = random; }
+    assert.ok(curved >= 30 && strokes < 480, [color, hz, curved, strokes].join(' '));
+    counts.push(strokes);
+  }
+  assert.ok(Math.min(...counts) > Math.max(...counts) * .88);
+}
+console.log('三系化形慢镜在 30、60、120 帧下保留起伏，落墨总量稳定');
