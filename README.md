@@ -93,14 +93,14 @@ npm run dev
 
 ![朱雀火凤展翼、青龙卷浪、八卦阵落雷](docs/showcase/ink-bridge/mantra.jpg)
 
-从标题页进「演武」，选第一幕，在「纸龙」一行按左右键切换阶段。
+从标题页进「演武」，选第一幕，在「纸龙」一行按左右键切换阶段。纸龙放线时，十节纸灯从颈口到尾扇依次点亮。等它转身，自动射击就会接上。放线时也可以手动开火。
 
-1. **巡检。** 先让出爪下的红圈。悬桥和浮岛能挡弹，龙爪和龙身也会撞碎它们。打灭亮起的灯节，再追露金的龙首。身边出现收紧的朱圈时，移出圈躲开直针。
+1. **巡检。** 先让出爪下的红圈。悬桥和浮岛能挡弹，龙爪和龙身也会撞碎它们。瞄准纸门打开的那一节，打灭灯芯。顺着传回去的金光追打龙首。身边出现收紧的朱圈时，移出圈躲开直针。
 2. **钩船。** 爪子刚抬起就可以飞到爪下开火。钩住云梭后横划锁链，趁纸龙后仰打龙首。
 3. **查封令。** 看住空中的大印。红圈停下后，沿青箭移到印下开火，或松开方向，按住 C / RT 描圈，看到「松手夺印」再放开。触屏和鼠标直接围着大印画圈。两行名字各有四个绳结。射碎一印，各松一结。圈夺一印，各松两结，还能补船甲，满甲时回墨。趁绳松横划，朱痕未干时换行。解开后横划或射穿两行名字。
 4. **失控。** 追着在首尾之间往返的金缝开火，打灭灯芯可以压住接下来的旋纸和扫尾火星。龙尾横扫时，先飞进两条青线之间。虚线变实后，尾巴就扫不到你，敌弹仍能飞进来。
 
-**穿鳞回墨**　在盘身和斜扫时，红鳞之间会打开一道青缝。可以绕开，也可以迎着箭羽，从一侧飞到另一侧。飞身追击也能穿。每招第一次穿过可回两成墨，另加 500 基础分。停在原地等缺口扫过去没有奖励。
+**穿鳞回墨**　在盘身和斜扫时，朱边灯节之间会打开一道青缝。可以绕开，也可以迎着箭羽，从一侧飞到另一侧。飞身追击也能穿。每招第一次穿过可回两成墨，另加 500 基础分。停在原地等缺口扫过去没有奖励。
 
 ![纸龙四段，巡检、钩船、查封令、失控](docs/showcase/ink-bridge/paper-dragon.jpg)
 
@@ -206,7 +206,8 @@ npm test
 - 小满、工头、衡天的 15 段中文配音使用 MiniMax Speech 2.8 HD 生成，还启用了项目已有的 8 段配音。可在设置里单独关闭[配音](docs/audio/dialogue.md)。
 - 字体许可见[朱雀仿宋](assets/fonts/Zhuque-OFL.txt)和 [Noto Serif CJK](assets/fonts/Noto-OFL.txt)。
 - [执笔用的毛笔](public/art/vfx/ink-brush.webp)、[火凤](public/art/vfx/bomb/phoenix.webp)、[青龙](public/art/vfx/bomb/azure.webp)与[龙身分件](public/art/vfx/bomb/loong.webp)、[八卦铜环](public/art/vfx/bomb/drum.webp)由 OpenAI 图像生成工具为本项目创作。羽翼、龙脊、卦位和笔锋随动作实时绘制。
-- [纸龙](public/art/bosses/ch1/zhilong3/)、[铜雀](public/art/bosses/ch1/peacock/)、[灯河](public/art/bosses/ch2/)和[云垣](public/art/bosses/ch3/)的新分件由 OpenAI 图像生成工具为本项目创作。悬桥两端的灯亭和松树随桥面一起翻落。游戏用[立体折面与受光](src/gl/relief.ts)画出[纸龙开颌、翻鳞和卷边](src/art/dragon-rig.ts)，用[关节动画](src/art/boss-rig.ts)表现拆链、断锤和折翼。
+- 纸龙沿用[原画分件](public/art/bosses/ch1/zhilong3/)和[五瓣尾扇](public/art/bosses/ch1/zhilong/tail.png)，造型见[纸扎龙灯设计图](public/art/bosses/ch1/zhilong-transform-v1.png)。游戏用[立体折面与受光](src/gl/relief.ts)绘制[灯门开合、折纸伸爪和焚解卷边](src/art/dragon-rig.ts)。悬桥两端的灯亭和松树随桥面一起翻落。
+- [铜雀](public/art/bosses/ch1/peacock/)、[灯河](public/art/bosses/ch2/)和[云垣](public/art/bosses/ch3/)的新分件由 OpenAI 图像生成工具为本项目创作。游戏用[关节动画](src/art/boss-rig.ts)表现拆链、断锤和折翼。
 - 九阵试锋的[全景](public/art/panoramas/nine.webp)和[三位阵主](public/art/enemies/nine/)由 OpenAI 图像生成工具为本项目创作。游戏用[分件动画](src/art/nine-spirits.ts)驱动狮口、鱼鳍、羽翼等部位。
 - 晓山的[六种机关](public/art/enemies/ch1/workshop/)同样由 OpenAI 图像生成工具为本项目创作。[游戏内动画](src/art/workshop.ts)分别驱动翅膀、墨涡、扇面、吊铃和卷筒。
 
@@ -218,7 +219,7 @@ npm test
 
 [执笔与击破](tools/record-brush.mjs)在 `c22c6c7` 和 `2c60018` 两份离线版跑同一条轨迹，取 30 帧录像的 0032、0040、0306 帧。前两张为演武铜雀第一段，第三张为主线开场。
 
-[三色泼墨](tools/record-mantra.mjs)和[四段纸龙](tools/record-paper-dragon.mjs)从普通难度演武的 30 帧录像中截取战场区域。前者取 `3aa77fa` 的 0061、0246、0370 帧，后者取 `18efd9c` 的 0036、0262、0523、0782 帧。分段起练，使用脚本操作，无伙伴，关闭无敌。
+[三色泼墨](tools/record-mantra.mjs)和[四段纸龙](tools/record-paper-dragon.mjs)从普通难度演武的 30 帧录像中截取战场区域。前者取 `3aa77fa` 的 0061、0246、0370 帧，后者取 `1e4a0fa` 的 0068、0244、0523、0782 帧。分段起练，使用脚本操作，无伙伴，关闭无敌。
 
 [九阵选阵](tools/validate-nine.mjs)来自本地开发版的标题菜单，Chromium 以 1440 × 900 截取。使用独立存档，保留上次阵号 1745。
 
