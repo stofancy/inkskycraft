@@ -495,7 +495,7 @@ export class Mantra {
       g: this.th.ring[1],
       b: this.th.ring[2],
       a: 0.9,
-      kind: PK.Ring,
+      kind: PK.BrushWake,
     });
     w.r.fluid.splat({ x, y, r: 95, radial: true, vx: 420, ink: this.th.ink(0.4) });
     for (let i = 0; i < 22; i++) {
@@ -824,7 +824,7 @@ export class Mantra {
   }
   private strikeBurstAt(c: Cast, x: number, y: number, big: boolean): void {
     const w = this.w;
-    this.em({ x, y, life: 0.35, size: 20, sizeEnd: big ? 300 : 170, r: 1.8, g: 0.7, b: 3, a: 0.9, kind: PK.Ring });
+    this.em({ x, y, life: 0.35, size: 20, sizeEnd: big ? 300 : 170, r: 1.8, g: 0.7, b: 3, a: 0.9, kind: PK.BrushWake });
     w.r.fluid.splat({ x, y, r: big ? 120 : 70, radial: true, vx: 360, ink: this.th.ink(0.7) });
     for (let k = 0; k < (big ? 40 : 14); k++) {
       const a = rr(0, Math.PI * 2),
@@ -880,7 +880,7 @@ export class Mantra {
       sizeEnd: 700,
       a: 0.9,
       ...this.th.fl,
-      kind: PK.Ring,
+      kind: PK.BrushWake,
     });
     for (let k = 0; k < 70; k++) {
       const a = rr(0, Math.PI * 2),
@@ -985,7 +985,7 @@ export class Mantra {
       g: this.th.ring[1],
       b: this.th.ring[2],
       a: 0.85,
-      kind: PK.Ring,
+      kind: PK.BrushWake,
     });
     w.fx.shockwave(p.x, p.y, 160 + i * 30, 4 + i, 0.3);
     // 字落点的火花
@@ -1026,7 +1026,7 @@ export class Mantra {
         g: 0.9,
         b: 0.15,
         a: 0.8,
-        kind: PK.Ring,
+        kind: PK.BrushWake,
       });
       for (let k = 0; k < 46; k++) {
         const a = rr(0, Math.PI * 2),
@@ -1217,7 +1217,7 @@ export class Mantra {
       sizeEnd: 520,
       a: 0.9,
       ...this.th.fl,
-      kind: PK.Ring,
+      kind: PK.BrushWake,
     });
     for (let k = 0; k < 60; k++) {
       const a = rr(0, Math.PI * 2),

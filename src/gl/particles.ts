@@ -5,6 +5,7 @@ import { Program, type GL } from './util';
 export enum PK {
   Flame = 9,       // 非对称火舌
   SmokeShape = 10, // 化形时翻卷的墨雾
+  BrushWake = 11,  // 随落字向外掠开的回锋
   Dot = 0,     // 柔光点（加色）
   Spark = 1,   // 沿速度拉长的火花（加色）
   Ink = 2,     // 墨滴（混合，暗色）
@@ -61,8 +62,8 @@ void main() {
   vQ = corner;
   vec3 col = mix(aD.rgb, aE.rgb, u);
   float a = aD.a;
-  if (kind == 5.0) a *= 1.0 - u;
-  else if (kind == 2.0) a *= smoothstep(1.0, 0.55, u) * smoothstep(0.0, 0.06, u);
+  if (kind == 5.0 || kind == 11.0) a *= 1.0 - u;
+  else if (kind == 2.0) a *= (1.0 - smoothstep(0.55, 1.0, u)) * smoothstep(0.0, 0.06, u);
   else a *= (1.0 - u * u);
   vCol = vec4(col, a);
   vKind = kind;
@@ -87,17 +88,32 @@ void main() {
   float a;
   vec3 extra = vec3(0.0);
   vec3 shard = vec3(0.0);
-  bool add = (k == 0 || k == 1 || k == 4 || k == 5 || k == 8);
+  bool add = (k == 0 || k == 1 || k == 4 || k == 5 || k == 8 || k == 11);
   if (k == 0 || k == 8) a = exp(-r * r * 5.0);
   else if (k == 1) {
     float along = vQ.x * 0.5 + 0.5;
-    a = pow(along, 1.7) * exp(-vQ.y * vQ.y * mix(14.0, 5.0, along)) * smoothstep(1.0, 0.85, abs(vQ.x));
+    a = pow(along, 1.7) * exp(-vQ.y * vQ.y * mix(14.0, 5.0, along)) * (1.0 - smoothstep(0.85, 1.0, abs(vQ.x)));
     float head = exp(-((vQ.x - 0.7) * (vQ.x - 0.7) * 20.0 + vQ.y * vQ.y * 14.0));
     extra = vec3(1.0, 0.9, 0.7) * head * 1.7 * vCol.a * (1.0 - vU * vU);
   } else if (k == 2) {
     float ang = atan(vQ.y, vQ.x);
     float edge = 0.72 + 0.14 * sin(ang * 3.0 + vSeed * 30.0) + 0.08 * sin(ang * 7.0 + vSeed * 50.0);
-    a = smoothstep(edge, edge - 0.18, r) * (0.75 + 0.25 * smoothstep(0.0, edge, r));
+    a = (1. - smoothstep(edge - 0.18, edge, r)) * (0.75 + 0.25 * smoothstep(0.0, edge, r));
+  } else if (k == 11) {
+    // 两道笔腹浓、收尾枯的弧线错开扫出。只在笔缘算细丝，不给落笔中心蒙一层光。
+    if (r < .53 || r > .99) discard;
+    float t = atan(vQ.y, vQ.x) + vSeed * 6.28 - vU * .88;
+    float bend = sin(3.*t + vU*2.)*.043 + sin(7.*t - vU)*.018;
+    float q = r - .79 + bend + .007*sin(t*27. + 2.*vU);
+    float load = smoothstep(-.45, .94, cos(t*2. + bend*8.) + sin(t*5.)*.24);
+    float taper = .012 + .063*load;
+    float split = sin(267.*q + sin(t*9.) + 11.*bend);
+    float hair = smoothstep(-.8, .7, split + load*.9);
+    float body = (1.-smoothstep(.0, taper, abs(q))) * (.26+.74*hair);
+    float echo = (1.-smoothstep(.0, .022, abs(q+.083-.018*sin(t*4.)))) * smoothstep(-.55,.9,sin(t*3.));
+    float mist = (1.-smoothstep(.0,.14,abs(q+.035)))*.16;
+    a = (1.-smoothstep(.89,.99,r)) * ((1.25*body+mist)*load + .54*echo);
+    extra = vec3(.9,.76,.5) * smoothstep(.33,.95,a) * vCol.a;
   } else if (k == 9 || k == 10) {
     vec2 q = vQ;
     float t = vU*3.0 + vSeed*45.0;
@@ -116,11 +132,11 @@ void main() {
   else if (k == 6) {
     vec2 q = vQ;
     float petal = length(vec2(q.x * 1.6, q.y + 0.25 * q.x * q.x)) - 0.6 - 0.15 * q.y;
-    a = smoothstep(0.05, -0.05, petal);
+    a = 1. - smoothstep(-0.05, 0.05, petal);
   } else {
     float aa = atan(vQ.y, vQ.x);
     float rad = 0.62 + 0.22 * sin(aa * 3.0 + vSeed * 40.0) + 0.1 * sin(aa * 5.0 + vSeed * 17.0);
-    a = smoothstep(0.05, -0.05, r - rad);
+    a = 1. - smoothstep(-0.05, 0.05, r - rad);
     float tum = vSeed * 50.0 + vU * (9.0 + 8.0 * vSeed);
     vec3 n = normalize(vec3(vQ.x * 0.9 + sin(vSeed * 9.0) * 0.25, -vQ.y * 0.9 + cos(vSeed * 7.0) * 0.25, 0.55));
     float c1 = cos(tum), s1 = sin(tum), c2 = cos(tum * 0.7), s2 = sin(tum * 0.7);
