@@ -123,14 +123,13 @@ function sleeve(c:Ctx,b:PaperBattle) {
 
 // 两节软纸的接口就是穿行口。边缘沿龙骨分开，两笔青烟从缝里卷出来。
 function passage(c:Ctx,b:PaperBattle) {
-  const left=b.bodies[4], right=b.bodies[5], quiet=b.w.brush.reducedMotion;
-  const x=(left.x+right.x)*.5, y=(left.y+right.y)*.5;
-  const turn=Math.atan2(right.y-left.y,right.x-left.x)-Math.PI*.5;
+  const quiet=b.w.brush.reducedMotion;
+  const {x,y,angle:turn,crossed}=b.passage!;
   const lift=quiet ? 1 : clamp((b.age-b.wind)/.35,0,1);
   const open=1-(1-lift)**3, pulse=quiet ? 0 : Math.sin(b.w.t*7);
   c.save(); c.translate(x,y); c.rotate(turn);
   const gate=c.createLinearGradient(-114,0,114,0);
-  gate.addColorStop(0,'#17b99d00'); gate.addColorStop(.5,'#004a46a6'); gate.addColorStop(1,'#17b99d00');
+  gate.addColorStop(0,'#17b99d00'); gate.addColorStop(.5,crossed ? '#81ffe760' : '#004a46a6'); gate.addColorStop(1,'#17b99d00');
   for (const d of [-1,1]) {
     c.save(); c.scale(d,d);
     const h=28+44*open+pulse*3;
@@ -146,6 +145,7 @@ function passage(c:Ctx,b:PaperBattle) {
     c.quadraticCurveTo(78,h+4,64,h-3);
     c.bezierCurveTo(2,h-4,-31,h-21,-96,h);
     c.fillStyle=mint; c.fill();
+    if (crossed) { c.restore(); continue; }
     // 两边都能进。斜放的箭羽向开口收拢。
     const a=67+12*pulse;
     c.beginPath(); c.moveTo(a+24,-16); c.lineTo(a,0); c.lineTo(a+24,16);
@@ -159,10 +159,9 @@ function passage(c:Ctx,b:PaperBattle) {
 // 让正在扫人的鳞片亮出朱边。留下甲面，近身才描出碰撞区域。
 
 function scales(c:Ctx,b:PaperBattle) {
-  const {w,head,bodies,phase,move} = b;
-  const weave = (move==='wall'||move==='coil') && (b.warning||b.active) && phase!==3;
+  const {w,head,bodies,phase} = b;
   const pulse = w.brush.reducedMotion ? .5 : .5+.5*Math.cos(w.t*7);
-  if (weave) passage(c,b);
+  if (b.passage) passage(c,b);
   // 张口和护鳞掀开时，两瓣金箔贴住龙颊。扑击路线仍由红线指向旧机位。
   if ((head.frame===2 || b.exposed) && !head.invulnerable) {
     const inset = w.brush.reducedMotion ? 0 : 8*pulse;

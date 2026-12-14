@@ -57,6 +57,45 @@ export class PaperBattle extends PaperMotion {
     }
     this.exposedUntil = Math.max(this.exposedUntil,w.t+seconds);
   }
+  // 让图上的缝和实际穿鳞共用一条轴。龙身掠过静止的机心也会换侧，
+  // 所以还需要纸鸢自己向对侧飞一段。只在同一招内连贯地穿过才给奖励。
+  passage?: {x:number; y:number; angle:number; side:number; px:number; py:number; crossed:boolean};
+
+  private crossScales() {
+    const {w,move} = this, p=w.player;
+    if ((move!=='coil' && move!=='wall') || (!this.warning && !this.active)) {
+      this.passage=undefined;
+      return;
+    }
+    const a=this.bodies[4], b=this.bodies[5];
+    const gap=this.passage ??= {x:0,y:0,angle:0,side:0,px:0,py:0,crossed:false};
+    gap.x=(a.x+b.x)*.5; gap.y=(a.y+b.y)*.5;
+    gap.angle=Math.atan2(b.y-a.y,b.x-a.x)-PI*.5;
+    if (gap.crossed) return;
+    const cs=Math.cos(gap.angle), sn=Math.sin(gap.angle);
+    const dx=p.x-gap.x, dy=p.y-gap.y, across=dx*cs+dy*sn;
+    // 飞身追击有短暂无敌，也算主动穿鳞。
+    if (!this.active || !p.flight || p.bombT>0 ||
+        Math.abs(dy*cs-dx*sn)>80 || Math.abs(across)>124) {
+      gap.side=0;
+      return;
+    }
+    if (!gap.side && Math.abs(across)>=35) {
+      gap.side=Math.sign(across);
+      gap.px=p.x; gap.py=p.y;
+    }
+    if (across*gap.side>-35 || ((p.x-gap.px)*cs+(p.y-gap.py)*sn)*gap.side>-32) return;
+    gap.crossed=true;
+    const points=Math.floor(500*w.multiplier);
+    const label=p.ink<1 ? '穿鳞回墨' : '穿鳞';
+    p.ink=Math.min(1,p.ink+.20);
+    w.addScore(points);
+    w.journal.event(label);
+    w.fx.burst(p.x,p.y,12,136,[.27,1.7,1.27],.43);
+    w.ui.popup(clamp(p.x,142,758),Math.max(144,p.y-82),label+' +'+points,'chain');
+    w.sfx('item_ink',{pan:(p.x-450)/550});
+  }
+
   private still = {x:0,y:0,at:0};
   pinMark?: { x:number; y:number; bullet:Bullet; flight:number; travel:number };
   private lastClaw = -1;
@@ -497,7 +536,8 @@ export class PaperBattle extends PaperMotion {
     else if (this.gripAt && !this.reboundAt && move==='claw') h.data.hudHint = '向外飞，挣开龙爪';
     else if ((this.warning||this.active) && move==='tail') h.data.hudHint =
       Math.abs(this.w.player.x-this.gap)<=75 ? '已避开龙尾 · 提防敌弹' : '避开龙尾，飞入青线间';
-    else if ((this.warning||this.active) && (move==='wall'||move==='coil')) h.data.hudHint = move==='wall' ? '避开斜扫，青缝可穿' : '避开盘身，青缝可穿';
+    else if (this.passage) h.data.hudHint = this.passage.crossed ? '已穿鳞 · 避开红鳞' :
+      this.w.player.ink<1 ? '避开红鳞，穿青缝回墨' : '避开红鳞，穿青缝得分';
     else if (this.warning && move==='claw') h.data.hudHint = '离开爪下红圈';
     else if (this.shadow) h.data.hudHint = '纸龙潜云 · 离开原位';
     else if ((this.warning||this.active) && (move==='cloud'||move==='bite')) h.data.hudHint = '飞出朱线，避开龙口';
@@ -522,6 +562,7 @@ export class PaperBattle extends PaperMotion {
     this.pose(w.dt);
     this.harbor.tick();
     this.exposure();
+    this.crossScales();
     this.hands();
     if (this.phase!==3) {
       if (this.warning && !warning) {
@@ -545,6 +586,7 @@ export class PaperBattle extends PaperMotion {
     const {head:h,w} = this;
     this.enabled = this.shadow = false;
     this.pinMark = undefined;
+    this.passage = undefined;
     this.harbor.cut(this,false);
     this.tether = null;
     this.gripAt = this.reboundAt = 0;

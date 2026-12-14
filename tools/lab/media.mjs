@@ -12,7 +12,7 @@ const titles = {
   'record-brush': '运笔、集中与破阵', 'record-battle': '护桥初战', 'record-highlights': '灯河与云垣', 'record-routes': '分岔打法',
   'record-counterplay': '截灯火、返镜瓣、擦鼓星与挡磁环',
   'record-inheritance': '纸龙传招与三幕落笔', 'record-cloud-escort': '云梭回援',
-  'record-paper-dragon': '纸龙巡检', 'record-dragon-duel': '纸龙四段连战', 'record-lifeline': '断桥救人',
+  'record-bosses': '六场破招', 'record-paper-dragon': '纸龙四式', 'record-dragon-duel': '纸龙四段连战', 'record-lifeline': '断桥救人',
   'record-mantra': '火凤水龙八卦雷阵', 'record-race': '百灯竞渡', 'record-nine': '九阵试锋',
 };
 

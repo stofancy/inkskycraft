@@ -15,6 +15,7 @@ const result = await record(() => {
     aim = direction;
   }
   let phase = 1, f = -1, limit, ink, line, ledger, finish, previous;
+  let enter = -1, crossed = false;
   const hold = (code, start, end = start + 2) => {
     if (f === start || f === end) key(code, f === start);
   };
@@ -128,7 +129,14 @@ const result = await record(() => {
         }
       }
       if (phase === 4) {
-        chase(h,b);
+        const gap=b?.passage;
+        if (enter<0 && gap && gap.y>944 && gap.x<560 && gap.x>p.x) enter=f;
+        if (enter>=0) hold('ArrowUp',enter,enter+24);
+        if (gap?.crossed && !crossed) {
+          crossed=true;
+          marks.push([time(),'穿鳞回墨',p.ink]);
+        }
+        if (f>=(enter<0 ? 320 : enter+24)) chase(h,b);
         if (b?.burning >= 0 && !finish) {
           finish = h.data.bossResult;
           limit = Math.min(limit, f - f%2 + 216);
@@ -143,7 +151,7 @@ const result = await record(() => {
       rec.tick();
       if (++f >= limit) {
         scenes.push({phase,seconds:f/60,lives:w.player.lives,chain:line?.hooked && !!stagger && Number.isFinite(line.cut),
-          left:ledger?.left,swift:ledger?.swift,stamps,finish});
+          left:ledger?.left,swift:ledger?.swift,stamps,finish,crossed:phase===4 && crossed});
         f = -1;
         return ++phase > 4;
       }
@@ -158,4 +166,5 @@ assert.ok(result.scenes[1].chain);
 assert.equal(result.scenes[2].stamps,2);
 assert.equal(result.scenes[2].left,0);
 assert.ok(result.scenes[2].swift);
+assert.ok(result.scenes[3].crossed,'第一轮盘身没有穿过青缝');
 assert.equal(result.scenes[3].finish,'broken');
