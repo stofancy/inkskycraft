@@ -207,9 +207,11 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
   const d=boat.data;
   d.cue='tide';d.crew=crew;d.target=target;
   d.mode='incoming';d.progress=0;d.counter=0;
+  const guardian=target.parent!;
+  guardian.data.tide=d;
   const seconds=(fleet ? 2.8 : 3.6)*g.difficulty.warn;
   const start=g.t;
-  wind(g,target.parent!,seconds);
+  wind(g,guardian,seconds);
   const y=boat.y+TIDE.offset;
   const crest=(height:number)=>{
     d.crest=height;
@@ -217,10 +219,15 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
   };
   g.caption('青璃',count ? `${count} 艘灯舟来助阵了！停进金环，一起把浪推回去！` : '飞进船后的金环，停稳就能把浪推回去！',seconds);
   try {
+    let steady=false;
     while(g.t-start<seconds){
       d.remaining=seconds-(g.t-start);
       const near=g.player.alive && Math.hypot(g.player.x-boat.x,g.player.y-y)<=TIDE.radius;
       d.progress=near ? Math.min(1,d.progress+g.dt/TIDE.hold) : 0;
+      if(near && !steady) {
+        steady=true;
+        g.sfx('lamp',{pan:(boat.x-450)/520,vol:1.25});
+      }
       crest(462+(boat.y-462)*(g.t-start)/seconds);
       if(d.progress>=1)break;
       yield;
@@ -233,6 +240,7 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
     d.remaining=0;
     if(success){
       g.sfx('counter_success');
+      g.sfx('boss:surf',{pan:(boat.x-450)/630,vol:.77});
       g.fx.shockwave(boat.x,boat.y,210,6,.54);
       for(const n of [boat,...crew]) {
         n.tint=[1.6,1.22,.68];
@@ -244,13 +252,13 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
     }else{
       g.caption('青璃',fleet ? '避开扇浪，再射实珠！' : '避开中路，往灯舟那边追塔心！',2.4);
     }
-    if(target.parent)target.parent.data.hudHint=success ? '反潮破阵' : '避开扇浪';
+    guardian.data.hudHint=success ? '反潮破阵' : '避开扇浪';
     // 悬停弹一出现就能伤人。退潮时先在水面画出各路弹道，留给玩家横移的时间。
     // 中间始终有一发，难度只影响两侧的密度。
     const duration=success ? .88 : .8*g.difficulty.warn;
     let ebb:Ebb|undefined;
     if(!success){
-      wind(g,target.parent!,duration);
+      wind(g,guardian,duration);
       const pairs=Math.round(4*g.difficulty.count);
       const radius=target.radius*target.scaleY+18;
       // 宝塔退向灯舟，船侧一束向岸外让路。预告与实弹共用同一组扇骨。
@@ -268,7 +276,7 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
       crest(top+((success ? target.y : 1200)-top)*d.counter);
       yield;
     }
-    impact(g,target.parent!,success);
+    impact(g,guardian,success);
     if(success){
       g.fx.impulse?.(0,-9);
       g.fx.shockwave(target.x,target.y,350,10,.5);
@@ -284,6 +292,7 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
     }
     return success;
   }finally{
+    guardian.data.tide=undefined;
     g.bg(6,0);
     d.cue=d.ebb=undefined;
     for(const n of crew){

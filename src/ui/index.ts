@@ -581,11 +581,18 @@ export function createUI(): GameUI & PresentationUI {
       if (prev.btarget !== (b.hint ?? '')) setText('btarget', b.hint ?? '');
       if (prev.bph !== b.phasesLeft) { prev.bph = b.phasesLeft; R.bph.innerHTML = '<i></i>'.repeat(Math.max(1, Math.min(9, b.phasesLeft))); }
       const seconds = Math.ceil(b.timer ?? 0);
-      const clock = seconds <= 0 ? '' : b.timerKind === 'objective' ? `${seconds}秒后停火`
+      const clock = seconds <= 0 ? '' : b.timerKind === 'tide' ? `迎潮 ${seconds}秒`
+        : b.timerKind === 'objective' ? `${seconds}秒后停火`
         : b.timerKind === 'offer' ? `夺印 ${seconds}秒` : `撑过 ${seconds}秒`;
       if (prev.btm !== clock) { setText('btm', clock); R.btm.hidden = !clock; }
-      const hpVal = Math.min(1, Math.max(0, b.hp));
-      if (hpVal > bossTrail + 0.01) {
+      const charging = b.progress !== undefined;
+      const modeChanged = prev.charging !== charging;
+      if (modeChanged) {
+        prev.charging = charging;
+        bossEl.classList.toggle('charging', charging);
+      }
+      const hpVal = Math.min(1, Math.max(0, b.progress ?? b.hp));
+      if (modeChanged || charging || hpVal > bossTrail + 0.01) {
         bossTrail = hpVal;
         bossTrailHold = 0;
       } else if (hpVal < bossTrail) {

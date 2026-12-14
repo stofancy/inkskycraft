@@ -1181,13 +1181,16 @@ export class World implements G {
     } else if (this.stageIndex === 2 && this.enemies.some(e => !e.dead && e.data.braces && e.data.weakWeapon === 'blue')) {
       hint = '松手放船';
     }
+    const tide=b.data.tide;
+    if (tide?.mode==='incoming') hint=tide.progress>0 ? '保持位置，等浪回头' : '停进船后金环';
     return {
       name: b.def.boss?.name ?? b.def.name ?? '',
       hp: b.hpFrac,
+      progress: tide?.progress ?? b.data.offer?.progress,
       phasesLeft: this.bossPhases + (active ? 0 : 1),
-      timerKind: this.nine ? 'offer' : b.data.objective ? 'objective' : b.data.offer ? 'offer' : 'survive',
-      timer: active ? this.bossPhaseLimit - this.bossPhaseT : undefined,
-      hint: this.brush.counterHint(b,hint) ?? hint,
+      timerKind: tide ? 'tide' : this.nine ? 'offer' : b.data.objective ? 'objective' : b.data.offer ? 'offer' : 'survive',
+      timer: tide ? tide.remaining : active ? this.bossPhaseLimit - this.bossPhaseT : undefined,
+      hint: tide ? hint : this.brush.counterHint(b,hint) ?? hint,
     };
   }
 

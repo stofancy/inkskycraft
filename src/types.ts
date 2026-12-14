@@ -65,10 +65,12 @@ export interface BossHud {
   name: string;
   /** 当前阶段剩余血量 0..1。 */
   hp: number;
+  /** 站稳金环、夺印时改为显示操作进度。 */
+  progress?: number;
   /** 剩余阶段数（含当前阶段）。 */
   phasesLeft: number;
-  /** 到时分别为变阵、停火后继续拆解、收走未夺取的印。 */
-  timerKind: 'survive' | 'objective' | 'offer';
+  /** 到时分别为变阵、停火后继续拆解、收走未夺取的印、退潮。 */
+  timerKind: 'survive' | 'objective' | 'offer' | 'tide';
   /** 当前战斗倒计时。停火后尚未完成的目标没有时限。 */
   timer?: number;
   hint?: string;

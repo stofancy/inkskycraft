@@ -229,6 +229,8 @@ const RAW = /* css */ `
 .bar b{position:absolute;inset:0;transform-origin:left;transform:scaleX(1)}
 .bar .tr{background:linear-gradient(90deg,#ffd88a,#fff2d0);opacity:.92}
 .bar .hp{background:linear-gradient(90deg,#a9241a,#f0503a 70%,#ffd0a0)}
+.boss.charging .bar .hp{background:linear-gradient(90deg,#168784,#8dffdd 63%,#ffe08c)}
+.boss.charging .bar .tr,.boss.charging .bar::after{display:none}
 .bar::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,#0000 0 calc(10% - 1px),#000a calc(10% - 1px) 10%)}
 
 
