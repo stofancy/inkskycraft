@@ -142,6 +142,21 @@ try {
       console.log(rows.length+' 局 · '+bars.length+' 段，十秒内击破 '+bars.filter(b=>b.phase!==3 && b.inputSeconds<=10).length+
         ' 段，决死泼墨十秒内除名 '+bars.filter(b=>b.phase===3 && b.inputSeconds<=10).length+' 次');
     } else {
+      // 重练前完整走一遍退场。多推进的焚身帧不能把下一局云梭的拦弹时点带偏。
+      const fullReplay = async kit => {
+        await page.evaluate(duel,{...kit,film:true});
+        return page.evaluate(()=>{
+          const r=window.recorder;
+          for (let i=0;i<180;i++) {
+            if (r.advance(60)) return r.stats().duel.bars.map(b=>b.journal);
+          }
+          throw Error('重练未正常退场');
+        });
+      };
+      for (const [i,kit] of kits.entries()) {
+        const again=await fullReplay(kit);
+        assert.deepEqual(again,rows[i].bars.map(b=>b.journal),kit.id+' 重练时战报发生漂移');
+      }
       assert.ok(rows.filter(r=>r.bars[2].journal.events.some(e=>e.label==='官印落地')).length>=5,
         '不瞄侧印时，至少五套配装应承受第一次砸印');
       for (const n of [1,2,4]) {

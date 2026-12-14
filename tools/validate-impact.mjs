@@ -64,7 +64,9 @@ for (const q of flight) {
   assert.deepEqual([q.x,q.y,q.px,q.py], path.at(-1 + Math.round(q.t*60)));
   close(q.r, curved.radius);
 }
+assert.ok(w.frameNo>0);
 w.resetStage();
+assert.equal(w.frameNo,0,'跨局拦弹的节拍必须从本幕起点开始');
 assert.equal(w.lastImpact, undefined);
 
 // 复用同一枚弹体，上一轮的普通弹不能接到本轮硬弹上。

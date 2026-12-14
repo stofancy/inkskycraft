@@ -224,6 +224,8 @@ export class World implements G {
     this.mantra.clear();
     this.fx.clear();
     this.tweens.length = 0;
+    // 云梭每九帧拦一次弹。上一局多看几帧退场，不能改变重练时的拦截和拾取。
+    this.frameNo = 0;
     this.t = 0;
     this.scroll = 0;
     this.scrollV = 60;
