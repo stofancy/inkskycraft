@@ -733,7 +733,7 @@ export class PaperBattle extends PaperMotion {
         }
         if (n===3) sayLine(w,'M1-PD-ORDER');
         const broken = yield* w.phase(h,{
-          name:'纸龙 · '+PAPER_PHASES[n-1], hp:[1000,1080,256,1120][n-1],time:[36,36,25,36][n-1],
+          name:'纸龙 · '+PAPER_PHASES[n-1], hp:[1000,1080,256,1180][n-1],time:[36,36,25,36][n-1],
         },()=>this.phaseFight(n));
         h.data.phaseResults.push({phase:n,broken});
         if (this.register) {

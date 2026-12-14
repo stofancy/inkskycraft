@@ -121,6 +121,9 @@ export class PaperMotion {
     this.move = this.phase === 3 ? 'fire' : moveset[this.round % moveset.length];
     this.dir = this.round++ % 2 ? -1 : 1;
     this.tailSet = false;
+    // 失控后龙尾收紧就顺势横拦。仅缩短转身与收势，玩家读红线的时间不变。
+    this.wind = this.phase===4 ? 1.08 : 1.34;
+    this.rest = this.phase===4 ? .92 : 1.32;
     this.c1 = this.r1 = null;
     this.from = { x: this.head.x, y: this.head.y };
     this.gap = this.round % 2 ? 330 : 590;
