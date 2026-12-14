@@ -165,6 +165,11 @@ export class World implements G {
   // Boss 显示
   private bossE: Enemy | null = null;
   get fightingBoss() { return this.bossPhaseLimit > 0; }
+  // 放线时纸龙还在近景，等它掠过才自动起枪。手动射击仍由玩家决定。
+  get canAutoFire(): boolean {
+    const paper = this.bossE?.data.paperBattle;
+    return this.enemies.length > 0 && (!paper || paper.releaseT >= 1);
+  }
   get activeBossPhase(): number { return this.bossE?.data.phase ?? 1; }
   private releaseBomb = 0;
   /** 辅助动作与泼墨共键。求助或反制后须先松开，快速连按也不扣库存。 */
