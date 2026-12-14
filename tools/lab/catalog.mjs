@@ -10,7 +10,7 @@ function scripts(prefix, omit) {
 
 export const recordings = scripts('record-', ['game']);
 export const checks = scripts('validate-', ['moves-expanded','expansion','offline']);
-export const logic = ['art-load','atlas','boss-waves','combat-storage','drill-path','formations','impact','ink-material','lantern-rank','mantra-tactics','nine-patterns','progression','shop','shore-wing','sparrow'];
+export const logic = ['art-load','atlas','boss-waves','combat-storage','combat-targets','drill-path','formations','impact','ink-material','lantern-rank','mantra-tactics','nine-patterns','progression','shop','shore-wing','sparrow'];
 const offline = ['smoke','pilgrimage','mantra','paper','inheritance','lifeline','nine','test-menu'].map(s => 'file-' + s);
 export const groups = {
   daily: ['typecheck','logic','assets','smoke','pilgrimage'],
@@ -85,6 +85,7 @@ export function selectTests(paths) {
     if (/^(src\/|index\.html|public\/)/.test(file)) {
       add('typecheck');
       const rule = (pattern,...names) => { if (pattern.test(file)) add(...names); };
+      rule(/combat-log|\/world\.ts$/,'combat-storage','combat-targets','combat-log');
       rule(/bridge|lifeline|riposte/,'bridge','pilgrimage');
       rule(/paper|zhilong|serpent|register/,'dragon','pilgrimage');
       rule(/mantra|bomb/,'mantra','mantra-tactics','deathbomb','paper');
