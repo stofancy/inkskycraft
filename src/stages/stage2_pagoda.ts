@@ -40,9 +40,9 @@ function* dropTiers(g:G,e:Enemy):Co {
     n.data.tier=tiers[i];n.data.socket=['chainL','chainR','chain'][i];
   }
   e.data.bodyPhase='断链落檐';
-  yield* dismantle(g,e,chains,'chain',{hp:380,time:19,name:'断开三道塔链'},function*(){
+  yield* dismantle(g,e,chains,'chain',{hp:730,time:24,name:'断开三道塔链'},function*(){
     sendBoats(g,chains.slice(0,g.rescued),'塔链');
-    for(let k=0;;k++){
+    for(let k=0;!chains.every(finished);k++){
       // 下、中、上层依序开闸，折断哪一条，那一路就不会再来潮。
       const n=chains[k%3];
       if(!finished(n)){

@@ -94,7 +94,8 @@ for(const kind of ['chain','hinge','lock']){
   }
   // 普通一级火力不执笔，只靠按方向跟靶，超时仍能把剩下的锁打完。
   {
-    const {w,p,parts,tick,input}=begin(kind);
+    const {w,p,boss,tick,input}=begin(kind);
+    const parts=boss.data.combatTargets;
     p.autoFire=true;
     let frames=0;
     while(parts.some(n=>!n.dead) && frames++<2700 && p.lives>=0){
@@ -125,6 +126,23 @@ for(const kind of ['chain','hinge','lock']){
   circle([middle]);
   until(()=>left.dead && right.dead,100);
   assert.ok(left.data.byBoat && right.data.byBoat && !middle.dead);
+}
+
+// 三船能拆光三链，塔轴仍要迎击。圈停直光后换岸夹射，再截应同时撤去两束。
+{
+  const {w,boss,parts,circle,until}=begin('chain',{rescued:3});
+  const axle=boss.data.axle;
+  until(()=>axle.data.charging);
+  assert.ok(parts.every(n=>n.dead && n.data.byBoat));
+  const x=axle.x;
+  for(const count of [1,2]){
+    until(()=>axle.data.charging);
+    const beams=w.lasers.filter(l=>!l.dead && l.o.follow===axle);
+    assert.equal(beams.length,count);
+    if(count===2)assert.ok((axle.x-450)*(x-450)<0);
+    circle([axle]);
+    assert.ok(beams.every(l=>l.dead) && axle.data.bloomBroken && !w.bulletCount());
+  }
 }
 
 // 不输出直到停火，确认没有自动清锁。最后一笔仍能救场。

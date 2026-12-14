@@ -23,7 +23,7 @@ function ring(c: Ctx, x: number, y: number, radius: number, color: string, fract
 }
 
 // 扇骨预示每发弹的初始方向。退潮的青浪比楼锁更宽，沿中间一路再引出一道长线。
-function volley(c: Ctx, n: Enemy, w: World, ebb?: Ebb) {
+function volley(c: Ctx, n: Enemy, w: World, ebb?: Ebb, raysFrom=n.data.volley) {
   const { start, warn } = ebb ?? n.data.volley;
   const t = Math.min(1, (w.t - start) / warn);
   if (!ebb && n.data.volley.cross) {
@@ -44,7 +44,7 @@ function volley(c: Ctx, n: Enemy, w: World, ebb?: Ebb) {
     c.restore();
     return;
   }
-  const rays = ebb?.angles.length ?? Math.round(n.data.volley.count * w.difficulty.count);
+  const rays = ebb?.angles.length ?? Math.round(raysFrom.count * w.difficulty.count);
   c.save();
   c.translate(n.x, n.y);
   const color = t > .72 ? '#fff1d2' : ebb ? jade : '#ffa2ff';
@@ -54,7 +54,7 @@ function volley(c: Ctx, n: Enemy, w: World, ebb?: Ebb) {
   c.lineDashOffset = -t * 42;
   c.beginPath();
   for (let i = 0; i < rays; i++) {
-    const a = ebb ? ebb.angles[i] : n.data.volley.angle + (i / (rays - 1) - .5) * n.data.volley.spread;
+    const a = ebb ? ebb.angles[i] : raysFrom.angle + (i / (rays - 1) - .5) * raysFrom.spread;
     const from = ebb ? r : 64;
     c.moveTo(Math.cos(a) * from, Math.sin(a) * from);
     const length = !ebb ? 150 : i === (rays - 1) / 2 ? 420 : 226;
@@ -202,13 +202,36 @@ function petals(c:Ctx,n:Enemy) {
 }
 
 function objectives(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
-  const { partType, pearl } = e.data;
+  const { partType, pearl, axle } = e.data;
   const parts: Enemy[] = e.data.parts;
   const pulse = .5 + .5 * Math.cos(w.real * 4);
   // 接潮后正下方是扇浪，题签放在避开灯舟的那一侧。辨珠时两侧有虚珠，仍标在下方。
   function aim(n: Enemy, message: string) {
     if (partType === 'phantom' && parts.length) label(n.x, n.y + 112, message, jade);
     else label(n.x - 185 * (e.data.dock ?? e.data.bank ?? -1), n.y + 11, message, jade);
+  }
+  if (axle && !axle.dead) {
+    const loose=parts.every(n=>n.dead);
+    if(axle.data.volley){
+      volley(c,axle,w);
+      const echo=axle.data.echo;
+      if(echo){
+        c.save();
+        c.translate(echo.x-axle.x,0);
+        c.globalAlpha=.76;
+        // 倒影和实轴隔岸同时瞄准。倒影仅是弹源，青色双环与可圈的金瓣分开。
+        ring(c,axle.x,axle.y,26,jade);
+        volley(c,axle,w,undefined,echo);
+        c.restore();
+      }
+    }
+    petals(c,axle);
+    ring(c,axle.x,axle.y,loose?61:48,jade,axle.hpFrac);
+    const name=axle.data.weakLabel;
+    if(loose){
+      const text=axle.data.charging?'圈住'+name:axle.data.bloomBroken?'追击'+name:'射击'+name;
+      label(axle.x+(axle.x>450?-149:149),axle.y+8,text,jade);
+    }
   }
   if (pearl && !pearl.dead && !pearl.invulnerable) {
     // 真珠有两道向外的涟漪，侧面的幻珠继续留给玩家判断是否需要先清。

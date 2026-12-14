@@ -75,8 +75,8 @@ function* hinges(g:G,body:Enemy,shells:Enemy[]):Co {
     return n;
   });
   body.data.bodyPhase='先开一侧渡口';
-  yield* dismantle(g,body,gates,'hinge',{hp:350,time:21,name:'先破哪边，灯舟就从哪边来'},function*(){
-    for(let k=0;;k++){
+  yield* dismantle(g,body,gates,'hinge',{hp:712,time:21,name:'先破哪边，灯舟就从哪边来'},function*(){
+    for(let k=0;!gates.every(finished);k++){
       const i=k%2;
       const n=gates[i];
       if(!finished(n)){
@@ -175,7 +175,7 @@ function* releaseNames(g:G,body:Enemy):Co {
     middleSent=true;
     sendBoats(g,[locks[1]],'楼锁',3);
   })());
-  yield* dismantle(g,body,locks,'lock',{hp:435,time:20,name:'解开三楼名册'},function*(){
+  yield* dismantle(g,body,locks,'lock',{hp:797,time:25,name:'解开三楼名册'},function*(){
     // 弹体一生成就有碰撞。先让锁芯蓄紫光，开火前被击破的那一路直接空出来。
     const warn=.68*g.difficulty.warn;
     // 中楼先预警，两岸随后一同亮起，仍能任选一岸。在同一轮内保留各自完整的预警时间。
@@ -195,7 +195,7 @@ function* releaseNames(g:G,body:Enemy):Co {
       }
     }
     try{
-      for(let k=0;;k++){
+      for(let k=0;!locks.every(finished);k++){
         if(k%2 && !body.data.dockChosen && g.player.alive && g.player.y>locks[0].y+160
             && !finished(locks[0]) && !finished(locks[2])){
           yield* crossing(g,body,locks[0],locks[2]);

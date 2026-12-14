@@ -59,6 +59,27 @@ function circle({x, y}, radius = 90) {
   }
 }
 
+// 锁开后追到轴心下方，至少圈停第一拍，余下部分继续追射。
+function chaseAxle() {
+  const axle=w.bossE.data.axle;
+  assert(axle && !axle.dead && axle.hp>0);
+  until(()=>!w.bossPhaseLimit || axle.data.charging && p.ink>=Math.max(.22,w.progression.brushMods.minInk));
+  if(w.bossPhaseLimit){
+    circle(axle,68);
+    until(()=>axle.data.bloomBroken,8);
+    assert(!w.lasers.some(l=>!l.dead&&l.o.follow===axle));
+  }
+  p.autoFire=true;
+  until(()=>{
+    if(axle.dead)return true;
+    input.axisX=Math.max(-1,Math.min(1,(axle.x-p.x)/7));
+    if(axle.data.charging && p.ink>=Math.max(.22,w.progression.brushMods.minInk))circle(axle,68);
+    return false;
+  },2100);
+  p.autoFire=false;
+  stop();
+}
+
 function strike(n) {
   for (let i = 0; i < 6 && !n.dead && n.hp > 0; i++) {
     // 印记未消时在同一部位重复画圈只消耗墨量。
@@ -263,6 +284,7 @@ function landing(shore, dock, wait = 0, openMiddle = false) {
   const hit = side => strike(body.parts.find(n => !n.dead && Math.sign(n.x-450) === side));
   hit(shore);
   hit(-shore);
+  chaseAxle();
   until(() => body.partType === 'lock');
   const [west, middle, east] = body.parts;
   if (openMiddle) hit(0);
@@ -274,6 +296,7 @@ function landing(shore, dock, wait = 0, openMiddle = false) {
   }
   hit(dock);
   assert(body.dockChosen, '必须是玩家开锁选岸');
+  chaseAxle();
   until(() => cue('tide'));
   assert((dock < 0 ? east : west).data.byBoat, '选岸后应有援船打开剩下的一侧');
   assert.equal(body.shellExit, shore);

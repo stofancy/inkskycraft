@@ -104,6 +104,7 @@ export function* escortPearl(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
         const count=g.difficulty.count===1 ? 5 : 4;
         wind(g,body,warn);
         jewel.data.charging=true;
+        jewel.data.sealImpactUntil=undefined;
         jewel.data.volley={start:g.t,warn,count,spread:.82,angle:g.aim(jewel.x,jewel.y),sealed:jewel.data.lastSealedAt};
       }
       if(g.t>=fireAt){

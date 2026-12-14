@@ -135,6 +135,7 @@ function strike(n) {
   for (let i = 0; i < 6 && !n.dead && n.hp > 0; i++) {
     // 印记未消时在同一部位重复画圈只消耗墨量。
     until(() => n.dead || n.hp <= 0 || (!n.invulnerable && !p.entering &&
+      (w.stageIndex!==2 || !w.fightingBoss || n.data.charging || n.data.volley) &&
       p.ink >= Math.max(.22, w.progression.brushMods.minInk) && !(n.data.sealImpactUntil > w.t)));
     if (n.dead || n.hp <= 0) break;
     circle(n, 78);
@@ -152,6 +153,7 @@ for (const shore of [1, -1]) {
       until(part);
       strike(part());
     }
+    strike(w.bossE.data.axle);
   }
   until(() => cue('tide'));
   if (shore === 1) {
@@ -369,10 +371,14 @@ for (const mask of [0, 1, 2, 3]) {
     }
     assert.ok(n.dead, '塔链仍未打开 '+n.data.tier);
   }
+  strike(w.bossE.data.axle);
   until(() => cue('tide'));
   assert.equal(cue('tide').x, 675);
-  input.axisY = -1;
-  until(() => p.y < 842);
+  until(() => {
+    input.axisX=Math.max(-1,Math.min(1,(675-p.x)/7));
+    input.axisY=Math.max(-1,Math.min(1,(835-p.y)/7));
+    return Math.hypot(p.x-675,p.y-835)<20;
+  });
   stop();
   until(() => w.activeBossPhase === 3 && !w.bossE.data.parts[0]?.invulnerable);
   const heart = w.bossE.data.parts[0], started = w.t;

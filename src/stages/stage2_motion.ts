@@ -55,7 +55,8 @@ export function* towerMotion(g:G,body:Enemy,tiers:Enemy[]):Co {
 export function* mirageMotion(g:G,body:Enemy,head:Enemy,shells:Enemy[],jewel:Enemy):Co {
   while(!body.dead){
     const {windup,strike,stagger,finalStroke}=pose(g,body);
-    const turn=clamp((jewel.x-body.x)/235,-1,1);
+    const aim=body.data.axle && !body.data.axle.dead ? body.data.axle : jewel;
+    const turn=clamp((aim.x-body.x)/235,-1,1);
     const nod=finalStroke ? .75 : strike;
     head.offX=approach(head.offX,turn*42,6,g.dt);
     head.offY=body.info.anchors.head[1]+nod*39-36*windup-47*stagger+5*Math.sin(body.age*2);
