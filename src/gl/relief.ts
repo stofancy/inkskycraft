@@ -58,9 +58,12 @@ void main(){
   // 转动的纸偶有两张按五官对准的投影。只给需要过渡的面额外取样。
   if(glow.w<0.) {
     vec4 b=texture(atlas,glow.xyz);
-    // 纸面边缘随形转过，骨架相接处优先保留实色，避免须角重影。
-    float mixK=smoothstep(.04,.96,-glow.w+(b.a-a.a)*.14);
-    a=mix(a,b,mixK);
+    // 近颊、眉骨和鬃尖按朝向分别转入视野。覆盖同一折面时保留一层清楚的墨线。
+    float approach=-glow.w;
+    float slope=clamp(.76*(paper.y-.51)+.12*n.x,-.34,.34);
+    float mixK=smoothstep(.46,.54,approach+slope);
+    float edge=smoothstep(.16,.84,approach+.13*(b.a-a.a));
+    a=mix(a,b,mix(mixK,edge,abs(a.a-b.a)));
   }
   if(a.a<(volume?.065:.006)) discard;
   vec3 lit=a.rgb*color.rgb*(vec3(.52,.59,.72)+sun*vec3(.83,.69,.51))*side;
@@ -79,12 +82,22 @@ void main(){
     float shade=smoothstep(.18,.39,width);
     float blue=smoothstep(.31,.35,width);
     float fillet=1.-smoothstep(.005,.022,abs(width-.324));
-    float rib=abs(fract(uv.x*3.+.5-.77*width*width)-.5);
-    float notch=1.-smoothstep(.013,.084,rib);
+    float span=uv.x-.39*width*width;
+    float rib=abs(fract(3.*span+.5)-.5);
+    float notch=1.-smoothstep(.022,.105,rib);
     float rim=1.-smoothstep(.0,.018,abs(rib-.06));
-    lit*=mix(vec3(1.,1.04,1.07),vec3(.094,.29,.384),blue);
-    lit*=1.-.2*shade-.31*notch;
-    lit+=a.a*(fillet*.76+rim*.25)*vec3(1.,.5,.097)*(.36+.75*sun);
+    float truss=abs(fract(uv.y*6.+.47+uv.x*.08)-.5);
+    float splint=1.-smoothstep(.021,.071,truss);
+    float knot=min(uv.x,1.-uv.x);
+    float thread=1.-smoothstep(.008,.026,knot);
+    float cord=1.-smoothstep(.003,.012,abs(knot-.023));
+    float lantern=smoothstep(.08,.41,rib)*max(0.,1.-width*2.39);
+    lit*=mix(vec3(1.,.993,.96),vec3(.079,.24,.305),blue);
+    lit*=1.-.22*shade-.34*notch-.094*splint;
+    lit+=a.a*(fillet*.61+rim*.16)*vec3(1.,.57,.18)*(.43+.76*sun);
+    lit+=a.a*vec3(.27,.108,.021)*lantern*(1.-.77*splint);
+    lit=mix(lit,vec3(.51,.047,.014)*(.25+sun)*a.a,thread*.87);
+    lit+=vec3(1.01,.61,.24)*cord*.64*sun*a.a;
     if(paper.w>1.) {
       vec2 q=uv-.5;
       float cut=paper.w-1.;

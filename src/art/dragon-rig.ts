@@ -1,7 +1,6 @@
 // 纸龙与画中山河。判定点继续由战斗骨架持有，近景只在入场时放大。
 import { clamp } from '../core/math';
 import type { Renderer } from '../gl/renderer';
-import { RS } from '../gl/ribbons';
 import type { Enemy } from '../game/enemy';
 import type { PaperBattle } from '../stages/paper-battle';
 import { paperSkin, ease as smooth, ivory } from './dragon-skin';
@@ -29,24 +28,46 @@ function scatter(r:Renderer,b:PaperBattle,p:Enemy,at:number) {
   }
 }
 
-const marks=new Float32Array(22), widths=new Float32Array(11);
-function rake(r:Renderer,b:PaperBattle,age:number,motion:number) {
-  if (age<=0 || age>=.76) return;
-  const cs=Math.cos(-.18), sn=Math.sin(-.18);
-  const pressure=1-(1-clamp(age/.23,0,1))**3;
-  const alpha=clamp((.76-age)*2,0,1)*(.38+.62*motion);
-  for (let i=-2;i<=2;i++) {
-    for (let j=0;j<=10;j++) {
-      const t=pressure*j/10;
-      const x=i*(33-13*t*t)+(8+i)*Math.sin(t*Math.PI);
-      const y=-62+Math.abs(i)*11+t*(162-18*Math.abs(i));
-      marks[2*j]=b.target.x+x*cs-y*sn;
-      marks[2*j+1]=b.target.y+x*sn+y*cs;
-      widths[j]=.7+Math.min(1,t*6)*(20+2*Math.cos(i*7)-8*t);
+// 四道撕口按爪尖的间距落在画卷上。卷边向上翻，尖端带着少量金箔，回爪后仍留在原地。
+function rake(r:Renderer,b:PaperBattle,t:number,motion:number) {
+  const age=t-b.landedAt;
+  if(!b.enabled || !b.landedAt || age<0 || age>.83) return;
+  const m=r.relief, {x,y}=b.target, paper=r.atlas.get('pd-xuan');
+  const fade=smooth((.83-age)/.51), flash=1-smooth(age/.32);
+  m.illuminate(x,y,244,flash*.9*motion,1.78,.8,.21);
+  for(const [i,at] of [-66,-24,23,61].entries()) {
+    const v0=age-.013*Math.abs(i-2);
+    if(v0<=0) continue;
+    const stroke=1-(1-clamp(v0/.202,0,1))**3;
+    const extent=[119,188,169,97][i];
+    const slit=(u:number,v:number,side:number)=>{
+      const s=v*stroke, reach=smooth(s*6)*(1-s**2);
+      const width=reach*(i===2?11:7)*(.45+.55*fade);
+      const curl=side*u*(3+7*flash)*reach;
+      const fiber=Math.sin(72*s+i)+1.13*Math.sin(41*s-i);
+      const slot=side ? side*(width+.8*fiber)+curl : (u*2-1)*(width+1.3);
+      const tip=side ? 1-u : 0;
+      const gold=tip*tip*reach*(.28+2.1*flash);
+      const a=at*(1-.39*s)+14*Math.sin(s*3.2+i*.5)+slot+fiber;
+      const z=s*extent-70+(i-1)*9;
+      m.point(.29+v*.25,.32+u*.016,a,z,curl*1.93,gold,gold*.59,gold*.11);
+    };
+    for(const edge of [0,-1,1]) {
+      m.pose(x,y,-.18,1,edge?edge<0?[.39,.12,.055]:[1,.74,.42]:[.012,.018,.042],fade,0);
+      m.grid(paper,0,3,26,(u,v)=>slit(u,v,edge));
     }
-    const seed=b.target.x*.43+i*75;
-    r.ribbonInk.strip(marks,widths,RS.InkWash,seed,age,0,alpha);
-    r.ribbonInk.strip(marks,widths,RS.Writing,seed,age,0,alpha);
+    if(motion<.5) continue;
+    for(let j=0;j<7;j++) {
+      const k=i*1.353+j*2.4, flip=k+age*(7+i);
+      const dx=at+age*(120*Math.sin(k)+at*2);
+      const dy=age*(231*Math.cos(k)+35)+261*age*age;
+      const span=(j%3===0?28:13)*fade;
+      m.pose(x+dx,y+dy,flip,1,ivory,fade,0);
+      m.grid(paper,0,3,2,(u,v)=>{
+        const e=(v-.5)*span*.61*(.35+u), a=flip+u*1.3;
+        m.point(.3+u*.17,.1*i+.03*v,span*u,e*Math.cos(a),e*Math.sin(a),flash,flash*.52,flash*.06);
+      });
+    }
   }
 }
 
@@ -62,7 +83,6 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
     const release=b.reboundAt ? smooth((now-b.reboundAt)/.52) : 0;
     const load=strike ? smooth(b.age/b.wind)*(1-release) : tow ? .66:0;
     const grab=strike && b.landedAt;
-    if(grab && b.active) rake(r,b,now-grab,motion);
     const close=grab ? smooth((now-grab+.09)/.2)*(1-release) : 0;
     const size=p.scaleX*80;
     const wrist=p.local(0,-31), z=parent===b.bodies[5] ? 61+180*load:138+133*load;
@@ -178,6 +198,7 @@ export function drawDragonRig(r:Renderer,b:PaperBattle) {
       m.point(.5*u,.5*v,(u-.5)*size,(v-.56)*size*.83,0,.07,.015,0);
     });
   }
+  rake(r,b,t,motion);
   m.focus(h.x,h.y,zoom);
   const shade=r.atlas.get('pd-shade');
   for (const p of [h,...b.bodies]) {

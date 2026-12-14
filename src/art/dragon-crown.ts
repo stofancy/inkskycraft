@@ -72,10 +72,10 @@ function calibrate(up:boolean) {
   const map:{a:Node;b:Node}[]=[];
   for(let j=0;j<=RES;j++) for(let i=0;i<=RES;i++) {
     const x=(i/RES-.5)*390,y=j/RES*378-217;
-    let dx=0,dy=0,sum=.11;
+    let dx=0,dy=0,sum=.035;
     for(const g of guides) {
-      const d=((x-g.x)**2+(y-g.y)**2)/760;
-      const w=1/(.55+d*d);
+      const d=((x-g.x)**2+(y-g.y)**2)/675;
+      const w=1/(.35+d*d);
       dx+=w*g.dx; dy+=w*g.dy; sum+=w;
     }
     dx/=sum; dy/=sum;
@@ -108,8 +108,8 @@ export function foldedHead(r:Renderer,h:Face,t:number,motion:number,turn:number,
   entry=1,ash=0,dx=0,mini=false) {
   const m=r.relief;
   const up=Math.cos(h.angle)<0, side=Math.sin(h.angle)<0?-1:1;
-  const yaw=ease((Math.abs(Math.sin(h.angle))-.048)/(up?.795:.702));
-  const weight=ease((yaw-.353)/.294);
+  const yaw=ease((Math.abs(Math.sin(h.angle))-.08)/(up?.84:.81));
+  const weight=ease((yaw-.30)/.40);
   const map=rotations[up?1:0];
   const scale=1+motion*(.015*Math.sin(t*3.2)+.05*fire);
   const tilt=turn*.184+.047*motion*Math.sin(3.6*t);

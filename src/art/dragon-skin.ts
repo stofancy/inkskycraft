@@ -8,7 +8,7 @@ export const ease=(v:number)=>{const s=clamp(v,0,1); return s*s*(3-2*s);};
 export const ivory=[1,1,1];
 export const relayLight=(p:Enemy,t:number)=>Math.max(0,1-Math.abs(t-(p.data.relayAt??-1)-.06)/.118);
 
-const STEPS=10;
+const STEPS=12;
 interface Ring {
   x:number; y:number; z:number;
   tx:number; ty:number; bank:number; radius:number;
@@ -130,6 +130,7 @@ function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
   const open=active?1:warn?.35:0;
   const ash=d.curl||0, fire=(b.phase===4&&b.enabled ? d.heat??0:0);
   const hot=d.danger&&b.enabled?1:0, relay=relayLight(p,t);
+  const drawIn=b.breath?.feeding && b.warning?1-ease(Math.abs(i-8.5+10*(b.age-b.wind)/b.warn)*.43):0;
   const alpha=p.alpha, stock=r.atlas.get('pd-vellum');
   const age=t-(d.tearAt??-100);
   const ripped=d.tearAt!==undefined && !open;
@@ -140,14 +141,16 @@ function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
   m.grid(stock,0,24,STEPS,(u,v)=>{
     const k=spine[i*STEPS+Math.round(v*STEPS)], s=i+v;
     const a=(u-.5)*TAU+k.bank;
-    const fold=1+.033*Math.cos(TAU*s*3)+.024*Math.cos(10*a-s*4);
+    // 纸束系在竹圈上，圈间受风鼓起。折面绕脊线有轻微的扭转，束口留出扎线。
+    const ring=Math.cos(TAU*s*3), seam=Math.cos(TAU*s);
+    const fold=1-.038*ring-.094*Math.max(0,seam)**6+.031*Math.cos(10*a-s*4);
     const radius=k.radius*fold;
     const sin=Math.sin(a), cos=Math.cos(a);
     const along=Math.sin(v*Math.PI), rim=Math.max(0,.38-cos)*along;
     const strip=Math.max(0,1-Math.abs(Math.hypot(.59*(v-.5),(u-.5)*1.83)-.19)*10);
     const lift=hot*rim*6+ash*v*33+cut*strip*(8+5*Math.cos(11*u+13*v-4*t));
     const x=(radius+lift)*sin, z=k.z+cos*radius+ash*lift;
-    const through=along*(.045+fire*.57+open*.32+hot*.76+relay*1.65)+.75*hot*rim+ash*2;
+    const through=along*(.039+fire*.54+open*.29+hot*.69+relay*1.37+drawIn*.98)+.75*hot*rim+ash*2;
     m.point(v,clamp(.5+(u-.5)*1.83,.01,.99),k.x-k.ty*x,k.y+k.tx*x,z,through,through*(hot?.126:.43),through*.046);
   });
   if(open) mountSeal(r,b,i,open,active?1:.38,t);

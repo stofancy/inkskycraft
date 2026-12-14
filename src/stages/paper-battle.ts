@@ -429,12 +429,11 @@ export class PaperBattle extends PaperMotion {
       this.landedAt=now;
       this.unthread();
       this.harbor.crash(t.x,t.y,108);
-      for (let i=-2;i<=2;i++) {
-        w.r.fluid.splat({x:t.x+i*33,y:t.y-20-i*6,r:19,
-          vx:i*205,vy:325-Math.abs(i)*80,ink:[.025,.045,.063,.58],glow:[.35,.15,.02]});
+      for (const offset of [-66,-24,23,61]) {
+        w.r.fluid.splat({x:t.x+offset,y:t.y-12,r:24,
+          vx:offset*5,vy:381-Math.abs(offset)*2.2,ink:[.025,.045,.063,.7],glow:[.41,.17,.02]});
       }
       w.fx.impulse(0,7);
-      w.fx.shockwave(t.x,t.y,164,7,.45);
       w.sfx('boss:paper_grab');
       const p = w.player;
       if (p.alive && p.invuln<=0 && p.bombT<=0 && Math.hypot(t.x-p.x,(t.y-p.y)*1.25)<85) {
