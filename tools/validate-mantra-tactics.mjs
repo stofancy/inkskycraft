@@ -208,3 +208,33 @@ for (const color of ['red', 'blue']) {
   assert.equal(part.hp, prop.hp);
 }
 console.log('三色五级、横纵追击、圈封引雷、异色提示、暂停续接、过期回退、单次命中和部件保护通过');
+
+// 起手选散射或集中，松键后不改招。多道火羽实际穿过同一个目标时，本轮只扣一次血。
+for (const hz of [30,60]) for (const focus of [false,true]) for (const x of [50,450,850]) {
+  const w = practice('red', 3);
+  w.player.x = x;
+  w.player.focus = focus;
+  const target = unit(w, {...Chariot,hp:9000}, 655, 269);
+  const hits = [];
+  const apply = w.damage.bind(w);
+  w.damage = (...args) => {
+    if (args[0]===target && args[6]==='mantra' && args[1] === (focus ? 32 : 24)*1.2) hits.push(args[1]);
+    return apply(...args);
+  };
+  w.player.bomb();
+  const c = w.mantra.cast;
+  for (let i=0; i<5*hz && c.age<2.36; i++) w.tick(1/hz);
+  const tips = c.feathers.map(q=>q.x+q.vx-q.turn);
+  assert.equal(c.focused,focus);
+  assert.equal(tips.length,10);
+  assert.ok(c.feathers.every(q=>q.tip===1));
+  if (focus) {
+    assert.ok(tips.every(tx=>Math.abs(tx-target.x)<24));
+    assert.ok(c.featherHit.has(target));
+    assert.equal(hits.length,1);
+  } else {
+    assert.ok(Math.max(...tips)-Math.min(...tips)>820);
+    assert.equal(hits.length,c.featherHit.has(target)?1:0);
+  }
+}
+console.log('火羽在左右边线和中路分别散射、收束，30/60 帧多羽同靶只扣一次血');

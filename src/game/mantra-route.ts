@@ -50,6 +50,22 @@ export class Route {
     }
     return this;
   }
+  /** 按距离计时的三次曲线。与上段共用出射方向，下一段继承落点的切线。 */
+  bend(launch: number, x2: number, y2: number, x: number, y: number, speed: number): this {
+    const p = this.end;
+    const x1 = p.x+launch*Math.sin(p.h), y1=p.y-launch*Math.cos(p.h);
+    const count = Math.max(6,Math.ceil((launch+Math.hypot(x1-x2,y1-y2)+Math.hypot(x2-x,y2-y))/STEP));
+    for (let i=1;i<=count;i++) {
+      const t=i/count, s=1-t;
+      const px=s**3*p.x+3*s*s*t*x1+3*s*t*t*x2+t**3*x;
+      const py=s**3*p.y+3*s*s*t*y1+3*s*t*t*y2+t**3*y;
+      const dx=s*s*(x1-p.x)+2*s*t*(x2-x1)+t*t*(x-x2);
+      const dy=s*s*(y1-p.y)+2*s*t*(y2-y1)+t*t*(y-y2);
+      const turn=Math.atan2(dx,-dy)-this.end.h;
+      this.push(px,py,this.end.h+Math.atan2(Math.sin(turn),Math.cos(turn)),speed);
+    }
+    return this;
+  }
   /** 沿当前朝向前进 len，横向按正弦摆动 waves 个来回，首尾朝向不变。 */
   snake(len: number, amp: number, waves: number, v: number): this {
     const p0 = this.end,

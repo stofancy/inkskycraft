@@ -6,7 +6,7 @@ import { publicURL } from '../core/assets';
 import { BOMB_TEXTURES, type BombTex, bombPath } from '../art/mantra';
 
 /** 图集列行数；未列出的是单图。 */
-const ATLAS: Partial<Record<BombTex, [number, number]>> = { 'zhu-feathers': [2, 2], 'purple-gua': [4, 2] };
+const ATLAS: Partial<Record<BombTex, [number, number]>> = { phoenix: [2, 2], 'zhu-feathers': [2, 2], 'purple-gua': [4, 2] };
 const TILED: BombTex[] = ['zhu-wall', 'blue-strip'];
 
 export interface BombSprite {
@@ -49,18 +49,21 @@ const FS = `#version 300 es
 precision highp float;
 in vec2 vUV;uniform sampler2D uTex;
 uniform vec4 uE; // alpha glow wob time
-uniform vec4 uF; // 横向滚动 seed  图集u0 图集du
+uniform vec4 uC; // 图集边界
+uniform vec4 uF; // 横向滚动 seed 平铺
 uniform float uClip;uniform float uMode;uniform vec4 uW; // reveal mode xa xb
 out vec4 o;
 float hash(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
 void main(){
-  vec2 uv=vUV;
-  float lu=(uv.x-uF.z)/uF.w;
+  vec2 st=(vUV-uC.xy)/uC.zw;
+  float lu=st.x;
   float wb=uE.z;
-  vec2 d=vec2(noise(vec2(lu*7.,uv.y*7.)+vec2(uE.w*1.6,uF.y))-.5,noise(vec2(lu*7.+9.,uv.y*7.)-vec2(0.,uE.w*2.2+uF.y))-.5)*wb;
-  uv+=d*vec2(uF.w,uF.w);
-  uv.x=uF.z+fract((lu+uF.x))*uF.w;
+  vec2 d=vec2(noise(vec2(lu*7.,st.y*7.)+vec2(uE.w*1.6,uF.y))-.5,noise(vec2(lu*7.+9.,st.y*7.)-vec2(0.,uE.w*2.2+uF.y))-.5)*wb;
+  st+=d;
+  if(uF.z>.5)st.x+=uF.x;
+  if(uC.z<1. || uC.w<1.)st=clamp(st,vec2(.007),vec2(.993));
+  vec2 uv=uC.xy+st*uC.zw;
   vec4 t=texture(uTex,uv);
   float la=max(t.a,.001);
   float l=dot(t.rgb/la,vec3(.3,.59,.11));
@@ -69,7 +72,7 @@ void main(){
   r=mix(r,vec3(1.05,.26,.06),smoothstep(.45,.75,l));
   r=mix(r,vec3(1.4,.85,.4),smoothstep(.8,.97,l));
   vec3 c=(uMode>.5?r*t.a:t.rgb)*(1.+uE.y);
-  float flick=.92+.08*sin(uE.w*18.+uF.y*7.+lu*5.);
+  float flick=uMode>.5 ? .92+.08*sin(uE.w*18.+uF.y*7.+lu*5.) : 1.;
   float cl=uClip>0.?1.-smoothstep(uClip-.06,uClip,vUV.y):1.;
   if(uW.y>.5){
     float cv=uW.y<1.5?(1.-vUV.x):abs(vUV.y-.22)*1.25;
@@ -228,7 +231,7 @@ export class BombSprites {
         .set('uQ', s.ax ?? 0.5, s.ay ?? 0.5, s.rot ?? 0, s.flip ? 1 : 0)
         .set('uC', u0, v0, du, dv)
         .set('uE', s.alpha, s.glow ?? 0, s.wob ?? 0.012, time)
-        .set('uF', s.scroll ?? 0, s.seed ?? 0, u0, du);
+        .set('uF', s.scroll ?? 0, s.seed ?? 0, TILED.includes(s.tex) ? 1 : 0, 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     list.length = keep;

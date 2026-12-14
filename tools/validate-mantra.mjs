@@ -79,7 +79,11 @@ try {
       }
       check(painted && !p.bombT && !w.mantra.cast && r.mantraDim===1 && !w.hud(60).casting, '收招残留 '+color);
       check(cast.landed.every(Boolean) && cast.released && cast.finished && p.lives===3 && p.bombs===2, '五字未落全或重复扣费');
-      check(art.has(['zhu-body','blue-head','purple-gua'][idx]), color+' 实际绘制缺少神兽或卦象 '+[...art]);
+      check(art.has(['phoenix','blue-head','purple-gua'][idx]), color+' 实际绘制缺少神兽或卦象 '+[...art]);
+      if (color==='red') {
+        check(cast.feathers.length===(grade===3?16:6+grade*2) && cast.feathers.every(q=>q.tip===1),
+          '火羽在途中消失或被截断 '+level);
+      }
       if (color==='red') check(cast.attacks.length===(grade>=2?2:1) && cast.rained===(grade===3),'火羽未按档位折返或洒落');
       if (color==='blue') check(cast.attacks.length===grade+1,'青龙折返次数不符');
       if (color==='purple') check(cast.lightningRound===grade+2,'八卦落雷次数不符');

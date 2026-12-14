@@ -3,7 +3,8 @@
 import {
   drawBaguaFrame, drawGlyphTrail, drawSealStrike, drawStrokeLock, drawThunder, drawWhirlpool, guaPos, type FormPose,
 } from './mantra-forms';
-import { BIRD_TARGETS, WING_SPAN, birdPoint, tailPoint, wingTip, type BirdPose } from './mantra-bird';
+import { BIRD_TARGETS, WING_SPAN, birdPoint, tailPoint, wingPoint, Phoenix, type BirdPose,
+  fireQuills, quillX, quillY, drawQuills, type FireQuill } from './mantra-bird';
 import { Ease, clamp, pointInPoly, smoothstep } from '../core/math';
 import { Route } from './mantra-route';
 import { PK, type ParticleSpec } from '../gl/particles';
@@ -11,7 +12,7 @@ import { RS } from '../gl/ribbons';
 import { STROKE, type SpellLayer } from '../gl/spell';
 import { PLAY_H, PLAY_W, type WeaponColor } from '../types';
 import type { World } from './world';
-import type { Enemy } from './enemy';
+import { salvoTarget, type Enemy } from './enemy';
 
 const LAND = [0.26, 0.44, 0.6, 0.74, 0.95]; // 字落定时刻
 const LINK_WINDOW = .9; // 战斗实秒，含顿帧，暂停时保留
@@ -31,7 +32,6 @@ const DRAGON_R = 260,
 const BURST = 1.28; // 红、青：神兽从字里炸出的时刻
 const STRIKE = 1.6; // 紫：首轮天雷
 const FINISH = 2.65; // 全屏收尾爆炸，最后一档随路线延后，最晚 3.2
-const FLY_V = 3600; // 朱雀飞行速度（像素/秒）
 const DRAGON_V = 4200; // 青龙直行速度
 const PILLAR_AT = 2.55; // 紫 3 级：第五轮雷柱
 const STAGGER = 0.022; // 紫 2 级起每轮八个卦位依次亮的间隔
@@ -195,6 +195,9 @@ export interface Cast {
   rainAt: number;
   lastPos: [number, number] | null;
   rained: boolean;
+  focused: boolean;
+  feathers: FireQuill[];
+  featherHit: Set<Enemy>;
   pillar: { x: number; y: number } | null;
   wall0: number;
   burstDone: number;
@@ -219,6 +222,7 @@ export class Mantra {
   private slowFrames = 0;
   private inkAim?: { color: WeaponColor; target: Enemy; until: number };
   private spineCache?: { T: number; cx: number; cy: number; spine: Spine };
+  private readonly phoenix = new Phoenix();
   private readonly dragonStrip = new Float32Array(SPINE_N * 10);
   constructor(readonly w: World) {}
 
@@ -284,8 +288,10 @@ export class Mantra {
     if (!target || (target !== e && (target.hp <= 0 || !this.w.targetable(target)))) return;
     hit.add(owner);
     // 泼墨先救险再择机进攻。实体机关仍可被反制，持续覆盖同一条首领血条只吃神兽一部分威力。
-    const core = !!owner.def.boss && target.def.sprite !== 'pd-register' && target.def.sprite !== 'pd-claw';
-    this.w.damage(target, points * this.cast!.power * (core && !opening ? .34 : 1),
+    const hull = salvoTarget(target);
+    const special = target.def.sprite==='pd-register' || target.def.sprite==='pd-claw';
+    const scale = !hull.def.boss || special ? 1 : hull!==owner ? .16 : opening ? 1 : .32;
+    this.w.damage(target, points * this.cast!.power * scale,
       target === e ? x : target.x, target === e ? y : target.y, true, 'ink', 'mantra');
   }
 
@@ -324,41 +330,33 @@ export class Mantra {
     if (c.attacks[0]) c.wall0 = c.attacks[0].end;
   }
   private planBird(c: Cast): void {
-    const g = c.grade,
-      [bx, by0] = this.birdBase(),
-      by = by0 + 55;
-    c.anchor = [bx, by0];
-    const V = FLY_V;
-    let route: Route;
-    if (g < 2) {
-      const target = this.targets()[0];
-      const h0 = target ? clamp(Math.atan2(target.x - bx, -Math.min(-120, target.y - by)), -0.5, 0.5) : 0;
-      route = new Route(bx, by, h0).line((by + 450) / Math.cos(h0), V);
-      this.segment(c, 0, route.total);
+    const [x,base]=this.birdBase(), y=base+55, g=c.grade;
+    c.anchor=[x,base];
+    const aim=c.guided && this.w.targetable(c.guided) ? c.guided : this.targets()[0];
+    const side=(aim?.x ?? x)<450 ? -1 : 1;
+    const far=clamp(aim?.x ?? x,142,758);
+    c.feathers=fireQuills(this.birdPose(RELEASE),RELEASE,6+g*2,c.focused ? aim ?? {x, y:220} : undefined);
+    const route=c.route=new Route(x,y);
+    // 从双翼中线切向敌阵，在场内转身。初阶沿第一个目标出屏，高阶在敌后翻过第二翼。
+    if (g<2) {
+      route.bend(284,far,395,far,-284,1480+g*120);
+      this.segment(c,0,route.total);
     } else {
-      // 每一趟整段穿过屏幕、飞出边缘，在屏外短弧掉头换线再冲回来
-      const side = bx < PLAY_W / 2 ? 1 : -1;
-      route = new Route(bx, by, 0).line(by + 200, V).arc(70, side * Math.PI, V);
-      const m1 = route.total;
-      if (g === 2) {
-        route.line(PLAY_H + 650 + 200, V);
-        this.segment(c, 0, m1);
-        this.segment(c, m1, route.total);
-      } else {
-        route.line(PLAY_H + 300 + 200, V);
-        this.segment(c, 0, m1);
-        this.segment(c, m1, route.total);
-        // 从底部屏外弯回，冲到高处中央炸开
-        const lane = bx + side * 140,
-          r = clamp(Math.abs(PLAY_W / 2 - lane) / 2, 50, 150);
-        route.arc(r, (PLAY_W / 2 > lane ? -1 : 1) * Math.PI, V);
-        route.line(route.end.y - 350, V);
-        c.rainAt = RELEASE + route.total;
+      const v=g===3 ? 2280 : 1870;
+      route.bend(268,450+side*344,342,450+side*174,210,v)
+        .bend(224,450-side*285,146,450-side*242,435,v);
+      this.segment(c,0,route.total);
+      const turn=route.total;
+      if (g===2) route.bend(368,far,853,far,1530,v);
+      else {
+        route.bend(384,450-side*128,1080,450+side*112,929,v)
+          .bend(247,450+side*28,635,450,336,v);
+        c.rainAt=RELEASE+route.total;
+        c.finishAt=clamp(c.rainAt+.28,FINISH,3.14);
       }
+      this.segment(c,turn,route.total);
     }
-    c.route = route;
-    c.fade0 = RELEASE + route.total;
-    if (g === 3) c.finishAt = clamp(c.rainAt + 0.3, FINISH, 3.2);
+    c.fade0=RELEASE+route.total;
   }
   private planDragon(c: Cast): void {
     const g = c.grade,
@@ -614,6 +612,9 @@ export class Mantra {
       rainAt: -1,
       lastPos: null,
       rained: false,
+      focused:p.focus || w.input.down('focus'),
+      feathers:[],
+      featherHit:new Set(),
       pillar: null,
       wall0: 0,
       burstDone: 8,
@@ -686,135 +687,34 @@ export class Mantra {
     const s = T - RELEASE,
       tau = clamp(s / 0.45, 0, 1);
     const build = smoothstep(1.12, 1.38, T);
-    const scale = this.bodyScale;
+    const scale = this.bodyScale * .89;
     const q = c.route && s > 0 ? c.route.at(s) : null;
+    const bank = q ? clamp((c.route!.at(s+.044).h-c.route!.at(s-.044).h)*.25,-.41,.41) : 0;
+    const beat = this.w.brush.reducedMotion ? .35 : 1;
     return {
       cx: q ? q.x : bx,
       cy: q ? q.y : by + 55 * eb,
-      sx: scale * (1 - 0.14 * eb),
-      sy: scale * (1 - 0.14 * eb),
-      tail: (1 + 0.25 * c.grade) * (1 + 1.5 * Ease.outQuad(tau)),
-      build,
-      flap: T >= RELEASE ? -0.28 * tau : Math.sin(T * 15) * 0.1 * build,
+      sx: scale * (1 - .09 * eb) * (.79+.21*build),
+      sy: scale * (1 - .07 * eb) * (.84+.16*build),
+      tail: (.74 + .26*build) * (1 + .46 * Ease.outQuad(tau)),
+      route:c.route, flight:s, bank, build,
+      flap: (.27*Math.sin((T-1.22)*16) + .23*(1-build) - .075)*beat,
       time: T,
       alpha: 1 - smoothstep(c.fade0, c.fade0 + 0.12, T),
       rot: q ? q.h : 0,
     };
   }
-  /** 朱雀：贴图翼、身、飘落火羽。翼根在肩，振翅绕肩转动。 */
-  private drawPhoenix(sp: SpellLayer['sprites'], pose: BirdPose): void {
-    const T = pose.time;
-    const a = pose.alpha * smoothstep(1.05, 1.12, T);
-    if (a < 0.01) return;
-    // 前冲：身后拖火尾残影（越早的姿态越淡）
-    if (T >= RELEASE && !this.w.brush.reducedMotion)
-      for (let g = this.degraded ? 1 : 3; g >= 1; g--) {
-        const pg = this.birdPose(Math.max(RELEASE + 0.001, T - g * 0.028));
-        this.phoenixLayer(sp, pg, a * (0.40 - g * 0.10), true);
-      }
-    this.phoenixLayer(sp, pose, a, false);
-    // 飘落火羽
-    if (T >= 1.35)
-      for (let k = 0; k < 16; k++) {
-        const t0 = 1.35 + k * 0.045,
-          age = T - t0;
-        if (age < 0 || age > 1.1) continue;
-        const side = k % 2 ? 1 : -1,
-          off = 70 + ((k * 53) % 230);
-        sp.add({
-          tex: 'zhu-feathers',
-          cell: k % 4,
-          x: pose.cx + side * off * (1 + age * 0.35),
-          y: pose.cy - 30 + age * (90 + ((k * 17) % 100)) * (T >= RELEASE ? 2.2 : 1),
-          w: 74,
-          h: 74,
-          rot: side * age * (1.5 + (k % 3)),
-          alpha: a * (1 - age / 1.1) * 0.9,
-          glow: 0.15,
-          wob: 0.02,
-          seed: k,
-        });
-      }
-  }
-  /** 一个姿态下的朱雀（身、翼）。字化形：贴图沿笔画方向逐段显现；展翅：两翼 0.3 秒从收拢转到张开，外层火羽晚一拍；前冲前缩身蓄力。 */
-  private phoenixLayer(sp: SpellLayer['sprites'], pose: BirdPose, a: number, ghost: boolean): void {
-    const T = pose.time;
-    const rev = ghost ? 1 : smoothstep(1.08, 1.4, T);
-    const gr = 0.72 + 0.28 * pose.build;
-    const open = (t: number) => {
-      const u = smoothstep(1.12, 1.45, t);
-      return 1 + 2.2 * Math.pow(u - 1, 3) + 1.2 * Math.pow(u - 1, 2);
-    };
-    const oIn = ghost ? 1 : open(T),
-      oOut = ghost ? 1 : open(T - 0.09);
-    const lean = ghost ? 1 : 1 - 0.09 * (1 - smoothstep(BURST, 1.5, T));
-    const sx = pose.sx * gr,
-      sy = pose.sy * gr * lean;
-    const wob = 0.01 + 0.01 * (T >= RELEASE ? 1 : 0);
-    const rot = pose.rot ?? 0,
-      cs = Math.cos(rot),
-      sn = Math.sin(rot);
-    // 局部偏移（心口为原点）按整体朝向转到屏幕坐标
-    const at = (dx: number, dy: number) => ({ x: pose.cx + dx * cs - dy * sn, y: pose.cy + dx * sn + dy * cs });
-    const bh = 700,
-      bw = 467,
-      bhh = bh * sy * (pose.tail ?? 1) ** 0.5;
-    sp.add({
-      tex: 'zhu-body',
-      ...at(0, -38 * sy),
-      rot,
-      w: bw * sx,
-      h: bhh,
-      ax: 0.5,
-      ay: 0.22,
-      alpha: a * 0.92,
-      xwin: FEATHER_EDGE,
-      wob,
-      reveal: rev,
-      revMode: 2,
-    });
-    if (!ghost)
-      sp.add({
-        tex: 'zhu-body',
-        ...at(0, -38 * sy),
-        rot,
-        w: bw * sx,
-        h: bhh,
-        ax: 0.5,
-        ay: 0.22,
-        alpha: a * 0.95,
-        xwin: FEATHER_EDGE,
-        wob,
-        clip: 0.3,
-        top: true,
-        reveal: rev,
-        revMode: 2,
-      });
-    const fl = ghost ? 0 : pose.flap,
-      ww = ((WING_SPAN / 2 - 28) / 0.97) * sx,
-      wh = 450 * sy;
-    for (const [side, flip] of [
-      [-1, false],
-      [1, true],
-    ] as [number, boolean][]) {
-      const wi = 1.3 - 1.2 * oIn - fl,
-        wo = 1.3 - 1.2 * oOut - fl;
-      const base = {
-        tex: 'zhu-wing-l' as const,
-        ...at(side * 28 * sx, -20 * sy),
-        w: ww,
-        h: wh,
-        ax: 0.97,
-        ay: 0.5,
-        flip,
-        wob,
-        reveal: rev,
-        revMode: 1 as const,
-        seed: side,
-      };
-      const ang = (r: number) => (flip ? -r : r);
-      sp.add({ ...base, rot: ang(wi) + rot, alpha: a * 0.92, xwin: [0.42, FEATHER_EDGE[1]] });
-      sp.add({ ...base, rot: ang(wo) + rot, alpha: a * 0.92, xwin: [FEATHER_EDGE[0], 0.58] });
+  /** 掠过之后羽片脱离两翼，按掉落时的位置和速度飞散。 */
+  private drawFallingFeathers(sp: SpellLayer['sprites'], pose: BirdPose): void {
+    if (this.w.brush.reducedMotion) return;
+    for (let i=0; i<17; i++) {
+      const t=1.36+i*.073, age=pose.time-t;
+      if (age<0 || age>.65 || t>this.cast!.fade0) continue;
+      const side=i%2 ? 1 : -1;
+      const older=this.birdPose(t);
+      const [x,y]=wingPoint(older,side,.6+(i%5)*.07,.52);
+      sp.add({tex:'zhu-feathers',cell:i%4,x:x+side*age*112,y:y+(140+84*age)*age,
+        w:55,h:78,rot:(older.rot ?? 0)+side*(.48+age*3.4),alpha:.94*(1-age/.65),glow:.22,wob:.006});
     }
   }
   /** 青龙：贴图龙身盘绕飞机，蓄力收紧；释放后随激流冲上屏幕。 */
@@ -1146,6 +1046,7 @@ export class Mantra {
       // 本轮八个卦位依次落雷时的火花、冲击环
       while (c.burstDone < 8 && T >= this.litAt(c, c.burstDone)) this.strikeBurst(c, c.burstDone++);
     }
+    if (c.feathers.length) this.advanceQuills(c);
     if (c.rainAt > 0 && !c.rained && T >= c.rainAt) {
       c.rained = true;
       this.rain(c);
@@ -1254,13 +1155,31 @@ export class Mantra {
     void c;
   }
 
-  /** 朱 3 级：凤在高处炸开，满屏火羽落下，全屏目标结算一次 40 点。 */
+  /** 每道羽锋贯穿整列，击中只结算一次。由上一帧的尖端扫到当前帧，避免低帧率漏判。 */
+  private advanceQuills(c: Cast) {
+    const w=this.w;
+    for (const q of c.feathers) {
+      const t=clamp((c.age-q.start)/q.duration,0,1);
+      if (q.tip>=t) continue;
+      const x=quillX(q,t), y=quillY(q,t);
+      const ax=quillX(q,q.tip), ay=quillY(q,q.tip);
+      for (const e of w.enemies) {
+        if (!w.targetable(e) || c.featherHit.has(this.owner(e)) || !w.hitSegment(e,ax,ay,x,y,24)) continue;
+        this.damage(e, c.rained ? 40 : c.focused ? 32 : 24, c.featherHit, w.hitX, w.hitY);
+        c.burning.set(e,c.age+.35);
+        w.fx.burst(w.hitX,w.hitY,6,95,[2,1.12,.29],.28);
+      }
+      q.tip=t;
+    }
+  }
+
+  /** 三阶朱雀在高处炸开，火羽一排排穿过战场。 */
   private rain(c: Cast): void {
     const w = this.w,
       pp = this.birdPose(c.age);
-    const hitKey = new Set<Enemy>();
-    for (const e of w.enemies) if (w.targetable(e)) this.damage(e, 40, hitKey);
-    w.fx.flash(0.24, this.th.flash);
+    c.featherHit.clear();
+    c.feathers=fireQuills(pp,c.age,16,undefined,true);
+    w.fx.flash(0.14, this.th.flash);
     w.fx.shake(0.5);
     w.moves.hitstop(0.06);
     w.audio.sfx('explode_l');
@@ -1485,13 +1404,20 @@ export class Mantra {
     if (c.color === 'red') {
       const pose = this.birdPose(T),
         shape: ContactShape = [];
-      for (let x = -WING_SPAN / 2; x <= WING_SPAN / 2; x += 45) {
-        const [px, py] = birdPoint(pose, x, -20 + Math.abs(x) * 0.22);
-        shape.push({ x: px, y: py, r: 80 * pose.sy });
+      for (const side of [-1,1]) {
+        for (let i=0; i<=6; i++) {
+          const u=i/6;
+          const [x,y]=wingPoint(pose,side,u,.59-.3*u*u);
+          shape.push({x,y,r:(85-u*33)*pose.sx});
+        }
       }
-      for (let y = -160; y <= 700 * Math.sqrt(pose.tail!) * 0.78 - 38; y += 70) {
-        const [x, py] = birdPoint(pose, 0, y);
-        shape.push({ x, y: py, r: (y < 100 ? 65 : 40) * pose.sx });
+      for (const offset of [-116,-44,28]) {
+        const [x,y]=birdPoint(pose,0,offset);
+        shape.push({x,y,r:65*pose.sx});
+      }
+      for (let i=0;i<3;i++) for (let j=1;j<=7;j++) {
+        const [x,y]=tailPoint(pose,i,j/7);
+        shape.push({x,y,r:36*pose.sx});
       }
       return shape;
     }
@@ -1725,13 +1651,12 @@ export class Mantra {
     // 朱雀的火星
     if (c.color === 'red' && T >= 1.2 && T < Math.min(c.fade0, c.finishAt)) {
       const pose = this.birdPose(T);
-      c.carry.flame += 600 * ambientDt;
+      c.carry.flame += 412 * ambientDt;
       while (c.carry.flame >= 1) {
         c.carry.flame--;
         const k = Math.random() < 0.5 ? -1 : 1,
           wing = Math.random() < 0.7;
-        const [lx, ly] = wing ? wingTip(k, pose.flap, T) : [rr(-20, 20), rr(40, 280)];
-        const [x, y] = birdPoint(pose, wing ? lx * rr(0.5, 1) : lx, wing ? ly * rr(0.6, 1) : ly);
+        const [x, y] = wing ? wingPoint(pose,k,rr(.35,.965),rr(.28,.65)) : birdPoint(pose,rr(-20,20),rr(40,224));
         this.em({
           x,
           y,
@@ -2136,19 +2061,14 @@ export class Mantra {
     const wallA = T >= RELEASE ? 1 - smoothstep(c.wall0, c.wall0 + 0.3, T) : 0;
     if (col === 'red') {
       const bird = this.birdPose(T);
-      this.drawPhoenix(S.sprites, bird);
-      if (wallA > 0.01) {
-        S.wall = { head: bird.cy - 100 * bird.sy, len: 130, alpha: wallA };
-        S.sprites.add({
-          tex: 'zhu-wall',
-          x: c.anchor[0],
-          y: bird.cy - 100 * bird.sy + 70,
-          w: PLAY_W,
-          h: 220,
-          alpha: 0.9 * wallA,
-          scroll: T * 0.15,
-          wob: 0.015,
-        });
+      this.phoenix.draw(S.sprites, bird, reduced || this.degraded);
+      this.drawFallingFeathers(S.sprites,bird);
+      drawQuills(S.sprites,r.ribbonTop,c.feathers,T,reduced || this.degraded);
+      // 火舌由两边羽缘扬起，跃动范围与翅膀一起转，不再用横贯全屏的亮带压住敌阵。
+      if (wallA > .01 && T<c.wall0) for (const side of [-1,1]) {
+        const [x,y]=wingPoint(bird,side,.55,.56);
+        S.sprites.add({tex:'zhu-wall',x,y,w:307*bird.sx,h:154*bird.sy,rot:(bird.rot ?? 0)+side*bird.flap,
+          alpha:.62*wallA,seed:side,scroll:T*.29,wob:.022,xwin:[0,1]});
       }
     } else if (col === 'blue') {
       this.drawDragonSprite(S.sprites, fp!);

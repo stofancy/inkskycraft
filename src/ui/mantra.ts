@@ -5,7 +5,7 @@ import type { HudState, InputState, WeaponColor } from '../types';
 const colors = ['red', 'blue', 'purple'] as const;
 const switches = {red:'换朱', blue:'换青', purple:'换紫'};
 const forms = {
-  red: ['振翅上冲', '展翼上冲更宽', '折返俯冲', '三冲洒下火羽'],
+  red: ['展翼散出六羽', '八羽破阵', '回身扑击', '回扑后落羽雨'],
   blue: ['破浪直上', '折返再冲', '换道穿屏三次', '三冲后盘成漩涡'],
   purple: ['齐落两轮雷', '转阵落雷三轮', '连落四轮雷', '第五轮降雷柱'],
 };
@@ -87,14 +87,14 @@ export function actionWindow(el: HTMLElement, left?: number) {
 export function mantraBook(level: number, device: InputState['device'], current?: WeaponColor) {
   const grade = Math.min(level - 1, 3);
   const art = (id: BombTex) => '<img alt="" src="' + publicURL(bombPath(id)) + '">';
-  const wing = art('zhu-wing-l');
-  const pictures = [wing + art('zhu-body') + wing, art('blue-head'), art('purple-taiji') + art('purple-bolt')];
+  const plumage = '<em style="background-image:url(' + publicURL(bombPath('phoenix')) + ')"></em>';
+  const pictures = [plumage.repeat(3), art('blue-head'), art('purple-taiji') + art('purple-bolt')];
   const bonus = level === 1 ? '下一级伤害 +10%' : '等级增伤 +' + ((level - 1) * 10) + '%';
   return '<div class="mantra-top"><b>三色泼墨 · ' + level + ' 级</b><span>' + bonus + '</span><span class="mantra-input">' + spellControls(device) + '</span></div>' +
     '<div class="mantra-list">' + colors.map((color, i) => '<div class="incantation" data-spell="' + color + '"' +
       (current === color ? ' aria-current="true"' : '') + '><i>' + pictures[i] + '</i><b>' + spellTitle(color) +
       '</b><span>' + spellAim[color] + ' · ' + forms[color][grade] + '</span></div>').join('') + '</div>' +
-    '<p>横划接朱、竖划接青、圈封接紫，趁墨未干追打。' +
+    '<p>横划接朱、竖划接青、圈封接紫。按住集中可聚拢火羽。' +
     (level < 5 ? '击败首领或用泼墨破敌消弹，三色同升。' : '三色已满级。') + '</p>';
 }
 
@@ -140,8 +140,9 @@ export const MANTRA_CSS = /* css */ `
 .incantation[aria-current=true]{box-shadow:inset 0 -1px var(--spell)}
 .incantation i{position:relative;width:100%;height:4.2em;grid-row:span 2}
 .incantation img{position:absolute;width:100%;height:100%;object-fit:contain}
-.incantation[data-spell=red] img:not(:nth-child(2)){width:53%;left:-1%;top:-14%;transform:rotate(-15deg)}
-.incantation[data-spell=red] img:last-child{left:48%;transform:scaleX(-1) rotate(-15deg)}
+.incantation[data-spell=red] em{position:absolute;background-size:200% 200%;background-position:100% 0;width:49%;height:80%;left:3%;top:9%}
+.incantation[data-spell=red] em:nth-child(2){left:48%;transform:scaleX(-1)}
+.incantation[data-spell=red] em:last-child{width:62%;height:100%;left:19%;top:0;background-position:0 0}
 .incantation[data-spell=purple] img:last-child{transform:rotate(13deg) scale(1.15)}
 .mantra-book p{color:#d6c6af;font-size:.95em}
 @container (max-width:40em){
