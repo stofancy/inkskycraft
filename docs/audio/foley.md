@@ -58,6 +58,19 @@
 | `paper_stream` | 第一对焰心出膛。水浪、布匹和火凤扑翼错开起音，留出截焰的撕纸声。 |
 | `paper_gift` | 纸身烧到额印时，翻纸和扫弦带出替身。归袖时单独触发 `decoy`，后续首领战挡击仍用同一声。 |
 
+### 巡检与查封令的配乐
+
+点睛到破卷的 1.48 秒对齐德沃夏克末乐章里定音鼓和铜管齐入的一拍。巡检用这段 66.34 秒的《破卷》，钩船沿用《吞桥兽》。查封时先锣后琴，给落印和笔锋腾出声场。末段《逆鳞》用同一交响曲的另一段。分段演武从对应段起乐，回到晓山时接着原先的乐句演奏。
+
+[配乐剪辑](../../tools/paper-score.py)只用实录，依赖 NumPy、SciPy 和 SoundFile。可在游戏目录运行以下命令试剪，不改动安装包。把[署名页](../../public/audio/credits.html)《破卷》所列 Musopen 原录音存成 `allegro.ogg`，xserra 的 NACTA-3 录音解码成 `opera.wav`。将文末乐器表中的 `BDrumNew_hit_v7_rr1_Sum.wav`、`HDrumL_Hit_v3_rr1_Sum.wav` 和 `gong_f.wav` 放在同一目录。
+
+```bash
+python3 tools/paper-score.py /tmp/recordings /tmp/instruments public/audio/music /tmp/inksky-score
+for name in paper edict; do
+  ffmpeg -i "/tmp/inksky-score/$name.wav" -c:a libvorbis -q:a 5 -metadata album=墨空 "/tmp/inksky-score/$name.ogg"
+done
+```
+
 ## 伙伴、救援和三幕收笔
 
 下表前 12 段为新增拟音，后 6 段为重剪。右栏均指本目录在 `4413b45` 的版本，同名表示保留原声中的部分动作。剪辑时分离近处的起音和远处的余响，各层独立调整频段，在 28、47、83、126 毫秒处混入同一片段的少量反射声。反射声已混入文件，播放时不用额外的混响器。

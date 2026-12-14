@@ -5,7 +5,8 @@ interface Track { name: string; bpm: number; loop: boolean; dawnInterlude?: bool
 export const MUSIC_MAP: Record<MusicId, Track> = {
   title: { name: '墨空', bpm: 72, loop: true },
   stage1: { name: '晓山返笔', bpm: 116, loop: true },
-  paper: { name: '纸龙巡检', bpm: 120, loop: true, dawnInterlude: true },
+  paper: { name: '破卷 · 纸龙巡检', bpm: 132, loop: true, dawnInterlude: true },
+  edict: { name: '查封令', bpm: 90, loop: true, dawnInterlude: true },
   ashes: { name: '逆鳞 · 纸龙失控', bpm: 144, loop: true, dawnInterlude: true },
   raid: { name: '吞桥兽', bpm: 132, loop: true, dawnInterlude: true },
   race: { name: '百灯竞渡', bpm: 142, loop: false },

@@ -826,7 +826,7 @@ export class PaperBattle extends PaperMotion {
       for (const a of this.claws) a.part.data.paperOwner = h;
     }
     if (phase===3) {
-      w.music('paper', .84);
+      w.music('edict', .76);
       this.register = new PaperRegister(w,h,this.harbor);
     }
     if (phase===4) {

@@ -324,9 +324,10 @@ export const STAGE1: StageDef = {
         g.player.ink = Math.max(g.player.ink, .75);
       }
       if (chapter === 2 && g.checkpoint('SERPENT')) {
-        // 巡桥用纸龙旧曲。失控时接回断桥的管弦乐，烧解后从晓山的断点续奏。
-        if (g.testBossPhase('SERPENT') !== 4) g.music('paper', .65);
-        yield* g.boss(Serpent, 450, -100, { warning: false, music: false, startPhase: g.testBossPhase('SERPENT') });
+        // 只在破卷时引入第一句。分段起练等钩船、查封或失控直接奏自己的乐段。
+        const startPhase = g.testBossPhase('SERPENT');
+        if ((startPhase ?? 1) === 1) g.music('paper', .46);
+        yield* g.boss(Serpent, 450, -100, { warning: false, music: false, startPhase });
         g.music('stage1', 1.4);
       }
       if (!g.seekingCheckpoint) yield* g.milestone(CHAPTERS[chapter]);

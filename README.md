@@ -204,7 +204,7 @@ npm test
 
 - 配乐选用 Musopen 的管弦乐录音，含 Czech National Symphony Orchestra 的演奏。古琴、琴箫和京剧锣鼓录音来自 RafaelCaro 与 xserra。原曲、剪辑说明及许可见[配乐与音效署名](public/audio/credits.html)，游戏尾声也可打开试听。
 - 战场拟音取自 Freesound 和 Versilian Studios 的 Versilian Community Sample Library，详见[录音来源与用途](docs/audio/foley.md)。
-- 纸龙巡检和查封令沿用项目旧曲，钩船时接回断桥的管弦乐。失控时转到[《逆鳞》](public/audio/music/ashes.ogg)，由德沃夏克《第九交响曲》末乐章、京剧锣鼓和实录打击乐剪混。巡检旧曲 `boss-zhilong.ogg` 的独立作者信息和对外分发许可待核。
+- 纸龙巡检用[《破卷》](public/audio/music/paper.ogg)，钩船时接回断桥的管弦乐。[《查封令》](public/audio/music/edict.ogg)以京剧锣鼓开场，琴箫接入。失控时转到[《逆鳞》](public/audio/music/ashes.ogg)。《破卷》和《逆鳞》取自德沃夏克《第九交响曲》末乐章的不同段落，与京剧锣鼓和实录打击乐剪混。
 - 小满、工头、衡天的 15 段中文配音使用 MiniMax Speech 2.8 HD 生成，还启用了项目已有的 8 段配音。可在设置里单独关闭[配音](docs/audio/dialogue.md)。
 - 字体许可见[朱雀仿宋](assets/fonts/Zhuque-OFL.txt)和 [Noto Serif CJK](assets/fonts/Noto-OFL.txt)。
 - [执笔用的毛笔](public/art/vfx/ink-brush.webp)、[火凤](public/art/vfx/bomb/phoenix.webp)、[青龙](public/art/vfx/bomb/azure.webp)与[龙身分件](public/art/vfx/bomb/loong.webp)、[八卦铜环](public/art/vfx/bomb/drum.webp)由 OpenAI 图像生成工具为本项目创作。羽翼、龙脊、卦位和笔锋随动作实时绘制。
