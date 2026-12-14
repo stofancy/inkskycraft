@@ -414,7 +414,8 @@ function register(c:Ctx,w:World,r:PaperRegister) {
   }
   ring(c,x,y,radius,danger);
   c.save(); c.setLineDash([8,11]); c.lineDashOffset=-w.t*61; ring(c,x,y,radius+13,amber); c.restore();
-  meter(c,stamp.x,stamp.y-71*stamp.scaleY,116,stamp.hpFrac,danger);
+  const aiming=stamp.data.front && r.lit===1 && !r.landed;
+  meter(c,stamp.x,stamp.y-71*stamp.scaleY,116,stamp.hpFrac,aiming?amber:danger);
   const left=r.lit===1 ? r.hoverX>x : stamp.x>450;
   if (r.canTrace && r.canDraw) {
     // 红圈是即将砸下的位置，笔尖要去截住上方真印。青弧和手柄描画半径一致。
@@ -432,7 +433,7 @@ function register(c:Ctx,w:World,r:PaperRegister) {
     const ready = w.brush.tracing && path.length>30 && Math.hypot(path[0]-path[path.length-2],path[1]-path[path.length-1])<25;
     const around = r.canTrace && w.brush.active &&
       (w.brush.tracing || Math.hypot(path[0]-stamp.x,path[1]-stamp.y)<135);
-    const hint = ready ? '松手夺印' : around ? '圈住大印' :
+    const hint = ready ? '松手夺印' : around ? '圈住大印' : aiming ? '对准了 · 开火' :
       r.lit===1 ? (t>0 ? '侧移避印' : '等红圈停') : '截印护船';
     // 落点一侧可能停着云梭，夺印提示紧跟真印，别把玩家引去圈船。
     const edge = r.lit===1 && (left ? x<248 : x>652);
@@ -446,7 +447,7 @@ function register(c:Ctx,w:World,r:PaperRegister) {
         labelY = y+54;
       }
     }
-    message(c,hint,labelX,clamp(labelY,64,1140),ready?mint:ivory);
+    message(c,hint,labelX,clamp(labelY,64,1140),ready?mint:aiming?amber:ivory);
   }
   c.restore();
 }

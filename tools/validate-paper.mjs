@@ -145,6 +145,7 @@ try {
       } else if (action==='shoot') {
         dispatchEvent(new KeyboardEvent('keyup',{code:'ShiftLeft'}));
         hold(22,seal.x>p.x?'ArrowRight':'ArrowLeft');
+        check(seal.data.front && seal.data.shotArmor>1, '飞到官印正面没有亮出弱点');
         until(()=>!book.stamp||book.landed,'瞄准后大印没有落下');
         check(book.loosened && !book.landed && seal.hp<=0 && !p.deathbombT,'对准大印没能打落');
       } else {

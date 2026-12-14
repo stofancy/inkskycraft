@@ -41,6 +41,26 @@ function duel({id, cast, slash, ...kit}) {
 
   let frames = 0, deaths = 0, continues = 0, rescues = 0, casts = 0;
   let bar, start, first, pen, ready = 0, attack, hook, stamp;
+  // 官印本身不占主血条。单独采样，观察中线瞄着名签时哪些自动火力顺便夺了印。
+  const damage=w.damage;
+  w.damage=function(e,...args) {
+    if (e.def.sprite!=='pd-stamp' || !bar) return damage.call(this,e,...args);
+    const before=Math.max(e.hp,0), kind=args[5] ?? args[4] ?? 'neutral';
+    damage.call(this,e,...args);
+    const paid=before-Math.max(0,e.hp);
+    if (paid<=0) return;
+    const stamps=bar.stamps ??= [];
+    let s=stamps.at(-1);
+    if (s?.id!==e.id) {
+      s={id:e.id,side:e.data.side,from:round(w.t-start),hp:e.maxHp,onAxis:0,offAxis:0,damage:{}};
+      stamps.push(s);
+    }
+    s.damage[kind]=(s.damage[kind] ?? 0)+paid;
+    s[e.data.front ? 'onAxis' : 'offAxis']+=paid;
+    s.left=round(Math.max(0,e.hp));
+    s.to=round(w.t-start);
+    if (!s.left) s.last=kind;
+  };
   while (frames < 60*360) {
     if (g.state === 'continue') {
       release();
@@ -65,6 +85,7 @@ function duel({id, cast, slash, ...kit}) {
         b.broken = boss.data.phaseResults.find(v=>v.phase===b.phase)?.broken;
         b.journal = log?.bars.find(v=>v.phase===b.phase);
       }
+      w.damage=damage;
       return {id, options, deaths, continues, rescues, casts, bars, release:w.chapterPath.cloudShip?.release,
         result:boss.data.bossResult, revision:log?.revision};
     }
@@ -150,7 +171,11 @@ try {
         const damage = Object.values(b.journal.damage).reduce((sum,n)=>sum+n,0);
         assert.ok(Math.abs(b.journal.hp-b.journal.remaining-damage)<.1, row.id+' 扣血与来源之和不符 '+JSON.stringify(b.journal));
         if (b.phase===3) {
-          assert.ok(b.inputSeconds>6 && b.actions.some(a=>a.move==='stamp'), row.id+' 跳过了查封令');
+          // 六组只朝名签横划。精准双截、对准射印的捷径在 validate-paper 中另测。
+          assert.ok(b.inputSeconds>10 && b.actions.filter(a=>a.move==='stamp').length>=2, row.id+' 跳过了查封令');
+          const first=b.stamps?.[0];
+          assert.ok(first?.side && first.left>0 && !first.onAxis && b.journal.events.some(e=>e.label==='官印落地'),
+            row.id+' 未主动瞄印却自动截下了侧印 '+JSON.stringify(first));
         } else {
           assert.ok(b.inputSeconds>11 && b.actions.length>=2, row.id+' 缺少交锋 '+JSON.stringify(b));
         }

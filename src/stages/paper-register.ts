@@ -147,7 +147,9 @@ export class PaperRegister {
     // 飞出时的官印会穿过名册，削绳的直笔不应在这里顺带击破官印。圈印仍是立即拦截。
     const seal = this.stamp;
     seal.data.applyDamage = (damage:number, source:DamageSource) => {
-      seal.hp -= source === 'ink' ? damage * (this.canTrace ? .24 : .05) : damage;
+      // 墨墙送回的返矢同样会自动找印。未转到印面前只伤边框，圈住本体仍直接夺印。
+      const open=this.canTrace && (!seal.data.side || seal.data.front);
+      seal.hp -= source==='ink' ? damage*(open ? .24:.05) : damage;
     };
     this.stamp.data.contentRole = 'part';
     // 追朱雀的印从侧面悬起，避免不动时机头的自动火力先替玩家打碎。
@@ -231,10 +233,12 @@ export class PaperRegister {
     const drop = smooth(clamp((age-lock-warn)/.18,0,1));
     stamp.x = lerp(lerp(start.x,this.hoverX,k),this.goal.x,drop);
     stamp.y = lerp(start.y,this.hoverY,k);
-    // 飞到印下能打满正面，侧面的雷弧仍有伤害。被追的名签、云梭和圈印另行处理。
-    const aligned = Math.abs(w.player.x-stamp.x)<70;
+    // 随名签打出去的追踪矢和雷弧能碰到侧印，但只擦过印边。飞到印下才能命中正面。
+    // 砸落的最后几帧印会扫回红圈，留在落点不动不算瞄准。
+    const front=age>=FLIGHT && Math.abs(w.player.x-stamp.x)<70 && (!side || Math.abs(this.goal.x-w.player.x)>70);
+    stamp.data.front=front;
     stamp.data.shotArmor = !side ? (age < FLIGHT ? .45 : 1)
-      : age < FLIGHT ? .3 : aligned ? 1.25 : .38;
+      : age < FLIGHT ? .15 : front ? 1.25 : .16;
     stamp.y = lerp(stamp.y,this.goal.y,drop);
     stamp.scaleX = stamp.scaleY = 1.22 - drop * .26;
     stamp.angle = (1-k)*1.8;
