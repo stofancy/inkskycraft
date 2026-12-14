@@ -42,12 +42,13 @@ function meter(c:Ctx,x:number,y:number,width:number,t:number,color:string) {
 }
 
 function kiteLines(c:Ctx,b:PaperBattle) {
-  const h=b.head, near=dragonPass(b);
   if (b.releaseT<1) {
+    const h=b.head, {pivot,zoom}=dragonPass(b);
+    const headX=pivot+(h.x-pivot)*zoom;
     for (const [i,p] of b.harbor.kites.entries()) {
-      const x=(i?1:-1)*68*near, y=-76*near;
+      const x=(i?1:-1)*68*zoom, y=-76*zoom;
       c.save(); c.globalAlpha=p.alpha*.71;
-      c.beginPath(); c.moveTo(h.x+h.cosA*x-h.sinA*y,h.y+h.cosA*y+h.sinA*x);
+      c.beginPath(); c.moveTo(headX+h.cosA*x-h.sinA*y,h.y+h.cosA*y+h.sinA*x);
       c.quadraticCurveTo(p.x-52,p.y-62,p.x,p.y);
       c.strokeStyle='#fff1b7'; c.lineWidth=1.4; c.stroke(); c.restore();
     }

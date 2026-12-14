@@ -1048,14 +1048,13 @@ export class World implements G {
       } else if (e.def.ground) {
         if (dragon && e.data.paperCover) continue; // 浮岛和悬桥由纸龙场景绘制，断口跟随碰撞。
         r.ground.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
-      } else {
+      } else if (!dragon || (e!==dragon.head && e!==dragon.tail && e.def.sprite!=='pd-body' && e.def.sprite!=='pd-claw')) {
         r.shadows.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
         const shape = bossParts[e.def.sprite];
         if (shape) {
           r.relief.pose(ex,ey,e.angle,sx,[cr,cg,cb],e.alpha,e.flash*.6,0,sy,glow*1.75);
           shape(r.relief,e,this.brush.reducedMotion ? .25 : 1,this.t);
-        } else if (!dragon || (e!==dragon.head && e!==dragon.tail && e.def.sprite!=='pd-body' && e.def.sprite!=='pd-claw'))
-          r.air.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
+        } else r.air.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
       }
       this.fx.drawDamage(e,this.t);
       if (e.data.weakWeapon || e.data.weakLabel) {

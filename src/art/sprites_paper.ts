@@ -34,14 +34,14 @@ export const PAPER_SPRITES: SpriteDef[] = [
     // 篾骨只遮住灯芯透出的光，熄灯时还原素纸。命中仍看原来的纸壳。
     glow(c, frame) {
       const light=c.createRadialGradient(0,0,2,0,0,40);
-      light.addColorStop(0,frame ? '#fff' : '#ffe7a5');
-      light.addColorStop(.38,frame ? '#fff6d9':'#ffbb63');
-      light.addColorStop(.72,frame ? '#b89548':'#cc541e');
+      light.addColorStop(0,frame ? '#fff' : '#fff597');
+      light.addColorStop(.38,frame ? '#fff6d9':'#ffce57');
+      light.addColorStop(.72,frame ? '#b89548':'#b86d0f');
       light.addColorStop(1,'#000');
       c.fillStyle=light; c.fillRect(-32,-39,64,78);
       if (frame) return;
       c.lineWidth=1.65;
-      c.strokeStyle='#411b12ac';
+      c.strokeStyle='#3a1e04c9';
       for (const y of [-26,-13,0,13,26]) {
         c.beginPath(); c.moveTo(-30,y);
         c.quadraticCurveTo(0,y*1.31,30,y);
@@ -54,7 +54,7 @@ export const PAPER_SPRITES: SpriteDef[] = [
     },
   },
   { id:'pd-claw', w:80, h:96, radius:30, image:piece('claw'), anchors:{root:[12,-36]} },
-  { id:'pd-tail', w:95, h:109, radius:32, image:piece('tail'), pivot:[0,-42], anchors:{root:[0,0]} },
+  { id:'pd-tail', w:132, h:110, radius:32, image:'art/bosses/ch1/zhilong/tail.png', pivot:[0,-42], anchors:{root:[0,0]} },
   { id:'pd-ship', w:144, h:122, image:piece('migration-ship') },
   { id:'pd-island', w:154, h:231, image:piece('rock-medium-vine') },
   { id:'pd-bridge', w:378, h:126, image:'art/bosses/ch1/zhilong3/jade-bridge.webp' },

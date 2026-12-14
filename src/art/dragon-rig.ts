@@ -9,22 +9,28 @@ const smooth=(t:number)=>{ t=clamp(t,0,1); return t*t*(3-2*t); };
 const ivory=[1,1,1];
 const relayLight=(p:Enemy,t:number)=>Math.max(0,1-Math.abs(t-(p.data.relayAt??-1)-.06)/.118);
 
+// 先迎面掠过，再拉远到能看见扇尾。开战前归位，纸鸢的牵线也用这一视点。
 export function dragonPass(b:PaperBattle) {
-  return b.releaseT>=1 || b.w.brush.reducedMotion ? 1 : 1+1.12*Math.sin(Math.PI*b.releaseT)**4;
+  const k=b.releaseT, x=b.head.x;
+  if (k>=1 || b.w.brush.reducedMotion) return {pivot:x,zoom:1};
+  const zoom=k<.5 ? 1+1.12*Math.sin(Math.PI*k)**4 :
+    2.12-1.45*smooth((k-.5)/.27)+.33*smooth((k-.88)/.12);
+  return {pivot:x+(980-x)*smooth((k-.68)/.1),zoom};
 }
 
-// 尾梢的四片素纸从同一枚铜钉展开。蓄力时先张扇，扫过后再收拢。
+// 尾梢的五片素纸从同一枚铜钉展开。蓄力时先张扇，扫过后再收拢。
 function fan(r:Renderer,b:PaperBattle,t:number,motion:number) {
   const p=b.tail, m=r.relief;
   if (p.dead || p.alpha<=0) return;
   const ash=p.data.curl||0;
   const sweep=b.move==='tail' ? smooth((b.age-b.wind)/.5)*(1-smooth((b.progress-.72)/.28)) : 0;
-  const spread=.73+.56*sweep+.09*Math.abs(p.offRot)+motion*.05*Math.sin(t*3.9);
+  const lift=b.releaseT<1 ? Math.sin(Math.PI*smooth((b.releaseT-.59)/.41)) : 0;
+  const spread=.79+.5*lift+.53*sweep+.09*Math.abs(p.offRot)+motion*.05*Math.sin(t*3.9);
   m.pose(p.x,p.y,p.angle,p.scaleX,p.tint,p.alpha,p.flash,ash);
   m.grid(p.info,0,12,8,(u,v)=>{
     const rib=u*2-1, tip=v*v;
     const drag=motion*tip*(p.offRot*19+6*Math.sin(4*t-3*v));
-    const x=rib*49*(1+(spread-1)*smooth(v*2.8))+drag;
+    const x=rib*66*(1+(spread-1)*smooth(v*2.8))+drag;
     const y=(v-.11)*109-8*sweep*rib*rib*v;
     const z=6*Math.cos(rib*5*Math.PI)*v+tip*motion*9*Math.sin(t*3-2*v);
     const light=ash*2+sweep*tip*.45;
@@ -35,7 +41,7 @@ function fan(r:Renderer,b:PaperBattle,t:number,motion:number) {
 // 节距只有 78。纸面留在两根横梁之间，颈口处只让两枚小铜套相接。
 // 帧 0 是合拢的灯，帧 1 的中间是烛芯。开门时整扇纸绕两侧的灯骨转动。
 function lantern(r:Renderer,b:PaperBattle,p:Enemy,i:number,t:number,motion:number) {
-  if (p.dead || p.alpha<=0 || p.x < -170 || p.x>1070 || p.y < -180 || p.y>1380) return;
+  if (p.dead || p.alpha<=0 || (b.releaseT>=1 && (p.x < -170 || p.x>1070 || p.y < -180 || p.y>1380))) return;
   const m=r.relief, ash=p.data.curl||0, d=p.data;
   const beat=t*4-i*.73;
   const hot=d.paperOpen && d.lampLeft>0 ? b.phase===4 ? d.heat : 1 : 0;
@@ -51,12 +57,12 @@ function lantern(r:Renderer,b:PaperBattle,p:Enemy,i:number,t:number,motion:numbe
   const roll=Math.sin(beat)*.082*motion+Math.sin(tilt)*.18;
   const wick=door*(1.03+.15*Math.sin(t*16-i));
   // 放线时从颈口逐节燃起。灯灭后纸面留下青灰的篾影，和未受击的暖灯区分。
-  const lit=smooth((b.releaseT-.58)*24-i);
+  const lit=smooth((b.releaseT-.54)*35-i);
   const flash=relayLight(p,t);
   const lamp=d.lampLeft<=0 ? 0 : lit;
   const s=p.scaleX, tint=p.tint;
-  const glow=.66+.095*motion*Math.sin(beat)+1.85*lit*(1-lit)+flash;
-  const shell=[tint[0]*.51,tint[1]*.52,tint[2]*.60];
+  const glow=.72+.11*motion*Math.sin(beat)+1.85*lit*(1-lit)+flash;
+  const shell=[tint[0]*.51,tint[1]*.52,tint[2]*(.6-.11*lamp)];
   m.pose(p.x,p.y,p.angle,s,tint,p.alpha,p.flash*.58,ash);
   // 两个铜接口与灯芯始终固定在骨架上。纸门合起时仍可见一点透光。
   m.grid(p.info,1,14,12,(u,v)=>{
@@ -240,7 +246,9 @@ function cover(r:Renderer,b:PaperBattle) {
     const {w,h}=p.info, s=p.scaleX, bridge=p.def.sprite==='pd-bridge';
     const t=broken ? age : 0, k=reduced ? t*.12 : t;
     const light=b.w.t-c.hitAt;
-    const alpha=p.alpha*smooth((.84-t)/.51);
+    // 放线时悬桥隔着云雾。等扇尾收起，桥才显出全貌，留出灯与灯之间的空隙。
+    const mist=bridge && !reduced && b.releaseT<1 ? .14+.86*smooth((b.releaseT-.78)/.22) : 1;
+    const alpha=p.alpha*mist*smooth((.84-t)/.51);
     const hit=(c.hitX-p.x)/s, center=clamp(.5+hit/w,.11,.89);
     m.pose(p.x,p.y,0,s,p.tint,alpha,broken ? Math.max(0,.54-t*3.9) : 0);
     function surface(u:number,v:number,side:number) {
@@ -279,10 +287,26 @@ function cover(r:Renderer,b:PaperBattle) {
 export function drawDragonRig(r:Renderer,b:PaperBattle) {
   const t=b.w.t, motion=b.w.brush.reducedMotion ? .23 : 1;
   cover(r,b);
-  r.relief.focus(b.head.x,b.head.y,dragonPass(b));
+  const {pivot,zoom}=dragonPass(b);
+  r.relief.focus(pivot,b.head.y,zoom);
+  // 投影和龙灯使用同一视点。灯笼收拢后的纸面只占原画宽高的七成。
+  function shadow(p:Enemy,span=1) {
+    if (p.dead || p.alpha<=0) return;
+    const x=pivot+(p.x-pivot)*zoom, y=b.head.y+(p.y-b.head.y)*zoom;
+    const size=zoom*span;
+    r.shadows.push(p.info,x,y,p.angle,p.scaleX*size*(p.mirror?-1:1),p.scaleY*size,
+      p.frame,0,0,1,1,1,p.alpha*.74);
+  }
+  shadow(b.tail);
   fan(r,b,t,motion);
-  for(let i=b.bodies.length-1;i>=0;i--) lantern(r,b,b.bodies[i],i,t,motion);
+  for(let i=b.bodies.length-1;i>=0;i--) {
+    const p=b.bodies[i];
+    lantern(r,b,p,i,t,motion);
+    shadow(p,.71+.1*(p.data.hinge||0));
+  }
+  shadow(b.head);
   crown(r,b,t,motion);
+  for(const {part} of b.claws) shadow(part);
   talons(r,b,motion);
   if(b.burning>=0 && b.head.data.bossResult==='broken' && motion===1) {
     scatter(r,b,b.tail,0);
