@@ -80,6 +80,7 @@ export function selectTests(paths) {
       if (match[2] === 'game') add('unit','dry-battle','dry-mantra','scene-1-RAID');
       else if (recordings.includes(match[2])) add('dry-' + match[2]);
     }
+    if (file === 'tools/combat-report.mjs') add('unit','combat-storage');
     if (/^tools\/(render-mix|lab\/media)/.test(file)) add('unit','audio','mix');
     if (/^tools\/(sheet|anim|fx)/.test(file)) add('art');
     if (/^(src\/|index\.html|public\/)/.test(file)) {
