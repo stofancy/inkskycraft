@@ -102,7 +102,7 @@ export function selectTests(paths) {
       if (ids.size === 1) add('daily','gameplay');
       // 专项用例覆盖通关脚本快进或跳过的路径。共享模块仍保留上面的核心回归。
       rule(/combat-log|\/world\.ts$/,'combat-storage','combat-targets','combat-log');
-      rule(/focus|\/brush\.ts|ink-stroke|\/gl\/(impact|ribbons)\.ts$/,'combat-art');
+      rule(/focus|\/brush\.ts|ink-stroke|\/gl\/(impact|ribbons)\.ts$/,'combat-art','dry-brush');
       rule(/\/guardian\.ts$|stage[123]_boss/,'guardian');
       rule(/stage3_(metamorph|boss|seals)|kunpeng/,'metamorph');
       rule(/stage3_(boss|storm|seals)|\/game\/(brush|player|world|enemy)\.ts$/,'fins');
