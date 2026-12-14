@@ -213,7 +213,7 @@ npm test
 
 [执笔与击破](tools/record-brush.mjs)在 `c22c6c7` 和 `2c60018` 两份离线版跑同一条轨迹，取 30 帧录像的 0032、0040、0306 帧。前两张为演武铜雀第一段，第三张为主线开场。
 
-[三色泼墨](tools/record-mantra.mjs)和[四段纸龙](tools/record-paper-dragon.mjs)的两组连图从普通难度演武录像中截取战场区域。分段起练，使用脚本操作，无伙伴，关闭无敌。
+[三色泼墨](tools/record-mantra.mjs)和[四段纸龙](tools/record-paper-dragon.mjs)从 `70101de` 普通难度演武的 30 帧录像中截取战场区域。前者取 0069、0244、0378 帧，后者取 0149、0263、0420、1166 帧。分段起练，使用脚本操作，无伙伴，关闭无敌。
 
 [九阵选阵](tools/validate-nine.mjs)来自本地开发版的标题菜单，Chromium 以 1440 × 900 截取。使用独立存档，保留上次阵号 1745。
 
