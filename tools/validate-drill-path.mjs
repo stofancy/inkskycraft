@@ -284,7 +284,9 @@ for (const phase of [2, 3]) {
   until(() => dragon()?.warning && dragon().claw);
   const index = dragon().claws.findIndex(a => a.part === dragon().claw);
   circle(dragon().claw, 78);
-  until(() => dragon()?.phase === phase, 3000);
+  // 看着前两段自然超时，不能再沿用旧版的 50 秒预算。
+  for (let n=2; n<=phase; n++)
+    until(() => dragon()?.phase === n, Math.ceil((w.bossPhaseLimit+4)*60));
   const {durability, ship} = dragon().harbor;
   const tint = [...ship.tint];
   if (phase === 3) assert(durability < 100, '未切链，船甲应受损');

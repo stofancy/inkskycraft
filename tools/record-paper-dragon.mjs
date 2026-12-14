@@ -6,25 +6,71 @@ import { record } from './record-game.mjs';
 const result = await record(() => {
   const g = window.__game, w = g.world, rec = window.recorder;
   const {key, marks, time} = rec;
-  const scenes = [];
+  const scenes = [], p = w.player;
+  let nextPen, hooked, lastReturn, stamps, torn, stagger, castAt, aim;
+  function steer(direction) {
+    if (direction===aim) return;
+    if (aim) key(aim,false);
+    if (direction) key(direction,true);
+    aim = direction;
+  }
   let phase = 1, f = -1, limit, ink, line, ledger, finish, previous;
   const hold = (code, start, end = start + 2) => {
     if (f === start || f === end) key(code, f === start);
   };
   function draw(duration, sample) {
-    if (!w.brush.pointerDown(1, ...sample(0))) throw Error('无法落笔 ' + time());
+    if (!w.brush.pointerDown(1, ...sample(0))) {
+      if (phase===4) return;
+      throw Error('无法落笔 ' + time());
+    }
     ink = {start:f, duration, sample};
+    nextPen = f+duration+32;
     marks.push([time(),'起笔',phase,w.player.ink]);
+  }
+  // 追着龙节移枪，等亮节靠近或龙首张口时落笔。遇到反扑留下一发决死。
+  function chase(h,b) {
+    if (f===castAt+2) key('KeyX',false);
+    if (!b?.enabled || b.phase!==4 || !p.alive) return steer(null);
+    const hot = b.bodies.filter(v=>v.data.hot && w.targetable(v) && v.x>80 && v.x<820 && v.y>130 && v.y<930)
+      .sort((a,b)=>b.data.heat-a.data.heat)[0];
+    const jaw = h.frame===2 || b.exposed;
+    const target = jaw || !hot ? h : hot;
+    if (!(f%8)) {
+      let x = Math.max(150,Math.min(750,target.x));
+      if ((b.move==='bite'||b.move==='cloud') && (b.warning||b.active))
+        x = b.target.x<450 ? 700 : 200;
+      else if (b.move==='tail' && (b.warning||b.active)) x = b.gap;
+      steer(ink || Math.abs(p.x-x)<35 ? null : p.x<x ? 'ArrowRight' : 'ArrowLeft');
+    }
+    if (ink && p.deathbombT>0) ink=null;
+    if (ink || w.mantra.cast || f<=castAt+2) return;
+    if (p.bombs && (p.deathbombT>0 || p.bombs>1 && b.active && (b.move==='wall'||b.move==='fire'))) {
+      castAt=f;
+      key('KeyX',true);
+      marks.push([time(),p.deathbombT>0?'决死':'泼墨',Math.round(h.hp)]);
+    } else if (!b.shadow && f>nextPen && (jaw || hot) && target.x>80 && target.x<820 &&
+               target.y>130 && target.y<930 && p.ink>=w.progression.brushMods.minInk) {
+      const {x,y}=target;
+      steer(null);
+      draw(30,u=>[x+86*Math.sin(u*Math.PI*2),y-86*Math.cos(u*Math.PI*2)]);
+      nextPen=f+184;
+    }
   }
   rec.advance = stride => {
     if (f < 0) {
       rec.preroll(() => {
         g.toTitle();
-        g.onTestStart({chapter:1,checkpoint:'SERPENT',bossPhase:phase,brushPower:1,bombLevel:3,
+        g.onTestStart({chapter:1,checkpoint:'SERPENT',bossPhase:phase,brushPower:phase===4?3:1,bombLevel:3,
+          weapon:phase===4?'purple':'red',power:phase===4?6:1,missile:phase===4?2:0,
           companions:[],passives:[],god:false,fullInk:false,fullBombs:false});
+        p.autoFire=phase!==3;
       }, [0,20,137,137,145][phase]);
       f = 0;
-      limit = [0,398,274,390,1490][phase];
+      limit = [0,398,420,1200,3300][phase];
+      nextPen = 60;
+      castAt = -10;
+      stamps = 0;
+      hooked = lastReturn = torn = stagger = null;
       line = ledger = finish = ink = previous = null;
       marks.push([time(),'起段',phase]);
     }
@@ -40,32 +86,47 @@ const result = await record(() => {
         hold('ArrowLeft',322,371);
       }
       if (phase === 2) {
-        if (f === 116) {
-          line = b.harbor.chain;
-          const [x,y] = line.line.slice(12,14);
-          draw(26,u => [x-153+306*u,y+12-24*u]);
+        const chain = b?.harbor.chain;
+        if (chain?.hooked && chain.cut===Infinity && !line) {
+          hooked ??= f;
+          if (f-hooked>=70) {
+            line = chain;
+            const [x,y] = line.line.slice(12,14);
+            draw(26,u => [x-153+306*u,y+12-24*u]);
+          }
         }
-        hold('ArrowRight',165,192);
+        if (line && !stagger && b.tether?.stagger>0 && Number.isFinite(line.cut)) {
+          stagger=f;
+          limit=f+132;
+          marks.push([time(),'断链后仰']);
+        }
+        if (stagger) hold('ArrowRight',stagger+24,stagger+51);
       }
       if (phase === 3) {
         hold('ArrowLeft',0,33);
-        if (f === 174) {
+        if (r) {
           ledger = r;
-          const {x,y} = r.stamp;
-          draw(35,u => [x+96*Math.sin(u*Math.PI*2),y+96*Math.cos(u*Math.PI*2)]);
+          if (r.returning && lastReturn!==r.returning) {
+            lastReturn=r.returning;
+            stamps++;
+            marks.push([time(),'夺印',stamps]);
+          }
+          if (!ink && r.canTrace && r.progress>.14 && stamps<2) {
+            const {x,y}=r.stamp;
+            draw(35,u=>[x+96*Math.sin(u*Math.PI*2),y+96*Math.cos(u*Math.PI*2)]);
+          } else if (stamps===2 && !r.returning && r.left && !ink && f>=nextPen) {
+            const {x,y}=r.focus.part;
+            draw(24,u=>[x-128+256*u,y+7*Math.sin(Math.PI*u)]);
+          }
+          if (r.tearing && !torn) {
+            torn=f;
+            limit=f+66;
+            marks.push([time(),'撕令',r.swift]);
+          }
         }
-        if (f === 239 || f === 296) {
-          const {x,y} = r.rows.find(row => row.part.hp > 0).part;
-          draw(24,u => [x-128+256*u,y+7*Math.sin(Math.PI*u)]);
-        }
-        hold('ArrowRight',340,370);
       }
       if (phase === 4) {
-        hold('ArrowLeft',93,126);
-        hold('ArrowRight',152,189);
-        hold('KeyX',249);
-        hold('ArrowRight',391,425);
-        hold('ArrowLeft',500,540);
+        chase(h,b);
         if (b?.burning >= 0 && !finish) {
           finish = h.data.bossResult;
           limit = Math.min(limit, f - f%2 + 216);
@@ -78,9 +139,9 @@ const result = await record(() => {
         if (u===1) ink = null;
       }
       rec.tick();
-      if (++f === limit) {
-        scenes.push({phase,seconds:f/60,lives:w.player.lives,chain:line?.hooked && Number.isFinite(line.cut),
-          left:ledger?.left,finish});
+      if (++f >= limit) {
+        scenes.push({phase,seconds:f/60,lives:w.player.lives,chain:line?.hooked && !!stagger && Number.isFinite(line.cut),
+          left:ledger?.left,swift:ledger?.swift,stamps,finish});
         f = -1;
         return ++phase > 4;
       }
@@ -88,9 +149,11 @@ const result = await record(() => {
     return false;
   };
   rec.stats = () => ({scenes});
-}, 48);
+}, 90);
 assert.equal(result.scenes.length,4);
 assert.ok(result.scenes.every(s => s.lives === 3));
 assert.ok(result.scenes[1].chain);
+assert.equal(result.scenes[2].stamps,2);
 assert.equal(result.scenes[2].left,0);
+assert.ok(result.scenes[2].swift);
 assert.equal(result.scenes[3].finish,'broken');

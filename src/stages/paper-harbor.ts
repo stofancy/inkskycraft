@@ -15,11 +15,9 @@ interface Chain {
   cut:number;
   tow:number;
   tension:number;
-  damage:number;
   line:number[];
 }
 
-export const STAGGER = 82;
 // 两翼各撑一回青帆。船甲不足一半时，用余下桥板补一面。
 export const cloudWings = (armor:number) => armor>=50 ? 2 : 1;
 export const canopyWidth = (age:number) => 109*Math.sin(Math.PI/2*clamp(age/.74,0,1));
@@ -181,10 +179,10 @@ export class PaperHarbor {
   cast(f:PaperMotion,claw:Enemy) {
     const {w,ship} = this;
     // 钩住时露出较脆的爪尖。即使只有一级朱炮也有足够时间移到它下方并射断。
-    claw.maxHp = 35;
+    claw.maxHp = 43;
     claw.hp = Math.min(claw.hp,claw.maxHp);
     this.seen = w.brush.released;
-    this.chain = {claw,at:w.t,hooked:false,counter:false,cut:Infinity,tow:0,tension:0,damage:0,line:[]};
+    this.chain = {claw,at:w.t,hooked:false,counter:false,cut:Infinity,tow:0,tension:0,line:[]};
     w.player.ink = Math.max(.5,w.player.ink);
     f.hook(claw,ship);
     f.head.data.paperPen = (left:boolean) => {
@@ -200,6 +198,7 @@ export class PaperHarbor {
     const reach = clamp((w.t-c.at)/.65,0,1);
     if (reach===1 && !c.hooked) {
       c.hooked = true;
+      w.journal.event('钩住云梭');
       w.sfx('boss:paper_hook');
       w.fx.burst(ship.x,ship.y,15,120,[1.5,.68,.25]);
     }
@@ -212,7 +211,8 @@ export class PaperHarbor {
     const stroke = w.brush.released;
     const cut = stroke !== this.seen && crossesChain(stroke,c.line);
     this.seen = stroke;
-    if (cut || claw.hp<=0 || c.damage>=STAGGER) this.cut(f,true);
+    // 挂钩必须由真实交互解开。追着龙首开火、灼烧和连带伤害不再替玩家割断绳索。
+    if (cut || claw.hp<=0) this.cut(f,true);
     else if (c.tow>=1) {
       this.hurt(28);
       this.cut(f,false);
@@ -225,7 +225,8 @@ export class PaperHarbor {
     const w = this.w;
     c.cut = w.t;
     f.head.data.paperPen = undefined;
-    this.nextHook = w.t+5;
+    this.nextHook = w.t+5.65;
+    w.journal.event(won ? c.claw.hp<=0 ? '破爪松钩' : '横断锁链' : '云梭受损');
     if (won) {
       f.recoil();
       w.clearBullets(true);

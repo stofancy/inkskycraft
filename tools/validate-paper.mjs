@@ -81,6 +81,7 @@ try {
     }
 
     // 实际沿墙停留。直针至少留一秒，过了锁定点才移开也不会被追着拐弯。
+    const tracked = new Set();
     for (const [phase,side] of [[1,-1],[1,1],[2,-1],[2,1]]) {
       g.toTitle();
       w.setDifficulty('normal');
@@ -96,11 +97,22 @@ try {
       check(b.phase===phase && !b.tether && pin.x===p.x && pin.y===p.y &&
         pin.travel>=1 && Math.abs(q.angle-w.aim(q.x,q.y))<1e-5, '点名没有留下脱身时间');
       check(Math.abs(pin.x-450)>400 && !q.hard, '点名位置或消弹属性错误');
-      hold(9,side>0 ? 'ArrowLeft' : 'ArrowRight');
-      check(Math.abs(pin.x-p.x)>48 && q.flightId===pin.flight && q.angle===a, '直针随移位改变了落点');
+      // 亮灯破碎或船帆会收走针，池里的同一对象可能已是另一发弹。逐帧验证这一发的存活段。
+      const back = side>0 ? 'ArrowLeft' : 'ArrowRight';
+      dispatchEvent(new KeyboardEvent('keydown',{code:back}));
+      for(let i=0;i<9;i++){
+        step();
+        if(q.flightId===pin.flight && !q.dead){
+          check(q.angle===a,'直针随移位改变了落点');
+          if(Math.abs(pin.x-p.x)>48) tracked.add(phase);
+        }
+      }
+      dispatchEvent(new KeyboardEvent('keyup',{code:back}));
+      check(Math.abs(pin.x-p.x)>48, '未实际离开直针落点');
       until(()=>!b.pinMark, '移开后残留点名', 200);
     }
 
+    check(tracked.size===2, '两段都应实际躲过存活的直针');
     const patrol = start(1);
     until(() => patrol.move === 'claw' && patrol.warning, '首段缺少拍爪预警');
     for (const route of ['keyboard', 'pointer', 'shoot']) {
@@ -222,7 +234,9 @@ try {
     check(damaged.harbor.durability>dent+20, '截印未能补甲');
 
     const last = start(4);
-    until(() => last.burning >= 0, '失控超时未撤走', 1200);
+    const lastLimit = w.bossPhaseLimit;
+    until(() => last.burning >= 0, '失控超时未撤走', Math.ceil(lastLimit*60) + 20);
+    check(last.burning-last.phaseAt >= lastLimit-.03, '没打掉失控段却提前退场');
     check(!w.enemies.some(e => w.targetable(e)), '烧解阶段仍有锁定目标');
     check(last.head.data.bossResult === 'survived', '停火等待不应得到大破奖励');
     until(() => w.inheriting, '离场后未传授纸替身', 240);

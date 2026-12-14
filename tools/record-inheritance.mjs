@@ -10,24 +10,42 @@ const result = await record(() => {
   let part = 0, f = 0, limit, received, shield, finish, opening, state, moves;
   let seed = 947;
   Math.random = () => ((seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296);
+  let steering, casting = false;
+  function finishDragon() {
+    const h=w.bossE, b=h?.data.paperBattle;
+    const live=b?.enabled && b.phase===4;
+    const target = live && b.bodies.find(v=>v.data.hot && w.targetable(v) && v.x>100 && v.x<800);
+    let x = target ? target.x : h?.x;
+    if (live && (b.move==='bite'||b.move==='cloud') && (b.warning||b.active)) x=b.target.x<450?700:200;
+    if (!live || !p.alive) x=p.x;
+    const direction = Math.abs(p.x-x)<35 ? null : x>p.x?'ArrowRight':'ArrowLeft';
+    if (direction!==steering) {
+      if (steering) key(steering,false);
+      if (direction) key(direction,true);
+      steering=direction;
+    }
+    const cast = !!(live && p.bombs && !w.mantra.cast && (p.deathbombT>0 ||
+      p.bombs>1 && b.active && (b.move==='wall' || b.move==='fire')));
+    if (cast!==casting) key('KeyX',casting=cast);
+    return live && h.hpFrac<.17;
+  }
   function start(chapter, checkpoint, bossPhase, god=false) {
     g.toTitle();
     g.onTestStart({chapter,checkpoint,bossPhase,brushPower:1,bombLevel:3,
+      ...(checkpoint==='SERPENT' ? {weapon:'purple',power:6,missile:2} : {}),
       companions:[],passives:[],god,fullInk:false,fullBombs:false});
     p.autoFire = true;
   }
   function begin() {
     starts.push(time());
     if (!part) {
-      let k = 0;
-      preroll(() => start(1,'SERPENT',4),448,() => {
-        k++;
-        if (k===210 || k===212) key('KeyX',k===210);
-        return false;
+      // 先用实际装备与按键打到收尾，再开始取景。纸龙血量和阶段时钟照常推进。
+      preroll(() => start(1,'SERPENT',4),3300,()=>{
+        if (w.bossE?.data.paperBattle?.burning>=0) return true;
+        return finishDragon();
       });
-      key('KeyX',false);
-      marks.push([time(),'失控',p.lives]);
-      limit=720;
+      marks.push([time(),'失控',p.lives,Math.round(w.bossE?.hp)]);
+      limit=1500;
     } else if (part===1) {
       preroll(() => { p.autoFire=false; },1300,()=>w.paperDecoy.state==='ready' && w.bossE.age>1.4);
       marks.push([time(),'铜雀',w.paperDecoy.state,w.bossE?.age]);
@@ -54,7 +72,7 @@ const result = await record(() => {
     for (let i=0;i<stride;i++) {
       if (!f) begin();
       if (!part && !finish) {
-        if ([34,36,296,298].includes(f)) key('KeyX',f===34 || f===296);
+        finishDragon();
         if (w.bossE?.data.paperBattle?.burning>=0) {
           finish = w.bossE.data.bossResult;
           marks.push([time(),'焚解',finish,p.lives]);
@@ -95,6 +113,7 @@ const result = await record(() => {
       tick();
       f++;
       if (f>=limit) {
+        if (part===0 && !received) throw Error('纸龙传招超时 '+[w.t,finish,w.bossE?.hp,p.lives,g.state]);
         if (part===1 && !shield) throw Error('未触发纸替身 '+[w.t,w.paperDecoy.state,p.lives,g.state]);
         f=0;
         if (++part===5) return true;
@@ -103,7 +122,7 @@ const result = await record(() => {
     return false;
   };
   rec.stats = () => ({finish,received,shield,opening,traces,starts});
-},42);
+},62);
 assert.equal(result.finish,'broken');
 assert.ok(result.received > 0);
 assert.equal(result.opening.move,'dash');

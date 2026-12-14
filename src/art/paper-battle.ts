@@ -3,7 +3,7 @@ import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
 import { clamp, lerp, TAU } from '../core/math';
 import type { PaperBattle } from '../stages/paper-battle';
-import { cloudWings, crossesChain, STAGGER } from '../stages/paper-harbor';
+import { cloudWings, crossesChain } from '../stages/paper-harbor';
 import { knots, strikesRow, ROW_HALF, STAMP_RADIUS, type PaperRegister } from '../stages/paper-register';
 import { artURL } from './images';
 import { drawCloudShip } from './paper-escort';
@@ -112,8 +112,8 @@ function scales(c:Ctx,b:PaperBattle) {
   const {w,head,bodies,phase,move} = b;
   const weave = (move==='wall'||move==='coil') && (b.warning||b.active) && phase!==3;
   const pulse = .5+.5*Math.cos(w.t*7);
-  // 张口时瞄准龙首能多伤六成。两瓣金箔贴住龙颊，扑击路线仍由红线指向旧机位。
-  if (head.frame===2 && !head.invulnerable) {
+  // 张口和护鳞掀开时，两瓣金箔贴住龙颊。扑击路线仍由红线指向旧机位。
+  if ((head.frame===2 || b.exposed) && !head.invulnerable) {
     const inset = w.brush.reducedMotion ? 0 : 8*pulse;
     c.save(); c.translate(head.x,head.y); c.rotate(head.angle);
     for (const side of [-1,1]) {
@@ -135,7 +135,7 @@ function scales(c:Ctx,b:PaperBattle) {
       c.rotate(n.angle);
       for (const d of [-1,1]) arrow(c,d*(54+8*pulse),0,-d,mint);
       c.restore();
-    } else if (n.data.warning || n.data.paperOpen && n.alpha>.5 && phase<4) {
+    } else if (n.data.warning || n.data.paperOpen && n.alpha>.5 && (phase<4 || n.data.hot && n.data.lampLeft>0)) {
       c.save();
       c.translate(x,y);
       c.rotate(w.t*1.6);
@@ -240,7 +240,6 @@ function chain(c:Ctx,b:PaperBattle) {
   }
   message(c,cuttable?'松手断链':'划断',clamp(x+139,60,831),y-29,cuttable?mint:ivory);
   ring(c,ship.x,ship.y,72,danger,link.tow);
-  if (link.damage>0) ring(c,ship.x,ship.y,81,mint,link.damage/STAGGER);
 }
 
 let parchment:HTMLImageElement | undefined;

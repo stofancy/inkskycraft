@@ -111,7 +111,7 @@ export class PaperRegister {
       part.data.shotArmor = .2;
       // 大圈同时罩住两行时只磨损封绳，不能绕过截印。泼墨仍由纸龙锁定单行。
       part.data.applyDamage = (amount:number,source:DamageSource) => {
-        part.hp -= source==='ink' && !w.mantra.cast && knots(part) ? amount*.16 : amount;
+        part.hp -= source==='ink' && !w.mantra.cast && knots(part) ? amount*.09 : amount;
       };
       part.data.brushRadius = 2;
       part.data.name = name;
@@ -144,6 +144,11 @@ export class PaperRegister {
     this.landed = false;
     this.stamp = w.spawn({sprite:'pd-stamp', hp:61, noCollide:true},head.x,head.y);
     this.stamp.phaseLock = true;
+    // 飞出时的官印会穿过名册，削绳的直笔不应在这里顺带击破官印。圈印仍是立即拦截。
+    const seal = this.stamp;
+    seal.data.applyDamage = (damage:number, source:DamageSource) => {
+      seal.hp -= source === 'ink' ? damage * (this.canTrace ? .24 : .05) : damage;
+    };
     this.stamp.data.contentRole = 'part';
     // 追朱雀的印从侧面悬起，避免不动时机头的自动火力先替玩家打碎。
     this.stamp.data.start = {x:head.x,y:head.y};
@@ -273,7 +278,7 @@ export class PaperRegister {
           // 名签的整条横线都算命中，包括贴边没碰到中心点的笔。朱痕未干时换行更快。
           const fresh = w.t>=row.wetUntil;
           const side = knots(p)===2 ? 1 : -1;
-          p.hp -= fresh ? 14 : 1;
+          p.hp -= fresh ? 9 : 1;
           if (fresh) row.wetUntil = w.t + INK_DRY;
           w.fx.burst(p.x+side*78,p.y,fresh ? 10 : 3,104,[1.66,.82,.33]);
           if (fresh) w.sfx('boss:paper_cut',{take:1,vol:.56});
@@ -285,7 +290,7 @@ export class PaperRegister {
     for (const [index,row] of this.rows.entries()) {
       const p = row.part;
       // 朱结尽断后露出签纸。悬印追谁，哪条绳就松一分。
-      p.data.shotArmor = !armed ? undefined : !knots(p) ? .86 : this.loosened ? .34 : this.lit === index ? .28 : .2;
+      p.data.shotArmor = !armed ? undefined : !knots(p) ? .86 : this.loosened ? .2 : this.lit === index ? .17 : .135;
       // 停火补救保留原血量。紫电在底边也能锁到最后一行，无须另拾追踪矢。
       p.data.freeLock = !armed;
       if (p.hp <= 0 && !Number.isFinite(row.burnedAt)) {
