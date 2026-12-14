@@ -1,6 +1,6 @@
-// node tools/validate-dragon-duel.mjs [URL 或离线 HTML] [--sweep] [--measure] [--out=duel.json]
+// node tools/validate-dragon-duel.mjs [URL 或离线 HTML] [--sweep | --moves] [--measure] [--out=duel.json]
 // 普通演武从第一段打到离场判定。真图集、键盘和跨帧画笔，跳过绘制与声音。
-// 两只演武伙伴，固定跟靶，不估计通关率。每组只在入场装配，掉命和原地续战照常扣火力。
+// 默认两只演武伙伴，固定跟靶，不估计通关率。每组只在入场装配，掉命和原地续战照常扣火力。
 import assert from 'node:assert/strict';
 import {duel, red} from './dragon-duel.mjs';
 import {writeFile} from 'node:fs/promises';
@@ -21,8 +21,25 @@ const kits = [
 ];
 
 // 日常六套，另可单跑 54 局三档难度和 30 局精准追击。后者一半关闭受击，测掉命降级前的上限。
-const sweep = args.includes('--sweep');
+const sweep = args.includes('--sweep'), moves = args.includes('--moves');
+assert.ok(!moves || !sweep, '招式与难度扫描请分开运行');
+const scenarios = new Map([[3707,2889331102],[12943,1083014818]]);
 function* routes() {
+  // 四位同伴、不同掉落与招式。特别检查贴卷横划和重墨回锋有没有顺带磨穿侧印。
+  if (moves) {
+    for (const scenario of scenarios.keys()) for (const height of [520,910]) for (const power of [4,6,8]) {
+      for (const [weapon,school] of [['red','R'],['blue','B'],['purple','T']]) for (const tactics of ['aim','cut','team']) {
+        const extra = power===4 ? [] : power===6 ? ['Q1'] : ['W1','W4','Q1','Q4','I2','I4'];
+        yield {
+          id:[weapon,power,tactics,scenario].join('-'), scenario, tactics, height, weapon, power,
+          missile:power===4 ? 1 : power===6 ? 3 : 4, brushPower:power===4 ? 1 : power===6 ? 2 : 5,
+          bombLevel:power===4 ? 2 : power===6 ? 3 : 5, passives:[school+'1',school+'4',...extra],
+          companions:['chiyan','moyuan','laodun','suanpan'], pursue:true, cast:power>4, slash:power===8,
+        };
+      }
+    }
+    return;
+  }
   if (!sweep) { yield* kits; return; }
   for (const difficulty of ['easy','normal','hard']) for (const height of [510,690,1070]) {
     for (const kit of kits) yield {...kit,difficulty,height};
@@ -49,7 +66,7 @@ try {
     const row = await page.evaluate(duel,kit);
     assert.equal(row.difficulty,kit.difficulty ?? 'normal');
     rows.push(row);
-    const name = sweep ? [row.id,row.difficulty,row.height,row.god?'无敌':'受击'].join('/') : row.id;
+    const name = (sweep || moves) ? [row.id,row.difficulty,row.height,row.god?'无敌':'受击'].join('/') : row.id;
     console.log(name, '战斗秒/输入秒/出招数', row.bars.map(b=>
       [b.seconds,b.inputSeconds,b.actions.length].join('/')+(b.broken?' 击破':' 超时')).join('，'),
       '掉命/续关',row.deaths+'/'+row.continues,'主动/决死',row.casts+'/'+row.rescues);
@@ -58,11 +75,11 @@ try {
   if (file) await writeFile(file,JSON.stringify(rows,null,2)+'\n');
   assert.deepEqual(errors,[]);
   const measure = args.includes('--measure');
-  assert.equal(rows.length,sweep ? 84 : kits.length);
+  assert.equal(rows.length,moves ? 108 : sweep ? 84 : kits.length);
   for (const row of rows) {
     const path = [row.id,row.difficulty,row.height,row.god?'无敌':'受击'].join('/');
     assert.deepEqual(row.bars.map(b=>b.phase),[1,2,3,4],path);
-    if (!measure) assert.equal(row.dropSeed,3918500348,path+' 掉落序列不一致');
+    if (!measure) assert.equal(row.dropSeed,moves ? scenarios.get(row.scenario) : 3918500348,path+' 掉落序列不一致');
     for (const b of row.bars) {
       const name = path+' 第'+b.phase+'段';
       assert.ok(b.seconds>0 && b.inputSeconds>0 && typeof b.broken==='boolean',name);
@@ -76,15 +93,24 @@ try {
       const damage = Object.values(j.damage).reduce((sum,n)=>sum+n,0);
       assert.ok(Math.abs(j.hp-j.remaining-damage)<.1,name+' 扣血与来源之和不符 '+JSON.stringify(j));
       assert.ok(b.broken && b.actions.length,name+' 未击破或没看到出招');
-      if (b.phase!==3) {
+      if (moves) {
+        assert.ok(!row.god && b.inputSeconds>5,name+' 无敌或五秒内结束');
+        if (b.inputSeconds<=10) {
+          // 少量墨池余伤不能解释速破。要么泼墨实扣至少四分之一，要么确实见招反制。
+          const countered=b.actions.length>=2 && b.used?.includes('guard') && j.damage.counter>=j.hp*.2;
+          assert.ok(row.options.power>4 && (j.damage.mantra>=j.hp*.25 || countered),
+            name+' 缺少消耗或反击就十秒内打穿');
+        }
+      } else if (b.phase!==3) {
         assert.ok(b.inputSeconds>10,name+' 十秒内就打穿了整段');
         if (!sweep) assert.ok(b.inputSeconds>11 && b.actions.length>=2,name+' 缺少交锋 '+JSON.stringify(b));
-        continue;
       }
+      if (b.phase!==3) continue;
       // 只朝名签横划。精准双截、对准射印的捷径在 validate-paper 中另测。
       const first = b.stamps?.[0], labels = j.events.map(e=>e.label);
       assert.ok(labels.includes('云梭除名') && labels.includes('朱雀除名'),name+' 名签未分别除名');
       assert.ok(first?.side && !first.onAxis && first.left>0,name+' 未瞄印却击碎侧印 '+JSON.stringify(first));
+      if (moves) continue;
       if (sweep) {
         assert.ok(b.inputSeconds>10 || b.rescues>0,name+' 未用决死泼墨就跳过查封令');
         continue;
@@ -103,8 +129,14 @@ try {
   }
   if (!measure) {
     assert.ok(rows.some(r=>r.casts>0) && rows.some(r=>r.rescues>0),'缺少主动或决死泼墨');
-    assert.ok(rows.find(r=>r.id==='slash').bars[0].strokes>1,'未连续落笔');
-    if (sweep) {
+    if (!moves) assert.ok(rows.find(r=>r.id==='slash').bars[0].strokes>1,'未连续落笔');
+    if (moves) {
+      const bars = rows.flatMap(r=>r.bars);
+      assert.deepEqual(new Set(bars.flatMap(b=>b.used ?? [])), new Set(['cut','dash','assist','guard']));
+      const quick = bars.filter(b=>b.inputSeconds<=10);
+      console.log(rows.length+' 局 · '+bars.length+' 段，十秒内击破 '+quick.filter(b=>b.phase!==3).length+
+        ' 段，十秒内除名 '+quick.filter(b=>b.phase===3).length+' 次');
+    } else if (sweep) {
       assert.equal(rows.filter(r=>r.god && !r.deaths).length,15,'无敌对照组错误');
       const bars = rows.flatMap(r=>r.bars);
       console.log(rows.length+' 局 · '+bars.length+' 段，十秒内击破 '+bars.filter(b=>b.phase!==3 && b.inputSeconds<=10).length+

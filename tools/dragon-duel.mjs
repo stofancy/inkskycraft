@@ -1,19 +1,20 @@
 // 同一条追击路线用于实战测量与连续摄录。传入浏览器后只依赖参数、游戏实例和录制时钟。
 export const red = {weapon:'red', power:5, missile:2, passives:['R1','R4','W1']};
 
-export function duel({film=false, id, cast, slash, difficulty='normal', height=850, god=false, pursue=false, ...kit}) {
+export function duel({film=false, id, cast, slash, difficulty='normal', height=850, god=false, pursue=false,
+  scenario=1745, tactics, ...kit}) {
   const g = window.__game, w = g.world, p = w.player, r = window.recorder;
   const round = n => Math.round(n*100)/100;
   // 从上局演武回到标题也会初始化掉落。必须在这一步之后再设种子。
   g.toTitle();
   w.setDifficulty(difficulty);
-  let seed = 1745;
+  let seed = scenario;
   Math.random = () => ((seed = (1664525*seed + 1013904223) >>> 0) / 4294967296);
   const options = {chapter:1, checkpoint:'SERPENT', bossPhase:1, god, fullInk:false, fullBombs:false,
     companions:['chiyan','moyuan'], brushPower:1, bombLevel:1, ...kit};
   if (film) r.preroll(()=>g.onTestStart(options),0);
   else g.onTestStart(options);
-  w.rng.s = 1745;
+  w.rng.s = scenario;
   const bars = [], held = new Set();
   function key(code, down) {
     if (held.has(code) === down) return;
@@ -81,7 +82,7 @@ export function duel({film=false, id, cast, slash, difficulty='normal', height=8
         b.journal = log?.bars.find(v=>v.phase===b.phase);
       }
       w.damage=damage;
-      result = {id, difficulty:w.diffId, height, god, pursue, dropSeed:log?.dropSeed, options,
+      result = {id, ...(tactics && {scenario,tactics}), difficulty:w.diffId, height, god, pursue, dropSeed:log?.dropSeed, options,
         deaths, continues, rescues, casts, bars, release:w.chapterPath.cloudShip?.release,
         result:boss.data.bossResult, revision:log?.revision};
       if (!film) return true;
@@ -110,6 +111,21 @@ export function duel({film=false, id, cast, slash, difficulty='normal', height=8
     }
     key('KeyZ',true); key('ShiftLeft',true);
     const rescue = p.deathbombT>0;
+    if (tactics && tactics!=='aim') {
+      for (const code of ['KeyE','Digit4','Digit5','Digit6']) key(code,false);
+      // 每隔十二帧看一次招式状态。先接已擦过的弹，再合击、追破绽或向前破阵。
+      if (bar && !rescue && !pen && !p.bombT && frames%12===0) {
+        const {moves}=w.moves.hud, guard=w.moves.guardOpportunity;
+        const ready=id=>moves.some(m=>m.id===id && m.available && m.cooldown<1e-6 && p.ink>=m.cost);
+        if (guard==='refund') key('KeyE',true);
+        else if (bar.phase!==3) {
+          if (tactics==='team' && ready('assist')) key('Digit6',true);
+          else if (tactics==='team' && ready('dash') && p.y>480 && d.exposed) key('Digit5',true);
+          else if (ready('cut')) key('Digit4',true);
+          else if (guard) key('KeyE',true);
+        }
+      }
+    }
     const opening = cast && bar && bar.phase!==3 && (pursue || (!bar.casts && !bar.rescues)) && !rescue && !p.bombT;
     key('KeyX',p.bombs>0 && (rescue || !!opening) && !held.has('KeyX'));
     // 每六帧重估龙首或名签位置。第三段包括超时后补划，旧版同样按两行分别落笔。
@@ -137,7 +153,9 @@ export function duel({film=false, id, cast, slash, difficulty='normal', height=8
     if (pen && w.brush.active) w.brush.pointerMove(1,pen.a+(pen.z-pen.a)*++pen.i/18,pen.y,pen.i===18);
     if (!w.brush.active) pen = undefined;
     const {alive,bombT} = p;
+    const used = w.moves.total;
     r.tick(); frames++;
+    if (tactics && bar && w.moves.total>used) (bar.used??=[]).push(w.moves.lastId);
     if (alive && !p.alive) { mark('掉命'); deaths++; if (bar) bar.deaths++; }
     if (bombT<=0 && p.bombT>0) {
       mark(rescue ? '决死' : '泼墨',p.weapon);
