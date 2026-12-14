@@ -158,8 +158,9 @@ export class ImpactSystem {
       const v = .5 + .5 * Math.sin(seed * 39 + i * 28.74);
       const angle = bank + (electric ? (i - 1) * 1.03 : (i - 2.5) * .73) + .51 * (v - .5);
       const ca = Math.sin(angle), sa = -Math.cos(angle);
-      const dist = 2 + flight * (11 + 24 * v);
-      const cx = x + ca * dist, cy = y + sa * dist + t*t*6;
+      const dist = 3 + flight * (electric ? 16 + 36*v : 18 + 49*v);
+      const curl = t * t * (electric ? 3 : 12) * Math.sin(4*i + seed);
+      const cx = x + ca * dist + curl, cy = y + sa * dist + t*t*(jade ? 22 : 14);
       if (electric) {
         let px = x, py = y;
         for (let j = 1; j <= 4; j++) {
@@ -171,7 +172,7 @@ export class ImpactSystem {
         }
         continue;
       }
-      const len = (jade ? 4 + 5*v : 8 + 10*v) * (1 - .75*t);
+      const len = (jade ? 5 + 5*v : 12 + 15*v) * (1 - .75*t);
       const width = jade ? 3.7 + Math.sin(age * 48 + i) * 1.7 : 1.4 + v;
       const ax = cx - len*ca, ay = cy - len*sa;
       const bx = cx + len*.6*ca, by = cy + len*.6*sa;

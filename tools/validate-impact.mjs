@@ -189,8 +189,11 @@ assert.deepEqual(particleProbe(1),particleProbe(2),'粒子密度改变了亮鳞�
 // 三步模拟才提交一帧时，不可等到绘制才让火星、烟雾和受击节流开始计时。
 start();
 const target = w.spawn({sprite:'e_hornet',hp:100, noCollide:true},380,270);
-const contact = [];
-renderer.impact = {scar(){},hit(_x,_y,source,age){if (source==='red') contact.push(age);}};
+const contact = [], scorches = [];
+renderer.impact = {
+  scar(x,y){scorches.push({x,y});},
+  hit(x,y,source,age){if (source==='red') contact.push({x,y,age});},
+};
 tick();
 w.damage(target, 2, 380, 260, true, 'red');
 tick(3);
@@ -198,5 +201,10 @@ w.fx.drawDamage(target,w.t);
 close(renderer.partLow.time,w.time);
 close(renderer.partHigh.time,w.time);
 assert.equal(contact.length,1);
-close(contact[0],.05);
+close(contact[0].age,.05);
+target.x+=32; target.y-=14;
+w.fx.drawDamage(target,w.t);
+close(scorches[1].x-scorches[0].x,32);
+close(scorches[1].y-scorches[0].y,-14);
+assert.deepEqual(contact[1],{x:380,y:260,age:contact[0].age},'已经溅出的火星跟着机体移动');
 console.log('不同画质的实战随机数一致，合帧受击时钟通过。');

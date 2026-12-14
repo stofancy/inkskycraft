@@ -8,7 +8,10 @@ import { PLAY_W, type DamageSource, type GameAudio } from '../types';
 import type { Fx, ExplosionPalette } from './api';
 import { INK_DRY, wetCut, type Enemy, type ExplosionSize } from './enemy';
 
-interface Scar { x: number; y: number; angle: number; size: number; source: DamageSource; time: number; blocked: boolean }
+interface Scar {
+  x: number; y: number; hitX: number; hitY: number;
+  angle: number; size: number; source: DamageSource; time: number; blocked: boolean;
+}
 interface DamageState { scars: Scar[]; next: Partial<Record<DamageSource, number>> }
 type RGB = [number, number, number];
 
@@ -184,9 +187,12 @@ export class FxSystem implements Fx {
       const s = state.scars[i];
       if (s.source === source && s.blocked === blocked && (s.x - lx) ** 2 + (s.y - ly) ** 2 < 144) { existing = s; break; }
     }
-    if (existing) { existing.time = now; existing.size = Math.min(18, existing.size + Math.max(0, actualAmount) * 0.12); }
-    else {
-      state.scars.push({ x: lx, y: ly, angle: this.rr(-1, 1), size: blocked ? 6 : Math.min(16, 7 + actualAmount * 0.6), source, time: now, blocked });
+    if (existing) {
+      existing.x = lx; existing.y = ly; existing.time = now;
+      existing.hitX = x; existing.hitY = y;
+      existing.size = Math.min(18, existing.size + Math.max(0, actualAmount) * 0.12);
+    } else {
+      state.scars.push({ x: lx, y: ly, hitX:x, hitY:y, angle: this.rr(-1, 1), size: blocked ? 6 : Math.min(16, 7 + actualAmount * 0.6), source, time: now, blocked });
       if (state.scars.length > 12) state.scars.shift();
     }
     if (!blocked && actualAmount > 0 && this.rng.next() < 0.28) {
@@ -238,7 +244,14 @@ export class FxSystem implements Fx {
       const dx = s.x * enemy.scaleX, dy = s.y * enemy.scaleY;
       const x = enemy.x + dx * cs - dy * sn, y = enemy.y + dx * sn + dy * cs;
       if (!s.blocked) this.r.impact.scar(x, y, enemy.angle + s.angle, s.size, s.source, Math.exp(-age * 3.5), enemy.alpha * 0.85);
-      this.r.impact.hit(x, y, s.source, age, s.blocked, enemy.alpha, s.angle + s.time * 3.7, this.motion.matches);
+      if (age > .23) continue;
+      // 灼痕和亮边跟随甲片，已经飞离的碎屑从命中当时的世界坐标抛出。
+      const seed = s.angle + (s.time * 3.7) % 256;
+      const kind = s.blocked ? 0 : s.source === 'red' ? 1 : s.source === 'blue' ? 2 : s.source === 'purple' ? 3 : 4;
+      const size = (s.blocked ? 32 : (kind === 4 ? 26 : 43) + s.size) * (this.motion.matches ? .74 : 1);
+      const brightness = enemy.alpha * (this.motion.matches ? .42 : 1);
+      this.r.ribbonMid.line(x-size, y, x+size, y, size, RS.Contact, kind, seed, age/.23, brightness);
+      this.r.impact.hit(s.hitX, s.hitY, s.source, age, s.blocked, enemy.alpha, seed, this.motion.matches);
     }
   }
 

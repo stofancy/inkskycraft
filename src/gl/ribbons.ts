@@ -1,6 +1,7 @@
 // 动态光带：每段一个四角实例；拐点共享法线，光源仍按中心线记录。
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL } from './util';
+import { CONTACT_FS } from './contact';
 
 export enum RS {
   AuraFire = 11,     // 朱雀羽流
@@ -13,6 +14,7 @@ export enum RS {
   InkWall = 23,    // 保留原笔锋的接弹墨墙
   InkDrop = 24,    // 起笔积墨与散点
   InkWash = 25,    // 宣纸渗墨
+  Contact = 26,    // 受击点的短促火舌、水花和电离
   Beam = 0,        // 激光（加色）
   Wall = 1,        // 招式描金
   Brush = 2,       // 招式朱砂飞白
@@ -59,13 +61,16 @@ out vec4 o;
 float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y); }
+${CONTACT_FS}
 void main() {
   float v = vUV.y;
   float u = vUV.x;
   int s = int(vStyle + 0.5);
   vec3 c = vCol.rgb;
   float A = vCol.a;
-  if (s == 25) {
+  if (s == 26) {
+    o = contactLight(vec2(2.*u/max(vLen,1.) - 1., v), c, A);
+  } else if (s == 25) {
     float x = u + c.r;
     // 两层流痕在纸纤维处断续。水的外沿比饱墨走得更远，干后留下不完整的墨线。
     float swirl = noise(vec2(x * .016, v * 2.)) - .5;

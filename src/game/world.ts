@@ -775,7 +775,9 @@ export class World implements G {
     }
     if (primary) this.lastWeaponTarget = e;
     e.lastDamageSource = source;
-    this.fx.onDamage(e, source, x, y, actual);
+    // 同一束光穿过多节龙身时只在实扣的接触处喷出火星。
+    const paid = Math.max(0, before - Math.max(0, pool.hp));
+    if (paid > 0) this.fx.onDamage(e, source, x, y, paid);
     if (primary && !quiet) this.combos.record('shoot', source);
     const big = !!(e.def.boss || e.parent || e.radius > 60);
     // 光束和雷弧逐帧结算。亮点和裂纹由 onDamage 留在接触处，机体保留纸纹和弱点颜色。
