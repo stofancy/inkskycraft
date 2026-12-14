@@ -184,7 +184,7 @@ export class Riposte {
       const distance = Math.hypot(dx, dy), step = dt * Math.min(1550, 700 + 1700 * d.age);
       if (distance <= step + (d.core ? 19 : d.target.radius * .55)) {
         if (d.core) w.bridge?.openCore();
-        w.damage(d.target, d.power, d.x, d.y, true, 'ink');
+        w.damage(d.target, d.power, d.x, d.y, true, 'ink', 'counter');
         w.fx.burst(d.x, d.y, 4, 110, [.4, 2, 1.4], .18);
         continue;
       }

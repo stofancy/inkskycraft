@@ -81,7 +81,8 @@ try {
       const chain=w.chain, xp=w.progression.brushXP;
       for(let k=0;k<64;k++)w.tick(1/60);
       const total=boss.maxHp-boss.hp;
-      for(let k=0;k<24;k++)w.tick(1/60);
+      // 等朱痕完全退去，以真实战斗时钟为准。
+      for(let k=0;k<180 && boss.cut && boss.cut.until>=w.t;k++)w.tick(1/60);
       const delta=()=>{const hp=boss.hp;stroke();return hp-boss.hp;};
       const fresh = delta(), damp = delta();
       boss.data.shotArmor=1.6;
@@ -199,7 +200,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(result.retraced, result.once);
   const [impact,armored,plain,exposed,charging,again]=result.coreFire;
-  assert.ok(Math.abs(impact-260*.32)<1e-5 && Math.abs(armored-plain*.52)<1e-4,'收甲只减轻灼伤，不减落印');
+  assert.ok(Math.abs(impact-260*.23)<1e-5 && Math.abs(armored-plain*.52)<1e-4,'收甲只减轻灼伤，不减落印');
   assert.ok(exposed>plain && charging===exposed && again===armored,'留圈应跟随首领每次开合和蓄力');
   assert.ok(result.partFire[1]>0 && result.partFire[1]===result.partFire[2],'拆除机关不受本体收甲影响');
   const [fresh,held,leaving,far,ring,near]=result.catches;
@@ -212,7 +213,7 @@ try {
   assert.deepEqual(result.surge.slice(0,4),[6,5,0,0]);
   assert.ok(result.surge[4]>6*near[4] && result.surge[4]<260);
   const {shortCut,fullCut,drum,latch} = result;
-  assert.ok(fullCut[1]>fullCut[0]*2.9 && fullCut[1]<100, '完整一挥应有两道回笔');
+  assert.ok(Math.abs(fullCut[1]-fullCut[0]*2.2)<.01 && fullCut[1]<100, '完整一挥应有两道回笔');
   assert.ok(shortCut.every((n,i)=>n>0 && n<fullCut[i]*.22), '极短划不能靠回笔取得全额伤害');
   assert.ok(drum[0]>0 && drum[0]<80 && latch[0]===160, '收甲的笔伤与圈锁破招分开');
   const {spaced,smeared,taps}=result;
@@ -220,7 +221,7 @@ try {
   assert.equal(smeared.chain,spaced.chain);
   assert.ok(smeared.xp<spaced.xp*1.15 && smeared.xp>=spaced.xp);
   assert.ok(spaced.grace>0 && !smeared.grace,'连划不能刷新护身');
-  assert.ok(smeared.fresh>20 && smeared.damp<smeared.fresh*.1 && smeared.opened>smeared.fresh);
+  assert.ok(Math.abs(smeared.fresh-15.3)<.01 && smeared.damp<smeared.fresh*.1 && smeared.opened>smeared.fresh);
   const [probe,repeat,finish,next] = result.light;
   assert.ok(probe>0 && repeat<probe*.1 && finish>next*.8 && Math.abs(probe+finish-next)<.25,'试探短划、补斩或换阶段伤害错误');
   assert.ok(!taps[0] && taps[1]<.3 && taps[2]===1,'短划刷连击或经验');

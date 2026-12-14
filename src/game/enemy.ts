@@ -75,13 +75,16 @@ export function brushImpact(e: Enemy, closed = false): number {
   // 破绽时落笔更值。瞄准系数只影响枪弹，画笔不要求战机也飞到该列。
   const open = e.data.shotArmor > 1 || e.data.charging;
   // 小机关可以同时切到两三件，还会连带削减本体血量。圈封仍可单点破甲。
-  if (closed || e===hull) return open ? .62 : .32;
-  return open ? .21 : .105;
+  // 精准圈住独立机关，仍可在一次开瓣内断浪或分次卸翼。龙身多节只共用一条本体血条。
+  if (closed && e!==hull && !e.data.paperOwner) return open ? .62 : .32;
+  if (closed) return open ? .45 : .23;
+  if (e===hull) return open ? .34 : .17;
+  return open ? .145 : .075;
 }
 
 // 同一笔的正斩和两次回锋共享落墨时机。换目标、换阶段或主动抓住新破绽可以立即再斩。
 export interface Cut { angle: number; force: number; spread: number; struck: Map<Enemy,number> }
-export const INK_DRY = 1.65;
+export const INK_DRY = 2.1;
 
 export function wetCut(e:Enemy,t:number) {
   const ink=e.cut;

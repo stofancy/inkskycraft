@@ -157,7 +157,7 @@ const circle = [370, 410, 530, 410, 530, 590, 370, 590];
   assert.equal(shop.state.sealCharges, 2);
   w.trial = null;
   shop.onBrushRelease(circle, 0, 0, 0, [circle]);
-  w.enemies.push({ x: 450, y: 500, hp: 90, radius: 18 });
+  w.enemies.push({ x: 450, y: 500, hp: 90, radius: 18, def: {}, data: {} });
   w.bullets.list.push({ x: 450, y: 500 });
   g.update(.5);
   assert.equal(w.enemies[0].hp, 77);

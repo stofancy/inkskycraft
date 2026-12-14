@@ -193,7 +193,7 @@ for (const when of ['换桩','抬头','起扑','落地']) {
   if (when==='抬头') until(()=>e.data.charging);
   if (when==='起扑') until(()=>!e.data.tell);
   if (when==='落地') until(()=>e.data.shotArmor>1);
-  w.damage(e,e.hp-70,e.x,e.y,true,'ink');
+  w.damage(e,e.hp-50,e.x,e.y,true,'ink');
   drawSeal(w,e);
   assert.equal(e.hp,0);
   until(()=>w.nine.marks.length);

@@ -276,14 +276,17 @@ export class Mantra {
     if (target) this.inkAim = { color, target, until: w.playTime + LINK_WINDOW };
   }
 
-  private damage(e: Enemy, points: number, hit: Set<Enemy>, x = e.x, y = e.y): void {
+  private damage(e: Enemy, points: number, hit: Set<Enemy>, x = e.x, y = e.y, opening = false): void {
     const owner = this.owner(e);
     if (hit.has(owner)) return;
     // 纸龙的一整次施放指向正在拽船的爪或同一道封条。其余首领仍按实际接触点结算。
     const target: Enemy | null = owner.data.paperCastTarget ? owner.data.paperCastTarget(this.cast, e) : e;
     if (!target || (target !== e && (target.hp <= 0 || !this.w.targetable(target)))) return;
     hit.add(owner);
-    this.w.damage(target, points * this.cast!.power, target === e ? x : target.x, target === e ? y : target.y, true, 'ink', 'mantra');
+    // 泼墨先救险再择机进攻。实体机关仍可被反制，持续覆盖同一条首领血条只吃神兽一部分威力。
+    const core = !!owner.def.boss && target.def.sprite !== 'pd-register' && target.def.sprite !== 'pd-claw';
+    this.w.damage(target, points * this.cast!.power * (core && !opening ? .34 : 1),
+      target === e ? x : target.x, target === e ? y : target.y, true, 'ink', 'mantra');
   }
 
   private targets(): Enemy[] {
@@ -1131,7 +1134,7 @@ export class Mantra {
       w.fx.aberration(0.8);
       w.fx.shockwave(p.x, p.y, 900, 22, 1.1);
       w.clearBullets(true);
-      this.screenHits(15);
+      this.screenHits('release');
     }
     if (c.released) this.advanceAttacks(c, T);
     if (c.color === 'purple') {
@@ -1149,7 +1152,7 @@ export class Mantra {
     }
     if (!c.finished && T >= c.finishAt) {
       c.finished = true;
-      this.screenHits(40);
+      this.screenHits('finish');
       // 长路线有时只剩几帧保护，及时收掉白闪和扭曲，方便重新读弹。
       const strength = w.brush.reducedMotion ? .18 : clamp(p.bombT / .45, .2, 1);
       w.fx.flash(.26 * strength, this.th.flash);
@@ -1461,9 +1464,9 @@ export class Mantra {
     }
   }
 
-  private screenHits(points: number): void {
-    const hitKey = new Set<Enemy>();
-    for (const e of this.w.enemies) if (this.w.targetable(e)) this.damage(e, points, hitKey);
+  private screenHits(beat: 'release' | 'finish'): void {
+    const hitKey = new Set<Enemy>(), opening = beat==='release';
+    for (const e of this.w.enemies) if (this.w.targetable(e)) this.damage(e, opening ? 15 : 40, hitKey, e.x, e.y, opening);
   }
 
   /** 可见实体的轮廓采样；前后同一采样点之间的扫掠也参加命中。残影不参加。 */

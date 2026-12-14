@@ -135,14 +135,15 @@ export const Wingfort=ordinary('wingfort','e_wingfort',200,function*(e,g){
   for(const n of guns){
     n.data.weakWeapon='red';n.data.contentRole='part';n.data.linkTo=e.id;
   }
+  const warn=1.22; // 双翼依次中弹，正对领队时给后一翼也留出一轮拆炮时间。
   for(let k=0;k<3 && guns.some(n=>!n.dead);k++){
     // 首轮留中路，次轮把双炮间的缺口平移到玩家身侧，最后一轮回中。
     const shift=k===1 ? clamp(g.player.x+(g.player.x<450?65:-65))-450 : 0;
     const angle=Math.atan2(Math.max(460,g.player.y-275),shift);
     for(const n of guns)if(!n.dead&&!n.sealed){
-      g.laser(n.x,n.y,angle,{warn:1.08,duration:.52,width:12,color:'amber',follow:n});
+      g.laser(n.x,n.y,angle,{warn,duration:.52,width:12,color:'amber',follow:n});
     }
-    yield* g.until(()=>guns.every(n=>n.dead),1.08*g.difficulty.warn+.85);
+    yield* g.until(()=>guns.every(n=>n.dead),warn*g.difficulty.warn+.85);
   }
   // 拆掉双炮立即解除压制；不必等空舰把剩余轮次走完。
   if(guns.every(n=>n.dead)){

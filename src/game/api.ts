@@ -3,6 +3,7 @@ import type { Rng } from '../core/math';
 import type { Co } from '../core/tasks';
 import type { DialogueActor, MusicId, Sfx, SoundOptions } from '../types';
 import type { DamageSource } from '../types';
+import type { HitKind } from './combat-log';
 import type { DiffCfg } from '../core/difficulty';
 import type { Bullet, BulletStyle } from './bullets';
 import type { Enemy, EnemyDef, ExplosionSize, ItemKind } from './enemy';
@@ -150,7 +151,7 @@ export interface G {
   liveEnemies(): readonly Enemy[];
   /** 等待直到没有存活的非地面敌人（或超时）。 */
   waitClear(timeout?: number): Co;
-  damage(e: Enemy, amount: number, x?: number, y?: number, quiet?: boolean, source?: DamageSource): void;
+  damage(e: Enemy, amount: number, x?: number, y?: number, quiet?: boolean, source?: DamageSource, kind?: HitKind): void;
   remove(e: Enemy): void;
 
   // ---------- 子弹 ----------

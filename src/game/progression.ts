@@ -7,7 +7,7 @@ import { brushImpact, cutPower, salvoTarget, type Cut, type Enemy } from './enem
 import { clamp, extractLoops, segDist2, pointInPoly, polyBounds, type PolyBounds } from '../core/math';
 
 export type DamageSource = 'red' | 'blue' | 'purple' | 'ink' | 'companion' | 'neutral';
-export type CombatWorld = Omit<World, 'damage'> & { damage(e: Enemy, amount: number, x?: number, y?: number, quiet?: boolean, source?: DamageSource): void };
+export type CombatWorld = World;
 export interface Talent { id: string; name: string; route: string; description: string; requires?: string; requiresAny?: string[]; exclusive?: string; preview: string; icon: string; max: number }
 
 export const TALENTS: Talent[] = [
@@ -267,7 +267,7 @@ export class Progression {
     if (!p.alive || !this.trigger('R4', 2)) return;
     const y = p.y - 24;
     const slope = clamp((target.x - p.x) / Math.max(1, y - target.y), -1, 1);
-    this.sweep([p.x, y, p.x + slope * (y + 40), -40], 0, .2, 10 + p.power * 1.25, [2, .38, .08], RS.Brush);
+    this.sweep([p.x, y, p.x + slope * (y + 40), -40], 0, .2, 7 + p.power * .55, [2, .38, .08], RS.Brush);
   }
 
   onThunderHit(head: Enemy): void {
@@ -468,7 +468,10 @@ export class Progression {
             const dx = e.x - f.x, dy = e.y - f.y, rr = f.r + e.radius;
             if (dx * dx + dy * dy >= rr * rr) continue;
             if (f.pin) this.pinHits.add(e);
-            this.w.damage(e, f.damage * dt, e.x, e.y, true, f.source);
+            // 定点与随行墨池铺场、消弹，不能用一次落池持续磨光整管首领血。
+            const pool = f.follow !== undefined;
+            const scale = salvoTarget(e).def.boss ? (pool ? .22 : .42) : 1;
+            this.w.damage(e, f.damage * dt * scale, e.x, e.y, true, f.source, pool ? 'mantra' : f.source);
           }
         }
         if (f.clear) {
@@ -527,9 +530,10 @@ export class Progression {
             const first = chain && !e.seen.size;
             e.seen.add(key);
             const power = e.cut ? cutPower(target,this.w.t,e.cut) : 1;
-            const damage = brush ? e.damage * power * brushImpact(target) : first ? 12 : e.gift && key.def.boss ? 9 : e.damage;
+            const damage = brush ? e.damage * power * brushImpact(target) * (salvoTarget(target).def.boss ? .6 : 1) : first ? 12 : e.gift && key.def.boss ? 9 : e.damage;
             const hp=target.hp;
-            this.w.damage(target, damage, target.x, target.y, true, brush ? 'ink' : 'neutral');
+            this.w.damage(target, damage, target.x, target.y, true, brush ? 'ink' : 'neutral',
+              brush ? 'ink' : chain ? 'purple' : e.gift ? 'neutral' : 'red');
             if (e.gift && target.hp<hp) this.w.nine?.recordContact(e.gift.form);
             this.w.fx.hit(target.x, target.y, e.color, chain && !first ? 10 : 6);
             if (chain && e.seen.size === 2) this.w.audio.sfx('thunder', { vol: .28 });
