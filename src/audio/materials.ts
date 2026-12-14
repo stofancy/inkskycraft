@@ -40,7 +40,7 @@ export const VOICE_EVENTS: Record<string, string[]> = {
 
 export const TAKES = {
   shot_red: 4, shot_blue: 4, shot_purple: 4, hit: 4, hit_blue: 4, hit_purple: 4, hit_armor: 4, ricochet: 4,
-  salvo: 2, fracture: 2, bronze: 2, hinge: 2, pearl: 2, surf: 2, thunder_drum: 2, wingbeat: 2, inhale: 1, jaws: 1,
+  salvo: 2, fracture: 2, bronze: 2, hinge: 2, pearl: 2, surf: 2, thunder_drum: 2, wingbeat: 2, lion: 2, inhale: 1, jaws: 1,
   explode_s: 4, explode_m: 3, explode_l: 3, explode_boss: 1, slash: 3, graze: 3, item: 3,
   brush_start: 2, brush_release: 2, brush_loop: 1, menu_move: 2, menu_ok: 1, menu_back: 1,
   lamp: 3, festival: 3,
@@ -61,7 +61,7 @@ export type Effect = Exclude<Sfx, `move:${string}` | `companion:${string}` | `bo
   | 'boss:cloud_tow' | 'boss:boat_free' | 'boss:light_street' | 'boss:bridge_break' | 'boss:bridge_splash'
   | 'boss:join_wings' | 'boss:return_names' | 'boss:bind_sky'
   | 'boss:bronze' | 'boss:hinge' | 'boss:pearl' | 'boss:surf'
-  | 'boss:drum' | 'boss:wingbeat' | 'boss:inhale' | 'boss:jaws'
+  | 'boss:lion' | 'boss:drum' | 'boss:wingbeat' | 'boss:inhale' | 'boss:jaws'
   | `boss:${Extract<Clip, `paper_${string}`>}`;
 export const EFFECTS: Record<Effect, Clip> = {
   shot_red: 'shot_red', shot_blue: 'shot_blue', shot_purple: 'shot_purple', missile: 'shot_purple',
@@ -82,7 +82,7 @@ export const EFFECTS: Record<Effect, Clip> = {
   'boss:bridge_break': 'bridge_break', 'boss:bridge_splash': 'water',
   'boss:join_wings': 'join_wings', 'boss:return_names': 'return_names', 'boss:bind_sky': 'bind_sky',
   'boss:bronze': 'bronze', 'boss:hinge': 'hinge', 'boss:pearl': 'pearl', 'boss:surf': 'surf',
-  'boss:drum': 'thunder_drum', 'boss:wingbeat': 'wingbeat', 'boss:inhale': 'inhale', 'boss:jaws': 'jaws',
+  'boss:lion': 'lion', 'boss:drum': 'thunder_drum', 'boss:wingbeat': 'wingbeat', 'boss:inhale': 'inhale', 'boss:jaws': 'jaws',
   brush_start: 'brush_start', brush_release: 'brush_release', bullet_time: 'bullet_time',
   slash: 'slash', seal: 'seal', roar: 'roar', ricochet: 'ricochet', rush: 'rush',
   lamp: 'lamp', festival: 'festival',

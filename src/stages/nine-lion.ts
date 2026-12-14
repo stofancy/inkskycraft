@@ -154,7 +154,7 @@ export function* lionDance(g: G, e: Enemy, side: number, counter: () => void, ra
         g.sfx('counter_success');
         yield* e.moveBy(0, 58, .16);
       } else {
-        g.sfx('rush', { vol: .62 });
+        g.sfx('boss:lion', { pan: (lane - 450) / 530 });
         yield* e.moveTo(lane, 586, .37, 'inQuad');
       }
       // 诱它扑空就没有追球，能立刻回中。贴身时只保留机体碰撞。
