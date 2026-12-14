@@ -183,6 +183,17 @@ try {
         '贴边按指引射印无效 '+[weapon,dir,diff]);
     }
 
+    // 印举到头顶、尚未向侧面展开时会和上行姓名重合。满级横划及两次回锋只该磨绳。
+    const raised=start(3,'normal',1,{brushPower:5,passives:['W1','W4']}).register;
+    until(()=>!p.entering,'未进入战场');
+    hold(64,'ArrowUp');
+    until(()=>raised.canTrace,'没有举印');
+    const seal=raised.stamp, intact=seal.hp, row=raised.rows[0].part;
+    check(Math.hypot(seal.x-row.x,seal.y-row.y)<20 && !raised.progress,'没让待展官印与名字重合 '+[seal.x,seal.y,row.x,row.y]);
+    draw(t=>[row.x-105+210*t,row.y]);
+    step(34);
+    check(row.hp<row.maxHp && seal.hp===intact,'横划或回锋误伤待展官印 '+[intact,seal.hp]);
+
     // 贴近名册只横划名字，不再顺带磨掉旁边的官印。满级回锋也须留在笔路上。
     const near=start(3,'normal',1,{brushPower:5,passives:['W1','W4']}).register;
     until(()=>!p.entering,'未进入战场');

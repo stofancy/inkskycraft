@@ -170,7 +170,9 @@ export class PaperRegister {
     this.stamp.phaseLock = true;
     // 飞出时的官印会穿过名册，削绳的直笔不应在这里顺带击破官印。圈印仍是立即拦截。
     const seal = this.stamp;
-    seal.data.applyDamage = (damage:number, source:DamageSource) => {
+    seal.data.applyDamage = (damage:number, source:DamageSource, _x:number, _y:number, kind:HitKind) => {
+      // 举印时它会遮住名签。横斩和回锋留在卷上，描圈仍由印迹判定，泼墨与返矢各走原判定。
+      if (kind==='ink' && this.lit===1 && !seal.data.front && w.t-this.stampAt<LOCK+UNFOLD) return;
       // 墨墙送回的返矢同样会自动找印。未转到印面前只伤边框，圈住本体仍直接夺印。
       const open=this.canTrace && (this.lit===0 || seal.data.front);
       seal.hp -= source==='ink' ? damage*(open ? .24:.05) : damage;
