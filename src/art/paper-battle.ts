@@ -121,11 +121,48 @@ function sleeve(c:Ctx,b:PaperBattle) {
   if (b.warning||b.gripAt && !b.reboundAt) meter(c,z.x,z.y-37,84,p.hpFrac,danger);
 }
 
-// 激活的攻击部位一圈朱红，两节供穿行的软纸反向收边。
+// 两节软纸的接口就是穿行口。边缘沿龙骨分开，两笔青烟从缝里卷出来。
+function passage(c:Ctx,b:PaperBattle) {
+  const left=b.bodies[4], right=b.bodies[5], quiet=b.w.brush.reducedMotion;
+  const x=(left.x+right.x)*.5, y=(left.y+right.y)*.5;
+  const turn=Math.atan2(right.y-left.y,right.x-left.x)-Math.PI*.5;
+  const lift=quiet ? 1 : clamp((b.age-b.wind)/.35,0,1);
+  const open=1-(1-lift)**3, pulse=quiet ? 0 : Math.sin(b.w.t*7);
+  c.save(); c.translate(x,y); c.rotate(turn);
+  const gate=c.createLinearGradient(-114,0,114,0);
+  gate.addColorStop(0,'#17b99d00'); gate.addColorStop(.5,'#004a46a6'); gate.addColorStop(1,'#17b99d00');
+  for (const d of [-1,1]) {
+    c.save(); c.scale(d,d);
+    const h=28+44*open+pulse*3;
+    c.beginPath(); c.moveTo(-114,0); c.lineTo(-114,h+8);
+    c.quadraticCurveTo(-22,h-38,114,h+11); c.lineTo(114,0);
+    c.fillStyle=gate; c.fill();
+    c.beginPath(); c.moveTo(-106,h);
+    c.bezierCurveTo(-23,h-36,47,h+10,102,h-8);
+    c.bezierCurveTo(31,h+20,-26,h-18,-106,h);
+    c.fillStyle='#014846'; c.fill();
+    c.beginPath(); c.moveTo(-96,h);
+    c.bezierCurveTo(-33,h-32,23,h+10,99,h-8);
+    c.quadraticCurveTo(78,h+4,64,h-3);
+    c.bezierCurveTo(2,h-4,-31,h-21,-96,h);
+    c.fillStyle=mint; c.fill();
+    // 两边都能进。斜放的箭羽向开口收拢。
+    const a=67+12*pulse;
+    c.beginPath(); c.moveTo(a+24,-16); c.lineTo(a,0); c.lineTo(a+24,16);
+    c.lineTo(a+16,0); c.closePath();
+    c.fillStyle=mint; c.fill(); c.lineWidth=2.8; c.strokeStyle='#0b3534'; c.stroke();
+    c.restore();
+  }
+  c.restore();
+}
+
+// 让正在扫人的鳞片亮出朱边。留下甲面，近身才描出碰撞区域。
+
 function scales(c:Ctx,b:PaperBattle) {
   const {w,head,bodies,phase,move} = b;
   const weave = (move==='wall'||move==='coil') && (b.warning||b.active) && phase!==3;
-  const pulse = .5+.5*Math.cos(w.t*7);
+  const pulse = w.brush.reducedMotion ? .5 : .5+.5*Math.cos(w.t*7);
+  if (weave) passage(c,b);
   // 张口和护鳞掀开时，两瓣金箔贴住龙颊。扑击路线仍由红线指向旧机位。
   if ((head.frame===2 || b.exposed) && !head.invulnerable) {
     const inset = w.brush.reducedMotion ? 0 : 8*pulse;
@@ -142,12 +179,16 @@ function scales(c:Ctx,b:PaperBattle) {
   for (let i=0;i<bodies.length;i++) {
     const n=bodies[i], {x,y,scaleX:s} = n;
     if (n.data.danger) {
-      ring(c,x,y,31*s,danger);
-    } else if (weave && (i===4||i===5)) {
-      c.save();
-      c.translate(x,y);
-      c.rotate(n.angle);
-      for (const d of [-1,1]) arrow(c,d*(54+8*pulse),0,-d,mint);
+      const near=Math.hypot(w.player.x-x,w.player.y-y)<175;
+      c.save(); c.translate(x,y); c.rotate(n.angle); c.scale(s,s);
+      for (const side of [-1,1]) {
+        c.beginPath(); c.moveTo(side*22,-37);
+        c.quadraticCurveTo(side*54,-6,side*24,42);
+        c.quadraticCurveTo(side*37,0,side*22,-37);
+        c.fillStyle='#c7380b'; c.fill();
+        c.strokeStyle=near ? '#ffedb0' : '#ff864e'; c.lineWidth=2; c.stroke();
+      }
+      if (near) ring(c,0,0,n.radius*.55,danger);
       c.restore();
     } else if (n.data.warning || n.data.paperOpen && n.alpha>.5 && (phase<4 || n.data.hot && n.data.lampLeft>0)) {
       c.save();
@@ -186,14 +227,26 @@ function warning(c:Ctx,b:PaperBattle) {
     const {o,root}=b.tailPivot();
     c.beginPath(); c.arc(o.x,o.y,411,Math.PI/2-root-1.44,Math.PI/2-root+1.44);
     c.lineWidth=214; c.strokeStyle='#f87e3828'; c.stroke();
-    c.save(); c.setLineDash([16,11]); c.lineDashOffset=-w.t*53;
+    const inside=Math.abs(w.player.x-b.gap)<=75;
+    const flow=c.createLinearGradient(b.gap-75,0,b.gap+75,0);
+    const edge=inside ? '#55ffe874' : '#59ffe34f';
+    flow.addColorStop(0,edge); flow.addColorStop(.32,'#0e594825');
+    flow.addColorStop(.68,'#0e594825'); flow.addColorStop(1,edge);
+    c.fillStyle=flow; c.fillRect(b.gap-75,525,150,675);
+    const y=clamp(w.player.y,635,1115);
     for (const d of [-1,1]) {
       const x=b.gap+75*d;
+      c.save();
+      if (!inside) c.setLineDash([27,11]);
+      if (!w.brush.reducedMotion) c.lineDashOffset=w.t*71;
       c.beginPath(); c.moveTo(x,525); c.lineTo(x,1198); outline(c,mint,3);
+      c.restore();
+      if (!inside) {
+        arrow(c,x-d*24,y,-d,mint); arrow(c,x-d*11,y,-d,mint);
+      }
     }
-    c.restore();
-    for (const d of [-1,1]) arrow(c,b.gap+58*d,820,-d,mint);
-  } else if (b.warning && (move==='bite'||move==='cloud'||move==='coil'||move==='wall')) {
+  } else if (b.warning && (move==='coil'||move==='wall') ||
+      (b.warning||b.active) && (move==='bite'||move==='cloud')) {
     c.save();
     c.beginPath();
     if (move==='wall') {
@@ -210,7 +263,14 @@ function warning(c:Ctx,b:PaperBattle) {
     c.setLineDash([19,16]); c.lineDashOffset=-pct*128;
     outline(c,pct>.7?ivory:danger,4);
     c.restore();
-    if (move==='bite'||move==='cloud') ring(c,target.x,target.y,51+(1-pct)*30,danger);
+    if (move==='bite'||move==='cloud') {
+      c.save(); c.translate(target.x,target.y);
+      c.rotate(Math.atan2(target.y-b.launch.y,target.x-b.launch.x)-Math.PI*.5);
+      const radius=51+(1-pct)*30;
+      ring(c,0,0,radius,danger);
+      if (b.warning) for (const d of [-1,1]) arrow(c,d*(radius+28),0,d,ivory);
+      c.restore();
+    }
   }
 }
 

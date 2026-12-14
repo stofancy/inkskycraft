@@ -48,6 +48,7 @@ function vertebra(r:Renderer,b:PaperBattle,p:Enemy,i:number,t:number,motion:numb
   const breathing=t*4-i*.73;
   const roll=Math.sin(breathing)*.12*motion+Math.sin((i ? b.bodies[i-1] : b.head).angle-p.angle)*.24;
   const s=p.scaleX*(1+.032*motion*Math.sin(breathing)+p.squash*.23);
+  const rim=p.data.danger ? 1.3+.28*motion*Math.cos(breathing*2) : 0;
   const glow=Math.max(hot,warning ? .54 : 0)+ash;
   const flare=glow*(1.55+.23*Math.sin(t*16-i));
   m.pose(p.x,p.y,p.angle,s,ivory,p.alpha,p.flash*.42,ash);
@@ -68,7 +69,8 @@ function vertebra(r:Renderer,b:PaperBattle,p:Enemy,i:number,t:number,motion:numb
       const x=hinge+(span-hinge)*cs+sn*(fold*.31+lift*4)+ash*ash*36;
       const z=(hinge-span)*sn+fold*cs;
       const edge=flare*(1-q)**3*(1-.8*end*end);
-      m.point(.5+side*q*.5,1-v,side*x,end*52+ash*ash*17*side,z,edge,edge*.38,edge*.05);
+      const red=rim*q*q*(1-end*end*.8);
+      m.point(.5+side*q*.5,1-v,side*x,end*52+ash*ash*17*side,z,edge+red,edge*.38+red*.064,edge*.05);
     });
   }
 }

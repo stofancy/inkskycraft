@@ -495,11 +495,12 @@ export class PaperBattle extends PaperMotion {
     if (phase===3) return;
     if (harbor.chain?.cut===Infinity) h.data.hudHint = '横划锁链，或射爪救云梭';
     else if (this.gripAt && !this.reboundAt && move==='claw') h.data.hudHint = '向外飞，挣开龙爪';
-    else if ((this.warning||this.active) && move==='tail') h.data.hudHint = '避开龙尾，飞入青线间';
-    else if ((this.warning||this.active) && (move==='wall'||move==='coil')) h.data.hudHint = '从淡青色龙节间穿过';
+    else if ((this.warning||this.active) && move==='tail') h.data.hudHint =
+      Math.abs(this.w.player.x-this.gap)<=75 ? '已避开龙尾 · 提防敌弹' : '避开龙尾，飞入青线间';
+    else if ((this.warning||this.active) && (move==='wall'||move==='coil')) h.data.hudHint = move==='wall' ? '避开斜扫，青缝可穿' : '避开盘身，青缝可穿';
     else if (this.warning && move==='claw') h.data.hudHint = '离开爪下红圈';
     else if (this.shadow) h.data.hudHint = '纸龙潜云 · 离开原位';
-    else if ((this.warning||this.active) && (move==='cloud'||move==='bite')) h.data.hudHint = '避开龙口扑击';
+    else if ((this.warning||this.active) && (move==='cloud'||move==='bite')) h.data.hudHint = '飞出朱线，避开龙口';
     else if (h.frame===2) h.data.hudHint = '龙口张开 · 瞄准金颊';
     else if (this.exposed) h.data.hudHint = phase===4 ? '火星已熄 · 追打金色龙首' : '护鳞已破 · 追打金色龙首';
     else if (phase===4) h.data.hudHint = this.w.t-this.phaseAt>48 ? '击破夺宝 · 撑过也能学招' : '追打金色龙节 · 破灯熄火';
