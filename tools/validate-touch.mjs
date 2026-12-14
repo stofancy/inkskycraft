@@ -143,6 +143,24 @@ try {
   await foreground.close();
   report.checks.push('切到后台并返回，飞行与画笔均停止');
 
+  const live = '.scr:not([aria-hidden]) ';
+  const panel = live + '.control-panel';
+  const row = async label => {
+    const rows = await page.$$(panel + ' .mi');
+    const labels = await page.$$eval(panel + ' .mi .ml',els=>els.map(el=>el.textContent.replace(/\s/g,'')));
+    const target = rows[labels.indexOf(label)];
+    assert.ok(target,'找不到'+label);
+    await target.tap();
+    await frame();
+  };
+  // 后台切换若先收到 blur 并绘制了一帧，会停在暂停页。这时按键已隐藏，提示仍是上一笔的状态。
+  if (await page.evaluate(()=>window.__game.state==='paused')) {
+    await page.waitForSelector(panel+'.pause-panel',{visible:true});
+    await row('继续');
+    await clear();
+  }
+  assert.equal(await page.evaluate(()=>window.__game.state),'playing');
+  await page.waitForSelector('.touch-deck:not([hidden])',{visible:true});
   assert.equal(await page.$eval('[data-touch=move] b',el=>el.textContent),'破阵','首次触屏默认单键破阵');
   await page.evaluate(()=>{
     const w=window.__game.world;
@@ -172,16 +190,6 @@ try {
   await dispatch('touchEnd');
   await clear();
   assert.equal(await page.$eval('.touch-deck',e=>e.hidden),true);
-  const live = '.scr:not([aria-hidden]) ';
-  const panel = live + '.control-panel';
-  const row = async label => {
-    const rows = await page.$$(panel + ' .mi');
-    const labels = await page.$$eval(panel + ' .mi .ml',els=>els.map(el=>el.textContent.replace(/\s/g,'')));
-    const target = rows[labels.indexOf(label)];
-    assert.ok(target,'找不到'+label);
-    await target.tap();
-    await frame();
-  };
   const back = async () => { await page.tap(panel+' .sheet-back'); await frame(); };
   const checkPage = async (name, width, selector) => {
     await page.waitForSelector(panel + selector,{visible:true,timeout:5000});
