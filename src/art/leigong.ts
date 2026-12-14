@@ -172,16 +172,6 @@ function hammer(c: Ctx, raised: number) {
   goldTrim(c,ell(0,0,19).path,1.7);
   plate(c,thunder,light,1.8);
 }
-function hammerGlow(c: Ctx, raised: number) {
-  c.translate(0,10);
-  plate(c,thunder,raised ? '#fff4a5' : '#b83b13',0);
-  if (raised) {
-    goldTrim(c,ell(0,0,19).path,2.4);
-    line(c,'M-36 -20V18 M36 -20V18','#ff9d43',3);
-    line(c,'M-18 -18L-10 -24H10L18 -18M-18 18L-10 24H10L18 18','#ff9d43',2);
-  }
-}
-
 // 只让软绶随风，硬甲、锤头和下面的雷柱共用同一套刚性挂点。
 function sash(c: Ctx) {
   const p = plate(c,'M-26 -49Q7 -53 5 -18Q5 13 32 8Q11 20 8 11Q10 32 26 47Q-8 40 -8 -8Q-6 -33 -26 -38Z',
@@ -193,17 +183,23 @@ function sash(c: Ctx) {
 }
 
 export const LEIGONG_SPRITES: SpriteDef[] = [
-  { id:'m_leigong',w:404,h:264,radius:90,draw:guardian,
-    anchors:{hammerL:[-128,98],hammerR:[128,98],core:[0,88],sash:[151,4]},
+  { id:'m_leigong',w:546,h:350,radius:90,draw:guardian,
+    image:'art/bosses/ch3/thunder.webp',
+    anchors:{hammerL:[-128,98],hammerR:[128,98],core:[0,82],sash:[151,4]},
     glow(c) {
-      for(const side of [-1,1]) glowDot(c,26*side,-14,8,'#ff801f');
-      glowDot(c,0,-56,9,'#961ed0');
+      for(const side of [-1,1]) glowDot(c,24*side,-60,9,'#ff801f',.72);
+      glowDot(c,0,-92,16,'#961ed0',.45);
     } },
   { id:'fx_leigong_sash',w:72,h:112,anchors:{root:[-25,-45]},draw:sash },
-  { id:'m_leigong_hammer',w:90,h:102,pivot:[0,10],radius:26.35,frames:2,draw:hammer,glow:hammerGlow },
-  { id:'m_leigong_drum',w:94,h:94,radius:35,draw:c=>drum(c,true),
+  { id:'m_leigong_hammer',w:128,h:136,pivot:[0,12],radius:26.35,draw:hammer,
+    image:'art/bosses/ch3/lion-mallet.webp',
     glow(c) {
-      glowDot(c,0,0,26,'#bd35ff');
-      goldTrim(c,ell(0,0,30).path,1.3);
+      for(const side of [-1,1]) glowDot(c,15*side,-1,5,'#ffb412',.5);
+      glowDot(c,0,30,13,'#ff6912',.36);
+    } },
+  { id:'m_leigong_drum',w:126,h:126,radius:35,draw:c=>drum(c,true),
+    image:'art/bosses/ch3/thunder-drum.webp',
+    glow(c) {
+      glowDot(c,0,9,26,'#bd35ff',.43);
     } },
 ];

@@ -2,8 +2,9 @@
 import { clamp } from '../core/math';
 import type { Enemy } from '../game/enemy';
 import type { Relief } from '../gl/relief';
+import { skyParts } from './heaven-rig';
 
-type Part = (surface:Relief, piece:Enemy, motion:number) => void;
+export type Part = (surface:Relief, piece:Enemy, motion:number, clock:number) => void;
 const sq = (x:number) => x*x;
 const unit = (x:number) => clamp(x,0,1);
 
@@ -201,4 +202,5 @@ export const bossParts:Record<string,Part> = {
   b_mirage_body:gills,
   b_mirage_head:riverLord,
   b_mirage_pearl:pearl,
+  ...skyParts,
 };

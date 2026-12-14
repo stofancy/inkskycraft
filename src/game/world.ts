@@ -1032,7 +1032,7 @@ export class World implements G {
         const shape = bossParts[e.def.sprite];
         if (shape) {
           r.relief.pose(ex,ey,e.angle,sx,[cr,cg,cb],e.alpha,e.flash*.6,0,sy,glow*1.75);
-          shape(r.relief,e,this.brush.reducedMotion ? .25 : 1);
+          shape(r.relief,e,this.brush.reducedMotion ? .25 : 1,this.t);
         } else if (!dragon || (e!==dragon.head && e!==dragon.tail && e.def.sprite!=='pd-body'))
           r.air.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
       }

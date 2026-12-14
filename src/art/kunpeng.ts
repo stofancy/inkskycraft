@@ -177,7 +177,7 @@ function cloud(c: Ctx, x: number, y: number, angle: number, scale: number) {
   c.restore();
 }
 
-const eyeL: Pt = [-176, 210], mouth: Pt = [0, 288];
+const eyeL: Pt = [-210, 226], mouth: Pt = [0, 288];
 const finL: Pt = [-199, 200], finRoot: Pt = [75, -13];
 const wingL: Pt = [-90, 10], wingRoot: Pt = [151, 0];
 
@@ -524,19 +524,64 @@ function previewPeng(c: Ctx, glow: boolean) {
   pair(c, wingL, wingRoot, glow ? wingGlow : wing);
 }
 
+// 口腔深处的暗部先画在上下颌之间，波光和弯曲的须板另由口缘受光。
+function maw(c:Ctx) {
+  const water=c.createLinearGradient(0,-44,0,44);
+  for(const [at,color] of [[0,'#b3ffff'],[.08,'#178799'],[.24,'#092436'],[.46,'#090c1d'],[.68,'#071524'],[.89,'#145267'],[1,'#6ce9ff']] as const)
+    water.addColorStop(at,color);
+  c.fillStyle=water;c.fillRect(-196,-44,392,88);
+  for(let i=-39;i<=39;i++) {
+    const x=i*5, len=8+7*Math.cos(i*4.1);
+    c.beginPath();c.moveTo(x,-44);
+    c.quadraticCurveTo(x*.985,-39,x*.97,-34+len);
+    c.strokeStyle=i%3 ? '#91fffe88' : '#39c7cc88';
+    c.lineWidth=1.7;c.stroke();
+  }
+}
+
 export const KUNPENG_SPRITES: SpriteDef[] = [
+  { id:'fx_whale_throat',w:392,h:88,draw:maw },
+  { id:'fx_roc_gold',w:82,h:320,image:'art/bosses/ch3/gold-quill.webp' },
+  { id:'fx_roc_star',w:82,h:320,image:'art/bosses/ch3/star-quill.webp' },
   {
-    id: 'b_kun_body', w: 520, h: 720, radius: 180, draw: whale, glow: whaleGlow,
+    id: 'b_kun_body', w: 520, h: 720, radius: 180, draw: whale,
+    image:'art/bosses/ch3/heaven-whale.webp',
+    articulate(c,img) {
+      // 闭口时天城和眼眶随上颌，鳃褶从吸口红线的同一条边垂下。
+      const lip=Math.round(img.height*.81);
+      c.drawImage(img,0,0,img.width,lip,-260,-360,520,648);
+      c.drawImage(img,0,lip,img.width,img.height-lip,-260,288,520,72);
+      balance(c,108,.78,false);
+    },
+    glow(c) { balance(c,108,.78,true); },
     anchors: {
       finL, eyeL, mouth, blow: [0,113],
       gun1: [-104, 13], gun2: [104, 13], gun3: [-159, 44], gun4: [159, 44], gun5: [-205,261], gun6: [205,261],
     },
   },
-  { id: 'b_kun_fin', w: 200, h: 260, radius: 70, draw: fin, glow: finGlow, anchors: { root: finRoot } },
-  { id: 'b_kun_eye', w: 70, h: 70, radius: 30, draw: eye, glow: eyeGlow },
-  { id: 'b_peng_body', w: 300, h: 380, radius: 90, draw: roc, glow: rocGlow, anchors: { wingL, core: [0,136], beak: [0,174] } },
+  { id: 'b_kun_fin', w: 258, h: 224, radius: 70, draw: fin,
+    image:'art/bosses/ch3/crescent-fin.webp', anchors: { root: [94,22] } },
+  { id: 'b_kun_eye', w: 76, h: 76, radius: 30, draw: eye,
+    image:'art/bosses/ch3/eye.webp' },
+  { id: 'b_peng_body', w: 300, h: 380, radius: 90, draw: roc,
+    image:'art/bosses/ch3/crowned-roc.webp',
+    glow(c) {
+      glowDot(c,-26,69,11,'#ff9121',.51);
+      glowDot(c,36,69,11,'#ff9121',.51);
+    },
+    anchors: { wingL, core: [0,136], beak: [0,174] } },
   {
-    id: 'b_peng_wing', w: 380, h: 300, radius: 110, draw: wing, glow: wingGlow,
+    id: 'b_peng_wing', w: 380, h: 300, radius: 110, draw: wing,
+    image:'art/bosses/ch3/pinion.webp',
+    articulate(c,img) {
+      c.drawImage(img,-188,-118,359,240);
+      hub(c,.84,false);
+      for(const [x,y] of [guns[0],guns[2]]) rivet(c,x,y,10);
+    },
+    glow(c) {
+      hub(c,.84,true);
+      for(const [x,y] of [guns[0],guns[2]]) glowDot(c,x,y,12,'#ffbe44',.66);
+    },
     anchors: { root: wingRoot, gun1: guns[0], gun2: guns[1], gun3: guns[2] },
   },
   { id: 'preview_kun', w: 800, h: 740, draw: c => previewKun(c, false), glow: c => previewKun(c, true) },
