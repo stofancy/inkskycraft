@@ -63,7 +63,8 @@ const result = await record(() => {
       hold(f, right, 440, 476);
       hold(f, left, 570, 605);
       hold(f, 'Digit1', 617);
-      hold(f, right, 635, 655);
+      // 等第二次反噬在第 655 步结算再回中。提前折返会重新进入吸口，少一次反噬。
+      hold(f, right, 657, 677);
       hold(f, focus, 678, 721);
       hold(f, left, 740, 751);
       stroke(f, 772, 32, u => [92+705*u,631+32*Math.sin(Math.PI*u)]);
