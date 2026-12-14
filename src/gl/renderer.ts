@@ -18,6 +18,7 @@ import { RibbonBatch, RibbonRenderer } from './ribbons';
 import { River, type RiverFrame } from './river';
 import { GpuTimer, Lights, Scene3D, SceneTargets } from './scene3d';
 import { SpriteRenderer, type SpriteLayer } from './sprites';
+import { Relief } from './relief';
 import { ThunderSystem } from './thunder';
 import { ImpactSystem } from './impact';
 import { InkBursts } from './ink-bursts';
@@ -51,6 +52,7 @@ export class Renderer {
   readonly gl: GL;
   readonly atlas: Atlas;
   sprites!: SpriteRenderer;
+  relief!: Relief;
   bullets!: BulletRenderer;
   ribbons!: RibbonRenderer;
   fluid!: Fluid;
@@ -165,6 +167,7 @@ export class Renderer {
     const defs = extraSprites?.length ? [...ALL_SPRITES, ...extraSprites] : ALL_SPRITES;
     await this.atlas.build(defs, this.texScale, (p) => onProgress(p * 0.85), this.glowScale());
     this.sprites = new SpriteRenderer(gl, this.atlas);
+    this.relief = new Relief(gl, this.atlas);
     this.bullets = new BulletRenderer(gl);
     this.ribbons = new RibbonRenderer(gl);
     const ultra = settings.quality === 'ultra';
@@ -425,6 +428,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     if (this.bgId !== 'title') this.fluid.composite(time, 1.6);
     this.partLow.draw();
     // 6. 空中敌机 → 7. 碎片/火球/墨爆 → 8. 玩家与光带 → 9. 道具
+    this.relief.draw();
     S.draw(this.air);
     // 落笔在机甲表面，破裂的纸屑、火芯和来弹会盖过墨迹。仍在手里的笔留在最上层。
     this.ribbons.draw(this.ribbonInk, time);
