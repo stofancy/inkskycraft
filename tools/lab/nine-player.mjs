@@ -68,7 +68,9 @@ export function playNine(seed=1745,learn=true) {
           stroke(36,k=>[x+r*Math.sin(2*Math.PI*k),y-r*Math.cos(2*Math.PI*k)]);
           if(pen)log('圈令',wave+1,n.defeated,n.quota);
         }
-        if(lead&&!pen&&p.ink>.64 && frame-lastCut>100){
+        // 晓山尚未学传招。大队还没打够印时多留一次横斩机会，余墨仍够醒狮圈封。
+        const reserve=wave<2 && n.quota>=5 && n.defeated<n.quota ? .52 : .64;
+        if(lead&&!pen&&p.ink>reserve && frame-lastCut>100){
           const row=flock.filter(e=>Math.abs(e.y-lead.y)<92);
           if(row.length>=2 || elapsed>90){
             const x0=Math.max(10,Math.min(...row.map(e=>e.x))-80),x1=Math.min(890,Math.max(...row.map(e=>e.x))+80);
@@ -120,6 +122,11 @@ export function playNine(seed=1745,learn=true) {
             const x=art.id==='nine-twin'?900-b.x:b.x, y=b.y+(art.id==='nine-parasol'?135:0);
             stroke(22,k=>[Math.min(883,Math.max(17,x-135+270*k)),y+18*Math.sin(k*Math.PI)]);
           }
+        }
+        // 日蚀散去时金乌下沉，趁收翼圈住鸟心。先让三羽回击和上面的借招出手。
+        if(n.countered && b?.data.shotArmor>1 && w.targetable(b) && !pen && p.ink>.44 && frame-lastCut>100){
+          const {x,y}=b;
+          stroke(32,k=>[x+92*Math.sin(2*Math.PI*k),y+48+92*Math.cos(2*Math.PI*k)]);
         }
       }
       // 残机吃紧时用决死泼墨自救，保留约 0.2 秒反应时间。仍消耗实际库存。
