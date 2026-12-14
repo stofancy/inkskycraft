@@ -21,6 +21,21 @@ export const Hornet: EnemyDef = {
     const side: number = d.turn ?? (e.x < 450 ? 1 : -1);
     // 只转过一个弯。持续旋转会在屏幕里兜圈，下一批到场后仍不退。
     for (let t = 0; t < 1.02; t += g.dt) {
+      // 齐射后挨打，向外上翻一次，兜回原来的进攻方向。蓝束打中翼根就翻不起来。
+      if (d.bank && e.hp < e.maxHp) {
+        d.bank = false;
+        if (e.lastDamageSource !== d.weakWeapon) {
+          const heading = Math.atan2(e.vy, e.vx);
+          const outward = e.x < 180 ? 1 : e.x > 720 ? -1 : -side;
+          for (let u = 0; u < .48; u += g.dt) {
+            const arc = PI * u / .48;
+            e.vx = outward * 380 * Math.sin(arc);
+            e.vy = -360 * Math.cos(arc);
+            yield;
+          }
+          e.vel(heading, sp);
+        }
+      }
       e.vel(Math.atan2(e.vy, e.vx) - side * 1.5 * g.dt, sp);
       yield;
     }

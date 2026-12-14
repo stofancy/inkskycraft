@@ -12,10 +12,32 @@ function* exit(e:Enemy,g:G):Co { yield* g.wait(1);e.vel(-PI/2,160); }
 function def(kind:string,hp:number,ai:(e:Enemy,g:G)=>Co):EnemyDef {
   return {name:kind,sprite:`e_${kind}`,hp,score:hp*30,explosion:hp>=200?'l':hp>=60?'m':'s',ai};
 }
-export const Swallow=def('swallow',16,function*(e,g){
-  e.data.weakWeapon='blue';e.data.weakLabel='流 · 旧位急转';
-  e.vel(PI/2,230);yield* g.wait(.8);const tx=clamp(g.player.x);g.fx.charge(tx,430,22,.9,[.3,1,1]);yield* g.wait(.9);
-  yield* e.moveTo(tx,430,1.1);g.shoot(e.x,e.y,aim(e,g,1),190,{color:'cyan',shape:'rice'});e.vel(PI/2+(tx<450?.45:-.45),240);
+export const Swallow = def('swallow', 16, function*(e, g) {
+  e.data.weakWeapon = 'blue';
+  e.data.weakLabel = '流 · 旧位急转';
+  e.vel(PI / 2, 230);
+  yield* g.wait(.8);
+  const tx = clamp(g.player.x);
+  g.fx.charge(tx, 430, 22, .9, [.3, 1, 1]);
+  // 被追击时压翼绕开直线火力。标记不再追人，可提前守在原落点。
+  let bankAt = -1;
+  const side = e.x < 220 ? 1 : e.x > 680 ? -1 : e.x < tx ? -1 : 1;
+  for (let t = 0; t < .9; t += g.dt) {
+    if (e.data.bank && t < .5 && e.hp < e.maxHp) {
+      e.data.bank = false;
+      if (e.lastDamageSource !== e.data.weakWeapon) bankAt = t;
+    }
+    if (bankAt >= 0) {
+      const tilt = side * Math.sin(PI * Math.min(1, (t - bankAt) / .4));
+      e.vx = 460 * tilt;
+      e.angle = -.68 * tilt;
+    }
+    yield;
+  }
+  e.angle = 0;
+  yield* e.moveTo(tx, 430, 1.1);
+  g.shoot(e.x, e.y, aim(e, g, 1), 190, { color: 'cyan', shape: 'rice' });
+  e.vel(PI / 2 + (tx < 450 ? .45 : -.45), 240);
 });
 // 封印会暂停敌人协程，预警线由遭遇协程撤回，防止封住炮口后仍发射。
 export function* watchMountainBeams(e: Enemy): Co {
@@ -156,13 +178,28 @@ export const ArrayDisc = def('arraydisc', 126, function*(e, g) {
   }
   e.vel(-PI / 2, 165);
 });
-export const DartSkater=def('dartskater',22,function*(e,g){
-  yield* e.moveTo(e.x,280,1);
-  for(let k=0;k<3;k++){
-    if(e.data.fire!==false)g.shoot(e.x,e.y,aim(e,g,2),180,{color:'amber',shape:'petal',angVel:.65,life:5});
-    yield* e.moveBy(e.x<450?140:-140,65,1.1/g.difficulty.aggression);
+export const DartSkater = def('dartskater', 22, function*(e, g) {
+  yield* e.moveTo(e.x, 280, e.data.windup ? .56 : 1);
+  for (let k = 0; k < 3; k++) {
+    if (e.data.fire !== false) {
+      const angle = aim(e, g, 2);
+      let broken = false;
+      // 第一瓣停在水面蓄势，锁定此刻的机位。蓝束可打散花心，不补发。
+      if (!k && e.data.windup) {
+        const warn = .43;
+        g.fx.charge(e.x, e.y, 28, warn, [1.6, .82, .2]);
+        broken = e.lastDamageSource === e.data.weakWeapon;
+        for (let t = 0; t < warn; t += g.dt) {
+          yield;
+          broken ||= e.lastDamageSource === e.data.weakWeapon;
+        }
+        if (broken) g.fx.burst(e.x, e.y, 9, 96, [.2, 1, 1.1]);
+      }
+      if (!broken) g.shoot(e.x, e.y, angle, 180, { color: 'amber', shape: 'petal', angVel: .65, life: 5 });
+    }
+    yield* e.moveBy(e.x < 450 ? 140 : -140, 65, 1.1 / g.difficulty.aggression);
   }
-  e.vel(PI/2,190);
+  e.vel(PI / 2, 190);
 });
 // 钟舟先带一排僚机封路，再把后排调到玩家刚才避让的一边。
 // 横划能整排拆掉，钟舟被封或击落时，剩余僚机直接退回山口。

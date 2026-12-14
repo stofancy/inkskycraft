@@ -137,7 +137,7 @@ function* breakGate(g: G, guns: Enemy[]): Co {
 }
 
 function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co {
-  const { formation, leader, main, escort } = STAGE1_ENCOUNTERS[index];
+  const { chapter, formation, leader, main, escort } = STAGE1_ENCOUNTERS[index];
   const gate = formation === 'gate';
   // 收掉阵盘的慢弹。灯狐接管这一队的射击，玩家能从灯线上看清要先打谁。
   if (leader === LanternFox) g.clearBullets(false);
@@ -182,6 +182,12 @@ function* formationWave(g: G, index: number, count: number, supply?: Enemy): Co 
       e.data.turn = side;
       e.data.fireAt = .85;
       if (leader === LanternFox && j >= 0) e.data.fire = false;
+      // 铜道起，夹击与扇阵的飞蜂能翻身，横扫仍可一路扫掉。灯狐的僚机只听灯令。
+      if (chapter > 0 && leader !== LanternFox) {
+        if (def === Hornet && (formation === 'pincer' || formation === 'fan')) e.data.bank = true;
+        if (def === Swallow && formation !== 'tow') e.data.bank = true;
+        if (def === DartSkater) e.data.windup = true;
+      }
       e.data.volleys = 1;
       if (def === Chariot) e.data.crossfire = escort === Crane;
       if (def === InkSnail) e.data.sweep = formation === 'sweep';

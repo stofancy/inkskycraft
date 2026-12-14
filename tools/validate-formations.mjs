@@ -5,13 +5,14 @@ import { runnerImport } from 'vite';
 globalThis.WebGL2RenderingContext = {};
 globalThis.matchMedia = () => ({ matches: false });
 const entry = 'formationTests';
-const { module: { World, Game, DEFAULT_SETTINGS, ReplyDrill, STAGES, waves, stage1Checkpoint, waveCheckpoint, ALL_SPRITES, BULLET_SHAPES } } = await runnerImport(entry, {
+const { module: { World, Scope, Game, DEFAULT_SETTINGS, ReplyDrill, STAGES, waves, stage1Checkpoint, waveCheckpoint, ALL_SPRITES, BULLET_SHAPES } } = await runnerImport(entry, {
   configFile: false,
   plugins: [{
     name: entry,
     resolveId: id => id === entry ? entry : null,
     load: id => id === entry ? `
       export { World } from '/src/game/world.ts';
+      export { Scope } from '/src/core/tasks.ts';
       export { Game } from '/src/game/game.ts';
       export { DEFAULT_SETTINGS } from '/src/types.ts';
       export { ReplyDrill } from '/src/game/reply-drill.ts';
@@ -96,6 +97,58 @@ for (const [diff, expected] of Object.entries(budgets)) {
   });
   assert.deepEqual(totals, expected, diff);
   console.log(diff, '三幕普通本体', totals);
+}
+
+// 同种僚机逐只跟踪，不能把相邻飞蜂或下一排水黾的射击算进来。
+for (const [sprite, first, later] of [
+  ['e_hornet', 'E02', 'E04'], ['e_swallow', 'E02', 'E07'], ['e_dartskater', 'W07', 'E04'],
+]) {
+  const skater = sprite === 'e_dartskater', swallow = sprite === 'e_swallow';
+  for (const [cp, action] of [[first, skater ? 'blue' : 'red'], [later, 'none'], [later, 'red'], [later, 'blue'], [later, 'cut']]) {
+    const { w, tick, until } = enter(1, cp);
+    const label = [cp, sprite, action].join(' ');
+    const find = () => w.liveEnemies().find(n => n.def.sprite === sprite);
+    until(find);
+    const e = find(), shots = [], shoot = w.shoot.bind(w);
+    w.shoot = (...args) => {
+      if (Scope.current === e.scope) shots.push({ x: e.x, y: e.y });
+      return shoot(...args);
+    };
+    // 飞燕先锁住中路，随后玩家再换线。水黾在首瓣蓄势中，飞蜂尚未齐射。
+    until(() => e.age > (swallow ? .9 : .68));
+    w.player.x = e.x;
+    if (action === 'cut') {
+      cut(w, e);
+      assert(e.dead && !shots.length, label + ' 起手前应能横斩击破');
+      continue;
+    }
+    if (action === 'blue') {
+      w.player.setWeapon('blue');
+      w.player.autoFire = true;
+      until(() => e.hp < e.maxHp);
+      w.player.autoFire = false;
+      assert.equal(e.lastDamageSource, 'blue', label);
+    } else if (action === 'red') w.damage(e, 1, e.x, e.y, false, 'red');
+    assert(!e.dead && !shots.length, label);
+    let banks = 0, banking = false;
+    while (e.age < 3.6 && !e.dead && w.currentCheckpoint === cp) {
+      tick();
+      const moving = swallow ? !shots.length && Math.abs(e.vx) > 100 : e.vy < -200;
+      if (moving && !banking) banks++;
+      // 上翻结束后再命中，不能连续翻身拖住队伍。
+      if (!moving && banking && !skater) w.damage(e, 1, e.x, e.y, false, 'red');
+      banking = moving;
+    }
+    if (skater) {
+      const broken = action === 'blue' && cp === later;
+      assert.equal(shots.length, broken ? 2 : 3, label + ' 只打散第一瓣');
+      assert.equal(shots[0].y > 300, broken, label + ' 滑行后仍应开火');
+    } else {
+      assert.equal(banks, cp === later && action === 'red' ? 1 : 0, label + ' 翻身次数');
+      assert.equal(shots.length, 1, label + ' 不补发');
+      if (swallow) assert.equal(shots[0].x, 450, label + ' 应切回玩家旧位');
+    }
+  }
 }
 
 // 山道横划拆双炮。夹击阵盘只撤掉被斩的节点，横断整排才能引爆母盘。
