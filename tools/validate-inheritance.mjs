@@ -51,7 +51,12 @@ try {
     until(()=>w.bossE?.data.paperBattle?.phase===4);
     w.checkpointTarget='SPARROW';
     Object.assign(w.testOptions,{checkpoint:'SPARROW',bossPhase:1});
-    until(()=>w.inheriting,1800);
+    // 失控要先撑满整段。决死窗口暂停战斗时钟，再单独检查返巡与传招。
+    const dragon=w.bossE;
+    const limit=w.bossPhaseLimit;
+    until(()=>dragon.data.paperBattle.burning>=0, Math.ceil(60*(limit+p.startLives*p.deathbombWindow))+20);
+    if (dragon.data.bossResult!=='survived' || dragon.hp<=0) throw Error('停火没有保留纸龙返巡');
+    until(()=>w.inheriting,240);
     step(42);
     if (!w.paperDecoy.bond || w.brush.pointerDown(1,450,650)) throw Error('传招状态有误');
     g.render();
@@ -121,7 +126,8 @@ try {
     g.toTitle();
     g.onTestStart({chapter:1,checkpoint:'SPARROW',bossPhase:6,god:true,companions:[],passives:[]});
     p.autoFire=false;
-    until(()=>w.trial?.finale==='wings',1500);
+    until(()=>w.bossPhaseLimit>0);
+    until(()=>w.trial?.finale==='wings',Math.ceil(60*w.bossPhaseLimit)+180);
     check(w.bossE.data.exhausted && !w.bossE.data.brokePhase,'停火不应触发击破');
     const kills=w.kills, score=w.score;
     dispatchEvent(new KeyboardEvent('keydown',{code:'KeyC'}));

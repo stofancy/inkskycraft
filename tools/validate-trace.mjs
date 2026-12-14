@@ -29,13 +29,22 @@ try {
       g.onTestStart({chapter, checkpoint, bossPhase, god:false, fullInk:false, fullBombs:false,
         brushPower:1, bombLevel:1, companions:[], passives:[]});
       const tick = () => { g.input.poll(); g.update(1 / 60); };
-      let target;
-      for (let i = 0; i < 900; i++) {
+      let target, frames = 900;
+      // 铜雀的返光仍是实战，停火或击破后才进入接翼。其他四处直达描画。
+      if (checkpoint==='SPARROW') {
+        while (!w.bossPhaseLimit && frames-->0) tick();
+        if (!w.bossPhaseLimit) throw Error('未进入铜雀返光');
+        const p = w.player;
+        frames = Math.ceil(60*(w.bossPhaseLimit+p.startLives*p.deathbombWindow))+180;
+      }
+      while (frames-->0) {
         tick();
         target = w.trial ?? w.enemies.find(n => !n.dead && (n.data.cue === 'riverSeal' || n.data.storm === 'seal'))?.data;
         if (target && w.player.entering <= 0) break;
       }
-      if (!target) throw Error('未进入画圈阶段 ' + checkpoint);
+      if (!target || w.player.entering>0)
+        throw Error('未进入画圈阶段 '+[checkpoint,g.state,w.t,w.bossPhaseT,w.player.lives]);
+      if (checkpoint==='SPARROW' && target.finale!=='wings') throw Error('铜雀末笔未进入接翼');
       const key = (code, down) => dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', {code}));
       const press = down => {
         if (padMode) pad.buttons[7].value = +down;
