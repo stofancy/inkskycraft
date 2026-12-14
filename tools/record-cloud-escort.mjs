@@ -10,6 +10,26 @@ const result = await record(() => {
   const boat = () => w.enemies.find(e => !e.dead && e.data.cloudEscort);
   const beams = [];
   let ledger, phase = 0, frame = 0, route, entered, watched, joined;
+  let lift = 0, nextPen = 0, torn = 0;
+  // 像玩家一样原地按笔夺两枚印。印先回船或回机，朱结解开再划名字。
+  function freeShip() {
+    if (frame===lift) {
+      key('KeyC',false);
+      key('ArrowRight',false);
+    }
+    if (frame<nextPen) return;
+    if (ledger.canTrace && ledger.progress>.14 && ledger.counters<2) {
+      key('KeyC',true);
+      marks.push([time(),'圈印',ledger.counters+1]);
+      lift=frame+61;
+    } else if (ledger.counters===2 && !ledger.returning && ledger.left) {
+      key('KeyC',true);
+      key('ArrowRight',true);
+      marks.push([time(),'划名',ledger.left]);
+      lift=frame+21;
+    } else return;
+    nextPen=lift+9;
+  }
   function skipTo(checkpoint, bossPhase) {
     w.checkpointTarget = checkpoint;
     Object.assign(w.testOptions, { checkpoint, bossPhase });
@@ -42,17 +62,38 @@ const result = await record(() => {
     until(() => dragon()?.phase===4,'未进入失控');
     const dragonFight = dragon();
     p.autoFire = true;
-    for (let i=0;i<1600 && dragonFight.burning<0;i++) {
-      if (i===96 || i===400 || i===720) key('KeyX',true);
-      if (i===98 || i===402 || i===722) key('KeyX',false);
+    let steering, casting=false;
+    function fly(x) {
+      const direction=Math.abs(p.x-x)<4 ? null : x>p.x ? 'ArrowRight' : 'ArrowLeft';
+      if (steering!==direction) {
+        if (steering) key(steering,false);
+        if (direction) key(direction,true);
+        steering=direction;
+      }
+    }
+    for (let i=0;i<3000 && dragonFight.burning<0 && dragon()===dragonFight && g.state==='playing';i++) {
+      const b=dragonFight;
+      let x=Math.max(160,Math.min(740,b.head.x));
+      if ((b.move==='bite'||b.move==='cloud') && (b.warning||b.active)) x=b.target.x<450 ? 720 : 180;
+      if (b.move==='tail' && (b.warning||b.active)) x=b.gap;
+      fly(Math.abs(p.x-x)<30 ? p.x : x);
+      const cast=!!(p.bombs && !w.mantra.cast && (p.deathbombT>0 ||
+        p.bombs>1 && b.active && (b.move==='wall'||b.move==='fire')));
+      if (cast!==casting) key('KeyX',casting=cast);
       tick();
     }
+    fly(p.x);
     key('KeyX',false);
     p.autoFire = false;
     route = structuredClone(w.chapterPath.cloudShip);
     marks.push([time(),'离场',dragonFight.head.data.bossResult,route]);
     skipTo('SPARROW',2);
-    until(() => w.bossE?.def.sprite==='b_sparrow_body' && w.bossE.age>=1.17,'铜雀没有入场');
+    // 从失控结束的位置飞回中桩下方，不能假定追打过亮鳞后还在中线。
+    until(() => {
+      fly(450);
+      return w.bossE?.def.sprite==='b_sparrow_body' && w.bossE.age>=1.17;
+    },'铜雀没有入场');
+    fly(p.x);
   }
   rec.advance = stride => {
     for (let i=0;i<stride;i++) {
@@ -63,8 +104,9 @@ const result = await record(() => {
         ledger = dragon().register;
       } else if (frame===0) rec.preroll(relay,36);
       if (phase===0) {
-        stroke(frame-28,21,230,ledger.rows[0].part.y);
-        stroke(frame-59,21,230,ledger.rows[1].part.y);
+        freeShip();
+        if (ledger.tearing && !torn) torn=frame;
+        if (frame>910) throw Error('未能两次截印再划名 '+[ledger.counters,ledger.left,p.ink,g.state]);
       } else if (joined!==undefined) {
         const age = frame-joined;
         if (age===173 || age===207) key('ArrowRight',age===173);
@@ -84,7 +126,8 @@ const result = await record(() => {
         marks.push([time(),'挡光',beams.at(-1)]);
         watched = guard;
       }
-      if (++frame===(phase ? 420 : 150)) {
+      frame++;
+      if (phase ? frame===420 : torn && frame>=torn+53) {
         frame = 0;
         if (++phase===2) return true;
       }
@@ -93,15 +136,16 @@ const result = await record(() => {
   };
   rec.stats = () => ({
     crew:w.rescued, people:ledger.ship.data.crew, landed:w.chapterPath.bridgeCrew,
-    route, entered, beams, lives:p.lives, swift:ledger.swift, decoy:w.paperDecoy.state,
+    route, entered, beams, lives:p.lives, counters:ledger.counters, swift:ledger.swift, decoy:w.paperDecoy.state,
     pillars:w.liveEnemies().filter(e => e.data.weakLabel==='供墨桩').map(e => e.hpFrac),
   });
-}, 14);
+}, 24);
 
 assert.equal(result.crew,1);
 assert.deepEqual(result.entered.crew,result.people);
 assert.equal(result.people.length,result.crew);
 assert.equal(1<<result.people[0],result.landed);
+assert.equal(result.counters,2);
 assert.equal(result.swift,true);
 assert.equal(result.route.release,'swift');
 assert.equal(result.route.armor,result.entered.armor);
