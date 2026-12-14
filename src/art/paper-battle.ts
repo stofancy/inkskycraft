@@ -5,7 +5,7 @@ import { clamp, lerp, TAU } from '../core/math';
 import type { PaperBattle } from '../stages/paper-battle';
 import { cloudWings, crossesChain } from '../stages/paper-harbor';
 import { knots, strikesRow, ROW_HALF, STAMP_RADIUS, type PaperRegister } from '../stages/paper-register';
-import { artURL } from './images';
+import { handScroll } from './hand-scroll';
 import { drawCloudShip } from './paper-escort';
 import { drawPaperWake } from './paper-wake';
 import { dragonPass } from './dragon-rig';
@@ -256,13 +256,12 @@ function chain(c:Ctx,b:PaperBattle) {
   ring(c,ship.x,ship.y,72,danger,link.tow);
 }
 
-let parchment:HTMLImageElement | undefined;
-
 /** 让裂缝两侧沿同一条纸纤维分离。两枚名签另由战场精灵飞回各自的主人。 */
 function tearOrder(c:Ctx,r:PaperRegister) {
   const t = r.tearProgress, open = 1-(1-t)**3;
   if (t===1) return;
   const {x,y}=r.scroll;
+  const parchment=handScroll();
   const arc = r.w.brush.reducedMotion ? .3 : 1;
   for (const side of [-1,1]) {
     c.save();
@@ -278,7 +277,7 @@ function tearOrder(c:Ctx,r:PaperRegister) {
     c.lineTo(side*155,146);
     c.closePath();
     c.clip();
-    if (parchment?.naturalWidth) c.drawImage(parchment,-152,-143,304,286);
+    if (parchment.naturalWidth) c.drawImage(parchment,-152,-143,304,286);
     else {
       // 泼墨中途恢复页面、原画尚未解码时，保留纸边和卷轴的轮廓。
       const paper=c.createLinearGradient(0,-115,0,115);
@@ -541,10 +540,7 @@ export function drawPaperBattle(c:Ctx,w:World,e:Enemy) {
   const b:PaperBattle|undefined = e.data.paperBattle;
   const escort:CloudEscort|undefined = e.data.cloudEscort;
   // 放线时就准备图集同源的卷轴，抢在第一印前撕令也能接上原画。
-  if (!parchment && b && b.phase<4) {
-    parchment = new Image();
-    parchment.src = artURL('art/bosses/ch1/register/scroll.png');
-  }
+  if (b && b.phase<4) handScroll();
   const post = w.r.post, zoom = post.zoom + post.inkMode*.028;
   c.save();
   c.translate(450,600); c.scale(zoom,zoom); c.translate(-450-post.shake[0],-600-post.shake[1]);

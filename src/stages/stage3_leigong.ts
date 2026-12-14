@@ -336,7 +336,7 @@ export const Leigong: EnemyDef = {
     e.data.combatTargets = undefined;
     e.data.objective = false;
     if (broken) {
-      g.caption('雷公', '看原签。下城出墨，只为救急。', 2.4);
+      e.data.writ = {kind:'pledge', x:drum.x, y:drum.y, t:0};
       return;
     }
 

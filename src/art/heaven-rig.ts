@@ -13,7 +13,8 @@ const guardian:Part = (m,e,motion,t) => {
   const fork=raised?.data.fork;
   const pulse=fork ? unit((t-fork.start)/fork.warn) : 0;
   const roll=motion*(e.angle*.42+.068*Math.sin(e.age*3.8));
-  const brow=motion*(Math.sin(e.age*3.1)*.12+lift*.35-pulse*.51);
+  const bow=e.data.writ ? Math.sin(Math.PI*unit(e.data.writ.t/.49)) : 0;
+  const brow=motion*(Math.sin(e.age*3.1)*.12+lift*.35-pulse*.51-.54*bow);
   m.grid(e.info,0,32,26,(u,v)=>{
     const x=e.info.w*(u-.5),y=e.info.h*(v-.5),edge=Math.abs(x);
     const cheek=hill(x/116,(y+60)/101);

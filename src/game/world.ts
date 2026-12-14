@@ -19,7 +19,7 @@ import { BridgeRaid } from './bridge-raid';
 import type { ReturnTrip } from './return-trip';
 import type { NineRun } from './nine-run';
 import type { LanternRace } from './lantern-race';
-import { returnGuardian } from './departure';
+import { deliverWrit, returnGuardian } from './departure';
 import { Riposte } from './riposte';
 import { GrazeBurst } from './graze';
 import { Brush } from './brush';
@@ -102,7 +102,8 @@ export class World implements G {
   stageSealed = false;
   private arrival?: HudState['arrival'];
   get arrivalActive() { return !!this.arrival; }
-  get inheriting() { return this.arrival?.id === 'PAPER'; }
+  // 接过纸替身、原契或原签时仍可追拾掉落物，停火以免遮住卷面。
+  get inheriting() { return this.arrival?.id === 'PAPER' || !!this.bossE?.data.writ; }
   readonly progression: Progression;
   readonly companions: CompanionSystem;
   readonly combos: ComboSystem;
@@ -1607,6 +1608,14 @@ export class World implements G {
       this.arrival = { id: 'PAPER', progress: 0 };
       this.sfx('extend', { vol: .75 });
       while (this.inheriting) yield;
+      return;
+    }
+    if (e.data.writ) {
+      this.brush.interrupt();
+      while (this.mantra.cast) yield;
+      this.rewardBoss(e);
+      yield* deliverWrit(this,e,e.data.writ);
+      this.remove(e);
       return;
     }
     const departure = e.def.boss?.departure;

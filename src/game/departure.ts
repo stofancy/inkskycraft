@@ -94,3 +94,57 @@ export function* returnGuardian(w: World, body: Enemy, kind: Departure): Co {
     elapsed += w.dt;
   }
 }
+
+export interface Writ {
+  kind: 'deed' | 'pledge';
+  x: number;
+  y: number;
+  t: number;
+}
+
+/** 塔心裂开或鼓心落地后才交卷。转入下一波前，收卷追到纸鸢此刻的位置。 */
+export function* deliverWrit(w: World, body: Enemy, page: Writ): Co {
+  const tower = page.kind === 'deed', x = body.x, y = body.y;
+  const side = x < 450 ? -1 : 1;
+  const parts = [body, ...body.children.filter(c => !c.dead)];
+  for (const c of parts) {
+    c.stop();
+    c.invulnerable = c.data.decorative = true;
+    c.data.cue = c.data.weakWeapon = c.data.weakLabel = undefined;
+    c.hitShake = c.sealed = c.flash = 0;
+  }
+  body.data.cue = 'writ';
+  w.sfx(tower ? 'boss:hinge' : 'boss:drum', { pan: (page.x-450)/590, vol: .86 });
+  if (!tower) w.caption('雷公', '看原签。下城出墨，只为救急。', 2.5);
+  w.fx.shockwave(page.x, page.y, 230, 7, .48);
+  w.fx.burst(page.x, page.y, 28, 185, [1.7,1.2,.58]);
+  let opened = false, stamped = false;
+  for (let elapsed = 0; elapsed < 2.8; elapsed += w.dt) {
+    const t = page.t = elapsed / 2.8;
+    const bow = Math.sin(Math.PI * ease(t / .49));
+    const leave = ease((t - .31) / .5);
+    if (tower) {
+      body.y = y - 39 * bow + 135 * leave;
+      body.scaleY = 1 - .42 * leave;
+    } else {
+      body.x = x + side * (218 * leave - 32 * bow);
+      body.y = y + 53 * bow - 526 * leave;
+      body.angle = side * (.38 * leave - .11 * bow);
+      body.scaleX = body.scaleY = 1 - .42 * leave;
+    }
+    for (const c of parts) c.alpha = 1 - ease((t - .36) / .44);
+    if (!opened && t >= .12) {
+      opened = true;
+      w.sfx('boss:paper_open');
+    }
+    if (!stamped && t >= .46) {
+      stamped = true;
+      w.sfx('boss:paper_stamp', {vol:.7});
+      if (tower) wake(w,x,y+130);
+    }
+    yield;
+  }
+  w.sfx(tower ? 'boss:boat_free' : 'boss:light_street', {pan:(w.player.x-450)/590, vol:.76});
+  w.fx.burst(w.player.x, w.player.y, 27, 132, [1.52,1.24,.63]);
+  w.journal.note(tower ? '收回灯河原契' : '接过雷公原签');
+}

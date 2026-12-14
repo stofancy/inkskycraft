@@ -6,6 +6,7 @@ import { drawCommandSeal, drawNineGuide } from '../art/nine-guide';
 import { drawRaceHud } from './lantern-race';
 import { drawConvoy } from '../art/convoy';
 import { drawPaperBattle } from '../art/paper-battle';
+import { drawWrit } from '../art/hand-scroll';
 import { drawStoneChoice } from '../art/mountain-stone';
 import { drawFirstArt, firstArtLesson } from '../art/first-art';
 import { drawDivePost, drawFeatherRain, drawSwordSweep } from '../art/sword-sweep';
@@ -348,6 +349,7 @@ function drawGate(c: Ctx, w: World, gate: Enemy) {
 function fieldCue(c: Ctx, e: Enemy, w: World) {
   if (e.data.cue === 'nine') return drawNineGuide(c,w,e);
   if (e.data.cue === 'paper') return drawPaperBattle(c, w, e);
+  if (e.data.cue === 'writ') return drawWrit(c, w, e.data.writ);
   if (e.data.cue === 'featherRain') {
     const hilt = w.enemies.find(n => !n.dead && n.data.cue === 'swordSweep');
     if (hilt) drawSwordSweep(c, w, hilt);

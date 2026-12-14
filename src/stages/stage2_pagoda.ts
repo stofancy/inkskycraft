@@ -173,6 +173,7 @@ export const Pagoda:EnemyDef={
     g.say('算盘','着急','天城拿船家的名字供电！连你师父的也在！',3);
     yield* expose(g,e,heart,{hp:485,time:21,name:'取回原契'},()=>sluice(g,heart,seals?boat:undefined));
     if(boat&&!boat.dead)g.remove(boat);
+    e.data.writ={kind:'deed',x:heart.x,y:heart.y,t:0};
     g.remove(heart);
   },
 };

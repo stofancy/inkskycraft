@@ -112,6 +112,22 @@ const eave:Part = (m,e,motion) => {
 };
 
 const spire:Part = (m,e,motion) => {
+  const writ=e.data.writ;
+  if(writ) {
+    // 塔轴沿实际中缝对开。两边绕上方的吊环后翻，腹内的金光从断面透出来。
+    const open=unit(writ.t/.38), flash=Math.sin(open*Math.PI);
+    const turn=open*open*(3-2*open)*(.34+.68*motion);
+    const sn=Math.sin(turn), cs=Math.cos(turn);
+    m.spill(e.x,e.y+119,285,.86*flash,1.44,.74,.21);
+    for (const side of [-1,1]) m.grid(e.info,0,6,22,(u,v)=>{
+      const a=side<0 ? 1-u : u, h=376*v-42;
+      const z=30*unit(1-sq(72*a/53)), spark=flash*unit(1-a*3);
+      const x=72*a*cs+z*sn+sn*(16+.45*h);
+      m.point(.5+side*a*.5,v,side*x,h*(1-.26*sn)-146,z*cs-sn*(72*a+h*.46),
+        1.7*spark,.8*spark,.15*spark);
+    });
+    return;
+  }
   const {windup=0,strike=0,stagger=0}=e.data;
   const recoil=motion*(windup*.76-strike*.9+stagger);
   m.grid(e.info,0,12,22,(u,v)=>{
