@@ -86,11 +86,9 @@ export function selectTests(paths) {
     if (/^(src\/|index\.html|public\/)/.test(file)) {
       add('typecheck');
       const rule = (pattern,...names) => { if (pattern.test(file)) add(...names); };
-      rule(/combat-log|\/world\.ts$/,'combat-storage','combat-targets','combat-log');
       rule(/bridge|lifeline|riposte/,'bridge','pilgrimage');
       rule(/paper|zhilong|serpent|register/,'dragon','pilgrimage');
       rule(/mantra|bomb/,'mantra','mantra-tactics','deathbomb','paper');
-      rule(/focus|\/brush\.ts|ink-stroke|\/impact\.ts|\/ribbons\.ts/,'combat-art');
       rule(/brush|riposte|ink-|trace/,'bridge','brush-seals','direct-moves','deathbomb');
       rule(/moves|combo/,'moves','direct-moves','chain','weapons');
       rule(/shop|progression|items/,'shop','progression','journey','pilgrimage');
@@ -103,6 +101,8 @@ export function selectTests(paths) {
       rule(/\/stages\//,'boss-waves','boss-movement','drill-path','pilgrimage','expansion-normal');
       if (ids.size === 1) add('daily','gameplay');
       // 专项用例覆盖通关脚本快进或跳过的路径。共享模块仍保留上面的核心回归。
+      rule(/combat-log|\/world\.ts$/,'combat-storage','combat-targets','combat-log');
+      rule(/focus|\/brush\.ts|ink-stroke|\/gl\/(impact|ribbons)\.ts$/,'combat-art');
       rule(/\/guardian\.ts$|stage[123]_boss/,'guardian');
       rule(/stage3_(metamorph|boss|seals)|kunpeng/,'metamorph');
       rule(/stage2_(fork|tide|boss)|river-(fork|boss)|\/gl\/river\.ts$/,'river-path');
