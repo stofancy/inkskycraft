@@ -16,6 +16,8 @@ description: 在墨空 INKSKY 仓库内开发和验收关卡、操作、角色�
 
 ## 需要重点保留的演出
 
+- 做首领时先读[首领动作与实战反馈](../../../docs/boss-direction.md)。先做出一个完整招式的预备、出手、反制和收势，听游戏混音，看近身和远景。按变化选择最小实战复测，兼容性与重复跑全套优先级最低。
+
 - 救桥要看第一笔落下、松手反馈、拦截、回击、过桥和失败补救。用 `test bridge --shots` 和 `record lifeline`，不要只读结算数字。
 - 纸龙检查四段、传招和纸替身。用 `test dragon` 和 `record paper-dragon inheritance`。掌上幼龙须为无翼中国龙，参见 [美术说明](../../../docs/art/ink-inheritance.md)。
 - 三色泼墨要看完整火凤、水龙、八卦雷阵。用 `test mantra mantra-tactics` 和 `record mantra`，逐个验证施放、命中与收招。
