@@ -15,6 +15,7 @@ export enum RS {
   InkDrop = 24,    // 起笔积墨与散点
   InkWash = 25,    // 宣纸渗墨
   Contact = 26,    // 受击点的短促火舌、水花和电离
+  DragonFire = 28, // 纸龙吐息，实弹之间的焰舌与蓄势时的火线
   Current = 27,    // 青光束的流纹与浪脊
   Beam = 0,        // 激光（加色）
   Wall = 1,        // 招式描金
@@ -69,7 +70,41 @@ void main() {
   int s = int(vStyle + 0.5);
   vec3 c = vCol.rgb;
   float A = vCol.a;
-  if (s == 27) {
+  if (s == 28) {
+    // 焰心向外喷出，烟的速度较慢。笔程补上被消掉的那一段，断口两端的焰纹继续往前走。
+    float t=c.r, x=u+abs(c.b), side=c.g;
+    float advect=.017*x-7.3*t;
+    vec2 p=vec2(advect+side*19., v*2.24);
+    float gust=noise(p*.82+vec2(t*1.8,side));
+    float curl=noise(p*vec2(1.53,2.75)+2.4*gust+vec2(-1.3*t,.8*t));
+    float fiber=noise(p*vec2(3.9,8.3)+curl*3.+vec2(2.6*t,0.));
+    float flow=.63*(gust-.5)+.38*(curl-.5);
+    float q=v+flow*min(1.,x*.009);
+    float cover=1.-smoothstep(.79,1.,abs(v));
+    if(c.b<0.) {
+      // 吐息之前，烟丝往龙口收，亮线固定在实弹路径上。
+      float spark=pow(max(0.,sin(.046*x+13.*t+side)),8.);
+      float wick=exp(-abs(v)*24.);
+      float veil=exp(-abs(q)*5.)*(.3+.7*curl);
+      float glint=exp(-abs(q-.29*side)*46.)*fiber;
+      float a=A*cover*(wick+.37*veil+glint*.76);
+      vec3 gold=vec3(1.65,.27,.045)+vec3(1.1,.83,.26)*(spark+glint);
+      o=vec4(gold*a,a*.83);
+    } else {
+      float taper=smoothstep(0.,27.,u)*smoothstep(0.,49.,vLen-u);
+      float edge=abs(q)+.29*(.5-fiber)+.28*(.5-curl)+.32*(1.-taper);
+      float hot=1.-smoothstep(.04,.49,edge);
+      float tongue=1.-smoothstep(.27,.68,edge);
+      float smoke=(1.-smoothstep(.38,.96,edge))*.83;
+      float spark=smoothstep(.72,.91,fiber)*smoothstep(.41,.75,curl);
+      float seam=exp(-abs(edge-.49)*28.)*(.44+.8*fiber);
+      vec3 burn=mix(vec3(.019,.012,.019),vec3(1.08,.049,.002),tongue);
+      burn+=vec3(1.63,.71,.03)*(hot+seam*.79+spark*1.81);
+      burn+=vec3(.67,.88,.42)*pow(hot,4.);
+      float a=A*cover*clamp(smoke+spark+.33*tongue,0.,1.);
+      o=vec4(burn*a,a);
+    }
+  } else if (s == 27) {
     // 水束以枪口为原点。长波向上推进，浓墨绕过光芯，蓄满后才汇成完整的金色细线。
     float x = u*.023 - c.r*12.;
     float grain = noise(vec2(x*.62,v*6. + x*.32));

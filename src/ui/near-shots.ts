@@ -1,3 +1,4 @@
+import { BULLET_SHAPES } from '../gl/bullets';
 import type { World } from '../game/world';
 
 // 只给碰撞检测选出的近身弹压一层轮廓。小画布跟随机心，普通飞行不必重绘整张题签。
@@ -51,6 +52,8 @@ export class NearShots {
       const alpha = Math.min(1, (116 - Math.hypot(dx, dy)) / 40);
       if (alpha <= 0) continue;
       nearest = Math.max(nearest, alpha);
+      // 吐息的焰心已勾出判定带，保留机心，不在连续的火流上压一串圆环。
+      if (BULLET_SHAPES[b.shape]==='ember') continue;
       c.globalAlpha = alpha;
       c.beginPath();
       c.arc(dx, dy, b.radius, 0, 2 * Math.PI);

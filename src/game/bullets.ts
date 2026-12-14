@@ -23,11 +23,11 @@ const SHAPE_IDX: Record<BulletShape, number> = Object.fromEntries(
 ) as Record<BulletShape, number>;
 
 const DEFAULT_SIZE: Record<BulletShape, number> = {
-  orb: 7, rice: 7, needle: 8, star: 8, ring: 8, petal: 7, big: 16, crystal: 8, flame: 9,
+  orb: 7, rice: 7, needle: 8, star: 8, ring: 8, petal: 7, big: 16, crystal: 8, flame: 9, ember: 22,
 };
 /** 判定半径 / 视觉尺寸。 */
 const HIT_FACTOR: Record<BulletShape, number> = {
-  orb: 0.75, rice: 0.6, needle: 0.4, star: 0.7, ring: 0.75, petal: 0.6, big: 0.8, crystal: 0.6, flame: 0.6,
+  orb: 0.75, rice: 0.6, needle: 0.4, star: 0.7, ring: 0.75, petal: 0.6, big: 0.8, crystal: 0.6, flame: 0.6, ember: 0.60,
 };
 
 export interface BulletStyle {

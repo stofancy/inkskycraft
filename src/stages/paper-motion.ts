@@ -117,6 +117,9 @@ export class PaperMotion {
   get warning() {
     return this.enabled && this.age >= this.wind && this.age < this.wind + this.warn;
   }
+  get fireAxis() {
+    return Math.atan2(this.target.y-this.launch.y,this.target.x-this.launch.x);
+  }
   get progress() {
     return clamp((this.age - this.wind - this.warn) / this.strike);
   }
@@ -161,6 +164,12 @@ export class PaperMotion {
               ? { x: 760, y: 650 }
               : { x: clamp(this.target.x + (this.round % 2 ? -180 : 180), 160, 740), y: 240 };
 
+    if(this.move==='fire') {
+      this.launch.x=clamp(this.launch.x,285,615);
+      this.launch.y=299;
+      this.target.x=clamp(p.x+(p.x>450?-103:103),205,695);
+      this.target.y=Math.max(864,p.y);
+    }
     this.strike = this.move === 'wall' ? 2.72 : this.move === 'coil' ? 3.3 :
       this.move === 'tail' ? 1.87 : this.move === 'claw' ? 3.25 : 1.42;
     this.head.data.action = this.phase===3 ? '查封令' : names[this.move];
@@ -223,6 +232,15 @@ export class PaperMotion {
       this.heading = wrap(this.heading + wrap(look - this.heading) * (1 - Math.exp(-dt * 4)));
       this.lastGoal = { ...pos };
       this.speed = 0;
+    } else if (this.move==='fire' && (this.warning || this.active)) {
+      this.heading=this.fireAxis;
+      const inhale=smooth((t-this.wind)/this.warn);
+      const thrust=-32*inhale+56*smooth(p*9)*(1-smooth(p));
+      const k=1-Math.exp(-dt*11);
+      h.x+=(this.launch.x+thrust*Math.cos(this.heading)-h.x)*k;
+      h.y+=(this.launch.y+thrust*Math.sin(this.heading)-h.y)*k;
+      this.lastGoal={x:h.x,y:h.y};
+      this.speed=0;
     } else if ((this.move === 'bite' || this.move === 'cloud') && (this.warning || this.active)) {
       // 张口阶段先对准预警线，扑出后沿原线咬到警戒圈。不要让转向半径把扑击甩到圈外。
       const k = this.active ? 1 : 1 - Math.exp(-dt * 7);

@@ -3,7 +3,7 @@ import { PLAY_H, PLAY_W } from '../types';
 import type { Post } from './post';
 import { Program, type GL } from './util';
 
-export const BULLET_SHAPES = ['orb', 'rice', 'needle', 'star', 'ring', 'petal', 'big', 'crystal', 'flame'] as const;
+export const BULLET_SHAPES = ['orb', 'rice', 'needle', 'star', 'ring', 'petal', 'big', 'crystal', 'flame', 'ember'] as const;
 export type BulletShape = (typeof BULLET_SHAPES)[number];
 
 const VS = `#version 300 es
@@ -96,6 +96,17 @@ void main() {
     float back = max(-p.x, 0.0);
     float d, wash = 1.0;
     // 局部 +x 为去向。轮廓和笔锋可以摆动，亮核始终是原位的判定圆。
+    if (shape == 9) {
+      // 卷焰的实芯沿喷射方向连成带，碎成单枚时也能看清有效范围。
+      float ember=p.y-.21*vC.x*max(0.,-p.x);
+      float heat=abs(ember)+.16*p.x*p.x;
+      float veil=1.-smoothstep(.22,.98,heat);
+      float core=1.-smoothstep(.0,.46,heat+.11*vC.z);
+      float a=veil*(1.-smoothstep(.51,1.21,abs(p.x)))*.57;
+      vec3 light=mix(vec3(1.29,.22,.008),vec3(2.6,1.85,.71),core);
+      o=vec4((light*uIntensity-uGlare)*a,a)*vC.y;
+      return;
+    }
     if (shape == 0) {
       d = rad - 0.88;
     } else if (shape == 1) {

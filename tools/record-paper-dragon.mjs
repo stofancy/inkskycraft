@@ -28,7 +28,8 @@ const result = await record(() => {
     nextPen = f+duration+32;
     marks.push([time(),'起笔',phase,w.player.ink]);
   }
-  // 追着龙节移枪，等亮节靠近或龙首张口时落笔。遇到反扑留下一发决死。
+  // 追着龙节移枪。吐息时沿两股焰心之间飞，遇到反扑留下一发决死。
+  let corridor;
   function chase(h,b) {
     if (f===castAt+2) key('KeyX',false);
     if (f%9===1) key('KeyE',false);
@@ -37,12 +38,18 @@ const result = await record(() => {
       .sort((a,b)=>b.data.heat-a.data.heat)[0];
     const jaw = h.frame===2 || b.exposed;
     const target = jaw || !hot ? h : hot;
-    if (!(f%8)) {
+    if (b.breath?.feeding) {
+      const {x,y}=h.anchor('mouth');
+      corridor={x:x+(p.y-y)/Math.tan(b.fireAxis),until:w.t+(p.y-y+64)/(408*Math.sin(b.fireAxis))};
+    }
+    const dodge = w.t<corridor?.until;
+    if (!(f%(dodge?4:8))) {
       let x = Math.max(150,Math.min(750,target.x));
-      if ((b.move==='bite'||b.move==='cloud') && (b.warning||b.active))
+      if (dodge) x = corridor.x;
+      else if ((b.move==='bite'||b.move==='cloud') && (b.warning||b.active))
         x = b.target.x<450 ? 700 : 200;
       else if (b.move==='tail' && (b.warning||b.active)) x = b.gap;
-      steer(ink || Math.abs(p.x-x)<35 ? null : p.x<x ? 'ArrowRight' : 'ArrowLeft');
+      steer(ink || Math.abs(p.x-x)<(dodge?18:35) ? null : p.x<x ? 'ArrowRight' : 'ArrowLeft');
     }
     if (ink && p.deathbombT>0) ink=null;
     if (ink || w.mantra.cast || f<=castAt+2) return;
@@ -51,7 +58,7 @@ const result = await record(() => {
       castAt=f;
       key('KeyX',true);
       marks.push([time(),p.deathbombT>0?'决死':'泼墨',Math.round(h.hp)]);
-    } else if (!b.shadow && f>nextPen && (jaw || hot) && target.x>80 && target.x<820 &&
+    } else if (!dodge && !b.shadow && f>nextPen && (jaw || hot) && target.x>80 && target.x<820 &&
                target.y>130 && target.y<930 && p.ink>=w.progression.brushMods.minInk) {
       const {x,y}=target;
       steer(null);

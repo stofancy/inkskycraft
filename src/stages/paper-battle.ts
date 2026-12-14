@@ -6,6 +6,7 @@ import type { World } from '../game/world';
 import type { Co } from '../game/api';
 import type { Bullet, BulletStyle } from '../game/bullets';
 import { hailCloudShip, sayLine } from './dialogue1';
+import { PaperBreath } from './paper-breath';
 import { PaperMotion } from './paper-motion';
 import { paperSpine, type PaperSpine } from './paper-spine';
 import { CREW_ROLES, PaperHarbor, crossesChain } from './paper-harbor';
@@ -33,6 +34,7 @@ export class PaperBattle extends PaperMotion {
   readonly claws:Claw[];
   readonly harbor:PaperHarbor;
   register:PaperRegister | null = null;
+  breath?:PaperBreath;
   private nextSpiral = 0;
   private nextFan = 0;
   private nextEmber = 0;
@@ -200,7 +202,10 @@ export class PaperBattle extends PaperMotion {
         const broken=this.bodies.indexOf(p);
         for (let i=0;i<broken;i++) this.bodies[i].data.relayAt=w.t+.044*(broken-i);
         h.data.relayAt=w.t+.044*(broken+1);
-        this.expose(this.phase===4 ? 2.35 : 1.35,'破印 · 追龙首');
+        if(this.breath?.feeding) {
+          this.breath.cut();
+          this.expose(2.35,'截焰 · 追龙首');
+        } else this.expose(this.phase===4 ? 2.35 : 1.35,'破印 · 追龙首');
         w.fx.shockwave(p.x,p.y,153,4,.32);
         w.fx.burst(p.x,p.y,11,114,[1.9,1.28,.38]);
         w.sfx('boss_part',{vol:.52,pan:(p.x-450)/680});
@@ -591,7 +596,13 @@ export class PaperBattle extends PaperMotion {
     if (this.shadow||this.tether?.stagger||w.t-this.phaseAt<.72) return;
     if (this.gripAt && !this.reboundAt && move==='claw') return;
     const now = w.t, ship = harbor.ship;
-    const busy = phase===3 || this.tether || this.active && move!=='fire';
+    const breath=phase!==3 && move==='fire' && (this.warning||this.active);
+    if(breath || move==='fire' && phase!==3 && this.age<this.wind) {
+      if(breath) this.breath?.tick();
+      this.nextSpiral=now+.32;
+      this.nextFan=now+.68;
+    }
+    const busy = phase===3 || this.tether || this.active;
     const rate = w.difficulty.count * (busy ? .42 : phase===1 ? .69 : .86);
     if (now >= this.nextSpiral) {
       this.nextSpiral = now+.13/rate;
@@ -607,13 +618,11 @@ export class PaperBattle extends PaperMotion {
     if (!busy && now>=this.nextFan) {
       const m = h.anchor('mouth');
       const a = w.aim(m.x,m.y);
-      const fire = move==='fire' && this.active;
-      this.nextFan = now+(fire ? .62 : 2.17)/w.difficulty.aggression;
+      this.nextFan = now+2.17/w.difficulty.aggression;
       const gap = this.spiralStep%3-1;
       const n = Math.round(4+2*w.difficulty.intelligence);
       for (let i=-n;i<=n;i++) if (Math.abs(i-gap)>1)
         this.shoot(m.x,m.y,a+i*.135,158+phase*10,{shape:'flame',color:'amber',size:13});
-      if (fire) w.sfx('enemy_shot_big');
     }
     if (this.active && move==='tail' && now>=this.nextEmber && !(phase===4 && this.exposed)) {
       this.nextEmber = now+.21/w.difficulty.aggression;
@@ -641,6 +650,7 @@ export class PaperBattle extends PaperMotion {
     else if (this.warning && move==='claw') h.data.hudHint = '横划红绳，或飞出爪印';
     else if (this.shadow) h.data.hudHint = '纸龙潜云 · 离开原位';
     else if ((this.warning||this.active) && (move==='cloud'||move==='bite')) h.data.hudHint = '飞出朱线，避开龙口';
+    else if (this.breath?.feeding) h.data.hudHint = '破印截焰，或飞进两股火之间';
     else if (h.frame===2) h.data.hudHint = '龙口张开 · 瞄准金颊';
     else if (this.exposed) h.data.hudHint = phase===4 ? '火星已熄 · 追打金色龙首' : '护鳞已破 · 追打金色龙首';
     else if (phase===4) h.data.hudHint = this.w.t-this.phaseAt>48 ? '击破夺宝 · 撑过也能学招' : '击破发光朱印 · 熄火消弹';
@@ -665,16 +675,19 @@ export class PaperBattle extends PaperMotion {
     if(!plunge && this.plunge>0) w.sfx('rush',{pan:(this.target.x-450)/620});
     this.pose(w.dt);
     this.harbor.tick();
+    if(this.phase!==3 && this.move==='fire' && (this.warning||this.active)) {
+      if(this.breath?.round!==this.round) {
+        this.breath=new PaperBreath(this,this.round);
+        if(this.phase<=2) this.flare();
+      }
+      if(this.breath.stopped) this.head.frame=1;
+    }
     this.exposure();
     this.crossScales();
     this.hands();
     if (this.phase!==3) {
       if (this.warning && !warning) {
         w.sfx(this.move==='cloud'?'boss:paper_wind':'warning',{vol:.48});
-        if (this.move==='fire') {
-          this.nextFan = w.t+this.warn;
-          w.fx.charge(this.head.x,this.head.y,104,this.warn,[1.6,.59,.22]);
-        }
       }
       if (this.active && this.attackRound!==this.round) {
         this.attackRound = this.round;
@@ -689,6 +702,7 @@ export class PaperBattle extends PaperMotion {
   private quiet() {
     const {head:h,w} = this;
     this.enabled = this.shadow = false;
+    this.breath=undefined;
     this.pinMark = undefined;
     this.passage = undefined;
     this.unthread();

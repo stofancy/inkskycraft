@@ -7,7 +7,7 @@ import type { PaperBattle } from '../stages/paper-battle';
 import { paperSkin, ease as smooth, ivory } from './dragon-skin';
 import { crown } from './dragon-crown';
 import { reliefStamp } from './boss-rig';
-import { splitScroll } from './dragon-wind';
+import { splitScroll, twinFire } from './dragon-wind';
 
 function scatter(r:Renderer,b:PaperBattle,p:Enemy,at:number) {
   const t=b.w.t-b.burning-at*.176-.105;
@@ -202,4 +202,5 @@ export function drawDragonRig(r:Renderer,b:PaperBattle) {
   }
   m.focus(0,0,1);
   splitScroll(r,b);
+  twinFire(r,b);
 }
