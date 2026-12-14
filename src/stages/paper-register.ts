@@ -1,5 +1,5 @@
 // 横划或射断名字可除名。圈住悬空的官印能截下当次追击，把印上的金箔贴回云梭。
-import { clamp, extractLoops, lerp, pointInPoly } from '../core/math';
+import { angleDiff, clamp, extractLoops, lerp, pointInPoly } from '../core/math';
 import { INK_DRY, type Enemy } from '../game/enemy';
 import type { DamageSource } from '../types';
 import type { World } from '../game/world';
@@ -52,6 +52,34 @@ export class PaperRegister {
   returning: (Point & {part:Enemy; at:number; repair:boolean}) | null = null;
   get ship() { return this.harbor.ship; }
   private stampAt = 0;
+  private recoilAt = -Infinity;
+  get raising() {
+    return this.stamp || !this.left ? 0 : smooth(clamp(1-(this.next-this.w.t)/.76,0,1));
+  }
+  get stagger() {
+    return Math.sin(Math.PI*clamp((this.w.t-this.recoilAt)/.61,0,1));
+  }
+  get sealPoint() {
+    const d=this.raising;
+    return this.head.local(0,-18+d*86);
+  }
+
+  // 龙先收颈衔印，顿首时放出；空中被夺印后，昂首抖开鬃角。
+  command() {
+    const {w,head:h,stamp}=this, t=w.t-this.start;
+    const lift=this.raising;
+    const aim=stamp ?? (this.order===1?w.player:this.ship);
+    const bow=stamp?Math.sin(Math.PI*clamp((w.t-this.stampAt)/.48,0,1)):0;
+    const recoil=this.stagger;
+    const a=(t-1.34)*.763;
+    const x=450+(294-42*bow+24*recoil)*Math.cos(a);
+    const y=337-184*Math.sin(a)-62*lift+63*bow+35*(stamp?this.progress:0)-55*recoil;
+    const follow=1-Math.exp(-w.dt*9.7);
+    h.x+=(x-h.x)*follow; h.y+=(y-h.y)*follow;
+    const look=Math.atan2(h.x-aim.x,Math.max(155,aim.y-h.y));
+    h.angle+=angleDiff(h.angle,look+Math.cos(a)*.6*recoil)*follow;
+    h.frame=lift>.45 || bow>.1 || recoil>.1 ? 2:1;
+  }
   releasedAt = Infinity;
   counters = 0;
   private missed = false;
@@ -160,6 +188,7 @@ export class PaperRegister {
   private throwStamp() {
     const {w,head} = this;
     // 先找尚未除名的人。划掉哪一行，哪一路压印随之解除。
+    const origin=this.sealPoint;
     this.lit = this.rows[this.order].part.hp > 0 ? this.order : 1-this.order;
     this.order = 1-this.lit;
     // 只随新印给一次描圈的机会。连续空划不会再从卷轴上取墨。
@@ -169,7 +198,10 @@ export class PaperRegister {
     this.trail.length = 0;
     this.progress = 0;
     this.landed = false;
-    this.stamp = w.spawn({sprite:'pd-stamp', hp:61, noCollide:true},head.x,head.y);
+    this.stamp = w.spawn({sprite:'pd-stamp', hp:61, noCollide:true},origin.x,origin.y);
+    this.stamp.angle=head.angle;
+    w.sfx('boss:paper_open',{pan:(origin.x-450)/490,vol:.76});
+    w.fx.burst(origin.x,origin.y,12,126,[1.7,.46,.16],.32);
     this.stamp.phaseLock = true;
     // 飞出时的官印会穿过名册，削绳的直笔不应在这里顺带击破官印。圈印仍是立即拦截。
     const seal = this.stamp;
@@ -182,7 +214,7 @@ export class PaperRegister {
     };
     this.stamp.data.contentRole = 'part';
     // 追朱雀的印先举过头顶，等落点锁定再横移。
-    this.stamp.data.start = {x:head.x,y:head.y};
+    this.stamp.data.start = {...origin,a:head.angle};
     this.track(this.stamp);
     head.data.stampHit = this.stamp;
     w.sfx('warning',{vol:.55});
@@ -194,6 +226,9 @@ export class PaperRegister {
     // 划掉被追的名字也会撤印。只有拦截官印本身才同时解开两行的朱结。
     if (outcome === 'catch' || outcome === 'break' && stamp.hp <= 0 && !this.landed) {
       this.counters++;
+      this.recoilAt=w.t;
+      w.sfx('boss:paper_cut',{pan:(stamp.x-450)/640});
+      w.fx.burst(w.player.x,w.player.y-45,9,105,[.51,1.69,1.29],.36);
       this.loosenedUntil = w.t + 2.25;
       w.journal?.event(outcome==='catch' ? '圈夺官印' : '击碎官印');
       const count = outcome==='catch' ? 2 : 1;
@@ -289,8 +324,10 @@ export class PaperRegister {
     stamp.data.shotArmor = !side ? (age < FLIGHT ? .45 : 1)
       : age < FLIGHT ? .15 : front ? 4.4 : .16;
     stamp.y = lerp(stamp.y,this.goal.y,drop);
-    stamp.scaleX = stamp.scaleY = 1.22 - drop * .26;
-    stamp.angle = (1-k)*1.8;
+    stamp.scaleX = stamp.scaleY = 1+.22*k-drop*.26;
+    stamp.angle = (1-k)*start.a+Math.sin(k*Math.PI)*.36;
+    stamp.data.tumble=Math.sin(Math.PI*k);
+    stamp.data.drop=drop;
     this.trail.push({x:stamp.x,y:stamp.y,at:w.t});
     while (this.trail[0].at < w.t - .55) this.trail.shift();
     const elapsed = age-LOCK-warn-.18;

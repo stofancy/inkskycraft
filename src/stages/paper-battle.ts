@@ -460,13 +460,36 @@ export class PaperBattle extends PaperMotion {
     const hitX=t.x+c.sinA*span,hitY=t.y-c.cosA*span;
     const x=wrist.x+(windX+(hitX-windX)*dive-wrist.x)*reach;
     const y=wrist.y+(windY+(hitY-windY)*dive-wrist.y)*reach;
+    this.wrist(c,x,y);
+    if(this.warning) this.tetherWrist(c);
+    if(this.cord && now-this.cord.cut>.5) this.unthread();
+  }
+
+  private wrist(c:Enemy,x:number,y:number) {
+    const base=c.parent!;
     const root=c.local(...c.jointRoot), shifted=c.local(0,-31);
     const rx=x+root.x-shifted.x-base.x, ry=y+root.y-shifted.y-base.y;
     c.offX=(rx*base.cosA+ry*base.sinA)/base.scaleX;
     c.offY=(-rx*base.sinA+ry*base.cosA)/base.scaleY;
     c.syncToParent();
-    if(this.warning) this.tetherWrist(c);
-    if(this.cord && now-this.cord.cut>.5) this.unthread();
+  }
+
+  // 钩爪握住绳头后只顺绳上下发力。腕点靠近船这一侧，避开挡枪的下颌。
+  private holdChain() {
+    const link=this.harbor.chain;
+    if(!link || link.cut!==Infinity) return;
+    const c=link.claw, parent=c.parent;
+    if(!parent) return;
+    const side=Math.sign(this.harbor.ship.x-parent.x)||1;
+    const load=smooth((this.w.t-link.at)/.58);
+    if(!link.hooked) link.gripX=clamp(parent.x+side*148,109,791);
+    const start=c.local(0,-31);
+    c.followRot=false;
+    c.scaleX=c.scaleY=1.13+.29*load;
+    c.angle+=angleDiff(c.angle,-side*.22)*load;
+    const lift=Math.sin(this.w.t*3.25);
+    const y=parent.y+166+23*lift;
+    this.wrist(c,start.x+(link.gripX+c.sinA*31*c.scaleY-start.x)*load,start.y+(y-start.y)*load);
   }
 
   private hands() {
@@ -517,6 +540,7 @@ export class PaperBattle extends PaperMotion {
         harbor.cast(this,claw);
       }
     }
+    this.holdChain();
     harbor.tug(this);
   }
 
@@ -544,7 +568,11 @@ export class PaperBattle extends PaperMotion {
       if (b.alpha<=.55 || b.x<22 || b.x>878 || b.y<55 || b.y>=900) continue;
       if (tail && Math.abs(p.x-b.x)>110) continue;
       const d = Math.hypot(b.x-p.x,b.y-p.y);
-      if (d>210 && d<distance) { from=b; distance=d; }
+      if(d<=210 || d>=distance) continue;
+      // 藏在桥里或贴着桥背的龙节不能点名。飞离龙身后，针仍可被掩体挡下。
+      const step=Math.min(1,76/d);
+      if(this.harbor.coverOnLine(b.x,b.y,b.x+(p.x-b.x)*step,b.y+(p.y-b.y)*step)) continue;
+      from=b; distance=d;
     }
     if (!from) return false;
     const speed = Math.min(distance-20,470);
@@ -629,7 +657,10 @@ export class PaperBattle extends PaperMotion {
       mark.x=p.x; mark.y=p.y; mark.at=Math.max(mark.at,w.t);
     }
     const warning = this.warning, plunge=this.plunge;
-    super.tick(w.dt);
+    if(this.register) {
+      this.age+=w.dt;
+      this.register.command();
+    } else super.tick(w.dt);
     if(!plunge && this.plunge>0) w.sfx('rush',{pan:(this.target.x-450)/620});
     this.pose(w.dt);
     this.harbor.tick();

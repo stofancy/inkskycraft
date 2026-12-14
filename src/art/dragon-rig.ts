@@ -6,6 +6,7 @@ import type { Enemy } from '../game/enemy';
 import type { PaperBattle } from '../stages/paper-battle';
 import { paperSkin, ease as smooth, ivory } from './dragon-skin';
 import { crown } from './dragon-crown';
+import { reliefStamp } from './boss-rig';
 import { splitScroll } from './dragon-wind';
 
 function scatter(r:Renderer,b:PaperBattle,p:Enemy,at:number) {
@@ -190,6 +191,12 @@ export function drawDragonRig(r:Renderer,b:PaperBattle) {
     scatter(r,b,b.tail,0);
     for(let i=0;i<b.bodies.length;i++) scatter(r,b,b.bodies[i],b.bodies.length-i);
     scatter(r,b,b.head,b.bodies.length+1);
+  }
+  if(b.enabled && b.register?.raising) {
+    const q=b.register.raising, p=b.register.sealPoint;
+    m.illuminate(p.x,p.y,126,q*.82,1.3,.31,.095);
+    m.pose(p.x,p.y,h.angle,q*.76+.24,ivory,smooth(q*3),0);
+    reliefStamp(m,(1-q)*motion,0,t,motion);
   }
   m.focus(0,0,1);
   splitScroll(r,b);

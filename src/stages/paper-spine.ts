@@ -178,13 +178,22 @@ export function paperSpine(e: Enemy, r: Rig, dt: number, reset: boolean): void {
         c.y -= dy * m * ic;
       }
   }
-  // 折返或甩尾解锁时，残差可能超过半节。最后从颈部向尾部对齐每处接缝，
-  // 上帧位置也跟随修正，避免下一帧把修正量当成甩尾速度。
+  // 保长同时限制竹骨的折角。沿旧路线回头或停下来衔印时，不能把脖子折回胸腔。
+  // 从上一帧朝向追过去，避免目标穿过背后时左右跳边；主动甩尾仍由摆角解算。
+  let axis=e.angle-PI/2;
   for (let k = 1; k <= n; k++) {
-    const a = P[k - 1], c = P[k];
-    const dx = c.x - a.x, dy = c.y - a.y, d = Math.hypot(dx, dy);
-    const tx = a.x + (d ? dx / d : 0) * s.len[k - 1] - c.x;
-    const ty = a.y + (d ? dy / d : 1) * s.len[k - 1] - c.y;
+    const a=P[k-1], c=P[k];
+    let aim=Math.atan2(c.y-a.y,c.x-a.x);
+    if(!drive && !reset && dt>0) {
+      const prev=b[k-1].angle+PI/2;
+      const rate=dt*(10.4-.32*k);
+      const turn=prev+clamp(wrap(aim-prev),-rate,rate);
+      const bend=k===1?1.31:1.02-.023*k;
+      aim=axis+clamp(wrap(turn-axis),-bend,bend);
+    }
+    axis=aim;
+    const tx=a.x+Math.cos(aim)*s.len[k-1]-c.x;
+    const ty=a.y+Math.sin(aim)*s.len[k-1]-c.y;
     c.x += tx;
     c.y += ty;
     Q[k].x += tx;

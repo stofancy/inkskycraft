@@ -208,7 +208,28 @@ const pearl:Part = (m,e,motion) => {
   });
 };
 
+/** 官印的印钮、印面、流苏用同一张原画。印面是硬的，甩动时只有穗子滞后。 */
+export function reliefStamp(m:Relief, tilt:number, press:number, time:number, strength:number) {
+  const ca=Math.cos(tilt), sa=Math.sin(tilt);
+  m.grid(m.atlas.get('pd-stamp'),0,20,16,(u,v)=>{
+    const cord=unit((u-.835)*26)*unit((v-.26)*2.65);
+    const tip=cord*cord*strength;
+    const x=(u-.475)*132+tip*(27*tilt+8*Math.sin(time*5-v*5));
+    const y=(v-.56)*132;
+    const z=18*unit((.32-v)*8)+Math.min(1,u*16,(1-u)*16,v*16,(1-v)*16)*6;
+    const glow=Math.max(0,1-13*Math.abs(u+v*.28-.38-.61*tilt))*strength*Math.abs(tilt);
+    const heat=press*v*v;
+    m.point(u,v,x*ca+z*sa,y*(1-.16*press)+tip*7,z*ca-x*sa,glow+.39*heat,.61*glow,.15*glow);
+  });
+}
+const decree:Part=(m,e,motion,t)=>{
+  const roll=e.data.tumble??0;
+  const tilt=motion*(roll*.87+.09*Math.cos(t*3));
+  reliefStamp(m,tilt,e.data.drop??0,t,motion);
+};
+
 export const bossParts:Record<string,Part> = {
+  'pd-stamp':decree,
   b_sparrow_body:breast,
   b_sparrow_wing:peacockWing,
   b_sparrow_tail:peacockTail,

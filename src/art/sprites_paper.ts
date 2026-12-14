@@ -67,25 +67,5 @@ export const PAPER_SPRITES: SpriteDef[] = [
   { id:'pd-bridge', w:378, h:126, albedoScale:1.65, image:roll('span') },
   { id:'pd-scroll', w:304, h:286, image:'art/bosses/ch1/register/scroll.png' },
   { id:'pd-register', w:164, h:49, image:'art/bosses/ch1/register/ship-tag.png' },
-  {
-    id:'pd-stamp', w:132, h:128, radius:51,
-    draw(c) {
-      const gold = c.createLinearGradient(-48,-50,53,14);
-      gold.addColorStop(0,'#ffd48a'); gold.addColorStop(.3,'#ac682c');
-      gold.addColorStop(.6,'#ffe6a3'); gold.addColorStop(1,'#9b612d');
-      c.lineJoin = 'round';
-      c.fillStyle = '#442119'; c.strokeStyle = gold; c.lineWidth = 5;
-      c.beginPath(); c.roundRect(-32,-59,64,44,13); c.fill(); c.stroke();
-      c.beginPath(); c.roundRect(-17,-48,34,17,6); c.stroke();
-      c.fillStyle = '#491a15';
-      c.beginPath(); c.roundRect(-61,-29,122,88,8); c.fill(); c.stroke();
-      const red = c.createLinearGradient(0,-40,0,50);
-      red.addColorStop(0,'#f97443'); red.addColorStop(.22,'#be361b'); red.addColorStop(1,'#731620');
-      c.fillStyle = red;
-      c.beginPath(); c.roundRect(-61,-42,122,88,8); c.fill(); c.stroke();
-      c.lineWidth = 2; c.strokeRect(-53,-35,106,73);
-      c.fillStyle = '#ffefbe'; c.font = 'bold 59px serif';
-      c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('封',0,4);
-    },
-  },
+  { id:'pd-stamp', w:132, h:132, radius:51, image:roll('decree'), albedoScale:2.2 },
 ];

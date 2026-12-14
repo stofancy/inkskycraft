@@ -169,14 +169,6 @@ export class PaperMotion {
   tick(dt: number) {
     if (!this.enabled || dt <= 0) return;
     const h = this.head;
-    if (this.phase === 3) {
-      // 大印离身后，龙头绕卷轴巡游，留出射击查封令的中路。
-      this.age += dt;
-      this.steer({x:450 + 302 * Math.sin(this.age * .95), y:235 + Math.cos(this.age * 1.9) * 69}, dt);
-      h.angle += wrap(this.heading - PI / 2 - h.angle) * (1 - Math.exp(-dt * 8));
-      h.frame = 1;
-      return;
-    }
     if (!this.tether && this.age >= this.wind + this.warn + this.strike + this.rest) this.start();
     if (!this.tether) this.age += dt * this.paceMul;
     if (this.move === 'claw' && this.age < this.wind)
@@ -326,9 +318,12 @@ export class PaperMotion {
     const push = Math.min(1, 4 * dt);
     a.x += (clamp(t.claw.x, 60, 840) - t.claw.x) * push;
     a.y += (clamp(t.claw.y, 60, 700) - t.claw.y) * push;
-    a.x = clamp(a.x, 100, 800);
-    a.y = clamp(a.y, 170, 520);
-    return { x: a.x, y: a.y };
+    // 吃力下沉、蜷身、向后拔，每次发力都传到爪尖。龙首留在能看清表情的位置。
+    a.x = clamp(a.x, 181, 719);
+    a.y = clamp(a.y, 227, 457);
+    const strain=Math.sin(this.clock*3.25);
+    const heave=(1+.4*t.tension)*strain*(t.stagger?0:38);
+    return { x:a.x+heave*Math.cos(away), y:a.y+heave*Math.sin(away)+19*Math.cos(this.clock*3.25) };
   }
   /** 龙头追着招式路线飞：转弯半径不小于一节龙身，不原地掉头；路线上的急弯被绕成圆弧，龙身经过时不会对折。 */
   private steer(goal: Point, dt: number) {

@@ -18,6 +18,7 @@ interface Chain {
   cut:number;
   tow:number;
   tension:number;
+  gripX:number;
   line:number[];
 }
 
@@ -96,12 +97,17 @@ export class PaperHarbor {
     this.nextCover = Infinity;
   }
 
+  coverOnLine(x:number,y:number,x1:number,y1:number) {
+    for (const c of this.covers) {
+      if (c.part.dead || c.part.y<c.y-1) continue;
+      if (segDist2(0,0,(x-c.x)/c.rx,(y-c.y)/c.ry,(x1-c.x)/c.rx,(y1-c.y)/c.ry)<1) return c;
+    }
+  }
+
   // 敌弹移位后执行，按这帧实际走过的线段检查，不会从桥下漏过去。
   block = (b:Bullet,dt:number) => {
-    for (const c of this.covers) {
-      if (c.part.dead || c.part.y < c.y-1) continue;
-      const x = (b.x-c.x)/c.rx, y = (b.y-c.y)/c.ry;
-      if (segDist2(0,0,x,y,x-b.vx*dt/c.rx,y-b.vy*dt/c.ry) >= 1) continue;
+    const c=this.coverOnLine(b.x,b.y,b.x-b.vx*dt,b.y-b.vy*dt);
+    if(c) {
       const w=this.w;
       if (++this.blocked===1) {
         w.ui.popup(c.x,Math.max(150,c.y-c.ry-22),c.part.def.sprite==='pd-bridge' ? '悬桥挡弹' : '浮岛挡弹','chain');
@@ -185,7 +191,7 @@ export class PaperHarbor {
     claw.maxHp = 43;
     claw.hp = Math.min(claw.hp,claw.maxHp);
     this.seen = w.brush.released;
-    this.chain = {claw,at:w.t,hooked:false,counter:false,cut:Infinity,tow:0,tension:0,line:[]};
+    this.chain = {claw,at:w.t,hooked:false,counter:false,cut:Infinity,tow:0,tension:0,gripX:claw.x,line:[]};
     w.player.ink = Math.max(.5,w.player.ink);
     f.hook(claw,ship);
     f.head.data.paperPen = (left:boolean) => {
