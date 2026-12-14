@@ -7,13 +7,13 @@ import { FIN_WAVE, stormSupport, strikePart } from './stage3_storm';
 import { activate, cast, chooseSign, enemyTurn, heldSign, mark, Node, sign, unpinWing } from './stage3_seals';
 import { dive, takeFlight } from './stage3_metamorph';
 
-const Eye: EnemyDef = { sprite: 'b_kun_eye', hp: 165, weakScale: 3.8, score: 2500, noCollide: true, drops: 'ink' };
+const Eye: EnemyDef = { sprite: 'b_kun_eye', hp: 355, weakScale: 3.8, score: 2500, noCollide: true, drops: 'ink' };
 const Fin: EnemyDef = {
-  sprite: 'b_kun_fin', hp: 310, score: 3000, noCollide: true, drops: 'ink',
+  sprite: 'b_kun_fin', hp: 935, score: 3000, noCollide: true, drops: 'ink',
   deform: { sway: 5, breath: .016, speed: 2.1, weight: [.15, 1] },
 };
 const Wing: EnemyDef = {
-  sprite: 'b_peng_wing', hp: 345, armor: .8, score: 5000, noCollide: true, drops: 'ink',
+  sprite: 'b_peng_wing', hp: 945, armor: .8, score: 5000, noCollide: true, drops: 'ink',
   deform: { sway: 6, breath: .02, speed: 2.6, weight: [.15, 1] },
 };
 
@@ -27,7 +27,7 @@ function pair(g: G, body: Enemy, def: EnemyDef, socket: string, color: string, l
       g.fx.shockwave(n.x, n.y, 315, 9, .55);
       g.clearBullets();
       if (parts.every(p => p.dead)) body.hp = 0;
-      else body.hp = Math.max(0, body.hp - body.maxHp * .42);
+      else body.hp = Math.max(0, body.hp - body.maxHp * (phase === 'wing' ? .29 : .36));
     },
   };
   for (const mirror of [false, true]) {
@@ -56,11 +56,12 @@ function* gaze(g: G, body: Enemy): Co {
       if (n.data.gazeBeam && !both) {
         n.data.gazeBeam.kill();
         n.data.cutBeam = n.data.gazeBeam;
+        return .45;
       }
-      return .45;
+      return .16;
     };
   }
-  yield* g.phase(body, { hp: 1050, time: 23, name: '北冥开眼' }, function* () {
+  yield* g.phase(body, { hp: 1540, time: 27, name: '北冥开眼' }, function* () {
     // 正面打进睁开的眼甲，留出侧身错开光柱的余量。偏在中路的锁雷仍会磨损眼甲。
     body.shotWindows = eyes;
     body.data.cue = 'whaleGaze';
@@ -68,10 +69,16 @@ function* gaze(g: G, body: Enemy): Co {
       try {
         for (;;) {
           for (const n of eyes) if (!n.dead) {
-            const aimed = n.data.aimed = Math.abs(g.player.x - n.x) < 76;
-            n.data.shotArmor = n.data.stunned ? 1.65
-              : n.data.gazeBeam ? (aimed ? .94 : .48)
-              : (aimed ? .48 : .24);
+            // 贴脸时眼睑合拢。拉开距离正对瞳孔、或一笔截光，才能露出眼底。
+            const close = g.player.y < n.y + 325 && !n.data.stunned;
+            const aimed = n.data.aimed = !close && Math.abs(g.player.x - n.x) < 76;
+            n.data.shotArmor = n.data.stunned ? 1.4
+              : n.data.gazeBeam ? (aimed ? 1.58 : .33)
+              : (aimed ? .56 : .16);
+            if (n.data.gazeBeam && !n.data.cutBeam) {
+              n.scaleY += ((close ? .56 : 1.12) - n.scaleY) * Math.min(1, 14 * g.dt);
+              body.data.weakLabel = close ? '后退开眼，或圈亮眼截光' : '单圈亮眼截光，或横移';
+            }
           }
           yield;
         }
@@ -92,11 +99,14 @@ function* gaze(g: G, body: Enemy): Co {
       eye.glow = 3;
       eye.tint = [1.18, 1.4, 1.34];
       const d = eye.mirror ? 1 : -1;
+      const other = eyes[1 - i % 2];
+      const alone = other.dead;
+      // 独眼改从中路探头，向外吐珠，空出内侧回追的航道。
       // 先翻身，迎敌的一侧眼睑才张开。光束存续期间保持这一姿势。
       eye.scaleY = .3;
       g.fork(eye.tween('scaleY', 1.12, .62, 'inOutQuad'));
-      g.fork(body.tween('angle', -d * .16, .62));
-      yield* body.moveTo(450 + d * 55, 186, .66, 'inOutSine');
+      g.fork(body.tween('angle', d * (alone ? .11 : -.16), .62));
+      yield* body.moveTo(450 + d * (alone ? -48 : 55), alone ? 225 : 186, .66, 'inOutSine');
       if (eye.dead) continue;
       const warn = 1.2 * g.difficulty.warn;
       // 激光在生成帧已经推进一步，横移箭头与实际光柱使用同一只时钟。
@@ -119,6 +129,7 @@ function* gaze(g: G, body: Enemy): Co {
         g.journal?.event('圈眼截光');
         eye.data.dodgeAt = Infinity;
         eye.data.stunned = true;
+        g.fork(eye.tween('scaleY', 1.18, .17, 'outBack'));
         g.fork(body.tween('angle', d * .06, .4, 'outBack'));
         g.fork(body.moveBy(-d * 36, -49, .38, 'outCubic'));
         yield* g.until(() => eye.dead, .72);
@@ -134,12 +145,11 @@ function* gaze(g: G, body: Enemy): Co {
         g.journal?.event('出招 · 鲲眼光柱');
         // 一眼竖扫，另一眼在吸力结束后记住机位，吐出一枚先停后快的金环。
         // 拆掉任一只眼就永久解开夹击。贴身时不从暗处出弹。
-        const other = eyes[1 - i % 2];
         if (!other.dead && g.player.flight && g.player.y > other.y + 240) {
           g.shoot(other.x, other.y, g.aim(other.x,other.y), 335,
             { shape: 'ring', color: 'gold', size: 23, delay: .23, accel: 105, maxSpeed: 510 });
         }
-        g.fan(eye.x, eye.y, PI / 2 + d * .31, 7, .37, 174, { color: 'cyan', shape: 'rice' });
+        g.fan(eye.x, eye.y, PI / 2 + d * (alone ? -.48 : .31), 7, .37, 174, { color: 'cyan', shape: 'rice' });
         eye.data.charging = false;
         eye.glow = 1;
         eye.tint = [.62, .81, .94];
@@ -251,13 +261,14 @@ function crest(g: G, n: Enemy) {
 
 function* fins(g: G, body: Enemy): Co {
   const fins = pair(g, body, Fin, 'finL', 'blue', '引雷卸鳍', 'fin');
-  yield* g.phase(body, { hp: 850, time: 24, name: '双鳍掀潮' }, function* () {
+  yield* g.phase(body, { hp: 1300, time: 26, name: '双鳍掀潮' }, function* () {
     // 中路可以避浪，移到鳍下才能正面打进鳍甲。援雷、引雷和圈封不受鳍甲影响。
     g.fork((function* (): Co {
       body.data.weakLabel = '圈鳍截浪，飞到鳍下强攻';
       for (;;) {
         for (const n of fins) if (!n.dead) {
-          const armor = n.data.exposed ? 1.65 : Math.abs(g.player.x - n.x) < 105 ? 1 : .6;
+          const aligned = Math.abs(g.player.x - n.x) < 105;
+          const armor = n.data.exposed ? 2.2 : aligned ? (n.data.cue ? 1.25 : .73) : .43;
           if (n.data.shotArmor === armor) continue;
           n.data.shotArmor = armor;
           n.tint = armor >= 1 ? [1.26, 1.34, 1.16] : [.64, .8, .94];
@@ -276,8 +287,10 @@ function* fins(g: G, body: Enemy): Co {
       // 双鳍齐拍时中路避浪，单鳍翻起时浪尖转向河心，鳍下留给玩家引雷。
       const d = n.mirror ? 1 : -1;
       // 鲲身先倾向出力侧，随后锁住肩轴。中路弧浪和引雷柱都从这一个姿势取位。
-      g.fork(body.tween('angle', d * .105, .4));
-      yield* body.moveTo(450 + d * 38, 153, .46, 'inOutSine');
+      const solo = fins[1 - i % 2].dead;
+      // 断鳍后从对岸翻身，健鳍探到河心，浪尖改由近处卷回。
+      g.fork(body.tween('angle', d * (solo ? -.17 : .105), .4));
+      yield* body.moveTo(450 + d * (solo ? -109 : 38), solo ? 218 : 153, .46, 'inOutSine');
       if (n.dead) continue;
       const start = g.t;
       n.glow = 2.4;
@@ -303,15 +316,16 @@ function* fins(g: G, body: Enemy): Co {
         g.fx.impulse?.(0, 5);
         g.journal?.event('出招 · 翻鳍');
       }
-      for (let j = 0; j < 2 && !n.dead && !stopped(); j++) {
-        g.fan(n.x, n.y, PI / 2 + d * .7, 6, .83, 165 + 25 * j, { shape: 'petal', color: 'cyan' });
+      for (let j = 0; j < (solo ? 3 : 2) && !n.dead && !stopped(); j++) {
+        g.fan(n.x, n.y, PI / 2 + d * (solo ? .94 - .21 * j : .7), 6, solo ? .54 : .83, 165 + 25 * j, { shape: 'petal', color: 'cyan' });
         yield* g.wait(.22);
       }
       if (n.dead) continue;
-      if (stopped()) {
+      const cut = stopped();
+      if (cut) {
         g.sfx('counter_success');
         g.fx.shockwave(n.x, n.y, 190, 7, .42);
-        body.data.weakLabel = '截住了，等青线引雷';
+        body.data.weakLabel = '浪已截，引雷震裂鳍甲';
         g.journal?.event('圈鳍截浪');
         yield* n.tween('offRot', d * .47, .34, 'outBack');
       } else {
@@ -329,11 +343,18 @@ function* fins(g: G, body: Enemy): Co {
       yield* n.tween('offRot', 0, .35);
       if (!n.dead) {
         const hit = yield* strikePart(g, n);
+        // 圈停浪尖才有墨迹导雷，引雷时新画的圈不能追认上一次截浪。
+        if (cut && hit && !n.dead) {
+          g.journal?.event('截浪引雷');
+          g.fx.shockwave(n.x, n.y, 238, 6, .48);
+          g.damage(n, n.maxHp * .24, n.x, n.y, true, 'ink', 'mechanism');
+        }
         if (hit && !n.dead) {
           g.fork(n.tween('offRot', d * .58, .34, 'outBack'));
           n.data.exposed = true;
           body.data.weakLabel = '雷卸鳍甲，追打亮鳍';
           n.glow = 2.3;
+          yield* g.until(() => n.dead, .85);
         }
         g.fork(body.tween('angle', 0, .43));
         yield* body.moveTo(450, 177, .48, 'inOutSine');
@@ -399,6 +420,8 @@ function* swallow(g: G, body: Enemy, ally?: Enemy): Co {
       } else {
         body.data.weakLabel = '再躲一次';
         g.fan(x, 455, PI / 2, 9, 1.64, 158, { color: 'amber', shape: 'crystal' });
+        // 光柱锁在旧机位，连余辉散尽之前鲸口也留在同一落点。
+        yield* g.until(() => beam.dead);
       }
       const close = g.t;
       g.fork(body.tween('angle', 0, .54));
@@ -471,6 +494,7 @@ function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
   body.data.weakWeapon = 'red';
   body.invulnerable = false;
   body.data.shotArmor = .62;
+  for (const w of wings) w.data.shotArmor = .54;
   yield* opening(g, body, wings, '翼');
   body.data.weakLabel = '断翼，打开一侧风路';
   // 鲲先用一印，化鹏后先使另一印。
@@ -486,14 +510,16 @@ function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
       // 提肩时先折另一翼。两道红线在振翅前锁定，追着亮翼画圈可卸掉这阵风。
       const start = g.t;
       const stopped = () => w.dead || w.data.lastSealedAt >= start;
-      body.data.weakLabel = side + '蓄风，圈翼截击';
-      w.data.shotArmor = 2.15;
+      const sweep = other.dead || k % 4 >= 2;
+      body.data.weakLabel = side + (sweep ? '掠过中路，圈翼截击' : '蓄风，圈翼截击');
+      w.data.shotArmor = 1.57;
       w.tint = [1.42, 1.14, .86];
       w.glow = 2.25;
-      g.fork(body.tween('angle', -d * .13, .61));
-      raise(g, [w], .34, .62);
+      // 第二轮起收翼掠过中路，羽根压低、风向朝外。另一翼已断就只能用这一式。
+      g.fork(body.tween('angle', d * (sweep ? .24 : -.13), .61));
+      raise(g, [w], sweep ? .64 : .34, .62);
       raise(g, [other], -.29, .52);
-      yield* body.moveTo(450 + d * 54, 295, .68, 'inOutSine');
+      yield* body.moveTo(450 + d * (sweep ? -128 : 54), sweep ? 382 : 295, .68, 'inOutSine');
       if (!stopped()) {
         const beams = ['gun1', 'gun3'].map(at => {
           const p = w.anchor(at);
@@ -502,7 +528,8 @@ function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
         const warn = 1.12 * g.difficulty.warn;
         g.fork(wingWarning(g, body, beams, warn));
         if (!body.data.suppressed) {
-          g.force({ x: w.x, y: 745, radius: 425, mode: 'wind', vx: -d, strength: 87, duration: warn, source: beams[0] });
+          g.force({ x: w.x, y: 745, radius: 425, mode: 'wind', vx: sweep ? d : -d,
+            strength: 87, duration: warn, source: beams[0] });
         }
         yield* g.until(stopped, warn + .44);
         for (const beam of beams) beam.kill();
@@ -513,22 +540,24 @@ function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
           g.journal?.event('圈翼截风');
           g.sfx('counter_success');
           g.fx.shockwave(w.x, w.y, 175, 6, .4);
+          g.damage(w, w.maxHp * .11, w.x, w.y, true, 'ink', 'mechanism');
         }
         yield* bank(g, body, w, other);
       } else {
         // 收拢的翼尖向下抽，长羽在下拍触底才飞出，身体借力升高。
         g.fork(body.tween('angle', d * .085, .25));
-        g.fork(body.moveBy(-d * 58, -45, .26, 'inQuad'));
+        g.fork(body.moveBy(d * (sweep ? 125 : -58), sweep ? -110 : -45, .26, 'inQuad'));
         yield* w.tween('offRot', d * .39, .27, 'inQuad');
         if (!w.dead) {
           w.syncToParent();
           const p = w.anchor('gun2');
-          g.journal?.event('出招 · 振翼');
-          g.fan(p.x, p.y, PI / 2 + d * .36, 8, .95, 171, { shape: 'petal', color: 'amber' });
+          g.journal?.event(sweep ? '出招 · 掠空' : '出招 · 振翼');
+          g.fan(p.x, p.y, PI / 2 + d * (sweep ? -.45 : .36), 8, .95, 171,
+            { shape: 'petal', color: 'amber', angVel: sweep ? d * .2 : 0 });
           g.fx.impulse?.(0, 5);
         }
       }
-      w.data.shotArmor = undefined;
+      w.data.shotArmor = .54;
       w.tint = [1, 1, 1];
       w.glow = 1;
     }
@@ -541,6 +570,8 @@ function* wingbeat(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
 }
 
 function* arrayPressure(g: G, node: Enemy, wing?: Enemy): Co {
+  const side = Math.sign(node.offX);
+  let retreated = false;
   for (;;) {
     const interval = 1.42 / g.difficulty.aggression;
     const warn = .74 * g.difficulty.warn;
@@ -568,6 +599,17 @@ function* arrayPressure(g: G, node: Enemy, wing?: Enemy): Co {
     }
     yield* cast(g, node);
     if (node.dead) return;
+    // 边阵眼第一轮回击后向中阵靠拢，已开过的锁不再合上。友印保住的阵眼不会后撤。
+    if (side && !retreated && !node.invulnerable) {
+      retreated = true;
+      if (node.parent) node.parent.data.weakLabel = '阵眼移位，追着打';
+      g.fork(node.tween('offY', 192, .75, 'inOutSine'));
+      yield* node.tween('offX', side * 116, .75, 'inOutSine');
+      if (node.dead) return;
+      node.glow = 3.2;
+      node.data.shotArmor = 1.4;
+      g.fx.shockwave(node.x, node.y, 112, 4, .31);
+    }
   }
 }
 
@@ -591,7 +633,7 @@ function* unlockEye(g: G, n: Enemy): Co {
 function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
   const places = ['左', '右', '中'];
   const nodes = [-235, 235, 0].map((x, i) => {
-    const n = sign(g.attach(body, { ...Node, hp: 145, armor: .82 }, [x, 252]), i);
+    const n = sign(g.attach(body, { ...Node, hp: 418, armor: .82 }, [x, 252]), i);
     n.data.bodyPhase = 'ally';
     n.data.armorBroken = body.data.armorBroken;
     n.data.weakLabel = n.data.weakWeapon = undefined;
@@ -616,7 +658,8 @@ function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
       if (recovery) {
         // 靠近战机但不自动开锁。机心飞到阵眼下方即可同时解锁和开火。
         n.data.recovery = true;
-        n.def.armor = 1.55;
+        n.data.shotArmor = undefined;
+        n.def.armor = 2.8;
         g.fork(n.tween('offX', Math.sign(n.offX) * 190, .48));
         g.fork(n.tween('offY', 388, .48, 'outCubic'));
       }
@@ -655,7 +698,7 @@ function* openArray(g: G, body: Enemy, wings: Enemy[], ally?: Enemy): Co {
   }
   body.data.combatTargets = nodes;
   body.data.objective = true;
-  const broken = yield* g.phase(body, { hp: 900, time: 28, name: '三垣逆转' }, () => expose(false));
+  const broken = yield* g.phase(body, { hp: 1254, time: 34, name: '三垣逆转' }, () => expose(false));
   if (!broken) {
     const finishRecovery = g.journal?.beginRecovery();
     // 超时保留击破进度并停止出招，空过整段也要亲手射穿城锁。
@@ -793,7 +836,7 @@ export const Peng: EnemyDef = {
     }
     if (start <= 1) {
       for (const w of wings) w.invulnerable = false;
-      yield* g.phase(e, { hp: 1380, time: 29, name: '鹏断律' }, () => wingbeat(g, e, wings, ally));
+      yield* g.phase(e, { hp: 2020, time: 39, name: '鹏断律' }, () => wingbeat(g, e, wings, ally));
     }
     e.data.shotArmor = undefined;
     e.glow = 1;

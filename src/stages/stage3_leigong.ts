@@ -4,10 +4,12 @@ import { PI } from './stage3_enemies';
 import { stormSupport, strikePart } from './stage3_extra';
 import { mark } from './stage3_seals';
 
-const DRUM_TIME = 21;
+const DRUM_TIME = 29;
+const DRUM_HP = 990;
 
 // 金雷先沿锤柄劈下，着地才取一次机位。紫雷沿扇骨散开，空出原先的雷柱供回身追打。
 function* hammerFork(g: G, body: Enemy, h: Enemy): Co {
+  const echo = h.data.bodyPhase === 'drum', start = g.t;
   const { x, y } = h, down = PI / 2;
   const clear = () => g.player.alive && g.player.y >= y + 190;
   if (!clear()) {
@@ -19,17 +21,31 @@ function* hammerFork(g: G, body: Enemy, h: Enemy): Co {
     const angle = Math.abs(a - down);
     return angle > .14 && angle < 1.22;
   });
-  const warn = .68 * g.difficulty.warn;
-  body.data.hudHint = '避开紫线，雷停回锤下';
+  const warn = (echo ? .96 : .68) * g.difficulty.warn;
+  body.data.hudHint = echo ? '圈鼓截紫雷，或避开紫线' : '避开紫线，雷停回锤下';
   h.data.cue = 'hammerFork';
   h.data.fork = { x, y, start: g.t, warn, rays, aim };
   try {
     g.fx.charge(x, y, 64, warn, [1.42, .38, 1.8]);
-    yield* g.until(() => h.dead, warn);
+    yield* g.until(() => h.dead || (echo && h.data.lastSealedAt >= start), warn);
   } finally {
     h.data.cue = h.data.fork = undefined;
   }
-  if (h.dead || !clear()) return;
+  if (h.dead) return;
+  if (echo && h.data.lastSealedAt >= start) {
+    g.fx.clearCharges();
+    g.journal?.event('圈鼓截雷');
+    g.sfx('counter_success');
+    g.fx.shockwave(h.x, h.y, 177, 6, .4);
+    body.data.hudHint = '雷震鼓心，追打亮处';
+    h.data.shotArmor = 2.2;
+    h.tint = [1.5, 1.26, .84];
+    g.fork(h.tween('offRot', h.offRot + PI, .55, 'outBack'));
+    yield* g.until(() => h.dead, .85);
+    return;
+  }
+  if (!clear()) return;
+  if (echo) g.journal?.event('出招 · 鼓心返雷');
   g.sfx('enemy_shot_big', { vol: .62, pan: (x - 450) / 450 });
   for (const a of rays) {
     if (a === aim) g.shoot(x, y, a, 510, { shape: 'big', color: 'magenta', size: 20 });
@@ -244,7 +260,7 @@ export const Leigong: EnemyDef = {
         deform: { bend: 9, sway: 18, speed: 4, phase: mirror ? 1 : 0, weight: [.1, 1] } }, 'sash', { mirror });
       sash.data.decorative = true;
     }
-    const drum = g.attach(e, { sprite: 'm_leigong_drum', hp: 270, noCollide: true, score: 4000,
+    const drum = g.attach(e, { sprite: 'm_leigong_drum', hp: DRUM_HP, noCollide: true, score: 4000,
       onDeath() { e.hp = 0; g.clearBullets(); } }, 'core');
     const restY = drum.offY;
     // 胸前铜鼓先随甲入场，鼓座打开前不拦截射击。
@@ -267,9 +283,11 @@ export const Leigong: EnemyDef = {
     g.fork(drum.tween('offRot', PI, .66));
     yield* drum.tween('offY', 175, .66, 'outBack');
     drum.invulnerable = drum.data.decorative = false;
+    // 未松开的鼓面将笔力弹开，落雷或截住返雷才把鼓心完全露出来。
+    drum.data.sealScale = () => drum.data.shotArmor > 1 ? .95 : .48;
     e.data.combatTargets = [drum];
     e.data.objective = true;
-    const broken = yield* g.phase(e, { hp: 720, time: DRUM_TIME, name: '鼓心原签' }, function* () {
+    const broken = yield* g.phase(e, { hp: DRUM_HP, time: DRUM_TIME, name: '鼓心原签' }, function* () {
       g.fork((function* (): Co {
         yield* g.wait(DRUM_TIME - 5);
         g.caption('墨鸢', '雷公要撤了，快打鼓心！', 2.6);
@@ -284,6 +302,13 @@ export const Leigong: EnemyDef = {
           drum.data.shotArmor = .3;
           drum.tint = [.74, .68, .92];
           yield* doubleBeat(g, drum);
+          // 移到另一侧后，从新鼓座向旧机位返雷。紫雷结束再给玩家青线。
+          if (i > 0 && !drum.dead) {
+            yield* hammerFork(g, e, drum);
+            drum.data.shotArmor = .3;
+            drum.tint = [.74, .68, .92];
+          }
+          if (drum.dead) return;
           const struck = yield* strikePart(g, drum);
           if (drum.dead) return;
 
@@ -297,7 +322,7 @@ export const Leigong: EnemyDef = {
           if (!struck) g.fork(e.moveTo(bank, 222, .88, 'inOutQuad'));
           yield* drum.tween('offY', 240, .32, 'outBack');
           yield* g.wait(.68);
-          g.fork(drum.tween('offRot', (i + 2) * PI, .8));
+          g.fork(drum.tween('offRot', drum.offRot + PI, .8));
           g.fork(drum.tween('offY', 175, .72, 'inOutQuad'));
           if (struck) yield* e.moveTo(bank, 222, .85, 'inOutQuad');
           else yield* g.wait(.85);
