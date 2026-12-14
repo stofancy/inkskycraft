@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const sources = { red:'火羽', blue:'光束', purple:'雷弧', missile:'追踪矢', ink:'笔墨',
-  companion:'伙伴', mantra:'泼墨', burn:'灼烧', counter:'反击', mechanism:'机关', neutral:'其他' };
+  companion:'伙伴', mantra:'泼墨', burn:'灼烧', counter:'反击', mechanism:'机关', neutral:'其他', disarm:'拆件', relief:'援雷' };
 // 保留导出时的招式编号，跨版本比较时不依赖本地构建或游戏运行时。
 const arts = {
   R1:'双路火羽', B1:'偏转光束', T1:'定点落雷', W1:'回笔再斩', W2:'留圈封敌', I1:'随行墨池',

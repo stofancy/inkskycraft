@@ -771,7 +771,7 @@ export class World implements G {
     else e.hp -= actual;
     if (pool === this.bossE || (e.def.sprite === 'pd-register' && e.data.paperOwner === this.bossE)) {
       this.journal.hit(kind, before - Math.max(0,pool.hp));
-    } else if (this.bossE?.data.combatTargets) {
+    } else if (this.bossE?.data.combatTargets || (e.parent && e.data.bodyPhase)) {
       this.journal.hitPart(e, kind, before - Math.max(0, pool.hp));
     }
     if (primary) this.lastWeaponTarget = e;
@@ -849,7 +849,9 @@ export class World implements G {
     }
     const drops = e.def.drops ? (Array.isArray(e.def.drops) ? e.def.drops : [e.def.drops]) : [];
     for (let i = 0; i < drops.length; i++) this.drop(drops[i], e.x + this.rng.range(-20, 20), e.y + this.rng.range(-20, 20));
+    const parent = e.parent, before = parent?.hp ?? 0;
     try { e.def.onDeath?.(e, this); } catch (err) { console.error(err); }
+    if (parent && parent === this.bossE && parent.hp < before) this.journal.breakPart(e,before - parent.hp);
   }
 
   /** 静默移除（离场或父体消失）。 */

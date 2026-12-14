@@ -1,15 +1,11 @@
 import { DIFFS } from '../core/difficulty';
-import { readCombatLogs, type BarLog, type CombatKit, type CombatLog, type HitKind } from '../game/combat-log';
+import { readCombatLogs, hitNames as source, type BarLog, type CombatKit, type CombatLog, type HitKind } from '../game/combat-log';
 import { TALENTS } from '../game/progression';
 import { NINE_ARTS } from '../game/nine-arts';
 import type { InputState, UIEvents } from '../types';
 import { bindMenuTap } from './touch';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
 
-const source: Record<HitKind, string> = {
-  red: '火羽', blue: '光束', purple: '雷弧', missile: '追踪矢', ink: '笔墨',
-  companion: '伙伴', mantra: '泼墨', burn: '灼烧', counter: '反击', mechanism: '机关', neutral: '其他',
-};
 const arts = new Map([...TALENTS, ...NINE_ARTS].map(t => [t.id, t.name]));
 const result = { active: '交战中', broken: '击破', survived: '撑过', cut: '解围', left: '中断' };
 const status = { active: '进行中', left: '退出', lost: '墨尽', won: '胜利', restart: '重开' };

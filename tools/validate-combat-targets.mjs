@@ -96,3 +96,43 @@ for (const [def, phase] of [[Pagoda,1], [Pagoda,3], [Mirage,1], [Leigong,2], [Pe
   assert.deepEqual(completed, { ...timed, recovery:completed.recovery }, bar.name + ' 补救改写了限时内的结果');
   console.log('  补救完成', completed.recovery.inputSeconds, '秒');
 }
+
+// 双边部件不直接显示为主血量。未打断前只记录直击，打断后本体只扣一次。
+// 保留各来源对部件造成的实际损伤，末击的溢出不能算给援雷。
+for (const [def,phase,kind] of [[Leigong,1,'hammer'],[Kun,1,'eye'],[Kun,2,'fin'],[Peng,1,'wing']]) {
+  const input={device:'keyboard',axisX:0,axisY:0,down:()=>false,weaponPick:()=>null,pressed:()=>false,consume:()=>{}};
+  const w=new World(renderer,quiet,quiet,input);
+  w.setDifficulty('normal');
+  w.newGame();
+  w.resetStage();
+  Object.assign(w.player,{x:450,y:1040,entering:0,invuln:999,autoFire:false});
+  w.journal.start('演武');
+  w.root.run(w.boss(def,450,-100,{warning:false,startPhase:phase,music:false}));
+  const pair=()=>w.bossE?.children.filter(e=>e.data.bodyPhase===kind && !e.dead && !e.invulnerable) ?? [];
+  for(let i=0;i<1600 && !(w.bossPhaseLimit && pair().length===2);i++) w.tick(1/60);
+  const boss=w.bossE,[left,right]=pair();
+  assert.ok(left && right,kind+' 缺少部件');
+  const log=()=>{
+    w.journal.save();
+    return readCombatLogs().runs[0].bars.at(-1);
+  };
+  const deal=(p,n,source,hit)=>w.damage(p,n,p.x,p.y,true,source,hit);
+  if(!boss.invulnerable) deal(boss,5,'red');
+  const hp=boss.hp;
+  const intact=left.hp;
+  deal(left,13,'ink');
+  const remaining=left.hp;
+  assert.equal(log().damage.disarm,undefined,kind+' 提前结算拆件伤害');
+  deal(left,3000,'ink','relief');
+  const after=log();
+  assert.equal(after.damage.mechanism,undefined);
+  assert.ok(Math.abs(after.damage.disarm-(hp-boss.hp))<.01);
+  const event=after.events.find(e=>e.label.includes('部件受伤'));
+  assert.ok(event?.label.includes('笔墨 '+Number((intact-remaining).toFixed(2))) && event.label.includes('援雷 '+Number(remaining.toFixed(2))),JSON.stringify(event));
+  deal(right,3000,'blue');
+  const end=log();
+  assert.equal(end.events.filter(e=>e.label.includes('部件受伤')).length,2);
+  assert.ok(Math.abs(end.damage.disarm-hp)<.01 && end.remaining===0,kind+' 拆件直接扣血重复或漏记');
+  assert.ok(Math.abs(end.hp-Object.values(end.damage).reduce((n,v)=>n+v,0))<.01);
+  console.log(end.name,end.damage,event.label);
+}

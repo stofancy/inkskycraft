@@ -3,7 +3,13 @@ import type { Enemy } from './enemy';
 import type { Difficulty } from '../core/difficulty';
 import type { WeaponColor } from '../types';
 
-export type HitKind = WeaponColor | 'missile' | 'ink' | 'companion' | 'mantra' | 'burn' | 'counter' | 'neutral' | 'mechanism';
+export const hitNames = {
+  red: '火羽', blue: '光束', purple: '雷弧', missile: '追踪矢', ink: '笔墨',
+  companion: '伙伴', mantra: '泼墨', burn: '灼烧', counter: '反击', mechanism: '机关', neutral: '其他',
+  disarm: '拆件', relief: '援雷',
+} as const;
+export type HitKind = keyof typeof hitNames;
+const pairNames = new Map([['hammer','雷锤'],['eye','鲲眼'],['fin','鱼鳍'],['wing','鹏翼']]);
 export interface CombatKit {
   weapon: WeaponColor;
   power: number;
@@ -84,7 +90,7 @@ function valid(run: CombatLog): boolean {
         Number.isFinite(b.recovery.inputSeconds) && b.recovery.inputSeconds >= 0 &&
         ['active','completed','left'].includes(b.recovery.result)))
       && b.damage && typeof b.damage === 'object' && !Array.isArray(b.damage)
-      && Object.keys(b.damage).every(k => ['red','blue','purple','missile','ink','companion','mantra','burn','counter','neutral','mechanism'].includes(k))
+      && Object.keys(b.damage).every(k => Object.hasOwn(hitNames,k))
       && Object.values(b.damage).every(n => Number.isFinite(n) && n >= 0));
 }
 
@@ -145,6 +151,7 @@ export class CombatJournal {
   private nextSave = 0;
   private lastAction = '';
   private stageKills = 0;
+  private partHits = new Map<Enemy, BarLog['damage']>();
   private readonly w: World;
   constructor(w: World) { this.w = w; }
 
@@ -260,9 +267,27 @@ export class CombatJournal {
   // 雷鼓、三垣各阵眼和水路锁具按各自血量折算到主血条。未登记的挂件不算。
   hitPart(part: Enemy, kind: HitKind, amount: number) {
     const parts: Enemy[] | undefined = this.boss?.data.combatTargets;
-    if (!this.bar || !parts?.includes(part)) return;
-    const total = parts.reduce((n,p) => n + p.maxHp, 0);
-    if (total > 0) this.hit(kind, amount * this.bar.hp / total);
+    if (!this.bar || !(amount > 0)) return;
+    if (parts?.includes(part)) {
+      const total = parts.reduce((n,p) => n + p.maxHp, 0);
+      if (total > 0) this.hit(kind, amount * this.bar.hp / total);
+    } else if (part.parent === this.boss && pairNames.has(part.data.bodyPhase)) {
+      // 双锤、鲲眼、鱼鳍与鹏翼仍允许攻击本体。打在部件上的伤害不直接扣主血条。
+      let hits = this.partHits.get(part);
+      if (!hits) this.partHits.set(part, hits = {});
+      hits[kind] = (hits[kind] ?? 0) + amount;
+    }
+  }
+
+  breakPart(part: Enemy, loss: number) {
+    const name = pairNames.get(part.data.bodyPhase);
+    if (!name || !this.bar || part.parent !== this.boss || !(loss > 0)) return;
+    // 实际掉多少记多少，不把整条血按最后一击归给某一把武器。
+    const hits = this.partHits.get(part);
+    const detail = hits ? (Object.keys(hits) as HitKind[]).map(k=>hitNames[k]+' '+hundredth(hits[k]!)).join('、') : '';
+    this.partHits.delete(part);
+    this.hit('disarm',loss);
+    this.event('拆掉'+name+' · 本体扣 '+hundredth(loss)+(detail ? ' · 部件受伤 '+detail : ''));
   }
 
   hit(kind: HitKind, amount: number) {
@@ -278,6 +303,7 @@ export class CombatJournal {
     this.snapshot();
     b.result = result;
     for (const k of Object.keys(b.damage) as HitKind[]) b.damage[k] = hundredth(b.damage[k]!);
+    this.partHits.clear();
     this.bar = this.boss = undefined;
     this.save();
   }

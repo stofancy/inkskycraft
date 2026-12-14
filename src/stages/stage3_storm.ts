@@ -233,7 +233,7 @@ export function* stormSupport(g:G,parts:Enemy[],label:string,interrupt?:(part:En
         g.fx.burst(target.x,target.y,26,210,[1.8,1.25,.35]);
         // 正击必定截招。五街连锁只追加伤害，另一侧要靠玩家击破或画圈拦下。
         interrupt?.(target);
-        g.damage(target,50*g.rescued,target.x,target.y,true,'ink');
+        g.damage(target,50*g.rescued,target.x,target.y,true,'ink','relief');
         g.clearBullets(true);
         const other=parts.find(n=>n!==target&&!n.dead);
         if(g.rescued===5 && other){
@@ -242,7 +242,7 @@ export function* stormSupport(g:G,parts:Enemy[],label:string,interrupt?:(part:En
           yield* p.moveTo(other.x,p.y,.28);
           if(!other.dead){
             g.fx.burst(other.x,other.y,18,155,[1.8,1.25,.35]);
-            g.damage(other,90,other.x,other.y,true,'ink');
+            g.damage(other,90,other.x,other.y,true,'ink','relief');
           }
         }
         return;
