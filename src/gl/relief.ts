@@ -28,6 +28,7 @@ uniform sampler2DArray atlas;
 uniform sampler2DArray lights;
 uniform vec4 source;
 uniform vec4 bounce;
+uniform vec4 pointLight[2], hue[2];
 in vec3 p, tex;
 in vec4 color, light;
 in vec3 paper;
@@ -49,7 +50,7 @@ void main(){
   n*=sign(n.z);
   vec3 l=normalize(vec3(-.54,-.63,.66));
   float sun=max(0.,dot(n,l));
-  float rim=pow(1.-max(n.z,0.),2.);
+  float rim=pow(1.-clamp(n.z,0.,1.),2.);
   float spec=pow(max(0.,dot(n,normalize(l+vec3(0.,0.,1.)))),22.);
   vec4 a=texture(atlas,tex);
   if(a.a<.006) discard;
@@ -66,6 +67,19 @@ void main(){
     float bright=max(0.,dot(n,dir));
     float glint=pow(max(0.,dot(n,normalize(dir+vec3(0.,0.,1.)))),14.);
     lit+=bounce.rgb*(a.rgb*(.26+bright*.92)+a.a*(.12*bright+glint*.5+rim*.28))*source.w*fall*fall;
+  }
+  // 火舌和弹着点更靠近甲面。用实际折面的高度和朝向保留光斑内的明暗。
+  for(int i=0;i<2;i++){
+    vec4 lamp=pointLight[i];
+    if(lamp.w<=0.) continue;
+    vec2 offset=lamp.xy-p.xy;
+    float fall=1.-dot(offset,offset)*lamp.z;
+    if(fall<=0.) continue;
+    vec3 dir=normalize(vec3(offset,max(22.,126.-p.z)));
+    float diffuse=max(0.,dot(n,dir));
+    float shine=pow(max(0.,dot(n,normalize(dir+vec3(0.,0.,1.)))),19.);
+    lit+=hue[i].rgb*lamp.w*fall*fall*
+      (a.rgb*(.16+.94*diffuse)+a.a*(.08*diffuse+.43*shine+.2*rim));
   }
   if(paper.z>0.){
     // 火先沿纸缝撕开，再烧到两侧。纤维坐标固着在翻起的纸面上。
@@ -96,6 +110,8 @@ export class Relief {
   private sx=1; private sy=1; private glow=0;
   private lx=0; private ly=0; private fall=0; private cast=0;
   private lr=0; private lg=0; private lb=0;
+  private spots=new Float32Array(8);
+  private hues=new Float32Array(8);
   private frame!:SpriteInfo['frames'][number];
   private r=1; private g=1; private b=1; private a=1; private flash=0;
 
@@ -122,6 +138,15 @@ export class Relief {
     if(power<=this.cast) return;
     this.lx=x; this.ly=y; this.fall=1/(radius*radius); this.cast=power;
     this.lr=r; this.lg=g; this.lb=b;
+  }
+
+  /** 两翼同时受击时各留一个光源。单侧只保留当帧最强的火光，避免连射叠成白片。 */
+  spill(x:number,y:number,radius:number,power:number,r:number,g:number,b:number) {
+    const i=x<PLAY_W*.5 ? 0 : 4, p=this.spots, h=this.hues;
+    const strength=power*Math.max(r,g,b);
+    if(strength<=h[i+3]) return;
+    p[i]=x; p[i+1]=y; p[i+2]=1/(radius*radius); p[i+3]=power;
+    h[i]=r; h[i+1]=g; h[i+2]=b; h[i+3]=strength;
   }
 
   pose(x:number,y:number,angle:number,scale:number, tint:readonly number[], alpha:number,flash:number,ash=0,scaleY=scale,glow=0) {
@@ -170,13 +195,14 @@ export class Relief {
   }
 
   draw() {
-    if(!this.length) { this.cast=0; return; }
+    if(!this.length) { this.douse(); return; }
     const gl=this.gl;
     this.prog.use().set('size',PLAY_W,PLAY_H).tex('atlas',this.atlas.albedo,gl.TEXTURE_2D_ARRAY)
       .tex('lights',this.atlas.glow,gl.TEXTURE_2D_ARRAY)
       .set('source',this.lx,this.ly,this.fall,this.cast)
-      .set('bounce',this.lr,this.lg,this.lb,1);
-    this.cast=0;
+      .set('bounce',this.lr,this.lg,this.lb,1)
+      .set('pointLight',this.spots).set('hue',this.hues);
+    this.douse();
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);
     gl.bufferData(gl.ARRAY_BUFFER,this.data,gl.STREAM_DRAW,0,this.count*STRIDE);
@@ -184,5 +210,9 @@ export class Relief {
     gl.drawElements(gl.TRIANGLES,this.length,gl.UNSIGNED_SHORT,0);
     gl.bindVertexArray(null);
     this.length=this.count=0;
+  }
+
+  private douse() {
+    this.cast=this.spots[3]=this.spots[7]=this.hues[3]=this.hues[7]=0;
   }
 }

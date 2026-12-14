@@ -509,6 +509,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
   private readonly topLight = this.beamLights(0.35);
   private readonly fireLight = (x: number, y: number, r: number, cr: number, cg: number, cb: number) => {
     this.lightBuf.blob(x, y, r * 1.6, cr * 0.25, cg * 0.25, cb * 0.25);
+    this.relief.spill(x, y, 110 + r * 1.28, .72, cr, cg, cb);
   };
 
   private collectLights(time: number, real: number): WebGLTexture | null {

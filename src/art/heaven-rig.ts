@@ -40,6 +40,7 @@ const lion:Part = (m,e,motion,t) => {
   const bank=motion*(e.offRot*.64-.28*lift+.43*strike);
   const sn=Math.sin(bank),cs=Math.cos(bank);
   const open=lift+strike;
+  if(open>0) m.spill(e.x,e.y,218,motion*(strike+.38*lift),1.25,.56,.18);
   m.grid(e.info,0,12,16,(u,v)=>{
     const x=(u-.5)*128,y=(v-.5)*136-12;
     const socket=hill(x/60,y/62);
@@ -57,6 +58,7 @@ const drum:Part = (m,e,motion,t) => {
   const beat=e.data.beat;
   const phase=beat ? unit((t-beat.start)/beat.warn) : 0;
   const strike=unit((e.scaleX-1)/.24);
+  if(phase+strike>0) m.spill(e.x,e.y,224,motion*(strike+.35*phase),.77,.31,1.46);
   m.grid(e.info,0,18,18,(u,v)=>{
     const x=(u-.5)*126,y=(v-.5)*126,r=Math.hypot(x,y);
     const wave=unit(1-r/45)*motion*(-phase*8+strike*16*Math.cos(.19*r-7*strike));

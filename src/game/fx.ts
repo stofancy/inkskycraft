@@ -256,6 +256,15 @@ export class FxSystem implements Fx {
       const kind = blocked ? 0 : glance ? -1 : s.source === 'red' ? 1 : s.source === 'blue' ? 2 : s.source === 'purple' ? 3 : 4;
       const size = (blocked ? 32 : glance ? 45 : (kind === 4 ? 26 : 43) + s.size) * (this.motion.matches ? .74 : weak ? 1.24 : 1);
       const brightness = enemy.alpha * (this.motion.matches ? .42 : 1);
+      if (age < .145 && (enemy.parent || enemy.def.boss)) {
+        const power = brightness * (1 - age / .145) ** 2;
+        const light = this.r.relief;
+        if (weak) light.spill(x,y,164,power,1.1,.64,.21);
+        else if (kind <= 0) light.spill(x,y,74,power,.14,.24,.36);
+        else if (kind === 2) light.spill(x,y,114,power,.08,.51,.68);
+        else if (kind === 3) light.spill(x,y,121,power,.42,.16,.81);
+        else light.spill(x,y,109,power,.78,.26,.035);
+      }
       this.r.ribbonMid.line(x-size, y, x+size, y, size, RS.Contact, weak ? kind+4 : kind, seed, age/.23, brightness);
       this.r.impact.hit(s.hitX, s.hitY, s.source, age, blocked, enemy.alpha * (glance ? .32 : 1), seed, this.motion.matches);
     }
