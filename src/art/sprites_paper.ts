@@ -3,6 +3,35 @@ import type { SpriteDef } from './types';
 
 const piece = (name: string) => 'art/bosses/ch1/zhilong3/' + name + '.png';
 export const PAPER_SPRITES: SpriteDef[] = [
+  // 雕塑表皮另装箱。实体、碰撞与玩家纸偶仍共用原来的骨架和遮罩。
+  { id:'pd-crown', w:214, h:222, image:'art/bosses/ch1/zhilong3/jade-head.webp' },
+  { id:'pd-lamella', w:128, h:172, image:'art/bosses/ch1/zhilong3/jade-scale.webp' },
+  { id:'pd-fan', w:128, h:138, image:'art/bosses/ch1/zhilong3/jade-fan.webp' },
+  {
+    id:'pd-shade', w:192, h:192,
+    draw(c) {
+      const shade=c.createRadialGradient(0,4,20,0,4,92);
+      shade.addColorStop(0,'#160c11f7'); shade.addColorStop(.63,'#200f1b94'); shade.addColorStop(1,'#20111900');
+      c.fillStyle=shade; c.fillRect(-96,-96,192,192);
+    },
+  },
+  {
+    id:'pd-jaw', w:62, h:86,
+    draw(c) {
+      c.beginPath(); c.moveTo(-27,-39); c.lineTo(-24,14); c.lineTo(-16,32);
+      c.lineTo(0,40); c.lineTo(16,32); c.lineTo(24,14); c.lineTo(27,-39); c.closePath();
+      const fire=c.createRadialGradient(0,2,2,0,2,34);
+      fire.addColorStop(0,'#fffad4'); fire.addColorStop(.26,'#ffba28');
+      fire.addColorStop(.64,'#9e250b'); fire.addColorStop(.98,'#2b0d0a');
+      c.fillStyle=fire; c.fill(); c.lineWidth=5; c.strokeStyle='#442018'; c.stroke();
+      c.strokeStyle='#ffc669'; c.lineWidth=2; c.stroke();
+      for(const side of [-1,1]) for(let i=0;i<4;i++) {
+        c.save(); c.translate(side*(22-i*i*.7),-9+i*11); c.scale(side,1);
+        c.beginPath(); c.moveTo(0,6); c.lineTo(-9,i===2?-21:-9); c.lineTo(2,-3);
+        c.fillStyle='#fff1c1'; c.fill(); c.strokeStyle='#7a3a12'; c.lineWidth=1; c.stroke(); c.restore();
+      }
+    },
+  },
   {
     id:'pd-head', w:128, h:139, radius:46,
     image:['head-closed','head-turn','head-open'].map(piece),

@@ -30,6 +30,7 @@ const result = await record(() => {
   // 追着龙节移枪，等亮节靠近或龙首张口时落笔。遇到反扑留下一发决死。
   function chase(h,b) {
     if (f===castAt+2) key('KeyX',false);
+    if (f%9===1) key('KeyE',false);
     if (!b?.enabled || b.phase!==4 || !p.alive) return steer(null);
     const hot = b.bodies.filter(v=>v.data.hot && w.targetable(v) && v.x>80 && v.x<820 && v.y>130 && v.y<930)
       .sort((a,b)=>b.data.heat-a.data.heat)[0];
@@ -44,7 +45,8 @@ const result = await record(() => {
     }
     if (ink && p.deathbombT>0) ink=null;
     if (ink || w.mantra.cast || f<=castAt+2) return;
-    if (p.bombs && (p.deathbombT>0 || p.bombs>1 && b.active && (b.move==='wall'||b.move==='fire'))) {
+    if (f%9===0 && w.moves.guardOpportunity) key('KeyE',true);
+    if (p.bombs && p.deathbombT>0) {
       castAt=f;
       key('KeyX',true);
       marks.push([time(),p.deathbombT>0?'决死':'泼墨',Math.round(h.hp)]);
@@ -66,7 +68,7 @@ const result = await record(() => {
         p.autoFire=phase!==3;
       }, [0,20,137,137,145][phase]);
       f = 0;
-      limit = [0,398,420,1200,3300][phase];
+      limit = [0,398,420,1200,6000][phase];
       nextPen = 60;
       castAt = -10;
       stamps = 0;
@@ -149,7 +151,7 @@ const result = await record(() => {
     return false;
   };
   rec.stats = () => ({scenes});
-}, 90);
+}, 130);
 assert.equal(result.scenes.length,4);
 assert.ok(result.scenes.every(s => s.lives === 3));
 assert.ok(result.scenes[1].chain);

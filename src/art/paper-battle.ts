@@ -7,6 +7,8 @@ import { cloudWings, crossesChain } from '../stages/paper-harbor';
 import { knots, strikesRow, ROW_HALF, STAMP_RADIUS, type PaperRegister } from '../stages/paper-register';
 import { artURL } from './images';
 import { drawCloudShip } from './paper-escort';
+import { drawPaperWake } from './paper-wake';
+import { dragonPass } from './dragon-rig';
 import { drawPorterTorso } from './rescue-bridge';
 import type { CloudEscort } from '../stages/stage1_boss';
 
@@ -41,6 +43,7 @@ function meter(c:Ctx,x:number,y:number,width:number,t:number,color:string) {
 
 function whiskers(c:Ctx,b:PaperBattle) {
   const {head:h,w} = b;
+  const near=dragonPass(b), t=w.t, pitch=h.frame===2?1:0;
   c.save();
   c.globalAlpha=h.alpha*.94;
   // 查封令在龙首前方，须尖不能盖住姓名和笔迹。
@@ -51,24 +54,35 @@ function whiskers(c:Ctx,b:PaperBattle) {
   }
   c.translate(h.x,h.y);
   c.rotate(h.angle);
+  c.scale(near,near);
+  const silk=c.createLinearGradient(0,99,0,-127);
+  silk.addColorStop(0,'#672812'); silk.addColorStop(.12,'#fff7c7');
+  silk.addColorStop(.55,'#ffbd50'); silk.addColorStop(1,'#b73415');
   for (const d of [-1,1]) {
-    const wave = Math.sin(3.1*w.t+d)*15;
-    const x = d*(126+wave);
-    c.beginPath();
-    c.moveTo(d*22,72);
-    c.bezierCurveTo(d*68,122,d*149,64,x,-69);
-    c.bezierCurveTo(d*150,53,d*70,112,d*24,66);
-    c.closePath();
-    c.fillStyle=ivory; c.fill();
-    c.strokeStyle='#875325'; c.lineWidth=1.55; c.stroke();
+    const flow=w.brush.reducedMotion?0:1;
+    const wave = Math.sin(4.2*t+d)*19*flow;
+    const x = d*(131+wave+pitch*18), y=89-pitch*26;
+    const tip=d*(139+Math.sin(4.2*t+d-1.6)*34*flow);
+    c.beginPath(); c.moveTo(d*20,y);
+    c.bezierCurveTo(d*96,y+57+wave,x*1.19,48,x,6);
+    c.bezierCurveTo(x*.84,-38,tip*1.31,-64,tip,-115+wave);
+    c.bezierCurveTo(tip*1.27,-64,x*.81,-38,x-d*3,6);
+    c.bezierCurveTo(x*1.17,48,d*96,y+50+wave,d*21,y-5);
+    c.closePath(); c.fillStyle=silk; c.fill();
+    c.strokeStyle='#5b290fcc'; c.lineWidth=1.1; c.stroke();
+    // 颊边细须回卷，迟于长须一个波峰。
+    c.beginPath(); c.moveTo(d*24,y-9);
+    c.bezierCurveTo(d*54,y+24,x,82,x*.91,33+wave*.55);
+    c.strokeStyle='#ffdb86'; c.lineWidth=1.65; c.stroke();
   }
   c.restore();
   if (b.releaseT<1) {
-    for (const p of b.harbor.kites) {
-      c.save(); c.globalAlpha=p.alpha*.85;
-      c.beginPath(); c.moveTo(h.x,h.y);
-      c.quadraticCurveTo((h.x+p.x)/2,p.y+64,p.x,p.y);
-      outline(c,amber,2); c.restore();
+    for (const [i,p] of b.harbor.kites.entries()) {
+      const x=(i?1:-1)*68*near, y=-76*near;
+      c.save(); c.globalAlpha=p.alpha*.71;
+      c.beginPath(); c.moveTo(h.x+h.cosA*x-h.sinA*y,h.y+h.cosA*y+h.sinA*x);
+      c.quadraticCurveTo(p.x-52,p.y-62,p.x,p.y);
+      c.strokeStyle='#fff1b7'; c.lineWidth=1.4; c.stroke(); c.restore();
     }
   }
 }
@@ -466,27 +480,6 @@ function register(c:Ctx,w:World,r:PaperRegister) {
   c.restore();
 }
 
-function unroll(c:Ctx,p:Enemy) {
-  const t=p.data.curl;
-  if (!t || t>=1) return;
-  c.save();
-  c.translate(p.x,p.y); c.rotate(p.angle); c.scale(p.scaleX,p.scaleY);
-  c.globalAlpha = Math.sin(t*Math.PI);
-  for (const d of [-1,0,1]) {
-    c.beginPath(); c.moveTo(d*17,-41); c.quadraticCurveTo(d*32,0,d*17,41);
-    c.strokeStyle='#764017'; c.lineWidth=6; c.stroke();
-    c.strokeStyle='#ffc05a'; c.lineWidth=3; c.stroke();
-  }
-  for (let j=0;j<7;j++) {
-    const a=j*2.4;
-    c.save(); c.translate(Math.cos(a)*88*t,Math.sin(a)*74*t+62*t*t);
-    c.rotate(a+t*4);
-    c.beginPath(); c.moveTo(-9,-3); c.lineTo(2,-6); c.lineTo(9,2); c.lineTo(-4,6);
-    c.fillStyle=j%2?ivory:'#ff993e'; c.fill(); c.restore();
-  }
-  c.restore();
-}
-
 // 框住直针出手时的机位，移走便淡出。朱线只指到针尖，不会追着玩家改向。
 function pinSight(c:Ctx,b:PaperBattle) {
   const mark=b.pinMark;
@@ -523,6 +516,7 @@ function pinSight(c:Ctx,b:PaperBattle) {
 }
 
 function paperDragon(c:Ctx,w:World,b:PaperBattle) {
+  drawPaperWake(c,b);
   const {ship,durability}=b.harbor;
   const swift = b.register ? b.register.swift && b.register.tearProgress>.76 : w.chapterPath.cloudShip?.release==='swift';
   drawCloudShip(c,w,ship,durability,swift);
@@ -541,7 +535,6 @@ function paperDragon(c:Ctx,w:World,b:PaperBattle) {
     pinSight(c,b);
   }
   if (b.register) register(c,w,b.register);
-  if (b.burning>=0 && b.head.data.bossResult==='broken') for (const n of [b.head,...b.bodies,b.tail]) unroll(c,n);
 }
 
 export function drawPaperBattle(c:Ctx,w:World,e:Enemy) {

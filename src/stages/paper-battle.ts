@@ -576,9 +576,14 @@ export class PaperBattle extends PaperMotion {
     const duration = start===1?3.1:2.25;
     for (;;) {
       const k = this.releaseT = clamp((w.t-begin)/duration,0,1);
-      h.x = -190+1010*k;
-      h.y = 280+151*Math.sin(k*PI);
-      h.angle = Math.atan2(151*PI*Math.cos(k*PI),1010)-PI/2;
+      // 放线时先从云后压到镜头前，再抬首掠过。收势处看向原来的巡检路线。
+      const a=k*PI, pass=start===1 ? Math.sin(a)**2 : 0;
+      const offsetX=110+119*Math.sin(2*a), offsetY=68-100*Math.sin(2*a);
+      const velocity=start===1 ? PI*Math.sin(2*a) : 0;
+      h.x = -190+1010*k+offsetX*pass;
+      h.y = 280+151*Math.sin(a)+offsetY*pass;
+      h.angle = Math.atan2(151*PI*Math.cos(a)+offsetY*velocity-pass*200*PI*Math.cos(2*a),
+        1010+offsetX*velocity+pass*238*PI*Math.cos(2*a))-PI/2;
       this.pose(w.dt);
       harbor.entrance(h,k);
       harbor.tick();
@@ -745,7 +750,7 @@ export class PaperBattle extends PaperMotion {
         }
         if (n===3) sayLine(w,'M1-PD-ORDER');
         const broken = yield* w.phase(h,{
-          name:'纸龙 · '+PAPER_PHASES[n-1], hp:[1560,1690,2*ROW_HP,2240][n-1],time:[54,63,39,72][n-1],
+          name:'纸龙 · '+PAPER_PHASES[n-1], hp:[1560,1690,2*ROW_HP,2080][n-1],time:[54,63,39,72][n-1],
         },()=>this.phaseFight(n));
         h.data.phaseResults.push({phase:n,broken});
         if (this.register) {

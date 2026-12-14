@@ -120,8 +120,10 @@ export class PaperHarbor {
 
   entrance(h:Enemy,k:number) {
     for (const [i,p] of this.kites.entries()) {
-      p.x = h.x+172; p.y = h.y+(i?1:-1)*143;
-      p.angle = Math.PI/2;
+      const side=i?1:-1, span=152+158*Math.sin(k*Math.PI)**2;
+      p.x=h.x+side*span*h.cosA+span*.66*h.sinA;
+      p.y=h.y+side*span*h.sinA-span*.66*h.cosA;
+      p.angle=h.angle+Math.PI+side*.4;
       p.alpha = clamp((1-k)*4,0,1);
     }
   }

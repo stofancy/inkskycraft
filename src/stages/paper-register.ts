@@ -12,7 +12,7 @@ export const ROW_HALF = 82, STAMP_RADIUS = 80;
 const SCROLL_H = 286, STAMP_LIFT = 144, STEP = 154;
 const FLIGHT = .85, LOCK = 1.25, UNFOLD = .19;
 // 每行内外各两结。射碎从右到左松一结，圈印能解一对。末笔留给玩家。
-export const ROW_HP = 200;
+export const ROW_HP = 188;
 const TAG = .25, KNOT = (1-TAG)/4;
 const knotSide = (count:number) => count%2 ? -1 : 1;
 export function knots(p:Enemy) {

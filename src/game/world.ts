@@ -5,6 +5,7 @@ import { Rng, angleTo, approach, clamp, segDist2 } from '../core/math';
 import { Clock, Scope, fork, until, wait, type Co } from '../core/tasks';
 import { PK } from '../gl/particles';
 import { drawSpirit, stepSpirit } from '../art/nine-spirits';
+import { dragonPass, drawDragonRig } from '../art/dragon-rig';
 import { workshopFrame } from '../art/workshop';
 import { tideBeat, turningTide } from '../art/turning-tide';
 import { RS } from '../gl/ribbons';
@@ -1001,12 +1002,13 @@ export class World implements G {
     // 相同战斗时间反复绘制，不再注入封印火星和激光光斑。
     const emitParticles = r.lastFrameTime !== this.time;
     const enemies = this.enemies;
-    // 折叠时颈节会绕到头部之上。只调整提交顺序，碰撞和瞄准顺序保持不变。
+    // 龙身按尾到首提交折面。钩爪、官印、名签仍在最前，碰撞和瞄准沿用原骨架。
     const dragon = this.bossE?.data.paperBattle;
-    const foreground = dragon && !dragon.register ? this.bossE : undefined;
-    for (let i = 0; i < enemies.length + (foreground ? 1 : 0); i++) {
-      const e = i === enemies.length ? foreground! : enemies[i];
-      if (e.dead || (i < enemies.length && e === foreground)) continue;
+    const pass = dragon ? dragonPass(dragon) : 1;
+    if (dragon) drawDragonRig(r,dragon);
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (e.dead) continue;
       // 受击微震 + 弹性挤压仅用于视觉提交，绝不影响逻辑坐标
       const sq = e.squash;
       const sx = e.scaleX * (1 + sq * 0.65) * (e.mirror ? -1 : 1);
@@ -1019,11 +1021,15 @@ export class World implements G {
       const cr = e.tint[0] * (sealed ? 1.3 : 1), cg = e.tint[1] * (sealed ? 0.35 : 1), cb = e.tint[2] * (sealed ? 0.3 : 1);
       if (this.nine && e.def.sprite.startsWith('guard_')) {
         drawSpirit(r,e,ex,ey,sx,sy,cr,cg,cb,glow,this.brush.reducedMotion);
+      } else if (pass>1 && e.def.sprite==='pd-claw') {
+        r.air.push(e.info,dragon.head.x+(ex-dragon.head.x)*pass,dragon.head.y+(ey-dragon.head.y)*pass,
+          e.angle,sx*pass,sy*pass,e.frame,e.flash,glow,cr,cg,cb,e.alpha);
       } else if (e.def.ground) {
         r.ground.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
       } else {
         r.shadows.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
-        r.air.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
+        if (!dragon || (e!==dragon.head && e!==dragon.tail && e.def.sprite!=='pd-body'))
+          r.air.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
       }
       this.fx.drawDamage(e,this.t);
       if (e.data.weakWeapon || e.data.weakLabel) {
