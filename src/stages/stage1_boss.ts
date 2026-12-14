@@ -21,7 +21,7 @@ function breakPart(part: Enemy, g: G, fraction: number) {
   const body = part.parent;
   if (!body || body.invulnerable || body.hp <= 0) return;
   g.fx.shockwave(part.x, part.y, 190, 7, .5);
-  g.damage(body, body.maxHp * fraction, part.x, part.y, false, 'ink');
+  g.damage(body, body.maxHp * fraction, part.x, part.y, false, 'ink', 'counter');
 }
 
 const Wing: EnemyDef = {
@@ -29,7 +29,8 @@ const Wing: EnemyDef = {
   bone: { rot: { amplitude: .045, period: 2.2, ease: 'inOutSine' } },
   deform: { sway: .032, breath: .014, speed: 2.4, weight: [.2, 1] },
   onDeath(wing, g) {
-    breakPart(wing, g, .24);
+    // 开屏拆翼可重创胸甲。已转入其他招式时仍能削弱后续尾剑，但不能再领开屏的整段反击。
+    breakPart(wing, g, wing.parent?.data.phase === 1 ? .24 : .08);
     g.fx.burst(wing.x, wing.y, 34, 220, [1.7, .98, .27]);
     g.clearBullets();
   },
@@ -221,7 +222,7 @@ function* returnLight(g:G, boat:Enemy, escort:CloudEscort, body:Enemy, core:Enem
       g.sfx('counter_success');
       g.fx.burst(core.x,core.y,22*power,194,[.73,1.86,1.5]);
       g.fx.shockwave(core.x,core.y,100+72*power,7,.46);
-      g.damage(body,body.maxHp*.08*power,core.x,core.y,false,'ink');
+      g.damage(body,body.maxHp*.08*power,core.x,core.y,false,'ink','counter');
       break;
     }
     yield;
@@ -439,7 +440,7 @@ function* baitDive(g: G, { body, wings, core, tail }: SparrowParts): Co {
         g.fx.burst(x, post.y, 44, 250, [.25, 1.5, 1.7]);
         g.remove(post);
         g.clearBullets();
-        g.damage(body, body.maxHp * .42, x, post.y, false, 'ink');
+        g.damage(body, body.maxHp * .42, x, post.y, false, 'ink', 'counter');
         g.drop('ink', x, 715);
         g.fork(body.tween('angle', x < 450 ? .24 : -.24, .35, 'outBack'));
         yield* body.moveBy(0, -50, .34, 'outBack');
@@ -677,7 +678,7 @@ export const Sparrow: EnemyDef = {
     if (start === 1) {
       sayLine(g, 'M1-TQ-IN');
       e.data.weakWeapon = 'red';
-      yield* phase({ hp: 570, time: 16, name: '铜翼开屏' }, wingVolley);
+      yield* phase({ hp: 700, time: 21, name: '铜翼开屏' }, wingVolley);
     }
     if (start <= 2) {
       heart(core, 0);
@@ -687,11 +688,11 @@ export const Sparrow: EnemyDef = {
       g.fork(e.tween('angle', 0, .5));
       yield* e.moveTo(450, 225, .55);
       e.data.weakWeapon = 'purple';
-      yield* phase({ hp: 590, time: 14, name: '三桩封渡' }, cutSupply);
+      yield* phase({ hp: 735, time: 20, name: '三桩封渡' }, cutSupply);
     }
     if (start <= 3) {
       e.data.weakWeapon = 'blue';
-      yield* phase({ hp: 630, time: 18, name: '俯冲' }, baitDive);
+      yield* phase({ hp: 710, time: 22, name: '俯冲' }, baitDive);
     }
     if (start <= 4) {
       sayLine(g, 'M1-TQ-STRIP', { spaced: true });
@@ -703,7 +704,7 @@ export const Sparrow: EnemyDef = {
       g.fork(tail.tween('offRot', PI, .72));
       yield* e.moveTo(450, 235, .76);
       e.data.weakWeapon = 'red';
-      yield* phase({ hp: 610, time: 15, name: '尾剑横江' }, swordSweep);
+      yield* phase({ hp: 790, time: 21, name: '尾剑横江' }, swordSweep);
     }
     if (start <= 5) {
       sayLine(g, 'M1-TQ-SHY', { spaced: true });
@@ -715,11 +716,11 @@ export const Sparrow: EnemyDef = {
       g.fork(tail.tween('scaleY', 1, .55));
       yield* e.moveTo(450, 245, .58);
       e.data.weakWeapon = 'purple';
-      yield* phase({ hp: 570, time: 14, name: '旧友解甲' }, pairedLocks);
+      yield* phase({ hp: 745, time: 18, name: '旧友解甲' }, pairedLocks);
     }
     e.data.weakWeapon = 'purple';
     e.data.finalLock = e;
-    const broken = yield* phase({ hp: 390, time: 11, name: '返光' }, finalVolley);
+    const broken = yield* phase({ hp: 546, time: 19, name: '返光' }, finalVolley);
     e.data.exhausted = !broken;
 
     // 胸核从原挂点脱出。重画时保留同一枚齿轮。
