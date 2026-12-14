@@ -5,7 +5,7 @@ const piece = (name: string) => 'art/bosses/ch1/zhilong3/' + name + '.png';
 const roll = (name:string) => 'art/bosses/ch1/long-scroll/'+name+'.webp';
 export const PAPER_SPRITES: SpriteDef[] = [
   { id:'pd-gorge', w:720, h:1080, image:roll('gorge') },
-  { id:'pd-scroll-face', w:556, h:556, image:[roll('crown'),roll('front')] },
+  { id:'pd-scroll-face', w:556, h:556, image:[roll('crown'),roll('front'),roll('nape')], imageScale:[.972,.972,.972] },
   { id:'pd-scroll-parts', w:720, h:720, image:roll('limbs') },
   { id:'pd-vellum', w:384, h:384, image:roll('vellum') },
   { id:'pd-xuan', w:460, h:460, image:roll('scroll') },

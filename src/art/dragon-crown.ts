@@ -1,11 +1,90 @@
-// 龙头的眼眶、上吻、下颌和鬃角有各自的厚度。转向时绕颊骨转，须根随上吻走。
+// 龙头在俯视、三分之二侧面和迎面间转动。用角根、眉、鼻翼、颌骨标定原画，
+// 蒙在同一张立体纸面上。额头和角为硬骨，下颌独立铰接，鬃和须留有余势。
+import { clamp } from '../core/math';
 import type { Renderer } from '../gl/renderer';
 import type { PaperBattle } from '../stages/paper-battle';
 import { ease, ivory, relayLight } from './dragon-skin';
 
+const RES=46, cs=Math.cos(1.015), sn=Math.sin(1.015);
+const mix=(a:number,b:number,k:number)=>a+(b-a)*k;
+// 纹理的外圈留透明边，投影越出轮廓时不可取到图集中相邻的纸片。
+const uv=(u:number)=>clamp(.5+(u-.5)*.972,.002,.998);
 function spot(x:number,y:number,w:number,h:number) {
   return Math.max(0,1-(x/w)**2-(y/h)**2);
 }
+type Node={
+  u:number;v:number;x:number;y:number;z:number;
+  eye:number;seal:number;mouth:number;lower:number;mane:number;
+};
+
+function front(x:number,y:number,up:boolean):Node {
+  const size=up?248:245;
+  const u=x/size+.5, v=y/size+(up?.614:.46);
+  const w=Math.abs(u-.5);
+  const cheek=spot(w,v-(up?.59:.445),.35,.36);
+  const snout=up ? spot(w,v-.826,.131,.19) : spot(w,v-.56,.187,.135);
+  const eye=up ? spot(w-.106,v-.67,.054,.03)*.47 : spot(w-.122,v-.44,.064,.043);
+  const seal=spot(u-(up?.488:.475),v-(up?.54:.3),.045,.066);
+  const mouth=up?0:spot(w,v-.69,.096,.098);
+  const lower=up?0:ease((v-.725)*12)*ease((.232-w)*11);
+  const antler=spot(w-.238,v-.153,.111,.263);
+  const z=10+cheek*32+snout*28+eye*3+seal*4-mouth*17+antler*23;
+  return {u:uv(u),v:uv(v),x,y,z,eye,seal,mouth,lower,mane:ease((w-.18)*3.5)};
+}
+
+function profile(x:number,y:number):Node {
+  const u=.415+(cs*x-sn*y)/273, v=.506+(sn*x+cs*y)/273;
+  const eye=spot(u-.353,v-.514,.058,.039);
+  const seal=spot(u-.293,v-.392,.05,.075);
+  const mouth=spot(u-.282,v-.692,.125,.068);
+  const snout=spot(u-.162,v-.643,.237,.163);
+  const cheek=spot(u-.385,v-.455,.33,.36);
+  const antler=spot(u-.765,v-.161,.229,.128);
+  const lower=ease((v+.79*u-.884)*18)*ease((.507-u)*12);
+  const z=11+cheek*33+snout*26+eye*3-mouth*13+seal*4+antler*19;
+  return {u:uv(u),v:uv(v),x,y,z,eye,seal,mouth,lower,mane:ease((u-.51)*2.12)};
+}
+
+// 每个点在正面和侧面的投影，归一化坐标。离五官越远，越多地保留鬃角自身的轮廓。
+const pins=[
+  // 正脸       俯视       侧脸
+  [.475,.302, .489,.539, .294,.394], // 额印
+  [.622,.44,  .604,.67,  .354,.514], // 近眼
+  [.385,.44,  .396,.67,  .21,.495],
+  [.61,.56,   .55,.933,  .144,.662], // 鼻翼
+  [.393,.56,  .45,.933,  .038,.635],
+  [.625,.612, .628,.696, .43,.59],  // 颌根
+  [.501,.748, .504,.974, .221,.795],
+  [.755,.158, .741,.215, .812,.135], // 角
+  [.262,.16,  .259,.215, .553,.119],
+  [.752,.408, .757,.447, .592,.534],
+  [.222,.408, .218,.431, .252,.307],
+];
+
+function calibrate(up:boolean) {
+  const guides=pins.map(([x,y,nx,ny,u,v])=>{
+    const ax=up?(nx-.5)*248:(x-.5)*245;
+    const ay=up?(ny-.614)*248:(y-.46)*245;
+    const bx=273*(cs*(u-.415)+sn*(v-.506));
+    const by=273*(-sn*(u-.415)+cs*(v-.506));
+    return {x:(ax+bx)/2,y:(ay+by)/2,dx:(bx-ax)/2,dy:(by-ay)/2};
+  });
+  const map:{a:Node;b:Node}[]=[];
+  for(let j=0;j<=RES;j++) for(let i=0;i<=RES;i++) {
+    const x=(i/RES-.5)*390,y=j/RES*378-217;
+    let dx=0,dy=0,sum=.11;
+    for(const g of guides) {
+      const d=((x-g.x)**2+(y-g.y)**2)/760;
+      const w=1/(.55+d*d);
+      dx+=w*g.dx; dy+=w*g.dy; sum+=w;
+    }
+    dx/=sum; dy/=sum;
+    map.push({a:front(x-dx,y-dy,up),b:profile(x+dx,y+dy)});
+  }
+  return map;
+}
+
+const rotations=[calibrate(false),calibrate(true)];
 
 export function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
   const h=b.head,m=r.relief;
@@ -18,72 +97,70 @@ export function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
   const fire=Math.max(roar,jaw,b.exposed?.8:0,ash);
   const flare=ease((entry-.106)/.043)*ease((.29-entry)/.095);
   const relay=relayLight(h,t)+flare*1.36, turn=Math.sin(b.bodies[0].angle-h.angle);
-  const frontal=h.cosA>.92;
-  const side=frontal?1:h.sinA<0?-1:1;
-  const angle=h.angle-(frontal?0:side*1.015);
-  const scale=frontal?245:273;
-  const size=scale*(1+motion*(.015*Math.sin(t*3.2)+.05*fire));
-  const cx=frontal?.5:.415, cy=frontal?.46:.506;
-  const tilt=turn*.21+.052*motion*Math.sin(3.6*t)+ (frontal?-.57*h.sinA:0);
+  const up=h.cosA<0, side=h.sinA<0?-1:1;
+  const yaw=ease((Math.abs(h.sinA)-.048)/(up?.795:.702));
+  const weight=ease((yaw-.353)/.294);
+  const map=rotations[up?1:0];
+  const scale=1+motion*(.015*Math.sin(t*3.2)+.05*fire);
+  const tilt=turn*.184+.047*motion*Math.sin(3.6*t);
   const pitch=.085*fire+.049*Math.sin(t*3.3)*motion;
   const ct=Math.cos(tilt),st=Math.sin(tilt),cp=Math.cos(pitch),sp=Math.sin(pitch);
   const dx=h.hitDirX*h.hitShake*.61;
-  const base=159, eyes=(.54+.18*Math.sin(t*6.6)+.36*fire+relay)*ease((entry-.093)*34);
-  const jawAngle=(.075*Math.sin(t*3.2)*motion+.37*(1-fire)-.05)*side;
-  const cj=Math.cos(jawAngle),sj=Math.sin(jawAngle);
+  const base=159, eyes=(.48+.18*Math.sin(t*6.6)+.29*fire+relay)*ease((entry-.093)*34);
+  const close=.078*Math.sin(t*3.2)*motion+.342*(1-fire)-.04;
+  const cj=Math.cos(close),sj=Math.sin(close);
   const face=r.atlas.get('pd-scroll-face'),silk=r.atlas.get('pd-silk');
   // 颈部埋入颊骨下方。即便急转，头和第一道箍仍连着。
   m.pose(h.x,h.y,h.angle,1,ivory,h.alpha,h.flash*.22,ash);
-  m.grid(r.atlas.get('pd-xuan'),0,14,6,(u,v)=>{
+  m.grid(r.atlas.get('pd-vellum'),0,14,6,(u,v)=>{
     const a=(u-.5)*Math.PI;
-    m.point(.37+v*.09,.32+.36*u,(38+7*v)*Math.sin(a),-85+86*v,86+28*v+38*Math.cos(a));
+    m.point(.37+v*.59,.32+.36*u,(38+7*v)*Math.sin(a),-85+86*v,86+28*v+38*Math.cos(a));
   });
 
-  m.pose(h.x+dx,h.y,angle,1,h.tint,h.alpha,h.flash*.41,ash);
-  m.grid(face,frontal?1:0,34,34,(u,v)=>{
-    // 侧面的下颌从颊后铰接。角和额为硬纸，鬃毛末端随气流独立翻动。
-    let x=(u-cx)*size*side, y=(v-cy)*size;
-    const eye=frontal?spot(Math.abs(u-.5)-.122,v-.44,.065,.048):spot(u-.353,v-.514,.059,.042);
-    const seal=frontal?spot(u-.475,v-.3,.041,.066):spot(u-.293,v-.392,.05,.075);
-    const mouth=frontal?spot(u-.5,v-.69,.096,.098):spot(u-.282,v-.692,.125,.068);
-    const snout=frontal?spot(u-.5,v-.56,.187,.135):spot(u-.162,v-.643,.237,.163);
-    const cheek=frontal?spot(u-.5,v-.445,.36,.39):spot(u-.385,v-.455,.33,.36);
-    const z=11+cheek*33+snout*26+eye*3-mouth*13+seal*4;
-    const lower=frontal?ease((v-.725)*12)*ease((.232-Math.abs(u-.5))*11):
-      ease((v+.79*u-.884)*18)*ease((.507-u)*12);
-    const hy=(.58-cy)*size, hx=(.434-cx)*size*side;
-    if(frontal) y-=lower*size*(.108*(1-fire)+.013*Math.cos(t*3.2));
-    else {
-      const a=x-hx, c=y-hy;
-      x+=lower*(a*(cj-1)-c*sj);
-      y+=lower*(c*(cj-1)+a*sj);
-    }
-    const tail=frontal?ease((Math.abs(u-.5)-.18)*3.4):ease((u-.51)*2.12);
-    const flutter=motion*tail*Math.sin(6*t+v*15-7*u);
+  m.pose(h.x+dx,h.y,h.angle,scale,h.tint,h.alpha,h.flash*.41,ash);
+  if(weight>0&&weight<1) m.project(face,0,weight);
+  let j=0;
+  // 弧面绕竖轴转过两张原画之间的夹角。下颌绕横轴闭合，绕颊骨的转量随偏航增大。
+  const c0=Math.sin(1.015*(1-yaw))/sn, c1=Math.sin(1.015*yaw)/sn;
+  m.grid(face,weight===1?0:up?2:1,RES,RES,()=>{
+    const {a,b:p}=map[j++];
+    const lower=mix(a.lower,p.lower,yaw);
+    let x=a.x*c0+p.x*c1, y=mix(a.y,p.y,yaw);
+    const depth=mix(a.z,p.z,yaw);
+    const jawX=x-14, jawY=y-9;
+    x+=lower*yaw*(jawX*(cj-1)-jawY*sj);
+    y+=lower*(yaw*(jawY*(cj-1)+jawX*sj)-(1-yaw)*sj*67);
+    const z=depth+lower*(1-yaw)*sj*jawY;
+    const edge=mix(a.mane,p.mane,yaw);
+    const flutter=motion*edge*Math.sin(6*t+y*.059-x*.03);
+    x*=side;
     const bank=z*ct-x*st;
-    const X=x*ct+(z-16)*st+side*(flutter*6+tail*fire*10);
-    const Y=y*cp-bank*sp+flutter*8;
-    const light=eye*eyes+seal*(.1+.49*fire+1.6*relay)+mouth*fire*.34+ash*1.9;
-    m.point(u,v,X,Y,base+y*sp+bank*cp+flutter*7,light,light*.49,light*.067);
+    const X=x*ct+(z-16)*st+side*(flutter*5+edge*fire*8);
+    const Y=y*cp-bank*sp+flutter*7;
+    const light=mix(a.eye,p.eye,weight)*eyes+mix(a.seal,p.seal,weight)*(.1+.49*fire+1.35*relay)
+      +mix(a.mouth,p.mouth,weight)*fire*.32+ash*1.86;
+    const baseMap=weight===1?p:a;
+    const tx=weight!==1 && side<0 ? 1-baseMap.u : baseMap.u;
+    m.point(tx,baseMap.v,X,Y,base+y*sp+bank*cp+flutter*7,light,light*.45,light*.055,p.u,p.v);
   });
 
   // 须尖比龙首慢半拍。两条须一近一远，向外翻过再顺风飘回去。
+  m.pose(h.x+dx,h.y,h.angle,scale,ivory,h.alpha,0,ash);
   for(const d of [-1,1]) {
-    const rootX=frontal?d*.117:((d===1?.175:.053)-cx)*side;
-    const rootY=(frontal?.563:.663)-cy;
-    const x=rootX*size*ct+18*st, y=rootY*size*cp-36*sp;
-    const a=frontal?0:side*1.015, cs=Math.cos(a), sn=Math.sin(a);
-    m.pose(h.x+dx,h.y,angle,1,ivory,h.alpha,0,ash);
+    const u=d===side?.155:.046;
+    const x0=side*273*(cs*(u-.415)+sn*(.661-.506));
+    const y0=273*(-sn*(u-.415)+cs*(.661-.506));
+    const x=mix(d*(up?14:27),x0,yaw)*ct+15*st;
+    const y=mix(up?79:26,y0,yaw)*cp-33*sp;
     m.grid(silk,0,3,36,(u,v)=>{
       const k=ease(v*3);
       const sway=motion*v*Math.sin(5.1*t-v*7.3+d);
-      const width=(u-.5)*(6.2-5.9*v), curve=ease(v*3.9)*1.59;
-      const spread=d*(size*(.48+.08*fire)*(1-(1-v)**4)+16*v*Math.sin(10*v)+9*sway)+width*Math.sin(curve);
-      const flow=322*v*(1-v)**5-size*.48*v*v+12*sway+width*Math.cos(curve);
-      const q=spread+turn*35*v*v;
+      const width=(u-.5)*(5.3-5*v), curve=ease(v*3.9)*1.59;
+      const spread=d*((127+19*fire)*(1-(1-v)**4)+16*v*Math.sin(10*v)+9*sway)+width*Math.sin(curve);
+      const flow=322*v*(1-v)**5-128*v*v+12*sway+width*Math.cos(curve);
       const light=(1-v)*(.2+.52*fire);
-      m.point(u,v,x+cs*q-sn*flow,y+sn*q+cs*flow,
-        base+48+k*(d*48-36)+11*sway,light,.47*light,.09*light);
+      m.point(u,v,x+spread+turn*35*v*v,y+flow,
+        base+46+k*(d*side*48*yaw-36)+11*sway,light,.47*light,.09*light);
     });
   }
 }

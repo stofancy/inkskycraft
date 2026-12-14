@@ -55,6 +55,13 @@ void main(){
   float rim=pow(1.-clamp(n.z,0.,1.),2.);
   float spec=pow(max(0.,dot(n,normalize(l+vec3(0.,0.,1.)))),22.);
   vec4 a=texture(atlas,tex);
+  // 转动的纸偶有两张按五官对准的投影。只给需要过渡的面额外取样。
+  if(glow.w<0.) {
+    vec4 b=texture(atlas,glow.xyz);
+    // 纸面边缘随形转过，骨架相接处优先保留实色，避免须角重影。
+    float mixK=smoothstep(.04,.96,-glow.w+(b.a-a.a)*.14);
+    a=mix(a,b,mixK);
+  }
   if(a.a<(volume?.065:.006)) discard;
   vec3 lit=a.rgb*color.rgb*(vec3(.52,.59,.72)+sun*vec3(.83,.69,.51))*side;
   lit+=a.a*(vec3(1.,.77,.42)*spec*.20+vec3(.28,.51,.67)*rim*.32);
@@ -153,6 +160,8 @@ export class Relief {
   private hues=new Float32Array(8);
   private fracture?:{age:number; direction:number; id:number; index:number};
   private frame!:SpriteInfo['frames'][number];
+  private second?:SpriteInfo['frames'][number];
+  private mix=0;
   private r=1; private g=1; private b=1; private a=1; private flash=0;
 
   private imprint=0;
@@ -201,6 +210,7 @@ export class Relief {
   }
 
   pose(x:number,y:number,angle:number,scale:number, tint:readonly number[], alpha:number,flash:number,ash=0,scaleY=scale,glow=0,vellum=false) {
+    this.second=undefined;
     this.vellum=vellum;
     this.x=this.ox+(x-this.ox)*this.zoom; this.y=this.oy+(y-this.oy)*this.zoom;
     this.sx=scale*this.zoom; this.sy=scaleY*this.zoom;
@@ -272,7 +282,13 @@ export class Relief {
     }
   }
 
-  point(u:number,v:number,x:number,y:number,z:number, red=0,green=0,blue=0) {
+  // 共用已分配的自发光属性通道。该纸面的两个角度都从原画图集取色。
+  project(sprite:SpriteInfo,frame:number,weight:number) {
+    this.second=sprite.frames[frame];
+    this.mix=weight;
+  }
+
+  point(u:number,v:number,x:number,y:number,z:number, red=0,green=0,blue=0, altU=0,altV=0) {
     const d=this.data, f=this.frame;
     let i=this.count++*STRIDE;
     x*=this.sx; y*=this.sy;
@@ -282,8 +298,11 @@ export class Relief {
     d[i++]=this.r; d[i++]=this.g; d[i++]=this.b; d[i++]=this.a;
     d[i++]=red; d[i++]=green; d[i++]=blue; d[i++]=this.flash;
     d[i++]=u; d[i++]=v; d[i++]=this.ash; d[i++]=this.vellum?1:0;
-    const g=f.glow;
-    if(g && this.glow>0) {
+    const g=f.glow, s=this.second;
+    if(s) {
+      d[i++]=s.u0+(s.u1-s.u0)*altU; d[i++]=s.v0+(s.v1-s.v0)*altV;
+      d[i++]=s.layer; d[i]=-this.mix;
+    } else if(g && this.glow>0) {
       d[i++]=g.u0+(g.u1-g.u0)*u; d[i++]=g.v0+(g.v1-g.v0)*v; d[i++]=g.layer;
       d[i]=this.glow;
     } else d[i+3]=0;
