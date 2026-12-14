@@ -137,8 +137,7 @@ function strike(n) {
     until(() => n.dead || n.hp <= 0 || (!n.invulnerable && !p.entering &&
       p.ink >= Math.max(.22, w.progression.brushMods.minInk) && !(n.data.sealImpactUntil > w.t)));
     if (n.dead || n.hp <= 0) break;
-    // 双翼分两次拆。圈住翼根即可，大圈把墨花在空中，来不及在换招之前拆第二只翼。
-    circle(n, n.def.sprite.endsWith('_wing') ? 52 : 78);
+    circle(n, 78);
   }
   assert(n.dead || n.hp <= 0, n.def.sprite + '未击破');
 }
@@ -177,6 +176,24 @@ console.log('蜃迎潮、放舟分岸通过');
 // 在鲲身上取印，经过化鹏，再亲手断翼。只断左翼时应保留右侧反击，不能重练时两翼一齐补回。
 const signs = () => w.liveEnemies().filter(n => n.data.skySeal != null);
 const wings = () => w.liveEnemies().filter(n => n.def.sprite === 'b_peng_wing');
+function breakWing(wing) {
+  // 圈住翼根截风，移到亮翼下持续开火。只画固定次数的圈会依赖碰巧接到的返矢。
+  const down = input.down;
+  try {
+    input.down = key => key === 'shoot' || key === 'focus';
+    const start = w.real;
+    while (!wing.dead && w.activeBossPhase === 1 && w.real - start < 40) {
+      const dx = wing.x - p.x;
+      input.axisX = Math.abs(dx) > 12 ? Math.sign(dx) : 0;
+      if (p.ink >= Math.max(.22, w.progression.brushMods.minInk) && !(wing.data.sealImpactUntil > w.t)) circle(wing, 52);
+      else tick();
+    }
+  } finally {
+    stop();
+    input.down = down;
+  }
+  assert(wing.dead && wing.hp <= 0, '鹏断律结束前未能击破' + (wing.mirror ? '右' : '左') + '翼，余血 ' + wing.hp);
+}
 for (const [seal, count] of [[2, 2], [1, 1]]) {
   enter(3, 'KUN');
   until(() => w.bossE?.data.offer, 3600);
@@ -184,7 +201,7 @@ for (const [seal, count] of [[2, 2], [1, 1]]) {
   circle(sign);
   until(() => signs().length);
   until(() => w.currentCheckpoint === 'PENG' && wings().some(n => !n.invulnerable), 3000);
-  for (let i = 0; i < count; i++) strike(wings()[0]);
+  for (let i = 0; i < count; i++) breakWing(wings()[0]);
   until(() => cue('arrayEye'), 2400);
   drill(() => {
     until(() => cue('arrayEye'));
