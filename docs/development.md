@@ -79,7 +79,7 @@ npm run lab -- scene 3:KUN:1 --cast purple --frames 0,40,80,120,165
 
 给玩家单独发复盘页时，模板用 `<video controls playsinline preload="none" src="片名.mp4"></video>`。把同名的 H.264/AAC MP4 和 VP9/Opus WebM 放进素材目录，运行 `node tools/replay-pack.mjs 模板.html 素材目录 复盘.html`。脚本为每个播放器内嵌两种片源。慢放复用 `currentSrc`，首次点击尚未选源时复制所有 `source`。验收只拷贝成品 HTML 到空目录，断网后分别试点播、跳章、半速和保存片段。
 
-录制一场不切段的纸龙连战用 `npm run lab -- record dragon-duel --offline --video --timeout 5400`。普通难度、五级火羽、二阶追踪矢，带赤燕和墨鸢。从巡检入场一直录到焚身退场。和 `dragon-duel` 火羽首组共用输入，`events.json` 中的 `marks` 是影片时间，`duel.bars` 是每段的独立实战记录。只想看截印、断钩等示范时选分段的 `paper-dragon`。用 `--dry` 可以先验证路线和战报是否对齐。
+录制一场不切段的纸龙连战用 `npm run lab -- record dragon-duel --offline --video --timeout 5400`。普通难度、五级火羽、二阶追踪矢，带赤燕和墨鸢。从巡检入场一直录到焚身退场。成片按入场、巡检、钩船、查封令、失控、焚身划成六章，在支持章节的播放器里可直接跳转。和 `dragon-duel` 火羽首组共用输入，`events.json` 中的 `marks` 是影片时间，`duel.bars` 是每段的独立实战记录。只想看截印、断钩等示范时选分段的 `paper-dragon`。用 `--dry` 可以先验证路线和战报是否对齐。
 
 录制运笔、集中和双炮击破用 `npm run lab -- record brush --offline --video`。镜头从演武的铜雀开屏开始，画同一条折返笔路，停笔积墨再松手成墙。接下来用三把主武器分别前飞、集中、转向、松开，最后回主线横斩双炮。普通难度，保留受击。检查 `events.json` 里的 `wall`、三次 `hit` 和最后的 `cut`，按相同的游戏帧比较前后画面。这个脚本用固定的笔尖轨迹，实际鼠标和触屏事件另由 `combat-art` 检查。
 
