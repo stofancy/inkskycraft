@@ -20,7 +20,7 @@ export const groups = {
     'direct-moves','brush-seals','drill-path','trace','pilgrimage'],
   bridge: ['raid','lifeline','ink','trace','drill-path'],
   dragon: ['paper','dragon-duel','inheritance','mantra','mantra-tactics','boss-waves','probe-paper'],
-  art: ['assets','art-load','atlas','sheet-tool','sheets','sprite-depth','gl-resources','pipeline'],
+  art: ['assets','art-load','atlas','sheet-tool','sheets','sprite-depth','gl-resources','pipeline','combat-art'],
   expansion: ['expansion-easy','expansion-normal','expansion-hard'],
   dry: recordings.map(name=>'dry-'+name),
   package: ['pack','offline','file-smoke','file-pilgrimage'],
@@ -90,6 +90,7 @@ export function selectTests(paths) {
       rule(/bridge|lifeline|riposte/,'bridge','pilgrimage');
       rule(/paper|zhilong|serpent|register/,'dragon','pilgrimage');
       rule(/mantra|bomb/,'mantra','mantra-tactics','deathbomb','paper');
+      rule(/focus|\/brush\.ts|ink-stroke|\/impact\.ts|\/ribbons\.ts/,'combat-art');
       rule(/brush|riposte|ink-|trace/,'bridge','brush-seals','direct-moves','deathbomb');
       rule(/moves|combo/,'moves','direct-moves','chain','weapons');
       rule(/shop|progression|items/,'shop','progression','journey','pilgrimage');
