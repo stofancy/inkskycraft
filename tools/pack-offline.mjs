@@ -61,7 +61,10 @@ const offline = {
 const files = await offlineFiles();
 const [{ output }] = await build({
   root, mode: 'offline', configFile: false, publicDir: false, logLevel: 'error', plugins: [offline],
-  define: { __INK_REVISION__: JSON.stringify(buildRevision()) },
+  define: {
+    __INK_REVISION__: JSON.stringify(buildRevision()),
+    'import.meta.env.VITE_PAPER': JSON.stringify(process.argv.includes('--paper') ? '1' : '0'),
+  },
   build: { write: false, target: 'es2022', lib: { entry: 'src/main.ts', name: 'Inksky', formats: ['iife'] } },
 });
 if (output.length !== 1 || output[0].type !== 'chunk') throw Error('离线入口产生额外文件 src/main.ts');

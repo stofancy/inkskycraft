@@ -28,7 +28,7 @@ async function boot(): Promise<void> {
   const settings = loadSettings();
   const input = new Input();
   const audio = createAudio();
-  const ui = createUI();
+  const ui = createUI(q.get('paper') === '1' || import.meta.env.VITE_PAPER === '1');
   // 上下文丢失（驱动重置、浏览器冷启动时 GPU 通道重建）后整页重载；5 秒内不重复，避免循环
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); console.warn('WebGL 上下文丢失'); });
   canvas.addEventListener('webglcontextrestored', () => {

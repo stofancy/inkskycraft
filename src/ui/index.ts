@@ -129,7 +129,11 @@ function lanterns(lit: number, max: number): string {
 }
 
 // 灯火随原画裁切，前景枫叶沿江风飘向断桥。
-function titleArt(): string {
+function titleArt(paper: boolean): string {
+  if (paper) return `<div class="opening-art scroll-cover" aria-hidden="true">
+    <img src="${publicURL('art/opening/scroll-dragon.webp')}" alt="" fetchpriority="high" draggable="false">
+    <i class="eye-light"></i>
+  </div>`;
   const leaves = Array.from({ length: 8 }, (_, i) =>
     `<svg class="autumn-leaf" style="left:${63 + i * 5}%;top:${43 + i % 3 * 11}%;animation-delay:-${i * 2.7}s;animation-duration:${11 + i % 4 * 2}s" viewBox="0 0 30 24">
       <path d="M2 22Q6 16 10 15L4 13L7 11L4 6L13 10L17 1L18 6L24 2L21 9L28 10L23 13L26 16L16 16L20 21L10 16Q6 17 2 22Z"/>
@@ -188,7 +192,7 @@ export interface PresentationUI {
   notice(text: string, duration?: number): void;
   stageCard(stage: number, title: string, subtitle: string, duration?: number): void;
 }
-export function createUI(): GameUI & PresentationUI {
+export function createUI(paperEdition = false): GameUI & PresentationUI {
   const motion = new Motion();
   let ev: UIEvents;
   let ik: HTMLElement;
@@ -965,6 +969,8 @@ export function createUI(): GameUI & PresentationUI {
     hint.innerHTML = k.startsWith('menu') ? `${move}　${ok}${k === 'menuB' ? '　' + bk : ''}` : k === 'skip' ? ok : ok;
     if (k === 'menuX') hint.innerHTML = `<b>↑↓</b> 选择　<b>←→</b> 调整　${ok}　${bk}`;
     if (k === 'menuS') hint.innerHTML = `<b>↑↓</b> 选择　<b>←→</b> 调整　${bk}`;
+    if (k === 'menuP') hint.innerHTML = device === 'touch' ? '点箭头选段　左下滑动飞行　战场拖画落墨' :
+      `<b>↑↓</b> 选择　<b>←→</b> 选段　${ok}`;
     if (k === 'menuT') hint.innerHTML = device === 'touch' ? '左下滑动飞行　战场拖画落墨' : `<b>↑↓</b> 选择　<b>←→</b> 难度　${ok}`;
     const pk = scr.querySelector('.pkeys');
     if (pk) pk.innerHTML = keyRows(g);
@@ -1071,14 +1077,35 @@ export function createUI(): GameUI & PresentationUI {
   }
 
   // --- 标题
+  // 整行确认进入选中的波次或阶段，两侧箭头只切换，不触发开局。
+  const stepper = (row: Row, n: number, initial: number, paint: (i: number, changed: boolean) => string) => {
+    let index = initial;
+    const value = row.el.querySelector<HTMLElement>('.ms')!;
+    const change = (d: number) => {
+      index = (index + d + n) % n;
+      value.textContent = paint(index, d !== 0);
+      if (d) ev.onMenuSound('move');
+    };
+    for (const d of [-1, 1]) {
+      const arrow = h('button', 'practice-step', d < 0 ? '‹' : '›');
+      arrow.setAttribute('aria-label', d < 0 ? '上一项' : '下一项');
+      arrow.onclick = e => { e.stopPropagation(); focus(rows.indexOf(row), false); change(d); };
+      if (d < 0) value.before(arrow); else value.after(arrow);
+    }
+    row.adjust = change;
+    change(0);
+  };
+
+  let dragonStage = 0;
   function buildTitle() {
     ik.append(scr);
     scr.classList.add('ttl-bg');
     const w = h('div', 'ttlwrap', '', scr);
-    w.innerHTML = `${titleArt()}<div class="title-brand">
+    if (paperEdition) w.classList.add('dragon-title');
+    w.innerHTML = `${titleArt(paperEdition)}<div class="title-brand">
       <h1 class="ttl"><img class="ch" src="${publicURL('art/opening/inksky.webp')}" alt="墨空" fetchpriority="high" draggable="false"></h1>
       <div class="tseal" aria-hidden="true"><div class="inkseal"><span>朱</span><span>雀</span></div></div>
-      <div class="tsub">一笔封天</div>
+      <div class="tsub">${paperEdition ? '纸龙破卷' : '一笔封天'}</div>
     </div>`;
     const menu = h('div', 'menu title-menu', '', w);
 
@@ -1097,6 +1124,7 @@ export function createUI(): GameUI & PresentationUI {
       checkpoint = screenData.unranked ? undefined : readJourney(curDiff);
       start.el.querySelector('.ml')!.textContent = checkpoint ? '继 续' : '开 始';
       stamp.textContent = checkpoint ? '第' + CN[checkpoint.next + 1] + '幕' : '';
+      if (paperEdition) return;
       const score = loadHiScore(curDiff);
       best.textContent = score > 0 ? '最高　' + fmt(score) : '';
       subtitle.classList.toggle('with-record', score > 0);
@@ -1110,22 +1138,40 @@ export function createUI(): GameUI & PresentationUI {
       return true;
     };
     start.adjust = d => { if (dStep(d)) ev.onMenuSound('move'); };
-    const rs: Row[] = [
-      start,
+    const rs: Row[] = [];
+    if (paperEdition) {
+      const duel = () => ev.onTestStart?.({
+        ...defaultTestOptions(), checkpoint: 'SERPENT', bossPhase: dragonStage + 1,
+        power: 5, missile: 2, brushPower: 2, bombLevel: 3,
+      });
+      const enter = item('迎战纸龙', duel);
+      const stage = item('选 段', duel, PAPER_PHASES[dragonStage]);
+      stage.el.classList.add('duel-stage');
+      stepper(stage, PAPER_PHASES.length, dragonStage, i => {
+        dragonStage = i;
+        return PAPER_PHASES[i];
+      });
+      enter.adjust = stage.adjust;
+      rs.push(enter, stage);
+    } else rs.push(start);
+    rs.push(
       { el: dEl, activate: () => { if (!dStep(1)) { curDiff = DIFF_ORDER[0]; dPaint(); ev.onDifficultyChange(curDiff); } }, adjust: start.adjust },
       item('设 置', () => { base = 'title'; baseData = screenData; show('settings'); cur = 'settings'; lockUntil = performance.now() + 150; }),
       item('操作说明', () => { base = 'title'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
       item('演 武', () => show('test')),
-      item('九阵试锋', () => show('nine')),
-      item('百灯竞渡', () => show('race')),
-    ];
+    );
+    if (paperEdition) {
+      rs.push(item('完整游戏', () => { paperEdition = false; show('title', screenData, true); }));
+    } else {
+      rs.push(item('九阵试锋', () => show('nine')), item('百灯竞渡', () => show('race')));
+    }
     rs.forEach(r => {
       r.el.setAttribute('role', 'button');
       menu.appendChild(r.el);
     });
     start.el.appendChild(best);
     setMenu(rs);
-    setHint('menu', 'T');
+    setHint('menu', paperEdition ? 'P' : 'T');
   }
 
   function buildJourney(checkpoint: Journey) {
@@ -1218,24 +1264,6 @@ export function createUI(): GameUI & PresentationUI {
       row.activate = () => row.adjust!(get() ? -1 : 1);
       paint();
       return row;
-    };
-    // 整行确认进入选中的波次或阶段，两侧箭头只切换，不触发开局。
-    const stepper = (row: Row, n: number, initial: number, paint: (i: number, changed: boolean) => string) => {
-      let index = initial;
-      const value = row.el.querySelector<HTMLElement>('.ms')!;
-      const change = (d: number) => {
-        index = (index + d + n) % n;
-        value.textContent = paint(index, d !== 0);
-        if (d) ev.onMenuSound('move');
-      };
-      for (const d of [-1, 1]) {
-        const arrow = h('button', 'practice-step', d < 0 ? '‹' : '›');
-        arrow.setAttribute('aria-label', d < 0 ? '上一项' : '下一项');
-        arrow.onclick = e => { e.stopPropagation(); focus(rs.indexOf(row), false); change(d); };
-        if (d < 0) value.before(arrow); else value.after(arrow);
-      }
-      row.adjust = change;
-      change(0);
     };
     const back = () => {
       if (!draft) { buildTest(); return; }

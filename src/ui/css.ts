@@ -240,6 +240,7 @@ const RAW = /* css */ `
 .ttlwrap{isolation:isolate;position:relative;width:100%;height:100%;font-size:min(1.52vw,2.45vh);--side:5vw}
 .opening-art{position:absolute;z-index:-2;pointer-events:none;width:max(100vw,150vh);aspect-ratio:3/2;top:0;left:26%;transform:translateX(-26%)}
 .opening-art img{width:100%;height:100%;display:block}
+.scroll-cover .eye-light{position:absolute;left:54.3%;top:38.4%;width:8%;aspect-ratio:1;translate:-50% -50%;background:radial-gradient(#ffd9709c,#ff892348 20%,transparent 70%);animation:bridge-fire 2.8s ease-in-out infinite alternate}
 .bridge-flame{position:absolute;left:30.9%;top:38.5%;width:5%;aspect-ratio:1;translate:-50% -50%;background:radial-gradient(#fff9bd 1%,#ffa43877 18%,#ff6f1900 66%);animation:bridge-fire 2.1s ease-in-out infinite alternate}
 .bridge-flame:nth-of-type(2){left:35%;top:40%;animation-delay:-1.7s}
 .bridge-flame:nth-of-type(3){left:38%;top:42%;width:4%;animation-delay:-.5s}
@@ -318,6 +319,9 @@ const RAW = /* css */ `
 .title-menu .mi.on::before{transform:scaleX(1);opacity:1}
 .title-menu .mi.on .ml{transform:translateX(.22em)}
 .title-menu .ml{transition:transform .22s ease-out}
+.title-menu .mi.duel-stage{gap:.4em;padding-right:.25em}
+.duel-stage .practice-step{background:none;border:0;cursor:pointer;color:#f8d499;font:1.45em/1.4 serif;width:1.2em;padding:0}
+.duel-stage .ms{margin-left:0;color:#fbd599;opacity:1;font-size:.9em;min-width:3.45em;letter-spacing:.1em;text-align:center}
 .title-menu .mi.st .tg{font-size:.85em;letter-spacing:.16em}
 .title-menu .mi.st.on .tg{color:#ffe1a3}
 .ttl-bg .hint{bottom:5%;left:5.5vw;right:auto;text-align:left;letter-spacing:.09em;font-size:clamp(12px,min(1.02vw,1.65vh),24px);color:#dbcab0;opacity:.95}
@@ -331,6 +335,7 @@ const RAW = /* css */ `
   .opening-art{width:max(100vw,85vh);left:58%;transform:translateX(-58%)}
   .ttlwrap::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(transparent 34%,var(--dusk) 56%)}
   .ttlwrap::after{content:"";position:absolute;inset:0;z-index:-1;background:url('art/opening/dawn.webp') left bottom/max(180vw,150vh) auto no-repeat;opacity:.23;mask:linear-gradient(transparent 54%,#000 90%)}
+  .dragon-title::after{background-image:url('art/opening/scroll-dragon.webp');background-position:right bottom}
   .title-brand{top:63%;left:var(--side);width:40vw}
   .title-menu{left:auto;right:var(--side);top:54%}
   .title-menu .mi{height:2.1em}
@@ -354,6 +359,15 @@ const RAW = /* css */ `
 @media(pointer:coarse) and (max-aspect-ratio:2/3) and (max-height:700px){
   .ttlwrap .title-menu{font-size:min(4.4vw,2.85vh);left:calc(50% - 10em)}
   .title-menu .mi:first-child{margin:auto}
+}
+@media(pointer:coarse) and (min-aspect-ratio:11/10) and (max-height:540px){
+  .dragon-title .scroll-cover{left:18%;transform:translateX(-18%)}
+  .dragon-title .scroll-cover::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#011522b3 23%,transparent 44%)}
+  .dragon-title .title-menu{left:3vw}
+}
+@media(pointer:coarse) and (max-height:700px){
+  .ttlwrap .duel-stage{padding-inline:0;gap:.08em;letter-spacing:0}
+  .duel-stage .practice-step{width:1em}
 }
 .pause-panel{background:linear-gradient(180deg,#191812ed,#0a0a09f7)}
 .pause-scene{text-align:center;color:var(--gold);font-size:21u;letter-spacing:.14em;margin-top:8u}
