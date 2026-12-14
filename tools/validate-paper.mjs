@@ -39,11 +39,11 @@ try {
       for (let i = 0; i < max && !test(); i++) step();
       check(test(), message);
     }
-    function start(bossPhase, diff = 'normal', bombLevel = 1) {
+    function start(bossPhase, diff = 'normal', bombLevel = 1, kit = {}) {
       g.toTitle();
       w.setDifficulty(diff);
       g.onTestStart({chapter: 1, checkpoint: 'SERPENT', bossPhase, god: true,
-        brushPower: 1, bombLevel, companions: [], passives: []});
+        brushPower: 1, bombLevel, companions: [], passives: [], ...kit});
       p.autoFire = false;
       until(() => dragon()?.phase === bossPhase, '无法直达该段');
       return dragon();
@@ -181,6 +181,39 @@ try {
       until(()=>!book.stamp || book.landed,'贴边正射未结束');
       check(!book.landed && book.loosened && !p.deathbombT && p.alive && p.lives===p.startLives,
         '贴边按指引射印无效 '+[weapon,dir,diff]);
+    }
+
+    // 贴近名册只横划名字，不再顺带磨掉旁边的官印。满级回锋也须留在笔路上。
+    const near=start(3,'normal',1,{brushPower:5,passives:['W1','W4']}).register;
+    until(()=>!p.entering,'未进入战场');
+    hold(74,'ArrowUp');
+    until(()=>near.progress>.16,'近身未展印');
+    const sideSeal=near.stamp, sideHP=sideSeal.hp;
+    const top=near.rows[0].part;
+    draw(t=>[top.x-105+210*t,top.y]);
+    step(22);
+    check(top.hp<top.maxHp && sideSeal.hp===sideHP,'横划名签磨到了侧印');
+
+    // 一级三色按住集中慢移，在最远和最近的展印位置也要来得及正射。
+    for (const offset of [-41,0,41]) for (const weapon of ['red','blue','purple']) {
+      const book=start(3,'hard').register;
+      g.testRun.god=false;
+      p.setWeapon(weapon,false);
+      until(()=>!p.entering,'未进入战场');
+      hold(74,'ArrowUp');
+      if (offset) hold(Math.abs(offset),offset<0 ? 'ArrowLeft' : 'ArrowRight');
+      until(()=>book.progress>.16,'近身没有落印预告');
+      const stamp=book.stamp, x=stamp.x, danger=book.goal.x;
+      check(Math.abs(p.y-510)<30 && Math.abs(x-450)>200 && x>=80 && x<=820 &&
+        book.interceptDirection===Math.sign(x-p.x),'悬印或引导压住名签');
+      const dx=x-p.x;
+      p.autoFire=true;
+      dispatchEvent(new KeyboardEvent('keydown',{code:'ShiftLeft'}));
+      hold(Math.round(Math.abs(dx)*60/200),dx>0?'ArrowRight':'ArrowLeft');
+      until(()=>!book.stamp || book.landed,'近身正射未结束');
+      dispatchEvent(new KeyboardEvent('keyup',{code:'ShiftLeft'}));
+      check(book.goal.x===danger && book.loosened && !book.landed && !p.deathbombT && p.alive && p.lives===p.startLives,
+        '贴近名册时集中横移没赶上 '+[offset,weapon,x,p.x,stamp.hp]);
     }
 
     // 两笔削掉一部分朱绳。耗尽起笔余量后，不应逐帧白送墨。

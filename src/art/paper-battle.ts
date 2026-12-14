@@ -440,15 +440,17 @@ function register(c:Ctx,w:World,r:PaperRegister) {
     if (intercept && !w.brush.active) {
       // 青箭指向印下可开火的空位，不能盖住机心与正在描的圈。
       const k=w.brush.reducedMotion ? 0 : 9*Math.sin(t*22);
-      arrow(c,x+intercept*(145+k),y,intercept,mint);
-      arrow(c,x+intercept*(167+k),y,intercept,mint);
+      const guide=Math.min(Math.abs(r.hoverX-x),156);
+      arrow(c,x+intercept*(guide-11+k),y,intercept,mint);
+      arrow(c,x+intercept*(guide+11+k),y,intercept,mint);
     }
     // 落点一侧可能停着云梭，夺印提示紧跟真印，别把玩家引去圈船。
     const edge = r.lit===1 && (left ? x<248 : x>652);
     let labelX = clamp(x+(left?-184:184),80,820);
     let labelY = y-52;
-    if (r.lit===1 && (around || edge || (Math.abs(labelX-r.ship.x)<138 && Math.abs(labelY-r.ship.y)<116))) {
-      labelX = r.hoverX;
+    const byScroll=Math.abs(labelX-450)<208 && labelY>235 && labelY<540;
+    if (r.lit===1 && (around || edge || byScroll || (Math.abs(labelX-r.ship.x)<138 && Math.abs(labelY-r.ship.y)<116))) {
+      labelX = clamp(r.hoverX,80,820);
       labelY = r.hoverY-120;
       if (labelY<90 || Math.abs(labelX-450)<208 && labelY<540) {
         labelX = clamp(edge ? r.hoverX+(left?162:-162) : x+(left?-184:184),80,820);

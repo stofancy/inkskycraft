@@ -9,6 +9,7 @@ import { CREW_ROLES, type PaperHarbor } from './paper-harbor';
 type Point = { x:number; y:number };
 const X = 450, TOP = 259;
 export const ROW_HALF = 82, STAMP_RADIUS = 80;
+const SCROLL_H = 286, STAMP_LIFT = 144, STEP = 154;
 const FLIGHT = .85, LOCK = 1.25, UNFOLD = .19;
 // 两枚朱结和底下的签纸共用原来的血条。截印只剪绳，末笔留给玩家。
 const TAG = .25, KNOT = (1-TAG)/2;
@@ -67,9 +68,18 @@ export class PaperRegister {
   private trail: (Point & {at:number})[] = [];
   get left() { return Number(this.rows[0].burnedAt===Infinity) + Number(this.rows[1].burnedAt===Infinity); }
   get hoverX() {
-    return this.goal.x+(this.stamp?.data.side ?? 0)*154;
+    const {x}=this.goal;
+    if (this.lit!==1) return x;
+    if (this.hoverY < TOP-STAMP_RADIUS || this.hoverY > TOP+SCROLL_H+STAMP_RADIUS)
+      return x+(x>X ? -STEP : STEP);
+    // 与卷面同高时在近岸展印。留出整圈的边距、名签的横划与回锋空间，
+    // 从靠岸半边向内展，另一半向外展，保证至少 84 的侧移距离。
+    const fromEdge=Math.min(x,900-x), inner=X-ROW_HALF-120;
+    const lane=fromEdge<(STAMP_RADIUS+inner)/2
+      ? Math.min(fromEdge+STEP,inner) : clamp(fromEdge-STEP,STAMP_RADIUS,inner);
+    return x>X ? 900-lane : lane;
   }
-  get hoverY() { return Math.max(90,this.goal.y-(this.lit===1 ? 144 : 113)); }
+  get hoverY() { return Math.max(90,this.goal.y-(this.lit===1 ? STAMP_LIFT : 113)); }
   get canTrace() { return !!this.stamp && !this.landed && this.w.t-this.stampAt>=FLIGHT; }
 
   // 只在红圈已经锁定且玩家仍在圈内时引导横移。绕到另一侧后不要又把人引回落点。
@@ -111,7 +121,7 @@ export class PaperRegister {
     this.start = w.t;
     this.next = w.t + 1.4;
     this.seen = w.brush.released;
-    this.scroll = w.spawn({sprite:'pd-scroll', hp:1, noCollide:true, invulnerable:true},X,TOP+143);
+    this.scroll = w.spawn({sprite:'pd-scroll', hp:1, noCollide:true, invulnerable:true},X,TOP+SCROLL_H/2);
     this.scroll.data.decorative = true;
     const pilot = CREW_ROLES[this.ship.data.crew[0]];
     this.rows = [pilot ? '云梭·'+pilot : '云梭','朱雀'].map((name,i) => {
@@ -165,7 +175,7 @@ export class PaperRegister {
       seal.hp -= source==='ink' ? damage*(open ? .24:.05) : damage;
     };
     this.stamp.data.contentRole = 'part';
-    // 追朱雀的印先举过头顶，等落点锁定再向场内横移。
+    // 追朱雀的印先举过头顶，等落点锁定再横移。
     this.stamp.data.start = {x:head.x,y:head.y};
     this.track(this.stamp);
     head.data.stampHit = this.stamp;
@@ -239,7 +249,7 @@ export class PaperRegister {
     const target=this.lit===1 ? this.w.player : this.ship;
     this.goal.x=target.x;
     this.goal.y=target.y;
-    stamp.data.side=this.lit===1 ? (target.x>450 ? -1 : 1) : 0;
+    stamp.data.side=Math.sign(this.hoverX-target.x);
   }
 
   private attack(stamp:Enemy) {
@@ -250,11 +260,13 @@ export class PaperRegister {
     }
     const age = w.t-this.stampAt;
     const side = this.lit === 1;
-    const warn = 1.45 * w.difficulty.warn;
     if (age < LOCK) this.track(stamp);
+    // 近身时印会移得更远。按集中飞行速度补上多走的路程，保留一级正射的窗口。
+    const extra=Math.max(0,Math.abs(this.hoverX-this.goal.x)-STEP);
+    const warn = 1.45 * w.difficulty.warn + extra/200;
     const k = smooth(clamp(age/FLIGHT,0,1)), start = stamp.data.start;
     this.progress = clamp((age-LOCK)/warn,0,1);
-    // 悬停时留出红圈的位置。锁定后才向场内展印，贴边换位也有完整的一条射线。
+    // 悬停时留出红圈的位置。锁定后再侧移展印，贴边换位也有完整的一条射线。
     const unfold = side ? smooth(clamp((age-LOCK)/UNFOLD,0,1)) : 1;
     const drop = smooth(clamp((age-LOCK-warn)/.18,0,1));
     const hover = lerp(this.goal.x,this.hoverX,unfold);
@@ -267,7 +279,7 @@ export class PaperRegister {
     stamp.data.front=front;
     // 普通难度，等红圈停再横移，一级三色到位后才开火也能在落印前打碎它。
     stamp.data.shotArmor = !side ? (age < FLIGHT ? .45 : 1)
-      : age < FLIGHT ? .15 : front ? 3.1 : .16;
+      : age < FLIGHT ? .15 : front ? 4.4 : .16;
     stamp.y = lerp(stamp.y,this.goal.y,drop);
     stamp.scaleX = stamp.scaleY = 1.22 - drop * .26;
     stamp.angle = (1-k)*1.8;
@@ -347,7 +359,7 @@ export class PaperRegister {
         w.say(this.ship.data.crew[0]===0 ? '工头' : '墨鸢','得意','两枚印都拦下了！给你留壶墨！',2.6);
         w.ui.popup(clamp(this.ship.x,172,728),this.ship.y-74,'抢先撕令 · 云梭备墨','chain');
       }
-      w.fx.shockwave(X,TOP+143,206,5,.42);
+      w.fx.shockwave(X,TOP+SCROLL_H/2,206,5,.42);
     }
     if (cut && !this.swift) w.sfx('boss:paper_cut',{take:2});
     if (this.releasedAt < Infinity) {
