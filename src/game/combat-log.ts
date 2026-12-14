@@ -35,6 +35,7 @@ export interface BarLog {
 export interface CombatLog {
   id: string;
   revision: string;
+  dropSeed?: number;
   started: number;
   difficulty: Difficulty;
   mode: string;
@@ -154,7 +155,7 @@ export class CombatJournal {
     // 不能消耗战斗或演出的随机数序列。
     currentId = started.toString(36) + '-' + Math.round(performance.now() * 1000).toString(36);
     this.elapsed = this.stageKills = 0;
-    this.run = { id:currentId, revision, started, mode, difficulty:w.diffId, status:'active',
+    this.run = { id:currentId, revision, dropSeed:w.items.seed, started, mode, difficulty:w.diffId, status:'active',
       inputSeconds:0, stage:w.stageIndex, checkpoint:'', kills:0, hits:0, casts:0,
       kit:loadout(w), bars:[], changes:[] };
     this.save();

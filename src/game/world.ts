@@ -272,7 +272,8 @@ export class World implements G {
   }
   get difficulty(): DiffCfg { return this.diff; }
 
-  newGame(): void {
+  newGame(dropSeed = Math.floor(Math.random() * 0x100000000)): void {
+    this.items.start(dropSeed);
     this.signatures = [[], [], []];
     this.paperDecoy.bond = undefined;
     this.impacts.reset();

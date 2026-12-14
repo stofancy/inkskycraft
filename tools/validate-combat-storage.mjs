@@ -17,7 +17,7 @@ Object.defineProperty(globalThis, 'localStorage', { value: {
 } });
 const load = name => import('../src/game/combat-log.ts?' + name);
 const world = {
-  t: 0, kills: 0, stageIndex: 1, currentCheckpoint: 'SERPENT', diffId: 'normal',
+  items:{seed:1745}, t: 0, kills: 0, stageIndex: 1, currentCheckpoint: 'SERPENT', diffId: 'normal',
   player: { alive:true, entering:0, weapon: 'red', power: 4, missile: 1, lives: 3, bombs: 2 },
   progression: { brushLevel: 1, bombLevel: 1, learned: () => [{ id: 'W1' }] },
   companions: { team: [{ name: '赤燕', kind: 'chiyan', level: 1 }, { name: '墨鸢', kind: 'moyuan', level: 2 }],
@@ -38,6 +38,7 @@ log.hit('red', 100);
 log.save();
 const [run] = readCombatLogs().runs;
 const [bar] = run.bars;
+assert.equal(run.dropSeed,1745);
 assert.deepEqual(bar.kit.crewLevels, { 赤燕: 1 });
 assert.deepEqual(run.kit.crewLevels, { 赤燕: 2 });
 assert.equal(run.kit.weapon, 'blue');

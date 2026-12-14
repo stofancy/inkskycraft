@@ -101,7 +101,7 @@ export class Game implements UIEvents {
     if (this.state !== 'title' && !(w.nine && (this.state === 'paused' || this.state === 'results'))) return;
     if (!Number.isInteger(seed) || seed < 0 || seed > 9999) return;
     w.journal.finish('restart');
-    w.newGame();
+    w.newGame(seed);
     w.resetStage();
     this.restoreStage = this.loss = undefined;
     this.audio.setMusicPaused(false);

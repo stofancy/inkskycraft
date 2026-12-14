@@ -248,3 +248,16 @@ w.fx.drawDamage(steel,w.t);
 assert.equal(tones.at(-1),0);
 w.audio=armorTest;
 console.log('擦甲、露金、普通命中、无效穿透和尾刀反馈通过。');
+
+function scatter(seed, sparkCount) {
+  w.newGame(seed);
+  w.resetStage();
+  return Array.from({length:40},(_,i)=>{
+    for(let j=0;j<sparkCount;j++) Math.random();
+    const {vx,vy} = w.items.spawn(['gold','medal','p','missile'][i%4],450,400);
+    return [vx,vy];
+  });
+}
+assert.deepEqual(scatter(1745,0),scatter(1745,125),'画质或粒子数量改变了掉落方向');
+assert.notDeepEqual(scatter(1745,0),scatter(1746,0),'不同局的升级道具飞行序列不应固定');
+console.log('同一掉落种子不受渲染随机数影响。');
