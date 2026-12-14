@@ -150,7 +150,12 @@ function wing(c: Ctx) {
   brushStroke(c,[[1,-11],[51,-48],[115,-49],[183,-38],[219,-50]],3,.2,sun);
   flame(c,[[29,2],[96,-9],[160,-9],[222,-36]],6);
   for(const [x,y] of [[40,-30],[66,-38],[94,-37],[157,-19],[181,-23]])pin(c,x,y,3);
-  // 铜箍把炮仓吊在翼骨下，赤珠位置与本地炮口挂点共用一份数据。
+  cartridges(c);
+  c.restore();
+}
+
+// 铜箍把炮仓吊在翼骨下，赤珠位置与本地炮口挂点共用一份数据。
+function cartridges(c:Ctx) {
   for(const [x,y] of weapons) {
     const u=y-43;
     const lug=pathFrom([[x-10,u-11],[x+10,u-11],[x+9,u+10],[x-9,u+10]]);
@@ -164,7 +169,6 @@ function wing(c: Ctx) {
   fill(c,ellipsePath(0,0,18,18),gradient(c,[0,-19],[0,18],jade),2);
   goldTrim(c,new Path2D('M-15 5 C-19 -12 5 -23 11 -10 Q14 1 3 -1 M15 -4 C17 12 -6 21 -10 9 Q-9 0 0 2'),1.8);
   pin(c,0,0,6);
-  c.restore();
 }
 
 function wingGlow(c: Ctx) {
@@ -294,12 +298,33 @@ function core(c: Ctx, f: number) {
 
 const sparrowBody: SpriteDef = {
   id:'b_sparrow_body', w:250, h:312, radius:46,
-  anchors:{wingL:shoulder,tail:tailSocket,core:heart,beak:[0,150],eyeL:[-33,108],eyeR:[33,108]},
+  image:'art/bosses/ch1/peacock/crest.webp',
+  // 胸口圆心落在 (0,48)，长喙对准 (0,150)，让机心的三种状态可以覆盖金环。
+  articulate(c,img) {
+    const mid=Math.round(img.height*.567);
+    c.drawImage(img,0,0,img.width,mid,-123,-144,246,192);
+    c.drawImage(img,0,mid,img.width,img.height-mid,-123,48,246,106);
+  },
+  anchors:{wingL:shoulder,tail:tailSocket,core:heart,beak:[0,150],eyeL:[-26,101],eyeR:[26,101]},
   draw:body,
-  glow(c) { both(c,()=>glow(c,33,108,9,'#ff5a0b')); },
+  glow(c) { both(c,()=>glow(c,26,101,8,'#ff5a0b')); },
 };
 const sparrowWing: SpriteDef = {
   id:'b_sparrow_wing', w:300, h:224, radius:40,
+  image:'art/bosses/ch1/peacock/wing.webp',
+  articulate(c,img) {
+    c.save();
+    c.translate(...root);
+    c.transform(1,-.16,0,1,0,0);
+    c.drawImage(img,-266,-176,296,212);
+    c.restore();
+    // 灯座也烘进受击轮廓，活动灯芯在金属翼之上另画。
+    weapons.forEach((p,i)=>{
+      const [x,y]=muzzle(p);
+      const r=i===1?24:19;
+      fill(c,ellipsePath(x,y-r-4,r,r),night,2);
+    });
+  },
   anchors:{root,gun1:muzzle(weapons[0]),gun2:muzzle(weapons[1]),gun3:muzzle(weapons[2])},
   draw:wing, glow:wingGlow,
 };
@@ -328,7 +353,11 @@ const preview: SpriteDef = {
   id:'preview_sparrow_full', w:708,h:380,frames:3,
   draw:(c,f)=>assemble(c,f,'draw'), glow:(c,f)=>assemble(c,f,'glow'),
 };
-export const SPARROW_SPRITES = [sparrowBody,sparrowWing,sparrowTail,sparrowCore,preview];
+export const SPARROW_SPRITES:SpriteDef[] = [
+  sparrowBody,sparrowWing,sparrowTail,sparrowCore,preview,
+  { id:'fx_peacock_feather', w:54,h:240, image:'art/bosses/ch1/peacock/feather.webp' },
+  { id:'fx_peacock_lamp', w:72,h:90, image:'art/bosses/ch1/peacock/ember.webp' },
+];
 
 // 纸龙的龙节沿飞行轨迹逐节排布。鳞片后缘盖住上一节的竹骨，断节后仍能辨认缺口。
 function fold(c: Ctx, pts: Pt[], paper = silk, edge = 2) {

@@ -9,12 +9,15 @@ layout(location=1) in vec3 uv;
 layout(location=2) in vec4 tint;
 layout(location=3) in vec4 lamp;
 layout(location=4) in vec3 sheet;
+layout(location=5) in vec4 emission;
 uniform vec2 size;
 out vec3 p, tex;
 out vec4 color, light;
 out vec3 paper;
+out vec4 glow;
 void main(){
   p=pos; tex=uv; color=tint; light=lamp; paper=sheet;
+  glow=emission;
   gl_Position=vec4((pos.xy/size*2.-1.)*vec2(1.,-1.),0.,1.);
 }`;
 
@@ -22,9 +25,11 @@ const FS = `#version 300 es
 precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray atlas;
+uniform sampler2DArray lights;
 in vec3 p, tex;
 in vec4 color, light;
 in vec3 paper;
+in vec4 glow;
 out vec4 o;
 float grain(vec2 p){
   vec3 a=fract(p.xyx*vec3(.1031,.11369,.13787));
@@ -49,6 +54,8 @@ void main(){
   vec3 lit=a.rgb*color.rgb*(vec3(.52,.59,.72)+sun*vec3(.83,.69,.51))*side;
   lit+=a.a*(vec3(1.,.77,.42)*spec*.20+vec3(.28,.51,.67)*rim*.32);
   lit+=a.a*(light.rgb+light.a*vec3(1.2,1.04,.86));
+  // 关节上的灯、眼、炮口使用和底色同一个曲面。限在轮廓内，外面的光晕交给泛光。
+  if(glow.w>0.) lit+=texture(lights,glow.xyz).rgb*glow.w*a.a;
   if(paper.z>0.){
     // 火先沿纸缝撕开，再烧到两侧。纤维坐标固着在翻起的纸面上。
     vec2 q=paper.xy;
@@ -61,7 +68,7 @@ void main(){
   o=vec4(lit,a.a)*color.a;
 }`;
 
-const STRIDE=17;
+const STRIDE=21;
 
 /** 在每个格点写入零件坐标、纸面高度和自发光。坐标原点与挂点一致。 */
 export class Relief {
@@ -75,10 +82,11 @@ export class Relief {
   private length=0;
   private ox=0; private oy=0; private zoom=1;
   private x=0; private y=0; private cs=1; private sn=0; private scale=1; private ash=0;
+  private sx=1; private sy=1; private glow=0;
   private frame!:SpriteInfo['frames'][number];
   private r=1; private g=1; private b=1; private a=1; private flash=0;
 
-  constructor(private gl:GL, private atlas:Atlas) {
+  constructor(private gl:GL, readonly atlas:Atlas) {
     this.prog=new Program(gl,VS,FS);
     this.vao=gl.createVertexArray()!;
     this.vbo=gl.createBuffer()!;
@@ -86,7 +94,7 @@ export class Relief {
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.ibo);
-    for(const [location,n,offset] of [[0,3,0],[1,3,3],[2,4,6],[3,4,10],[4,3,14]]) {
+    for(const [location,n,offset] of [[0,3,0],[1,3,3],[2,4,6],[3,4,10],[4,3,14],[5,4,17]]) {
       gl.enableVertexAttribArray(location);
       gl.vertexAttribPointer(location,n,gl.FLOAT,false,STRIDE*4,offset*4);
     }
@@ -97,11 +105,12 @@ export class Relief {
     this.ox=x; this.oy=y; this.zoom=zoom;
   }
 
-  pose(x:number,y:number,angle:number,scale:number, tint:readonly number[], alpha:number,flash:number,ash=0) {
+  pose(x:number,y:number,angle:number,scale:number, tint:readonly number[], alpha:number,flash:number,ash=0,scaleY=scale,glow=0) {
     this.x=this.ox+(x-this.ox)*this.zoom; this.y=this.oy+(y-this.oy)*this.zoom;
-    scale*=this.zoom;
-    this.scale=scale; this.ash=ash;
-    this.cs=Math.cos(angle)*scale; this.sn=Math.sin(angle)*scale;
+    this.sx=scale*this.zoom; this.sy=scaleY*this.zoom;
+    this.scale=Math.min(Math.abs(this.sx),Math.abs(this.sy)); this.ash=ash;
+    this.cs=Math.cos(angle); this.sn=Math.sin(angle);
+    this.glow=glow;
     this.r=tint[0]; this.g=tint[1]; this.b=tint[2]; this.a=alpha; this.flash=flash;
   }
 
@@ -127,18 +136,25 @@ export class Relief {
   point(u:number,v:number,x:number,y:number,z:number, red=0,green=0,blue=0) {
     const d=this.data, f=this.frame;
     let i=this.count++*STRIDE;
+    x*=this.sx; y*=this.sy;
     d[i++]=this.x+x*this.cs-y*this.sn; d[i++]=this.y+x*this.sn+y*this.cs;
     d[i++]=z*this.scale;
     d[i++]=f.u0+(f.u1-f.u0)*u; d[i++]=f.v0+(f.v1-f.v0)*v; d[i++]=f.layer;
     d[i++]=this.r; d[i++]=this.g; d[i++]=this.b; d[i++]=this.a;
     d[i++]=red; d[i++]=green; d[i++]=blue; d[i++]=this.flash;
-    d[i++]=u; d[i++]=v; d[i]=this.ash;
+    d[i++]=u; d[i++]=v; d[i++]=this.ash;
+    const g=f.glow;
+    if(g && this.glow>0) {
+      d[i++]=g.u0+(g.u1-g.u0)*u; d[i++]=g.v0+(g.v1-g.v0)*v; d[i++]=g.layer;
+      d[i]=this.glow;
+    } else d[i+3]=0;
   }
 
   draw() {
     if(!this.length) return;
     const gl=this.gl;
-    this.prog.use().set('size',PLAY_W,PLAY_H).tex('atlas',this.atlas.albedo,gl.TEXTURE_2D_ARRAY);
+    this.prog.use().set('size',PLAY_W,PLAY_H).tex('atlas',this.atlas.albedo,gl.TEXTURE_2D_ARRAY)
+      .tex('lights',this.atlas.glow,gl.TEXTURE_2D_ARRAY);
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);
     gl.bufferData(gl.ARRAY_BUFFER,this.data,gl.STREAM_DRAW,0,this.count*STRIDE);

@@ -6,6 +6,7 @@ import { Clock, Scope, fork, until, wait, type Co } from '../core/tasks';
 import { PK } from '../gl/particles';
 import { drawSpirit, stepSpirit } from '../art/nine-spirits';
 import { dragonPass, drawDragonRig } from '../art/dragon-rig';
+import { bossParts } from '../art/boss-rig';
 import { workshopFrame } from '../art/workshop';
 import { tideBeat, turningTide } from '../art/turning-tide';
 import { RS } from '../gl/ribbons';
@@ -1028,7 +1029,11 @@ export class World implements G {
         r.ground.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
       } else {
         r.shadows.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
-        if (!dragon || (e!==dragon.head && e!==dragon.tail && e.def.sprite!=='pd-body'))
+        const shape = bossParts[e.def.sprite];
+        if (shape) {
+          r.relief.pose(ex,ey,e.angle,sx,[cr,cg,cb],e.alpha,e.flash*.6,0,sy,glow*1.75);
+          shape(r.relief,e,this.brush.reducedMotion ? .25 : 1);
+        } else if (!dragon || (e!==dragon.head && e!==dragon.tail && e.def.sprite!=='pd-body'))
           r.air.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
       }
       this.fx.drawDamage(e,this.t);
