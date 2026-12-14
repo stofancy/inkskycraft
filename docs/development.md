@@ -61,6 +61,8 @@ npm run lab -- scene 3:KUN:1 --cast purple --frames 0,40,80,120,165
 
 ## 录制、混音和切帧
 
+给玩家单独发复盘页时，模板用 `<video controls playsinline preload="none" src="片名.mp4"></video>`。把同名的 H.264/AAC MP4 和 VP9/Opus WebM 放进素材目录，运行 `node tools/replay-pack.mjs 模板.html 素材目录 复盘.html`。脚本为每个播放器内嵌两种片源。慢放复用 `currentSrc`，首次点击尚未选源时复制所有 `source`。验收只拷贝成品 HTML 到空目录，断网后分别试点播、跳章、半速和保存片段。
+
 录制三幕接弹用 `npm run lab -- record counterplay --offline --compact`。从标题进「演武 → 接弹四式」，沿用普通难度和默认的自动射击设置。依次只截一团狐火、拦一瓣镜弹、擦过一颗鼓星后按集中、等磁环出手再拦五发。预演会核对第一次接弹时的反击数和返矢数，避免把墨墙随后拦住的第二轮也算进去。把 `--compact` 换为 `--video` 可看 30 fps 版本。
 
 录制九阵试锋用 `npm run lab -- record nine --offline --compact`。阵号 1745、普通难度，按帧输入飞行、换色、执笔和集中，两次幕间选第三张牌。检查九枚阵印、三枚金印和双狮戏珠、照水分身的实战触发及命中或消弹记录。只看画面可把 `--compact` 换成 `--keyframes`。浏览器选阵检查会固定受击和击破数量以覆盖临界条件。手柄用标准键位模拟，触屏用浏览器的触点事件。判断难度时用完整实战脚本。
