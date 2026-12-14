@@ -215,8 +215,8 @@ function objectives(c: Ctx, e: Enemy, w: World, label: Label, arrow: Arrow) {
     }
     c.globalAlpha = 1;
     petals(c,pearl);
+    if(pearl.data.volley)volley(c,pearl,w);
     if(e.data.landing){
-      if(pearl.data.volley)volley(c,pearl,w);
       landing(c,e.data.landing,pearl,w,label,arrow);
     }else aim(pearl, pearl.data.charging?'圈实珠截浪':'射击实珠');
   }

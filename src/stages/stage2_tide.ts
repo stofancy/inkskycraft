@@ -2,6 +2,7 @@
 import type { Co, G } from '../game/api';
 import type { Enemy } from '../game/enemy';
 import type { Bullet } from '../game/bullets';
+import { impact, wind } from './stage2_motion';
 import { ESCORT_TIME, spawnBoat } from './stage2_rescue';
 
 export const TIDE = { offset:155, radius:115, hold:.36 } as const;
@@ -47,7 +48,7 @@ export function* escortPearl(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
   const path:Landing={boat,side,sameBank:side===body.data.shellExit,guarding:false,hooked:false,pull:0};
   body.data.landing=path;
   const update=(b:Bullet)=>intercept(g,path,b);
-  let fireAt=g.t+1.38, volley=0;
+  let fireAt=g.t+1.38, volley=0, brokenUntil=0;
   try{
     for(;;){
       const p=g.player;
@@ -59,7 +60,10 @@ export function* escortPearl(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
         body.data.hudHint=path.hooked ? (side<0?'向左拉绳':'向右拉绳') : '从河心拉向灯舟';
         if(path.rammedAt){
           // 横移已把珠子拉到船舷边。撞击打断当轮蓄力，只有一次，玩家可以继续追射。
-          jewel.data.volley=undefined;
+          jewel.data.volley=jewel.data.charging=undefined;
+          impact(g,body,true);
+          brokenUntil=g.t+1.1;
+          jewel.data.bloomBroken=true;
           body.data.hudHint='撞碎珠壳，追击实珠';
           g.fork(jewel.tween('offY',278,.19,'inQuad'));
           yield* jewel.tween('offX',side*242,.19,'outQuad');
@@ -76,18 +80,37 @@ export function* escortPearl(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
           fireAt=g.t+1.5;
         }
       }
+      // 拉绳与接弹须逐帧响应，圈珠截浪期间仍继续检查船篷和绳索。
+      if(jewel.data.volley && jewel.data.volley.sealed!==jewel.data.lastSealedAt){
+        jewel.data.volley=jewel.data.charging=undefined;
+        impact(g,body,true);
+        g.fx.shockwave(jewel.x,jewel.y,167,5,.42);
+        g.sfx('counter_success');
+        g.journal?.event('圈住实珠截浪');
+        brokenUntil=g.t+1.16;
+        fireAt=brokenUntil+1.3;
+        volley++;
+      }
+      jewel.data.bloomBroken=g.t<brokenUntil;
+      if(jewel.data.bloomBroken)body.data.hudHint='截住了，追打亮心';
+      else if(path.rammedAt)body.data.hudHint='射击实珠';
       const aim=volley%2 ? 38 : 111;
       const x=path.rammedAt ? aim : aim+(213-aim)*path.pull;
-      jewel.offX+=(side*x-jewel.offX)*Math.min(1,g.dt*8);
+      if(!jewel.data.bloomBroken || path.hooked && !path.rammedAt)
+        jewel.offX+=(side*x-jewel.offX)*Math.min(1,g.dt*8);
       const warn=.65*g.difficulty.warn;
       if(g.t>=fireAt-warn && !jewel.data.volley){
         // 简单保留中缝。普通和困难各有一发正对锁定的旧机位，不能站在河心等整轮弹幕过去。
         const count=g.difficulty.count===1 ? 5 : 4;
-        jewel.data.volley={start:g.t,warn,count,spread:.82,angle:g.aim(jewel.x,jewel.y)};
+        wind(g,body,warn);
+        jewel.data.charging=true;
+        jewel.data.volley={start:g.t,warn,count,spread:.82,angle:g.aim(jewel.x,jewel.y),sealed:jewel.data.lastSealedAt};
       }
       if(g.t>=fireAt){
         const {angle,count,spread}=jewel.data.volley;
-        jewel.data.volley=undefined;
+        jewel.data.volley=jewel.data.charging=undefined;
+        impact(g,body);
+        g.sfx('enemy_shot_big');
         g.fan(450-side*215,410,Math.PI/2-side*.1,7,1.12,156,{shape:'rice',color:'violet',update});
         g.fan(jewel.x,jewel.y,angle,count,spread,168,{shape:'petal',color:'cyan',update});
         volley++;
@@ -97,7 +120,7 @@ export function* escortPearl(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
     }
   }finally{
     path.guarding=false;
-    body.data.landing=jewel.data.volley=undefined;
+    body.data.landing=jewel.data.volley=jewel.data.charging=jewel.data.bloomBroken=undefined;
   }
 }
 
@@ -109,29 +132,30 @@ export interface Ebb {
 }
 
 // 实珠从两侧蓄力，塔心则在退到岸边后开瓣。两侧吐水都给正下方留一道射界。
-export function* tideVolleys(g:G,target:Enemy,fleet:boolean,opening?:(warn:number)=>Generator<unknown,boolean,unknown>):Co {
-  if(!opening && !target.parent?.data.tideTurned)yield* g.wait(.65);
+export function* tideVolleys(g:G,target:Enemy,fleet:boolean,opening:(warn:number)=>Generator<unknown,boolean,unknown>):Co {
+  if(fleet && !target.parent?.data.tideTurned)yield* g.wait(.65);
   const period=(fleet ? 2.32 : 2.42)/g.difficulty.aggression;
-  const warn=(opening ? .98 : .52)*g.difficulty.warn;
-  const sides=[-1,1].map(d=>({d,x:target.x-d*target.radius*target.scaleX}));
-  for(;;){
-    if(opening){
-      const stopped=yield* opening(warn);
-      target.data.charging=false;
-      if(stopped){
-        yield* g.wait(1.16/g.difficulty.aggression);
-        continue;
+  const warn=.98*g.difficulty.warn;
+  for(let k=0;;k++){
+    if(fleet){
+      // 蜃从选好的岸边向河心折返，开瓣后留在原位等玩家迎击。
+      const side=target.parent!.data.dock*(k%2 ? -1 : 1);
+      g.fork(target.tween('offY',k%2 ? 184 : 275,.64));
+      yield* target.tween('offX',side*127,.64);
+    }
+    const stopped=yield* opening(warn);
+    target.data.charging=false;
+    if(!stopped){
+      impact(g,target.parent!);
+      g.sfx('mantra_drop',{vol:.68});
+      for(const d of [-1,1]){
+        const x=target.x-d*target.radius*target.scaleX;
+        g.fan(x,target.y,Math.PI/2+d*(fleet ? .47 : .4),
+          fleet ? 6 : 3,fleet ? .78 : .5,fleet ? 145 : 118,
+          {shape:'rice',color:'cyan',angVel:fleet ? d*.06 : 0});
       }
-    }else{
-      for(const {x} of sides)g.fx.charge(x,target.y,26,warn,[.3,1.25,1.45]);
-      yield* g.wait(warn);
     }
-    for(const {d,x} of sides){
-      g.fan(x,target.y,Math.PI/2+d*(fleet ? .47 : .4),
-        fleet ? 6 : 3,fleet ? .78 : .5,fleet ? 145 : 118,
-        {shape:'rice',color:'cyan',angVel:fleet ? d*.06 : 0});
-    }
-    yield* g.wait(period-warn);
+    yield* g.wait(stopped ? .64 : period-warn);
   }
 }
 
@@ -184,6 +208,7 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
   d.mode='incoming';d.progress=0;d.counter=0;
   const seconds=(fleet ? 2.8 : 3.6)*g.difficulty.warn;
   const start=g.t;
+  wind(g,target.parent!,seconds);
   const y=boat.y+TIDE.offset;
   const crest=(height:number)=>{
     d.crest=height;
@@ -224,6 +249,7 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
     const duration=success ? .88 : .8*g.difficulty.warn;
     let ebb:Ebb|undefined;
     if(!success){
+      wind(g,target.parent!,duration);
       const pairs=Math.round(4*g.difficulty.count);
       const radius=target.radius*target.scaleY+18;
       // 宝塔退向灯舟，船侧一束向岸外让路。预告与实弹共用同一组扇骨。
@@ -241,6 +267,7 @@ export function* turnTide(g:G,boat:Enemy,target:Enemy,fleet:boolean):Generator<u
       crest(top+((success ? target.y : 1200)-top)*d.counter);
       yield;
     }
+    impact(g,target.parent!,success);
     if(success){
       g.fx.impulse?.(0,-9);
       g.fx.shockwave(target.x,target.y,350,10,.5);

@@ -1,6 +1,7 @@
 import { approach, clamp, Ease, lerp, pointInPoly } from '../core/math';
 import type { Co, G, PhaseOpts } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
+import { impact, wind } from './stage2_motion';
 import { turnTide } from './stage2_tide';
 
 export const lock: EnemyDef={sprite:'s2_lock',hp:90,radius:28,score:600,noCollide:true,explosion:'s'};
@@ -26,12 +27,16 @@ export function mark(body:Enemy,kind:string,parts:Enemy[]){
 export const finished=(n:Enemy)=>n.dead || n.sealed>0;
 
 // 塔心与实珠开瓣的那一拍，圈住亮点可以截浪。错过照常开火，留出追打时机。
-export function* bloom(g:G,n:Enemy,time:number):Generator<unknown,boolean,unknown>{
+export function* bloom(g:G,n:Enemy,time:number,rays?:{angle:number;count:number;spread:number}):Generator<unknown,boolean,unknown>{
   const previous=n.data.lastSealedAt;
+  wind(g,n.parent!,time);
+  if(rays)n.data.volley={start:g.t,warn:time,...rays};
   n.data.charging=true;
   g.fx.charge(n.x,n.y,48,time,[.3,1.25,1.45]);
-  yield* g.until(()=>n.data.lastSealedAt!==previous,time);
+  try { yield* g.until(()=>n.data.lastSealedAt!==previous,time); }
+  finally { n.data.volley=undefined; }
   if(n.data.lastSealedAt===previous)return false;
+  impact(g,n.parent!,true);
   g.fx.clearCharges();
   g.fx.shockwave(n.x,n.y,142,5,.42);
   g.sfx('counter_success');
@@ -61,9 +66,14 @@ export function* lineUp(g:G,parts:Enemy[],width=94):Co {
         const open=lit(n) || n.data.bloomBroken;
         if(n.phaseLock){
           const petal=n.data.bloom=approach(n.data.bloom??0,open?1:0,14,g.dt);
-          n.data.shotArmor=lerp(.42,1,aim)*lerp(.36,1.17,petal);
+          // 收瓣时侧射只擦到珠壳。截浪后正面追打能直接击穿。
+          const teaching=n.def.sprite===core.sprite && n.parent!.data.phase===2;
+          const side=teaching ? .42 : .24;
+          const shell=teaching ? .36 : .29;
+          const exposed=n.data.bloomBroken ? 2 : teaching ? 1.17 : 1.72;
+          n.data.shotArmor=lerp(side,1,aim)*lerp(shell,exposed,petal);
         }else{
-          n.data.shotArmor=lerp(.32,1,aim)*(open ? 1.5 : 1);
+          n.data.shotArmor=lerp(.25,1,aim)*(open ? 1.15 : .46);
           n.tint=open ? bright : dim;
         }
         n.glow=(open ? 2 : 1)+.5*aim;

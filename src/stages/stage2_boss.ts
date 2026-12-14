@@ -2,6 +2,7 @@ import type { Co, G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import { cutMooring, spawnBoat } from './stage2_rescue';
 import { bloom, dismantle, expose, finished, lineUp, lockHint, mark, part, pearl, shield } from './stage2_locks';
+import { impact, mirageMotion, wind } from './stage2_motion';
 import { escortPearl, sendBoats, tideVolleys } from './stage2_tide';
 
 export { Pagoda } from './stage2_pagoda';
@@ -33,34 +34,43 @@ function* reflection(g:G,body:Enemy,jewel:Enemy):Co {
     sendBoats(g,ghosts.slice(0,g.rescued),'虚珠');
     for(let k=0;;k++){
       const d=k%2 ? -1 : 1;
-      for(const n of ghosts)if(!n.dead)g.fork(n.tween('offY',k%2 ? 218 : 150,.77));
-      yield* jewel.tween('offX',d*89,.77);
+      // 一边沉珠，一边翻出倒影。虚珠离手前击碎它，可以在这一岸留出整条通道。
+      for(const n of ghosts)if(!n.dead){
+        const side=Math.sign(n.offX);
+        g.fork(n.tween('offX',side*(side===d ? 286 : 204),.77));
+        g.fork(n.tween('offY',side===d ? 143 : 255,.77));
+        wind(g,body.data.shells[side<0?0:1],.77);
+      }
+      g.fork(jewel.tween('offY',k%2 ? 168 : 262,.77));
+      yield* jewel.tween('offX',d*(k%4<2?115:157),.77);
       for(const n of ghosts)if(!finished(n)){
-        g.fan(n.x,n.y,DOWN+Math.sign(n.offX)*.22,4,.95,123,{shape:'orb',color:'violet'});
+        const side=Math.sign(n.offX);
+        impact(g,body.data.shells[side<0?0:1]);
+        g.fan(n.x,n.y,DOWN+side*(k%2 ? -.17 : .22),4,.95,123,{shape:'orb',color:'violet'});
       }
       const angle=g.aim(jewel.x,jewel.y);
-      const stopped=yield* bloom(g,jewel,1.07*g.difficulty.warn);
+      const volley={angle,count:5,spread:k%2 ? .85 : 1.15};
+      const stopped=yield* bloom(g,jewel,1.07*g.difficulty.warn,volley);
       jewel.data.charging=false;
-      if(!stopped)g.fan(jewel.x,jewel.y,angle,5,1.15,163,{shape:'rice',color:'cyan'});
+      if(!stopped){
+        impact(g,body);
+        g.sfx('enemy_shot_big');
+        g.fan(jewel.x,jewel.y,angle,volley.count,volley.spread,k%2 ? 181 : 163,{shape:'rice',color:'cyan'});
+      }
       yield* g.wait(1.25/g.difficulty.aggression);
     }
   },{phantoms:ghosts});
   for(const n of ghosts)if(!n.dead)g.remove(n);
-  if(jewel.offX)yield* jewel.tween('offX',0,.48);
-}
-
-function* liftShell(g:G,n:Enemy,side:number):Co {
-  g.fx.impulse?.(0,-4);
-  g.fork(n.tween('offRot',-side*.3,.62,'outBack'));
-  g.fork(n.tween('scaleY',.81,.62));
-  yield* n.tween('alpha',.54,.65);
+  g.fork(jewel.tween('offY',body.info.anchors.pearl[1],.48));
+  yield* jewel.tween('offX',0,.48);
 }
 
 // 铜锁挂在壳的铰链下方。先掀哪一边，船工就从哪一边进场接潮。
 function* hinges(g:G,body:Enemy,shells:Enemy[]):Co {
   const gates=shells.map((shell,i)=>{
-    const [x,y]=shell.info.anchors.hinge;
-    const n=part(g,shell,[x,y+106],'red',i?'右渡口':'左渡口',175);
+    // 锁垂在壳外。掀壳只能拉紧铜索，不会带着整束预警光横扫。
+    const {x,y}=shell.anchor('hinge');
+    const n=part(g,body,[x-body.x,y-body.y+106],'red',i?'右渡口':'左渡口',175);
     n.data.tier=shell;n.data.socket='hinge';
     return n;
   });
@@ -72,22 +82,38 @@ function* hinges(g:G,body:Enemy,shells:Enemy[]):Co {
       if(!finished(n)){
         const shell=shells[i], side=i===0 ? -1 : 1;
         n.data.charging=true;
-        shell.glow=2.1;
+        wind(g,shell,1.18*g.difficulty.warn);
+        wind(g,body,1.18*g.difficulty.warn);
         g.laser(n.x,n.y,DOWN,{warn:1.18,duration:.52,width:23,color:'red',follow:n});
         yield* g.until(()=>finished(n),1.18*g.difficulty.warn);
         if(!finished(n)){
           // 壳只压住未打开的一侧，已经打开的出口始终能安全穿过。
-          g.fan(n.x,n.y,DOWN+side*.07,7,.67,155,{shape:'petal',color:'violet'});
+          impact(g,shell);
+          impact(g,body);
+          g.sfx('mantra_drop',{vol:.8});
+          g.fx.impulse?.(side*2,4);
+          g.fan(n.x,n.y,DOWN+side*(k%4<2 ? .07 : -.14),7,.67,155,{shape:'petal',color:'violet'});
           g.fx.push(n.x,n.y,0,160,120);
         }
         n.data.charging=false;
-        shell.glow=1;
+        if(!finished(n)){
+          yield* g.wait(.55);
+          if(!finished(n)){
+            const close=k%4<2;
+            g.fork(n.tween('offX',side*(close?187:272),.54));
+            g.fork(n.tween('offY',close?247:176,.54));
+          }
+        }
       }
       yield* g.wait(.76/g.difficulty.aggression);
     }
   },(_,i,first)=>{
     const side=i===0 ? -1 : 1;
-    body.run(liftShell(g,shells[i],side));
+    shells[i].data.released=true;
+    impact(g,shells[i],true);
+    impact(g,body,true);
+    g.sfx('plank');
+    g.fx.impulse?.(side*4,-4);
     if(first){
       body.data.shellExit=side;
       body.data.bodyPhase='掀开另一侧外壳';
@@ -103,6 +129,7 @@ function* crossing(g:G,body:Enemy,left:Enemy,right:Enemy):Co {
   const hint='开一侧楼锁，截断双环';
   const pair=[left,right];
   body.data.hudHint=hint;
+  wind(g,body,warn);
   for(const n of pair){
     const dx=x-n.x, dy=y-n.y;
     n.data.volley={start:g.t,warn,angle:Math.atan2(dy,dx),cross:Math.hypot(dx,dy)};
@@ -110,6 +137,7 @@ function* crossing(g:G,body:Enemy,left:Enemy,right:Enemy):Co {
   try{
     yield* g.until(()=>!linked(),warn);
     if(!linked())return;
+    impact(g,body);
     g.sfx('enemy_shot_big');
     for(const n of pair){
       const {angle,cross}=n.data.volley;
@@ -153,13 +181,16 @@ function* releaseNames(g:G,body:Enemy):Co {
     // 中楼先预警，两岸随后一同亮起，仍能任选一岸。在同一轮内保留各自完整的预警时间。
     function* volley(group:Enemy[],angVel:number):Co {
       for(const n of group)if(!finished(n)){
-        n.data.volley={start:g.t,warn,angle:DOWN-Math.sign(n.offX)*.28,spread:.88,count:5};
+        const side=Math.sign(n.offX);
+        wind(g,side ? body.data.shells[side<0?0:1] : body,warn);
+        n.data.volley={start:g.t,warn,angle:DOWN-side*(angVel<0 ? .28 : .09),spread:.88,count:5};
       }
       yield* g.wait(warn);
       if(group.some(n=>!finished(n)))g.sfx('enemy_shot_big');
       for(const n of group)if(!finished(n)){
         const {angle,count,spread}=n.data.volley;
         n.data.volley=undefined;
+        impact(g,n.offX ? body.data.shells[n.offX<0?0:1] : body);
         g.fan(n.x,n.y,angle,count,spread,132,{shape:'orb',color:'violet',angVel});
       }
     }
@@ -177,12 +208,19 @@ function* releaseNames(g:G,body:Enemy):Co {
           yield* g.wait(delay);
         }
         yield* volley([locks[0],locks[2]],spin);
+        // 换楼只发生在弹已离锁之后，双环从锁定到交会均不改变出发点。
+        for(const [i,n] of locks.entries())if(!finished(n)){
+          g.fork(n.tween('offX',(i-1)*(spin<0 ? 183 : 252),.6));
+          g.fork(n.tween('offY',i===1 ? spin<0?207:267 : spin<0?267:198,.6));
+        }
         yield* g.wait(2.45/g.difficulty.aggression-warn-delay);
       }
     }finally{
       for(const n of locks)n.data.volley=undefined;
     }
   },(n,i)=>{
+    impact(g,body,true);
+    if(i!==1)impact(g,body.data.shells[i===0?0:1],true);
     if(i===1)g.drop('ink',n.x,n.y+190);
     else if(!body.data.dockChosen && !n.data.byBoat){
       body.data.dockChosen=true;
@@ -202,7 +240,8 @@ function* holdPassage(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
   body.data.bodyPhase='飞到灯舟后方';
   yield* expose(g,body,jewel,{hp:490,time:20,name:'灯舟迎潮'},function*(){
     body.data.bodyPhase='追击实珠';
-    yield* tideVolleys(g,jewel,true);
+    g.fork(lineUp(g,[jewel],80));
+    yield* tideVolleys(g,jewel,true,warn=>bloom(g,jewel,warn));
   },{boat});
 }
 
@@ -256,7 +295,10 @@ function* freeBoat(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Generator<unknown,numb
 
 function* breakMirrors(g:G,body:Enemy,jewel:Enemy,boat:Enemy):Co {
   yield* expose(g,body,jewel,{hp:555,time:29,name:'灯舟开路'},
-    ()=>escortPearl(g,body,jewel,boat),{opening:freeBoat(g,body,jewel,boat),final:true});
+    function*(){
+      g.fork(lineUp(g,[jewel],95));
+      yield* escortPearl(g,body,jewel,boat);
+    },{opening:freeBoat(g,body,jewel,boat),final:true});
   g.fork(boat.moveTo(450+body.data.dock*252,566,.6));
 }
 
@@ -305,13 +347,16 @@ export const Mirage:EnemyDef={
     e.data.shellExit=e.data.dock=g.chapterPath.shellExit??-1;
     g.bg(5,1,1.82);
     const shells=[false,true].map(mirror=>g.attach(e,Shell,'shellL',{mirror}));
-    for(const [i,shell] of shells.entries()){
+    for(const shell of shells){
       shell.data.decorative=true;
-      if(start>2){shell.offRot=i?-.3:.3;shell.scaleY=.81;shell.alpha=.54;}
+      if(start>2){shell.data.open=1;shell.data.released=true;}
     }
-    g.attach(e,Head,'head').data.decorative=true;
+    e.data.shells=shells;
+    const head=g.attach(e,Head,'head');
+    head.data.decorative=true;
     const jewel=part(g,e,'pearl','blue','实珠 · 双波纹',490,pearl);
     e.data.pearl=jewel;
+    e.run(mirageMotion(g,e,head,shells,jewel));
     shield(jewel);
     yield* e.moveTo(450,230,1.82);
     if(start<=1)yield* reflection(g,e,jewel);

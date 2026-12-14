@@ -3,11 +3,13 @@ import type { Enemy, EnemyDef } from '../game/enemy';
 import { bloom, core, dismantle, expose, finished, lineUp, part, shield } from './stage2_locks';
 import { spawnBoat } from './stage2_rescue';
 import { sendBoats, tideVolleys } from './stage2_tide';
+import { impact, towerMotion, wind } from './stage2_motion';
 import { SEAL_FLIGHT } from './stage2_fork';
 
 const Tier:EnemyDef={sprite:'m_pagoda_tier',hp:1,invulnerable:true,noCollide:true};
 
 function* sink(g:G,tier:Enemy,index:number):Co {
+  tier.data.sinking=true;
   const side=[-1,1,0][index];
   g.fx.impulse?.(0,4);
   g.fork(tier.tween('offX',side*90,.68,'inQuad'));
@@ -27,6 +29,7 @@ function* dropTiers(g:G,e:Enemy):Co {
     tier.scaleX=tier.scaleY=1-(i-1)*.16;
     return tier;
   }).reverse();
+  e.run(towerMotion(g,e,tiers));
   yield* e.moveTo(450,222,1.25);
   const chains=[
     part(g,e,[-222,175],'red','下层链',116),
@@ -44,6 +47,9 @@ function* dropTiers(g:G,e:Enemy):Co {
       const n=chains[k%3];
       if(!finished(n)){
         n.data.charging=true;
+        const tier:Enemy=n.data.tier;
+        wind(g,tier,1.24*g.difficulty.warn);
+        wind(g,e,1.24*g.difficulty.warn);
         // 两岸轮流放斜光，首轮左链直落、右链照旧机位。米弹只守两翼，侧移后能折回光路。
         const dx=n.offX && k%2 && g.player.alive ? g.player.x-n.x : 0;
         const angle=Math.atan2(Math.max(260,g.player.y-n.y,Math.abs(dx)),dx);
@@ -51,14 +57,29 @@ function* dropTiers(g:G,e:Enemy):Co {
         yield* g.until(()=>finished(n),1.24*g.difficulty.warn);
         if(!finished(n)){
           n.data.charging=false;
+          impact(g,tier);
+          impact(g,e);
+          g.fx.push(n.x,n.y,0,192,144);
+          g.sfx('plank',{vol:.72});
           for(const d of [-1,1])g.fan(n.x,n.y,angle+d*.4,3,.33,135,
             {color:'cyan',shape:'rice',delay:.16});
         }
       }
-      yield* g.wait(.6/g.difficulty.aggression);
+      if(!finished(n)){
+        yield* g.wait(.48);
+        // 光束熄灭再换锁位。中链前探，两侧交替向中轴收紧，给下一次射击留一条直路。
+        if(!finished(n)){
+          const inward=k%6<3;
+          const side=Math.sign(n.offX);
+          g.fork(n.tween('offX',side*(inward?165:222),.55));
+          g.fork(n.tween('offY',side ? inward?224:175 : inward?308:235,.55));
+        }
+      }
+      yield* g.wait(.48/g.difficulty.aggression);
     }
   },(_,i,first)=>{
     if(first)e.data.bank=i===0 ? -1 : i===1 ? 1 : g.player.x<450 ? -1 : 1;
+    impact(g,e,true);
     e.run(sink(g,tiers[i],i));
   });
 }
@@ -78,6 +99,7 @@ function* returnSeals(g:G,heart:Enemy,boat:Enemy,count:number):Co {
     heart.data.launch={boat,at:g.t,left:count-i};
     yield* g.wait(SEAL_FLIGHT);
     if(heart.hp<=0)break;
+    impact(g,heart.parent!,true);
     g.sfx('boss_part',{vol:.72});
     g.fx.shockwave(heart.x,heart.y,186,4,.38);
     g.journal?.event('灯舟回印 · 塔心受损');
@@ -97,14 +119,21 @@ function* sluice(g:G,heart:Enemy,boat:Enemy|undefined):Co {
   if(boat)g.fork(returnSeals(g,heart,boat,seals));
   for(let i=0;;i++){
     const d=i%2 ? 1 : -1;
+    // 高低闸交替开，去程先扬起，回程向下甩。开瓣后锁住出水口。
+    g.fork(heart.tween('offY',i%2 ? 258 : 185,.82,'inOutSine'));
     yield* heart.tween('offX',d*140,.82,'inOutSine');
     const skipped=i===0?seals:0;
-    const stopped=skipped<2 && (yield* bloom(g,heart,.98*g.difficulty.warn));
+    const firstAngle=i%2 ? .565 : .54;
+    const stopped=skipped<2 && (yield* bloom(g,heart,.98*g.difficulty.warn,
+      {angle:Math.PI/2+d*(skipped ? .62 : firstAngle),count:8,spread:skipped ? 1.04 : .68}));
     if(skipped>=2)yield* g.wait(.64);
     heart.data.charging=false;
     for(let k=skipped;!stopped && k<2;k++){
       // 两道水幕向对岸铺开。第一道留宽口，后一拍从内侧收窄，塔心正下方始终可追射。
-      g.fan(heart.x,heart.y,Math.PI/2+d*(k ? .62 : .54),8,k ? 1.04 : .68,152+k*16,
+      impact(g,heart.parent!);
+      g.sfx('mantra_drop',{vol:.7});
+      g.fx.push(heart.x,heart.y,-d*140,135,130);
+      g.fan(heart.x,heart.y,Math.PI/2+d*(k ? .62 : firstAngle),8,k ? 1.04 : .68,152+k*16,
         {color:k ? 'violet' : 'cyan',shape:'petal'});
       yield* g.wait(.4);
     }
@@ -120,10 +149,11 @@ export const Pagoda:EnemyDef={
     e.data.decorative=true;
     // 把檐层挂好再进场，拆开后的检查点直接显示裸露中轴。
     if(start<=1)yield* dropTiers(g,e);
-    else yield* e.moveTo(450,222,1.15);
+    else {e.run(towerMotion(g,e,[]));yield* e.moveTo(450,222,1.15);}
     e.data.bank=g.chapterPath.pagodaBank=e.data.bank??g.chapterPath.pagodaBank??-1;
     yield* e.moveTo(450,300,.56);
     const heart=part(g,e,'core','blue','塔心',280,core);
+    e.data.heart=heart;
     shield(heart);
     yield* heart.tween('offY',185,.42);
     const seals=g.chapterPath.riverSeals??0;
