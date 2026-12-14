@@ -115,7 +115,7 @@ export class PaperBattle extends PaperMotion {
     const bodies = Array.from({length:10},()=>w.attach(h,part('pd-body'),[0,0],{followRot:false})).reverse();
     super(w,h,bodies,w.attach(bodies[9],part('pd-tail'),'tail'));
     this.harbor = harbor;
-    this.claws = [1,5].flatMap(i=>[-1,1].map(side=>{
+    this.claws = [0,5].flatMap(i=>[-1,1].map(side=>{
       const c = w.attach(bodies[i],{...part('pd-claw',64),hits:[[0,32,36]]},side<0?'clawL':'clawR');
       c.mirror = side>0;
       c.contact = 'claw';
@@ -242,7 +242,7 @@ export class PaperBattle extends PaperMotion {
         c.alpha = clamp(1-t/1.15,0,1);
       } else {
         const [x,y] = c.parent!.info.anchors[a.side<0?'clawL':'clawR'];
-        const fore=c.parent===this.bodies[1];
+        const fore=c.parent===this.bodies[0];
         const stride=Math.sin(w.t*2.57+a.side+(fore?0:2.8));
         c.offX=x*(fore?2.21:2.07); c.offY=y-6+stride*11;
         c.followRot = true;
@@ -444,7 +444,7 @@ export class PaperBattle extends PaperMotion {
     }
     if (this.reboundAt) this.strike = Math.min(this.strike,elapsed+1.14);
     const lift=smooth((this.age/this.wind-.4)*1.85);
-    const reach=this.reboundAt?1-smooth((now-this.reboundAt)/.7):lift;
+    const reach=this.reboundAt?1-smooth((now-this.reboundAt)/.52):lift;
     const base=c.parent, dive=this.plunge;
     const side=c.mirror?1:-1;
     const shoulder=base.local(side*13,0);
@@ -473,7 +473,7 @@ export class PaperBattle extends PaperMotion {
     const {w,harbor} = this;
     if (this.move==='claw' && this.round!==this.lastClaw) {
       this.lastClaw = this.round;
-      this.claw=this.claws.find(a=>a.fallen===Infinity && a.part.parent===this.bodies[1])?.part ?? null;
+      this.claw=this.claws.find(a=>a.fallen===Infinity && a.part.parent===this.bodies[0])?.part ?? null;
       this.landedAt=0;
       this.gripAt = this.reboundAt = 0;
       if (!this.claw) this.start();
@@ -628,8 +628,9 @@ export class PaperBattle extends PaperMotion {
       Math.hypot(p.x-mark.x,p.y-mark.y)>24)) {
       mark.x=p.x; mark.y=p.y; mark.at=Math.max(mark.at,w.t);
     }
-    const warning = this.warning;
+    const warning = this.warning, plunge=this.plunge;
     super.tick(w.dt);
+    if(!plunge && this.plunge>0) w.sfx('rush',{pan:(this.target.x-450)/620});
     this.pose(w.dt);
     this.harbor.tick();
     this.exposure();
@@ -691,25 +692,26 @@ export class PaperBattle extends PaperMotion {
     h.data.action = '破卷而出';
     w.sfx('boss:paper_wind');
     if (start===1) sayLine(w,'M1-PD-IN');
-    const begin=w.t, duration=start===1?3.56:2.25;
+    const begin=w.t, duration=start===1?4.38:2.25;
     let sound=0;
     for (;;) {
       const k=this.releaseT=clamp((w.t-begin)/duration,0,1);
       if (start===1) {
-        // 破纸、探首、擦镜、回旋。相邻曲线共享切线，尾巴走龙首刚刚飞过的轨迹。
-        const [a,z,x0,y0,x1,y1,x2,y2,x3,y3]=k<.29
-          ? [0,.29,185,-375,425,-342,878,93,683,325]
-          : k<.57 ? [.29,.57,683,325,533,504,314,626,167,480]
-          : k<.78 ? [.57,.78,167,480,13,327,96,146,351,149]
-          : [.78,1,351,149,578,152,687,344,820,280];
-        const q=(k-a)/(z-a), p=1-q;
+        // 点睛、破卷、擦镜、回旋。先让墨迹蓄住，抬首时实际关节逐节离开纸面。
+        const path=clamp((k-.177)/.823,0,1);
+        const [a,z,x0,y0,x1,y1,x2,y2,x3,y3]=path<.47
+          ? [0,.47,607,427,500,498,326,641,164,483]
+          : path<.72 ? [.47,.72,164,483,19,336,96,135,351,149]
+          : [.72,1,351,149,578,160,687,343,820,280];
+        const q=(path-a)/(z-a), p=1-q;
         const cubic=(x:number,y:number,l:number,m:number)=>p*p*p*x+3*p*p*q*y+3*p*q*q*l+q*q*q*m;
         const slope=(x:number,y:number,l:number,m:number)=>p*p*(y-x)+2*p*q*(l-y)+q*q*(m-l);
         h.x=cubic(x0,x1,x2,x3); h.y=cubic(y0,y1,y2,y3);
         h.angle=Math.atan2(slope(y0,y1,y2,y3),slope(x0,x1,x2,x3))-PI/2;
-        if(!sound && k>=.105) { sound++; w.sfx('boss:paper_cut'); }
-        if(sound===1 && k>=.265) { sound++; w.sfx('roar'); }
-        if(sound===2 && k>=.526) { sound++; w.sfx('rush',{pan:-.6}); }
+        if(!sound && k>=.119) { sound++; w.sfx('seal',{vol:.61}); }
+        if(sound===1 && k>=.196) { sound++; w.sfx('boss:paper_cut'); }
+        if(sound===2 && k>=.302) { sound++; w.sfx('roar'); }
+        if(sound===3 && k>=.522) { sound++; w.sfx('rush',{pan:-.6}); }
       } else {
         const a=k*PI;
         h.x=-190+1010*k;

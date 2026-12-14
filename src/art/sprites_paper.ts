@@ -7,6 +7,7 @@ export const PAPER_SPRITES: SpriteDef[] = [
   { id:'pd-gorge', w:720, h:1080, image:roll('gorge') },
   { id:'pd-scroll-face', w:556, h:556, image:[roll('crown'),roll('front')] },
   { id:'pd-scroll-parts', w:720, h:720, image:roll('limbs') },
+  { id:'pd-vellum', w:384, h:384, image:roll('vellum') },
   { id:'pd-xuan', w:460, h:460, image:roll('scroll') },
   {
     id:'pd-shade', w:192, h:192,
@@ -61,8 +62,9 @@ export const PAPER_SPRITES: SpriteDef[] = [
   { id:'pd-claw', w:80, h:96, radius:30, image:piece('claw'), anchors:{root:[12,-36]} },
   { id:'pd-tail', w:132, h:110, radius:32, image:'art/bosses/ch1/zhilong/tail.png', pivot:[0,-42], anchors:{root:[0,0]} },
   { id:'pd-ship', w:144, h:122, image:piece('migration-ship') },
-  { id:'pd-island', w:154, h:231, image:piece('rock-medium-vine') },
-  { id:'pd-bridge', w:378, h:126, image:'art/bosses/ch1/zhilong3/jade-bridge.webp' },
+  { id:'pd-island', w:154, h:231, albedoScale:1.6,
+    sheet:{image:roll('karst'),columns:3,rows:1,count:3,fps:1,mode:'once'} },
+  { id:'pd-bridge', w:378, h:126, albedoScale:1.65, image:roll('span') },
   { id:'pd-scroll', w:304, h:286, image:'art/bosses/ch1/register/scroll.png' },
   { id:'pd-register', w:164, h:49, image:'art/bosses/ch1/register/ship-tag.png' },
   {

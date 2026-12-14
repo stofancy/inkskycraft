@@ -27,6 +27,7 @@ precision highp sampler2DArray;
 uniform sampler2DArray atlas;
 uniform sampler2DArray lights;
 uniform bool volume;
+uniform float imprint;
 uniform vec4 source;
 uniform vec4 bounce;
 uniform vec4 pointLight[2], hue[2];
@@ -65,24 +66,36 @@ void main(){
     lit+=a.a*(graze*(vec3(.065,.22,.27)+vec3(1.32,.63,.16)*rimGold)+.12*spec);
   }
   if(paper.w>.5){
-    // 龙皮上是一幅连续的山水。金边随一层层斜裁的纸鳞起伏，不能在关节处重起。
+    // 金边的纸鳞蒙在竹篾上。稀疏的篾条透过纸背，腹侧向墨青过渡。
     vec2 uv=paper.xy;
     float width=abs(uv.y-.5);
-    float row=uv.y*16.;
-    float sideFold=fract(row)-.5;
-    float s=uv.x*37.+.5*mod(floor(row),2.)+.48*smoothstep(.0,.52,abs(sideFold));
-    float seam=abs(fract(s)-.5);
-    float aa=clamp(fwidth(uv.x)*18.,.012,.18);
-    float visible=smoothstep(.01,.133,width);
-    float outline=1.-smoothstep(.0,.034+aa,seam);
-    float lap=smoothstep(.48-aa,.5,fract(s))*(1.-smoothstep(.5,.78,fract(s)));
-    float back=smoothstep(.104,.135,width);
-    float band=1.-smoothstep(.003,.009,abs(width-.119));
-    lit*=mix(vec3(1.),vec3(.086,.245,.293),back);
-    lit*=1.-visible*lap*.52;
-    lit+=a.a*(outline*visible*.59+band*.73)*vec3(.92,.48,.097)*(.48+.64*sun);
+    float shade=smoothstep(.18,.39,width);
+    float blue=smoothstep(.31,.35,width);
+    float fillet=1.-smoothstep(.005,.022,abs(width-.324));
+    float rib=abs(fract(uv.x*3.+.5-.77*width*width)-.5);
+    float notch=1.-smoothstep(.013,.084,rib);
+    float rim=1.-smoothstep(.0,.018,abs(rib-.06));
+    lit*=mix(vec3(1.,1.04,1.07),vec3(.094,.29,.384),blue);
+    lit*=1.-.2*shade-.31*notch;
+    lit+=a.a*(fillet*.76+rim*.25)*vec3(1.,.5,.097)*(.36+.75*sun);
   }
   lit+=a.a*(light.rgb+light.a*vec3(1.2,1.04,.86));
+  // 卷中的原印和离纸后的立体造型共用骨架。眼睛与朱砂印最先见色。
+  if (volume && imprint>0.) {
+    float val=dot(a.rgb,vec3(.24,.64,.12))/max(.067,a.a);
+    float tone=smoothstep(.11,.91,val+.13*(grain(p.xy)-.43));
+    float stamp=smoothstep(.32,.61,(a.r-a.g)/max(.08,a.a));
+    vec3 print=mix(vec3(.018,.017,.021),vec3(.78,.598,.395),tone);
+    print=mix(print,vec3(.69,.06,.016),stamp);
+    vec3 bright=light.rgb*smoothstep(.18,.31,light.r);
+    lit=mix(lit,(print+bright)*a.a,clamp(imprint,0.,1.));
+    if(imprint>1.) {
+      float soak=1.-smoothstep(1.,2.,imprint);
+      float bleed=soak*1.37-.55*val-.33*fibrous(p.xy*.047);
+      if(bleed<.04) discard;
+      lit*=.5+.5*smoothstep(.02,.32,bleed);
+    }
+  }
   // 关节上的灯、眼、炮口使用和底色同一个曲面。限在轮廓内，外面的光晕交给泛光。
   if(glow.w>0.) lit+=texture(lights,glow.xyz).rgb*glow.w*a.a;
   if(source.w>0.) {
@@ -142,6 +155,7 @@ export class Relief {
   private frame!:SpriteInfo['frames'][number];
   private r=1; private g=1; private b=1; private a=1; private flash=0;
 
+  private imprint=0;
   private first3d=0;
   private end3d=0;
   constructor(private gl:GL, readonly atlas:Atlas, private depth:DepthTarget) {
@@ -160,7 +174,8 @@ export class Relief {
   }
 
   /** 一段共享深度的关节。其余纸面仍按画家顺序画，近身时远侧龙爪会被胸腹遮住。 */
-  volume(draw:()=>void) {
+  volume(draw:()=>void,imprint=0) {
+    this.imprint=imprint;
     this.first3d=this.length;
     draw();
     this.end3d=this.length;
@@ -299,7 +314,7 @@ export class Relief {
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
-      this.prog.set('volume',1);
+      this.prog.set('volume',1).set('imprint',this.imprint);
       gl.drawElements(gl.TRIANGLES,b-a,gl.UNSIGNED_SHORT,a*2);
       this.prog.set('volume',0);
       gl.disable(gl.DEPTH_TEST);

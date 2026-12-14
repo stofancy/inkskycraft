@@ -67,7 +67,7 @@ function fins(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
 function mountSeal(r:Renderer,b:PaperBattle,i:number,open:number,fire:number,t:number) {
   const p=b.bodies[i], k=spine[i*STEPS+STEPS/2], m=r.relief;
   const scroll=r.atlas.get('pd-xuan'), face=r.atlas.get('pd-scroll-face');
-  const w=Math.max(20,k.radius*.69), h=w*1.33;
+  const w=Math.max(25,k.radius*.88), h=w*1.21;
   const flicker=.7+.25*Math.sin(t*7.2+i*.5);
   const alpha=p.alpha*ease(open*5);
   m.pose(k.x,k.y,Math.atan2(k.ty,k.tx)+Math.PI*.5,1,ivory,alpha,p.flash*.57);
@@ -87,8 +87,8 @@ function mountSeal(r:Renderer,b:PaperBattle,i:number,open:number,fire:number,t:n
     const dx=x*w*(.92-.21*y*y)*open;
     const z=k.z+k.radius+6+open*(7-8*x*x-4*y*y);
     const edge=ease((Math.max(Math.abs(x),Math.abs(y))-.68)*4.7);
-    const light=(.25+.43*flicker+edge*1.52)*fire;
-    m.point(.24+.114*u,.331+.14*v,dx,y*h,z,light,.52*light,.043*light);
+    const light=(.04+.16*flicker+edge*1.72)*fire;
+    m.point(.242+.103*u+(1-v)*.03,.336+.127*v,dx,y*h,z,light,.67*edge*light,.13*edge*light);
   });
 }
 
@@ -100,20 +100,20 @@ function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
   const open=active?1:warn?.35:0;
   const ash=d.curl||0, fire=(b.phase===4&&b.enabled ? d.heat??0:0);
   const hot=d.danger&&b.enabled?1:0, relay=relayLight(p,t);
-  const alpha=p.alpha, stock=r.atlas.get('pd-xuan');
+  const alpha=p.alpha, stock=r.atlas.get('pd-vellum');
   fins(r,b,i,t,motion);
   m.pose(0,0,0,1,p.tint,alpha,p.flash*.49,ash,1,0,true);
   m.grid(stock,0,24,STEPS,(u,v)=>{
     const k=spine[i*STEPS+Math.round(v*STEPS)], s=i+v;
     const a=(u-.5)*TAU+k.bank;
-    const fold=1-.032*Math.cos(TAU*s*3)+.012*Math.cos(10*a-s*4);
+    const fold=1+.033*Math.cos(TAU*s*3)+.024*Math.cos(10*a-s*4);
     const radius=k.radius*fold;
     const sin=Math.sin(a), cos=Math.cos(a);
     const along=Math.sin(v*Math.PI), rim=Math.max(0,.38-cos)*along;
     const lift=hot*rim*6+ash*v*33;
     const x=(radius+lift)*sin, z=k.z+cos*radius+ash*lift;
-    const through=along*(.13+fire*.97+open*.66+hot*.76+relay*1.65)+.75*hot*rim+ash*2;
-    m.point(s/b.bodies.length,u,k.x-k.ty*x,k.y+k.tx*x,z,through,through*(hot?.126:.43),through*.046);
+    const through=along*(.045+fire*.57+open*.32+hot*.76+relay*1.65)+.75*hot*rim+ash*2;
+    m.point(v,clamp(.5+(u-.5)*1.83,.01,.99),k.x-k.ty*x,k.y+k.tx*x,z,through,through*(hot?.126:.43),through*.046);
   });
   if(open) mountSeal(r,b,i,open,active?1:.38,t);
 }
@@ -134,8 +134,33 @@ function plume(r:Renderer,b:PaperBattle,t:number,motion:number) {
   });
 }
 
+// 两根结绳从颈后挑出，缎带顺脊线走。宽度来自绸面绕轴翻滚的投影。
+function streamers(r:Renderer,b:PaperBattle,t:number,motion:number) {
+  const m=r.relief, stock=r.atlas.get('pd-xuan'), n=b.bodies[0];
+  if(n.dead || n.alpha<=0) return;
+  for(const d of [-1,1]) {
+    const count=d===1?32:24;
+    m.pose(0,0,0,1,[1.25,.083,.04],n.alpha,0,n.data.curl||0);
+    m.grid(stock,0,4,count,(u,v)=>{
+      const i=Math.round(v*count), p=spine[i];
+      const wave=v*13-t*4.6+1.6*d;
+      const gust=motion*Math.cos(wave);
+      const twist=motion*Math.sin(t*3.95-11.6*v);
+      const fold=twist*1.6+v*.5;
+      const edge=(u-.5)*(19-11*v);
+      const wind=v*(26+25*gust);
+      const x=d*(p.radius*.82+wind)+edge*Math.cos(fold);
+      const y=motion*v*v*(Math.sin(v*18-t*6)*15)+4*edge*v**6;
+      const z=p.z+p.radius*.71+Math.cos(wave+1)*17*v+edge*Math.sin(fold);
+      const gold=u===0 || u===1?.46:0;
+      m.point(.05+.8*v,.2+.09*u,p.x-p.ty*x+p.tx*y,p.y+p.tx*x+p.ty*y,z,gold,gold*.4,0);
+    });
+  }
+}
+
 export function paperSkin(r:Renderer,b:PaperBattle,t:number,motion:number) {
   bend(b,t,motion);
   plume(r,b,t,motion);
   for(let i=b.bodies.length-1;i>=0;i--) section(r,b,i,t,motion);
+  streamers(r,b,t,motion);
 }

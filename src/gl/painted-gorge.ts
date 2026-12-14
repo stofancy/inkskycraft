@@ -67,16 +67,19 @@ void main(){
   if(lit>0.) col+=texture(sparks,vUv).rgb*lit*(.14+.66*mist);
   // 宣纸沿笔触绽裂。飞白、湿边与金线沿同一个不规则的断口行进。
   if(intro<.54){
-    float line=.57-.53*uv.x+.055*sin(uv.x*8.);
+    float line=.62-.39*uv.x+.032*sin(uv.x*8.);
     float f=wash(uv*vec2(147.,87.))+.55*wash(uv*vec2(611.,376.));
     float ripple=(cloud(uv*vec2(19.,9.))-.5)*.14+(f-.72)*.028;
-    float cut=abs(uv.y-line+ripple)-smoothstep(.08,.51,intro)*1.17;
-    float along=1.-uv.x-intro*5.6;
-    float edge=max(cut,along);
+    float cut=abs(uv.y-line+ripple)-smoothstep(.17,.51,intro)*1.16;
+    float along=abs(.66-uv.x);
+    float tip=max(-.35,intro-.151)*5.1;
+    float edge=cut+.56*max(0.,along-tip);
+    edge=max(edge,along-tip+.27*cut+ripple*.87);
     vec3 stock=texture(sheets,vec3(mix(xuan.xy,xuan.zw,uv),sheet)).rgb;
     float soak=smoothstep(.0,.34,edge-(curl-.6)*.22);
     vec3 ink=vec3(.006,.015,.027);
-    vec3 leaf=mix(ink,stock*vec3(.57,.64,.65),soak);
+    vec3 leaf=mix(ink,stock*vec3(.78,.81,.84),soak);
+    leaf=mix(stock*.91,leaf,smoothstep(.12,.18,intro));
     leaf+=vec3(1.2,.54,.065)*max(0.,1.-abs(edge-.01)*110.)*(.3+.9*f);
     float a=smoothstep(-.009,.002,edge);
     col=mix(col,leaf,a)+vec3(1.4,.56,.13)*exp(-abs(edge)*67.);

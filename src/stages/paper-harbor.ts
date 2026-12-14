@@ -89,7 +89,7 @@ export class PaperHarbor {
       part.def.ground = true;
       part.mirror = i%2 === 1;
       part.data.paperCover=true;
-      part.tint = i===3 ? [.88,.9,.91] : [.73,.84,.81];
+      part.tint = i===3 ? [.89,.96,1] : [.93,1.06,1.08];
       return {part,x,y,rx,ry,at:this.w.t+i*.12,hitAt:-Infinity,brokenAt:Infinity,hitX:x,hitY:y};
     });
     this.mirrored = !this.mirrored;

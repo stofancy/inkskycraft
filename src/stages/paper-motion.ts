@@ -186,7 +186,7 @@ export class PaperMotion {
     const tether = this.tether;
     const ahead = (n: number): Point => ({ x: h.x - Math.sin(h.angle) * n, y: h.y + Math.cos(h.angle) * n });
     if (tether) pos = this.tetherGoal(tether, dt);
-    else if (this.move==='claw' && (this.warning||this.active)) {
+    else if (this.move==='claw' && (this.warning||this.active||!!this.reboundAt)) {
       // 锁住旧机位，先提肩蓄势，再让颈腰、肩和掌沿同一条曲线扑到落点。回身走外弧。
       this.dive(dt);
       return;
@@ -264,25 +264,38 @@ export class PaperMotion {
     const {head:h,launch:a,target,aborted}=this;
     const side=target.x>450?-1:1;
     const v=this.plunge;
-    const aim={x:target.x+side*147,y:clamp(target.y-35,197,1107)};
-    const retreat=this.reboundAt?smooth((this.clock-this.reboundAt)/.91):0;
-    const load=this.warning?Math.sin(Math.PI*clamp((this.age-this.wind)/(this.warn-.38))):0;
-    const goal=aborted ? mix(aborted,a,retreat) : mix(a,aim,v);
-    goal.y-=48*load;
-    goal.x+=side*(aborted?68:103)*Math.sin(Math.PI*retreat)-side*load*36;
-    const align=this.warning?1-Math.exp(-dt*11):1;
-    if(v>0 || aborted) {
-      h.x=goal.x; h.y=goal.y;
+    const aim={x:target.x+side*152,y:clamp(target.y-155,220,991)};
+    let goal:Point;
+    if (this.reboundAt) {
+      // 扑空后先把余势送完。龙首始终沿弧线切向走，不能让下垂的颈骨原地折返。
+      const from=aborted??aim;
+      const turn=from.x<450?1:-1;
+      const edge=clamp(from.x+turn*298,113,787);
+      const fall=aborted?104:165;
+      const rising={x:edge,y:Math.max(265,from.y-135)};
+      const k=clamp((this.clock-this.reboundAt-.047)*this.paceMul/((aborted?1.04:1.14)+this.rest-.047));
+      const q=k<.45?k/.45:(k-.45)/.55;
+      const a=k<.45?from:rising;
+      const c=k<.45?{x:from.x,y:from.y+fall}:{x:edge,y:Math.max(150,rising.y-270)};
+      const d=k<.45?{x:edge,y:from.y+fall}:{x:edge-turn*139,y:155};
+      const end=k<.45?rising:{x:450-turn*96,y:247};
+      goal=cubic(a,c,d,end,q);
+      const tip=cubic(a,c,d,end,q+.002);
+      this.heading=Math.atan2(tip.y-goal.y,tip.x-goal.x);
     } else {
-      h.x+=(goal.x-h.x)*align; h.y+=(goal.y-h.y)*align;
+      const load=this.warning?Math.sin(Math.PI*clamp((this.age-this.wind)/(this.warn-.38))):0;
+      goal=mix(a,aim,v);
+      goal.y-=42*load;
+      goal.x-=side*(load*28+59*Math.sin(v*PI));
+      const look=Math.atan2(target.y-a.y,target.x-a.x);
+      this.heading=look+wrap(PI*.5+.25*side-look)*v;
     }
-    const look=Math.atan2(target.y-a.y,target.x-a.x);
-    const face=look+wrap(PI*.5+.65*side-look)*v;
-    this.heading=wrap(face+side*Math.sin(retreat*PI)*(aborted?-.86:.67));
-    h.angle+=wrap(this.heading-PI*.5-h.angle)*(1-Math.exp(-dt*11));
+    const align=this.warning && !v?1-Math.exp(-dt*11):1;
+    h.x+=(goal.x-h.x)*align; h.y+=(goal.y-h.y)*align;
+    h.angle+=wrap(this.heading-PI*.5-h.angle)*(1-Math.exp(-dt*(this.reboundAt?20:11)));
     this.speed=0;
     this.lastGoal=goal;
-    h.frame=aborted?2:1;
+    h.frame=aborted && this.active?2:1;
   }
 
   /** 出招开头的飞行方向，起手前的路线按它收尾。 */

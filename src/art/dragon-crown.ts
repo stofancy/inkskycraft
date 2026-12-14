@@ -16,7 +16,8 @@ export function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
   const roar=ease((entry-.23)*7)*ease((.62-entry)*8);
   const jaw=h.frame===2 ? ease(elapsed/.23)*ease((b.warn+b.strike+.06-elapsed)/.24) : 0;
   const fire=Math.max(roar,jaw,b.exposed?.8:0,ash);
-  const relay=relayLight(h,t), turn=Math.sin(b.bodies[0].angle-h.angle);
+  const flare=ease((entry-.106)/.043)*ease((.29-entry)/.095);
+  const relay=relayLight(h,t)+flare*1.36, turn=Math.sin(b.bodies[0].angle-h.angle);
   const frontal=h.cosA>.92;
   const side=frontal?1:h.sinA<0?-1:1;
   const angle=h.angle-(frontal?0:side*1.015);
@@ -27,7 +28,7 @@ export function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
   const pitch=.085*fire+.049*Math.sin(t*3.3)*motion;
   const ct=Math.cos(tilt),st=Math.sin(tilt),cp=Math.cos(pitch),sp=Math.sin(pitch);
   const dx=h.hitDirX*h.hitShake*.61;
-  const base=159, eyes=.54+.18*Math.sin(t*6.6)+.36*fire+relay;
+  const base=159, eyes=(.54+.18*Math.sin(t*6.6)+.36*fire+relay)*ease((entry-.093)*34);
   const jawAngle=(.075*Math.sin(t*3.2)*motion+.37*(1-fire)-.05)*side;
   const cj=Math.cos(jawAngle),sj=Math.sin(jawAngle);
   const face=r.atlas.get('pd-scroll-face'),silk=r.atlas.get('pd-silk');

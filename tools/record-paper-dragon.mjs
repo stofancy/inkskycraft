@@ -67,9 +67,9 @@ const result = await record(() => {
           weapon:phase===4?'purple':'red',power:phase===4?6:1,missile:phase===4?2:0,
           companions:[],passives:[],god:false,fullInk:false,fullBombs:false});
         p.autoFire=phase!==3;
-      }, [0,20,137,137,145][phase]);
+      }, [0,4,137,137,145][phase]);
       f = 0;
-      limit = [0,398,420,1200,6000][phase];
+      limit = [0,558,420,1200,6000][phase];
       nextPen = 60;
       castAt = -10;
       stamps = 0;
@@ -85,8 +85,8 @@ const result = await record(() => {
         previous = action;
       }
       if (phase === 1) {
-        hold('ArrowRight',252,312);
-        hold('ArrowLeft',322,371);
+        hold('ArrowRight',320,372);
+        hold('ArrowLeft',393,448);
       }
       if (phase === 2) {
         const chain = b?.harbor.chain;

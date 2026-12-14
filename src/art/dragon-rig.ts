@@ -6,6 +6,7 @@ import type { Enemy } from '../game/enemy';
 import type { PaperBattle } from '../stages/paper-battle';
 import { paperSkin, ease as smooth, ivory } from './dragon-skin';
 import { crown } from './dragon-crown';
+import { splitScroll } from './dragon-wind';
 
 function scatter(r:Renderer,b:PaperBattle,p:Enemy,at:number) {
   const t=b.w.t-b.burning-at*.176-.105;
@@ -97,21 +98,25 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
 // 悬桥从实际撞点剖开，断面先坠，随后两端的桥亭才脱离。浮岛散成石块。
 function cover(r:Renderer,b:PaperBattle) {
   const m=r.relief, reduced=b.w.brush.reducedMotion;
-  for (const c of b.harbor.covers) {
+  for (const [island,c] of b.harbor.covers.entries()) {
     const p=c.part, age=b.w.t-c.brokenAt, broken=age>=0;
     if (age>=.84 || p.dead && !broken || p.alpha<=0) continue;
     const {w,h}=p.info, s=p.scaleX, bridge=p.def.sprite==='pd-bridge';
     const t=broken ? age : 0, k=reduced ? t*.12 : t;
     const light=b.w.t-c.hitAt;
     // 从卷面穿入时，悬桥最后显形。
-    const mist=bridge && !reduced && b.releaseT<1 ? .14+.86*smooth((b.releaseT-.78)/.22) : 1;
+    const mist=b.releaseT<1 && !(b.head.data.startPhase>1) ? smooth((b.releaseT-.77)/.23) : 1;
     const alpha=p.alpha*mist*smooth((.84-t)/.51);
+    if(alpha<=0) continue;
+    const frame=bridge?0:island;
     const hit=(c.hitX-p.x)/s, center=clamp(.5+hit/w,.11,.89);
-    m.pose(p.x,p.y,0,s,p.tint,alpha,broken ? Math.max(0,.54-t*3.9) : 0);
+    const rise=(1-mist)*(reduced?0:52);
+    m.pose(p.x,p.y+rise,0,s,p.tint,alpha,broken ? Math.max(0,.54-t*3.9) : 0);
     function surface(u:number,v:number,side:number) {
       let x=(u-.5)*w, y=(v-.5)*h;
       const ridge=bridge ? 1-4*(v-.5)**2 : Math.sin(u*Math.PI)*Math.sin(v*Math.PI);
-      let z=bridge ? 8*ridge : 32*ridge+6*Math.sin(24*u+3*v);
+      // 主要起伏已经画在山石上，粗网格只负责映出受击时的弧光。
+      let z=bridge ? 6*ridge : 14*ridge+2*Math.sin(5*u+3*v);
       let pulse=0, ember=0;
       if (side) {
         const span=w*(side<0 ? center : 1-center);
@@ -126,7 +131,8 @@ function cover(r:Renderer,b:PaperBattle) {
         const wave=Math.hypot(x-hit,y-(c.hitY-p.y)/s)-light*296;
         pulse=Math.max(0,1-Math.abs(wave)*.032)*(1-light/.32);
       }
-      m.point(p.mirror?1-u:u,v,x,y,z,ember+.13*pulse,.55*ember+1.17*pulse,.12*ember+1.06*pulse);
+      const cloud=bridge ? 0 : .042*smooth((v-.56)*2.8);
+      m.point(p.mirror?1-u:u,v,x,y,z,ember+.13*pulse,.55*ember+1.17*pulse+cloud,.12*ember+1.06*pulse+cloud);
     }
     if (broken && bridge) {
       for (const side of [-1,1]) m.grid(p.info,0,10,12,(u,v)=>{
@@ -134,7 +140,7 @@ function cover(r:Renderer,b:PaperBattle) {
         surface(side<0 ? u*seam : seam+u*(1-seam),v,side);
       });
     } else {
-      const slab=()=>m.grid(p.info,0,bridge ? 18:10,bridge ? 7:14,(u,v)=>surface(u,v,0));
+      const slab=()=>m.grid(p.info,frame,bridge ? 18:10,bridge ? 7:14,(u,v)=>surface(u,v,0));
       if (broken) m.detach(k,hit>0 ? -1:1,p.id,slab);
       else slab();
     }
@@ -146,11 +152,15 @@ export function drawDragonRig(r:Renderer,b:PaperBattle) {
   const motion=reduced?.16:1;
   const intro=b.releaseT, exit=b.burning>=0?t-b.burning:0;
   const defeated=h.data.bossResult==='broken';
-  const fly=h.data.startPhase>1?0:smooth((intro-.18)*3.8)*smooth((.79-intro)*3.7);
+  const first=!(h.data.startPhase>1);
+  const peel=first?smooth((intro-.145)/.156):1;
+  const fly=first ? smooth((intro-.184)*4.1)*smooth((.76-intro)*3.65):0;
   const dive=b.plunge;
   const zoom=reduced?1:1+1.14*fly;
   const shock=b.landedAt ? Math.max(0,1-(t-b.landedAt)*3) : 0;
-  r.gorgeView={t,x:h.x,y:h.y,entrance:Math.min(1,intro*1.21),
+  const print=first?1-peel+1-smooth((intro-.034)/.095):0;
+  const entrance=first?Math.min(1,.104*smooth(intro/.067)+Math.max(0,intro-.157)*1.51):intro*1.35;
+  r.gorgeView={t,x:h.x,y:h.y,entrance,
     flame:b.phase===4?1:0,dive:motion*Math.max(fly,dive),
     opacity:1-smooth((exit-(defeated?2:1.36))/.88),tremor:shock*motion};
   cover(r,b);
@@ -169,17 +179,18 @@ export function drawDragonRig(r:Renderer,b:PaperBattle) {
     if(p.dead||p.alpha<=0) continue;
     const x=h.x+(p.x-h.x)*zoom, y=h.y+(p.y-h.y)*zoom;
     const s=p===h?1.72:.66*p.scaleX;
-    r.shadows.push(shade,x+22,y+24,p.angle,zoom*s,zoom*s*1.22,0,0,0,1,1,1,p.alpha*.52);
+    r.shadows.push(shade,x+22,y+24,p.angle,zoom*s,zoom*s*1.22,0,0,0,1,1,1,p.alpha*.52*peel);
   }
   m.volume(()=>{
-    paperSkin(r,b,t,motion);
-    talons(r,b,motion);
-    crown(r,b,t,motion);
-  });
+    paperSkin(r,b,t,motion*peel);
+    talons(r,b,motion*peel);
+    crown(r,b,t,motion*peel);
+  },print);
   if(b.burning>=0 && defeated && !reduced) {
     scatter(r,b,b.tail,0);
     for(let i=0;i<b.bodies.length;i++) scatter(r,b,b.bodies[i],b.bodies.length-i);
     scatter(r,b,b.head,b.bodies.length+1);
   }
   m.focus(0,0,1);
+  splitScroll(r,b);
 }
