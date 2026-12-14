@@ -58,7 +58,7 @@ export const GUARDIAN_CSS = `
   .guardian-copy header{font-size:2.5cqw}.guardian-copy h2{font-size:11.2cqw;line-height:1.15}
   .guardian-copy p{font-size:2.57cqw;letter-spacing:0}
 }
-.guardian-reveal[data-id=PAPER]{--accent:#ffda8c;--eye-x:45%;--eye-y:67%;z-index:15}
+.guardian-reveal[data-id=PAPER]{--accent:#ffda8c;--eye-x:49.9%;--eye-y:48.6%;z-index:15}
 .guardian-reveal[data-id=PAPER] i{width:1%;height:3%;border-radius:50%;background:#ffdf83;
   left:calc(var(--eye-x) + var(--glint) * 3%);box-shadow:0 0 1.4cqw .4cqw #ffae42}
 .guardian-reveal[data-id=PAPER] i:after{width:680%;left:-290%}
@@ -68,7 +68,7 @@ export const GUARDIAN_CSS = `
 .guardian-reveal[data-id=PAPER] .guardian-copy h2{font:600 3.95cqw/1.2 var(--font-body);letter-spacing:.08em}
 .guardian-reveal[data-id=PAPER] .guardian-copy p{font-size:1.91cqw;letter-spacing:.12em;padding:0;border:none;margin-left:auto}
 @media(max-aspect-ratio:11/10){
-  .guardian-reveal[data-id=PAPER]{--eye-x:38%}
+  .guardian-reveal[data-id=PAPER]{--eye-x:46%}
   .guardian-reveal[data-id=PAPER] section{width:100vw;left:0;aspect-ratio:1.72}
   .guardian-reveal[data-id=PAPER] .guardian-paint{background-size:100% 100%,auto 100%;background-position:55% center}
   .guardian-reveal[data-id=PAPER] .guardian-copy{justify-content:center;flex-direction:column;bottom:3%;gap:.3cqw}

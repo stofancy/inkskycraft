@@ -103,7 +103,10 @@ export class World implements G {
   private arrival?: HudState['arrival'];
   get arrivalActive() { return !!this.arrival; }
   // 接过纸替身、原契或原签时仍可追拾掉落物，停火以免遮住卷面。
-  get inheriting() { return this.arrival?.id === 'PAPER' || !!this.bossE?.data.writ; }
+  get inheriting() {
+    const e=this.bossE;
+    return this.arrival?.id==='PAPER' || !!e?.data.writ || !!(e?.data.paperBurned && !e.dead);
+  }
   readonly progression: Progression;
   readonly companions: CompanionSystem;
   readonly combos: ComboSystem;

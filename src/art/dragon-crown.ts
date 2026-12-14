@@ -87,7 +87,7 @@ function calibrate(up:boolean) {
 const rotations=[calibrate(false),calibrate(true)];
 
 export function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
-  const h=b.head,m=r.relief;
+  const h=b.head;
   if(h.dead||h.alpha<=0) return;
   const ash=h.data.curl||0;
   const elapsed=b.age-b.wind;
@@ -97,15 +97,24 @@ export function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
   const fire=Math.max(roar,jaw,b.exposed?.8:0,ash,b.register?.raising??0,b.register?.stagger??0);
   const flare=ease((entry-.106)/.043)*ease((.29-entry)/.095);
   const relay=relayLight(h,t)+flare*1.36, turn=Math.sin(b.bodies[0].angle-h.angle);
-  const up=h.cosA<0, side=h.sinA<0?-1:1;
-  const yaw=ease((Math.abs(h.sinA)-.048)/(up?.795:.702));
+  foldedHead(r,h,t,motion,turn,fire,relay,entry,ash,h.hitDirX*h.hitShake*.61);
+}
+
+interface Face {
+  x:number; y:number; angle:number; alpha:number; tint:readonly number[]; flash:number;
+}
+
+export function foldedHead(r:Renderer,h:Face,t:number,motion:number,turn:number,fire:number,relay:number,
+  entry=1,ash=0,dx=0,mini=false) {
+  const m=r.relief;
+  const up=Math.cos(h.angle)<0, side=Math.sin(h.angle)<0?-1:1;
+  const yaw=ease((Math.abs(Math.sin(h.angle))-.048)/(up?.795:.702));
   const weight=ease((yaw-.353)/.294);
   const map=rotations[up?1:0];
   const scale=1+motion*(.015*Math.sin(t*3.2)+.05*fire);
   const tilt=turn*.184+.047*motion*Math.sin(3.6*t);
   const pitch=.085*fire+.049*Math.sin(t*3.3)*motion;
   const ct=Math.cos(tilt),st=Math.sin(tilt),cp=Math.cos(pitch),sp=Math.sin(pitch);
-  const dx=h.hitDirX*h.hitShake*.61;
   const base=159, eyes=(.48+.18*Math.sin(t*6.6)+.29*fire+relay)*ease((entry-.093)*34);
   const close=.078*Math.sin(t*3.2)*motion+.342*(1-fire)-.04;
   const cj=Math.cos(close),sj=Math.sin(close);
@@ -119,11 +128,11 @@ export function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
 
   m.pose(h.x+dx,h.y,h.angle,scale,h.tint,h.alpha,h.flash*.41,ash);
   if(weight>0&&weight<1) m.project(face,0,weight);
-  let j=0;
+  const steps=mini ? RES/2 : RES;
   // 弧面绕竖轴转过两张原画之间的夹角。下颌绕横轴闭合，绕颊骨的转量随偏航增大。
   const c0=Math.sin(1.015*(1-yaw))/sn, c1=Math.sin(1.015*yaw)/sn;
-  m.grid(face,weight===1?0:up?2:1,RES,RES,()=>{
-    const {a,b:p}=map[j++];
+  m.grid(face,weight===1?0:up?2:1,steps,steps,(u,v)=>{
+    const {a,b:p}=map[Math.round(v*RES)*(RES+1)+Math.round(u*RES)];
     const lower=mix(a.lower,p.lower,yaw);
     let x=a.x*c0+p.x*c1, y=mix(a.y,p.y,yaw);
     const depth=mix(a.z,p.z,yaw);

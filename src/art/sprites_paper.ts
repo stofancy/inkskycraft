@@ -1,4 +1,4 @@
-// 画卷纸龙。原件保留纸替身与战斗骨架的挂点，立体纸面有独立的取样精度。
+// 画卷纸龙。战斗关节的命中遮罩取自同一批纸面，动态蒙皮和纸替身共用原画。
 import type { SpriteDef } from './types';
 
 const piece = (name: string) => 'art/bosses/ch1/zhilong3/' + name + '.png';
@@ -29,38 +29,27 @@ export const PAPER_SPRITES: SpriteDef[] = [
     },
   },
   {
-    id:'pd-head', w:128, h:139, radius:46, albedoScale:2.25,
-    image:['head-closed','head-turn','head-open'].map(piece),
+    id:'pd-head', w:128, h:139, radius:46,
+    image:roll('front'),
     anchors:{neck:[0,-48], eye:[0,35], mouth:[0,57]},
   },
   {
-    id:'pd-body', w:90, h:132, radius:35, albedoScale:1.4,
-    image:['body-closed','body-open'].map(piece),
+    id:'pd-body', w:90, h:132, radius:35,
+    image:roll('vellum'),
     anchors:{jointIn:[0,-39], jointOut:[0,39], clawL:[-27,0], clawR:[27,0], tail:[0,44]},
-    // 篾骨只遮住灯芯透出的光，熄灯时还原素纸。命中仍看原来的纸壳。
-    glow(c, frame) {
-      const light=c.createRadialGradient(0,0,2,0,0,40);
-      light.addColorStop(0,frame ? '#fff' : '#fff597');
-      light.addColorStop(.38,frame ? '#fff6d9':'#ffce57');
-      light.addColorStop(.72,frame ? '#b89548':'#b86d0f');
-      light.addColorStop(1,'#000');
-      c.fillStyle=light; c.fillRect(-32,-39,64,78);
-      if (frame) return;
-      c.lineWidth=1.65;
-      c.strokeStyle='#3a1e04c9';
-      for (const y of [-26,-13,0,13,26]) {
-        c.beginPath(); c.moveTo(-30,y);
-        c.quadraticCurveTo(0,y*1.31,30,y);
-        c.stroke();
-      }
-      for (const d of [-1,1]) {
-        c.beginPath(); c.moveTo(d*10,-34); c.quadraticCurveTo(d*17,0,d*10,34);
-        c.stroke();
-      }
+    articulate(c,img) {
+      // 一节的龙躯长 78。只取纸筒正面，飞动的背鳍与飘带不算命中。
+      c.drawImage(img,-28,-39,56,78);
     },
   },
-  { id:'pd-claw', w:80, h:96, radius:30, image:piece('claw'), anchors:{root:[12,-36]} },
-  { id:'pd-tail', w:132, h:110, radius:32, image:'art/bosses/ch1/zhilong/tail.png', pivot:[0,-42], anchors:{root:[0,0]} },
+  {
+    id:'pd-claw', w:80, h:96, radius:30, image:roll('limbs'), anchors:{root:[12,-36]},
+    articulate(c,img) { c.drawImage(img,0,0,img.width/2,img.height/2,-40,-48,80,96); },
+  },
+  {
+    id:'pd-tail', w:132, h:110, radius:32, image:roll('limbs'), pivot:[0,-42], anchors:{root:[0,0]},
+    articulate(c,img) { c.drawImage(img,0,img.height/2,img.width/2,img.height/2,-54,-55,108,110); },
+  },
   { id:'pd-ship', w:144, h:122, image:piece('migration-ship') },
   { id:'pd-island', w:154, h:231, albedoScale:1.6,
     sheet:{image:roll('karst'),columns:3,rows:1,count:3,fps:1,mode:'once'} },

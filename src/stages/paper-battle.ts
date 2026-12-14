@@ -833,16 +833,22 @@ export class PaperBattle extends PaperMotion {
     h.hp = 0;
     w.sfx('boss:paper_burn');
     const begin = {x:h.x,y:h.y,angle:h.angle};
+    const shipStart={x:harbor.ship.x,y:harbor.ship.y};
     const parts = [this.tail,...this.bodies.slice().reverse(),h];
     let last = 0;
     for (;;) {
       const age = w.t-this.burning;
       const k = smooth(age/1.35);
       h.x = begin.x+(450-begin.x)*k;
-      h.y = begin.y+(302-begin.y)*k;
-      h.angle = begin.angle+angleDiff(begin.angle,0)*k;
+      const bow=Math.sin(PI*smooth((age-.93)/1.19));
+      h.y = begin.y+(302-begin.y)*k+bow*54;
+      h.angle = begin.angle+angleDiff(begin.angle,0)*k+bow*.53;
       this.pose(w.dt);
-      harbor.ship.y -= w.dt*(50+130*k);
+      // 先让被救下的云梭从侧面穿出峡谷，空出江心给最后一折纸。
+      const depart=smooth(age/2.22);
+      harbor.ship.x=shipStart.x+(shipStart.x<450?-155:155)*Math.sin(PI*depart);
+      harbor.ship.y=shipStart.y-(shipStart.y+139)*depart;
+      harbor.ship.angle=(shipStart.x<450?-1:1)*.31*Math.sin(PI*2*depart);
       for (const c of harbor.covers) c.part.alpha = clamp(1-age*.73,0,1);
       for (const [i,p] of parts.entries()) {
         const t = clamp((age-i*.176)/(p===h ? .49 : .39),0,1);
@@ -853,16 +859,20 @@ export class PaperBattle extends PaperMotion {
         p.data.curl = t;
         if (t>=1 && i===last) {
           last++;
-          w.fx.explosion(p.x,p.y,p===h?'xl':'s','fire');
-          w.fx.burst(p.x,p.y,p===h?65:15,200,[1.8,.95,.26]);
+          w.fx.burst(p.x,p.y,p===h?34:7,143,[1.91,.96,.21]);
           if (p===h) {
-            w.fx.flash(.5);
-            w.fx.shockwave(p.x,p.y,476,13,.81);
-            w.fx.impulse(0,8);
+            w.sfx('boss:paper_open');
+            w.sfx('rush',{vol:.58,pan:-.32});
+            w.fx.impulse(0,3);
           }
         }
       }
-      if (age>=2.97) break;
+      if(age>=3.81 && last===parts.length) {
+        ++last;
+        w.sfx('move:paper_decoy',{vol:.81,pan:(w.player.x-450)/630});
+        w.fx.burst(w.player.x-39,w.player.y+45,15,110,[1.9,1.32,.41],.45);
+      }
+      if (age>=4.27) break;
       yield;
     }
   }

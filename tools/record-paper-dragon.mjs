@@ -146,7 +146,7 @@ const result = await record(() => {
         if (f>=(enter<0 ? 320 : enter+24)) chase(h,b);
         if (b?.burning >= 0 && !finish) {
           finish = h.data.bossResult;
-          limit = Math.min(limit, f - f%2 + 216);
+          limit = Math.min(limit, f - f%2 + 426);
           marks.push([time(),'焚身',finish]);
         }
       }

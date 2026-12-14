@@ -5,6 +5,7 @@ import { RS } from '../gl/ribbons';
 import type { Enemy } from '../game/enemy';
 import type { PaperBattle } from '../stages/paper-battle';
 import { paperSkin, ease as smooth, ivory } from './dragon-skin';
+import { bequeath } from './dragon-ward';
 import { crown } from './dragon-crown';
 import { reliefStamp } from './boss-rig';
 import { splitScroll, twinFire } from './dragon-wind';
@@ -163,9 +164,10 @@ export function drawDragonRig(r:Renderer,b:PaperBattle) {
   const shock=b.landedAt ? Math.max(0,1-(t-b.landedAt)*3) : 0;
   const print=first?1-peel+1-smooth((intro-.034)/.095):0;
   const entrance=first?Math.min(1,.104*smooth(intro/.067)+Math.max(0,intro-.157)*1.51):intro*1.35;
+  const settle=defeated?smooth((exit-1.52)/1.15):0;
   r.gorgeView={t,x:h.x,y:h.y,entrance,
-    flame:b.phase===4?1:0,dive:motion*Math.max(fly,dive),
-    opacity:1-smooth((exit-(defeated?2:1.36))/.88),tremor:shock*motion};
+    flame:b.phase===4?1-settle:0,dive:motion*Math.max(fly,dive),
+    opacity:1-smooth((exit-(defeated?3.33:1.36))/.88),tremor:shock*motion};
   cover(r,b);
   if(!b.spine.p.length) return;
   const m=r.relief;
@@ -203,4 +205,5 @@ export function drawDragonRig(r:Renderer,b:PaperBattle) {
   m.focus(0,0,1);
   splitScroll(r,b);
   twinFire(r,b);
+  if(defeated && exit>0) bequeath(r,t,exit,b.w.player,reduced);
 }

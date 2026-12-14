@@ -1,3 +1,4 @@
+import { ward } from '../art/dragon-ward';
 import { clamp, TAU } from '../core/math';
 import type { Renderer } from '../gl/renderer';
 import type { HudState } from '../types';
@@ -78,35 +79,21 @@ export class PaperDecoy {
     if (age > 1.16) {
       // 纸符跟在机身尾缘，在集中飞行时让出机心与周边弹道。
       if (state !== 'ready' || p.focus || w.brush.active) return;
-      const phi = reduced ? 0 : Math.sin(w.real * 3.6);
-      const x = p.x - 39 - p.bank * 9, y = p.y + 45 + phi * 5;
-      for (let i = 5; i > 0; i--) {
-        const a = phi * .44 + i * .73, h = .144 - .008 * i;
-        r.top.add(i === 5 ? 'pd-tail' : 'pd-body', {
-          x:x-7*Math.sin(a), y:y+7.6*i, sx:h, sy:h, rot:Math.PI+.49*Math.cos(a), frame:i===5?0:1, alpha:.82,
-        });
-      }
-      r.top.add('pd-head', {x,y,sx:.21,sy:.21,rot:Math.PI+.43 + phi*.1,alpha:.92});
+      const now=reduced ? 0 : w.real;
+      const x=p.x-39-p.bank*9, y=p.y+45+Math.sin(now*3.6)*5;
+      ward(r,now,.105,.92,d=>({
+        x:x+Math.sin(7*d-now*4.1)*7, y:y+68*d,
+      }));
       return;
     }
     const u = clamp(age/1.16,0,1), fade = Math.min(1,(1-u)*3.6);
     const theta = .22 + (reduced ? .38 : 1 - (1-u)**2) * TAU * .96;
     const R = reduced ? 78 : 78 + u*40;
-    const sx = this.side, cx = this.x;
-    const cy = this.y;
-    for (let i=11;i>=0;i--) {
-      const a = theta - i * (30 - .36*i) / R;
-      const scale = i ? .43 - .011*i : .69;
-      const x = cx - sx * R * Math.cos(a), y = cy - R * Math.sin(a) - (reduced ? 0 : 48*u*u);
-      const rot = Math.PI + sx * a;
-      if (i===3 || i===7) for (const side of [-1,1]) {
-        r.top.add('pd-claw', {x:x+side*21*Math.cos(rot), y:y+side*21*Math.sin(rot),
-          sx:side*.27, sy:.32, rot:rot+side*.89, alpha:fade*.9});
-      }
-      r.top.add(!i ? 'pd-head' : i === 11 ? 'pd-tail' : 'pd-body', {
-        x,y,rot, frame:i ? +(i % 3 === 0) : 2,
-        sx:scale,sy:scale,alpha:fade*(i ? .9 : 1),glow:.42,r:1.1,g:1,b:.94,
-      });
-    }
+    const sx = this.side;
+    ward(r,reduced ? 0 : w.real,.37+.19*fade,fade,d=>{
+      const a=theta-d*4.47;
+      const radius=R+Math.sin(12*d+u*6)*9;
+      return {x:this.x-sx*radius*Math.cos(a),y:this.y-radius*Math.sin(a)-(reduced?0:48*u*u)};
+    });
   }
 }
