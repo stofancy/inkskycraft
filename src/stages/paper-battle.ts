@@ -76,6 +76,7 @@ export class PaperBattle extends PaperMotion {
     this.claws = [1,5].flatMap(i=>[-1,1].map(side=>{
       const c = w.attach(bodies[i],{...part('pd-claw',64),hits:[[0,32,36]]},side<0?'clawL':'clawR');
       c.mirror = side>0;
+      c.contact = 'claw';
       c.phaseLock = true;
       c.data.contentRole = 'part';
       enable(c,false);
@@ -84,6 +85,7 @@ export class PaperBattle extends PaperMotion {
     h.scaleX = h.scaleY = SCALE;
     bodies.forEach((b,i)=>b.scaleX=b.scaleY=SCALE*(1-.45*i/9));
     this.tail.scaleX = this.tail.scaleY = 1.5;
+    this.tail.contact = 'sweep';
     h.data.cue = 'paper';
     h.data.paperBattle = this;
     h.data.rig = this;
@@ -231,6 +233,7 @@ export class PaperBattle extends PaperMotion {
     const armed = !this.shadow && phase!==3;
     enable(h,armed);
     h.def.noCollide = !(attack && (jaw || this.move==='wall'));
+    h.contact = jaw ? 'jaw' : 'scales';
     for (const p of [h,...bodies,this.tail]) {
       if (p!==h) {
         p.maxHp = h.maxHp;
@@ -263,6 +266,7 @@ export class PaperBattle extends PaperMotion {
       b.data.paperOpen = open;
       b.data.warning = selected && t<.44;
       b.data.danger = danger;
+      b.contact = sweep ? 'sweep' : 'scales';
       b.frame = open ? 1 : 0;
       b.glow = open ? .88+.17*Math.sin(w.t*5) : 0;
       if (phase===4 && open) {

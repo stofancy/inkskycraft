@@ -2,6 +2,7 @@ import type { World } from './world';
 import type { Enemy } from './enemy';
 import type { Difficulty } from '../core/difficulty';
 import type { WeaponColor } from '../types';
+import { causes } from './impact';
 
 export const hitNames = {
   red: '火羽', blue: '光束', purple: '雷弧', missile: '追踪矢', ink: '笔墨',
@@ -256,7 +257,8 @@ export class CombatJournal {
 
   lostLife() {
     if (this.run) this.run.hits++;
-    this.note('失去一命');
+    const hit = this.w.lastImpact;
+    this.note(hit ? '失去一命 · ' + causes[hit.contact ?? hit.kind][0] : '失去一命');
   }
 
   cast(rescue: boolean) {

@@ -735,6 +735,7 @@ export class World implements G {
       const e = enemies[i];
       if (e.dead || e.def.ground || e.def.noCollide || e.sealed > 0 || !this.targetable(e)) continue;
       if (this.hitCircles(e, p.x, p.y, hr, 0.55, trace)) {
+        trace.contact = e.contact;
         p.onFatalHit(trace);
         return;
       }

@@ -4,6 +4,7 @@ import { Clock, Scope, type Co } from '../core/tasks';
 import type { SpriteInfo } from '../gl/atlas';
 import type { MusicId, DamageSource } from '../types';
 import type { G } from './api';
+import type { Impact } from './impact';
 import { oscillate, type BoneAnimation } from '../core/animation';
 import type { SpriteDeform } from '../gl/sprites';
 
@@ -156,6 +157,7 @@ export class Enemy {
   readonly scope: Scope;
   /** 脚本用的临时数据。 */
   data: Record<string, any> = {};
+  contact?: Impact['contact'];
   /** 挂在甲面上的弱点。只给穿过该弱点的弹道让路，其余弹仍能打中本体。 */
   shotWindows?: readonly Enemy[];
   children: Enemy[] = [];

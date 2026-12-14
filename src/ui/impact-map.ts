@@ -1,14 +1,8 @@
 // 最后一次失手的近景。只回放本次相撞的两条轨迹，省去爆炸、得分字样和旁观的弹幕。
 import { clamp, lerp, TAU } from '../core/math';
-import type { Impact, ImpactPoint } from '../game/impact';
+import { causes, type Impact, type ImpactPoint } from '../game/impact';
 import type { InputState } from '../types';
 
-const causes = {
-  bullet: ['敌弹', '横划留墙，拦下敌弹', '横划可挡'],
-  hard: ['硬弹', '墨墙挡不住，侧移避开', '侧移避开'],
-  laser: ['光束', '在虚线变亮前飞出去', '避开虚线'],
-  body: ['撞击', '拉开距离，从侧面绕过', '拉开距离'],
-};
 const vermilion = '#ff7353', jade = '#71ffe2', cream = '#ffedb9', ink = '#0c191e';
 type Ctx = CanvasRenderingContext2D;
 type Device = InputState['device'];
@@ -116,7 +110,7 @@ export function hitMark(c: Ctx, event: Impact, remaining: number, device: Device
   // 短横屏的战场可能仅宽 240 像素。只放大字签，轨迹和机心仍对齐战场。
   const size=clamp(320/fieldWidth,1,1.5);
   c.scale(size,size);
-  const [name,,avoid]=causes[kind];
+  const [name,,avoid]=causes[event.contact ?? kind];
   const label = missedRescue ? '下次中弹' + rescueAction(device) : name + ' · ' + avoid;
   c.font='bold ' + (missedRescue ? 40 : 34) + 'px InkskyFangsong, serif';
   const width=c.measureText(label).width+(missedRescue ? 98 : 68);
@@ -139,7 +133,7 @@ export function hitMark(c: Ctx, event: Impact, remaining: number, device: Device
 
 export function impactMap(host: HTMLElement, event: Impact, reduced: boolean, device?: () => Device) {
   const {kind,points}=event, first=points[0], last=points[points.length-1];
-  const [name,hint,avoid]=causes[kind];
+  const [name,hint,avoid]=causes[event.contact ?? kind];
   const missed=device && event.missedRescue;
   const panel=document.createElement('div');
   panel.className='impact-map'; panel.dataset.kind=kind;

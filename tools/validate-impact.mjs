@@ -96,9 +96,11 @@ for (const q of center) {
 // 旋转、镜像和不等比缩放同时生效，撞到的是第二个附加判定圈。
 start();
 const body = w.spawn({sprite:'e_hornet',hp:100,radius:9,hits:[[80,0,12],[-60,20,16]]}, p.x + 10, p.y - 210);
+body.contact = 'jaw';
 Object.assign(body, {scaleX:1.5, scaleY:.5, mirror:true, angle:Math.PI/2, vy:120});
 for (let i = 0; i < 65 && p.alive; i++) tick();
 const wing = impact('body');
+assert.equal(w.lastImpact.contact, 'jaw');
 assert.ok(wing.length >= 14);
 for (const q of wing) {
   close(q.x, body.x - 10);
@@ -113,6 +115,7 @@ tick(29);
 assert.ok(p.alive && !w.lastImpact);
 for (let i = 0; i < 15 && p.alive; i++) tick();
 const sweep = impact('laser');
+assert.equal(w.lastImpact.contact, undefined);
 assert.ok(sweep.some(q => q.warning) && !sweep.at(-1).warning);
 assert.ok(sweep.at(-1).r > 0 && sweep.at(-1).r < 30*.6);
 for (const q of sweep) {

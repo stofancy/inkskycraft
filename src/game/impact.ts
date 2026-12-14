@@ -1,6 +1,18 @@
 // 失手回看只记机心附近的判定几何，最终保留造成这次坠机的那一条轨迹。
 import type { Player } from './player';
 
+// 战报和失手回看共用同一个命中原因。碰到实体时才取部位，不能按当时的招式猜。
+export const causes = {
+  bullet: ['敌弹', '横划留墙，拦下敌弹', '横划可挡'],
+  hard: ['硬弹', '墨墙挡不住，侧移避开', '侧移避开'],
+  laser: ['光束', '在虚线变亮前飞出去', '避开虚线'],
+  body: ['撞击', '拉开距离，从侧面绕过', '拉开距离'],
+  jaw: ['龙口', '龙口锁定后，横移出红线', '横移出线'],
+  claw: ['龙爪', '被抓住时，向圈外飞', '冲出红圈'],
+  sweep: ['扫尾', '尾巴扫来前，飞入两条青线之间', '飞入青线间'],
+  scales: ['龙身', '绕开红弧，或穿过青色缺口', '穿过青缝'],
+} as const;
+
 export interface ImpactPoint {
   t: number;
   x: number; y: number; r: number;
@@ -10,6 +22,7 @@ export interface ImpactPoint {
 
 export interface Impact {
   kind: 'bullet' | 'hard' | 'body' | 'laser';
+  contact?: Exclude<keyof typeof causes, Impact['kind']>;
   points: ImpactPoint[];
   /** 只在有泼墨却错过自救且还可复飞时记录。暂停回看不能读取后来拾取的数量。 */
   missedRescue?: { bombs: number; minimum: number; seconds: number };
@@ -79,6 +92,7 @@ export class ImpactHistory {
   private now = 0;
   private next = 0;
   frame?: Sample;
+  contact?: Impact['contact'];
   private kind?: Impact['kind'];
   private id = 0;
   private x = 0; private y = 0; private r = 0;
@@ -108,6 +122,7 @@ export class ImpactHistory {
 
   // 命中帧独立保存，不受采样时刻、近邻容量或弹池回收影响。
   mark(kind: Impact['kind'], id: number, x: number, y: number, r: number, extra = 0, ey = 0): void {
+    this.contact = undefined;
     this.kind = kind; this.id = id;
     this.x = x; this.y = y; this.r = r;
     this.extra = extra; this.ey = ey;
@@ -129,6 +144,6 @@ export class ImpactHistory {
       if (!list.find(this.id, kind === 'laser' ? undefined : this.extra, point)) break;
       points.push(point);
     }
-    return {kind, points: points.reverse()};
+    return {kind, contact:this.contact, points:points.reverse()};
   }
 }
