@@ -145,6 +145,17 @@ try {
     }
   }
   if (!args.includes('--measure')) {
+    for (const row of rows) {
+      for (const b of row.bars) {
+        const damage = Object.values(b.journal.damage).reduce((sum,n)=>sum+n,0);
+        assert.ok(Math.abs(b.journal.hp-b.journal.remaining-damage)<.1, row.id+' 扣血与来源之和不符 '+JSON.stringify(b.journal));
+        if (b.phase===3) {
+          assert.ok(b.inputSeconds>6 && b.actions.some(a=>a.move==='stamp'), row.id+' 跳过了查封令');
+        } else {
+          assert.ok(b.inputSeconds>11 && b.actions.length>=2, row.id+' 缺少交锋 '+JSON.stringify(b));
+        }
+      }
+    }
     assert.ok(rows.some(r=>r.casts>0) && rows.some(r=>r.rescues>0),'缺少主动或决死泼墨');
     assert.ok(rows.find(r=>r.id==='slash').bars[0].strokes>1,'未连续落笔');
     for (const n of [1,2,4]) {
