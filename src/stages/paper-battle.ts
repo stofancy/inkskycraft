@@ -151,8 +151,9 @@ export class PaperBattle extends PaperMotion {
     }
   }
 
-  private strikeDragon(amount:number) {
+  private strikeDragon(amount:number, kind?:'counter'|'burn') {
     const {head:h, harbor} = this;
+    if (kind) this.w.journal.hit(kind,Math.min(amount,h.hp));
     h.hp = Math.max(0,h.hp-amount);
     if (harbor.chain?.cut===Infinity) harbor.chain.damage += amount;
   }
@@ -222,7 +223,7 @@ export class PaperBattle extends PaperMotion {
       p.tint = this.shadow ? [.33,.52,.61] : [1,1,1];
       p.alpha = this.shadow ? .23 : phase===3 ? .76 : 1;
       if (p.data.burnUntil>w.t && armed) {
-        this.strikeDragon(w.dt*1.8);
+        this.strikeDragon(w.dt*1.8,'burn');
         if (w.frameNo%6===0) w.fx.burst(p.x,p.y,2,61,[1.7,.57,.14],.35);
       }
     }
@@ -282,7 +283,8 @@ export class PaperBattle extends PaperMotion {
     if (broken) {
       const link = this.harbor.chain;
       const counter = link?.counter && link.claw===c && link.cut===Infinity;
-      this.strikeDragon(counter ? 148 : 60);
+      w.journal.event(counter ? '泼墨反钩' : '断爪');
+      this.strikeDragon(counter ? 148 : 60,'counter');
       w.fx.shockwave(c.x,c.y,170,7,.4);
       w.fx.burst(c.x,c.y,18,171,[1.7,.73,.25]);
       if (counter) {
@@ -699,7 +701,7 @@ export class PaperBattle extends PaperMotion {
         }
         if (n===3) sayLine(w,'M1-PD-ORDER');
         const broken = yield* w.phase(h,{
-          name:'纸龙 · '+PAPER_PHASES[n-1], hp:[534,470,256,640][n-1],time:[21,19,18,18][n-1],
+          name:'纸龙 · '+PAPER_PHASES[n-1], hp:[534,470,256,640][n-1],time:[21,19,25,18][n-1],
         },()=>this.phaseFight(n));
         h.data.phaseResults.push({phase:n,broken});
         if (this.register) {

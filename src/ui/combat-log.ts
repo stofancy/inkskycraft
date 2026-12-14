@@ -1,0 +1,223 @@
+import { DIFFS } from '../core/difficulty';
+import { readCombatLogs, type BarLog, type CombatKit, type CombatLog, type HitKind } from '../game/combat-log';
+import { TALENTS } from '../game/progression';
+import type { InputState, UIEvents } from '../types';
+import { bindMenuTap } from './touch';
+
+const source: Record<HitKind, string> = {
+  red: '火羽', blue: '光束', purple: '雷弧', missile: '追踪矢', ink: '笔墨',
+  companion: '伙伴', mantra: '泼墨', burn: '灼烧', counter: '反击', neutral: '其他',
+};
+const result = { active: '交战中', broken: '击破', survived: '撑过', cut: '解围', left: '中断' };
+const status = { active: '进行中', left: '退出', lost: '墨尽', won: '胜利', restart: '重开' };
+const seconds = (n: number) => n.toFixed(2) + ' 秒';
+const points = (n: number) => n.toLocaleString('zh-CN', { maximumFractionDigits: 1 });
+
+// 包括招式名在内的本机记录均按纯文本显示。
+function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, cls = '', text = '') {
+  const node = document.createElement(tag);
+  node.className = cls;
+  node.textContent = text;
+  parent.append(node);
+  return node;
+}
+
+function kit(parent: HTMLElement, k: CombatKit, label: string) {
+  const line = add(parent, 'div', 'log-kit');
+  add(line, 'b', '', label);
+  add(line, 'span', '', source[k.weapon] + ' ' + k.power + ' 级　追踪矢 ' + k.missile + ' 阶　笔力 ' + k.brush +
+    ' 级　泼墨 ' + k.bomb + ' 级　余命 ' + k.lives + '　余墨弹 ' + k.bombs);
+  if (k.talents.length) add(line, 'p', '', '所学　' + k.talents.map(id => TALENTS.find(t => t.id === id)?.name ?? id).join('、'));
+  if (k.crew.length) add(line, 'p', '', '同行　' + k.crew.join('、'));
+}
+
+function timeline(parent: HTMLElement, events: BarLog['events']) {
+  const list = add(parent, 'div', 'log-timeline');
+  for (const event of events) {
+    add(list, 'time', '', seconds(event.at));
+    add(list, 'span', '', event.label);
+  }
+}
+
+function segment(parent: HTMLElement, bar: BarLog) {
+  const section = add(parent, 'section');
+  const head = add(section, 'h3');
+  const title = bar.name.startsWith(bar.boss + ' · ') ? bar.name.slice(bar.boss.length + 3) : bar.name;
+  add(head, 'span', '', bar.boss + ' · 第 ' + bar.phase + ' 段　' + title);
+  add(head, 'b', '', result[bar.result]);
+  const times = add(section, 'div', 'log-times');
+  add(times, 'strong', '', '实操 ' + seconds(bar.inputSeconds));
+  add(times, 'span', '', '战斗 ' + seconds(bar.seconds));
+  add(times, 'span', '', '余血 ' + points(bar.remaining) + ' / ' + points(bar.hp));
+
+  const damage = Object.entries(bar.damage).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const total = damage.reduce((sum, [, n]) => sum + n, 0);
+  add(section, 'h4', '', '伤害来源　' + (total ? '共 ' + points(total) : '暂无伤害'));
+  const rows = add(section, 'div', 'log-damage');
+  for (const [kind, n] of damage) {
+    add(rows, 'span', '', source[kind as HitKind] ?? kind);
+    const stroke = add(add(rows, 'div'), 'i');
+    stroke.style.width = n / total * 100 + '%';
+    add(rows, 'span', '', points(n));
+    add(rows, 'span', '', (n / total * 100).toFixed(1) + '%');
+  }
+  kit(section, bar.kit, '开段');
+  if (bar.events.length) {
+    add(section, 'h4', '', '本段招式与事件 · 按战斗时间');
+    timeline(section, bar.events);
+  }
+}
+
+function display(parent: HTMLElement, run: CombatLog) {
+  const stamp = new Date(run.started).toLocaleString('zh-CN', { hour12: false });
+  const header = add(parent, 'header');
+  add(header, 'b', '', run.mode + ' · ' + DIFFS[run.difficulty].name + ' · 第 ' + run.stage + ' 幕');
+  add(header, 'span', '', stamp + '　' + status[run.status]);
+  add(parent, 'p', '', '实操 ' + seconds(run.inputSeconds) + '　击破 ' + run.kills + '　掉命 ' + run.hits + '　泼墨 ' + run.casts + ' 次');
+  if (run.bars.length) {
+    add(parent, 'p', 'log-key', '实操不计暂停，战斗时间受慢动作影响。伤害只计血条实际扣除。');
+    // 按遭遇分组，同一首领重试时重新计列，避免混淆两次交战的用时。
+    for (let end = run.bars.length; end > 0;) {
+      let start = end - 1;
+      while (start > 0 && run.bars[start - 1].boss === run.bars[start].boss &&
+        run.bars[start - 1].phase < run.bars[start].phase) start--;
+      const bars = run.bars.slice(start, end);
+      if (bars.length > 1) {
+        add(parent, 'h4', '', bars[0].boss + ' · 各段实操用时');
+        const summary = add(parent, 'div', 'log-summary');
+        for (const bar of bars) {
+          const cell = add(summary, 'div');
+          add(cell, 'span', '', bar.name || '第 ' + bar.phase + ' 段');
+          add(cell, 'strong', '', seconds(bar.inputSeconds));
+          add(cell, 'span', '', result[bar.result]);
+        }
+      }
+      for (const bar of bars.reverse()) segment(parent, bar);
+      end = start;
+    }
+  } else add(parent, 'p', 'log-key', '本局尚无首领交战记录。');
+  const end = add(parent, 'section');
+  kit(end, run.kit, '本局');
+  if (run.changes.length) {
+    add(end, 'h4', '', '本局历程 · 按实操时间');
+    timeline(end, run.changes);
+  }
+  add(end, 'p', 'log-key', '版本 ' + run.revision + '　' + run.checkpoint);
+}
+
+function download(run: CombatLog) {
+  const a = document.createElement('a');
+  a.download = 'inksky-' + Number(run.started) + '.json';
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(run, null, 2)], { type: 'application/json' }));
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+
+export function combatLogPanel(root: HTMLElement, sound: UIEvents['onMenuSound'], back: () => void) {
+  const { runs, persistent } = readCombatLogs();
+  let index = 0;
+  const panel = add(root, 'div', 'panel combat-log');
+  const top = add(panel, 'div', 'log-top');
+  function button(parent: HTMLElement, action: string, label: string, click: () => void) {
+    const b = add(parent, 'button', '', label);
+    b.type = 'button';
+    b.dataset.action = action;
+    b.onclick = click;
+    bindMenuTap(b);
+    return b;
+  }
+  button(top, 'log-back', '返回', () => { sound('back'); back(); });
+  add(top, 'h2', '', '战斗记录');
+  const save = button(top, 'export-log', '导出 JSON', () => { sound('ok'); download(runs[index]); });
+  const nav = add(panel, 'div', 'log-nav');
+  const older = button(nav, 'log-older', '← 较早', () => select(1));
+  const page = add(nav, 'span');
+  const newer = button(nav, 'log-newer', '较新 →', () => select(-1));
+  const content = add(panel, 'div', 'log-scroll');
+  const foot = add(panel, 'footer');
+  add(foot, 'div', '', persistent ? '仅存本机最近 6 局，不上传' : '本机存储不可用，关闭页面后记录会丢失，不上传');
+  const hint = add(foot, 'div');
+  function device(d: InputState['device']) {
+    hint.textContent = !runs.length ? '' : d === 'touch' ? '上下滑动翻阅' :
+      '← → 换局　↑ ↓ 翻阅　' + (d === 'gamepad' ? 'A 导出　B 返回' : 'Enter 导出　Esc 返回');
+  }
+  function select(delta: number) {
+    if (!runs[index + delta]) return;
+    index += delta;
+    if (delta) sound('move');
+    older.disabled = index === runs.length - 1;
+    newer.disabled = index === 0;
+    page.textContent = (index ? '往期' : '最近') + '　' + (index + 1) + ' / ' + runs.length;
+    content.replaceChildren();
+    content.scrollTop = 0;
+    display(content, runs[index]);
+  }
+  if (runs.length) select(0);
+  else {
+    nav.remove();
+    save.disabled = true;
+    add(content, 'p', 'log-empty', '还没有战斗记录。开局后，可在暂停菜单查看本局。');
+  }
+  return {
+    device,
+    select,
+    exportRun: () => save.click(),
+    scroll: (dir: number) => { content.scrollTop += dir * content.clientHeight * .65; },
+  };
+}
+
+export const COMBAT_LOG_CSS = /* css */ `
+.scr.log-screen{position:absolute;z-index:20;background:radial-gradient(ellipse at top,#19292bea,#070808f2)}
+.panel.combat-log{width:min(94%,850px);height:min(94%,980px);max-height:none;overflow:hidden;padding:1em 1.45em;
+  display:flex;flex-direction:column;gap:.45em;font-size:clamp(16px,2vh,20px);line-height:1.6;
+  font-variant-numeric:tabular-nums;background:linear-gradient(165deg,#202523,#11100efc 46%,#13100cfb)}
+.combat-log .log-top,.combat-log .log-nav{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;text-align:center}
+.combat-log h2{font:1.65em var(--font-title);letter-spacing:.16em;padding-left:.16em}
+.combat-log button{font:inherit;min-height:44px;min-width:4em;padding:0 .6em;color:var(--gold);border:1px solid #dcb75e66;
+  justify-self:start;background:#dcb75e08;cursor:pointer;touch-action:manipulation}
+.combat-log button:last-child{justify-self:end}
+.combat-log button:disabled{opacity:.4;cursor:default}
+.combat-log button:enabled:is(:hover,:focus-visible,:active){background:#dcb75e23;border-color:var(--gold)}
+.combat-log .log-nav{color:var(--paper2);border-top:1px solid #dcb75e45;border-bottom:1px solid #dcb75e45}
+.combat-log .log-nav button{border:none;background:none}
+.log-scroll{flex:1;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:var(--gold2) transparent;
+  padding:.35em .6em;overflow-wrap:anywhere}
+.combat-log header,.combat-log h3,.log-times{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.1em .75em}
+.combat-log header b,.combat-log h4,.log-kit b{color:var(--gold);font-weight:400}
+.combat-log header span,.log-key,.combat-log footer,.log-timeline time{color:var(--paper2)}
+.combat-log section{border-top:1px solid #dcb75e42;margin-top:.8em;padding-top:.7em}
+.combat-log h3{font-size:1.15em;letter-spacing:.045em}
+.combat-log h3 b{font-size:.84em;font-weight:400;border:1px solid #e26c51;color:#ffb692;padding:0 .45em;letter-spacing:.13em}
+.log-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(7em,1fr));background:#769c9114}
+.log-summary div{display:flex;flex-direction:column;align-items:center;padding:.35em;border-left:1px solid #769c9166}
+.log-summary strong{color:#a2ead6;font-weight:400}
+.log-summary span:last-child{color:var(--paper2);font-size:.93em}
+.log-times{justify-content:flex-start;margin:.24em 0}
+.log-times strong{font-size:1.15em;color:#a2ead6;font-weight:400}
+.combat-log h4,.log-kit{margin-top:.55em}
+.log-kit b{margin-right:1em}
+.log-damage{display:grid;grid-template-columns:auto 1fr auto 4em;gap:0 .8em;align-items:center}
+.log-damage div{background:#dcb75e21;height:.38em}
+.log-damage i{display:block;height:100%;min-width:1px;background:linear-gradient(90deg,#946b35,#ffdc8c)}
+.log-damage span:not(:nth-child(4n+1)){text-align:right}
+.log-timeline{display:grid;grid-template-columns:auto 1fr;gap:.15em 1em}
+.log-timeline time{text-align:right}
+.log-empty{text-align:center;padding:12vh 1em}
+.combat-log footer{border-top:1px solid #dcb75e45;padding-top:.4em;font-size:.93em;text-align:center}
+@media(max-width:580px),(max-height:520px){
+  .panel.combat-log{width:97%;height:97%;padding:.5em .7em;gap:.2em;font-size:16px}
+  .panel.combat-log::before,.panel.combat-log::after{display:none}
+  .combat-log h2{font-size:1.17em;letter-spacing:.08em}
+  .combat-log button{padding:0 .25em;min-width:3.25em;font-size:15px}
+  .log-scroll{padding:.2em .15em}
+  .log-damage{column-gap:.5em}
+  .combat-log footer{font-size:14px;line-height:1.4}
+}
+@media(max-height:520px) and (min-width:560px){
+  .panel.combat-log{display:grid;grid-template-columns:1.2fr 1fr;grid-template-rows:auto 1fr auto;column-gap:1em}
+  .combat-log .log-nav{border:none}
+  .log-scroll,.combat-log footer{grid-column:1/-1}
+  .combat-log footer{display:flex;justify-content:space-around}
+}`;

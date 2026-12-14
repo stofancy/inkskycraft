@@ -10,12 +10,12 @@ function scripts(prefix, omit) {
 
 export const recordings = scripts('record-', ['game']);
 export const checks = scripts('validate-', ['moves-expanded','expansion','offline']);
-export const logic = ['art-load','atlas','boss-waves','drill-path','formations','impact','lantern-rank','mantra-tactics','nine-patterns','progression','shop','shore-wing','sparrow'];
+export const logic = ['art-load','atlas','boss-waves','drill-path','formations','impact','ink-material','lantern-rank','mantra-tactics','nine-patterns','progression','shop','shore-wing','sparrow'];
 const offline = ['smoke','pilgrimage','mantra','paper','inheritance','lifeline','nine','test-menu'].map(s => 'file-' + s);
 export const groups = {
   daily: ['typecheck','logic','assets','smoke','pilgrimage'],
   logic,
-  e2e: ['smoke','controls','input-handoff','pilgrimage','journey','ending','return-trip'],
+  e2e: ['smoke','combat-log','controls','input-handoff','pilgrimage','journey','ending','return-trip'],
   gameplay: ['weapons','firepower','boss-builds','boss-pressure','wave-pressure','graze','nine','nine-plates','nine-patterns','formations','lantern-rank','sparrow','mantra','mantra-tactics','paper','inheritance','raid','lifeline',
     'direct-moves','brush-seals','drill-path','trace','pilgrimage'],
   bridge: ['raid','lifeline','ink','trace','drill-path'],

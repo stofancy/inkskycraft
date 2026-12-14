@@ -8,6 +8,7 @@ import type {
 } from '../types';
 import { Motion, CURVES, MOTION } from './motion';
 import { CSS } from './css';
+import { combatLogPanel, COMBAT_LOG_CSS } from './combat-log';
 import { impactMap } from './impact-map';
 import { GOALS, readJourney, unfinishedStage, type Journey } from '../game/journey';
 import { loadHiScore } from '../core/settings';
@@ -860,6 +861,7 @@ export function createUI(): GameUI & PresentationUI {
   let lockUntil = 0;
   let timers: number[] = [];
   let raf = 0;
+  let journal: ReturnType<typeof combatLogPanel> | undefined;
   let playImpact: ReturnType<typeof impactMap> | undefined;
   let cdMax = 0;
   const holdT: Record<string, number> = {};
@@ -875,6 +877,7 @@ export function createUI(): GameUI & PresentationUI {
     }
     timers.forEach(clearTimeout); timers = [];
     cancelAnimationFrame(raf);
+    journal = undefined;
     playImpact = undefined;
     motion.clear(scr);
     scr.textContent = '';
@@ -915,6 +918,7 @@ export function createUI(): GameUI & PresentationUI {
     renderHint();
   }
   function renderHint() {
+    if (journal) { journal.device(device); return; }
     for (const input of scr.querySelectorAll('.mantra-input')) input.textContent = spellControls(device);
     const panel = scr.querySelector<HTMLElement>('.control-panel');
     if (panel) {
@@ -1481,6 +1485,26 @@ export function createUI(): GameUI & PresentationUI {
   }
 
   // --- 暂停
+  function journalRow(from: 'pause' | 'settings'): Row {
+    const entry = item('战斗记录', () => {
+      const saved = idx;
+      clearScreen();
+      ik.append(scr);
+      scr.classList.add('on', 'log-screen');
+      onBack = () => {
+        show(from, screenData, true);
+        focus(saved, false);
+        lockUntil = performance.now() + 150;
+      };
+      journal = combatLogPanel(scr, kind => ev.onMenuSound(kind), onBack);
+      journal.device(device);
+      lockUntil = performance.now() + 150;
+    });
+    entry.el.dataset.action = 'combat-log';
+    bindMenuTap(entry.el);
+    return entry;
+  }
+
   function buildPause() {
     let pauseArm = 0;
     scr.classList.add('dim');
@@ -1494,6 +1518,7 @@ export function createUI(): GameUI & PresentationUI {
       quickMoveRow(),
       inventoryToggle(p),
       item('操作说明', () => { base = 'pause'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
+      journalRow('pause'),
       (quit = item('回到标题', () => {
         const now = performance.now();
         if (now < pauseArm) { ev.onQuitToTitle(); return; }
@@ -1615,6 +1640,7 @@ export function createUI(): GameUI & PresentationUI {
       slider('音效', 'sfxVol', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'),
       tog('配音', () => settings.voiceEnabled, (v) => { settings.voiceEnabled = v; }, '开', '关'),
       tog('显示帧率', () => settings.showFps, (v) => { settings.showFps = v; }, '开', '关'),
+      journalRow('settings'),
       item('返 回', () => backToBase()),
     ];
     rs.forEach((r) => menu.appendChild(r.el));
@@ -2137,6 +2163,13 @@ export function createUI(): GameUI & PresentationUI {
     if (now < lockUntil) return;
     const conf = inp.pressed('confirm'), back = inp.pressed('back') || (cur === 'pause' && inp.pressed('pause'));
     const up = rep(inp, 'up', now), dn = rep(inp, 'down', now), lf = rep(inp, 'left', now), rt = rep(inp, 'right', now);
+    if (journal) {
+      if (back) { ev.onMenuSound('back'); onBack?.(); }
+      else if (conf) journal.exportRun();
+      else if (lf || rt) journal.select(lf ? 1 : -1);
+      else if (up || dn) journal.scroll(up ? -1 : 1);
+      return;
+    }
     const book = scr.querySelector<HTMLElement>('.inventory-active .inventory-book');
     if (book) {
       if (conf || back) {
@@ -2179,7 +2212,7 @@ export function createUI(): GameUI & PresentationUI {
     ev = events;
     const st = document.createElement('style');
     // 保留指向内联滤镜的 url(#...)。字体和图案与游戏图集共用同一资源入口。
-    st.textContent = (CSS + RACE_CSS + NINE_CSS + NINE_STUDY_CSS + JOURNEY_CSS + GUARDIAN_CSS + KEEPSAKE_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
+    st.textContent = (CSS + RACE_CSS + NINE_CSS + NINE_STUDY_CSS + JOURNEY_CSS + GUARDIAN_CSS + KEEPSAKE_CSS + COMBAT_LOG_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
       (_, path) => `url("${publicURL(path)}")`);
     root.appendChild(st);
     ik = h('div', 'ik', DEFS, root);

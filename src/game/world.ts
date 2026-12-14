@@ -30,6 +30,7 @@ import { Mantra } from './mantra';
 import { PaperDecoy } from './paper-decoy';
 import { Player } from './player';
 import { THUNDER_N } from './shot-pattern';
+import { CombatJournal, type HitKind } from './combat-log';
 import { ImpactHistory, type Impact } from './impact';
 import { Progression } from './progression';
 import { CompanionSystem } from './companion';
@@ -75,6 +76,7 @@ export class World implements G {
     return this.testOptions?.checkpoint === id ? this.testOptions.bossPhase : undefined;
   }
   get seekingCheckpoint(): boolean { return this.checkpointTarget !== null; }
+  readonly journal = new CombatJournal(this);
   readonly rng = new Rng(20260930);
   readonly fx: FxSystem;
   readonly bullets = new BulletPool();
@@ -327,6 +329,7 @@ export class World implements G {
   // ================================================================ 每帧
 
   tick(realDt: number): void {
+    this.journal.tick(realDt);
     const p = this.player;
     if (p.deathbombT > 0) {
       // 决死时只读泼墨输入。保留命中帧，暂停关卡计时、敌弹、拾取和伙伴行动。
@@ -747,7 +750,7 @@ export class World implements G {
   // ================================================================ 伤害与击破
 
   lastWeaponTarget: Enemy | null = null;
-  damage(e: Enemy, amount: number, x = e.x, y = e.y, quiet = false, source: DamageSource = 'neutral'): void {
+  damage(e: Enemy, amount: number, x = e.x, y = e.y, quiet = false, source: DamageSource = 'neutral', kind: HitKind = source): void {
     if (e.dead || amount <= 0) return;
     if (e.invulnerable) { this.fx.onDamage(e, source, x, y, 0, true); return; }
     // 招式中的临时护甲只挡枪弹。画笔反制和机制破甲直接结算。
@@ -757,8 +760,14 @@ export class World implements G {
     const primary = source === 'red' || source === 'blue' || source === 'purple';
     const weak = e.data.weakWeapon === source ? (e.def.weakScale ?? 1.35) : 1;
     const actual = amount * this.progression.primaryScale(source) * armor * weak * (primary ? this.companions.weaknessBonus(e) : 1);
+    // 龙身多节共用同一血条，名签则到下一帧才合计。按实际扣血记账，排除溢伤与单独拆掉的挂件。
+    const pool = e.def.sprite === 'pd-register' ? e : e.data.paperOwner ?? e;
+    const before = pool.hp;
     if (e.data.applyDamage) e.data.applyDamage(actual, source, x, y);
     else e.hp -= actual;
+    if (pool === this.bossE || (e.def.sprite === 'pd-register' && e.data.paperOwner === this.bossE)) {
+      this.journal.hit(kind, before - Math.max(0,pool.hp));
+    }
     if (primary) this.lastWeaponTarget = e;
     e.lastDamageSource = source;
     this.fx.onDamage(e, source, x, y, actual);
@@ -1616,6 +1625,7 @@ export class World implements G {
     this.bossPhaseT = 0;
     this.bossPhaseLimit = opts.time ?? 60;
     if (opts.name) this.ui.caption('', opts.name, 2.5);
+    this.journal.open(e, opts.name ?? '');
     const scope = new Scope(e.scope);
     scope.run(body());
     // HUD 与阶段只用这一只战斗时钟，换招等待和停火补救不再继续走秒。
@@ -1623,6 +1633,7 @@ export class World implements G {
       yield;
       this.bossPhaseT += Clock.dt;
     }
+    this.journal.close(e.hp > 0 ? 'survived' : e.data.objective ? 'cut' : 'broken');
     this.bossPhaseLimit = 0;
     scope.cancel();
     this.fx.clearCharges();

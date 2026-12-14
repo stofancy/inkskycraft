@@ -1,6 +1,7 @@
 // 玩家「朱雀」：移动、倾斜、三色主武器、追踪墨矢、泼墨炸弹、决死回魂、死亡与重生。
 import { angleDiff, approach, clamp } from '../core/math';
 import { BEAM_LOCK, beamRadius, FOCUS_SPREAD, RED_ANGLES, RED_COUNT, THUNDER_N, WEAPON_CYCLE, WING_ANGLES } from './shot-pattern';
+import { drawGrazeEdges, drawWingSlipstream } from './focus';
 import { PK } from '../gl/particles';
 import { RS } from '../gl/ribbons';
 import { makeBolt, type Bolt } from './bolt';
@@ -127,7 +128,7 @@ export class Player {
   private beamTarget?: Enemy;
   private beamGrace = 0;
   private focusCharge = 0;
-  /** Focus 判定点与感应圈平滑显隐 0..1。 */
+  /** 收翼与机心平滑显隐 0..1。 */
   private focusVis = 0;
   /** 切武器/升级的护甲展开高亮 0..1。 */
   private armorFlare = 0;
@@ -522,7 +523,7 @@ export class Player {
             }
           }
           if (s.kind === 0 && !hit.invulnerable) w.progression.onFeatherHit(hit);
-          w.damage(hit, s.dmg, s.x, s.y, false, s.kind === 0 ? 'red' : 'neutral');
+          w.damage(hit, s.dmg, s.x, s.y, false, s.kind === 0 ? 'red' : 'neutral', s.kind === 0 ? 'red' : 'missile');
           s.dead = true;
         }
       }
@@ -624,6 +625,7 @@ export class Player {
     const w = this.w;
     if (this.bombs <= 0 || this.bombT > 0 || !this.alive || w.brush.active || (!deathbomb && w.bombBlocked)) return;
     this.bombs--;
+    w.journal.cast(deathbomb);
     // 清弹前计算这次救险的成长，出手即锁定形态。切色只影响下一次。
     w.progression.onBomb();
     this.invuln = Math.max(this.invuln, deathbomb ? 3.8 : 3.4);
@@ -682,6 +684,7 @@ export class Player {
     this.endDeathbomb();
     this.resetAim();
     this.lives--;
+    w.journal.lostLife();
     w.breakChain();
     this.respawnT = 1.4;
     w.noMiss = false;
@@ -735,25 +738,36 @@ export class Player {
     const color = WEAPON_CYCLE.indexOf(this.weapon);
     const count = 2 + Math.ceil(this.power / 2);
     const charge = this.focusCharge, fold = this.focusVis;
+    const reduced = this.w.brush.reducedMotion;
+    const breath = reduced ? 0 : Math.sin(time * 3.8) * fold;
     const spread = this.armorFlare * .15 + pulse * (this.weapon === 'red' ? .06 : this.weapon === 'purple' ? .12 : 0);
     for (let side = -1; side <= 1; side += 2) {
       // 转弯时内侧收翅，外侧承风。每根飞羽前后错开，避免低速时叠成同一条线。
       const roll = side * this.bank;
       const span = 1 - .19 * Math.max(0, roll) - .09 * roll;
-      const tilt = .13 * roll + fold * .44 + charge * .14 - spread;
+      const tilt = .13 * roll + charge * .14 - spread;
       for (let i = count - 1; i >= 0; i--) {
         const t = i / (count - 1);
-        const flutter = .044 * Math.sin(time * 6 - i * .65) * (1 - fold * .75);
-        const angle = yaw + side * (tilt * (1 - .84 * t) + t * .91 + flutter);
-        const sx = side * span * (.91 + .026 * this.power - .16 * t * t - .09 * fold);
-        const sy = 1 - .1 * fold + .04 * Math.sin(time * 4 - i);
+        // 外翎先扣，内翎随后合拢。用同一段收翼进度往返，快速点按也不会跳帧。
+        const close = fold + (1 - 2 * t) * fold * (1 - fold);
+        const flutter = reduced ? 0 : .044 * Math.sin(time * 6 - i * .65) * (1 - fold * .5);
+        const sweep = close * (.65 - .55 * t) + breath * .051 * (1 - t);
+        const angle = yaw + side * (tilt * (1 - .84 * t) + t * .91 + sweep + flutter);
+        const sx = side * span * (.91 + .026 * this.power - .16 * t * t - .08 * close);
+        const sy = 1 - .12 * close + (reduced ? 0 : .04 * Math.sin(time * 4 - i));
         const x = (16 - 2 * t) * side, y = -16 + 21 * t;
         const px = this.x + x * cs - y * sn, py = this.y + x * sn + y * cs;
+        if (i === 0 && fold > .02 && !reduced) {
+          // 与 quill 的羽尖 (43,19) 同轴，起笔缩入两像素，转向时不脱节。
+          const dx = 41 * sx, dy = 18 * sy, c = Math.cos(angle), s = Math.sin(angle);
+          drawWingSlipstream(r, this.weapon, px + dx * c - dy * s, py + dx * s + dy * c,
+            side, this.bank, time, fold, alpha);
+        }
         r.shadows.push(quill, px, py, angle, sx, sy, color, 0, 0, 1, 1, 1, .6 * alpha);
         r.player.push(quill, px, py, angle, sx, sy, color, this.armorFlare * .16, 0, 1, 1, 1, alpha);
       }
       const x = this.x + 14 * side * cs + 15 * sn, y = this.y + 14 * side * sn - 15 * cs;
-      r.player.push(shoulder, x, y, yaw + side * tilt * .72, side * span, 1, color, .1 * pulse, 0, 1, 1, 1, alpha);
+      r.player.push(shoulder, x, y, yaw + side * (tilt * .72 + .43 * fold + breath * .025), side * span, 1, color, .1 * pulse, 0, 1, 1, 1, alpha);
     }
   }
 
@@ -867,13 +881,7 @@ export class Player {
       const fv = this.focusVis;
       const point = r.atlas.get('player_focus'), scale = this.hitR / point.radius;
       r.top.push(point, this.x, this.y, 0, scale, scale, 0, 0, 0, 2, 2, 2, this.focus ? 1 : fv);
-      const gRad = this.grazeR;
-      for (let i = 0; i <= 24; i++) {
-        const a = (i / 24) * 6.2831853 - time * 1.8;
-        ringScratch[i * 2] = this.x + Math.cos(a) * gRad;
-        ringScratch[i * 2 + 1] = this.y + Math.sin(a) * gRad;
-      }
-      r.ribbonTop.strip(ringScratch.subarray(0, 50), 1.4, RS.InkHalo, .35, 1.4, 1.1, fv * (protectedTime > 0 ? .14 : .38));
+      drawGrazeEdges(r, this.x, this.y, this.grazeR, yaw, fv * (protectedTime > 0 ? .4 : 1));
     }
 
     // 青光束

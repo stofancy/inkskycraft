@@ -1,13 +1,19 @@
 // 横划或射断名字可除名。圈住悬空的官印能截下当次追击，把印上的金箔贴回云梭。
 import { clamp, extractLoops, lerp, pointInPoly } from '../core/math';
-import type { Enemy } from '../game/enemy';
+import { INK_DRY, type Enemy } from '../game/enemy';
+import type { DamageSource } from '../types';
 import type { World } from '../game/world';
 import { CREW_ROLES, type PaperHarbor } from './paper-harbor';
 
 type Point = { x:number; y:number };
 const X = 450, TOP = 259;
 export const ROW_HALF = 82, STAMP_RADIUS = 80;
-const FLIGHT = .67;
+const FLIGHT = .85;
+// 两枚朱结和底下的签纸共用原来的血条。截印只剪绳，末笔留给玩家。
+const TAG = .25, KNOT = (1-TAG)/2;
+export function knots(p:Enemy) {
+  return p.data.shotArmor===undefined ? 0 : Math.max(0, Math.ceil((p.hpFrac-TAG)/KNOT));
+}
 const tagY = (i:number) => TOP + 108 + i * 62;
 const smooth = (t:number) => t * t * (3 - 2 * t);
 
@@ -15,6 +21,7 @@ interface Row {
   name:string;
   part:Enemy;
   burnedAt:number;
+  wetUntil:number;
 }
 
 // 线段截到这一行的高度内再量横向覆盖，触控快速划过、左右手反向划都有效。
@@ -42,7 +49,9 @@ export class PaperRegister {
   get ship() { return this.harbor.ship; }
   private stampAt = 0;
   releasedAt = Infinity;
-  get swift() { return this.releasedAt < Infinity && !this.stampAt; }
+  counters = 0;
+  private missed = false;
+  get swift() { return this.releasedAt < Infinity && this.counters>=2 && !this.missed; }
   get tearProgress() { return clamp((this.w.t-this.releasedAt)/.72,0,1); }
   get tearing() { return this.w.t>=this.releasedAt && this.tearProgress<1; }
   // 召出神兽前仍能看见名签。神兽出手时只在确实撕令的瞬间叠画卷轴。
@@ -63,15 +72,28 @@ export class PaperRegister {
   get hoverY() { return Math.max(90,this.goal.y-(this.lit===1 ? 144 : 113)); }
   get canTrace() { return !!this.stamp && !this.landed && this.w.t-this.stampAt>=FLIGHT; }
 
+  get canDraw() { return this.w.brush.active || this.w.player.ink>=this.w.progression.brushMods.minInk; }
+  get focus() {
+    return this.rows.find(r=>r.part.hp>0 && !knots(r.part)) ??
+      this.rows.find(r=>r.part.hp>0 && this.w.t>=r.wetUntil) ?? this.rows.find(r=>r.part.hp>0);
+  }
+
   private get hint() {
     if (!this.left) return;
+    const {w} = this;
+    if (!this.canDraw)
+      return this.canTrace ? '墨尽 · 飞到印下射击' : '墨尽 · 开火射穿名签';
     if (this.rows[0].part.data.shotArmor === undefined) return '横划或射掉名字 · 剩 ' + this.left + ' 行';
-    if (this.loosened) return '封绳已断 · 射击名字';
-    if (!this.canTrace) return '横划名字，或打碎官印';
-    const action = this.harbor.durability<100 ? '圈印补甲' : '圈印回墨';
-    const device = this.w.input.device;
-    if (device==='touch') return action + ' · 横划除名';
-    return (device==='gamepad' ? '原地按住 RT ' : '原地按住 C ') + action;
+    const device = w.input.device;
+    const key = device==='touch' ? '' : device==='gamepad' ? 'RT' : 'C';
+    if (this.canTrace) {
+      const action = this.harbor.durability<100 ? '圈印补甲' : '圈印回墨';
+      return key ? '原地按住 '+key+' '+action : action+' · 或射碎大印';
+    }
+    const focus = this.focus;
+    if (focus && !knots(focus.part)) return (key ? key+' + → ' : '')+'横划除名，或开火';
+    if (this.counters===1 && !this.missed) return '再截一印 · 云梭备墨';
+    return (key ? key+' + → ' : '')+'横划削绳 · 截印解结';
   }
 
   constructor(readonly w:World, readonly head:Enemy, readonly harbor:PaperHarbor) {
@@ -86,20 +108,25 @@ export class PaperRegister {
       part.phaseLock = true;
       part.data.contentRole = 'part';
       part.data.paperOwner = head;
-      part.data.shotArmor = .22;
+      part.data.shotArmor = .2;
+      // 大圈同时罩住两行时只磨损封绳，不能绕过截印。泼墨仍由纸龙锁定单行。
+      part.data.applyDamage = (amount:number,source:DamageSource) => {
+        part.hp -= source==='ink' && !w.mantra.cast && knots(part) ? amount*.16 : amount;
+      };
       part.data.brushRadius = 2;
       part.data.name = name;
-      return {part,name,burnedAt:Infinity};
+      return {part,name,burnedAt:Infinity,wetUntil:0};
     });
     head.data.paperPen = (left:boolean) => {
       // 印离开卷面后，单独按住画笔就能描一圈。带方向起笔仍按原来的顺序横划名字。
       if (this.stamp && this.canTrace && !w.input.axisX && !w.input.axisY)
         return [clamp(this.stamp.x,STAMP_RADIUS,900-STAMP_RADIUS),this.stamp.y-STAMP_RADIUS,STAMP_RADIUS];
-      const row = this.rows.find(r=>!Number.isFinite(r.burnedAt));
+      const row = this.focus;
       return [X+(left?108:-108), row?.part.y ?? tagY(0)];
     };
     head.data.objective = true;
     head.maxHp = head.hp = this.rows.reduce((total,r)=>total+r.part.maxHp,0);
+    w.journal?.objective(head.maxHp);
     w.player.ink = Math.max(.8,w.player.ink);
   }
 
@@ -108,7 +135,10 @@ export class PaperRegister {
     // 先找尚未除名的人。划掉哪一行，哪一路压印随之解除。
     this.lit = this.rows[this.order].part.hp > 0 ? this.order : 1-this.order;
     this.order = 1-this.lit;
+    // 只随新印给一次描圈的机会。连续空划不会再从卷轴上取墨。
+    if (!w.brush.active) w.player.ink = Math.max(w.player.ink,.3);
     this.stampAt = w.t;
+    w.journal?.event(this.lit ? '官印追朱雀' : '官印压云梭');
     this.trail.length = 0;
     this.progress = 0;
     this.landed = false;
@@ -125,11 +155,17 @@ export class PaperRegister {
   private clearStamp(outcome:'break'|'catch'|'expire') {
     const {w,stamp} = this;
     if (!stamp) return;
-    // 划掉被追的名字也会撤印。只有拦截官印本身才绷断两道封绳。
+    // 划掉被追的名字也会撤印。只有拦截官印本身才同时解开两行的朱结。
     if (outcome === 'catch' || outcome === 'break' && stamp.hp <= 0 && !this.landed) {
+      this.counters++;
       this.loosenedUntil = w.t + 2.25;
-      for (const {part} of this.rows) if (part.hp > 0) {
-        w.fx.burst(part.x,part.y,9,128,[1.75,1.24,.45]);
+      w.journal?.event(outcome==='catch' ? '圈夺官印' : '击碎官印');
+      for (const {part} of this.rows) if (knots(part)) {
+        const side = knots(part)===2 ? 1 : -1;
+        const before = part.hp;
+        part.hp = Math.max(TAG*part.maxHp,before-KNOT*part.maxHp);
+        w.journal?.hit('counter',before-part.hp);
+        w.fx.burst(part.x+side*78,part.y,14,143,[1.75,1.24,.45]);
       }
     }
     if (outcome==='catch') {
@@ -148,7 +184,7 @@ export class PaperRegister {
     if (outcome!=='expire') w.clearBullets(true);
     this.stamp = this.head.data.stampHit = null;
     this.lit = -1;
-    this.next = w.t + 2.25;
+    this.next = w.t + (this.landed ? 2.25 : 3.45);
   }
 
   private returnStamp() {
@@ -202,7 +238,8 @@ export class PaperRegister {
     const elapsed = age-lock-warn-.18;
     if (elapsed < 0) return;
     if (!this.landed) {
-      this.landed = true;
+      this.landed = this.missed = true;
+      w.journal?.event(this.lit ? '官印落地' : '官印落船');
       w.sfx('boss:paper_stamp');
       w.fx.impulse(0,8);
       w.fx.shockwave(stamp.x,stamp.y,230,9,.55);
@@ -220,26 +257,41 @@ export class PaperRegister {
 
   tick(armed:boolean) {
     const {w,head} = this;
+    if (!armed && this.left) this.missed = true;
     const stroke = w.brush.released;
     if (stroke !== this.seen) {
       this.seen = stroke;
       const loops = extractLoops(stroke,1500,120);
       if (this.stamp && loops.some(poly=>this.trail.some(p=>pointInPoly(p.x,p.y,poly))))
         this.clearStamp(this.landed ? 'break' : 'catch');
-      if (!loops.length) for (const {part} of this.rows)
-        if (part.hp > 0 && strikesRow(part.y,stroke)) part.hp = 0;
+      if (!loops.length) for (const row of this.rows) {
+        const p = row.part;
+        if (p.hp<=0 || !strikesRow(p.y,stroke)) continue;
+        const before = p.hp;
+        if (!armed || !knots(p)) p.hp = 0;
+        else {
+          // 名签的整条横线都算命中，包括贴边没碰到中心点的笔。朱痕未干时换行更快。
+          const fresh = w.t>=row.wetUntil;
+          const side = knots(p)===2 ? 1 : -1;
+          p.hp -= fresh ? 14 : 1;
+          if (fresh) row.wetUntil = w.t + INK_DRY;
+          w.fx.burst(p.x+side*78,p.y,fresh ? 10 : 3,104,[1.66,.82,.33]);
+          if (fresh) w.sfx('boss:paper_cut',{take:1,vol:.56});
+        }
+        w.journal?.hit('ink',before-Math.max(0,p.hp));
+      }
     }
-    if (!w.brush.active) w.player.ink = Math.max(w.player.ink,.42);
     let cut = false;
     for (const [index,row] of this.rows.entries()) {
       const p = row.part;
-      // 悬印追谁，哪条绳就松一分。截印后两条一起松开。横划、大招和停火补救保留原判定。
-      p.data.shotArmor = !armed ? undefined : this.loosened ? .72 : this.lit === index ? .4 : .22;
+      // 朱结尽断后露出签纸。悬印追谁，哪条绳就松一分。
+      p.data.shotArmor = !armed ? undefined : !knots(p) ? .86 : this.loosened ? .34 : this.lit === index ? .28 : .2;
       // 停火补救保留原血量。紫电在底边也能锁到最后一行，无须另拾追踪矢。
       p.data.freeLock = !armed;
       if (p.hp <= 0 && !Number.isFinite(row.burnedAt)) {
         p.data.decorative = true;
         row.burnedAt = w.t;
+        w.journal?.event(index ? '朱雀除名' : '云梭除名');
         w.fx.burst(p.x,p.y,21,130,[1.7,.87,.25]);
         cut = true;
       }
@@ -254,7 +306,7 @@ export class PaperRegister {
       this.releasedAt = w.t;
       if (this.swift) {
         w.sfx('boss:paper_swift');
-        w.say(this.ship.data.crew[0]===0 ? '工头' : '墨鸢','得意','印还没落，令就撕了！给你留壶墨！',2.6);
+        w.say(this.ship.data.crew[0]===0 ? '工头' : '墨鸢','得意','两枚印都拦下了！给你留壶墨！',2.6);
         w.ui.popup(clamp(this.ship.x,172,728),this.ship.y-74,'抢先撕令 · 云梭备墨','chain');
       }
       w.fx.shockwave(X,TOP+143,206,5,.42);

@@ -107,7 +107,7 @@ async function boot(): Promise<void> {
   canvas.addEventListener('pointercancel', e => brush.cancelPointer(e.pointerId));
   const release = () => { touch?.clear(); brush.interrupt(); };
   window.addEventListener('blur', release);
-  window.addEventListener('pagehide', release);
+  window.addEventListener('pagehide', () => { release(); game?.world.journal.save(); });
   if (touch) window.addEventListener('resize', release);
 
   if (debug.stage !== undefined) {
@@ -156,7 +156,7 @@ async function boot(): Promise<void> {
     redraw = true;
   };
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) release();
+    if (document.hidden) { release(); game?.world.journal.save(); }
     resetClock();
   });
   let lostFocus = false;

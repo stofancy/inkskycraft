@@ -181,24 +181,14 @@ const missile: SpriteDef = {
   },
 };
 
-// 判定内圆外留墨色衬边，四角刻度避开正向擦过的子弹。
+// 白芯与碰撞半径一致，留一层浓墨，弹幕和泼墨掠过时仍能定位。
 const focus: SpriteDef = {
   id: 'player_focus', w: 34, h: 34, radius: 3.2,
   draw(ctx) {
     ctx.fillStyle = '#051216';
-    ctx.beginPath(); ctx.arc(0, 0, 6.1, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, 7.5, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fffef1';
     ctx.beginPath(); ctx.arc(0, 0, this.radius!, 0, Math.PI * 2); ctx.fill();
-    ctx.save();
-    ctx.rotate(Math.PI / 4);
-    for (let i = 0; i < 4; i++) {
-      ctx.beginPath(); ctx.moveTo(-3.3,-13.7); ctx.lineTo(0,-8.6); ctx.lineTo(3.3,-13.7);
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#061821'; ctx.lineWidth = 4.5; ctx.stroke();
-      ctx.strokeStyle = '#74fff3'; ctx.lineWidth = 2.1; ctx.stroke();
-      ctx.rotate(Math.PI / 2);
-    }
-    ctx.restore();
   },
 };
 

@@ -106,6 +106,7 @@ export class Game implements UIEvents {
     this.audio.setMusicPaused(false);
     w.stageIndex = 1;
     w.stageName = '九阵试锋';
+    w.journal.start('九阵试锋 · ' + String(seed).padStart(4,'0'));
     w.nine = new NineRun(w, seed);
     w.root.run(w.nine.play());
     this.resumeBattle();
@@ -119,6 +120,7 @@ export class Game implements UIEvents {
     this.audio.setSlowmo(0);
     this.audio.music(nine.done ? 'clear' : 'gameover', .6);
     if (nine.done) this.audio.sfx('stage_clear');
+    w.journal.finish(nine.done ? 'won' : 'lost');
     this.ui.screen('nine', { nine:nine.result(), difficulty:w.diffId });
   }
 
@@ -132,6 +134,7 @@ export class Game implements UIEvents {
     w.stageName = '百灯竞渡';
     this.r.setBackground('stage2');
     this.audio.music('race', .55);
+    w.journal.start('百灯竞渡');
     w.race = new LanternRace(w);
     this.resumeBattle();
   }
@@ -143,6 +146,7 @@ export class Game implements UIEvents {
     this.audio.setSlowmo(0);
     this.audio.music('clear', .5);
     this.audio.sfx('stage_clear');
+    w.journal.finish(w.player.lives < 0 ? 'lost' : 'won');
     this.ui.screen('race', { race: race.result(w.ranked), difficulty:w.diffId });
   }
 
@@ -188,6 +192,7 @@ export class Game implements UIEvents {
     if (this.state !== 'playing') return;
     const w = this.world;
     this.state = 'paused';
+    w.journal.save();
     const run = w.nine;
     if (w.race || run) this.audio.setMusicPaused(true);
     w.moves.resetInput();
@@ -234,6 +239,7 @@ export class Game implements UIEvents {
       w.resetScore();
       this.loss = undefined;
       w.player.lives = 2;
+      w.journal.note('续关');
       w.player.respawn();
       this.resumeBattle();
       this.audio.sfx('menu_ok');
@@ -375,6 +381,7 @@ export class Game implements UIEvents {
     this.previousRecord = this.world.hiScore;
     this.input.consume('bomb');
     this.input.consume('brush');
+    this.world.journal.finish('restart');
     this.world.restoreStageStart(restore);
     this.startStage(this.stageIdx);
   }
@@ -392,7 +399,11 @@ export class Game implements UIEvents {
     }
     w.restLabel = '';
     this.resumeBattle();
-    if (offer) this.ui.caption('', (this.restMode === 'talent' ? '习得 · ' : '购入 · ') + offer.name, 2.6);
+    if (offer) {
+      const label = (this.restMode === 'talent' ? '习得 · ' : '购入 · ') + offer.name;
+      w.journal.note(label);
+      this.ui.caption('', label, 2.6);
+    }
   }
 
   private moveCards() {
@@ -411,6 +422,7 @@ export class Game implements UIEvents {
   // ------------------------------------------------------------ 流程
 
   toTitle(reply?: ReplyResult): void {
+    this.world.journal.finish('left');
     this.state = 'title';
     this.restoreStage = this.loss = undefined;
     this.world.resetStage();
@@ -428,6 +440,7 @@ export class Game implements UIEvents {
   startStage(i: number, test?: TestRunOptions): void {
     const w = this.world;
     const def = test?.chapter === 4 ? FINAL_TEST_STAGE : this.debug.stage === 0 && !test ? TEST_STAGE : this.stages[i];
+    if (test) w.journal.finish('restart');
     this.stageIdx = i;
     this.loss = undefined;
     if (i === 0 || test) this.previousRecord = w.hiScore;
@@ -464,6 +477,8 @@ export class Game implements UIEvents {
       }
       this.applyDebug();
     }
+    if (test) w.journal.start((this.drill ? '重练' : '演武') + (test.god ? ' · 无敌' : '') + (test.fullBombs ? ' · 无限泼墨' : '') + (test.fullInk ? ' · 无限墨' : ''));
+    else w.journal.stage(w.ranked ? '主线' : '调试');
     this.r.setBackground(def.bg);
     // 四式每次只练几秒，沿用演武菜单的琴曲，连练时不反复起奏。
     if (!test?.reply) this.audio.music(def.music, 1);
@@ -489,6 +504,8 @@ export class Game implements UIEvents {
     };
     w.addScore(bonus);
     this.saveRecord();
+    if (this.testRun || this.stageIdx + 1 >= this.stages.length) w.journal.finish('won');
+    else w.journal.save();
     this.audio.sfx('stage_clear');
     const missed = !this.testRun && w.ranked && !w.debugAuto ? missedVisits(w) : [];
     this.report(res, missed);
@@ -566,6 +583,7 @@ export class Game implements UIEvents {
     const w = this.world;
     this.saveRecord();
     this.state = 'gameover';
+    w.journal.finish('lost');
     this.audio.music('gameover', 1);
     const practice = this.testRun;
     const restore = this.restoreStage;

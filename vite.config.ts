@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { cpSync } from 'node:fs';
 import { relative } from 'node:path';
 import { defineConfig, normalizePath } from 'vite';
@@ -20,8 +21,14 @@ function publish(path: string): boolean {
   return !/^art\/(companions|enemies|player)\/.+\/sheet\.json$/.test(path);
 }
 
+function revision() {
+  try { return execFileSync('git', ['describe','--always','--abbrev=10','--dirty'], {encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim(); }
+  catch { return 'longmen'; }
+}
+
 export default defineConfig({
   base: './',
+  define: { __INK_REVISION__: JSON.stringify(revision()) },
   plugins: [{
     name: 'inksky-public',
     apply: 'build',

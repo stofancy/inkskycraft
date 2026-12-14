@@ -4,7 +4,7 @@ import type { World } from '../game/world';
 import { clamp, lerp, TAU } from '../core/math';
 import type { PaperBattle } from '../stages/paper-battle';
 import { cloudWings, crossesChain, STAGGER } from '../stages/paper-harbor';
-import { strikesRow, ROW_HALF, STAMP_RADIUS, type PaperRegister } from '../stages/paper-register';
+import { knots, strikesRow, ROW_HALF, STAMP_RADIUS, type PaperRegister } from '../stages/paper-register';
 import { artURL } from './images';
 import { drawCloudShip } from './paper-escort';
 import { drawPorterTorso } from './rescue-bridge';
@@ -309,18 +309,19 @@ function register(c:Ctx,w:World,r:PaperRegister) {
     for (const row of r.rows) if (row.part.hp>0) c.fillText(row.name,scroll.x,row.part.y+2);
     return;
   }
-  const focus = r.rows.find(row=>row.part.hp>0);
-  r.rows.forEach(({part:p,name,burnedAt},i)=>{
+  const focus = r.focus;
+  r.rows.forEach(({part:p,name,burnedAt,wetUntil},i)=>{
     const age=clamp((w.t-burnedAt)/.72,0,1);
     if (age===1) return;
     const x=scroll.x,y=p.y;
     const ready=w.brush.active&&strikesRow(y,w.brush.pts);
+    const tied = knots(p);
     c.save();
-    // 名签两端绷紧的朱绳。夺印之后松垂向外，留出完整的名字和横划轨道。
+    // 每截一印，两行各松一端。射击和横划也能逐颗拆结。
     if (age===0 && p.data.shotArmor !== undefined) {
-      const loose = r.loosened;
-      const slack = loose ? 17 : i===r.lit ? 7 : 1;
       for (const d of [-1,1]) {
+        const loose = tied < (d===1 ? 2 : 1);
+        const slack = loose ? 17 : i===r.lit ? 5 : 0;
         c.save(); c.translate(x+d*86,y); c.scale(d,1);
         c.beginPath();
         c.moveTo(27,-19); c.quadraticCurveTo(16,-10+slack,loose?12:-7,slack);
@@ -329,8 +330,9 @@ function register(c:Ctx,w:World,r:PaperRegister) {
         c.strokeStyle=loose?'#ffce67':'#ce4121'; c.lineWidth=2.5; c.stroke();
         if (!loose) {
           c.translate(-6,slack); c.rotate(Math.PI/4);
-          c.fillStyle='#9a2011'; c.fillRect(-6,-6,12,12);
-          c.strokeStyle='#f3ae65'; c.lineWidth=1.5; c.strokeRect(-4,-4,8,8);
+          c.fillStyle='#8f1b09'; c.fillRect(-9,-9,18,18);
+          c.strokeStyle=wetUntil>w.t ? ivory : '#ffc473'; c.lineWidth=2.5; c.strokeRect(-7,-7,14,14);
+          c.fillStyle=amber; c.fillRect(-2,-2,4,4);
         }
         c.restore();
       }
@@ -346,9 +348,9 @@ function register(c:Ctx,w:World,r:PaperRegister) {
       drawPorterTorso(c,r.ship.data.crew[0]);
       c.restore();
     }
-    if ((i===r.lit||ready)&&age===0) {
+    if ((i===r.lit||ready||!tied)&&age===0) {
       c.beginPath(); c.roundRect(x-84,y-26,168,52,7);
-      c.strokeStyle=ready?mint:'#d73918';
+      c.strokeStyle=ready||!tied?mint:'#d73918';
       c.lineWidth=4+Math.sin(w.t*14); c.stroke();
     }
     c.save();
@@ -357,8 +359,7 @@ function register(c:Ctx,w:World,r:PaperRegister) {
     c.fillStyle=p.hp>0?'#39180e':'#5b3022';
     c.font='bold 29px InkskyFangsong,serif'; c.fillText(name,x,y+2);
     if (p.hpFrac<1) {
-      c.fillStyle='#5020179e';
-      c.fillRect(x-ROW_HALF+2*ROW_HALF*p.hpFrac,y-23,2*ROW_HALF*(1-p.hpFrac),46);
+      meter(c,x,y+18,144,p.hpFrac,tied ? danger : mint);
     }
     c.restore();
     if (age>0) {
@@ -371,16 +372,19 @@ function register(c:Ctx,w:World,r:PaperRegister) {
         c.lineTo(edge+7*Math.sin(w.t*33+k),z-13);
         c.lineTo(edge+5,z+2); c.fillStyle=k%2?'#ee6922':'#ffce72'; c.fill();
       }
-    } else if (focus?.part===p) {
+    } else if (focus?.part===p || ready) {
       const side=w.player.x>560?-1:1;
       const k=(w.t-r.start)%1.8;
-      if (!w.brush.active) {
+      if (r.canDraw && !w.brush.active && !r.canTrace && !tied) {
         const tip=lerp(x-93,x+93,clamp((k-.28)/1.1,0,1));
         c.save(); c.globalAlpha=clamp((1.8-k)/.42,0,.85);
         c.beginPath(); c.moveTo(x-93,y+19); c.lineTo(tip,y+19); outline(c,ivory,4);
         arrow(c,tip,y+19,1,ivory); c.restore();
       }
-      message(c,ready?'松手':'横划',x+side*175,y,ready?mint:ivory);
+      if (ready || !r.canTrace) {
+        const hint = ready ? '松手' : !r.canDraw ? '开火' : !tied ? '横划除名' : wetUntil>w.t ? '墨未干' : tied===2 ? '横划削绳' : '还剩一结';
+        message(c,hint,x+side*190,y,ready||!tied ? mint : ivory);
+      }
     }
     c.restore();
   });
@@ -413,7 +417,7 @@ function register(c:Ctx,w:World,r:PaperRegister) {
   c.save(); c.setLineDash([8,11]); c.lineDashOffset=-w.t*61; ring(c,x,y,radius+13,amber); c.restore();
   meter(c,stamp.x,stamp.y-71*stamp.scaleY,116,stamp.hpFrac,danger);
   const left=r.lit===1 ? r.hoverX>x : stamp.x>450;
-  if (r.canTrace) {
+  if (r.canTrace && r.canDraw) {
     // 红圈是即将砸下的位置，笔尖要去截住上方真印。青弧和手柄描画半径一致。
     c.save(); c.translate(stamp.x,stamp.y);
     for (let i=0;i<2;i++) {
@@ -430,7 +434,7 @@ function register(c:Ctx,w:World,r:PaperRegister) {
     const around = r.canTrace && w.brush.active &&
       (w.brush.tracing || Math.hypot(path[0]-stamp.x,path[1]-stamp.y)<135);
     const hint = ready ? '松手夺印' : around ? '圈住大印' :
-      r.lit===1 ? (t>0 ? '侧移避印' : '等红圈停') : '圈印护船';
+      r.lit===1 ? (t>0 ? '侧移避印' : '等红圈停') : '截印护船';
     // 落点一侧可能停着云梭，夺印提示紧跟真印，别把玩家引去圈船。
     const edge = r.lit===1 && (left ? x<248 : x>652);
     let labelX = clamp(x+(left?-184:184),80,820);

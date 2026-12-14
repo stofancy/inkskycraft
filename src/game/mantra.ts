@@ -283,7 +283,7 @@ export class Mantra {
     const target: Enemy | null = owner.data.paperCastTarget ? owner.data.paperCastTarget(this.cast, e) : e;
     if (!target || (target !== e && (target.hp <= 0 || !this.w.targetable(target)))) return;
     hit.add(owner);
-    this.w.damage(target, points * this.cast!.power, target === e ? x : target.x, target === e ? y : target.y, true, 'ink');
+    this.w.damage(target, points * this.cast!.power, target === e ? x : target.x, target === e ? y : target.y, true, 'ink', 'mantra');
   }
 
   private targets(): Enemy[] {
