@@ -377,8 +377,7 @@ try {
   await page.evaluate(() => window.__game.world.addScore(98765));
   await key('Escape');
   await delay(300);
-  await page.click(screen + '[data-action="quit"]');
-  await page.click(screen + '[data-action="quit"]');
+  await page.click(screen + '[data-action="quit"]', { count: 2 });
   s = await state();
   assert.equal(s.state, 'title');
   assert.equal(s.hiScore, 12345);

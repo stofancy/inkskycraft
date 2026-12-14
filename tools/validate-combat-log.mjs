@@ -108,8 +108,9 @@ try {
   await page.waitForFunction(() => __game.state === 'playing');
   await page.keyboard.press('Escape');
   await page.waitForSelector(action('quit'));
-  await click('quit');
-  await click('quit');
+  // 一次发送双击。软件渲染首帧阻塞时，分两次定位可能跨过 2.5 秒的确认窗口。
+  await page.click(action('quit'), { count: 2 });
+  assert.equal(await page.evaluate(() => __game.state), 'title', '暂停双击退出后应回到标题');
   await title();
   const history = await records();
   assert.deepEqual(history.map(r => r.status), ['left', 'restart']);
