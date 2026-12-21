@@ -117,4 +117,4 @@ TypeScript + WebGL2 + Vite。运行时使用原生浏览器图形、音频和输
 
 字体许可见 [朱雀仿宋 OFL](assets/fonts/Zhuque-OFL.txt) 和 [Noto OFL](assets/fonts/Noto-OFL.txt)。
 
-项目代码与游戏美术、音乐、配音的整体授权尚未声明；公开仓库用于展示和试玩。需要转载、分发或商用时，请先联系作者。第三方字体遵循各自许可。
+项目代码与游戏美术、音乐、配音采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)。第三方字体遵循各自许可。
