@@ -100,6 +100,8 @@ class ShotHit extends Exhibit:
 
 	func play(at: Vector2) -> void:
 		_t = 0.0
+		# 自机最低只能到战场底边，铜风筝再往下，火羽就从它头上飞过去了。
+		at.y = minf(at.y, 1030.0)
 		g.pin(_kite, at)
 		_ship.position = Vector2(clampf(at.x, Player.MIN_X, Player.MAX_X), minf(at.y + 420.0, Player.MAX_Y))
 
@@ -167,6 +169,8 @@ class Muzzle extends Exhibit:
 		_kite.call(&"_fire")
 
 	func _hover(p: Vector2) -> void:
+		# 铜风筝只在战场中间一块开火（见 kite.gd），点到边上就把它收回来。
+		p = p.clamp(Vector2(80.0, 60.0), Vector2(820.0, 680.0))
 		_kite.call(&"setup_hover", p.x, p.y, INF)
 		_kite.position = p
 
@@ -212,6 +216,7 @@ class Graze extends Exhibit:
 		title = "擦弹"
 		period = 0.3
 		home = Vector2(450.0, 700.0)
+		room = Vector2(46.0, 50.0)
 		look = "敌弹贴着机身飞过、没有打中，机身旁迸出几点白金色的火星。火星很细，切到慢放更容易看清。战斗里还会涨一点墨量。"
 		how = "机身中心外面有一个比命中范围大得多的圈，敌弹进圈就算擦弹，每颗只算一次。火星取自常驻的粒子池。"
 		terms = [["擦弹", "Graze"], ["判定范围", "Hitbox"]]
@@ -228,7 +233,8 @@ class Graze extends Exhibit:
 		_side = -_side
 		var kind: int = EnemyBullets.RICE if _side > 0.0 else EnemyBullets.PETAL
 		var tint: Color = EnemyBullets.CYAN if _side > 0.0 else EnemyBullets.MAGENTA
-		g.bullets.fire(at + Vector2(BESIDE * _side, -460.0), PI * 0.5, 190.0, kind, tint, 0.0, 4.2)
+		# 发弹点最高到画面上沿外一点：再高会被当成出界，一发出来就被清掉。
+		g.bullets.fire(Vector2(at.x + BESIDE * _side, maxf(at.y - 460.0, -40.0)), PI * 0.5, 190.0, kind, tint, 0.0, 4.2)
 
 	func tick(_delta: float) -> void:
 		if g.bullets.graze_circle(_ship.position, Player.GRAZE_RADIUS) > 0:
@@ -488,6 +494,8 @@ class Glow extends Exhibit:
 		g.player_fires = true
 
 	func play(at: Vector2) -> void:
+		# 对比用的爆炸放在点击处下方，铜风筝太靠下它就出画面了。
+		at.y = minf(at.y, 900.0)
 		g.pin(_kite, at)
 		_ship.position = Vector2(clampf(at.x, Player.MIN_X, Player.MAX_X), minf(at.y + 420.0, Player.MAX_Y))
 		g.bullets.clear_all()

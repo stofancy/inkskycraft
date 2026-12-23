@@ -148,6 +148,8 @@ func _process(delta: float) -> void:
 		replay()
 	items[index].tick(delta)
 	if player != null:
+		# 陈列用的自机不听方向键，位置由当前这一项摆。执笔那边每帧会把这个开关放开，所以这里每帧都要设。
+		player.steering_brush = true
 		player.tick(delta)
 	for e: Enemy in enemies:
 		e.tick(delta)

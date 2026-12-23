@@ -646,7 +646,8 @@ func _sync_cursor() -> void:
 	# 换场时旧战场先离开场景树，随后才收到状态变化的通知。
 	if not is_inside_tree():
 		return
-	var hide: bool = _mouse_used and Game.state == &"play" and not get_tree().paused
+	# 只用键盘或手柄玩时也收起：不然系统箭头整局停在战场上，压着子弹和敌机。
+	var hide: bool = Game.state == &"play" and not get_tree().paused
 	var mode: Input.MouseMode = Input.MOUSE_MODE_HIDDEN if hide else Input.MOUSE_MODE_VISIBLE
 	if Input.mouse_mode != mode:
 		Input.mouse_mode = mode
