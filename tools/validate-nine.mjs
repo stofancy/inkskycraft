@@ -310,6 +310,8 @@ try {
     assert.equal(entry.seed,1745);
     assert.match(await page.$eval(panel+' aside',el=>el.textContent),entry.gold?/招谱描金/:/新招入谱/);
     await shot('11-award');
+    // 整局在一次调用里推完，浏览器还没画出结算面板。立刻点会落空，留出实际出画的时间。
+    await new Promise(r=>setTimeout(r,300));
     await tap(book);
     assert.equal(await page.$eval(pair(0)+' i',el=>el.textContent),entry.gold?'金':'印');
     await shot('12-practice');
