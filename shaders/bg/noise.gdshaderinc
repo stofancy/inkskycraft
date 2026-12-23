@@ -62,5 +62,29 @@ float paper_k(vec2 fp) {
 	float grain = vnoise(fp * 1.7);
 	return 0.93 + 0.10 * mott + 0.05 * fib + 0.03 * (grain - 0.5);
 }
-// 墨的吸收：c 是纸色，t 是墨色，d 是浓度。
-vec3 absorb(vec3 c, vec3 t, float d) { return c * pow(t, vec3(d)); }
+// 纸色：晨光 0 是冷白的熟宣，1 是带一点暖的生宣。两端都是近白的纸，中间不会混出橄榄色。
+vec3 paper_of(float dawn) { return mix(hexc(0xdbddd9), hexc(0xf0e3cb), dawn); }
+
+// 谷雾：p 处的山石、水、松枝被它前面的雾遮住多少，0..1。雾伏在谷底，越高越薄，缓缓横移。
+// 引擎的体积雾按左右上下对称的视锥推算位置，而这里的镜头是斜切视锥，雾会整体错开一千多单位，所以自己算。
+float valley_mist(vec3 p, float time, float amount) {
+	float thick = smoothstep(165.0, 10.0, p.z);
+	if (thick <= 0.0) return 0.0;
+	// 视线从 p 往镜头走是往南斜着升高的，取它穿过雾层中部的位置：雾和山有前后，卷动时会错开
+	vec2 m = vec2(p.x, p.y - 0.875 * 0.5 * max(150.0 - p.z, 0.0));
+	// 雾团又大又缓，斜着铺：噪声的格子若和画面横竖对齐，浓淡会在一条横线上一起变，河像被拦腰截成两段。
+	m = rot2(0.6) * m;
+	m += 90.0 * vec2(vnoise(m * 0.009 + 3.0), vnoise(m * 0.009 + 11.0));
+	float n = fbm(vec2(m.x * 0.0030 + time * 0.030, m.y * 0.0046 + p.z * 0.003), 2) / 0.75;
+	return (1.0 - exp(-amount * thick * (0.22 + 1.25 * smoothstep(0.22, 0.86, n)))) * 0.88;
+}
+
+// 爆炸的光给纸面罩的颜色。淡底再加光只会泛白，所以是乘上去：近处的纸、石、墨线一起染成火色，深浅关系还在。
+// att 是引擎给的衰减（灯的 omni_attenuation 设为 0，只剩一个到作用半径为止的平顶窗），这里反解出离灯的远近，换成柔和的光斑。
+vec3 flash_tint(vec3 light_color, float att, float gain) {
+	float d = sqrt(sqrt(max(1.0 - sqrt(clamp(att, 0.0, 1.0)), 0.0)));
+	vec3 e = light_color / PI * (gain * (1.0 - d) * (1.0 - d));
+	float top = max(e.r, max(e.g, e.b));
+	// 开方把颜色冲淡一档：火光染在纸上是琥珀色，原色乘上去会发粉
+	return mix(vec3(1.0), pow(e / max(top, 1e-4), vec3(0.5)) * vec3(1.12, 1.06, 1.0), 1.0 - exp(-top));
+}
