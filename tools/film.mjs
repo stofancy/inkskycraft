@@ -116,6 +116,7 @@ function setup(o) {
     f.act?.(g,w,f,key);
     g.input.poll(); g.update(1/60); frames++;
     if (alive && !p.alive) hits++;
+    if (p.lives<3) p.lives = 3; // 量数值要打完全程，挨打次数另外记
     alive = p.alive;
   }, start:undefined,
   ready() { for (let i=0; i<1800 && !w.bossE; i++) f.step(); f.start = w.t; },
@@ -130,15 +131,17 @@ function setup(o) {
   },
   async play() {
     f.ready();
-    const rows = []; let row, last;
+    const rows = []; let row, last, clock = w.t, stuck = 0;
     while (w.bossE && frames<60*600) {
       f.step();
+      if (w.t===clock) { if (++stuck>900) { rows.push({停在:g.state, n:1, h0:hits}); break; } continue; }
+      clock = w.t; stuck = 0;
       const b = w.bossE, ph = w.fightingBoss ? b?.data.phase : undefined;
       if (b && ph!==undefined && (ph!==last || !row)) { row = {首领:b.def.sprite, 段:ph, 秒:0, 弹均:0, 弹峰:0, 挨打:0, n:0, h0:hits}; rows.push(row); }
       last = ph;
       if (row && ph!==undefined) { const c = w.bulletCount(); row.n++; row.弹均 += c; row.弹峰 = Math.max(row.弹峰,c); row.挨打 = hits-row.h0; }
       if (frames%600===0) await new Promise(r=>setTimeout(r,0));
     }
-    return rows.map(({n,h0,...r}) => ({...r, 秒:Math.round(n/6)/10, 弹均:Math.round(r.弹均/n)}));
+    return rows.map(({n,h0,...r}) => r.停在 ? r : ({...r, 秒:Math.round(n/6)/10, 弹均:Math.round(r.弹均/n)}));
   }};
 }

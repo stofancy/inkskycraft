@@ -12,6 +12,7 @@ import { RS } from '../gl/ribbons';
 import { inkStroke } from '../gl/ink-stroke';
 import { brushImpact, cutPower, salvoTarget, type Enemy } from './enemy';
 import type { World } from './world';
+import type { BossActor } from '../stages/boss-kit';
 import { BANKS, DECK } from './ink-trial';
 import { PLAY_H, PLAY_W } from '../types';
 
@@ -199,6 +200,8 @@ export class Brush {
       if (d.bloom!==undefined && d.charging) return [e.x,e.y-88,88];
       const pen = d.cue === 'paper' && (d.paperPen ?? d.pillarPen ?? d.perchPen);
       if (pen) return pen(left);
+      const own = (d.actor as BossActor | undefined)?.pen?.(left);
+      if (own) return own;
       if (d.cue === 'firstArt') return firstArtOrigin(this.w, left);
       if (d.cue === 'convoy' && d.axle) return [left ? d.axle.right : d.axle.left, d.axle.y];
       if (d.cue === 'gate') {

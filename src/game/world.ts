@@ -7,6 +7,7 @@ import { PK } from '../gl/particles';
 import { drawSpirit, stepSpirit } from '../art/nine-spirits';
 import { drawDragonRig } from '../art/dragon-rig';
 import { bossParts } from '../art/boss-rig';
+import type { BossActor } from '../stages/boss-kit';
 import { workshopFrame } from '../art/workshop';
 import { tideBeat, turningTide } from '../art/turning-tide';
 import { RS } from '../gl/ribbons';
@@ -171,11 +172,14 @@ export class World implements G {
 
   // Boss 显示
   private bossE: Enemy | null = null;
+  /** 自己画战场和身体的首领。 */
+  private get actor(): BossActor | undefined { return this.bossE?.data.actor; }
   get fightingBoss() { return this.bossPhaseLimit > 0; }
   // 放线时纸龙还在近景，等它掠过才自动起枪。手动射击仍由玩家决定。
   get canAutoFire(): boolean {
     const paper = this.bossE?.data.paperBattle;
-    return this.enemies.length > 0 && (!paper || paper.enabled);
+    const actor = this.actor;
+    return this.enemies.length > 0 && (!paper || paper.enabled) && (!actor || actor.ready);
   }
   get activeBossPhase(): number { return this.bossE?.data.phase ?? 1; }
   private releaseBomb = 0;
@@ -1053,6 +1057,8 @@ export class World implements G {
       r.relief.detach(age,side,part.id,()=>bossParts[part.def.sprite](r.relief,part,1,at));
     }
     if (dragon) drawDragonRig(r,dragon,this.arrival?.progress ?? 0);
+    const actor = this.actor;
+    actor?.draw(r);
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       if (e.dead) continue;
@@ -1068,6 +1074,8 @@ export class World implements G {
       const cr = e.tint[0] * (sealed ? 1.3 : 1), cg = e.tint[1] * (sealed ? 0.35 : 1), cb = e.tint[2] * (sealed ? 0.3 : 1);
       if (this.nine && e.def.sprite.startsWith('guard_')) {
         drawSpirit(r,e,ex,ey,sx,sy,cr,cg,cb,glow,this.brush.reducedMotion);
+      } else if (e.data.staged) {
+        // 由首领自己画，这里只留伤痕。
       } else if (e.def.ground) {
         if (dragon && e.data.paperCover) continue; // 浮岛和悬桥由纸龙场景绘制，断口跟随碰撞。
         r.ground.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
@@ -1165,6 +1173,7 @@ export class World implements G {
     this.mantra.draw();
     this.riposte.draw(r);
     this.grazeBurst.draw(r);
+    actor?.front?.(r);
     this.brush.draw(r, this.real);
     for (let fi = 0; fi < this.forces.length; fi++) {
       const f = this.forces[fi];
@@ -1218,7 +1227,7 @@ export class World implements G {
       phasesLeft: this.bossPhases + (active ? 0 : 1),
       timerKind: tide ? 'tide' : this.nine ? 'offer' : b.data.objective ? 'objective' : b.data.offer ? 'offer' : 'survive',
       timer: tide ? tide.remaining : active ? this.bossPhaseLimit - this.bossPhaseT : undefined,
-      hint: tide ? hint : this.brush.counterHint(b,hint) ?? hint,
+      hint: b.data.actor ? undefined : tide ? hint : this.brush.counterHint(b,hint) ?? hint,
     };
   }
 
@@ -1640,6 +1649,16 @@ export class World implements G {
       while (this.inheriting) yield;
       return;
     }
+    const actor: BossActor | undefined = e.data.actor;
+    if (actor?.farewell) {
+      this.brush.interrupt();
+      this.forces.length = 0;
+      while (this.mantra.cast) yield;
+      if (e.data.brokePhase) this.rewardBoss(e);
+      yield* actor.farewell(!!e.data.brokePhase);
+      this.remove(e);
+      return;
+    }
     if (e.data.writ) {
       this.brush.interrupt();
       while (this.mantra.cast) yield;
@@ -1724,7 +1743,7 @@ export class World implements G {
     e.phaseLock = true;
     this.bossPhaseT = 0;
     this.bossPhaseLimit = opts.time ?? 60;
-    if (opts.name && !e.data.paperBattle) this.ui.caption('', opts.name, 2.5);
+    if (opts.name && !e.data.paperBattle && !e.data.actor) this.ui.caption('', opts.name, 2.5);
     this.journal.open(e, opts.name ?? '');
     const scope = new Scope(e.scope);
     scope.run(body());
@@ -1752,11 +1771,12 @@ export class World implements G {
       this.player.ink = Math.min(1, this.player.ink + .3);
       this.addScore(15000);
       this.ui.popup(e.x, e.y + 88, '击破 +15,000', 'chain');
-    } else if (!e.data.offer && !e.data.paperBattle) {
+    } else if (!e.data.offer && !e.data.paperBattle && !e.data.actor) {
       this.ui.popup(e.x, e.y + 88, e.data.objective ? '敌方停火' : '撑过攻势', 'info');
     }
     if (this.bossPhases > 0 && broken) {
       if(e.data.paperBattle) e.data.paperBattle.loosen();
+      else if(e.data.actor?.loosen) e.data.actor.loosen();
       else {
         this.audio.sfx('boss_phase');
         this.fx.explosion(e.x, e.y, 'l');

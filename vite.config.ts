@@ -15,7 +15,7 @@ const sourceArt = new Set([
 
 const mantraArt = new Set(MANTRA_ART);
 function publish(path: string): boolean {
-  if (path.startsWith('art/bosses/ch1/') && !/^art\/bosses\/ch1\/(zhilong3|register|long-scroll|peacock)(\/|$)/.test(path)) return false;
+  if (path.startsWith('art/bosses/ch1/') && !/^art\/bosses\/ch1\/(zhilong3|register|long-scroll|peacock|tongque)(\/|$)/.test(path)) return false;
   if (path.startsWith('art/lettering/') && path !== 'art/lettering/mantra' && !mantraArt.has(path)) return false;
   if (sourceArt.has(path) || /^art\/[^/]+\/(ASSETS|PROMPTS)\.md$/.test(path)) return false;
   // bindActorSheet 已登记角色帧信息；tools/anim.html 的两版画廊仍须读取 art/sheets 下的 JSON。

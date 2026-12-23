@@ -20,6 +20,7 @@ import { GpuTimer, Lights, Scene3D, SceneTargets } from './scene3d';
 import { SpriteRenderer, type SpriteLayer } from './sprites';
 import { Relief } from './relief';
 import { PaintedGorge, type GorgeView } from './painted-gorge';
+import { Arena, Pictures, type ArenaView } from './arena';
 import { ThunderSystem } from './thunder';
 import { LeichiSystem } from './leichi';
 import { ElementalVfx } from './elemental-vfx';
@@ -58,6 +59,10 @@ export class Renderer {
   relief!: Relief;
   private gorge!: PaintedGorge;
   gorgeView?: GorgeView;
+  /** 首领自己的手绘战场。首领每帧写一次，画完清空。 */
+  arena?: ArenaView;
+  pictures!: Pictures;
+  private arenas!: Arena;
   bullets!: BulletRenderer;
   ribbons!: RibbonRenderer;
   fluid!: Fluid;
@@ -146,7 +151,7 @@ export class Renderer {
     gl.getExtension('EXT_float_blend');
     gl.getExtension('OES_texture_float_linear');
     this.gl = gl;
-    this.atlas = new Atlas(gl, id => /^(e|b|m|s2|s3|pipeline)_/.test(id) || /^pd-(head|body|claw|tail|register|stamp)$/.test(id));
+    this.atlas = new Atlas(gl, id => /^(e|b|m|s2|s3|pipeline)_/.test(id) || /^pd-(head|body|claw|tail|register|stamp)$/.test(id) || /^boss-/.test(id));
   }
 
   gpuName(): string {
@@ -180,6 +185,8 @@ export class Renderer {
     const sharedDepth = new DepthTarget(gl);
     this.relief = new Relief(gl, this.atlas, sharedDepth);
     this.gorge = new PaintedGorge(gl, this.atlas);
+    this.pictures = new Pictures(gl);
+    this.arenas = new Arena(gl, this.pictures);
     this.bullets = new BulletRenderer(gl);
     this.ribbons = new RibbonRenderer(gl);
     const ultra = this.quality === 'ultra';
@@ -402,7 +409,9 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     if (tm && tm.only === 'bg') tm.begin('bg');
     const paper=this.gorgeView;
     this.gorgeView=undefined;
-    const valley=paper && paper.entrance>=.102 && paper.opacity===1;
+    const arena=this.arena;
+    this.arena=undefined;
+    const valley=(paper && paper.entrance>=.102 && paper.opacity===1) || (arena && this.arenas.covers(arena));
     if (P.s3) {
       const lightTex = this.collectLights(time, real);
       if (!valley) P.s3.render(this.scene, {
@@ -416,6 +425,12 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
           gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
         }
         this.gorge.draw(paper,lightTex,this.lightBufK);
+      }
+      if (arena) {
+        this.scene.bind();
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+        this.arenas.draw(arena,lightTex,this.lightBufK);
       }
       this.lights.endFrame();
     } else {
@@ -477,7 +492,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.impact.draw(time, this.scene);
     S.draw(this.items);
     // 10. 前景（云、雨）
-    if (P.fg && !paper) {
+    if (P.fg && !paper && !arena) {
       this.setBgUniforms(P.fg, this.scene.w, this.scene.h, time, scroll, beat, bgFlash);
       fullscreen(gl);
     }
