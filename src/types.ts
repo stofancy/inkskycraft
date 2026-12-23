@@ -140,6 +140,7 @@ export interface HudState {
   freeBridge?: boolean;
   bombBlocked?: boolean;
   growth?: { brush: number; bomb: number; talents: number };
+  inkScore?: Record<WeaponColor, number>;
   combo?: string;
   activeMoves?: { feedback: string; history: string; quickId?: string; guardPending?: boolean; moves: { id: string; name: string; input: string; cost: number; cooldown: number; available: boolean }[] };
   challenge?: { title: string; hint: string; action: 'bomb' | 'focus'; remaining: number; duration: number } | null;

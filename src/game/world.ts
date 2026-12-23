@@ -39,6 +39,7 @@ import { CompanionSystem } from './companion';
 import { ComboSystem } from './combos';
 import { ShopSystem } from './shop';
 import { Roll } from './roll';
+import { InkScore } from './ink-score';
 import { MoveSystem } from './moves';
 import { fieldGoal } from './field-goal';
 
@@ -111,6 +112,8 @@ export class World implements G {
   readonly moves: MoveSystem;
   readonly shop: ShopSystem;
   readonly roll = new Roll(this);
+  readonly inkScore = new InkScore();
+  onInkScore: (bossName: string) => void = () => {};
   challengeState: (ChallengeOpts & { remaining: number; result: boolean | null; elapsed: number }) | null = null;
   restLabel = '';
   onMilestone: (label: string) => void = () => { this.restLabel = ''; };
@@ -302,6 +305,7 @@ export class World implements G {
     this.combos.resetRun();
     this.moves.resetRun();
     this.shop.resetRun();
+    this.inkScore.resetRun();
   }
 
   resetScore(): void {
