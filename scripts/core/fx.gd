@@ -325,7 +325,7 @@ func graze(pos: Vector2) -> void:
 ## 自机坠毁。
 func player_death(pos: Vector2) -> void:
 	explode(pos, &"l", &"death")
-	screen_flash(0.6, Color(1.0, 0.3, 0.2))
+	screen_flash(0.42, Color(1.0, 0.24, 0.12))
 	_aberration = 1.0
 
 
