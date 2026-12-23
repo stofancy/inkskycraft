@@ -357,6 +357,20 @@ static func get_demo(demo_name: String) -> Array:
 				_call(10.7, "shot", ["low_a"]), _call(11.0, "shot", ["low_b"]), _call(11.3, "shot", ["low_c"]), _call(11.7, "shot", ["low_d"]),
 				_call(12.2, "status", ["低墨长笔之后"]),
 			]
+		"dry_key":
+			# 墨见底时按住 C 加方向键：飞机不该动；一直按着，墨回够了应当就地起笔。
+			ev = [
+				{"t": 3.0, "do": "call", "node": "/root/Game", "method": "set_ink", "args": [0.02]},
+				_call(3.05, "status", ["墨见底"]),
+				_call(3.1, "key", [KEY_C, true]), _call(3.15, "key", [KEY_RIGHT, true]),
+				_call(3.6, "status", ["按住C+右 0.5 秒"]),
+				_call(4.5, "status", ["按住 1.4 秒"]), _call(6.0, "status", ["按住 2.9 秒"]),
+				_call(7.5, "status", ["按住 4.4 秒"]), _call(9.0, "status", ["按住 5.9 秒"]),
+				_call(9.1, "key", [KEY_RIGHT, false]), _call(9.1, "key", [KEY_C, false]),
+				_call(9.6, "status", ["松开后"]),
+				_call(9.7, "key", [KEY_RIGHT, true]), _call(10.2, "key", [KEY_RIGHT, false]),
+				_call(10.3, "status", ["不按C只按右 0.5 秒"]),
+			]
 		"kb":
 			# 键盘执笔：从自机处向上、再向右、再向左上。
 			ev = [

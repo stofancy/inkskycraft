@@ -70,6 +70,8 @@ var _moved_at: float = 0.0
 var _since: float = 0.0
 ## 上一次提示「墨不足」的时刻（真实秒）。
 var _dry_said_at: float = -10.0
+## 执笔键按着、但因为墨不够还没起成笔。
+var _key_wait: bool = false
 var _quiet_in: float = 0.0
 var _nib: Vector2 = Vector2.ZERO
 var _grace_cd: float = 0.0
@@ -182,21 +184,30 @@ func tick(delta: float) -> void:
 	_grace_cd = maxf(0.0, _grace_cd - rdt)
 	if not active:
 		var by_key: bool = Input.is_action_just_pressed(&"brush")
-		if _press_pending or by_key:
+		var key_held: bool = Game.state == &"play" and Input.is_action_pressed(&"brush")
+		if not key_held:
+			_key_wait = false
+		if _press_pending or by_key or (_key_wait and _can_start()):
 			if _can_start():
 				if _press_pending:
 					_start(_press_at, true)
 				else:
+					_key_wait = false
 					_mouse_used = false
 					_start(stage.player.position, false)
 			elif Game.state == &"play":
 				Audio.play(&"menu_back", 0.5)
 				_pointer_down = false
+				# 按着执笔键没起成笔：先等着，墨够了就地起笔。
+				_key_wait = by_key or _key_wait
 				# 墨不够起笔：在落笔处（按键起笔则在自机上方）冒一行字，免得以为没按上。
 				if stage != null and stage.player.alive and Game.ink < Game.MIN_INK and Clock.real_time - _dry_said_at > 0.9:
 					_dry_said_at = Clock.real_time
 					var where: Vector2 = _clamp_field(_press_at) if _press_pending else stage.player.position + Vector2(0.0, -64.0)
 					Fx.popup(where + Vector2(0.0, -30.0), "墨不足", DRY_TEXT_COLOR)
+		# 按着执笔键时飞机不动，哪怕这一笔没起成或者已经收了：同一个手势不能一会儿推笔尖、一会儿开飞机。
+		if not active and stage != null and is_instance_valid(stage.player):
+			stage.player.steering_brush = key_held
 	_press_pending = false
 	if active:
 		_t += rdt
