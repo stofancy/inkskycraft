@@ -319,8 +319,13 @@ export type Sfx =
   | `move:${MoveId}`;
 
 export type MusicId =
-  | 'title' | 'stage1' | 'stage2' | 'stage3' | 'raid' | 'paper' | 'edict' | 'ashes' | 'race'
-  | 'boss' | 'mirage' | 'kun' | 'finalboss' | 'clear' | 'gameover' | 'ending';
+  | 'title' | 'stage1' | 'stage1b' | 'stage2' | 'stage3' | 'stage4'
+  | 'raid' | 'paper' | 'edict' | 'ashes' | 'race'
+  | 'boss' | 'boss-zhilong' | 'boss-tongque-2' | 'boss-shen' | 'boss-shen-2'
+  | 'boss-leigong' | 'boss-leigong-2' | 'boss-kun' | 'boss-peng' | 'boss-clear'
+  | 'mirage' | 'kun' | 'finalboss'
+  | 'interlude' | 'rest' | 'fall' | 'warning'
+  | 'clear' | 'gameover' | 'ending';
 
 export interface BeatInfo {
   /** 当前小节内的拍位置（整数拍 + 小数）。 */
