@@ -11,7 +11,7 @@ import type { Co } from '../core/tasks';
 import { Clock } from '../core/tasks';
 import { RS } from '../gl/ribbons';
 import { BODY_K, PENG_ARENA } from '../art/bosses/peng';
-import { drawBlades, drawGale, drawGusts, drawLantern, drawLift, drawPeng, drawSun, drawTufts, drawWash, shadePeng } from './boss-peng-draw';
+import { STREETS, drawBlades, drawCity, drawGale, drawGusts, drawLantern, drawLift, drawMist, drawPeng, drawSun, drawTufts, drawWash, shadePeng } from './boss-peng-draw';
 import { Glide, PI, Strokes, TAU, clamp01, mix, shareHealth, slam, smooth, sweep, turn, type BossActor } from './boss-kit';
 import { PengRig, QUILLS } from './boss-peng-rig';
 import { FLUFF, Winds, curve, type Blade } from './boss-peng-wind';
@@ -52,7 +52,7 @@ class PengBattle implements BossActor {
   private rings:{x:number;y:number;at:number;power:number}[]=[];
   private was:Point[]=[]; private wasClaw:Point[]=[];
   private clawing=false;
-  private opacity=1; private flash=0;
+  private flash=0;
   private split?:{age:number;angle:number};
   /** 最后一笔留在画面上的光。 */
   private cut?:{pts:number[];at:number};
@@ -61,6 +61,13 @@ class PengBattle implements BossActor {
   private answered?:{angle:number;pts:number[]};
   private lanterns:{x:number;y:number;to:number;at:number;size:number}[]=[];
   private hidden=false;
+  truce=false;
+  /** 收场时驮上来的天城，和天光转暖到几分。 */
+  private city?:{x:number;y:number;scale:number;lamps:number[]};
+  private carrying=false;
+  private dawn=0;
+  /** 底图没到之前盖住旧布景的雾。 */
+  private mist=0; private seen=0;
   private ended=false;
 
   constructor(private readonly g:G,private readonly e:Enemy) {
@@ -70,6 +77,7 @@ class PengBattle implements BossActor {
     this.winds.struck=b=>this.struck(b);
     this.winds.seek=(x,y,dir)=>this.seek(x,y,dir);
     this.stage=e.data.startPhase??1;
+    void w.r?.pictures?.load(PENG_ARENA);
     e.data.actor=this; e.data.staged=true;
     e.invulnerable=true;
     this.glide.place(450,250);
@@ -443,13 +451,29 @@ class PengBattle implements BossActor {
    * 遮日：飞到太阳前面，天黑下来，影子在云上越来越大，再顺着影子扑下来。
    * 它羽翼底下的云柱往上冲，飞进去就被托到它额前，令牌近在眼前。飞不进去就往两边躲。
    */
+  /** 翅尖往下洒一排羽弹。keep 附近空着，那是云柱要起来的地方。 */
+  private sow(from:number,v:number,keep?:number) {
+    const {rig,g,w}=this;
+    for(const s of SIDES) for(let i=from;i<QUILLS;i+=2) {
+      const {tip}=rig.tip(s,i), x=tip.x;
+      if(x<12 || x>888 || rig.wings[s<0?0:1].quill[i].lost || (keep!==undefined && Math.abs(x-keep)<96)) continue;
+      rig.wings[s<0?0:1].quill[i].lit=1;
+      g.shoot(x,inside(tip.y,70,420),PI/2+s*.05,v+(i-from)*7,{shape:'needle',color:'gold',size:10});
+    }
+    w.sfx('boss:paper_swift',{vol:.4});
+  }
+
   private *eclipse(o:{hold?:number;fall?:number}={}):Co {
     const {w,rig,want,sun}=this, p=w.player, hold=o.hold??1.55, fall=o.fall??.8;
     this.act('遮日');
     this.idle=.2; want.x=sun.x; want.y=sun.y+6; want.loom=.86;
     for(const q of this.pose) { q.lift=-.16; q.reach=.12; }
     w.sfx('boss:wingbeat',{vol:.7}); w.sfx('boss:inhale',{vol:.7});
-    yield* this.over(.95);
+    const more=this.stage>2;
+    let drop=.2;
+    // 掠向太阳的路上，翅尖一排一排往下洒羽弹。
+    yield* this.over(.95,(_,dt)=>{ if((drop-=dt)<=0) { drop=more ? .19 : .24; this.sow(1+Math.round(drop*100)%2,185); } });
+    drop=.15;
     const s=this.shade={x:p.x,y:800,scale:.55,alpha:0};
     w.sfx('boss:bind_sky',{vol:.55});
     yield* this.over(hold,(u,dt)=>{
@@ -459,6 +483,7 @@ class PengBattle implements BossActor {
       this.lift=smooth((u-.3)*2.4);
       for(const q of this.pose) q.lift=-.16-.5*smooth((u-.6)*2.5);
       want.loom=.86+.06*Math.sin(u*9)*(1-u);
+      if(u<.8 && (drop-=dt)<=0) { drop=more ? .27 : .34; this.sow(more ? 0 : 1,205,s.x); }
     });
     // 扑下来。翅膀半收，越近越大。
     const x0=rig.x, y0=rig.y, y1=640;
@@ -496,7 +521,21 @@ class PengBattle implements BossActor {
     want.loom=HOVER; want.x=450; want.y=PERCH;
     for(const q of this.pose) q.lift=.5;
     w.sfx('boss:wingbeat',{vol:.7});
-    yield* this.over(.7);
+    if(caught) yield* this.over(.7);
+    else {
+      // 扑空了，翻身往回拉，两边翅膀一先一后甩出一面扇子。
+      const first:Side=p.x<rig.x?-1:1;
+      for(const [k,side] of [first,-first as Side].entries()) {
+        const a=side<0?0:1;
+        want.angle=side*.34; rig.wings[a].snap=3.2; this.pose[a].lift=.75; this.pose[1-a].lift=-.5;
+        yield* this.over(.34);
+        const q=rig.along(side,2.2,60), n=more ? 11 : 9;
+        for(const j of more ? [0,1] : [0]) this.g.fan(q.x,q.y,this.g.aim(q.x,q.y)+j*.07,n,1.5,205+k*20-j*42,{shape:'petal',color:'amber',size:10});
+        w.sfx('boss:wingbeat',{vol:.8,pan:side*.4});
+      }
+      want.angle=0;
+      yield* this.over(.2);
+    }
     this.biting=true;
     this.relax();
   }
@@ -618,9 +657,9 @@ class PengBattle implements BossActor {
     while(true) {
       yield* this.cross(5,395);
       yield* this.over(.4);
-      this.spit(7,1.3,190);
+      this.spit(9,1.5,190);
       yield* this.over(.4);
-      this.spit(6,1.1,215);
+      this.spit(8,1.3,215);
       yield* this.over(.35);
       yield* this.rake({drag:320,track:.55,hold:.22});
       yield* this.whirl(8,400);
@@ -699,9 +738,8 @@ class PengBattle implements BossActor {
   private *finale():Co {
     const {w,g,rig,want,sun,winds}=this, p=w.player;
     this.stage=3; this.armed(false);
-    // 从这里起停火，泼墨和招式也收住，手里只留一支笔。世界只认化鹏交接这一个标志，
-    // 时刻给负数，交接的水浪和声音都不会出来。
-    this.e.data.metamorph={elapsed:-9,kun:{data:{tideAt:-9}}};
+    // 从这里起停火，泼墨和招式也收住，手里只留一支笔。
+    this.truce=true;
     winds.clear(); w.clearBullets(true); this.reset(); this.biting=false; this.cracks=3;
     // 爬回太阳里去。
     w.music(null,1.1);
@@ -805,57 +843,81 @@ class PengBattle implements BossActor {
   // ───── 收场 ─────
 
   *farewell(_won:boolean):Co {
-    const {w,g,rig,want}=this, n=inside(g.rescued,0,5), live=this.live();
-    // 战斗的协程已经收了，这里自己一帧帧推着身子走。
-    const step=function*(co:Co):Co { while(!co.next().done) { live.next(); yield; } };
-    this.armed(false); w.stageSealed=true;
-    this.winds.clear(); this.reset(); this.biting=false; this.dusk=this.heat=this.stage=0; this.hidden=true;
-    // 云散开，天城就在底下，正往下坠。
-    g.bg(0,.15); g.bg(3,0); g.bg(5,0); g.bg(6,1); g.bg(7,0);
-    yield* step(this.over(1.7,u=>{ this.opacity=1-smooth(u); }));
-    g.caption('衡天','鹏走了，没有东西托着天城，它要掉下去了。',3);
-    w.sfx('boss:bridge_break',{vol:.6});
-    yield* step(this.over(2.5));
-    if(n) {
-      g.caption('小满','没有掉。你看下面，家家都把灯点起来了。',3);
-      const r=w.fx.rng;
-      for(let i=0;i<n;i++) {
-        const x=90+180*i;
-        for(let k=0;k<13;k++) this.lanterns.push({x:x+(r.next()-.5)*150,y:1240+r.next()*130,to:812+r.next()*150,at:w.t+k*.07,size:.7+.6*r.next()});
-        w.sfx('lamp',{vol:.7,pan:(x-450)/500});
-        yield* step(this.over(.34));
-        g.bg(5,i+1,.7);
+    const {w,g,rig,want}=this, n=inside(g.rescued,0,5), live=this.live(), p=w.player;
+    // 战斗的协程已经收了，这里自己一帧帧推着身子走。天色从头到尾慢慢转成晨光。
+    const step=function*(this:PengBattle,co:Co):Co {
+      while(!co.next().done) {
+        live.next();
+        this.dawn=Math.min(1,this.dawn+Clock.dt/8.5);
+        const c=this.city;
+        // 城晚身子半拍，坐在它背上。
+        if(c && this.carrying) { c.x=toward(c.x,rig.x,9,Clock.dt); c.y=rig.y-62*rig.loom; }
+        yield;
       }
-      w.sfx('boss:light_street',{vol:.8});
-      g.bg(7,1,1.8);
-      yield* step(this.over(1.5));
-      g.caption('掌门',n===5 ? '五条街的灯都亮着，天城让他们稳稳地托住了。' : `下城有${'零一两三四'[n]}条街点着灯，天城让他们托住了。`,3);
+    }.bind(this);
+    this.armed(false); w.stageSealed=true; this.truce=true;
+    this.winds.clear(); this.reset(); this.biting=false; this.dusk=this.heat=this.stage=0; this.hidden=true;
+    const {sun}=this, sx=sun.x, sy=sun.y;
+    yield* step(this.over(.9));
+    g.caption('衡天','鹏走了，没有东西托着天城，它要掉下去了。',2.6);
+    w.sfx('boss:bridge_break',{vol:.55});
+    yield* step(this.over(2.3,u=>{ sun.x=mix(sx,450,smooth(u)); sun.y=mix(sy,226,smooth(u)); }));
+    // 它从云底下绕回来，把整座城驮在背上托起来。
+    this.hidden=false; this.carrying=true;
+    const city=this.city={x:450,y:1700,scale:.7,lamps:[0,0,0,0,0]};
+    Object.assign(want,{x:450,y:1660,loom:1.16,angle:0,rate:3}); this.glide.place(450,1660); this.glide.cut(); rig.loom=1.16; rig.angle=0; this.place();
+    this.idle=0;
+    let beat=0;
+    const flap=(dt:number,vol:number)=>{
+      for(const q of this.pose) { q.lift=.42*Math.sin(w.t*4.6); q.reach=.26*Math.cos(w.t*4.6); }
+      if((beat-=dt)<=0) { beat=TAU/4.6; w.sfx('boss:wingbeat',{vol,pan:(rig.x-450)/500}); }
+    };
+    g.caption('小满',n ? '没有掉，鹏把城驮上来了！你看，家家都在点灯。' : '没有掉，鹏把城驮上来了！',3.2);
+    w.sfx('boss:cloud_tow',{vol:.7}); w.sfx('boss:join_wings',{vol:.6});
+    yield* step(this.over(3,(u,dt)=>{
+      want.y=mix(1660,740,1-(1-u)**3); flap(dt,.7);
+      if(p.alive) p.y=toward(p.y,Math.max(p.y,1090),2.5,dt);
+    }));
+    const hover=(sec:number)=>step(this.over(sec,(_,dt)=>{ want.y=740+10*Math.sin(w.t*1.6); flap(dt,.45); }));
+    if(!n) {
+      g.caption('鹏','下城还黑着，我替你们托一会儿，你们回去点灯。',3.4);
+      yield* hover(3.4);
+      g.caption('朱雀','风停了。我们回下城，挨家挨户点灯。',3);
+      yield* hover(3);
+      this.ended=true;
+      return;
     }
-    // 它从云底下绕上来，这回是自己想往哪飞就往哪飞。
-    this.hidden=false;
-    Object.assign(want,{x:-120,y:1000,loom:.5,angle:-1.2,rate:3}); this.glide.place(-120,1000); rig.loom=.5; rig.angle=-1.2; this.place();
-    if(!n) g.caption('鹏','下城还黑着，我替你们托一会儿，你们回去点灯。',3.4);
-    w.sfx('boss:wingbeat',{vol:.8,pan:-.5});
-    const path=n ? [-120,1000, 330,1130, 760,820, 640,420, 470,180, 330,20, 520,-190] : [-120,1000, 200,1090, 420,930, 450,770, 450,760, 610,330, 540,-190];
-    const seg=path.length/2-1;
-    const hold={x:-140,y:985};
-    let flap=0;
-    yield* step(this.over(n ? 4.4 : 6,(u,dt)=>{
-      const f=smooth(u)*.35*seg+u*.65*seg, i=Math.min(seg-1,Math.floor(f)), k=f-i;
+    const r=w.fx.rng;
+    for(let i=0;i<n;i++) {
+      const x=city.x+(STREETS[i]-.5)*860*city.scale;
+      for(let k=0;k<7;k++) this.lanterns.push({x:x+(r.next()-.5)*70,y:city.y+90-r.next()*120,to:330+r.next()*190,at:w.t+k*.12,size:.5+.4*r.next()});
+      w.sfx('lamp',{vol:.7,pan:(x-450)/500});
+      this.w.fork(this.over(.7,u=>{ city.lamps[i]=smooth(u); }));
+      yield* hover(.42);
+    }
+    w.sfx('boss:light_street',{vol:.8});
+    g.caption('掌门',n===5 ? '五条街的灯都亮着，天城自己浮得住了。' : `下城有${'零一两三四'[n]}条街点着灯，天城自己浮得住了。`,2.8);
+    yield* hover(2.2);
+    // 城浮住了，它从城底下滑出来，绕一圈往太阳里飞。这回是自己想往哪飞就往哪飞。
+    this.carrying=false;
+    g.caption('鹏','那我飞走了，谢谢你！',2.4);
+    const path=[450,740, 330,960, 110,860, 78,560, 215,330, 450,226], seg=path.length/2-1, last={x:rig.x,y:rig.y-1}, cy=city.y;
+    path[1]=rig.y; this.glide.cut();
+    yield* step(this.over(4,(u,dt)=>{
+      const f=mix(u*u,u,.45)*seg, i=Math.min(seg-1,Math.floor(f)), k=f-i;
       const at=(d:number)=>{ const j=(m:number)=>path[inside(m,0,seg)*2+d], a=j(i-1), b=j(i), c=j(i+1), q=j(i+2);
         return .5*(2*b+(c-a)*k+(2*a-5*b+4*c-q)*k*k+(3*b-a-3*c+q)*k*k*k); };
-      want.x=at(0); want.y=at(1); want.loom=mix(.56,.2,smooth((u-.45)*1.8));
-      if(!n) g.bg(7,smooth(u*2.4));
-      for(const q of this.pose) { q.lift=.5*Math.sin(w.t*7); q.reach=.3*Math.cos(w.t*7); }
+      want.x=at(0); want.y=at(1); want.loom=mix(1.16,.1,smooth(u*1.05)**.8);
+      flap(dt,.6*(1-u*.8));
       // 头朝着飞的方向。
-      const hx=at(0)-hold.x, hy=at(1)-hold.y;
-      if(Math.hypot(hx,hy)>.4) { want.angle+=turn(want.angle,Math.atan2(hy,hx)-PI/2)*(1-Math.exp(-dt*5)); rig.angle=want.angle; }
-      hold.x=at(0); hold.y=at(1);
-      if((flap-=dt)<=0) { flap=.9; w.sfx('boss:wingbeat',{vol:.55*(1-u*.7),pan:(rig.x-450)/500}); }
+      const hx=at(0)-last.x, hy=at(1)-last.y;
+      if(Math.hypot(hx,hy)>.4) { want.angle+=turn(want.angle,Math.atan2(hy,hx)-PI/2)*(1-Math.exp(-dt*6)); rig.angle=want.angle; }
+      last.x=at(0); last.y=at(1);
+      city.scale=mix(.7,.94,smooth(u)); city.y=mix(cy,740,smooth(u))+5*Math.sin(w.t*1.3)*smooth(u*3);
     }));
     this.hidden=true;
-    g.caption('鹏','我飞走了，谢谢你！',2.4);
-    yield* step(this.over(1.6));
+    g.caption('朱雀',n===5 ? '五道雷点亮了下城。看，家家都在亮灯。' : `${n} 道雷送到了下城。还有街巷在等天亮。`,3);
+    yield* step(this.over(3,()=>{ city.y=740+5*Math.sin(w.t*1.3); }));
     this.ended=true;
   }
 
@@ -890,22 +952,26 @@ class PengBattle implements BossActor {
 
   draw(r:Renderer) {
     const {w,rig}=this, t=w.t, day=this.day, calm=w.brush.reducedMotion ? .35 : 1, night=1-day;
-    if(this.opacity>.003) {
-      const blockers=this.hidden||night<.05 ? [] : [{x:rig.x,y:rig.y,r:120*rig.loom},...SIDES.flatMap(s=>[1,2].map(k=>{ const q=rig.along(s,k,30); return {x:q.x,y:q.y,r:62*rig.loom}; }))];
-      r.arena={
-        image:PENG_ARENA,t,opacity:this.opacity,scroll:t*46,shiftX:(450-w.player.x)*.03,
-        ambient:[mix(.13,.8,day),mix(.17,.86,day),mix(.34,.95,day)],billow:15*calm,
-        fog:.2,fogColor:[mix(.1,.86,day),mix(.14,.92,day),mix(.26,1,day)],windX:34,windY:120,
-        lamps:[{x:this.sun.x,y:this.sun.y,radius:760,color:[.55*day+.16,.36*day+.07,.12*day+.02]}],blockers,
-        rings:this.rings.slice(-8).map(o=>({x:o.x,y:o.y,r:60+(t-o.at)*620,power:.013*o.power*(1-(t-o.at)/1.5)**2})),
-      };
-      drawSun(r,this.sun.x,this.sun.y,day,this.cover,t,this.opacity);
-    }
+    const blockers=this.hidden||night<.05 ? [] : [{x:rig.x,y:rig.y,r:120*rig.loom},...SIDES.flatMap(s=>[1,2].map(k=>{ const q=rig.along(s,k,30); return {x:q.x,y:q.y,r:62*rig.loom}; }))];
+    const dawn=smooth(this.dawn), warm=(a:number,b:number)=>mix(a,b,dawn);
+    r.arena={
+      image:PENG_ARENA,t,scroll:t*46,shiftX:(450-w.player.x)*.03,
+      ambient:[mix(.13,warm(.8,1.02),day),mix(.17,warm(.86,.74),day),mix(.34,warm(.95,.62),day)],billow:15*calm,
+      fog:warm(.2,.42),fogColor:[mix(.1,warm(.86,1),day),mix(.14,warm(.92,.76),day),mix(.26,warm(1,.56),day)],windX:34,windY:120,
+      lamps:[{x:this.sun.x,y:this.sun.y,radius:warm(760,1250),color:[warm(.55,.95)*day+.16,warm(.36,.5)*day+.07,warm(.12,.16)*day+.02]}],blockers,
+      rings:this.rings.slice(-8).map(o=>({x:o.x,y:o.y,r:60+(t-o.at)*620,power:.013*o.power*(1-(t-o.at)/1.5)**2})),
+    };
+    // 底图还在路上就先起雾，到了再散开。
+    this.mist=r.pictures.get(PENG_ARENA) ? Math.max(0,this.mist-Math.min(.05,Math.max(0,w.real-this.seen))/.9) : 1;
+    this.seen=w.real;
+    drawMist(r,smooth(this.mist),t,[.6*(.3+.7*day),.72*(.3+.7*day),.9*(.35+.65*day)]);
+    drawSun(r,this.sun.x,this.sun.y,day,this.cover,t,1-smooth(this.mist),dawn);
     const s=this.shade;
     if(s) shadePeng(r,rig,s.x,s.y,s.scale,s.alpha);
     for(const g of this.winds.gales) drawTufts(r,g,t,day);
     drawLift(r,s?.x??450,Math.max(300,rig.brow.y-20),this.lift,t,calm);
     if(!this.hidden) drawPeng(r,rig,{t,day,flash:Math.max(this.flash*.25,this.e.flash*.2),cracks:this.cracks,heat:this.heat,split:this.split,motion:calm});
+    if(this.city) drawCity(r,this.city.x,this.city.y,this.city.scale,this.city.lamps,t,dawn);
     drawBlades(r,this.winds,t,day);
     for(const g of this.winds.gales) drawGale(r,g,t,day,calm);
     drawGusts(r,this.winds,t,day);

@@ -15,6 +15,7 @@ export const PENG_PARTS: SpriteDef[] = [
   { id:'boss-peng-feather', w:70, h:277, radius:20, image:art('feather') },
   { id:'boss-peng-decree', w:DECREE.w*1.9, h:DECREE.h*1.9, radius:30, image:art('decree') },
   { id:'boss-peng-sun', w:264, h:264, radius:60, image:art('sun') },
+  { id:'boss-peng-city', w:600, h:280, radius:60, image:art('city') },
   {
     id:'boss-peng-halo', w:128, h:128,
     draw(c) {
@@ -27,6 +28,7 @@ export const PENG_PARTS: SpriteDef[] = [
     // 一缕云絮，横着的，边上毛。风道和回流用它堆厚度。
     id:'boss-peng-wisp', w:192, h:64,
     draw(c) {
+      c.scale(1,.78);
       for(let i=0;i<46;i++) {
         const u=i/45, x=-78+156*u, body=Math.sin(Math.PI*u)**.8, y=9*Math.sin(u*7.3)+5*Math.sin(u*17+1);
         const r=6+17*body*(.7+.3*Math.sin(i*2.4)), g=c.createRadialGradient(x,y,0,x,y,r);

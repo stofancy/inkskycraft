@@ -167,10 +167,6 @@ export const STAGE3:StageDef={
       yield* g.boss(Kun,450,-420,{subtitle:'衡天 · 北冥负城',transition:true,startPhase:g.testBossPhase('KUN')});
     }
     if(g.checkpoint('PENG')) yield* g.boss(Peng,450,250,{warning:false,startPhase:g.testBossPhase('PENG')});
-    g.bg(0,0,4);g.bg(3,0,4);g.bg(4,.6,4);
-    g.caption('朱雀',g.rescued===5 ? '五道雷点亮了下城。看，家家都在亮灯。'
-      : g.rescued ? `${g.rescued} 道雷送到了下城。还有街巷在等天亮。` : '风停了。我们回下城，挨家挨户点灯。',3);
-    yield* g.wait(3);
   },
 };
 

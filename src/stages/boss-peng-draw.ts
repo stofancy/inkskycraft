@@ -128,17 +128,31 @@ function body(r:Renderer,b:PengRig,o:PengLook,tint:Tint,rim:number,alpha:number,
     const k=lens(at.z), edge=Math.min(1,e*1.1+crown*.9);
     // 令牌的红光映在额头和眉骨上。
     const red=o.heat*.3*Math.exp(-((x*x)/2200+(y-DECREE.y)**2/9000));
-    m.point(u,v,at.x*k,at.y*k,at.z,rim*edge*.9+red,rim*edge*.56+red*.13,rim*edge*.17+red*.05);
+    m.point(u,v,at.x*k,at.y*k,at.z,rim*edge*.6+red,rim*edge*.36+red*.13,rim*edge*.1+red*.05);
   });
-  // 两只眼睛自己发光。
-  const halo=r.atlas.get('boss-peng-halo'), lit=1+.25*Math.sin(o.t*3);
+  // 眼睛：里低外高的一道斜眼，上沿让眉骨削平。暗眼窝、金虹膜、跟着人走的黑瞳仁，外面只留一点晕。
+  const halo=r.atlas.get('boss-peng-halo'), lit=1+.12*Math.sin(o.t*3);
+  const eye=(side:number,x:number,y:number,u:number,v:number,red:number,green:number,blue:number)=>{
+    face(b,side*x,y,76,at);
+    const k=lens(at.z);
+    m.point(u,v,at.x*k,at.y*k,at.z,red*lit,green*lit,blue*lit);
+  };
   for(const side of [-1,1]) {
-    m.pose(b.x,b.y,b.angle,b.loom,DARK,alpha*(.5+.4*(1-o.day)),0);
-    m.grid(halo,0,1,1,(u,v)=>{
-      face(b,side*30+(u-.5)*34,101+(v-.5)*26,72,at);
-      const k=lens(at.z);
-      m.point(u,v,at.x*k,at.y*k,at.z,2.3*lit,1.35*lit,.3*lit);
-    });
+    m.pose(b.x,b.y,b.angle,b.loom,DARK,alpha*(.34+.3*(1-o.day)),0);
+    m.grid(halo,0,1,1,(u,v)=>eye(side,31+(u-.5)*62,101+(v-.5)*44,u,v,1.7,.6,.05));
+    for(const grow of [1,0]) {
+      m.pose(b.x,b.y,b.angle,b.loom,grow ? [.014,.012,.03] : DARK,alpha*(grow?.72:1),0);
+      m.grid(halo,0,16,6,(u,v)=>{
+        const p=mix(-.05-.1*grow,1.05+.16*grow,u), belly=Math.sqrt(Math.max(0,1-(2*u-1)**2));
+        const low=(7.4+1.8*grow)*belly, high=(.8+2.6*grow)*belly, d=mix(-high,low,v), ring=Math.hypot((u-.5)*2.1,(v-.42)*.9), hot=grow ? 0 : 1-.72*smooth(ring);
+        eye(side,mix(19,43,p)+d*.5,mix(107.5,92.5,p)+d*.86,.5,.5,1.75*hot,.86*hot**1.5,.03*hot);
+      });
+    }
+    const gx=30.5+side*b.turn*5, gy=102.5+b.nod*2;
+    for(const [w,h,x,y,c] of [[4,6.8,0,0,0],[1.5,1.5,-1.2,-1.5,3]] as const) {
+      m.pose(b.x,b.y,b.angle,b.loom,c ? DARK : [.008,.008,.016],alpha,0);
+      m.grid(halo,0,10,1,(u,v)=>{ const q=u*Math.PI, dx=Math.cos(q)*w*.5, dy=Math.sin(q)*(v*2-1)*h*.5; eye(side,gx+x+dx,gy+y+dy,.5,.5,c,c*.95,c*.8); });
+    }
   }
 }
 
@@ -180,13 +194,13 @@ function decree(r:Renderer,b:PengRig,o:PengLook,alpha:number) {
 }
 
 /** 太阳。鸟挡在前面时，只剩轮廓外一圈日冕。 */
-export function drawSun(r:Renderer,x:number,y:number,day:number,cover:number,t:number,alpha=1) {
+export function drawSun(r:Renderer,x:number,y:number,day:number,cover:number,t:number,alpha=1,dawn=0) {
   const m=r.relief, halo=r.atlas.get('boss-peng-halo'), corona=smooth((cover-.5)*2.4);
   const quad=(size:number,tint:Tint,a:number)=>{
     m.pose(x,y,0,1,DARK,a*alpha,0);
     m.grid(halo,0,1,1,(u,v)=>m.point(u,v,(u-.5)*size,(v-.5)*size,0,tint[0],tint[1],tint[2]));
   };
-  quad(980,[1.15,.82,.42],.26*(1-corona)+.1);
+  quad(980+500*dawn,[1.15,mix(.82,.62,dawn),mix(.42,.26,dawn)],.26*(1-corona)+.1+.16*dawn);
   quad(420+150*corona+14*Math.sin(t*1.7),[mix(1.2,1.9,corona),mix(.86,1.02,corona),mix(.45,.3,corona)],mix(.5,.8,corona));
   // 日冕的光芒长短不齐，慢慢转。
   if(corona>.02) for(let i=0;i<22;i++) {
@@ -215,13 +229,13 @@ export function drawGale(r:Renderer,g:Gale,t:number,day:number,motion:number) {
     }
     bed.strip(strand,girth,style,c[0],c[1],c[2],a,M);
   };
-  const lit=mix(.42,1,day);
+  const lit=mix(.36,.8,day);
   const speed=mix(300,720,full), count=g.loop ? 34 : 24;
   for(let i=0;i<count;i++) {
     const h=(i*.618034+g.seed)%1, off=((i*.37+.13)%1*2-1)*g.wide*.92, long=mix(120,300,(i*.71)%1);
     const run=((h*(g.len+long)+t*speed*(.8+.4*((i*.53)%1)))%(end+long)), a=Math.max(0,run-long), z=Math.min(end,run);
     const thick=i%5===0, w=thick ? 13 : 4.6, gold=i%7===3;
-    lay(a,z,off,w,RS.InkTrail,gold ? [1.25*lit,.98*lit,.5*lit] : [1.12*lit,1.2*lit,1.28*lit],show*(thick?.5:.8)*mix(.6,1,full));
+    lay(a,z,off,w,RS.InkTrail,gold ? [1.25*lit,.98*lit,.5*lit] : [1.12*lit,1.2*lit,1.28*lit],show*(thick?.32:.55)*mix(.6,1,full));
   }
 }
 
@@ -237,35 +251,42 @@ export function drawTufts(r:Renderer,g:Gale,t:number,day:number) {
     const q=g.spot(end*u,spot), o=(v-.5)*2*g.wide*1.25;
     m.point(.5+.47*(1-smooth(Math.min(u,1-u)*7))*(g.loop?0:1),v,q.x-q.ty*o,q.y+q.tx*o,0,bed[0],bed[1],bed[2]);
   });
-  const reach=g.loop ? g.len*g.grown : g.len*smooth((t-g.at)/.6), lit=mix(.45,1.06,day);
+  const reach=g.loop ? g.len*g.grown : g.len*smooth((t-g.at)/.6), lit=mix(.36,.8,day);
   for(let i=0;i<n;i++) {
     const s=((i/n)*g.len+t*(260+90*((i*.37)%1)))%Math.max(1,g.len);
     if(s>reach) continue;
     const q=g.spot(s,spot), off=((i*.61+.2)%1*2-1)*g.wide*.95, size=(.9+1.1*((i*.43)%1)), edge=smooth(s/120)*smooth((g.len-s)/140);
-    m.pose(q.x-q.ty*off,q.y+q.tx*off,Math.atan2(q.ty,q.tx)+.3*Math.sin(t*2+i),size,DARK,show*edge*.8,0);
+    m.pose(q.x-q.ty*off,q.y+q.tx*off,Math.atan2(q.ty,q.tx)+.3*Math.sin(t*2+i),size,DARK,show*edge*.54,0);
     m.grid(wisp,0,1,1,(u,v)=>m.point(u,v,(u-.5)*220,(v-.5)*(76+24*Math.sin(t*3+i)),0,lit,lit*1.02,lit*1.06));
   }
 }
 
+/** 羽刃：和翅尖一样的深靛蓝，镶金边，身后拖一道短痕。被刮回去的那片金边烧得更亮。 */
 export function drawBlades(r:Renderer,winds:Winds,t:number,day:number) {
-  const m=r.relief, art=r.atlas.get('boss-peng-feather');
+  const m=r.relief, art=r.atlas.get('boss-peng-feather'), halo=r.atlas.get('boss-peng-halo');
   for(const b of winds.blades) {
     if(b.gale && b.s<0) continue;
     const back=b.state==='back', fade=b.gone ? 1-(t-b.gone)/.3 : smooth((t-b.at)/.18);
     if(fade<=0) continue;
-    const c=Math.cos(b.flip), n=Math.sin(b.flip), lit=mix(.7,1,day), hot=back ? 1.1 : .34*(1-day)+.1;
-    m.pose(b.x,b.y,b.angle-Math.PI/2,1,[lit,lit,lit],fade,back?.18:0);
-    m.grid(art,0,3,8,(u,v)=>{
-      const bow=Math.sin(b.flip*.7)*13*(4*v*(1-v)), x=(u-.5)*2*17*(.45+.55*Math.abs(c)), y=(v-.5)*124;
-      const e=Math.abs(2*u-1), g=hot*(.4+.6*v)*(1-e*.4)+(back?0:.22*smooth(e*2-1));
-      m.point(u,v,x+bow,y,x*n*1.3+18*Math.sin(v*3),g*1.5,g*(back?1.05:.7),g*.32);
+    const c=Math.cos(b.flip), n=Math.sin(b.flip), hot=back ? 1.9 : 1.15, wide=22*(.55+.45*Math.abs(c));
+    // 拖痕。底下一层靛蓝压住白风，中间一线金。
+    for(const [w,l,tint,glow,a] of [[30,150,[.035,.06,.2],[0,0,0],.7],[8,back?170:120,DARK,[1.7*hot,.95*hot,.25*hot],.8]] as const) {
+      m.pose(b.x,b.y,b.angle-Math.PI/2,1,tint,fade*a,0);
+      m.grid(halo,0,2,5,(u,v)=>m.point(u,.5+.5*v,(u-.5)*w*(1-.6*v),-30-v*l,0,glow[0],glow[1],glow[2]));
+    }
+    const lit=mix(.8,1,day);
+    m.pose(b.x,b.y,b.angle-Math.PI/2,1,[.12*lit,.18*lit,.52*lit],fade,back?.12:0);
+    m.grid(art,0,16,8,(u,v)=>{
+      const bow=Math.sin(b.flip*.7)*13*(4*v*(1-v)), x=(u-.5)*2*wide, y=(v-.5)*138;
+      const e=Math.abs(2*u-1), g=hot*(smooth((e-.62)*5)*.85+.55*smooth(1-e*8)+.5*smooth((v-.86)*7));
+      m.point(u,v,x+bow,y,x*n*1.3+18*Math.sin(v*3),g*1.45,g*.86,g*.24);
     });
   }
 }
 
 /** 笔刮起来的那阵风：白丝顺着笔跑出去，末端带着云絮。 */
 export function drawGusts(r:Renderer,winds:Winds,t:number,day:number) {
-  const lit=mix(.75,1.25,day), wisp=r.atlas.get('boss-peng-wisp'), m=r.relief;
+  const lit=mix(.55,.9,day), wisp=r.atlas.get('boss-peng-wisp'), m=r.relief;
   for(const g of winds.gusts) {
     const age=(t-g.at)/(GUST*1.7);
     if(age>=1) continue;
@@ -282,11 +303,11 @@ export function drawGusts(r:Renderer,winds:Winds,t:number,day:number) {
         const q=at(Math.max(0,head-long*(1-j/(M-1)))), o=off*(1+age*.35);
         strand[j*2]=q.x-q.ty*o; strand[j*2+1]=q.y+q.tx*o; girth[j]=(i%4===0?8:3.4)*Math.sin(Math.PI*(j+.5)/M)**.7;
       }
-      r.ribbonMid.strip(strand,girth,RS.InkTrail,lit,lit*1.03,lit*1.08,(1-age)**.7,M);
+      r.ribbonMid.strip(strand,girth,RS.InkTrail,lit,lit*1.03,lit*1.08,(1-age)**.7*.7,M);
     }
     for(let i=0;i<6;i++) {
       const q=at((age*1.3+i*.12)*g.len), o=((i*.41)%1*2-1)*60;
-      m.pose(q.x-q.ty*o,q.y+q.tx*o,Math.atan2(q.ty,q.tx),.7+age,DARK,(1-age)*.7,0);
+      m.pose(q.x-q.ty*o,q.y+q.tx*o,Math.atan2(q.ty,q.tx),.7+age,DARK,(1-age)*.5,0);
       m.grid(wisp,0,1,1,(u,v)=>m.point(u,v,(u-.5)*192,(v-.5)*64,0,lit,lit,lit));
     }
   }
@@ -297,7 +318,7 @@ export function drawLift(r:Renderer,x:number,top:number,power:number,t:number,mo
   if(power<=.01) return;
   const b=r.ribbonMid, m=r.relief, wisp=r.atlas.get('boss-peng-wisp'), halo=r.atlas.get('boss-peng-halo'), span=1260-top;
   m.pose(x,top+span*.5,0,1,DARK,power*.3,0);
-  m.grid(halo,0,1,1,(u,v)=>m.point(u,.5+(v-.5)*.8,(u-.5)*230,(v-.5)*span*1.1,0,1.1,.86,.5));
+  m.grid(halo,0,1,1,(u,v)=>m.point(u,v,(u-.5)*230,(v-.5)*span*1.1,0,1.1,.86,.5));
   for(let i=0;i<30;i++) {
     const k=((i*.618)%1+t*(.62+.3*((i*.37)%1)))%1, y=1270-k*span, side=(i%2?1:-1), wide=mix(92,50,smooth(k*1.3));
     const px=x+side*wide*((i*.29)%1)+7*motion*Math.sin(t*4+i), a=smooth(k*6)*smooth((1-k)*4)*power, warm=(i%3===0);
@@ -310,7 +331,7 @@ export function drawLift(r:Renderer,x:number,top:number,power:number,t:number,mo
     for(let j=0;j<M;j++) {
       const s=run-long+long*j/(M-1), y=1260-Math.max(0,Math.min(span,s)), pinch=.6+.5*smooth((y-top)/420);
       strand[j*2]=x+off*pinch+7*motion*Math.sin(y*.013+t*3+i); strand[j*2+1]=y;
-      girth[j]=(i%4===0?8:3.2)*Math.sin(Math.PI*(j+.5)/M)**.6;
+      girth[j]=(i%4===0?8:3.2)*Math.sin(Math.PI*(j+.5)/M)**.6*smooth(s/30)*smooth((span-s)/30);
     }
     b.strip(strand,girth,RS.InkTrail,1.7,1.42,.95,power*(i%4===0?.55:.95),M);
   }
@@ -328,6 +349,50 @@ export function drawWash(r:Renderer,x:number,y:number,power:number,t:number,day:
       girth[j]=(i%3===0?10:4)*Math.sin(Math.PI*(.04+u*.92))**.6*(k>0?1:0);
     }
     b.strip(strand,girth,RS.InkTrail,lit,lit*1.05,lit*1.14,power*.62*(1-h*.6),M);
+  }
+}
+
+/** 贴图里五条街的中线，从左到右，占整幅宽的几分之几。 */
+export const STREETS=[.145,.325,.503,.682,.862];
+
+/** 天城。没点灯的街是暗的，lamps 是每条街亮了多少。dawn 是天光转暖的程度。 */
+export function drawCity(r:Renderer,x:number,y:number,scale:number,lamps:readonly number[],t:number,dawn:number,alpha=1) {
+  const m=r.relief, halo=r.atlas.get('boss-peng-halo'), wisp=r.atlas.get('boss-peng-wisp'), w=860, h=401;
+  const on=(u:number)=>{ let v=0; for(const [i,s] of STREETS.entries()) v=Math.max(v,(lamps[i]??0)*smooth((.115-Math.abs(u-s))*22)); return v; };
+  m.pose(x,y,0,scale,[1,mix(1,.94,dawn),mix(1,.84,dawn)],alpha,0);
+  m.grid(r.atlas.get('boss-peng-city'),0,60,8,(u,v)=>{
+    // 云岩底下亮堂，街面和窗子跟着灯走。
+    const k=on(u), deck=1-smooth((v-.72)*6), g=k*deck*.1;
+    m.point(u,v,(u-.5)*w,(v-.5)*h,0,g*1.3,g*.62,g*.12,0,0,mix(1,mix(.4,1.06,k),deck));
+  });
+  for(const [i,s] of STREETS.entries()) {
+    const k=lamps[i]??0;
+    if(k<=.01) continue;
+    const lean=(s-.5)*.3;
+    for(const [dv,size,a] of [[.17,150,.5],[-.06,110,.4],[-.24,90,.34]] as const) {
+      const f=.92+.08*Math.sin(t*3.1+i*2+dv*9);
+      m.pose(x+(s-.5+lean*dv)*w*scale,y+dv*h*scale,0,scale,DARK,alpha*k*a*f,0);
+      m.grid(halo,0,1,1,(u,v)=>m.point(u,v,(u-.5)*size,(v-.5)*size*.8,0,1.7,.8,.2));
+    }
+  }
+  // 云从城脚翻过去。
+  for(let i=0;i<22;i++) {
+    const u=((i*.618+t*.018*(1+i%3))%1), e=smooth(u*6)*smooth((1-u)*6), dip=.36+.1*Math.sin(Math.PI*u)+.05*Math.sin(i*2.3);
+    m.pose(x+(u-.5)*w*1.12*scale,y+dip*h*scale,.12*Math.sin(t*.6+i),scale*(1+.5*((i*.37)%1)),DARK,alpha*e*.6,0);
+    m.grid(wisp,0,1,1,(p,q)=>m.point(p,q,(p-.5)*230,(q-.5)*86,0,mix(.86,1.05,dawn),mix(.9,.8,dawn),mix(1,.68,dawn)));
+  }
+}
+
+/** 整面的雾，战场底图还没到的时候盖住后面的旧布景。 */
+export function drawMist(r:Renderer,alpha:number,t:number,c:Tint) {
+  if(alpha<=.003) return;
+  const m=r.relief, halo=r.atlas.get('boss-peng-halo'), wisp=r.atlas.get('boss-peng-wisp');
+  m.pose(450,600,0,1,DARK,alpha,0);
+  m.grid(halo,0,1,4,(u,v)=>{ const k=.86+.16*v; m.point(.5,.5,(u-.5)*940,(v-.5)*1240,0,c[0]*k,c[1]*k,c[2]*k); });
+  for(let i=0;i<18;i++) {
+    const y=((i*.618+t*.05*(1+(i%3)*.4))%1)*1400-100;
+    m.pose(((i*.37)%1)*900,y,.4*Math.sin(i*2.1),2.6+1.6*((i*.53)%1),DARK,alpha*.35,0);
+    m.grid(wisp,0,1,1,(u,v)=>m.point(u,v,(u-.5)*230,(v-.5)*90,0,c[0]*1.25,c[1]*1.22,c[2]*1.18));
   }
 }
 
