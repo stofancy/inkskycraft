@@ -39,7 +39,13 @@ else
   CMD="\"$GODOT_WIN\" --path \"$(wslpath -w "$ROOT")\" --audio-driver Dummy $FIXED --log-file \"$OUT_WIN\\run.log\" -- --out=$OUT_WIN $WIN $*"
 fi
 cd /mnt/c
-flock $LOCK "$ROOT/.godot.lock" /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass \
+# 加锁：截图之间互不妨碍（共享），但要给导入、导出和 --solo 让路。先过「闸门」再拿锁；
+# 有人在等独占时闸门关着，新的截图排在它后面。
+exec 8>"$ROOT/.godot.gate" 9>"$ROOT/.godot.lock"
+flock -x 8
+flock $LOCK 9
+flock -u 8
+/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass \
   -File "$(wslpath -w "$CAP/deskrun.ps1")" -Cmd "$CMD" -TimeoutSec "$TIMEOUT" </dev/null | tr -d '\r' | grep -E '^(pid|exit)=' || true
 if [ -f "$OUT/run.log" ]; then
   grep -E 'ERROR|WARNING|SCRIPT ERROR|\[capture\]|Parse Error|at: ' "$OUT/run.log" | grep -v -E 'leaked|ObjectDB' | head -${SHOT_LOG_LINES:-30} || true

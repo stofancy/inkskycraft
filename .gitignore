@@ -3,3 +3,4 @@ build/
 tools/.apidoc/
 *.translation
 .godot.lock
+.godot.gate
