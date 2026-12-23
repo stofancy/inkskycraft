@@ -18,7 +18,7 @@ import { FLUFF, Winds, curve, type Blade } from './boss-peng-wind';
 type Side=-1|1;
 type Point={x:number;y:number};
 const SIDES:readonly Side[]=[-1,1];
-const HOVER=.8, PERCH=312;
+const HOVER=.8, PERCH=342;
 const toward=(v:number,to:number,rate:number,dt:number)=>v+(to-v)*(1-Math.exp(-rate*dt));
 const inside=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
 
@@ -194,7 +194,7 @@ class PengBattle implements BossActor {
     if(this.hidden) return false;
     const brow=rig.brow;
     if(Math.hypot(b.x-brow.x,b.y-brow.y)<92*rig.loom || Math.hypot(b.x-rig.x,b.y-rig.y-60)<104*rig.loom) {
-      if(!e.invulnerable) this.g.damage(e,e.maxHp*.024,b.x,b.y,true,'ink','counter');
+      if(!e.invulnerable) this.g.damage(e,e.maxHp*.018,b.x,b.y,true,'ink','counter');
       this.flash=.8; this.glide.y-=7;
       w.sfx('boss:paper_cut',{vol:.8,pan}); w.fx.shake(.22); w.moves.hitstop(.025);
       w.fx.burst(b.x,b.y,20,420,[1.8,1.3,.6],.5);
@@ -204,7 +204,7 @@ class PengBattle implements BossActor {
     for(const i of [0,1] as const) for(const at of [.7,1.4,2.2]) {
       const q=rig.along(SIDES[i],at,40);
       if(Math.hypot(b.x-q.x,b.y-q.y)>76*rig.loom) continue;
-      if(!e.invulnerable) this.g.damage(e,e.maxHp*.015,b.x,b.y,true,'ink','counter');
+      if(!e.invulnerable) this.g.damage(e,e.maxHp*.012,b.x,b.y,true,'ink','counter');
       this.pluck(i,b.x,b.y);
       return true;
     }
@@ -265,7 +265,7 @@ class PengBattle implements BossActor {
   /** 收掉招式里临时开着的东西，下一招从干净的状态起。 */
   private reset() {
     this.glide.cut();
-    this.shade=undefined; this.lift=this.wash=0; this.riding=this.clawing=this.call=false; this.biting=true; this.idle=1;
+    this.shade=undefined; this.lift=this.wash=this.dusk=0; this.riding=this.clawing=this.call=false; this.biting=true; this.idle=1;
     this.rig.grip=this.rig.claw=0;
     Object.assign(this.want,{x:450,y:PERCH,loom:HOVER,angle:0,rate:5});
     for(const p of this.pose) p.lift=p.reach=p.fold=0;
@@ -312,12 +312,13 @@ class PengBattle implements BossActor {
       winds.ride(gale,-speed*(FLUFF+.05)-k*speed*.38,(k%2?1:-1)*(26+k*4),speed,at.x,at.y,side);
     }
     // 风口还带出一撮绒羽弹，顺着风飘。
-    for(let k=0;k<3+this.stage;k++) g.shoot(sx+(k-3)*19,sy+20,PI/2+side*(-.12+.05*k),115+18*k,{shape:'petal',color:'amber',size:9,delay:.3});
+    const m=2+2*this.stage;
+    for(let k=0;k<m;k++) g.shoot(sx+(k-m/2)*19,sy+20,PI/2+side*(-.2+.4*k/m),112+16*(k%5),{shape:'petal',color:'amber',size:9,delay:.3});
   }
 
   /** 振翅：左一下右一下，第一股对着人来，第二股封住另一边。 */
   private *beat(first:Side,o:{n?:number;speed?:number;windup?:number;gap?:number}={}):Co {
-    const p=this.w.player, n=o.n??5, v=o.speed??330;
+    const p=this.w.player, n=o.n??4, v=o.speed??315;
     this.act('振翅');
     yield* this.flap(first,o.windup??.62,()=>this.wind(first,{x:p.x,y:inside(p.y,700,1000)},n,v));
     const other=-first as Side;
@@ -469,7 +470,7 @@ class PengBattle implements BossActor {
       const k=u*u*(1.6-.6*u);
       want.x=mix(x0,s.x,smooth(u*1.15)); want.y=mix(y0,y1,k); want.loom=mix(.88,1.5,k);
       s.scale=mix(1.35,2,k); s.alpha=.62+.12*k; s.y=mix(800,900,k);
-      this.wash=smooth((u-.25)*2); this.lift=1;
+      this.wash=smooth((u-.25)*2); this.lift=1; this.dusk=.74;
       if(!caught && u>.3 && u<.85 && p.alive && Math.abs(p.x-s.x)<72 && p.y>rig.y+80) {
         caught=this.riding=true;
         w.sfx('boss:boat_free',{vol:.8});
@@ -483,8 +484,9 @@ class PengBattle implements BossActor {
     else {
       const b=rig.out({x:0,y:190,z:40});
       slam(w,b.x,Math.min(1080,b.y),1,{color:[1.2,1.2,1.25],sound:'explode_l'});
+      this.dusk=0;
       const n=12+3*this.stage, gap=w.fx.rng.next()*TAU;
-      for(let i=0;i<n;i++) if(i%6) this.g.shoot(b.x,Math.min(1000,b.y-30),gap+i/n*TAU,165,{shape:'petal',color:'amber',size:10});
+      for(let j=0;j<2;j++) for(let i=0;i<n;i++) if((i+j)%6) this.g.shoot(b.x,Math.min(1000,b.y-30),gap+(i+j*.5)/n*TAU,165+45*j,{shape:'petal',color:'amber',size:10});
       this.expose(1.05,1.35);
       yield* this.over(1.05,u=>{ this.wash=1-u; this.lift=0; s.alpha=.7*(1-u); want.y=y1-60*smooth(u); want.loom=mix(1.5,1.12,smooth(u)); });
     }
@@ -510,18 +512,18 @@ class PengBattle implements BossActor {
       t+=Clock.dt;
       const u=clamp01(t/2.3);
       p.ink=Math.max(p.ink,.42);
-      this.heat=1; this.lift=mix(1,.55,smooth(u*3)); this.wash=.7*(1-smooth(u*2)); s.alpha=.74*(1-.5*smooth(u*2));
+      this.dusk=.62; this.heat=1; this.lift=mix(1,.55,smooth(u*3)); this.wash=.7*(1-smooth(u*2)); s.alpha=.74*(1-.5*smooth(u*2));
       want.x=x+10*Math.sin(t*8); want.y=mix(y,430,smooth(u*2.2)); want.loom=mix(1.5,1.24,smooth(u*2)); want.angle=.05*Math.sin(t*7);
       for(const q of this.pose) q.lift=-.35+.25*Math.sin(t*7);
     }
-    this.call=false; this.lift=this.wash=0;
+    this.call=false; this.lift=this.wash=this.dusk=0;
     const a=this.answered as {angle:number}|undefined, b=rig.brow, y2=rig.y;
     if(a) {
       this.cracks=Math.min(3,this.cracks+1); this.heat=1.5; this.flash=1;
       slam(w,b.x,b.y,1.1,{dirX:Math.cos(a.angle),dirY:Math.sin(a.angle),color:[2.4,.7,.2],sound:'boss:bronze'});
       w.sfx('slash',{vol:.8}); w.sfx('boss:lion',{vol:.7});
       w.journal.event('划裂令牌');
-      g.damage(e,e.maxHp*.15,b.x,b.y,true,'ink','counter');
+      g.damage(e,e.maxHp*.115,b.x,b.y,true,'ink','counter');
       p.ink=Math.min(1,p.ink+.25);
       this.expose(2.2,1.75);
       this.down(rig.x,rig.y,40);
@@ -567,7 +569,7 @@ class PengBattle implements BossActor {
     }));
     yield* this.over(.5);
     this.relax();
-    for(let k=0;k<3;k++) { yield* this.over(.8); this.spit(3,.5,200); }
+    for(let k=0;k<3;k++) { yield* this.over(.8); this.spit(5,.8,185); }
   }
 
   // ───── 三段 ─────
@@ -601,7 +603,9 @@ class PengBattle implements BossActor {
       yield* this.over(.25);
       yield* this.beat(this.near,{n:6,speed:365,windup:.52,gap:.36});
       this.spit(5,.7,205);
-      yield* this.over(.7);
+      yield* this.over(.45);
+      this.spit(6,.95,190);
+      yield* this.over(.35);
       yield* this.rake({drag:270,track:.66});
       yield* this.volley(4,195);
       yield* this.over(.2);
@@ -612,11 +616,15 @@ class PengBattle implements BossActor {
   private *phase3():Co {
     while(true) {
       yield* this.cross(5,395);
-      yield* this.over(1.15);
+      yield* this.over(.4);
+      this.spit(7,1.3,190);
+      yield* this.over(.4);
+      this.spit(6,1.1,215);
+      yield* this.over(.35);
       yield* this.rake({drag:320,track:.55,hold:.22});
       yield* this.whirl(8,400);
       yield* this.over(.5);
-      yield* this.volley(3,205);
+      yield* this.volley(4,205);
       yield* this.eclipse({hold:1.2,fall:.66});
       yield* this.beat(this.near,{n:6,speed:400,windup:.44,gap:.32});
       yield* this.over(.8);
@@ -857,19 +865,19 @@ class PengBattle implements BossActor {
     this.armed(true);
     if(start<=1) {
       e.data.brushPace=.27;
-      yield* g.phase(e,{hp:2500,time:62,name:'鹏 · 振翅'},()=>this.phase1());
+      yield* g.phase(e,{hp:1900,time:60,name:'鹏 · 振翅'},()=>this.phase1());
     }
     if(start<=2) {
       this.stage=2; this.reset(); this.armed(true);
       e.data.brushPace=.4;
       g.caption('衡天','飞到太阳前面去，让这个人什么都看不见。',3);
-      yield* g.phase(e,{hp:2900,time:70,name:'鹏 · 遮日'},()=>this.phase2());
+      yield* g.phase(e,{hp:2700,time:72,name:'鹏 · 遮日'},()=>this.phase2());
     }
     this.stage=3; this.reset(); this.armed(true);
     e.data.brushPace=.56;
     w.music('finalboss',.6);
     g.caption('鹏','令牌越来越烫，我快听不见自己说话了。',3);
-    yield* g.phase(e,{hp:3000,time:72,name:'鹏 · 断令'},()=>this.phase3());
+    yield* g.phase(e,{hp:2450,time:72,name:'鹏 · 断令'},()=>this.phase3());
     e.data.brushPace=.12;
     yield* this.finale();
   }
