@@ -11,6 +11,7 @@ extends Node
 ##   --god                自机不会中弹
 ##   --fx=<名字>          陈列室里循环播放的特效
 ##   --win=1920x1080      改用指定大小的窗口运行（工程默认全屏）
+##   --probe=res://x.tscn 开发实验：把这个场景挂进战场画布
 
 const Demos: Script = preload("res://scripts/dev/demos.gd")
 
@@ -38,6 +39,7 @@ var _strokes: Array = []
 var _mouse_down: bool = false
 var _shot_busy: int = 0
 var _warmup: int = 0
+var _probe: String = ""
 
 
 func _ready() -> void:
@@ -96,6 +98,9 @@ func _ready() -> void:
 					w.size = Vector2i(wh[0].to_int(), wh[1].to_int())
 			"fx":
 				fx_name = val
+			"probe":
+				_probe = val
+				active = true
 	_shots.sort()
 	set_process(active)
 	if active and _out != "":
@@ -121,6 +126,11 @@ func _enter() -> void:
 			Game.open_gallery()
 		_:
 			Game.to_title()
+	if _probe != "":
+		# 开发实验：把指定场景挂到战场画布里（吃同样的 HDR 和辉光）。
+		var world: Node = get_node_or_null(^"/root/Main/World")
+		if world != null and ResourceLoader.exists(_probe):
+			world.add_child((load(_probe) as PackedScene).instantiate())
 	_t = 0.0
 	_started = true
 	_last_usec = Time.get_ticks_usec()

@@ -41,14 +41,16 @@ func _ready() -> void:
 	brush.stage = self
 	Fx.bind_stage(fx_low, fx_top)
 	_events = Waves.build()
-	Audio.music(&"stage1", 0.8)
+	Game.run_finished.connect(_on_run_finished)
+	Audio.music(&"stage1", 0.6, true)
 
 
 func _exit_tree() -> void:
+	# 重开时旧战场比新战场晚退出，只有自己还是当前战场时才解绑。
 	if Game.stage == self:
 		Game.stage = null
 		Game.player = null
-	Fx.bind_stage(null, null)
+		Fx.bind_stage(null, null)
 
 
 func _process(delta: float) -> void:
@@ -57,7 +59,9 @@ func _process(delta: float) -> void:
 	if playing:
 		Game.stage_time += delta
 		_run_events()
-		Game.add_ink(INK_REGEN * Clock.control_delta)
+		# 执笔时不回墨，墨量只减不增，看得出这一笔花了多少。
+		if not brush.active:
+			Game.add_ink(INK_REGEN * Clock.control_delta)
 	player.tick(delta)
 	for e: Enemy in enemies:
 		if e.alive:
@@ -186,3 +190,8 @@ func on_player_respawn() -> void:
 ## 残机用尽。
 func on_player_out() -> void:
 	_out_timer = 1.6
+
+
+## 一局结束（通关或坠毁）：清掉场上的敌弹，免得从结算文字后面穿过。
+func _on_run_finished(_stats: Dictionary) -> void:
+	Fx.bullets_cancelled(bullets.clear_all())

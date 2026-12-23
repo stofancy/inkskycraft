@@ -95,6 +95,11 @@ func stroke_started(_pos: Vector2) -> void:
 	pass
 
 
+## 行笔甩出的散墨。dir 是行笔方向，speed 是笔速（单位每秒）。
+func ink_spray(_pos: Vector2, _dir: Vector2, _speed: float) -> void:
+	pass
+
+
 ## 一笔斩中敌机。dir 是笔画在该处的走向，force 0..1 是这一笔的力度。
 func slash_hit(_pos: Vector2, _dir: Vector2, _force: float) -> void:
 	pass

@@ -66,6 +66,7 @@ func _on_state_changed(state: StringName) -> void:
 	match state:
 		&"title":
 			_set_content(null)
+			Audio.music(&"stage1", 1.5)
 		&"play":
 			_set_content(STAGE_SCENE.instantiate())
 		&"gallery":

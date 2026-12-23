@@ -152,14 +152,19 @@ func cancel_circle(center: Vector2, r: float) -> Array:
 
 
 ## 消掉离折线 points 不超过 r 的子弹（一笔斩过去、墨墙挡住）。返回格式同 cancel_circle。
-func cancel_polyline(points: PackedVector2Array, r: float) -> Array:
+func cancel_polyline(points: PackedVector2Array, r: float, box: Rect2) -> Array:
 	var out: Array = []
 	if points.size() < 2:
 		return out
 	var rr: float = (r + HIT_RADIUS) * (r + HIT_RADIUS)
+	# 先用包住整条折线的矩形粗筛，绝大多数敌弹不用逐段比。
+	var near: Rect2 = box.grow(r + HIT_RADIUS)
 	var i: int = 0
 	while i < count:
 		var p: Vector2 = pos[i]
+		if not near.has_point(p):
+			i += 1
+			continue
 		var hit: bool = false
 		for k: int in range(points.size() - 1):
 			var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, points[k], points[k + 1])

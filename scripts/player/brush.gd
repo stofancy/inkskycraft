@@ -1,9 +1,481 @@
 class_name Brush
 extends Node2D
-## 执笔（占位，下一步补全）。
+## 执笔：按住画一笔，战场放慢到四分之一。松手时，笔迹扫过的敌机被斩，扫过的敌弹被截断并化成墨矢反击；
+## 够长的一笔留在原地成为墨墙，再挡 1.6 秒敌弹。
+## 鼠标左键按住拖动即可画；也可以按住 C / L（手柄 X / RB / RT）起笔，用方向键推笔尖，此时自机停住。
+## 规则与数值自网页版 src/game/brush.ts、riposte.ts 移植。切片里没有做「画圈封印」和连续截弹后的追击。
 
+## 采样点的最小间距，小于它的抖动不记。
+const STEP: float = 7.0
+## 快速拖画时两个输入点之间按这个间距补点，甩笔穿过敌机也算扫到。
+const FILL: float = 16.0
+## 每画一个战场单位消耗的墨量：一整格墨大约能画 2700 单位。
+const INK_PER_UNIT: float = 0.955 / 2600.0
+## 一笔最长按住的秒数（真实时间）。
+const MAX_TIME: float = 3.2
+## 斩击和截弹的判定半宽。
+const HALF_W: float = 18.0
+## 墨墙挡弹的判定半宽、存在的秒数（战场时间）、成墙所需的最小跨度。
+const WALL_PAD: float = 12.0
+const WALL_LIFE: float = 1.6
+const WALL_MIN_SPAN: float = 60.0
+const MAX_WALLS: int = 2
+## 跨度超过这个值的一笔，收笔后给 0.3 秒无敌，留出重新接管飞行的时间。
+const GRACE_SPAN: float = 120.0
+const GRACE_TIME: float = 0.3
+const GRACE_COOLDOWN: float = 0.9
+## 一笔满力的伤害。力度按跨度算：原地涂抹只有一成，跨过 72 单位即满力。
+const SLASH_DAMAGE: float = 70.0
+## 墨矢的伤害与寿命。
+const DART_DAMAGE: float = 13.0
+const DART_LIFE: float = 1.6
+const MAX_DARTS: int = 96
+## 键盘或手柄推笔尖的速度（按住低速键时更慢）。
+const NIB_SPEED: float = 700.0
+const NIB_FOCUS_SPEED: float = 260.0
+## 收笔后笔迹淡出的秒数。
+const FADE_TIME: float = 0.9
+const MAX_POINTS: int = 600
+const EDGE: float = 8.0
+const DART_COLOR := Color(0.3, 1.9, 1.45)
+
+const TIP_TEXTURE: Texture2D = preload("res://assets/sprites/brush_tip.png")
+const DART_SHADER: Shader = preload("res://shaders/ink/dart.gdshader")
+
+## 所在战场，由战场写入。
 var stage: Node2D = null
+## 正在画。
+var active: bool = false
+
+var _stroke: InkStroke = null
+## true 表示这一笔由鼠标画；false 表示由按键起笔、方向键推笔尖。
+var _by_pointer: bool = false
+var _t: float = 0.0
+var _moved_at: float = 0.0
+var _quiet_in: float = 0.0
+var _nib: Vector2 = Vector2.ZERO
+var _grace_cd: float = 0.0
+var _press_at: Vector2 = Vector2.ZERO
+var _press_pending: bool = false
+var _pointer_down: bool = false
+var _samples: PackedVector2Array = PackedVector2Array()
+var _spray_count: int = 0
+var _fading: Array[Dictionary] = []
+var _walls: Array[Dictionary] = []
+var _dart_pos := PackedVector2Array()
+var _dart_angle := PackedFloat32Array()
+var _dart_age := PackedFloat32Array()
+var _dart_curve := PackedFloat32Array()
+var _dart_target: Array[Enemy] = []
+var _dart_flip: bool = false
+
+var _strokes_root: Node2D
+var _darts: MultiMeshInstance2D
+var _tip: Sprite2D
 
 
-func tick(_delta: float) -> void:
-	pass
+func _ready() -> void:
+	_strokes_root = Node2D.new()
+	add_child(_strokes_root)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_2D
+	mm.use_colors = true
+	mm.mesh = quad
+	mm.instance_count = MAX_DARTS
+	mm.visible_instance_count = 0
+	_darts = MultiMeshInstance2D.new()
+	_darts.multimesh = mm
+	var mat := ShaderMaterial.new()
+	mat.shader = DART_SHADER
+	_darts.material = mat
+	add_child(_darts)
+	# 笔尖：毫尖落在接触点上。
+	_tip = Sprite2D.new()
+	_tip.texture = TIP_TEXTURE
+	_tip.scale = Vector2(0.5, 0.5)
+	_tip.offset = Vector2(0.0, -78.0)
+	_tip.visible = false
+	add_child(_tip)
+	# 鼠标移动事件逐个送达（不合并成每帧一个），快速画弧时笔迹更圆。
+	Input.use_accumulated_input = false
+
+
+func _exit_tree() -> void:
+	Input.use_accumulated_input = true
+	if active:
+		_end_drawing()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		var p: Vector2 = (make_input_local(mb) as InputEventMouseButton).position
+		if mb.pressed:
+			_press_pending = true
+			_press_at = p
+			_pointer_down = true
+		else:
+			_pointer_down = false
+			if active and _by_pointer:
+				_samples.append(p)
+	elif event is InputEventMouseMotion:
+		if active and _by_pointer and _pointer_down:
+			_samples.append((make_input_local(event) as InputEventMouseMotion).position)
+
+
+## 每帧由战场调用。delta 是战场时间（墨墙和墨矢用），运笔本身按真实时间走。
+func tick(delta: float) -> void:
+	var rdt: float = Clock.real_delta
+	_grace_cd = maxf(0.0, _grace_cd - rdt)
+	if not active:
+		var by_key: bool = Input.is_action_just_pressed(&"brush")
+		if _press_pending or by_key:
+			if _can_start():
+				if _press_pending:
+					_start(_press_at, true)
+				else:
+					_start(stage.player.position, false)
+			elif Game.state == &"play":
+				Audio.play(&"menu_back", 0.5)
+				_pointer_down = false
+	_press_pending = false
+	if active:
+		_t += rdt
+		if _by_pointer:
+			var count: int = _samples.size()
+			for s: Vector2 in _samples:
+				if active:
+					_append(s, rdt / float(count))
+			# 暂停时松开的鼠标收不到事件，这里按实际按键状态兜底。
+			if active and (not _pointer_down or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
+				_release()
+		elif Input.is_action_pressed(&"brush"):
+			var axis: Vector2 = Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
+			var speed: float = NIB_FOCUS_SPEED if Input.is_action_pressed(&"focus") else NIB_SPEED
+			_nib = _clamp_field(_nib + axis * speed * rdt)
+			_append(_nib, rdt)
+		else:
+			_release()
+	_samples.clear()
+	if active:
+		# 停笔超过一小会儿，笔尖下开始积墨。
+		var dwell: float = _t - _moved_at - 0.075
+		if dwell > 0.0:
+			_stroke.set_pool(_stroke.pts.size() - 1, 1.0 - exp(-dwell * 6.5))
+		if _quiet_in > 0.0:
+			_quiet_in -= rdt
+			if _quiet_in <= 0.0:
+				Audio.brush_loop(0.0)
+		if _t > MAX_TIME or not stage.player.alive or Game.state != &"play":
+			_release()
+	if active:
+		_stroke.refresh()
+	_update_fading(rdt)
+	_update_walls(delta)
+	_update_darts(delta)
+	_update_tip()
+
+
+func _can_start() -> bool:
+	if stage == null or Game.state != &"play":
+		return false
+	var p: Player = stage.player
+	return p.alive and p.entering <= 0.0 and Game.ink >= Game.MIN_INK
+
+
+func _clamp_field(p: Vector2) -> Vector2:
+	return Vector2(clampf(p.x, EDGE, Game.PLAY_W - EDGE), clampf(p.y, EDGE, Game.PLAY_H - EDGE))
+
+
+func _start(p: Vector2, by_pointer: bool) -> void:
+	active = true
+	_by_pointer = by_pointer
+	_t = 0.0
+	_moved_at = 0.0
+	_quiet_in = 0.0
+	_spray_count = 0
+	_nib = _clamp_field(p)
+	_stroke = InkStroke.new()
+	_strokes_root.add_child(_stroke)
+	_stroke.begin(_nib)
+	_stroke.set_look(1.0, 0.0)
+	stage.player.steering_brush = not by_pointer
+	Clock.set_brush_slow(true)
+	Game.set_drawing(true)
+	Audio.play(&"brush_start")
+	Audio.brush_loop(0.0)
+	Fx.stroke_started(_nib)
+
+
+func _append(target: Vector2, dt: float) -> void:
+	var p: Vector2 = _clamp_field(target)
+	var last: Vector2 = _stroke.pts[_stroke.pts.size() - 1]
+	var d: float = p.distance_to(last)
+	if d < STEP:
+		return
+	var speed: float = d / dt if dt > 0.0001 else 0.0
+	_moved_at = _t
+	_quiet_in = 0.08
+	_nib = p
+	Audio.brush_loop(speed)
+	# 墨不够画完这一段时，只画到墨尽处。
+	var reach: float = minf(d, Game.ink / INK_PER_UNIT)
+	var count: int = ceili(reach / FILL)
+	var dir: Vector2 = (p - last) / d
+	for i: int in range(1, count + 1):
+		var q: Vector2 = last + dir * (reach * float(i) / float(count))
+		_stroke.add_point(q, speed)
+		_spray_count += 1
+		if _spray_count % 3 == 0:
+			Fx.ink_spray(q, dir, speed)
+	if count > 0:
+		_nib = _stroke.pts[_stroke.pts.size() - 1]
+	Game.set_ink(maxf(0.0, Game.ink - d * INK_PER_UNIT))
+	if Game.ink <= 0.0 or _stroke.pts.size() > MAX_POINTS:
+		_release()
+
+
+func _end_drawing() -> void:
+	active = false
+	_pointer_down = false
+	if stage != null and is_instance_valid(stage.player):
+		stage.player.steering_brush = false
+	Clock.set_brush_slow(false)
+	Game.set_drawing(false)
+	Audio.brush_loop(0.0)
+
+
+func _release() -> void:
+	if not active:
+		return
+	_end_drawing()
+	var stroke: InkStroke = _stroke
+	_stroke = null
+	# 不够成笔的一点：不出招，也不留痕。
+	if stroke.pts.size() < 4:
+		stroke.queue_free()
+		return
+	stroke.finish()
+	Game.strokes += 1
+	_resolve(stroke)
+
+
+func _resolve(stroke: InkStroke) -> void:
+	var pts: PackedVector2Array = stroke.pts
+	var box: Rect2 = stroke.bounds()
+	var span: float = box.size.length()
+	var player: Player = stage.player
+	Audio.play(&"brush_release", 1.0, pts[pts.size() - 1].x)
+	if player.alive and span >= GRACE_SPAN and _grace_cd <= 0.0:
+		_grace_cd = GRACE_COOLDOWN
+		player.invuln = maxf(player.invuln, GRACE_TIME)
+	# 斩：整段笔迹扫过的敌机各受一次伤害，力度按这一笔的跨度算。
+	var force: float = clampf((span - 24.0) / 48.0, 0.1, 1.0)
+	force *= force
+	var slashed: int = 0
+	var reach_box: Rect2 = box.grow(HALF_W + 40.0)
+	for e: Enemy in stage.enemies.duplicate():
+		if not e.alive or not e.hittable or not reach_box.has_point(e.position):
+			continue
+		var hit: Array = _closest_on(pts, e.position)
+		var at: Vector2 = hit[0]
+		if at.distance_to(e.position) > e.radius + HALF_W:
+			continue
+		Fx.slash_hit(e.position, hit[1], force)
+		e.hurt(SLASH_DAMAGE * force, at, &"slash")
+		if force >= 0.15:
+			slashed += 1
+	if slashed > 0:
+		Audio.play(&"slash", 1.0, pts[pts.size() - 1].x)
+		Clock.hit_stop(0.07, 0.05)
+		Fx.shake(0.3 + 0.08 * float(mini(slashed, 4)))
+		Fx.popup(pts[pts.size() - 1] + Vector2(0.0, -34.0), "斩 ×%d" % slashed)
+	# 断：笔迹扫过的敌弹化成墨矢。
+	var cut: Array = stage.bullets.cancel_polyline(pts, HALF_W, box)
+	_catch(cut)
+	# 够长的一笔留成墨墙。
+	if span >= WALL_MIN_SPAN:
+		if _walls.size() >= MAX_WALLS:
+			var old: Dictionary = _walls.pop_front()
+			_fading.append({"stroke": old["stroke"], "t": FADE_TIME * 0.6, "wall": true})
+		_walls.append({"stroke": stroke, "left": WALL_LIFE, "box": box})
+		stroke.set_look(1.0, 0.0, true, 1.0, 1.0)
+	else:
+		_fading.append({"stroke": stroke, "t": 0.0, "wall": false})
+
+
+## 折线上离 p 最近的点，以及该处的走向。
+func _closest_on(pts: PackedVector2Array, p: Vector2) -> Array:
+	var best: Vector2 = pts[0]
+	var best_d: float = INF
+	var dir: Vector2 = Vector2.RIGHT
+	for i: int in range(pts.size() - 1):
+		var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1])
+		var d: float = q.distance_squared_to(p)
+		if d < best_d:
+			best_d = d
+			best = q
+			dir = pts[i + 1] - pts[i]
+	return [best, dir.normalized() if dir != Vector2.ZERO else Vector2.RIGHT]
+
+
+## 截下一批敌弹：每颗化成一支墨矢。cut 的格式是 [位置, 颜色, 位置, 颜色, ...]。
+func _catch(cut: Array) -> void:
+	if cut.is_empty():
+		return
+	var n: int = cut.size() / 2
+	Game.bullets_cut += n
+	Game.add_score(50 * n)
+	Fx.bullets_cancelled(cut)
+	for i: int in range(n):
+		var p: Vector2 = cut[i * 2]
+		_launch(p)
+	Audio.play(&"ricochet", 1.0, (cut[0] as Vector2).x)
+
+
+func _launch(p: Vector2) -> void:
+	if _dart_pos.size() >= MAX_DARTS:
+		return
+	var target: Enemy = _nearest_enemy(p)
+	if target == null:
+		return
+	_dart_flip = not _dart_flip
+	_dart_pos.append(p)
+	_dart_angle.append(-PI * 0.5)
+	_dart_age.append(0.0)
+	_dart_curve.append(0.85 if _dart_flip else -0.85)
+	_dart_target.append(target)
+
+
+func _nearest_enemy(p: Vector2) -> Enemy:
+	var best: Enemy = null
+	var best_d: float = INF
+	for e: Enemy in stage.enemies:
+		if not e.alive or not e.hittable or not e.is_on_screen(30.0):
+			continue
+		var d: float = e.position.distance_squared_to(p)
+		if d < best_d:
+			best_d = d
+			best = e
+	return best
+
+
+func _update_fading(rdt: float) -> void:
+	var keep: Array[Dictionary] = []
+	for f: Dictionary in _fading:
+		f["t"] = float(f["t"]) + rdt
+		var u: float = float(f["t"]) / FADE_TIME
+		var stroke: InkStroke = f["stroke"]
+		if u >= 1.0:
+			stroke.queue_free()
+			continue
+		if bool(f["wall"]):
+			stroke.set_look(1.0 - u, 1.0, true, 0.0, 0.44 + 0.56 * (1.0 - u))
+		else:
+			stroke.set_look(1.0 - u, minf(1.0, u * 4.0))
+		keep.append(f)
+	_fading = keep
+
+
+func _update_walls(delta: float) -> void:
+	var keep: Array[Dictionary] = []
+	for w: Dictionary in _walls:
+		var left: float = float(w["left"]) - delta
+		w["left"] = left
+		var stroke: InkStroke = w["stroke"]
+		if left <= 0.0:
+			stroke.queue_free()
+			continue
+		_catch(stage.bullets.cancel_polyline(stroke.pts, WALL_PAD, w["box"]))
+		var a: float = minf(1.0, left * 3.0)
+		var age: float = WALL_LIFE - left
+		stroke.set_look(a, minf(1.0, age * 2.4), true, 1.0 - minf(1.0, age * 2.4), 0.44 + 0.56 * a)
+		keep.append(w)
+	_walls = keep
+
+
+func _update_darts(delta: float) -> void:
+	var i: int = 0
+	while i < _dart_pos.size():
+		_dart_age[i] += delta
+		var age: float = _dart_age[i]
+		var target: Enemy = _dart_target[i]
+		if not is_instance_valid(target) or not target.alive:
+			target = _nearest_enemy(_dart_pos[i])
+			_dart_target[i] = target
+		if age > DART_LIFE or target == null:
+			_remove_dart(i)
+			continue
+		var to: Vector2 = target.position - _dart_pos[i]
+		var dist: float = to.length()
+		var step: float = delta * minf(1550.0, 700.0 + 1700.0 * age)
+		if dist <= step + target.radius * 0.55:
+			var dir: Vector2 = to / dist if dist > 0.0 else Vector2.UP
+			Fx.riposte_hit(target.position - dir * target.radius * 0.5, dir)
+			target.hurt(DART_DAMAGE, _dart_pos[i], &"riposte")
+			_remove_dart(i)
+			continue
+		# 出手时先向一侧甩开，再折向目标。
+		var angle: float = to.angle() + _dart_curve[i] * maxf(0.0, 1.0 - age * 4.0)
+		_dart_angle[i] = angle
+		_dart_pos[i] += Vector2.from_angle(angle) * step
+		i += 1
+	var mm: MultiMesh = _darts.multimesh
+	var n: int = _dart_pos.size()
+	mm.visible_instance_count = n
+	for k: int in range(n):
+		var ang: float = _dart_angle[k]
+		var dirv: Vector2 = Vector2.from_angle(ang)
+		# 矢身长 78、宽 22，头在当前位置。
+		var xf := Transform2D(dirv * 78.0, Vector2(-dirv.y, dirv.x) * 22.0, _dart_pos[k] - dirv * 34.0)
+		mm.set_instance_transform_2d(k, xf)
+		mm.set_instance_color(k, Color(DART_COLOR.r, DART_COLOR.g, DART_COLOR.b, minf(1.0, _dart_age[k] * 12.0)))
+
+
+func _remove_dart(i: int) -> void:
+	var last: int = _dart_pos.size() - 1
+	_dart_pos[i] = _dart_pos[last]
+	_dart_angle[i] = _dart_angle[last]
+	_dart_age[i] = _dart_age[last]
+	_dart_curve[i] = _dart_curve[last]
+	_dart_target[i] = _dart_target[last]
+	_dart_pos.resize(last)
+	_dart_angle.resize(last)
+	_dart_age.resize(last)
+	_dart_curve.resize(last)
+	_dart_target.resize(last)
+
+
+func _update_tip() -> void:
+	_tip.visible = active
+	if not active:
+		return
+	var n: int = _stroke.pts.size()
+	var p: Vector2 = _stroke.pts[n - 1]
+	var press: float = _stroke.pools[n - 1]
+	# 靠近右边缘时换腕；按停时笔肚压扁，毫尖仍指着接触点。
+	var tilt: float = 0.51 - 1.04 * clampf((p.x - Game.PLAY_W + 166.0) / 135.0, 0.0, 1.0)
+	var s: float = 0.9 if _by_pointer else 1.0
+	_tip.position = p
+	_tip.rotation = tilt * (1.0 + 0.2 * press)
+	_tip.scale = Vector2(s * (1.0 + 0.13 * press), s * (1.0 - 0.055 * press)) * 0.5
+
+
+## 清场（重开、回标题时）。
+func clear_all() -> void:
+	if active:
+		_end_drawing()
+	for c: Node in _strokes_root.get_children():
+		c.queue_free()
+	_stroke = null
+	_fading.clear()
+	_walls.clear()
+	_dart_pos.clear()
+	_dart_angle.clear()
+	_dart_age.clear()
+	_dart_curve.clear()
+	_dart_target.clear()

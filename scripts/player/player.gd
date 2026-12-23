@@ -121,7 +121,8 @@ func _build_rig() -> void:
 		curve.add_point(Vector2(float(i) / float(TRAIL_W.size() - 1), TRAIL_W[i] / 7.5))
 	var grad := Gradient.new()
 	grad.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
-	grad.colors = PackedColorArray([Color(FLAME.r, FLAME.g * 0.6, FLAME.b, 0.0), Color(FLAME.r, FLAME.g, FLAME.b, 0.75), Color(FLAME.r * 1.2, FLAME.g * 1.5, FLAME.b * 2.0, 0.95)])
+	# 这些颜色是想要的线性亮度，交给引擎前先编码（见 Hdr）。
+	grad.colors = PackedColorArray([Hdr.enc(1.6, 0.30, 0.08, 0.0), Hdr.enc(FLAME.r, FLAME.g, FLAME.b, 0.75), Hdr.enc(2.6, 1.5, 0.5, 0.95)])
 	for side: int in range(2):
 		var line := Line2D.new()
 		line.top_level = true
@@ -137,7 +138,7 @@ func _build_rig() -> void:
 		core.top_level = true
 		core.z_index = 9
 		core.width = 3.5
-		core.default_color = Color(2.6, 2.2, 1.5, 0.92)
+		core.default_color = Hdr.enc(2.6, 2.2, 1.5, 0.92)
 		core.begin_cap_mode = Line2D.LINE_CAP_ROUND
 		core.end_cap_mode = Line2D.LINE_CAP_ROUND
 		add_child(core)
@@ -328,13 +329,13 @@ func _pose() -> void:
 	# 枪口火光
 	_muzzle_glow.visible = pulse > 0.02
 	_muzzle_glow.scale = Vector2(0.20 + 0.22 * pulse, 0.30 + 0.42 * pulse)
-	_muzzle_glow.modulate = Color(FLAME.r * 1.6, FLAME.g * 1.8, FLAME.b * 2.4, pulse)
+	_muzzle_glow.modulate = Hdr.enc(3.0, 1.5, 0.5, pulse)
 	_light.energy = 0.9 * pulse
 	# 无敌时整机轻微闪烁
 	var alpha: float = 0.87 + 0.13 * cos(_time * 24.0) if invuln > 0.0 else 1.0
 	_rig.modulate.a = alpha
 	_focus_dot.visible = focus_vis > 0.02
-	_focus_dot.modulate = Color(2.0, 2.0, 2.0, focus_vis)
+	_focus_dot.modulate = Hdr.enc(1.5, 1.5, 1.5, focus_vis)
 
 
 func _draw() -> void:
@@ -342,7 +343,7 @@ func _draw() -> void:
 	if alive and invuln > 0.0:
 		var fade: float = minf(1.0, invuln * 2.5)
 		var rad: float = 34.0 + sin(_time * 14.0) * 2.5
-		draw_arc(Vector2.ZERO, rad, 0.0, TAU, 48, Color(1.5, 1.35, 0.75, fade * (0.4 + 0.25 * sin(_time * 18.0))), 2.4, true)
+		draw_arc(Vector2.ZERO, rad, 0.0, TAU, 48, Hdr.enc(1.5, 1.35, 0.75, fade * (0.4 + 0.25 * sin(_time * 18.0))), 2.4, true)
 
 
 ## 现在能不能被击中。

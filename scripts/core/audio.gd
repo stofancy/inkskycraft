@@ -129,8 +129,8 @@ func play(sfx: StringName, volume_scale: float = 1.0, pan_x: float = -1.0) -> vo
 		p.play()
 
 
-## 切换配乐，fade 为淡入淡出秒数。同一首正在放时不从头来。
-func music(track: StringName, fade: float = 1.0) -> void:
+## 切换配乐，fade 为淡入淡出秒数。同一首正在放时默认不从头来；from_start 为 true 时回到开头（开新一局用）。
+func music(track: StringName, fade: float = 1.0, from_start: bool = false) -> void:
 	if not _tracks.has(track):
 		_warn_once(track, "没有这首配乐：%s" % track)
 		return
@@ -140,7 +140,7 @@ func music(track: StringName, fade: float = 1.0) -> void:
 		t.rate = rate
 		t.target = 1.0 if id == track else 0.0
 	var next: Track = _tracks[track]
-	if not next.player.playing:
+	if not next.player.playing or from_start:
 		next.level = 0.0
 		next.player.volume_db = -80.0
 		next.player.play()
@@ -253,7 +253,7 @@ func _build_cues() -> void:
 	# 源录音第一、三段重，第二、四段轻，顺序播放保住这个起伏。
 	(shot.players[0].stream as AudioStreamRandomizer).playback_mode = AudioStreamRandomizer.PLAYBACK_SEQUENTIAL
 	_cue(&"shot", 0.06, [shot])
-	_cue(&"hit", 0.045, [_layer(_numbered("hit", 4), -9.0, 3, 1.5, 1.5)])
+	_cue(&"hit", 0.1, [_layer(_numbered("hit", 4), -9.0, 3, 1.5, 1.5)])
 
 	_cue(&"explode_s", 0.045, [_layer(_numbered("explode_s", 4), -3.0, 4, 1.2, 1.5)])
 	_cue(&"explode_m", 0.08, [_layer(_numbered("explode_m", 3), 0.0, 3, 1.0, 1.0)])
