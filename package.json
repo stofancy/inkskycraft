@@ -8,6 +8,7 @@
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "npm run fonts:subset && tsc --noEmit -p . && vite build",
     "beta": "node tools/deploy-beta.mjs",
+    "release": "node tools/deploy-prod.mjs",
     "offline": "node tools/pack-offline.mjs",
     "typecheck": "tsc --noEmit -p .",
     "lab": "node tools/lab.mjs",
