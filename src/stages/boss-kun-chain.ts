@@ -32,13 +32,14 @@ export class Nail {
   fly={x:0,y:0,vx:0,vy:0,angle:0,spin:0};
   /** 绷响以后过了多久，画抖动用。 */
   twang=9;
+  private clock=0;
   constructor(readonly s:number, readonly q:number, readonly station:number, readonly side:number, readonly size=1) {}
   get out() { return this.outAt<Infinity; }
   /** 拉出多少像素才拔得下来。松动过的省力。 */
   get need() { return (this.cracked?95:150)*(1-.4*this.loose); }
 
   step(dt:number, kick:number) {
-    this.twang+=dt;
+    this.twang+=dt; this.clock+=dt;
     // 链子按弹簧晃，松的时候晃得开。
     this.swingV+=(-this.swing*46-this.swingV*2.4+kick)*dt;
     this.swing+=this.swingV*dt;
@@ -54,11 +55,11 @@ export class Nail {
   /** 链子走过的折线。钩住时从钉环绷到笔尖，再绷回铜桩。 */
   line(out:Point[], count:number, tip?:{x:number;y:number}, b=this.b):Point[] {
     const {a}=this, dx=b.x-a.x, dy=b.y-a.y, len=Math.hypot(dx,dy)||1;
-    const age=this.twang, hum=age<.6?Math.sin(age*95)*7*(1-age/.6):0;
+    // 紧链绷成一条直线，细细地颤；硬拽过一下颤得更凶。松链整条坠下来，左右晃荡。
+    const age=this.twang, jolt=age<.6?Math.sin(age*95)*9*(1-age/.6):0, hum=(1-this.slack)*(1.7*Math.sin(this.clock*71+this.s*40)+jolt);
     const nx=-dy/len, ny=dx/len;
-    // 松链往外、往低处垂。
-    const out0=Math.sign(nx*(this.side||b.x-a.x))||1, sag=len*.34*this.slack;
-    const cx=(a.x+b.x)/2+nx*out0*sag+this.swing*this.slack*60+nx*hum, cy=(a.y+b.y)/2+ny*out0*sag+this.slack*len*.16+ny*hum;
+    const out0=Math.sign(nx*(this.side||b.x-a.x))||1, sag=len*.3*this.slack, sway=this.slack*(this.swing*70+Math.sin(this.clock*4.6+this.s*9)*(12+len*.09));
+    const cx=(a.x+b.x)/2+nx*out0*sag+sway+nx*hum*2, cy=(a.y+b.y)/2+ny*out0*sag+this.slack*(105+len*.4)+ny*hum*2;
     const l1=tip?Math.hypot(tip.x-a.x,tip.y-a.y):0, l2=tip?Math.hypot(tip.x-b.x,tip.y-b.y):0, cut=tip?l1/(l1+l2||1):0;
     for(let i=0;i<=count;i++) {
       const u=i/count, p=out[i]??(out[i]={x:0,y:0,z:0});
@@ -69,7 +70,7 @@ export class Nail {
         const v=1-u;
         p.x=v*v*a.x+2*u*v*cx+u*u*b.x; p.y=v*v*a.y+2*u*v*cy+u*u*b.y;
       }
-      p.z=mix(a.z,b.z,u)+16;
+      p.z=mix(a.z,b.z,u)+16+150*this.slack;
     }
     out.length=count+1;
     return out;

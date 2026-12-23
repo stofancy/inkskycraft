@@ -61,7 +61,7 @@ function hide(m:Relief,r:Renderer,b:KunFight,flash:number) {
   m.pose(0,0,0,1,white,b.show*(1-deep)*(b.morph<0?1:1-smooth((b.morph-.7)/.14)),flash,burn*.96);
   const sheet=r.atlas.get('boss-kun-whole'), wide=Math.PI*(Math.abs(p.roll)>.05?.72:.56);
   const jaw=smooth(p.jaw*1.6), ember=b.relief, dawn=smooth(b.morph/.3);
-  m.grid(sheet,0,28,50,(u,v)=>{
+  m.grid(sheet,0,36,64,(u,v)=>{
     const s=1-v, j=rig.at(s), a=(u-.5)*2*wide, sn=Math.sin(a), cs=Math.cos(a), under=smooth((Math.abs(a)-1.5)*2.2);
     let x=j.x+j.nx*j.rx*sn+j.ux*j.rz*cs, y=j.y+j.ny*j.rx*sn+j.uy*j.rz*cs, z=j.z+j.nz*j.rx*sn+j.uz*j.rz*cs;
     // 嘴张开时下巴让到后面去，前面由张开的大口接上。
@@ -70,7 +70,7 @@ function hide(m:Relief,r:Renderer,b:KunFight,flash:number) {
     // 城压着的地方照不到光，皮肉也往下陷一截。
     for(const c of plates) {
       const du=Math.abs(sn*j.rx)/(p.size*c.k*92), dv=Math.abs(s-c.s)*753/(c.k*106);
-      const under=smooth((1.16-Math.max(du,dv))*3.4), sink=under*24*p.size*c.k*Math.max(0,cs);
+      const under=smooth((1.16-Math.max(du,dv))*3.4), sink=(c.k<1?1:0)*under*24*p.size*c.k*Math.max(0,cs);
       shade*=1-.52*under;
       x-=j.ux*sink; y-=j.uy*sink; z-=j.uz*sink;
     }
@@ -331,6 +331,18 @@ function stars(m:Relief,r:Renderer,b:KunFight) {
     }
   });
 }
+/** 钉子留下的口子，拔掉以后从两边合拢，合上那一下亮成一道细缝，再淡掉。 */
+function wounds(m:Relief,r:Renderer,b:KunFight) {
+  if(b.morph>=0) return;
+  for(const n of b.nails) {
+    const age=b.w.t-n.outAt;
+    if(!(age>=0 && age<1.7)) continue;
+    const v=b.rig.skin(n.s,n.q,4*b.pose.size), c=project(v), size=b.pose.size*n.size*c.k, open=1-smooth((age-.15)/.75), seam=smooth((age-.45)/.35)*(1-smooth((age-1)/.7));
+    m.pose(c.x,c.y,0,1,[.1,.02,.04],open*.95,0);
+    m.grid(r.atlas.get('boss-kun-puff'),0,1,1,(x,y)=>m.point(x,y,(x-.5)*46*size,(y-.5)*44*size*open,v.z+y,.1*open,0,.01));
+    if(seam>.02) gleam(m,r,c.x-15*size,c.y,v.z+3,c.x+15*size,c.y,v.z+3,8*size,1,1.5,1.2,seam);
+  }
+}
 /** 眼睛。疼的时候烧得发红，钉子越少越清亮。 */
 function eyes(m:Relief,r:Renderer,b:KunFight) {
   const done=b.nails.filter(n=>n.out).length/6, hurt=clamp01(b.pain);
@@ -379,6 +391,7 @@ export function drawKun(r:Renderer,b:KunFight) {
     if(b.morph<.7) {
       stars(m,r,b);
       eyes(m,r,b);
+      wounds(m,r,b);
       maw(m,r,b);
       for(let i=2;i>=0;i--) city(m,r,b,i);
       for(const q of b.guns) gun(m,r,b,q);
@@ -410,7 +423,7 @@ function crownChains(m:Relief,r:Renderer,b:KunFight,n:Nail,size:number) {
 }
 /** 拔掉钉子以后还挂在城角上的半截链子。 */
 function stub(m:Relief,r:Renderer,n:Nail,size:number,t:number) {
-  const a=PI/2-n.side*.5+n.swing*.7+.18*Math.sin(t*1.9+n.s*9), l=70*size;
+  const a=PI/2-n.side*.5+n.swing*.7+.18*Math.sin(t*1.9+n.s*9), l=32*size;
   chain(m,r,[0,1,2,3].map(i=>({x:n.b.x+Math.cos(a+i*.12*n.side)*l*i/3,y:n.b.y+Math.sin(a+i*.12*n.side)*l*i/3,z:n.b.z+20})),size,0);
 }
 function flail(m:Relief,r:Renderer,b:KunFight,f:{nail:Nail;x:number;y:number;angle:number;len:number;was:number;hot:boolean}) {

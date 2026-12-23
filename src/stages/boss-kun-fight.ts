@@ -56,6 +56,8 @@ export class KunFight implements BossActor {
   openUntil=0;
   /** 身上的星纹亮不亮。拔掉一颗钉就亮一次。 */
   relief=0;
+  /** 少了一颗钉，身子往上一浮。 */
+  buoy=0; private buoyV=0;
   pain=0;
   /** 口里的吸力，-1 是往外吐。 */
   suck=0;
@@ -164,6 +166,8 @@ export class KunFight implements BossActor {
     gl[0].to(q.x,q.y,dt); gl[1].to(q.z,q.pitch*400,dt); gl[2].to(q.yaw*400,q.roll*400,dt);
     gl[3].to(q.curl*400,q.arch*400,dt); gl[4].to(q.size*400,q.flap*400,dt); gl[5].to(q.jaw*400,0,dt);
     this.settle();
+    this.buoyV+=(-this.buoy*30-this.buoyV*3.6)*dt; this.buoy+=this.buoyV*dt;
+    p.z+=this.buoy*130; p.pitch-=this.buoy*.1; p.flap+=Math.abs(this.buoy)*.22;
     this.pain*=Math.exp(-dt*2.2);
     this.relief*=Math.exp(-dt*.55);
     if(this.pain>.02) { p.roll+=.05*this.pain*Math.sin(t*37); p.curl+=.05*this.pain*Math.sin(t*29); }
@@ -197,7 +201,7 @@ export class KunFight implements BossActor {
     const {rig,pose:p,w}=this, c=CITIES[i], left=this.nails[i*2], right=this.nails[i*2+1];
     const lean=(left.out?-1:0)+(right.out?1:0), both=left.out&&right.out?1:0;
     const k=p.size*c.k;
-    return rig.plate(c.s,(p.roll*34+lean*5)*k,(7+5*both+2.5*Math.abs(lean)*(1+Math.sin(w.t*2.3+i)))*k,lean*.07+both*.05*Math.sin(w.t*1.7+i));
+    return rig.plate(c.s,(p.roll*10+lean*5)*k,(7+5*both+2.5*Math.abs(lean)*(1+Math.sin(w.t*2.3+i)))*k,lean*.07+both*.05*Math.sin(w.t*1.7+i));
   }
 
   /** 钉子、铁链、炮和受击点都按这一帧的脊柱重新落位。 */
@@ -242,7 +246,7 @@ export class KunFight implements BossActor {
       pin(n.b,post((side||-1)*CITY_W*.42*ck2,-CITY_H*.36*ck2,16*ck2));
       if(n.twin) pin(n.twin,post(CITY_W*.42*ck2,-CITY_H*.36*ck2,16*ck2));
       const free=this.able(n) && !n.cracked;
-      n.slack+=((n.out?1:n.side===0?0:free?1:n.cracked?.55:0)-n.slack)*(1-Math.exp(-dt*7));
+      n.slack+=((n.out?1:free?1:n.cracked?.75:0)-n.slack)*(1-Math.exp(-dt*9));
       n.step(dt,kick*n.side*9+Math.sin(w.t*2.1+n.s*20)*.5);
       if(n.part) {
         local(n.part,n.root.x+n.axis.x*17*n.scale,n.root.y+n.axis.y*17*n.scale,n.scale);
@@ -302,7 +306,7 @@ export class KunFight implements BossActor {
     const {w}=this;
     n.outAt=w.t; n.pull=0;
     n.fly={x:n.root.x,y:n.root.y,vx:dx*520,vy:dy*520-160,angle:Math.atan2(n.axis.x,-n.axis.y),spin:(dx>0?1:-1)*(5+3*Math.abs(dy))};
-    this.relief=1.3; this.pain=.8;
+    this.relief=1.3; this.pain=.35; this.buoyV=7.5;
     this.openUntil=w.t+2.6;
     slam(w,n.root.x,n.root.y,.7,{dirX:dx,dirY:dy,color:[1.6,1.2,.5],sound:'boss:bronze'});
     w.sfx('boss:hinge',{pan:pan(n.root.x)});

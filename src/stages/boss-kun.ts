@@ -132,7 +132,7 @@ function* rollOver(f:KunFight,side:number,sec:number,move:(k:number)=>void):Co {
   f.loosenSide=side;
   yield* over(f,sec,k=>{
     move(k);
-    f.aim({roll:side*.44*smooth(k*4)*smooth((1-k)*4),yaw:0,arch:.2,curl:side*.12,jaw:.0});
+    f.aim({roll:side*.36*smooth(k*4)*smooth((1-k)*4),yaw:0,arch:.2,curl:side*.12,jaw:.0});
     f.finLift=.2*side;
   });
   f.loosenSide=0;
@@ -254,13 +254,13 @@ function* second(f:KunFight):Co {
       const speed=(done<3&&at>60?150:260)*(braced?.35:1);
       y+=speed*dt;
       f.aim({y,z:mix(-900,-150,rise),x:450+26*Math.sin(t*.7),roll:.08*Math.sin(t*.9),curl:.05*Math.sin(t*.5)});
-      if(done<3 && at>330) {
+      if(done<3 && at>460) {
         const a=f.nails[done*2], b=f.nails[done*2+1];
         if(!a.out||!b.out) {
           const side=a.out?1:b.out?-1:(w.player.x<450?1:-1)*(done%2?-1:1);
           w.sfx('boss:lion',{vol:.5});
           const x=f.pose.x;
-          yield* rollOver(f,side,2.15,()=>{ y+=52*w.dt; f.aim({y,x:x-side*38}); });
+          yield* rollOver(f,side,2.15,()=>{ y+=52*w.dt; f.aim({y,x:x-side*120}); });
         }
         done++;
       }
@@ -529,7 +529,7 @@ function* opening(f:KunFight):Co {
   yield* talk('鲲','疼……别碰那条链子，钉子扎在我身上。',2.9);
   yield* talk('小满','它是活的！天城这么重，原来一直压在它背上。',2.9);
   yield* talk('老盾','都压了几百年了，它疼得认不出人，见谁撞谁。',2.8);
-  yield* talk('小满','鲲，我来帮你把钉子拔掉。你翻身的时候链子会松，我就趁那会儿动手。',3.4);
+  yield* talk('小满','鲲，我帮你把钉子拔掉。你一翻身，链子就松了，我趁那会儿一笔把它拔出来。',3.4);
 }
 
 /** 大钉一离身，鱼身一片片化成光，两鳍伸开成了翅膀。最后停在大鹏开场的位置上。 */
@@ -616,12 +616,12 @@ export const Kun:EnemyDef={
     f.dusk=.6;
     if(from<=3) {
       if(from<3) { f.place({x:450,y:520,z:-900,yaw:0,pitch:.3,size:BIG,curl:0,roll:0}); yield* breach(f,450,{wind:.6}); }
-      if(from<=3) g.caption('老盾','它喘不上气，张着嘴什么都往里吸。你把那几座碎楼推给它，先把它的嘴堵上。',4);
+      if(from<=3) g.caption('老盾','它张着嘴，什么都往里吸。你把那几座碎楼推进它嘴里，它一噎住就吸不动了。',4);
       yield* g.phase(e,{hp:1700,time:60},()=>third(f));
       for(const q of f.nails) if(!q.out && q.side) q.outAt=w0(f);
     }
     f.dusk=.35; f.suck=0; f.throat=0; f.flow=60;
-    g.caption('小满','就剩脑门上那颗大的了。等它撞懵了，链子一软就拔！',3.4);
+    g.caption('小满','就剩脑门上那颗大的了。等它撞懵了，链子一松就拔！',3.4);
     f.cut();
     yield* over(f,.6,()=>hover(f,f.w.t));
     f.solid=true;
