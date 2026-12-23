@@ -55,8 +55,8 @@ interface Look { t:number; motion:number; haze:number; alpha:number; tint:[numbe
 function torso(m:Relief,b:LeigongBattle,l:Look) {
   const g=b.giant, art=m.atlas.get('boss-leigong-torso'), {t,motion}=l, c=Math.cos(g.lean), s=Math.sin(g.lean);
   const breath=Math.sin(t*1.7)*motion, shake=g.jolt>0 ? Math.sin(t*90)*4*Math.min(1,g.jolt*2)*motion : 0;
-  const hot=g.heat, rage=g.rage, hurt=b.w.t<b.stunUntil ? .06+.04*Math.sin(t*16) : 0, haze=l.haze;
-  m.pose(0,0,0,1,l.tint,l.alpha,b.e.flash*.35);
+  const hot=g.heat, rage=g.rage, haze=l.haze;
+  m.pose(0,0,0,1,l.tint,l.alpha,b.e.flash*.06);
   m.grid(art,0,64,50,(u,v)=>{
     let x=(u-.5)*TORSO.w, y=(v-TORSO.v)*TORSO.h;
     const face=bump(x,y+165,125,130), brow=bump(x,y+150,60,75), beak=bump(x,y+128,30,36), drum=bump(x,y,86,86), chest=bump(x,y+30,270,190);
@@ -78,7 +78,7 @@ function torso(m:Relief,b:LeigongBattle,l:Look) {
     const py=y+pz*g.pitch*.42-Math.max(0,-y)*Math.max(0,g.pitch)*.12, qz=pz-y*g.pitch*.4;
     // 发亮的地方：眼、胸鼓、背鼓。
     const eye=(bump(Math.abs(x-1)-19,y+161,13,10)+.0)*(1+rage*2.4), core=bump(x,y,68,68);
-    let red=eye*1.5+core*hot*.62+hurt*.5+haze*.055, green=eye*.62+core*hot*.42+haze*.05, blue=eye*.08+core*hot*1.05+hurt+haze*.1;
+    let red=eye*1.5+core*hot*.62+haze*.055, green=eye*.62+core*hot*.42+haze*.05, blue=eye*.08+core*hot*1.05+haze*.1;
     if(ring>.2) for(let i=0;i<5;i++) {
       const k=g.halo[i]*bump(x-HALO[i][0],y-HALO[i][1],46,44);
       red+=k*1.5; green+=k*.95; blue+=k*.35;
@@ -179,10 +179,10 @@ function cloud(m:Relief,x:number,y:number,z:number,w:number,h:number,alpha:numbe
 
 /** 腰埋在云里：几团云绕着他慢慢翻，压住下摆。从后往前画，半透明的边才不会互相切断。 */
 function waist(m:Relief,b:LeigongBattle,l:Look) {
-  const g=b.giant, {t,motion}=l, x=g.glide.x, y=g.glide.y+168;
+  const g=b.giant, {t,motion}=l, x=g.mistX, y=g.mistY+168, open=g.part;
   for(const [n,[ox,oy,w,h,flip]] of ([[-262,-26,350,150,1],[268,-34,360,150,-1],[-120,4,430,170,-1],[140,8,440,176,1],[6,34,470,168,1]] as const).entries()) {
     const drift=Math.sin(t*(.24+.05*n)+n*2.1)*18*motion;
-    cloud(m,x+ox+drift,y+oy+Math.sin(t*.8+n*1.7)*5*motion,92+n*4,w*flip,h,l.alpha,[.95,.94,1],n*1.7,t);
+    cloud(m,x+ox*(1+.3*open)+Math.sign(ox)*46*open+drift,y+oy+26*Math.max(0,open)+Math.sin(t*.8+n*1.7)*5*motion,92+n*4,w*flip,h,l.alpha,[.95,.94,1],n*1.7,t);
   }
 }
 
@@ -364,7 +364,7 @@ export function drawLeigong(r:Renderer,b:LeigongBattle,calm:boolean) {
   if(g.depth<.5) add(g.x,g.y+30,420,.22+.4*Math.min(1.5,g.heat),[.6,.42,1.15]);
   const dark=b.gloom, amb=mix(.86,.4,dark);
   r.arena={image:SKY,t,opacity:smooth(b.opacity),scroll:t*26,shiftX:(g.x-450)*.05,shiftY:0,
-    ambient:[amb*.9,amb*.88,mix(.98,.6,dark)],billow:calm?10:26,fog:.34+.16*dark,fogColor:[.5,.47,.66],windX:14+30*dark,windY:18,
+    ambient:[amb*.9,amb*.88,mix(.98,.6,dark)],billow:calm?10:26+34*Math.abs(g.part),fog:.34+.16*dark,fogColor:[.5,.47,.66],windX:14+30*dark,windY:18,
     lamps,blockers:[...drums.list.filter(d=>!d.held).map(d=>({x:d.x,y:d.y,r:52})),...(g.depth<.4?[{x:g.x,y:g.y-20,r:150}]:[])],
     rings:b.waves.map(v=>({x:v.x,y:v.y,r:40+430*(t-v.at),power:v.power*(1-smooth((t-v.at)/1.4))}))};
 
@@ -378,7 +378,9 @@ export function drawLeigong(r:Renderer,b:LeigongBattle,calm:boolean) {
   // 沉在云下的只剩一个影子，雷亮起来才看得清轮廓。
   if(deep>.5) look.alpha=show*mix(1,.04+.8*Math.min(1,f),smooth((deep-.5)/.4));
   const body=look.alpha>.03;
-  if(f>.04) m.illuminate(b.flash.x,b.flash.y,900,Math.min(.8,f*.7),1.05,.95,1.9);
+  // 只在劈实的头两下照亮他，之后甲片的暗处要立刻回来。
+  const lit=smooth((f-.42)/.5)*.55;
+  if(lit>.02) m.illuminate(b.flash.x,b.flash.y,620,lit,1.05,.95,1.9);
   for(const h of storm.hunts) m.spill(h.tx,h.ty,300,.3+.4*clamp01((t-h.at)/h.dur),.5,.4,1.2);
   m.volume(()=>{
     m.focus(g.x,g.y+120,1-.36*deep);
@@ -390,6 +392,11 @@ export function drawLeigong(r:Renderer,b:LeigongBattle,calm:boolean) {
     m.focus(0,0,1);
     const risen=1-smooth((deep-.45)/.5);
     if(show*risen>.02) waist(m,b,{...look,alpha:show*risen});
+    // 刚被腿推开的云，滚着往两边去。
+    for(const [i,q] of b.swells.entries()) {
+      const k=(t-q.at)/1.3, e=1-(1-k)**2, size=.7+.5*q.power;
+      cloud(m,q.x+q.dir*(40+230*e*(.6+.6*q.power)),q.y+34*e,113+i*.6,(170+190*e)*size*q.dir,(74+66*e)*size,show*.9*smooth(k*8)*(1-smooth((k-.35)/.65)),[1,.99,1.02],i*1.9,t);
+    }
     const flat:Look={...look,haze:0,alpha:show,tint:[1,1,1]};
     for(const d of [...drums.list].sort((p,q)=>p.y-q.y)) drum(m,b,d,flat);
     m.focus(g.x,g.y+120,1-.36*deep);

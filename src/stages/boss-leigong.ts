@@ -8,20 +8,22 @@ import type { BulletStyle } from '../game/bullets';
 import { clamp, segDist2 } from '../core/math';
 import { type BossActor, PI, Strokes, TAU, clamp01, mix, shareHealth, slam, smooth, sweep, touchStroke } from './boss-kit';
 import { type Arm, CHEST, Giant, HAFT, HALO, type Hammer, v3 } from './boss-leigong-body';
-import { type Drum, DRUM_R, DrumField, type Hunt, type Node, Storm } from './boss-leigong-storm';
+import { CHEST_LEAP, type Drum, DRUM_R, DrumField, type Hunt, type Node, Storm } from './boss-leigong-storm';
 import { drawLeigong, drawNearCloud } from '../art/bosses/leigong';
 
-type Move='call'|'smash'|'chime'|'throw'|'sweep'|'roll'|'web'|'rain';
+type Move='press'|'call'|'smash'|'chime'|'throw'|'sweep'|'roll'|'web'|'rain';
 interface Act { name:Move; side:0|1 }
 const act=(name:Move,side:0|1=1):Act=>({name,side});
 /** 每段的招式轮着来，后一段都比前一段多一样新的。 */
 const ROUNDS:Act[][]=[[],
-  [act('call'),act('smash',1),act('chime'),act('call'),act('smash',1)],
-  [act('throw',0),act('call'),act('smash',1),act('sweep',0),act('throw',1),act('call'),act('smash',0),act('roll')],
-  [act('web'),act('smash',1),act('throw',0),act('web'),act('sweep',0),act('call'),act('smash',0),act('roll')],
-  [act('rain'),act('call'),act('throw',1),act('web'),act('smash',0),act('rain'),act('sweep',1),act('call'),act('smash',1)],
+  [act('call'),act('smash',1),act('chime'),act('call'),act('press',1)],
+  [act('throw',0),act('call'),act('smash',1),act('press',0),act('throw',1),act('call'),act('smash',0),act('roll')],
+  [act('web'),act('press',1),act('throw',0),act('web'),act('sweep',0),act('call'),act('smash',0),act('roll')],
+  [act('rain'),act('call'),act('press',1),act('web'),act('throw',0),act('rain'),act('sweep',1),act('call'),act('smash',1)],
 ];
-const HP=[0,1600,1800,1950,1900], TIME=[0,48,52,54,60], PACE=[0,.25,.36,.47,.57];
+/** 平时站多高，压上来时站多高。脸在胸口上方约 140。 */
+const BASE=396, NEAR=572;
+const HP=[0,1650,1950,2300,2000], TIME=[0,48,52,54,60], PACE=[0,.25,.36,.47,.57];
 /** 鼓平时漂在哪。每段换一个阵形，都离他胸口远一点，要推一把才够得着。 */
 const FORM=[[],
   [[200,770],[700,725]],
@@ -70,7 +72,7 @@ export class LeigongBattle implements BossActor {
   private readonly calm:boolean;
 
   constructor(readonly w:World,readonly e:Enemy) {
-    this.drums=new DrumField(w);
+    this.drums=new DrumField(w,()=>({x:this.giant.x,y:this.giant.y}));
     this.storm=new Storm(w,this.drums,()=>({x:this.giant.x,y:this.giant.y}));
     this.strokes=new Strokes(w);
     this.calm=w.brush.reducedMotion;
@@ -82,7 +84,7 @@ export class LeigongBattle implements BossActor {
       h.contact='sweep';
     }
     this.share();
-    this.giant.place(450,450);
+    this.giant.place(450,BASE);
   }
 
   // ------------------------------------------------------------ 伤害
@@ -165,7 +167,8 @@ export class LeigongBattle implements BossActor {
     const {giant:g}=this, side=g.x<450?1:-1;
     yield* this.hold(sec,(k,t)=>{
       const fall=1-smooth((k-.62)/.38);
-      g.want.x=450-side*70; g.want.y=452-14*fall;
+      g.walk=0;
+      g.want.x=450-side*70; g.want.y=BASE;
       g.want.lean=side*.2*fall+.05*Math.sin(t*9)*fall; g.want.pitch=-.5*fall; g.want.yaw=side*.3*fall;
       for(const a of g.arms) {
         const p=g.at(a.side*(300-40*fall),120*fall+20,70);
@@ -198,6 +201,18 @@ export class LeigongBattle implements BossActor {
     if(this.waves.length>8) this.waves.shift();
   }
 
+  /** 被腿推开的云，一团团往两边滚。 */
+  swells:{x:number;y:number;dir:number;at:number;power:number}[]=[];
+  /** 一脚踩进云里。 */
+  private tread(x:number,y:number,dir:number,power:number) {
+    const {w}=this;
+    this.wave(x,y,.5+.7*power);
+    this.swells.push({x,y:y+16,dir,at:w.t,power});
+    w.sfx('boss:surf',{vol:.22+.4*power,pan:this.pan(x)});
+    w.fx.burst(x,y+10,Math.round(6+12*power),170+130*power,[.8,.8,1],.6);
+    if(power>.6) { w.fx.shake(.16*power); w.sfx('boss:drum',{vol:.5,pan:this.pan(x)}); }
+  }
+
   /** 落雷的光。越近越亮，从不整屏泛白。 */
   private light(x:number,y:number,power:number) {
     const {w,flash}=this, k=this.calm?.5:1;
@@ -214,6 +229,7 @@ export class LeigongBattle implements BossActor {
     const {w,giant:g,e,storm,drums}=this, dt=w.dt;
     const pts=this.strokes.take();
     if(pts && !e.dead) this.stroke(pts);
+    g.walk=busy ? 1 : 0; g.wantPart=0;
     if(busy) {
       if(!this.act) this.next();
       if(this.act?.next().done) this.act=undefined;
@@ -221,7 +237,9 @@ export class LeigongBattle implements BossActor {
       this.pressure();
     } else if(!posed && this.ready) for(const a of g.arms) a.busy=false;
     g.sync(w.t,dt);
-    drums.tick(500);
+    if(g.step) { this.tread(g.step.x,g.step.y,g.step.dir,.5); g.step=undefined; }
+    this.swells=this.swells.filter(q=>w.t-q.at<1.3);
+    drums.tick(480);
     this.bump();
     storm.tick(h=>this.strike(h));
     this.weave();
@@ -270,7 +288,15 @@ export class LeigongBattle implements BossActor {
         const nx=dx/l, ny=dy/l, v=d.vx*nx+d.vy*ny;
         d.x+=nx*gap; d.y+=ny*gap;
         if(v<0) {
-          if(v<-330 && w.t-d.pushedAt<1.2 && this.ready) {
+          if(w.t<d.returnUntil && this.ready) {
+            // 他自己打过来的鼓，原样还给他。
+            d.returnUntil=-9;
+            this.counter(.09,'拨回飞鼓砸中雷公');
+            g.heat=1.4; g.jolt=.35;
+            this.stagger(1.1);
+            slam(w,d.x,d.y,.8,{dirX:-nx,dirY:-ny,color:[2,1.3,.5],sound:'boss:bronze'});
+            w.sfx('counter_success'); w.sfx('boss:lion',{vol:.6,pan:this.pan(g.x)});
+          } else if(v<-330 && w.t-d.pushedAt<1.2 && this.ready) {
             this.counter(.035,'推鼓撞身');
             g.want.pitch=-.3; g.heat=Math.max(g.heat,.8);
             slam(w,d.x,d.y,.4,{dirX:-nx,dirY:-ny,sound:'boss:bronze'});
@@ -371,7 +397,7 @@ export class LeigongBattle implements BossActor {
     for(let i=0;i<live.length;i++) {
       const a:Node={x:live[i].x,y:live[i].y,drum:live[i]};
       for(let j=0;j<i;j++) if(Math.hypot(live[j].x-a.x,live[j].y-a.y)<620) web.links.push([a,{x:live[j].x,y:live[j].y,drum:live[j]}]);
-      if(Math.hypot(a.x-g.x,a.y-g.y)<LEAP_CHEST) web.links.push([a,chest]);
+      if(Math.hypot(a.x-g.x,a.y-g.y)<CHEST_LEAP) web.links.push([a,chest]);
     }
     if(w.t>=web.lit) return;
     const p=w.player;
@@ -388,7 +414,7 @@ export class LeigongBattle implements BossActor {
     this.round++;
     this.e.data.action=name;
     const arm=this.giant.arms[side];
-    this.act=this.breathe(name==='call' ? this.call() : name==='smash' ? this.smash(arm) : name==='chime' ? this.chime()
+    this.act=this.breathe(name==='call' ? this.call() : name==='press' ? this.press(arm) : name==='smash' ? this.smash(arm) : name==='chime' ? this.chime()
       : name==='throw' ? arm.hammer.mode==='held' ? this.hurl(arm) : this.lob(arm)
       : name==='sweep' ? this.sweepArm(arm) : name==='roll' ? this.roll() : name==='web' ? this.net() : this.rain());
   }
@@ -400,7 +426,7 @@ export class LeigongBattle implements BossActor {
     this.handy=undefined;
     g.rage=0;
     yield* this.hold([0,.55,.4,.3,.22][this.phase]/this.w.difficulty.aggression,()=>{
-      g.want.lean=g.want.yaw=g.want.pitch=0; g.want.y=432; g.want.x=mix(g.want.x,450,.02);
+      g.want.lean=g.want.yaw=g.want.pitch=0; g.want.y=BASE; g.want.x=mix(g.want.x,450,.02);
     });
   }
 
@@ -417,10 +443,11 @@ export class LeigongBattle implements BossActor {
       const near=g.arms[side>0?1:0], far=g.arms[side>0?0:1];
       let fanned=0;
       yield* this.hold(dur,(k,t)=>{
+        g.walk=.75;
         const up=smooth(k*3.2), chop=smooth((t-dur+.16)/.16);
-        g.want.x=450-side*70; g.want.y=430-28*up+40*chop; g.want.lean=side*(.13*up-.2*chop);
+        g.want.x=450-side*70; g.want.y=BASE-8*up+34*chop; g.want.lean=side*(.13*up-.2*chop);
         g.want.pitch=-.45*up+.9*chop; g.want.yaw=side*.35*up; g.rage=up;
-        near.goal=g.at(near.side*(190+40*up),-150*up+220*chop,120+60*up); near.point=v3(near.side*(.25+.4*chop),-1+1.6*chop,.35); near.rate=chop>0?26:7; near.busy=true;
+        near.goal=g.at(near.side*(262+16*up),34-52*up+190*chop,110+50*up); near.point=v3(near.side*(.45+.2*up),-.85+1.4*chop,.3); near.rate=chop>0?26:7; near.busy=true;
         far.goal=g.at(far.side*250,20,100); far.point=v3(far.side*.5,-.8,.3); far.busy=true;
         near.hammer.heat=Math.max(near.hammer.heat,.6*up);
         this.handy=h.aim ?? this.handy;
@@ -462,17 +489,20 @@ export class LeigongBattle implements BossActor {
   }
 
   /** 抡锤砸鼓。最后 0.65 秒不再改方向，这时把鼓抽走，锤就砸进云里。 */
-  private *smash(arm:Arm):Co {
+  private *smash(arm:Arm,near=false):Co {
     const {w,giant:g}=this, m=arm.hammer, armed=m.mode==='held', d=this.quarry(arm.side), p=w.player;
-    const aim={x:d?.x ?? p.x,y:d?.y ?? clamp(p.y,520,900)}, wind=Math.max(1.05,this.onBeat(1.75*this.warn*this.pace)), fall=.2;
+    const aim={x:d?.x ?? p.x,y:d?.y ?? clamp(p.y,520,900)}, wind=Math.max(1.05,this.onBeat((near ? 1.2 : 1.75)*this.warn*this.pace)), fall=.2, top=near ? 800 : 540;
     w.player.ink=Math.max(w.player.ink,.4);
     w.sfx('boss:hinge',{vol:.6,pan:this.pan(g.x)});
     let locked=false;
     this.handy=d;
+    aim.y=Math.max(aim.y,top);
     yield* this.hold(wind,(k,t)=>{
+      g.walk=near||locked ? 0 : .35;
+      if(near) g.wantPart=1;
       if(t<wind-.65) {
         // 手跟着鼓走，但没有鼓跑得快。
-        const to=d && !d.held ? d : p, dx=to.x-aim.x, dy=clamp(to.y,480,930)-aim.y, l=Math.hypot(dx,dy), s=Math.min(l,330*w.dt);
+        const to=d && !d.held ? d : p, dx=to.x-aim.x, dy=clamp(to.y,top,near ? 1010 : 930)-aim.y, l=Math.hypot(dx,dy), s=Math.min(l,330*w.dt);
         if(l>1) { aim.x+=dx/l*s; aim.y+=dy/l*s; }
       } else if(!locked) {
         locked=true;
@@ -482,11 +512,11 @@ export class LeigongBattle implements BossActor {
       }
       const lift=smooth(t/.55), k2=clamp01((t-wind+fall)/fall);
       m.heat=Math.max(m.heat,.7*k);
-      g.want.x=clamp(aim.x-arm.side*(235-120*k2),325,575); g.want.y=mix(462,clamp(aim.y-385,400,520),.25+.75*k2);
+      g.want.x=clamp(aim.x-arm.side*(235-120*k2),325,575); g.want.y=near ? NEAR-14*lift+30*k2 : mix(BASE,clamp(aim.y-385,BASE,530),k2);
       g.want.lean=arm.side*(.2*lift*(1-k2))-arm.side*.16*k2; g.want.yaw=arm.side*(.55*lift*(1-k2)-.6*k2); g.want.pitch=-.35*lift*(1-k2)+1.1*k2;
       g.swing(arm,k2,aim.x,aim.y); arm.rate=k2>0 ? 60 : 8;
       // 越举越高，锁定以后攥得手都在抖。
-      if(!k2) { arm.goal.y-=34*smooth(k)+(locked ? 5*Math.sin(t*46) : 0); arm.goal.x+=arm.side*22*smooth(k); }
+      if(!k2) { arm.goal.y-=16*smooth(k)+(locked ? 5*Math.sin(t*46) : 0); }
       // 举着的锤在云上投下影子，越落越实。
       this.shade={x:aim.x,y:aim.y,k:lift*(.45+.55*k2)};
     });
@@ -544,12 +574,13 @@ export class LeigongBattle implements BossActor {
     let tug=-1;
     yield* this.hold(sec,(_k,t)=>{
       if(m.mode==='stuck' && m.pool<=0) { this.snap(arm); return; }
+      g.walk=0;
       const n=Math.floor(t/.72), u=t/.72-n, heave=smooth(u*4)*(1-smooth((u-.3)*2.2));
       if(n!==tug && u>.12) { tug=n; w.sfx('boss:hinge',{vol:.5,pan:this.pan(x)}); w.fx.burst(m.head.x,m.head.y,8,150,[.7,.7,.9],.5); w.fx.shake(.07); }
       m.axis={x:base.x+arm.side*.05*heave,y:base.y,z:base.z+.12*heave};
       m.grip.x=x-base.x*10*heave; m.grip.y=y-base.y*14*heave;
       arm.goal={...m.grip}; arm.rate=t<.5 ? 9 : 30; arm.busy=true;
-      g.want.y=clamp(y-120,400,560)-34*heave; g.want.x=clamp(x-arm.side*120,200,700); g.want.lean=-arm.side*(.05+.12*heave); g.want.pitch=.5-.8*heave; g.want.yaw=-arm.side*.4;
+      g.want.y=clamp(y-120,BASE,NEAR)-34*heave; g.want.x=clamp(x-arm.side*120,200,700); g.want.lean=-arm.side*(.05+.12*heave); g.want.pitch=.5-.8*heave; g.want.yaw=-arm.side*.4;
     });
   }
 
@@ -568,7 +599,8 @@ export class LeigongBattle implements BossActor {
     w.player.ink=Math.max(w.player.ink,.4);
     yield* this.hold(wind,(k,t)=>{
       const back=smooth(k*1.7), out=smooth((t-wind+.18)/.18);
-      g.want.x=450-s*60+s*110*out; g.want.y=427+30*out; g.want.lean=s*(.24*back-.42*out); g.want.yaw=s*(.7*back-1.3*out); g.want.pitch=.6*out-.2*back;
+      g.walk=.4;
+      g.want.x=450-s*60+s*110*out; g.want.y=BASE+30*out; g.want.lean=s*(.24*back-.42*out); g.want.yaw=s*(.7*back-1.3*out); g.want.pitch=.6*out-.2*back;
       arm.goal=g.at(s*(300-80*out),-40*back+150*out,120+80*back); arm.point=v3(s*(.95-.6*out),-.35+1.1*out,.3); arm.rate=out>0?30:8; arm.busy=true;
       m.heat=Math.max(m.heat,k);
     });
@@ -636,14 +668,15 @@ export class LeigongBattle implements BossActor {
     const d=this.drums.list.filter(q=>!q.held && q.y<900).sort((a,b)=>Math.hypot(a.x-arm.shoulder.x,a.y-arm.shoulder.y)-Math.hypot(b.x-arm.shoulder.x,b.y-arm.shoulder.y))[0];
     if(!d) return;
     w.player.ink=Math.max(w.player.ink,.4);
-    yield* this.hold(.5,()=>{ arm.goal={x:d.x,y:d.y-30,z:150}; arm.rate=9; arm.busy=true; g.want.x=clamp(d.x-s*160,200,700); g.want.y=clamp(d.y-310,402,510); g.want.pitch=.7; g.want.lean=-s*.1; });
+    yield* this.hold(.5,()=>{ arm.goal={x:d.x,y:d.y-30,z:150}; arm.rate=9; arm.busy=true; g.want.x=clamp(d.x-s*160,200,700); g.want.y=clamp(d.y-300,BASE,530); g.want.pitch=.7; g.want.lean=-s*.1; });
     d.held=true;
     w.sfx('boss:bronze',{vol:.6,pan:this.pan(d.x)});
     const wind=this.onBeat(1.05*this.warn*this.pace);
     yield* this.hold(wind,(k,t)=>{
       const back=smooth(k*1.6), out=smooth((t-wind+.14)/.14);
-      g.want.x=450-s*50+s*90*out; g.want.y=417+50*out; g.want.pitch=-.4*back+1.2*out; g.want.lean=s*(.2*back-.34*out); g.want.yaw=s*(.6*back-1*out);
-      arm.goal=g.at(s*(230-60*out),-170*back+300*out,220); arm.rate=out>0?32:8; arm.busy=true;
+      g.walk=0;
+      g.want.x=450-s*50+s*90*out; g.want.y=BASE+40*out; g.want.pitch=-.4*back+1.2*out; g.want.lean=s*(.2*back-.34*out); g.want.yaw=s*(.6*back-1*out);
+      arm.goal=g.at(s*(262-90*out),-60*back+240*out,220); arm.rate=out>0?32:8; arm.busy=true;
       d.x=mix(d.x,arm.hand.x,1-Math.exp(-w.dt*14)); d.y=mix(d.y,arm.hand.y+24,1-Math.exp(-w.dt*14)); d.z=mix(d.z,110,.1); d.ty=.5; d.heat=Math.max(d.heat,.5*k);
     });
     d.held=false; d.foe=true;
@@ -657,9 +690,9 @@ export class LeigongBattle implements BossActor {
   }
 
   /** 贴着云面横扫。抢进他胸口底下，或者退到最底下，都扫不到。 */
-  private *sweepArm(arm:Arm):Co {
-    const {w,giant:g}=this, s=arm.side, m=arm.hammer, armed=m.mode==='held', reach=armed ? 318 : 400;
-    const passes=this.phase>=3 ? 2 : 1;
+  private *sweepArm(arm:Arm,near=false):Co {
+    const {w,giant:g}=this, s=arm.side, m=arm.hammer, armed=m.mode==='held', reach=(armed ? 318 : 400)-(near ? 72 : 0), stand=near ? NEAR : BASE+30;
+    const passes=this.phase>=3 && !near ? 2 : 1;
     w.sfx('boss:surf',{vol:.7,pan:s*.5});
     let from=1.18*s;
     for(let n=0;n<passes;n++) {
@@ -670,7 +703,7 @@ export class LeigongBattle implements BossActor {
       };
       yield* this.hold(wind,k=>{
         const b=smooth(k*1.5);
-        g.want.x=450-Math.sign(from)*80*b; g.want.y=442; g.want.lean=Math.sign(from)*.2*b; g.want.yaw=Math.sign(from)*.8*b; g.want.pitch=.3*b;
+        g.want.x=450-Math.sign(from)*80*b; g.walk=0; if(near) g.wantPart=1; g.want.y=stand; g.want.lean=Math.sign(from)*.2*b; g.want.yaw=Math.sign(from)*.8*b; g.want.pitch=.3*b;
         pose(from*(1+.06*Math.sin(k*20)*k)); arm.rate=9; m.heat=Math.max(m.heat,k*1.3);
         const h=armed ? m.head : arm.hand;
         if(w.frameNo%4===0 && k>.4) w.fx.burst(clamp(h.x,20,880),h.y+30,3,130,[.8,.8,1.1],.5);
@@ -680,7 +713,7 @@ export class LeigongBattle implements BossActor {
       w.sfx('rush',{vol:1,pan:s*.4}); w.sfx('boss:wingbeat',{vol:.8}); w.journal.event('出招 · 横扫');
       yield* this.hold(time,k=>{
         const u=k*k*(2.4-1.4*k), a=mix(from,to,u);
-        pose(a); arm.rate=70;
+        pose(a); arm.rate=70; g.walk=0; if(near) g.wantPart=1;
         g.want.x=450-Math.sign(from)*80*(1-2*u); g.want.lean=mix(Math.sign(from)*.2,-Math.sign(from)*.24,u); g.want.yaw=mix(.8,-.9,u)*Math.sign(from);
         const h=armed ? m.head : {x:arm.hand.x,y:arm.hand.y,z:0}, now=[{x:arm.hand.x,y:arm.hand.y},{x:h.x,y:h.y}];
         if(was) sweep(w,m.part,was,now,armed?40:46);
@@ -703,6 +736,45 @@ export class LeigongBattle implements BossActor {
     // 收不住势，身子拧过去，胸口全露出来。
     this.openUntil=w.t+1.5;
     yield* this.hold(1,k=>{ g.want.lean*=.985; g.want.yaw*=.98; arm.goal=g.at(-s*120*(1-k)+s*200*k,180*(1-k)+60*k,130); arm.point=v3(-s*(1-k)+s*.4*k,.4-1.2*k,.3); arm.rate=8; arm.busy=true; });
+  }
+
+  /** 大步压上来：先仰身吸一口气，两步蹚到场子中间，俯身砸或扫，再喘着退回去。退的时候胸口全敞着。 */
+  private *press(arm:Arm):Co {
+    const {w,giant:g}=this, p=w.player, sweepIt=this.phase===2;
+    w.sfx('boss:inhale',{vol:1,pan:this.pan(g.x)});
+    const spread=(k:number,y:number)=>{ for(const a of g.arms) { a.goal=g.at(a.side*(262+30*k),34+y*k,120); a.point=v3(a.side*(.42+.4*k),-.75+.3*k,.3); a.rate=6; a.busy=true; } };
+    yield* this.hold(this.onBeat(1.1*this.warn),(k,t)=>{
+      const in_=smooth(k*1.4);
+      g.walk=0; g.wantPart=-.6*in_; g.want.x=mix(g.want.x,450,.06); g.want.y=BASE-10*in_; g.want.pitch=-.85*in_; g.want.lean=.02*Math.sin(t*30)*k; g.want.yaw=0;
+      g.rage=in_; g.heat=Math.max(g.heat,.5*in_);
+      spread(in_,-34);
+    });
+    w.journal.event('出招 · 压上来');
+    w.sfx('boss:lion',{vol:.85,pan:this.pan(g.x)});
+    const x0=g.want.x, x1=clamp(p.x,350,550);
+    for(let n=0;n<2;n++) {
+      const dir=n ? -arm.side : arm.side;
+      yield* this.hold(.44,k=>{
+        const u=(n+smooth(k))/2, up=Math.sin(PI*k);
+        g.walk=0; g.wantPart=1; g.want.x=mix(x0,x1,u); g.want.y=mix(BASE,NEAR,u)-20*up; g.want.lean=dir*.16*up; g.want.pitch=.25+.4*up; g.want.yaw=dir*.35*up;
+        spread(1,-10);
+      });
+      this.tread(g.x+dir*110,g.y+150,dir,1); this.tread(g.x-dir*110,g.y+150,-dir,.7);
+      // 挡在前面的鼓被云浪推到一边。
+      for(const d of this.drums.list) if(!d.held && Math.hypot(d.x-g.x,d.y-g.y)<330) { const l=Math.hypot(d.x-g.x,d.y-g.y)||1; d.kick((d.x-g.x)/l*300+Math.sign(d.x-g.x)*90,Math.abs(d.y-g.y)/l*200+60,w.t); }
+    }
+    if(sweepIt) yield* this.sweepArm(arm,true); else yield* this.smash(arm,true);
+    if(this.phase===4 && w.t>this.stunUntil) yield* this.sweepArm(g.arms[arm.side>0 ? 0 : 1],true);
+    this.openUntil=w.t+2;
+    w.sfx('boss:inhale',{vol:.45,pan:this.pan(g.x)});
+    const y0=g.want.y, xa=g.want.x; let trod=0;
+    yield* this.hold(1.7,(k,t)=>{
+      const u=smooth(k), puff=Math.sin(t*7.5);
+      g.walk=0; g.wantPart=.5*(1-u); g.rage=0;
+      g.want.x=mix(xa,450,u); g.want.y=mix(y0,BASE,u)+5*puff; g.want.pitch=mix(.45,.1,u)+.1*puff; g.want.lean=.09*Math.sin(t*3.7)*(1-k); g.want.yaw=0;
+      for(const a of g.arms) { a.goal=g.at(a.side*(250-20*(1-u)),mix(150,40,u),80); a.point=v3(a.side*.75,mix(.55,-.7,u),.1); a.rate=5; a.busy=true; }
+      if(t>trod*.75+.3) { trod++; const dir=trod%2 ? 1 : -1; this.tread(g.x+dir*100,g.y+150,dir,.45); }
+    });
   }
 
   /** 捶胸。一拍一圈，缺口跟着拍子转。 */
@@ -738,8 +810,8 @@ export class LeigongBattle implements BossActor {
     const web=this.web={links:[],at:w.t,beats,lit:-1,count:0,shocked:false} as Web;
     w.sfx('boss:pearl',{vol:.6}); w.journal.event('出招 · 连鼓');
     const lift=(k:number)=>{
-      for(const a of g.arms) { a.goal=g.at(a.side*(255-10*k),-80*k,190); a.point=v3(a.side*.35,-.9,.4); a.busy=true; a.hammer.heat=Math.max(a.hammer.heat,.7*k); }
-      g.want.x=450; g.want.y=452; g.want.pitch=-.3*k; g.rage=k;
+      for(const a of g.arms) { a.goal=g.at(a.side*(262+6*k),34-46*k,150); a.point=v3(a.side*(.42+.22*k),-.72,.35); a.busy=true; a.hammer.heat=Math.max(a.hammer.heat,.7*k); }
+      g.want.x=450; g.want.y=BASE; g.want.pitch=-.3*k; g.rage=k;
       this.gather(web);
     };
     yield* this.hold(this.onBeat(1.35*this.warn),k=>lift(smooth(k*2)));
@@ -777,8 +849,8 @@ export class LeigongBattle implements BossActor {
     w.sfx('boss:lion',{vol:.9}); w.sfx('boss:inhale',{vol:.8});
     w.player.ink=Math.max(w.player.ink,.5);
     const roar=(k:number)=>{
-      for(const a of g.arms) { a.goal=g.at(a.side*(275+15*k),-95*k,210); a.point=v3(a.side*.3,-.8,.6); a.busy=true; a.hammer.heat=Math.max(a.hammer.heat,k*1.2); }
-      g.want.x=450; g.want.y=458; g.want.pitch=-.42*k; g.rage=1.4*k; g.heat=Math.max(g.heat,.4*k);
+      for(const a of g.arms) { a.goal=g.at(a.side*(265+10*k),34-66*k,160); a.point=v3(a.side*(.42+.26*k),-.68,.45); a.busy=true; a.hammer.heat=Math.max(a.hammer.heat,k*1.2); }
+      g.want.x=450; g.want.y=BASE; g.want.pitch=-.42*k; g.rage=1.4*k; g.heat=Math.max(g.heat,.4*k);
     };
     yield* this.hold(this.onBeat(1.3*this.warn),k=>roar(smooth(k*2)));
     w.journal.event('出招 · 万雷');
@@ -823,7 +895,7 @@ export class LeigongBattle implements BossActor {
     this.wave(g.x,g.y+120,1.6);
     yield* this.hold(sec,(k,t)=>{
       g.depth=from*(1-smooth(k));
-      g.want.pitch=-.5*Math.sin(k*PI); g.want.y=mix(530,432,smooth(k)); g.rage=smooth(k*2);
+      g.want.pitch=-.5*Math.sin(k*PI); g.want.y=mix(500,BASE,smooth(k)); g.rage=smooth(k*2);
       for(const a of g.arms) { a.goal=g.at(a.side*(200+80*smooth(k)),80-150*Math.sin(k*PI),130); a.point=v3(a.side*.5,-.9,.3); a.busy=true; }
       if(w.frameNo%5===0) { w.fx.burst(g.x+(w.rng.next()-.5)*460,g.y+130,5,230,[.75,.75,1],.7); if(t<sec*.7) w.fx.shake(.06); }
       if(w.frameNo%16===0) this.wave(g.x+(w.rng.next()-.5)*260,g.y+140,.8);
@@ -844,7 +916,7 @@ export class LeigongBattle implements BossActor {
   private *prologue():Co {
     const {w,giant:g,drums,storm}=this;
     this.harmless=true;
-    g.place(450,522); g.want.y=522;
+    g.place(450,500); g.want.y=500;
     const d=drums.add(450,730,w.t-1);
     w.music(null,1.2);
     this.handy=d;
@@ -888,7 +960,7 @@ export class LeigongBattle implements BossActor {
     const gone=(w.chapterPath as Memory).leigongHammers;
     g.arms.forEach((a,i)=>{ if(gone?.[i]) { a.hammer.mode='broken'; a.hammer.brokenAt=w.t-9; } });
     g.crack=[0,0,.2,.4,.6][start];
-    g.place(450,522);
+    g.place(450,500);
     this.wantGloom=start===4 ? .45 : 0;
     this.stage(start);
     w.music(start>=3 ? 'boss-leigong-2' : 'boss-leigong',.4);
@@ -918,7 +990,7 @@ export class LeigongBattle implements BossActor {
       const t=w.t-this.fallAt;
       if(!this.fighting && t<1.3) {
         const k=smooth(t/.7)*(1-smooth((t-.75)/.45));
-        g.want.y=432+40*k; g.want.pitch=-.8*k; g.want.lean=(g.x<450?1:-1)*.22*k;
+        g.want.y=BASE+40*k; g.want.pitch=-.8*k; g.want.lean=(g.x<450?1:-1)*.22*k;
         g.depth=.3*k;
       }
       this.tick(this.fighting);
@@ -991,7 +1063,7 @@ export class LeigongBattle implements BossActor {
       }
       g.crack=1; this.broken=w.t;
       for(const d of this.drums.list) { d.heat=.6; d.hx=d.x; d.hy=1010; d.kick((d.x-g.x)*.5,Math.max(120,1010-d.y)*2.2,w.t); }
-      yield* this.live(this.hold(1.3,k=>{ g.want.pitch=-.3; g.want.y=442+20*k; g.heat=.4; this.bow(k); }));
+      yield* this.live(this.hold(1.3,k=>{ g.want.pitch=-.3; g.want.y=BASE+16*k; g.heat=.4; this.bow(k); }));
       for(const [who,text,sec] of [
         ['小满','原签都在这儿了。我这就给下面各家送回去，今晚先把灯点上。',3.6],
         ['雷公','拿走吧。敲了这么多年，我也早就不想再替天城敲了。',3.4],
@@ -1008,7 +1080,7 @@ export class LeigongBattle implements BossActor {
     w.sfx('boss:surf',{vol:.7});
     this.wave(g.x,g.y+130,1.2);
     yield* this.live(this.hold(2,k=>{
-      g.depth=smooth(k); g.want.y=mix(442,532,k); if(won) this.bow(1);
+      g.depth=smooth(k); g.want.y=mix(BASE+16,500,k); if(won) this.bow(1);
       for(const d of this.drums.list) d.y+=w.dt*90*k;
       this.opacity=1-smooth((k-.35)/.65);
     }));
@@ -1046,8 +1118,6 @@ export class LeigongBattle implements BossActor {
   draw(r:Renderer) { drawLeigong(r,this,this.calm); }
   front(r:Renderer) { drawNearCloud(r,this,this.calm); }
 }
-/** 网能搭到他胸口的距离。比雷跳得近，得有人把鼓推过去才够得着。 */
-const LEAP_CHEST=285;
 
 export const Leigong:EnemyDef={
   name:'雷公', sprite:'boss-leigong-core', hp:1, score:30000, noCollide:true, drops:['1up','ink'],

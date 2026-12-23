@@ -8,6 +8,8 @@ import { TAU, clamp01, touchStroke } from './boss-kit';
 export const DRUM_R=80;
 /** 雷能跳多远。 */
 export const LEAP=335;
+/** 雷要跳进他胸口，鼓得靠得更近。他踱过来也够不着，要人推。 */
+export const CHEST_LEAP=290;
 const DRAG=2.3;
 
 export class Drum {
@@ -20,6 +22,8 @@ export class Drum {
   heat=0; coolUntil=0; struckAt=-9;
   /** 敌方打过来的鼓撞得死人，速度掉下来或被玩家拨开就不算。 */
   foe=false;
+  /** 被一笔拨回去的飞鼓，到这个时刻之前砸中他算重击。 */
+  returnUntil=-9;
   held=false;
   /** 刚脱手的鼓从他头顶飞出来，这会儿不和身体、云边相撞。 */
   freeUntil=-9;
@@ -48,7 +52,7 @@ export interface Pushed { drum:Drum; dx:number; dy:number; returned:boolean }
 
 export class DrumField {
   list:Drum[]=[];
-  constructor(private readonly w:World) {}
+  constructor(private readonly w:World,private readonly chest:()=>{x:number;y:number}) {}
 
   add(x:number,y:number,at=this.w.t) {
     const d=new Drum(x,y,x,y,at,this.w.rng.next()*TAU);
@@ -66,7 +70,11 @@ export class DrumField {
       let dx=pts[n-2]-pts[0], dy=pts[n-1]-pts[1], l=Math.hypot(dx,dy);
       if(l<24) { dx=hit.dx; dy=hit.dy; l=1; }
       dx/=l; dy/=l;
-      const returned=d.foe, power=returned ? 1050 : Math.min(800,Math.max(520,360+hit.length*1.5));
+      const returned=d.foe, c=this.chest(), hx=c.x-d.x, hy=c.y-d.y, hl=Math.hypot(hx,hy)||1;
+      // 大致朝着他拨就算数，鼓会冲着胸口去。
+      if(returned && dx*hx/hl+dy*hy/hl>.6) { dx=hx/hl; dy=hy/hl; }
+      if(returned) { d.returnUntil=w.t+1.3; d.freeUntil=-9; }
+      const power=returned ? Math.max(1150,hl*2.9) : Math.min(800,Math.max(520,360+hit.length*1.5));
       d.foe=false; d.pushedAt=w.t;
       d.kick(dx*power,dy*power,w.t);
       w.sfx('boss:bronze',{vol:.7,pan:(d.x-450)/620});
@@ -195,7 +203,7 @@ export class Storm {
     for(let n=0;n<times;n++) {
       const at=out[out.length-1];
       const next=this.nearest(at.x,at.y,out,LEAP), l=next ? Math.hypot(next.x-at.x,next.y-at.y) : Infinity;
-      if(Math.hypot(c.x-at.x,c.y-at.y)<Math.min(LEAP,l)) { out.push({x:c.x,y:c.y,chest:true}); break; }
+      if(Math.hypot(c.x-at.x,c.y-at.y)<Math.min(CHEST_LEAP,l)) { out.push({x:c.x,y:c.y,chest:true}); break; }
       if(!next) break;
       out.push(next);
     }

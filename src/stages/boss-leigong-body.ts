@@ -1,7 +1,7 @@
 // 雷公的骨架：腰以上从云海里站起，肩、肘、手三节，两只手各握一柄锤。
 // 坐标的 x、y 就是屏幕位置，z 是离云面多高，只影响大小、遮挡和明暗。招式只改目标，这里负责跟上去。
 import type { Enemy } from '../game/enemy';
-import { Glide, clamp01, mix, smooth } from './boss-kit';
+import { Glide, PI, clamp01, mix, smooth } from './boss-kit';
 
 export interface V3 { x:number; y:number; z:number }
 export const v3=(x=0,y=0,z=0):V3=>({x,y,z});
@@ -73,7 +73,7 @@ export class Giant {
 
   place(x:number,y:number) {
     this.want.x=x; this.want.y=y; this.glide.place(x,y);
-    this.x=x; this.y=y;
+    this.x=this.mistX=x; this.y=this.mistY=y;
     this.sync(0,0);
     for(const a of this.arms) this.rest(a,0), Object.assign(a.hand,a.goal), this.hold(a);
   }
@@ -94,6 +94,26 @@ export class Giant {
     a.roll=0;
   }
 
+  /** 蹚着云左右踱：walk 是眼下这一招容许走多大，0 是站定。 */
+  walk=0; private amp=0; private gait=1.35; private planted=false;
+  /** 刚踩实的那一步，战斗那边拿去推云、出声。 */
+  step?:{x:number;y:number;dir:number};
+  /** 腰间的云被他推开多少，负的是往里吸。 */
+  part=0; wantPart=0;
+  /** 云跟得慢，人先走，云再合上来。 */
+  mistX=450; mistY=450;
+
+  /** 一步一步走：抬腿时身子朝前探，踩实时往下一沉，再停一会儿。 */
+  private stride(dt:number) {
+    this.amp+=(this.walk-this.amp)*(1-Math.exp(-dt*2.4));
+    if(this.amp>.12) this.gait+=dt/1.05;
+    const path=[-1,-.33,.33,1,.33,-.33], i=Math.floor(this.gait)%6, u=this.gait%1, from=path[i], to=path[(i+1)%6], dir=Math.sign(to-from);
+    const swing=Math.sin(PI*Math.min(1,u/.72)), sink=u>.72 ? Math.sin(PI*(u-.72)/.28) : 0, a=this.amp;
+    if(u>.72 && !this.planted && a>.3) this.step={x:this.glide.x+dir*95,y:this.glide.y+150,dir};
+    this.planted=u>.72;
+    return {x:130*a*mix(from,to,smooth(u/.72)),y:a*(16*sink-9*swing),lean:dir*a*(.13*swing-.05*sink),yaw:dir*a*.24*swing,pitch:a*(.2*swing+.16*sink)};
+  }
+
   private spring(v:number,vel:number,to:number,k:number,c:number,dt:number):[number,number] {
     vel+=((to-v)*k-vel*c)*dt;
     return [v+vel*dt,vel];
@@ -102,16 +122,19 @@ export class Giant {
   sync(t:number,dt:number) {
     const {want,glide}=this;
     const step=Math.min(dt,1/30);
-    glide.to(want.x,want.y,dt);
-    [this.lean,this.vl]=this.spring(this.lean,this.vl,want.lean,64,10,step);
-    [this.yaw,this.vy]=this.spring(this.yaw,this.vy,want.yaw,58,10,step);
-    [this.pitch,this.vp]=this.spring(this.pitch,this.vp,want.pitch,70,11,step);
+    const go=this.stride(dt);
+    glide.to(Math.min(625,Math.max(275,want.x+go.x)),want.y+go.y,dt);
+    this.part+=(this.wantPart-this.part)*(1-Math.exp(-dt*3.2));
+    this.mistX+=(glide.x-this.mistX)*(1-Math.exp(-dt*2.8)); this.mistY+=(glide.y-this.mistY)*(1-Math.exp(-dt*5));
+    [this.lean,this.vl]=this.spring(this.lean,this.vl,want.lean+go.lean,64,10,step);
+    [this.yaw,this.vy]=this.spring(this.yaw,this.vy,want.yaw+go.yaw,58,10,step);
+    [this.pitch,this.vp]=this.spring(this.pitch,this.vp,want.pitch+go.pitch,70,11,step);
     [this.sway,this.vs]=this.spring(this.sway,this.vs,-glide.vx*.0011-this.vl*.16,26,4.4,step);
     [this.bob,this.vb]=this.spring(this.bob,this.vb,-glide.vy*.05,30,5,step);
     // 腰埋在云里不动，上身绕着腰倒，胸口跟着走一段弧。
     const breath=Math.sin(t*1.7)*5;
     this.x=glide.x+Math.sin(this.lean)*WAIST;
-    this.y=glide.y+(1-Math.cos(this.lean))*WAIST+breath+this.pitch*26;
+    this.y=glide.y+(1-Math.cos(this.lean))*WAIST+breath+(this.pitch>0 ? this.pitch*26 : -this.pitch*34);
     for(let i=0;i<5;i++) this.halo[i]*=Math.exp(-dt*5);
     this.heat*=Math.exp(-dt*2.6);
     this.jolt=Math.max(0,this.jolt-dt);
@@ -150,11 +173,11 @@ export class Giant {
     const s=a.shoulder, dx=tx-s.x, dy=ty-s.y, d=Math.hypot(dx,dy)||1, ux=dx/d, uy=dy/d;
     // 腰先走，肩肘随后，锤头最后甩出去。
     const arm=smooth(k*1.25), whip=smooth(k*k);
-    const back=-2.25+2.25*whip, c=Math.cos(back), up=Math.max(0,-Math.sin(back));
-    const back0={x:s.x+a.side*26-ux*30,y:s.y-34,z:270}, land={x:tx-ux*HAFT,y:ty-uy*HAFT,z:104};
-    const lift=Math.sin(Math.PI*arm)*70;
-    a.goal={x:mix(back0.x,land.x,arm),y:mix(back0.y,land.y,arm)-lift*.5,z:mix(back0.z,land.z,arm)+lift};
-    a.point=norm({x:ux*c+-a.side*.2*(1-whip),y:uy*c,z:up*1.35+.02});
+    // 举着的时候锤头在肩外侧，不挡脸也不挡胸口的鼓；砸下来才从肩上翻过去。
+    const back0={x:s.x+a.side*86,y:s.y+26,z:170}, land={x:tx-ux*HAFT,y:ty-uy*HAFT,z:104};
+    const lift=Math.sin(PI*arm)*90, over=Math.sin(PI*whip);
+    a.goal={x:mix(back0.x,land.x,arm)+a.side*30*over,y:mix(back0.y,land.y,arm)-lift*.7,z:mix(back0.z,land.z,arm)+lift};
+    a.point=norm({x:mix(a.side*.66,ux,whip)+a.side*.25*over,y:mix(-.62,uy,whip)-.35*over,z:mix(.42,.02,whip)+.8*over});
     a.roll=clamp01(k*1.4-.2)*.5;
     a.busy=true;
   }
