@@ -6,7 +6,8 @@ import { build } from 'vite';
 // 复用工程的分镜 glob 和类型擦除，内存构建只取元数据，不启动开发服务器。
 const [{ output }] = await build({
   configFile: false, logLevel: 'error',
-  define: { 'import.meta.url': JSON.stringify(new URL('../public/art/atlas.js', import.meta.url).href) },
+  // 总控进程起过开发服务器后 NODE_ENV 会变成 development，图片目录跟着算错，这里固定按构建版取图。
+  define: { 'import.meta.env.DEV': 'false', 'import.meta.url': JSON.stringify(new URL('../public/art/atlas.js', import.meta.url).href) },
   plugins: [{
     name: 'atlas-check', enforce: 'pre',
     transform(code, id) {

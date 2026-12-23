@@ -53,8 +53,8 @@ try {
   console.log('主线战报 · 纸龙分段实操秒',duel.map(b=>b.inputSeconds).join(' / '));
   assert.deepEqual(report.ending.savedByStage, report.stages.map(s => s.rescued));
   assert.equal(report.ending.finalScore, report.stages.at(-1).total);
-  // 只有鹏的断令一笔留在画卷上，铜雀和蜃重做后没有收尾笔。
-  assert.ok(ink.length === 3 && ink[2].length >= 8 && ink[2].length <= 192);
+  // 前两幕记最后一次拨动铜羽、珠子的笔，脚本不打机关时留空。第三幕的断令一定要有。
+  assert.ok(ink.length === 3 && ink.every(p => p.length <= 192) && ink[2].length >= 8);
   const spans = [0,1].map(axis => {
     const a = ink[2].filter((_,i)=> i%2 === axis);
     return Math.max(...a) - Math.min(...a);
