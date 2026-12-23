@@ -38,6 +38,8 @@ func _process(delta: float) -> void:
 	real_time += real_delta
 	if get_tree().paused:
 		control_delta = 0.0
+		# 暂停时战场整个停住（World 是可暂停的），时间倍率放回 1，菜单的动画不跟着慢镜变慢；继续后下一帧重新算。
+		Engine.time_scale = 1.0
 		return
 	var target: float = BRUSH_SCALE if _brush_on else 1.0
 	var rate: float = BRUSH_IN_RATE if _brush_on else BRUSH_OUT_RATE

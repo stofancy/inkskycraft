@@ -54,14 +54,19 @@ void fragment() {
 	if (ink_mode > 0.0) {
 		float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
 		float redness = clamp((col.r - max(col.g, col.b)) / max(col.r, 0.001), 0.0, 1.0);
+		// 又亮又鲜艳的东西（敌弹、墨墙的石青、火）也留着本色：正要瞄着敌弹落笔，它不能跟着背景一起变灰。
+		float top = max(col.r, max(col.g, col.b));
+		float chroma = (top - min(col.r, min(col.g, col.b))) / max(top, 0.001);
+		float vivid = smoothstep(0.5, 0.8, chroma) * smoothstep(0.45, 0.9, top);
 		vec3 tone = mix(vec3(0.02, 0.018, 0.016), vec3(0.93, 0.88, 0.78), smoothstep(0.0, 1.0, pow(max(lum, 0.0), 0.8)));
-		vec3 keep = mix(tone, col, smoothstep(0.35, 0.8, redness));
+		vec3 keep = mix(tone, col, max(smoothstep(0.35, 0.8, redness), vivid));
 		col = mix(col, keep, ink_mode * 0.88);
 	}
 	if (stain > 0.0005) {
-		// 亮处成朱红，暗处成深赭；直接加一层红的话，淡底会发粉。
-		float l2 = dot(min(col, vec3(1.5)), vec3(0.2126, 0.7152, 0.0722));
-		col = mix(col, stain_color * (0.16 + 1.05 * l2), stain);
+		// 四周染成朱红、中间只带一点，中间的敌弹照样看得清。按原来的明暗换成朱红的深浅：
+		// 直接加一层红的话，淡底会发粉。
+		float l2 = min(dot(col, vec3(0.2126, 0.7152, 0.0722)), 1.0);
+		col = mix(col, stain_color * (0.2 + 0.8 * l2), stain * (0.22 + 0.78 * edge));
 	}
 	col += flash_color * flash;
 	col *= 1.0 - (vignette + ink_mode * 0.22) * edge;

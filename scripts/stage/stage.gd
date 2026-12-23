@@ -32,6 +32,9 @@ var _out_timer: float = -1.0
 @onready var fx_ground: Node2D = $FxGround
 @onready var fx_low: Node2D = $FxLow
 @onready var fx_top: Node2D = $FxTop
+## 画过几笔像样的（跨度够成墨墙的）；执笔提示是否亮着。
+var _real_strokes: int = 0
+var _hint_on: bool = false
 
 
 func _ready() -> void:
@@ -95,9 +98,23 @@ func _run_events() -> void:
 			"banner":
 				Game.show_banner(String(e["title"]), String(e.get("subtitle", "")), float(e.get("seconds", 3.0)))
 			"hint":
-				# 已经画过一笔的人不用再看执笔提示。
-				if String(e["text"]) == "" or Game.strokes == 0:
+				# 已经画过像样一笔的人不用再看执笔提示（无意点一下、拖一小段不算）。
+				if String(e["text"]) == "":
+					_hint_on = false
+					Game.set_hint("")
+				elif _real_strokes == 0:
+					_hint_on = true
 					Game.set_hint(String(e["text"]))
+
+
+## 玩家画出了像样的一笔（跨度够成墨墙）。执笔提示亮着的话，稍等一下就收起。
+func on_real_stroke() -> void:
+	_real_strokes += 1
+	if _hint_on:
+		_hint_on = false
+		get_tree().create_timer(1.2, false).timeout.connect(func() -> void:
+			if not _hint_on:
+				Game.set_hint(""))
 
 
 func _spawn(scene: PackedScene) -> Enemy:
@@ -168,6 +185,9 @@ func aim_angle(from: Vector2) -> float:
 
 ## 敌机开火。with_fx 为 false 时不放枪口闪光（一圈弹只放一次）。
 func enemy_fire(p: Vector2, angle: float, speed: float, shape: int, color: Color, spin: float = 0.0, lifetime: float = 12.0, with_fx: bool = true) -> void:
+	# 结算（通关或坠机）之后剩下的敌机只飞走，不再开火，免得敌弹从结算文字后面穿过。
+	if Game.state != &"play":
+		return
 	bullets.fire(p, angle, speed, shape, color, spin, lifetime)
 	if with_fx:
 		Fx.enemy_muzzle(p, color)

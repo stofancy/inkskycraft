@@ -11,7 +11,9 @@ static func get_demo(demo_name: String) -> Array:
 		"weave":
 			return _weave()
 		"brush":
-			return _weave() + _brush()
+			var both: Array = _weave() + _brush()
+			both.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["t"]) < float(b["t"]))
+			return both
 		_:
 			push_warning("未知的演示脚本：%s" % demo_name)
 			return []

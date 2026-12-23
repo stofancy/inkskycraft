@@ -36,6 +36,10 @@ const CUT_GLOW_TIME: float = 0.26
 const CUT_IDLE_POWER: float = 0.4
 ## 「斩 ×N」飘字的颜色：朱红。
 const CUT_TEXT_COLOR := Color(1.0, 0.25, 0.1)
+## 「墨不足」「墨尽」飘字的颜色：淡墨灰。
+const DRY_TEXT_COLOR := Color(0.78, 0.8, 0.78)
+## 笔尖停住超过这么久（真实秒），慢镜退回正常速度，再动笔时恢复。按住不动不花墨，不能拿它白占慢镜。
+const STILL_TIME: float = 0.7
 ## 墨矢的伤害与寿命。
 const DART_DAMAGE: float = 13.0
 const DART_LIFE: float = 1.6
@@ -62,6 +66,10 @@ var _stroke: InkStroke = null
 var _by_pointer: bool = false
 var _t: float = 0.0
 var _moved_at: float = 0.0
+## 上一个落点之后累计的时间：不到 7 单位的小移动先不落点，但时间要算进笔速里。
+var _since: float = 0.0
+## 上一次提示「墨不足」的时刻（真实秒）。
+var _dry_said_at: float = -10.0
 var _quiet_in: float = 0.0
 var _nib: Vector2 = Vector2.ZERO
 var _grace_cd: float = 0.0
@@ -184,11 +192,18 @@ func tick(delta: float) -> void:
 			elif Game.state == &"play":
 				Audio.play(&"menu_back", 0.5)
 				_pointer_down = false
+				# 墨不够起笔：在落笔处（按键起笔则在自机上方）冒一行字，免得以为没按上。
+				if stage != null and stage.player.alive and Game.ink < Game.MIN_INK and Clock.real_time - _dry_said_at > 0.9:
+					_dry_said_at = Clock.real_time
+					var where: Vector2 = _clamp_field(_press_at) if _press_pending else stage.player.position + Vector2(0.0, -64.0)
+					Fx.popup(where + Vector2(0.0, -30.0), "墨不足", DRY_TEXT_COLOR)
 	_press_pending = false
 	if active:
 		_t += rdt
 		if _by_pointer:
 			var count: int = _samples.size()
+			if count == 0:
+				_since += rdt
 			for s: Vector2 in _samples:
 				if active:
 					_append(s, rdt / float(count))
@@ -204,6 +219,7 @@ func tick(delta: float) -> void:
 			_release()
 	_samples.clear()
 	if active:
+		Clock.set_brush_slow(_t - _moved_at < STILL_TIME)
 		# 停笔超过一小会儿，笔尖下开始积墨。
 		var dwell: float = _t - _moved_at - 0.075
 		if dwell > 0.0:
@@ -239,6 +255,7 @@ func _start(p: Vector2, by_pointer: bool) -> void:
 	_by_pointer = by_pointer
 	_t = 0.0
 	_moved_at = 0.0
+	_since = 0.0
 	_quiet_in = 0.0
 	_spray_count = 0
 	_nib = _clamp_field(p)
@@ -255,12 +272,14 @@ func _start(p: Vector2, by_pointer: bool) -> void:
 
 
 func _append(target: Vector2, dt: float) -> void:
+	_since += dt
 	var p: Vector2 = _clamp_field(target)
 	var last: Vector2 = _stroke.pts[_stroke.pts.size() - 1]
 	var d: float = p.distance_to(last)
 	if d < STEP:
 		return
-	var speed: float = d / dt if dt > 0.0001 else 0.0
+	var speed: float = d / _since if _since > 0.0001 else 0.0
+	_since = 0.0
 	_moved_at = _t
 	_quiet_in = 0.08
 	_nib = p
@@ -278,7 +297,11 @@ func _append(target: Vector2, dt: float) -> void:
 	if count > 0:
 		_nib = _stroke.pts[_stroke.pts.size() - 1]
 	Game.set_ink(maxf(0.0, Game.ink - d * INK_PER_UNIT))
-	if Game.ink <= 0.0 or _stroke.pts.size() > MAX_POINTS:
+	if Game.ink <= 0.0:
+		# 画到墨尽：这一笔就此收住，在笔尖冒一行字。
+		Fx.popup(_nib + Vector2(0.0, -44.0), "墨尽", DRY_TEXT_COLOR)
+		_release()
+	elif _stroke.pts.size() > MAX_POINTS:
 		_release()
 
 
@@ -305,6 +328,8 @@ func _release() -> void:
 	stroke.finish()
 	Game.strokes += 1
 	_resolve(stroke)
+	if stroke.bounds().size.length() >= WALL_MIN_SPAN:
+		stage.on_real_stroke()
 
 
 func _resolve(stroke: InkStroke) -> void:
@@ -510,6 +535,10 @@ func _update_walls(delta: float) -> void:
 
 
 func _update_darts(delta: float) -> void:
+	# 目标敌机上一帧末已被释放的，先统一清成空：带类型的数组里留着失效对象，搬动时会出错。
+	for k: int in range(_dart_target.size()):
+		if not is_instance_valid(_dart_target[k]):
+			_dart_target[k] = null
 	var i: int = 0
 	while i < _dart_pos.size():
 		_dart_age[i] += delta
@@ -597,6 +626,9 @@ func _tilt_at(x: float) -> float:
 
 ## 战斗中用笔尖代替系统鼠标指针；暂停、结算、离开战场时把系统指针放回来。
 func _sync_cursor() -> void:
+	# 换场时旧战场先离开场景树，随后才收到状态变化的通知。
+	if not is_inside_tree():
+		return
 	var hide: bool = _mouse_used and Game.state == &"play" and not get_tree().paused
 	var mode: Input.MouseMode = Input.MOUSE_MODE_HIDDEN if hide else Input.MOUSE_MODE_VISIBLE
 	if Input.mouse_mode != mode:

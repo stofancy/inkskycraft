@@ -4,7 +4,7 @@ extends RefCounted
 ##   hornet       飞蜂，x 为入场横坐标
 ##   kite_cross   铜风筝横穿，left 为是否从左侧入场，y 为高度
 ##   kite_hover   铜风筝悬停，x、y 为停留位置，stay 为停留秒数
-##   banner       章节卡；hint 底部提示（text 为空则收起）
+##   banner       章节卡；hint 战场顶部的提示（text 为空则收起）
 
 
 static func build() -> Array:
@@ -17,8 +17,9 @@ static func build() -> Array:
 	# 三、第一只铜风筝，敌弹出现后提示执笔
 	ev.append({"t": 12.5, "kind": "kite_cross", "left": true, "y": 245.0})
 	_hornets(ev, [[13.2, 560], [13.9, 680], [14.6, 440]])
-	ev.append({"t": 14.6, "kind": "hint", "text": "按住鼠标左键拖动，画一笔：斩敌机，断敌弹"})
-	ev.append({"t": 23.0, "kind": "hint", "text": ""})
+	# 提示赶在铜风筝入场前的空当出现，留出读字的时间；画出像样的一笔后收起，一直不画就留到 32 秒。
+	ev.append({"t": 11.2, "kind": "hint", "text": "按住鼠标左键拖动画一笔：斩敌机，断敌弹\n键盘按住 C、手柄按住 X，用方向推笔尖"})
+	ev.append({"t": 32.0, "kind": "hint", "text": ""})
 	# 四、两只铜风筝对穿
 	ev.append({"t": 19.5, "kind": "kite_cross", "left": false, "y": 215.0})
 	ev.append({"t": 20.4, "kind": "kite_cross", "left": true, "y": 330.0})

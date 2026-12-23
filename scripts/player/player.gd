@@ -79,6 +79,7 @@ var _keel: Sprite2D
 var _quills: Array[Sprite2D] = []
 var _shoulders: Array[Sprite2D] = []
 var _focus_dot: Sprite2D
+var _ring: Node2D
 var _muzzle_glow: Sprite2D
 var _lines: Array[Line2D] = []
 var _cores: Array[Line2D] = []
@@ -193,6 +194,11 @@ func _build_rig() -> void:
 	_focus_dot.z_index = 30
 	_focus_dot.visible = false
 	add_child(_focus_dot)
+	# 无敌护环：单独一个节点，画在机体上面。
+	_ring = Node2D.new()
+	_ring.visible = false
+	_ring.draw.connect(_draw_ring)
+	add_child(_ring)
 
 
 ## 每帧由战场调用。delta 是战场时间；移动另取真实时间。
@@ -218,7 +224,6 @@ func tick(delta: float) -> void:
 	_fire(delta)
 	_trail(rdt)
 	_pose()
-	queue_redraw()
 
 
 func _move(rdt: float) -> void:
@@ -331,19 +336,29 @@ func _pose() -> void:
 	_muzzle_glow.scale = Vector2(0.20 + 0.22 * pulse, 0.30 + 0.42 * pulse)
 	_muzzle_glow.modulate = Hdr.enc(3.0, 1.5, 0.5, pulse)
 	_light.energy = 0.9 * pulse
-	# 无敌时整机轻微闪烁
-	var alpha: float = 0.87 + 0.13 * cos(_time * 24.0) if invuln > 0.0 else 1.0
+	# 无敌时整机明显闪烁，快结束的半秒里闪得更急
+	var alpha: float = 1.0
+	if invuln > 0.0:
+		alpha = 0.72 + 0.28 * cos(_time * (44.0 if invuln < 0.5 else 26.0))
 	_rig.modulate.a = alpha
+	_ring.visible = alive and invuln > 0.0
+	if _ring.visible:
+		_ring.queue_redraw()
 	_focus_dot.visible = focus_vis > 0.02
 	_focus_dot.modulate = Hdr.enc(1.5, 1.5, 1.5, focus_vis)
 
 
-func _draw() -> void:
-	# 无敌时的金色护环
-	if alive and invuln > 0.0:
-		var fade: float = minf(1.0, invuln * 2.5)
-		var rad: float = 34.0 + sin(_time * 14.0) * 2.5
-		draw_arc(Vector2.ZERO, rad, 0.0, TAU, 48, Hdr.enc(1.5, 1.35, 0.75, fade * (0.4 + 0.25 * sin(_time * 18.0))), 2.4, true)
+## 无敌时的金色护环：两段弧绕着机体转，画在机体上面，圈在机体轮廓外。剩余时间越少弧越短。
+func _draw_ring() -> void:
+	var fade: float = minf(1.0, invuln * 2.5)
+	var rad: float = 52.0 + sin(_time * 12.0) * 2.0
+	var span: float = PI * clampf(0.35 + invuln * 0.3, 0.35, 0.85)
+	var col: Color = Hdr.enc(2.2, 1.7, 0.7, fade * (0.75 + 0.2 * sin(_time * 18.0)))
+	var soft: Color = Hdr.enc(1.6, 1.2, 0.5, fade * 0.22)
+	for k: int in range(2):
+		var a0: float = _time * 5.0 + PI * float(k)
+		_ring.draw_arc(Vector2.ZERO, rad, a0, a0 + span, 28, soft, 9.0, true)
+		_ring.draw_arc(Vector2.ZERO, rad, a0, a0 + span, 28, col, 3.0, true)
 
 
 ## 现在能不能被击中。
@@ -402,4 +417,5 @@ func _set_visible(v: bool) -> void:
 		l.visible = v
 	for l: Line2D in _cores:
 		l.visible = v
-	queue_redraw()
+	if not v:
+		_ring.visible = false
