@@ -2,7 +2,8 @@
 import { Serpent, Sparrow } from './stage1_boss';
 import { Pagoda, Mirage } from './stage2_boss';
 import { Leigong } from './boss-leigong';
-import { Kun, Peng } from './stage3_boss';
+import { Kun } from './boss-kun';
+import { Peng } from './stage3_boss';
 export interface TestCheckpoint { id: string; label: string; phases?: number; scroll: number; alias?: boolean }
 const firstAliases: Record<number,string> = { 0:'E01',4:'E02',8:'E03',12:'E04',16:'E05',20:'E06',24:'E07',36:'E08',40:'E09',44:'E10' };
 export const stage1Checkpoint = (i:number) => firstAliases[i] ?? `W${String(i+1).padStart(2,'0')}`;
