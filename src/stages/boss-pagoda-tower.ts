@@ -144,9 +144,10 @@ export class Tower {
     return out;
   }
 
-  /** 把某一层朝着 a 方向的三面檐瓦敲下来，返回落点起飞处。没有瓦了就返回空。 */
-  shed(i:number,a:number) {
+  /** 把某一层朝着 a 方向的三面檐瓦敲下来，返回落点起飞处。每层至少留 keep 面，塔不会秃，掉够了返回空。 */
+  shed(i:number,a:number,keep:number) {
     const s=this.storeys[i];
+    if(s.tiles.filter(Boolean).length<keep+2) return;
     let best=-1, near=9;
     for(let j=0;j<8;j++) {
       const d=Math.abs(Math.atan2(Math.sin(s.yaw+j*PI/4-a),Math.cos(s.yaw+j*PI/4-a)));

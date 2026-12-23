@@ -19,7 +19,7 @@ const Part:EnemyDef={sprite:'boss-pagoda-hit',hp:1,score:0,noCollide:true};
 const ease={out:(k:number)=>1-(1-k)**3, in:(k:number)=>k*k*k, both:smooth};
 
 interface Flare { from:{x:number;y:number}; to:Storey; at:number; bend:number }
-interface Lantern { x:number; y:number; vx:number; vy:number; seed:number; at:number; home?:Boat }
+export interface Lantern { x:number; y:number; vx:number; vy:number; seed:number; at:number; home?:Boat }
 
 export class PagodaBattle implements BossActor {
   ready=false;
@@ -43,7 +43,7 @@ export class PagodaBattle implements BossActor {
   private busy=false;
   private slicing?:Storey;
   private flares:Flare[]=[];
-  private lanterns:Lantern[]=[];
+  lanterns:Lantern[]=[];
   private nextBolt=6;
   private said=new Set<string>();
   /** 留给拍片和回归看：各种反制成了几次。 */
@@ -201,7 +201,9 @@ export class PagodaBattle implements BossActor {
     if(!this.phase || !this.drizzle || this.exposed || w.t<this.nextDrop) return;
     this.nextDrop=w.t+this.drizzle/w.difficulty.count;
     const n=this.dripStep++, s=tower.storeys[n%2], a=s.yaw+(n*3%8+.5)*PI/4;
-    for(const d of [0,PI]) {
+    if(s.out>.1) return;
+    // 后两段塔转得急，四个檐角一起甩。
+    for(const d of this.phase>=3 ? [0,PI/2,PI,PI*1.5] : [0,PI]) {
       const q=project(ringPoint(s.frame,a+d,s.r*1.5,s.h));
       this.shoot(q.x,q.y,Math.atan2(q.y-s.y+40,(q.x-s.x)*1.1),105+12*this.phase,{shape:'rice',color:HORN,size:9});
     }
@@ -234,7 +236,7 @@ export class PagodaBattle implements BossActor {
     for(const i of [0,1,2,3]) {
       const s=tower.storeys[i];
       if(s.out>.1) continue;
-      const from=tower.shed(i,tx>450?PI*.25:PI*.75);
+      const from=tower.shed(i,tx>450?PI*.25:PI*.75,this.phase>=3?3:5);
       if(!from) continue;
       river.drop(from,tx,ty);
       s.vr+=(tx>450?-1:1)*1.4;
@@ -485,7 +487,7 @@ export class PagodaBattle implements BossActor {
     });
     w.sfx('boss:surf',{pan:this.pan(x0)}); w.sfx('rush',{vol:.8});
     river.spray(x0,y0,40,620); river.wave(x0,y0,360,0,1);
-    const tx=Math.max(170,Math.min(730,p.x)), ty=Math.max(520,Math.min([0,640,680,720,760][n],p.y-210));
+    const tx=Math.max(230,Math.min(670,p.x)), ty=Math.max(520,Math.min([0,640,680,720,760][n],p.y-210));
     yield* this.over(.62,k=>{
       const e=ease.out(k);
       tower.lift=330*e; tower.x=mix(x0,tx,smooth(k)); tower.y=mix(y0+18,ty,smooth(k)); tower.stretch=mix(-.11,.24,e); tower.pitch=mix(.92,.42,e);
@@ -591,7 +593,7 @@ export class PagodaBattle implements BossActor {
       this.hunt([0,.5,.5,.55,.65][n]);
       next-=w.dt;
       if(next>0) return;
-      next+=.17/w.difficulty.count;
+      next+=[0,.17,.17,.15,.125][n]/w.difficulty.count;
       const i=step++%(n>=4?4:3), s=tower.storeys[i], dir=i%2?-1:1;
       for(const j of [0,4]) {
         const a=s.yaw+j*PI/4, q=project(ringPoint(s.frame,a,s.r,s.h*.5));
@@ -610,7 +612,7 @@ export class PagodaBattle implements BossActor {
   private *slice(index:number,passes=1):Co {
     const {w,tower,river}=this, s=tower.storeys[index], p=w.player, side=p.x>450?-1:1;
     this.begin('抽层横扫');
-    this.drizzle=0;
+    this.drizzle=this.phase===4 ? .3 : .4;
     this.slicing=s; this.parried=false;
     const home=()=>({x:s.frame.o.x,y:s.frame.o.y,z:s.frame.o.z});
     w.sfx('boss:hinge',{vol:1,pan:this.pan(tower.bx)}); w.sfx('boss:paper_hook',{vol:.7});
@@ -649,7 +651,7 @@ export class PagodaBattle implements BossActor {
         w.fx.push(s.at.x,s.at.y,(x1-x0)*1.4,0,110);
         // 飞过的地方甩下几粒水弹，往上下两边散。
         trail+=w.dt;
-        if(trail>.09) { trail=0; for(const d of [-1,1]) this.shoot(s.at.x,s.at.y+d*70,d*PI/2+(x1>x0?-.3:.3)*d,95,{shape:'orb',color:'cyan',size:8}); }
+        if(trail>.075) { trail=0; for(const d of [-1,1]) this.shoot(s.at.x,s.at.y+d*70,d*PI/2+(x1>x0?-.3:.3)*d,95,{shape:'orb',color:'cyan',size:8}); }
       });
       if(!this.parried) { slam(w,s.at.x+(x1>x0?70:-70),s.at.y,.55,{dirX:x1>x0?1:-1,dirY:0}); s.spin*=-.4; }
     }
@@ -740,7 +742,15 @@ export class PagodaBattle implements BossActor {
     w.sfx('boss:cloud_tow'); w.sfx('boss:hinge',{vol:.8});
     this.act('收链起塔');
     const r0=tower.roll;
-    yield* this.over(1.15,k=>{ const e=smooth(k); tower.pitch=mix(PI-.1,REST_PITCH,e); tower.roll=mix(r0,0,smooth(k*1.3-.3)); tower.stretch=LAID*(1-e); this.fall=1-clamp01(k*2.2); });
+    let flung=0;
+    yield* this.over(1.15,k=>{ const e=smooth(k);
+      // 一节节收回去的时候，把压在身下的水从两侧甩出来。
+      if(k*5>flung && flung<5) {
+        const s=tower.storeys[3-flung%4], side=flung%2?1:-1; flung++;
+        for(let i=0;i<Math.round(9*w.difficulty.count);i++) this.shoot(s.x+side*60,s.y,(side>0?0:PI)+(i-4)*.2,150+(i%3)*45,{shape:'orb',color:'cyan',size:9});
+        w.sfx('enemy_shot',{vol:.5,pan:this.pan(s.x)}); river.spray(s.x,s.y,12,420);
+      }
+      tower.pitch=mix(PI-.1,REST_PITCH,e); tower.roll=mix(r0,0,smooth(k*1.3-.3)); tower.stretch=LAID*(1-e); this.fall=1-clamp01(k*2.2); });
     tower.stiff=1; this.fall=0; this.dark=false; this.hauling=true;
     this.gaze=PI/2;
     this.busy=false;
@@ -785,7 +795,7 @@ export class PagodaBattle implements BossActor {
   private *twinSearch(sec:number):Co {
     const {tower,w}=this, x0=tower.x, y0=tower.y;
     this.begin('双灯夹河');
-    this.drizzle=.4;
+    this.drizzle=.3;
     yield* this.over(sec,k=>{
       tower.x=mix(x0,450+140*Math.sin(k*5),smooth(k*2)); tower.y=mix(y0,525,smooth(k*2)); tower.pitch=REST_PITCH+.06*Math.sin(k*8);
       this.twin=.46*smooth(k*4)*(.62+.38*Math.cos(k*TAU)); this.turnRate=.7;
@@ -867,8 +877,7 @@ export class PagodaBattle implements BossActor {
       l.vx*=Math.exp(-dt*(age<1.2?1.6:.8)); l.vy+=(26-l.vy)*Math.min(1,dt*(age<1.2?1.4:.6));
       l.x+=l.vx*dt; l.y+=l.vy*dt;
       const glow=.75+.25*Math.sin(w.t*3+l.seed), show=clamp01(age*3);
-      w.r.partHigh.emitRaw(l.x,l.y+3*Math.sin(w.t*2+l.seed),0,0,.045,0,0,26*show,26*show,0,0,1.9*glow,1.02*glow,.34*glow,.85,1.9,1,.3,PK.Dot);
-      w.r.partHigh.emitRaw(l.x,l.y+3*Math.sin(w.t*2+l.seed),0,0,.045,0,0,8*show,8*show,0,0,2.6,2,1.1,.9,2.6,2,1.1,PK.Dot);
+      w.r.partHigh.emitRaw(l.x,l.y+3*Math.sin(w.t*2+l.seed),0,0,.045,0,0,30*show,30*show,0,0,1.1*glow,.5*glow,.14*glow,.5,1.1,.5,.14,PK.Dot);
       if(w.frameNo%3===0) w.r.partLow.emitRaw(l.x+rng.range(-5,5),l.y+20+rng.range(0,26),0,6,.35,0,0,9,5,0,0,.8,.38,.1,.35,.4,.16,.04,PK.Dot);
     }
     this.lanterns=this.lanterns.filter(l=>l.y<1260 && (!l.home || river.boats.includes(l.home) && Math.hypot(l.x-l.home.x,l.y-l.home.y-20)>26));
@@ -975,7 +984,7 @@ export class PagodaBattle implements BossActor {
       this.shake(300,680); this.nextSupply=w.t+1.2;
       yield* w.wait(.9);
     }
-    const hp=[2300,2700,3000,3300], time=[42,48,48,54];
+    const hp=[2000,2450,2600,2550], time=[38,42,44,50];
     for(let n=start;n<=4;n++) yield* w.phase(body,{name:'宝塔 · '+['探灯','钩船','转塔','倒塔'][n-1],hp:hp[n-1],time:time[n-1]},()=>this.fight(n));
   }
 }

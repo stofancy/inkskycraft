@@ -65,6 +65,15 @@ export const PAGODA_PARTS: SpriteDef[] = [
     ctx.lineWidth=11; ctx.strokeStyle='#5d2c1b'; ring(121); ctx.stroke(); ctx.lineWidth=3; ctx.strokeStyle='#c99545'; ring(125); ctx.stroke();
     ctx.fillStyle='#0d0705'; ring(46); ctx.fill(); ctx.lineWidth=6; ctx.strokeStyle='#8a4a28'; ring(46); ctx.stroke();
   },glow(ctx) { soft(ctx,0,0,58,58,[[0,'#ffcf78'],[.45,'#d96f1c'],[1,'#000000']]); }},
+  // 一盏河灯：木座托着纸罩，火在里头。
+  {id:'boss-pagoda-lantern',w:64,h:76,softGlow:true,draw(ctx) {
+    ctx.fillStyle='#3a1d10'; ctx.beginPath(); ctx.ellipse(0,25,27,9,0,0,PI*2); ctx.fill();
+    ctx.fillStyle='#8c4a26'; ctx.beginPath(); ctx.ellipse(0,22,25,7,0,0,PI*2); ctx.fill();
+    const g=ctx.createLinearGradient(0,-28,0,22); g.addColorStop(0,'#f6d28a'); g.addColorStop(1,'#e58a35');
+    ctx.fillStyle=g; ctx.beginPath(); ctx.moveTo(-14,-28); ctx.lineTo(14,-28); ctx.lineTo(19,20); ctx.lineTo(-19,20); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle='#7a2a18'; ctx.lineWidth=3; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0,-28); ctx.lineTo(0,20); ctx.lineWidth=1.6; ctx.stroke();
+  },glow(ctx) { soft(ctx,0,2,19,28,[[0,'#ffe2a0'],[.5,'#e07a22'],[1,'#000000']]); }},
   {id:'boss-pagoda-slip',w:44,h:110,frames:4,draw(ctx,i) {
     const g=ctx.createLinearGradient(0,-55,0,55);
     g.addColorStop(0,'#f7e7b9'); g.addColorStop(1,'#dcbf7c');
@@ -238,7 +247,7 @@ function eave(r:Renderer,b:PagodaBattle,e:Eave,night:Tint) {
   const back=s*1.02;
   f.o.x=e.x-f.e2.x*back; f.o.y=e.y-f.e2.y*back; f.o.z=e.z+8-26*dip-f.e2.z*back;
   const lit=1+.55*e.lit;
-  m.pose(0,0,0,1,[night[0]*1.45*lit+.16*e.lit,night[1]*1.4*lit+.08*e.lit,night[2]*1.4],1-smooth(dip),e.flash*.2);
+  m.pose(0,0,0,1,[night[0]*1.45*lit+.16*e.lit,night[1]*1.4*lit+.08*e.lit,night[2]*1.4],(1-smooth(dip))*b.curtain,e.flash*.2);
   const sides=e.hp>=3 ? [-1,0,1] : e.hp===2 ? (e.seed%2<1?[-1,0]:[0,1]) : [0];
   // 削掉一面以后，剩下的往中间靠，遮的还是正中这一块。
   const shift=e.hp===2 ? (sides[0]<0 ? .5 : -.5) : 0;
@@ -249,7 +258,7 @@ function eave(r:Renderer,b:PagodaBattle,e:Eave,night:Tint) {
 function boat(r:Renderer,b:PagodaBattle,o:Boat,night:Tint) {
   const m=r.relief, t=b.w.t, h=172*o.scale, w=44*o.scale, c=Math.cos(o.angle), n=Math.sin(o.angle), sway=.12*Math.sin(t*2.1+o.seed)+o.jolt*.4*Math.sin(t*23);
   const warm=o.lamp;
-  m.pose(0,0,0,1,[night[0]*1.6+warm*.25,night[1]*1.6+warm*.14,night[2]*1.6],o.alpha,0,0,1,.3+warm*2.2);
+  m.pose(0,0,0,1,[night[0]*1.6+warm*.25,night[1]*1.6+warm*.14,night[2]*1.6],o.alpha*b.curtain,0,0,1,.3+warm*2.2);
   m.grid(r.atlas.get('boss-pagoda-boat'),0,4,8,(u,v)=>{
     const x=(u-.5)*w, y=(v-.5)*h, z=10+7*Math.sin(u*PI)+x*sway+6*Math.sin(t*1.9+v*3+o.seed);
     put(m,u,v,{x:o.x+x*c-y*n,y:o.y+x*n+y*c,z});
@@ -257,9 +266,9 @@ function boat(r:Renderer,b:PagodaBattle,o:Boat,night:Tint) {
 }
 
 /** 铁链一环平一环立，松的时候往下坠，绷直了发抖。 */
-function chain(r:Renderer,b:PagodaBattle,k:Chain,night:Tint) {
+function chain(r:Renderer,b:PagodaBattle,k:Chain,night:Tint,alpha:number) {
   const m=r.relief, art=r.atlas.get('boss-pagoda-hook'), pts=k.line, n=pts.length;
-  if(n<2 || k.alpha<=0) return;
+  if(n<2 || alpha<=0) return;
   const hot=k.strain*.5;
   let carry=0, flip=0;
   const step=19;
@@ -269,7 +278,7 @@ function chain(r:Renderer,b:PagodaBattle,k:Chain,night:Tint) {
     const ex=dx/l, ey=dy/l;
     for(;carry<l;carry+=step) {
       const q=carry/l, x=a.x+dx*q, y=a.y+dy*q, z=mix(a.z,c.z,q), wide=flip++%2 ? 3.4 : 9;
-      m.pose(0,0,0,1,[night[0]*2.3+hot,night[1]*2.2+hot*.4,night[2]*2.2],k.alpha,0);
+      m.pose(0,0,0,1,[night[0]*2.3+hot,night[1]*2.2+hot*.4,night[2]*2.2],alpha,0);
       m.grid(art,0,1,2,(u,v)=>{
         const w=(u-.5)*wide*2, d=(v-.5)*29;
         put(m,.358+.281*u,.015+.285*v,{x:x+ex*d-ey*w,y:y+ey*d+ex*w,z:z+(wide<5?5:2)},hot*.5,hot*.16,0);
@@ -278,7 +287,7 @@ function chain(r:Renderer,b:PagodaBattle,k:Chain,night:Tint) {
     carry-=l;
   }
   const e=pts[n-1], p=pts[n-2], a=k.grip!==undefined ? k.grip : Math.atan2(e.y-p.y,e.x-p.x)-PI/2, c=Math.cos(a), s=Math.sin(a), size=k.size;
-  m.pose(0,0,0,1,[night[0]*2.2+hot,night[1]*2.1+hot*.4,night[2]*2.1],k.alpha,0);
+  m.pose(0,0,0,1,[night[0]*2.2+hot,night[1]*2.1+hot*.4,night[2]*2.1],alpha,0);
   m.grid(art,0,6,6,(u,v)=>{
     const x=(u-.5)*68*size*(1+.25*k.open*(v-.3)), y=(v-.06)*100*size;
     put(m,u,v,{x:e.x+x*c-y*s,y:e.y+x*s+y*c,z:e.z+12+14*Math.sin(v*PI)-26*(u-.5)**2});
@@ -335,8 +344,13 @@ export function drawPagoda(r:Renderer,b:PagodaBattle) {
       bows(r,b);
       slips(r,b,veil,t);
     }
-    for(const k of river.chains) chain(r,b,k,night);
+    for(const k of river.chains) chain(r,b,k,night,k.alpha*stay*smooth(b.shown/.09));
   });
+  const lantern=r.atlas.get('boss-pagoda-lantern');
+  for(const l of b.lanterns) {
+    const show=smooth((t-l.at)*2.5)*b.curtain;
+    r.air.push(lantern,l.x,l.y+3*Math.sin(t*2+l.seed),.14*Math.sin(t*1.6+l.seed*2),.62*show,.62*show,0,0,.8+.25*Math.sin(t*3+l.seed),1,1,1,show);
+  }
   beams(r,b);
   // 箭拖着一道光，细长的一根，和雨里别的弹分得开。
   for(const q of b.w.bullets.list) if(!q.dead && q.data.volley!==undefined)

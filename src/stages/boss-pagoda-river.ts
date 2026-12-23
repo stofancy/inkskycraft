@@ -222,7 +222,11 @@ export class River {
     b.state='free'; b.x=450+side*340; b.y=1180;
     return b;
   }
-  post(b:Boat) { return {x:450+b.side*352,y:985}; }
+  /** 靠边的船位，同一边来了第二艘就停在前一艘上游。 */
+  post(b:Boat) {
+    const n=this.boats.filter(o=>o.side===b.side && (o.state==='free'||o.state==='help')).indexOf(b);
+    return {x:450+b.side*(352-6*n),y:1010-165*n};
+  }
 
   private sail(o:Boat,dt:number) {
     const {w}=this, t=w.t-o.at;
