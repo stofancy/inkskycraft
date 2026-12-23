@@ -94,42 +94,9 @@ try {
       }
     }
 
-    // 实际沿墙停留。直针至少留一秒，过了锁定点才移开也不会被追着拐弯。
-    const tracked = new Set();
-    for (const [phase,side] of [[1,-1],[1,1],[2,-1],[2,1]]) {
-      g.toTitle();
-      w.setDifficulty('normal');
-      g.onTestStart({chapter:1,checkpoint:'SERPENT',bossPhase:phase,god:false,
-        brushPower:1,bombLevel:1,companions:[],passives:[]});
-      if (phase===1) wake();
-      p.setWeapon('purple',false);
-      Object.assign(p,{power:5,missile:1,autoFire:true});
-      const toward=side>0 ? 'ArrowRight' : 'ArrowLeft';
-      dispatchEvent(new KeyboardEvent('keydown',{code:toward}));
-      until(()=>dragon()?.pinMark, '久停没有锁定旧机位', 1500);
-      dispatchEvent(new KeyboardEvent('keyup',{code:toward}));
-      const b=dragon(), pin=b.pinMark, q=pin.bullet, a=q.angle;
-      check(b.phase===phase && !b.tether && pin.x===p.x && pin.y===p.y &&
-        pin.travel>=1 && Math.abs(q.angle-w.aim(q.x,q.y))<1e-5, '点名没有留下脱身时间');
-      check(Math.abs(pin.x-450)>400 && !q.hard, '点名位置或消弹属性错误');
-      // 朱印破碎或船帆会收走针，池里的同一对象可能已是另一发弹。逐帧验证这一发的存活段。
-      const back = side>0 ? 'ArrowLeft' : 'ArrowRight';
-      dispatchEvent(new KeyboardEvent('keydown',{code:back}));
-      for(let i=0;i<9;i++){
-        step();
-        if(q.flightId===pin.flight && !q.dead){
-          check(q.angle===a,'直针随移位改变了落点');
-          if(Math.abs(pin.x-p.x)>48) tracked.add(phase);
-        }
-      }
-      dispatchEvent(new KeyboardEvent('keyup',{code:back}));
-      check(Math.abs(pin.x-p.x)>48, '未实际离开直针落点');
-      until(()=>!b.pinMark, '移开后残留点名', 200);
-    }
-
-    check(tracked.size===2, '两段都应实际躲过存活的直针');
     for (const route of ['keyboard','pointer','dodge']) {
       const b=start(1);
+      b.start('claw');
       until(()=>b.cord && b.warning, '首段缺少龙爪引线');
       const {line}=b.cord, target=b.target;
       if (route==='dodge') {
@@ -226,6 +193,10 @@ try {
         return b.tired || b.move!=='roar';
       },'火没有停',500);
       p.onFatalHit=fatal;
+      // 火一停，石柱全塌；江面空一会儿，又顶起新的一批。
+      const standing=()=>peaks.list.filter(k=>k.brokenAt===Infinity && k.y>0 && k.y<1200);
+      until(()=>!standing().length,'喷完火石柱没有塌光 '+standing().length,90);
+      until(()=>standing().length>=3,'石柱没有重新顶起来',200);
       check(hide ? !burnt : burnt>10,(hide?'躲在山后仍被烧到 ':'站在空处没有被烧到 ')+burnt);
     }
     // 云梭被抓走以后，把龙打疼就能抢回来。
@@ -242,7 +213,7 @@ try {
     }
     // 站在山后引它扑过来，它会一头撞进山里。
     {
-      const b=start(3);
+      const b=start(1);
       until(()=>b.move==='bite',' 没有扑咬',2600);
       const {peaks}=b.harbor;
       let rams=0;
@@ -259,6 +230,18 @@ try {
         step(30);
       }
       check(rams,'躲在石柱后没有引它撞上来');
+    }
+    // 划一笔，石柱朝龙飞过去，砸得到，也砸得疼。
+    for (const route of ['keyboard','pointer']) {
+      const b=start(3);
+      until(()=>b.perch?.state==='hold' && b.handy,'没有能甩的石柱',2400);
+      const k=b.handy, h=b.head, hp=h.hp, a=Math.atan2(h.y-k.y,h.x-k.x);
+      p.ink=1;
+      if (route==='keyboard') hold(16,'KeyC','ArrowUp',...Math.abs(Math.cos(a))>.4?[Math.cos(a)>0?'ArrowRight':'ArrowLeft']:[]);
+      else draw(t=>[k.x+Math.cos(a)*(t*180-90),k.y+Math.sin(a)*(t*180-90)]);
+      check(b.hurled===1 && !b.harbor.peaks.list.includes(k),route+' 没有把石柱甩出去');
+      until(()=>b.smashed===1,route+' 甩出去的石柱没有砸中',110);
+      check(hp-h.hp>=80,'石柱没有砸疼纸龙');
     }
     // 打断脚下的峰，或两笔横贯山腰，它会摔下来把珠子呛出来。
     {

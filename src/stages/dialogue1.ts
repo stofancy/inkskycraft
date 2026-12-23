@@ -64,6 +64,7 @@ const LINES: Record<string, QuickLine> = {
   'PD-WAKE': ['zhilong', 'calm', '哪儿来的小飞机？想闯关，先打赢我。', 3.3],
   'PD-SHOCK': ['xiaoman', 'alarmed', '是我啊，小满！你不认得我了？', 2.6],
   'PD-MASTER': ['moyuan', 'alarmed', '掌门控制了它！先打赢它，它才能想起你。', 3.2],
+  'PD-PILLAR': ['chiyan', 'alarmed', '石柱上有裂缝，划一笔就断，能甩过去砸它！', 3.8],
   'PD-BELLY': ['chiyan', 'alarmed', '它肚子里那团火往嘴边走了，快趁现在打爆它！', 4.2],
   'PD-PEARL': ['xiaoman', 'alarmed', '珠子掉出来了！我得抢在它前面接住！', 3.5],
   'PD-INFERNO': ['chiyan', 'alarmed', '它要喷大火了，别硬扛，快躲到石柱后面！', 3.5],

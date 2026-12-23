@@ -174,39 +174,27 @@ function perch(c:Ctx,b:PaperBattle) {
   c.restore();
 }
 
-// 框住直针出手时的机位，移走便淡出。朱线只指到针尖，不会追着玩家改向。
-function pinSight(c:Ctx,b:PaperBattle) {
-  const mark=b.pinMark;
-  if (!mark) return;
-  const {x,y,bullet:q,flight,travel}=mark, p=b.w.player;
-  if (q.dead || q.flightId!==flight || q.age>=travel) return;
-  const t=clamp(q.age/travel,0,1), r=66-30*t;
-  const a=clamp((80-Math.hypot(x-p.x,y-p.y))/52,0,1);
-  c.save();
-  c.globalAlpha=a;
-  if ((travel-q.age)*q.speed>r+33) {
+/** 甩石柱：没落笔时在手边那根上示范一笔，落笔后画出它会砸到哪。 */
+function toss(c:Ctx,b:PaperBattle) {
+  const {w,handy:k}=b, hit=w.brush.active ? b.pick(w.brush.pts) : undefined;
+  if(hit) {
+    const {peak:p,target:t,angle:a}=hit, x=t?.x??p.x+Math.cos(a)*420, y=t?.y??p.y+Math.sin(a)*420;
     c.save();
-    c.globalAlpha*=.71;
-    c.setLineDash([11,12]);
-    c.beginPath(); c.moveTo(q.x+q.dx*24,q.y+q.dy*24);
-    c.lineTo(x-q.dx*r,y-q.dy*r);
-    outline(c,danger,3);
+    c.beginPath(); c.moveTo(p.x,p.y); c.lineTo(x,y);
+    c.setLineDash([18,14]); c.lineDashOffset=-w.t*160; outline(c,t?mint:ivory,5); c.setLineDash([]);
+    if(t) ring(c,x,y,74,mint);
+    message(c,t?'松手，砸它':'松手，甩出去',clamp(p.x,130,770),p.y+20,t?mint:ivory);
     c.restore();
+    return;
   }
-  c.translate(x,y);
-  for (let i=0;i<4;i++) {
-    c.beginPath();
-    c.arc(0,0,r,.20,TAU/4-.20);
-    outline(c,danger,5);
-    c.beginPath(); c.moveTo(r-4,0); c.lineTo(r+10,0);
-    outline(c,ivory,4);
-    c.rotate(TAU/4);
-  }
-  if (x<90 || x>810) {
-    const dir=x<90 ? 1 : -1;
-    arrow(c,dir*(r+39),0,dir,mint);
-  }
+  if(!k || w.brush.active || b.hurled>=2 || b.stunned || w.player.ink<.25) return;
+  const h=b.head, a=Math.atan2(h.y-k.y,h.x-k.x), q=clamp((w.t*.8%1)/.62,0,1), l=92;
+  const x=k.x-Math.cos(a)*l, y=k.y-Math.sin(a)*l;
+  c.save();
+  c.beginPath(); c.moveTo(x,y); c.lineTo(x+Math.cos(a)*2*l*q,y+Math.sin(a)*2*l*q); outline(c,mint,6);
+  c.translate(x+Math.cos(a)*2*l*q,y+Math.sin(a)*2*l*q); c.rotate(a); arrow(c,8,0,1,mint);
   c.restore();
+  message(c,'朝龙划一笔',clamp(k.x,120,780),k.y+118,mint);
 }
 
 /** 肚里的火还差多少打爆。圈套在火团上，跟着它走。 */
@@ -297,7 +285,7 @@ function paperDragon(c:Ctx,w:World,b:PaperBattle) {
     warning(c,b);
     chain(c,b);
     perch(c,b);
-    pinSight(c,b);
+    toss(c,b);
   }
 }
 

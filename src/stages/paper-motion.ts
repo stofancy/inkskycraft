@@ -42,12 +42,13 @@ const names: Record<Move, string> = {
 };
 const CHAIN_SLACK = 650;
 const STAGGER_SECS = .82;
-// 养火是主轴，每两三招来一回。其余招式都是冲着玩家来的，躲在山后能让它自己撞上去。
+// 一招冲着玩家来，一招养火，轮着来。每段只有一两种攻击，看两轮就能记住。
 const moves: Record<number, Move[]> = {
-  1: ['claw', 'perch', 'bite', 'tail', 'perch', 'cloud', 'claw', 'bite'],
-  2: ['bite', 'brew', 'tail', 'wall', 'perch', 'cloud'],
-  3: ['perch', 'bite', 'tail', 'perch', 'claw', 'cloud'],
-  4: ['brew', 'bite', 'wall', 'perch', 'tail', 'cloud'],
+  1: ['bite', 'perch', 'tail', 'perch'],
+  2: ['bite', 'brew', 'wall', 'perch'],
+  3: ['perch', 'cloud', 'perch', 'tail'],
+  // 失控了，不等肚里的火走到嘴边，张口就喷。
+  4: ['roar', 'perch', 'wall', 'brew', 'tail'],
 };
 /** 不由招式表决定的动作：追珠、挨了重击翻滚、一头撞进山里拔不出来。 */
 export interface Drive { kind: 'chase' | 'reel' | 'stuck'; at: number; secs: number; x: number; y: number; speed: number }

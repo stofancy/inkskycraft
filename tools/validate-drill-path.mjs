@@ -297,13 +297,15 @@ assert(sparrowWings().every(n => n.hp === n.maxHp));
 assert(cue('swordSweep').data.sweep.end > 0);
 console.log('铜雀桥工拆桩、残翼、挥剑方向和独立演武通过');
 
-// 打下第一招伸来的爪。下一段应改用其他爪钩船。云梭没有船甲，重练时总是自由身。
+// 龙爪现在不在招式表里，由脚本点一次。打下伸来的爪，下一段应改用其他爪钩船。云梭没有船甲，重练时总是自由身。
 const dragon = () => w.bossE?.data.paperBattle;
 {
   const phase = 2;
   enter(1, 'SERPENT');
   // 开场对白加上小满自己落笔，最长约 36 秒。
-  until(() => dragon()?.warning && dragon().claw, 2800);
+  until(() => dragon()?.enabled, 2800);
+  dragon().start('claw');
+  until(() => dragon().warning && dragon().claw, 300);
   const index = dragon().claws.findIndex(a => a.part === dragon().claw);
   circle(dragon().claw, 78);
   until(() => dragon()?.phase === 2, Math.ceil((w.bossPhaseLimit+4)*60));

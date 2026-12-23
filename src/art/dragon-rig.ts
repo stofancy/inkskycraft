@@ -135,9 +135,10 @@ function island(r:Renderer,b:PaperBattle,p:Peak,show=1) {
     return;
   }
   // 被火燎过的山发红。刚从江底顶上来的先露一个尖。
-  const up=b.harbor.peaks.grown(p), scorch=b.inferno?.blast?.3:0;
-  m.pose(p.x+shake,p.y+(1-up)*h*.42*p.size,0,p.size,[.93+scorch,1.06,1.08-scorch],show*Math.min(1,up*3),.05*hit);
+  const up=b.harbor.peaks.grown(p), scorch=(b.inferno?.blast?.3:0)+(b.handy===p&&b.w.brush.active?.22:0), turn=p.shot?.angle??0;
+  m.pose(p.x+shake,p.y+(1-up)*h*.42*p.size,turn,p.size,[.93+scorch,1.06,1.08-scorch],show*Math.min(1,up*3),.05*hit);
   m.grid(p.part.info,p.kind,8,8,(u,v)=>m.point(u,v,(u-.5)*w*flip*(.6+.4*up),(v-.5)*h*up,30*Math.sin(u*Math.PI)));
+  if(p.shot) return;
   // 云从柱脚前面慢慢淌过去，柱子像从深谷里立起来。
   const mist=r.atlas.get('pd-mist');
   for(let i=0;i<3;i++) {
@@ -222,6 +223,7 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
     scatter(r,b,b.head,b.bodies.length+1);
   }
   m.focus(0,0,1);
+  for(const p of b.harbor.peaks.shots) island(r,b,p);
   if(first) pupils(r,b);
   splitScroll(r,b);
   looseSeals(r,b);

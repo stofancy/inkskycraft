@@ -1,7 +1,7 @@
-// 石柱林。纸龙平日盘在上面，柱身磨出了一圈圈鳞痕。石柱随江面往下走，能挡住纸龙的火和弹，也会被打裂、撞碎，新的不断从上方来。
+// 石柱林。留着能挡火，划一笔就断，飞出去砸龙。喷完一场大火全部崩掉，再从江底顶起新的一批。
 import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
-import { SHAPE_IDX, type Bullet } from '../game/bullets';
+import type { Bullet } from '../game/bullets';
 import { clamp, segDist2 } from '../core/math';
 
 export interface Peak {
@@ -15,16 +15,22 @@ export interface Peak {
   brokenAt: number; push: number;
   /** 从江底顶上来的时刻。随江面漂来的没有这一段。 */
   risenAt: number;
+  /** 火烧透了，到这一刻就塌。 */
+  razeAt?: number;
+  /** 被一笔划断甩出去，正在飞。 */
+  shot?: { at: number; vx: number; vy: number; angle: number; spin: number; target?: Enemy };
 }
 
 export const PEAK_SPEED = 56;
 const GROW = .7;
-// 左右错开，中路不连着来，玩家总能找到一条直飞的路。
-const LANES = [235, 660, 450, 225, 640, 300, 675, 480];
+// 固定三条道，左、右、中轮着来。
+const LANES = [225, 675, 450];
 const GAP = 430;
 
 export class PaperPeaks {
   list: Peak[] = [];
+  /** 甩出去还没落地的。它们不再替人挡火。 */
+  shots: Peak[] = [];
   /** 江面已经走过的路程，背景按它往下卷。 */
   travelled = 0;
   blocked = 0;
@@ -36,12 +42,12 @@ export class PaperPeaks {
   private born = 0;
 
   constructor(private readonly w: World) {
-    for (const y of [1010, 640, 320, -80]) this.raise(y);
+    for (const y of [1010, 670, 330, -80]) this.raise(y);
   }
 
   private raise(y: number, at?: number) {
     const { w } = this, n = this.step++;
-    const x = at ?? clamp(LANES[n % LANES.length] + (w.rng.next() - .5) * 70, 130, 770);
+    const x = at ?? LANES[n % LANES.length] + (w.rng.next() - .5) * 20;
     const size = 1.5 + .2 * w.rng.next();
     const part = w.spawn({ sprite: 'pd-pillar', hp: 1, invulnerable: true, noCollide: true, ground: true, hits: [[0, -52, 44], [0, 10, 44], [0, 70, 44]] }, x, y);
     part.data.decorative = true;
@@ -63,6 +69,11 @@ export class PaperPeaks {
     // 碎得多了就补得勤些，场上总有能躲的峰。
     const standing = this.list.filter(p => p.brokenAt === Infinity).length;
     if (this.travelled - this.born > (standing < 3 ? GAP * .55 : GAP) && !this.halted) this.raise(-260);
+    for (const p of [...this.list]) if (p.razeAt! <= w.t && p.brokenAt === Infinity) {
+      this.shatter(p);
+      w.fx.burst(p.x, p.y, 30, 330, [2.1, .8, .15], .8);
+    }
+    this.fly();
     for (const p of this.list) {
       p.y += dy;
       p.part.x = p.x; p.part.y = p.y;
@@ -84,6 +95,48 @@ export class PaperPeaks {
   /** 能躲火的峰：身后还留得出一架机身的位置。 */
   shelters(from: number) {
     return this.list.filter(p => p.brokenAt === Infinity && !p.held && p.y > from + 150 && p.y < 880);
+  }
+
+  /** 江面烧空以后顶起新的一批：远处一根给龙盘，近处两根给人用。避开龙头正趴着的那一侧。 */
+  regrow(near: number) {
+    const { w } = this, s = near < 450 ? 1 : -1;
+    [[450 + 190 * s, 340], [450 - 225 * s, 700], [450 + 190 * s, 890]].forEach(([x, y], i) => {
+      const p = this.raise(y, x);
+      p.risenAt = w.t + .2 * i;
+      w.fx.burst(x, y + 170, 26, 260, [.72, .86, .84], .8);
+    });
+    this.born = this.travelled;
+    w.sfx('explode_s', { vol: .7 });
+    w.fx.shake(.25);
+  }
+
+  /** 一笔划断，朝 a 的方向甩出去。有目标就追着它的身子飞。 */
+  hurl(p: Peak, a: number, target?: Enemy) {
+    const { w } = this;
+    this.list = this.list.filter(k => k !== p);
+    this.shots.push(p);
+    p.shot = { at: w.t, vx: Math.cos(a) * 420, vy: Math.sin(a) * 420, angle: 0, spin: (Math.cos(a) < 0 ? -1 : 1) * 5.2, target };
+    w.fx.burst(p.x, p.y + 90, 30, 300, [.78, .84, .74], .8);
+    w.fx.impulse(Math.cos(a) * 6, Math.sin(a) * 6);
+    w.sfx('boss:paper_cut', { pan: (p.x - 450) / 570 });
+    w.sfx('explode_s', { vol: .7, pan: (p.x - 450) / 570 });
+  }
+
+  private fly() {
+    const { w } = this, dt = w.dt;
+    for (const p of [...this.shots]) {
+      const s = p.shot!, t = w.t - s.at, speed = 420 + 1500 * Math.min(1, t * 1.8);
+      let a = Math.atan2(s.vy, s.vx);
+      if (s.target && !s.target.dead) a = Math.atan2(s.target.y - p.y, s.target.x - p.x);
+      s.vx = Math.cos(a) * speed; s.vy = Math.sin(a) * speed;
+      s.angle += s.spin * dt;
+      p.x += s.vx * dt; p.y += s.vy * dt;
+      p.part.x = p.x; p.part.y = p.y;
+      if (w.frameNo % 2 === 0) w.fx.burst(p.x, p.y, 3, 90, [.78, .84, .74], .5);
+      // 飞过去的一路把弹也撞碎。
+      for (const b of w.bullets.list) if (!b.dead && !b.hard && Math.hypot(b.x - p.x, b.y - p.y) < 105) w.bulletToGold(b);
+      if (t > 1.7 || p.x < -120 || p.x > 1020 || p.y < -160 || p.y > 1360) this.shatter(p);
+    }
   }
 
   /** 龙吼把江底的石头震起来。场上不够躲时才补。 */
@@ -131,9 +184,7 @@ export class PaperPeaks {
     const p = this.onLine(b.x, b.y, b.x - b.vx * dt, b.y - b.vy * dt);
     if (!p) return;
     this.blocked++;
-    p.hitAt = this.w.t; p.hitX = b.x; p.hitY = b.y;
     this.w.fx.burst(b.x, b.y, 3, 90, [1.5, .85, .35], .25);
-    this.wear(p, b.shape === SHAPE_IDX.ember ? 1 : .25, b.x);
     return false;
   };
 
@@ -157,6 +208,7 @@ export class PaperPeaks {
     const { w } = this;
     p.brokenAt = w.t;
     p.push = Math.sign(p.x - x) || 1;
+    if (p.shot) { this.shots = this.shots.filter(k => k !== p); this.list.push(p); }
     if (p.held) this.release(p);
     w.remove(p.part);
     w.fx.burst(p.x, p.y, 40, 300, [.78, .84, .74], .9);
@@ -171,5 +223,5 @@ export class PaperPeaks {
     }
   }
 
-  dispose() { for (const p of this.list) if (!p.part.dead) this.w.remove(p.part); }
+  dispose() { for (const p of [...this.list, ...this.shots]) if (!p.part.dead) this.w.remove(p.part); }
 }
