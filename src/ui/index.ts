@@ -231,6 +231,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
   let bossTrailHold = 0;
   let lastHudAt = 0;
   const passiveSlots: { id: string; el: HTMLElement; triggers: number; active: boolean }[] = [];
+  const skillNodes: { el: HTMLElement; name: HTMLElement; state: HTMLElement; key: string; ready: boolean; active: boolean; text: string }[] = [];
 
   function buildHud() {
     hostL = h('div', 'host l', '', ik);
@@ -261,6 +262,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
    <div class="mis" data-k="mis">追踪弹 <b data-k="missiles"></b></div></div></div>
  <div class="partners" data-k="partners"></div>
  <div class="quick-status" data-k="quick"></div>
+ <div class="skill-dock" data-k="skillDock"></div>
  <div class="passive-dock" data-k="passiveDock"></div></div>`;
     challengeEl.ariaHidden = 'true';
     challengeEl.innerHTML = `<div class="qte-copy"><div class="qte-title" data-k="qteTitle"></div>
@@ -529,6 +531,29 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       slot.triggers = p.triggers;
     }
     while (passiveSlots.length > passives.length) passiveSlots.pop()!.el.remove();
+
+    // 五项主动技能与翻滚充能（增量 DOM 更新，仅在状态变化时写入）
+    const skills = s.skills ?? [];
+    if (R.skillDock) {
+      for (let i = 0; i < skills.length; i++) {
+        const sk = skills[i];
+        let node = skillNodes[i];
+        if (!node) {
+          const el = h('div', 'skill-chip', `<kbd>${esc(sk.key)}</kbd><b></b><small></small>`, R.skillDock);
+          node = skillNodes[i] = {
+            el, name: el.querySelector('b')!, state: el.querySelector('small')!,
+            key: sk.key, ready: false, active: false, text: '',
+          };
+        }
+        const isActive = sk.active > 0;
+        const label = isActive ? `${Math.ceil(sk.active)}s` : sk.value ?? (sk.cooldown > 0 ? `${Math.ceil(sk.cooldown)}s` : '就绪');
+        if (node.name.textContent !== sk.name) node.name.textContent = sk.name;
+        if (node.text !== label) { node.text = label; node.state.textContent = label; }
+        if (node.ready !== sk.ready) { node.ready = sk.ready; node.el.classList.toggle('ready', sk.ready); }
+        if (node.active !== isActive) { node.active = isActive; node.el.classList.toggle('active', isActive); }
+        node.el.hidden = !sk.visible;
+      }
+    }
 
     // 出招表保留在暂停页，实战只提示本次结果。
     const active = s.activeMoves;
