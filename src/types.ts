@@ -13,6 +13,7 @@ export type MoveId = 'guard' | 'cut' | 'dash' | 'assist' | 'counter';
 export type Action =
   | 'up' | 'down' | 'left' | 'right'
   | 'shoot' | 'bomb' | 'brush' | 'focus' | 'weapon' | 'move' | 'guard' | 'roll'
+  | 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5'
   | 'pause' | 'confirm' | 'back';
 
 export interface InputState {
@@ -141,9 +142,26 @@ export interface HudState {
   bombBlocked?: boolean;
   growth?: { brush: number; bomb: number; talents: number };
   inkScore?: Record<WeaponColor, number>;
+  skills?: SkillSlot[];
+  rollCharges?: number;
   combo?: string;
   activeMoves?: { feedback: string; history: string; quickId?: string; guardPending?: boolean; moves: { id: string; name: string; input: string; cost: number; cooldown: number; available: boolean }[] };
   challenge?: { title: string; hint: string; action: 'bomb' | 'focus'; remaining: number; duration: number } | null;
+}
+
+export interface SkillSlot {
+  id: string;
+  name: string;
+  key: string;
+  icon: string;
+  cooldown: number;
+  cooldownMax: number;
+  ready: boolean;
+  visible: boolean;
+  active: number;
+  value?: string;
+  fill?: number;
+  unlocking?: boolean;
 }
 
 export interface StageResult {

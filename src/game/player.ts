@@ -264,7 +264,7 @@ export class Player {
     } else {
       this.focus = inp.down('focus');
       const steering = w.brush.steering;
-      const sp = steering ? 0 : this.focus ? 200 : 420;
+      const sp = steering ? 0 : (this.focus ? 200 : 420) * (w.skills.boosted ? 1.2 : 1);
       this.x = clamp(this.x + inp.axisX * sp * realDt, 26, PLAY_W - 26);
       this.y = clamp(this.y + inp.axisY * sp * realDt, 50, PLAY_H - 36);
       this.bank = approach(this.bank, steering ? 0 : inp.axisX, 11, realDt);
@@ -282,7 +282,7 @@ export class Player {
       && (inp.down('shoot') || (this.autoFire && w.canAutoFire)) && this.entering <= 0;
     this.ink = Math.min(1, this.ink + realDt * 0.012);
     this.engineFx(realDt);
-    this.fire(dt);
+    this.fire(dt * (w.skills.boosted ? 1.45 : 1));
     this.updateShots(dt);
     w.mantra.update(realDt);
   }

@@ -40,6 +40,7 @@ import { ComboSystem } from './combos';
 import { ShopSystem } from './shop';
 import { Roll } from './roll';
 import { InkScore } from './ink-score';
+import { Skills } from './skills';
 import { MoveSystem } from './moves';
 import { fieldGoal } from './field-goal';
 
@@ -113,6 +114,7 @@ export class World implements G {
   readonly shop: ShopSystem;
   readonly roll = new Roll(this);
   readonly inkScore = new InkScore();
+  readonly skills = new Skills(this);
   onInkScore: (bossName: string) => void = () => {};
   challengeState: (ChallengeOpts & { remaining: number; result: boolean | null; elapsed: number }) | null = null;
   restLabel = '';
@@ -276,6 +278,7 @@ export class World implements G {
     this.moves.resetStage();
     this.shop.resetStage();
     this.roll.reset();
+    this.skills.clearEffects();
     this.contentStats.bodies = this.contentStats.challenges = this.contentStats.successes = this.contentStats.failures = this.contentStats.milestones = 0;
     this.contentStats.types.clear();
     this.r.fluid.clear();
@@ -306,6 +309,7 @@ export class World implements G {
     this.moves.resetRun();
     this.shop.resetRun();
     this.inkScore.resetRun();
+    this.skills.resetRun();
   }
 
   resetScore(): void {
@@ -420,8 +424,10 @@ export class World implements G {
     if (this.input.pressed('focus') && !this.challengeState && !this.trial) this.combos.record('focus');
 
     const oldWeapon = p.weapon;
+    this.skills.beginFrame(realDt);
     p.update(realDt, dt);
     this.roll.update(realDt);
+    this.skills.update(realDt, dt);
     this.grazeBurst.update(dt, focusPress);
 
     // 力场原地压缩
@@ -503,6 +509,7 @@ export class World implements G {
     this.enemies.length = eW;
 
     this.bullets.tick(dt);
+    this.skills.intercept();
     this.updateLasers(dt);
     this.moves.interceptCounter();
     if (!this.trial) this.riposte.update(dt);
@@ -1106,6 +1113,7 @@ export class World implements G {
     // 传招要从爆烟里穿出来，经过自机时留在机身下面。敌弹仍画在最上层。
     this.progression.draw(r);
     this.roll.draw();
+    this.skills.draw();
     this.player.draw(r, this.real);
     this.paperDecoy.draw(r);
     if (!this.trial && !this.stageSealed) this.companions.draw(r, this.real);
@@ -1246,6 +1254,9 @@ export class World implements G {
       bombBlocked: this.bombBlocked || !p.alive || p.entering > 0,
       freeBridge: this.bridge?.waiting ? this.bridge.canAssist : this.trial?.canAssist && this.trial.resolved < 0 ? true : undefined,
       growth: { brush: this.progression.brushLevel, bomb: this.progression.bombLevel, talents: this.progression.talents.size },
+      inkScore: this.inkScore.levels,
+      skills: this.skills.slots(),
+      rollCharges: this.roll.charges,
       guardInRange: !!guard, guardRefund: guard === 'refund', activeMoves: this.moves.hud,
       combo: this.combos.lastTimer > 0 ? this.combos.lastName : '',
     };
