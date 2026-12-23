@@ -9,19 +9,19 @@ extends Node
 ##   --perf-cycle=1        轮流关掉各项（每项 CYCLE_FRAMES 帧，中间夹基准），用来在同一局里对比
 ##   --perf-list=a,b       轮流时只轮这几项
 ##   --perf-stamps=1       逐帧汇总引擎打的显卡时间戳（按名字求平均）
+##   --perf-hitch=20       超过这么多毫秒的帧在日志里记一笔（默认 20）
 
 const CYCLE_FRAMES: int = 40
 ## 每次切换后先丢掉的帧数：等显卡计时追上来、缓冲重建完。
 const CYCLE_SKIP: int = 12
-const ALL: PackedStringArray = ["glow", "post", "bg", "fog", "shadow", "shadow4k", "softq", "pines", "terrain", "lights2d", "lights3d", "particles", "ui", "bg1600", "bg1200"]
-const COLS: PackedStringArray = ["t", "stage_t", "wall", "script", "setup_cpu", "main_cpu", "main_gpu", "bg_cpu", "bg_gpu", "frame_gpu", "draw_cpu", "draws", "vram", "nodes", "objects", "bullets", "enemies", "fx_boxes", "waves", "slow", "pipes", "cfg"]
+const ALL: PackedStringArray = ["glow", "post", "bg", "pines", "terrain", "lights2d", "lights3d", "particles", "ui", "bg1600", "bg1200"]
+const COLS: PackedStringArray = ["t", "stage_t", "wall", "script", "setup_cpu", "main_cpu", "main_gpu", "bg_cpu", "bg_gpu", "frame_gpu", "draw_cpu", "draws", "vram", "nodes", "objects", "bullets", "enemies", "fx_boxes", "waves", "slow", "pipes", "cfg", "p_canvas", "p_mesh", "p_surface", "p_draw", "p_spec", "covered", "up_ms"]
 
 var _root_vp: RID
 var _bg_vp: RID
 var _bg_node: SubViewport
 var _backdrop: Sprite2D
 var _env: Environment
-var _bg_env: Environment
 var _out: String = "user://"
 var _off: PackedStringArray = []
 var _cycle: PackedStringArray = []
@@ -45,6 +45,8 @@ var _rd: RenderingDevice
 var _starter: Node
 var _hitches: int = 0
 var _pipes_prev: PackedInt32Array = []
+var _hitch_ms: float = 20.0
+var _curtain: CanvasItem
 
 
 ## 比所有脚本都先跑的小节点，只记本帧开始的时刻。
@@ -65,7 +67,6 @@ func _ready() -> void:
 	_bg_node = get_node(^"/root/Main/BgViewport")
 	_backdrop = get_node(^"/root/Main/World/Backdrop")
 	_env = (get_node(^"/root/Main/Env") as WorldEnvironment).environment
-	_bg_env = (get_node(^"/root/Main/BgViewport/Stage1Bg/Env") as WorldEnvironment).environment
 	_root_vp = get_tree().root.get_viewport_rid()
 	_bg_vp = _bg_node.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(_root_vp, true)
@@ -89,6 +90,11 @@ func _ready() -> void:
 				_cycle = val.split(",", false)
 			"perf-stamps":
 				_stamps_on = true
+			"perf-hitch":
+				_hitch_ms = val.to_float()
+	_curtain = get_node(^"/root/Main/CurtainLayer/Curtain")
+	Game.state_changed.connect(func(s: StringName) -> void: print("[perf] 切到 %s，引擎已运行 %d 毫秒" % [s, Time.get_ticks_msec()]))
+	print("[perf] 探针挂上，引擎已运行 %d 毫秒，此时管线 %s" % [Time.get_ticks_msec(), _pipes_now()])
 	_bg_size = _bg_node.size
 	_bg_scale = _backdrop.scale
 	for k: String in _off:
@@ -149,9 +155,10 @@ func _record(now: int) -> void:
 	var boxes: int = 0
 	if ok:
 		boxes = stage.fx_ground.get_child_count() + stage.fx_low.get_child_count() + stage.fx_top.get_child_count()
-	var pipes: int = 0
-	for m: int in range(Performance.PIPELINE_COMPILATIONS_CANVAS, Performance.PIPELINE_COMPILATIONS_SPECIALIZATION + 1):
-		pipes += int(Performance.get_monitor(m))
+	var pipes: PackedInt32Array = _pipes_now()
+	var total: int = 0
+	for n: int in pipes:
+		total += n
 	var row: PackedFloat32Array = [
 		float(now - _t0) / 1.0e6, Game.stage_time, float(now - _last) / 1000.0, _script_ms,
 		RenderingServer.get_frame_setup_time_cpu(),
@@ -164,12 +171,13 @@ func _record(now: int) -> void:
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0,
 		Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_COUNT),
 		stage.bullets.count if ok else 0, stage.enemies.size() if ok else 0, boxes,
-		(Fx.get(&"_waves") as Array).size(), Clock.slow_amount, pipes, _cfg]
+		(Fx.get(&"_waves") as Array).size(), Clock.slow_amount, total, _cfg,
+		pipes[0], pipes[1], pipes[2], pipes[3], pipes[4], 1.0 if _curtain.visible else 0.0, float(now) / 1000.0]
 	_rows.append(row)
 	# 长帧，或这一帧有新的着色器组合被编译，都记一笔。
-	if (row[2] > 30.0 or _pipes_now() != _pipes_prev) and _hitches < 60:
+	if (row[2] > _hitch_ms or pipes != _pipes_prev) and _hitches < 200:
 		_dump_hitch(row)
-	_pipes_prev = _pipes_now()
+	_pipes_prev = pipes
 	_last = now
 
 
@@ -196,8 +204,8 @@ func _dump_hitch(row: PackedFloat32Array) -> void:
 	var lit: int = 0
 	for l: PointLight2D in Fx.get(&"_lights"):
 		lit += int(l.enabled)
-	print("[perf] 记一帧 %.0f 毫秒 t=%.2f 战场=%.2f 状态=%s 脚本=%.1f 主视口CPU=%.1f 背景CPU=%.1f 管线 %s → %s 亮着的点光=%d 场上：%s" % [
-		row[2], row[0], row[1], Game.state, row[3], row[5], row[7], _pipes_prev, _pipes_now(), lit, " ".join(info)])
+	print("[perf] 记一帧 %.0f 毫秒 t=%.2f 战场=%.2f 遮罩=%s 状态=%s 脚本=%.1f 主视口CPU=%.1f 背景CPU=%.1f 管线 %s → %s 亮着的点光=%d 场上：%s" % [
+		row[2], row[0], row[1], _curtain.visible, Game.state, row[3], row[5], row[7], _pipes_prev, _pipes_now(), lit, " ".join(info)])
 
 
 func _step_cycle() -> void:
@@ -240,14 +248,6 @@ func _apply(k: String, on: bool) -> void:
 			RenderingServer.canvas_item_set_visible(post.get_canvas_item(), on and post.visible)
 		"bg":
 			_bg_node.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
-		"fog":
-			_bg_env.volumetric_fog_enabled = on
-		"shadow":
-			(bg.get_node(^"Sun") as Light3D).shadow_enabled = on
-		"shadow4k":
-			RenderingServer.directional_shadow_atlas_set_size(8192 if on else 4096, true)
-		"softq":
-			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM if on else RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
 		"pines":
 			(bg.get_node(^"Pines") as Node3D).visible = on
 		"terrain":

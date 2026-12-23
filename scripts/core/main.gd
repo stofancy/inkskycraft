@@ -47,6 +47,7 @@ func _ready() -> void:
 	Fx.bind_camera(camera)
 	Fx.bind_bg(bg)
 	Game.state_changed.connect(_on_state_changed)
+	await Prewarm.run(self, backdrop)
 	if not Capture.take_over():
 		Game.to_title()
 

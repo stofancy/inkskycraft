@@ -13,6 +13,8 @@ uniform float wet = 0.84;
 uniform float stain = 0.125;
 // 墨点的疏密：横跨这一滩的格子数。滩越大给得越多，墨点的实际大小才差不多。
 uniform float cells = 7.0;
+// 横着主方向压扁几倍：斩口的墨被刀带成长条用。1 是不压。
+uniform float squeeze = 1.0;
 
 varying float v_life;
 
@@ -61,7 +63,7 @@ float grain(vec2 p, vec2 o) {
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	// 轮廓线宽跟着屏幕精度走，4K 下也是利落的一条边。
-	float px = fwidth(p.x) * 1.2;
+	float px = fwidth(p.x) * 1.2 * (1.0 + 0.7 * (squeeze - 1.0));
 	float r0 = length(p);
 	if (r0 > 1.0) {
 		discard;
@@ -70,6 +72,8 @@ void fragment() {
 	vec2 o = vec2(fx_hash1(seed), fx_hash1(seed + 5.0)) * 70.0;
 	float ax = seed * 1.7;
 	vec2 main = vec2(cos(ax), sin(ax));
+	vec2 across = vec2(-main.y, main.x);
+	p += across * dot(p, across) * (squeeze - 1.0);
 	// 从中心迅速泼开。
 	float grow = 1.0 - pow(1.0 - min(1.0, t / 0.075), 3.0);
 	vec2 q = p / mix(0.30, 1.0, grow);

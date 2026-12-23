@@ -16,6 +16,7 @@ const BLOT: Shader = preload("res://shaders/fx/blot.gdshader")
 const BLAZE: Shader = preload("res://shaders/fx/blaze.gdshader")
 const GUST: Shader = preload("res://shaders/fx/gust.gdshader")
 const P_DROP: Shader = preload("res://shaders/fx/p_drop.gdshader")
+const DAB: Shader = preload("res://shaders/fx/dab.gdshader")
 
 static var _square: ImageTexture = null
 static var _streak: ImageTexture = null

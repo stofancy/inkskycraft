@@ -8,6 +8,8 @@ instance uniform float seed = 0.0;
 uniform vec3 ink = vec3(0.010, 0.012, 0.014);
 // 最小的墨点是最大的几分之几。
 uniform float tiny = 0.20;
+// 常驻粒子池用：给 1，大小按放出时给定的随机数抽（池子里的粒子编号不固定，拿它抽会逐帧乱跳）；一次性喷发用不着，保持 0。
+uniform float shuffle = 0.0;
 
 varying float v_life;
 varying flat vec3 v_rand;
@@ -15,7 +17,7 @@ varying flat float v_big;
 
 void vertex() {
 	v_life = INSTANCE_CUSTOM.y;
-	float id = float(INSTANCE_ID) + seed * 4.1;
+	float id = mix(float(INSTANCE_ID) + seed * 4.1, INSTANCE_CUSTOM.w * 613.0, shuffle);
 	v_rand = vec3(fx_hash1(id), fx_hash1(id + 29.0), fx_hash1(id + 71.0));
 	// 三次方：八成的墨点都偏小，偶尔才有一颗大的。
 	v_big = v_rand.x * v_rand.x * v_rand.x;

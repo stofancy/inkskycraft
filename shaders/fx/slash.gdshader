@@ -1,34 +1,42 @@
 shader_type canvas_item;
 render_mode blend_premul_alpha, unshaded;
-// 斩痕：一笔斩中敌机时沿笔画掠过的一道刀光。很细、两端收尖、中线白热、外面一层朱红的晕；
-// 先从一端扫到另一端，随后整条收细熄灭。局部 X 是斩的方向。寿命由粒子驱动。
+// 斩口的刀光：两头尖、中间略粗的一道，芯白热，刃上一层朱红。出现那一格就是整道（顿帧时停在这一格），
+// 随后尾端追着刀尖收过去，越收越细，灭在刀的去向上。
+// 用在「Y 轴对齐速度」的粒子上，贴图的下方是刀的去向。寿命由粒子驱动。
 
-uniform vec3 hot = vec3(3.8, 3.0, 2.2);
-uniform vec3 red = vec3(2.6, 0.34, 0.07);
-// 刀光最粗处的半宽（相对方片半边长）。
-uniform float thick = 0.045;
+uniform vec3 hot = vec3(4.2, 3.3, 2.4);
+uniform vec3 edge = vec3(1.9, 0.10, 0.012);
+// 方片的长宽（战场单位）与刀光最粗处的半宽。
+uniform vec2 box = vec2(48.0, 192.0);
+uniform float half_width = 4.0;
 
-varying float v_life;
+varying flat float v_life;
 
 void vertex() {
 	v_life = INSTANCE_CUSTOM.y;
 }
 
 void fragment() {
-	vec2 p = UV * 2.0 - 1.0;
-	float t = v_life;
-	// 扫过：前五分之一寿命里，亮的部分从一端推进到另一端。
-	float x01 = p.x * 0.5 + 0.5;
-	float front = t / 0.2 * 1.15;
-	float sweep = 1.0 - smoothstep(front - 0.12, front, x01);
-	// 两端收尖。
-	float taper = pow(max(0.0, 1.0 - p.x * p.x), 0.6);
-	float w = max(0.0005, taper * mix(thick, thick * 0.16, smoothstep(0.12, 1.0, t)));
-	float y = abs(p.y) / w;
-	float core = exp(-y * y * 1.6);
-	float halo = exp(-abs(p.y) / (w * 2.6 + 0.012)) * taper;
-	float k = sweep * (1.0 - smoothstep(0.45, 1.0, t)) * COLOR.a;
-	vec3 col = hot * core * 1.3 + red * (core * 0.6 + halo * 0.55);
-	float a = clamp(core * 0.95 + halo * 0.28, 0.0, 1.0);
-	COLOR = vec4(col * k, a * k);
+	// 第一格先不收，让整道刀光完整地亮出来。
+	float t = max(0.0, v_life - 0.16) / 0.84;
+	vec2 p = (UV * 2.0 - 1.0) * box * 0.5;
+	float half_len = box.y * 0.5;
+	// 一点点弧度，像挥出来的，不是尺子画的。
+	float u0 = p.y / half_len;
+	float x = p.x - 5.0 * (1.0 - u0 * u0) + 2.5;
+	float tail = mix(-1.0, 0.86, 1.0 - pow(1.0 - t, 2.2));
+	float s = clamp((u0 - tail) / (1.0 - tail), 0.0, 1.0);
+	// 最粗处偏向刀尖一侧，两头收成针尖。
+	float q = pow(s, 1.35);
+	float taper = pow(4.0 * q * (1.0 - q), 1.5);
+	float w = half_width * taper * pow(1.0 - t, 0.8);
+	float px = length(vec2(dFdx(p.x), dFdy(p.x)));
+	float thin = clamp(w / (0.8 * px), 0.0, 1.0);
+	w = max(w, 0.8 * px);
+	float d = abs(x);
+	float core = 1.0 - smoothstep(w * 0.05, w * 0.80, d);
+	float blade = 1.0 - smoothstep(w - 0.7 * px, w + 0.7 * px, d);
+	float haze = exp(-d / (1.2 + 1.5 * w)) * 0.35 * taper;
+	float a = max(blade, haze) * thin * COLOR.a;
+	COLOR = vec4(mix(edge, hot, core * (1.0 - 0.6 * t)) * a, a);
 }

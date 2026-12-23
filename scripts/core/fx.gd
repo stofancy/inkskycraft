@@ -19,6 +19,8 @@ const SIZES: Dictionary = {
 	&"m": {"r": 64.0, "life": 0.95, "fire": 10, "sparks": 26, "embers": 30, "ink": 20, "debris": 22, "smoke": 5, "wave": 150.0, "push": 12.0, "light": 300.0, "shake": 0.42, "stop": 0.045},
 	&"l": {"r": 121.0, "life": 1.4, "fire": 16, "sparks": 44, "embers": 54, "ink": 34, "debris": 40, "smoke": 8, "wave": 250.0, "push": 18.0, "light": 440.0, "shake": 0.9, "stop": 0.16},
 }
+## 三种弹色在浅底上的样子（线性值，后缀见 _hue）：比弹本身更浓一点，盖在纸上才看得出颜色。
+const BULLET_TINT: Dictionary = {"_c": Vector3(0.02, 0.62, 1.15), "_m": Vector3(1.25, 0.05, 0.62), "_a": Vector3(1.7, 0.30, 0.02)}
 ## 贴地的墨痕往屏幕下方退的速度（像素每秒），与山水滚动的表观速度一致（实测约 60～75）。
 const GROUND_DRIFT: float = 66.0
 
@@ -98,7 +100,6 @@ func bind_stage(ground: Node2D, low: Node2D, top: Node2D) -> void:
 	_pools.clear()
 	if low != null:
 		_build_pools()
-		_prewarm()
 
 
 ## 战场或陈列室退出时调用：只有当前登记的还是它自己的节点时才解除，
@@ -233,7 +234,8 @@ func screen_stain(amount: float, color: Color) -> void:
 
 
 ## 给附近的机体打一下光（二维点光源，吃法线贴图），同时给山水打一下光（三维点光源）。
-func light(pos: Vector2, color: Color, radius: float, energy: float, seconds: float) -> void:
+## paper 是山水那一份的比例：纸底很浅，小特效的光照上去会留下一块色斑，给小一点或给 0。
+func light(pos: Vector2, color: Color, radius: float, energy: float, seconds: float, paper: float = 1.0) -> void:
 	var slot: int = 0
 	for n: int in range(_lights.size()):
 		if _light_left[n] < _light_left[slot]:
@@ -248,8 +250,8 @@ func light(pos: Vector2, color: Color, radius: float, energy: float, seconds: fl
 		_light_left[slot] = seconds
 		_light_span[slot] = seconds
 		_light_peak[slot] = energy
-	if _bg != null and is_instance_valid(_bg):
-		_bg.call(&"flash_light", pos, color, radius * 1.5, energy * 2.2, seconds * 1.3)
+	if paper > 0.0 and _bg != null and is_instance_valid(_bg):
+		_bg.call(&"flash_light", pos, color, radius * 1.5, energy * 2.2 * paper, seconds * 1.3)
 
 
 func _emit(pool_name: StringName, pos: Vector2, vel: Vector2 = Vector2.ZERO) -> void:
@@ -258,8 +260,8 @@ func _emit(pool_name: StringName, pos: Vector2, vel: Vector2 = Vector2.ZERO) -> 
 		p.emit_particle(Transform2D(0.0, pos), vel, Color.WHITE, Color.WHITE, AT_VEL)
 
 
-## 放出一组一次性粒子，life 秒后整组回收。
-func _spawn(parent: Node2D, pos: Vector2, parts: Array, life: float, rot: float = 0.0) -> void:
+## 放出一组一次性粒子，life 秒后整组回收。seed_value 不给就随机。
+func _spawn(parent: Node2D, pos: Vector2, parts: Array, life: float, rot: float = 0.0, seed_value: float = -1.0) -> void:
 	if parent == null or not is_instance_valid(parent):
 		return
 	var box := Node2D.new()
@@ -269,7 +271,7 @@ func _spawn(parent: Node2D, pos: Vector2, parts: Array, life: float, rot: float 
 	for spec: Array in parts:
 		var p: GPUParticles2D = FxKit.burst(spec[0], spec[1], spec[2], spec[3], spec[4])
 		box.add_child(p)
-		p.set_instance_shader_parameter(&"seed", randf() * 100.0)
+		p.set_instance_shader_parameter(&"seed", seed_value if seed_value >= 0.0 else randf() * 100.0)
 		p.emitting = true
 	get_tree().create_timer(life, false).timeout.connect(box.queue_free)
 
@@ -281,9 +283,11 @@ func shot_hit(pos: Vector2, dir: Vector2, heavy: bool) -> void:
 	if not _active():
 		return
 	var back: Vector2 = -dir
-	for i: int in range(4 if heavy else 3):
-		_emit(&"hit", pos, back.rotated(randf_range(-1.15, 1.15)) * randf_range(220.0, 760.0))
-	_emit(&"hit_pop", pos + back * 4.0)
+	for i: int in range(5 if heavy else 3):
+		# 越贴着来弹方向的飞得越快，偏得越开的越慢，溅开的形状才像一把扇子。
+		var off: float = randf_range(-1.0, 1.0)
+		_emit(&"hit", pos, back.rotated(off * 1.05) * randf_range(260.0, 820.0) * (1.0 - 0.45 * absf(off)) * (1.25 if heavy else 1.0))
+	_emit(&"hit_pop_heavy" if heavy else &"hit_pop", pos + back * 3.0)
 
 
 ## 敌机被击破。size：&"s" 小（飞蜂）、&"m" 中（铜风筝）、&"l" 大；source：&"shot" 火羽、&"slash" 一笔斩、&"riposte" 反击墨矢。
@@ -309,7 +313,14 @@ func explode(pos: Vector2, size: StringName, _source: StringName = &"shot") -> v
 func enemy_muzzle(pos: Vector2, color: Color) -> void:
 	if not _active():
 		return
-	_emit(&"muzzle_c" if color.b > color.r else &"muzzle_m", pos)
+	_emit(StringName("muzzle" + _hue(color)), pos)
+
+
+## 弹色对应的粒子池后缀：青、品红、琥珀。
+func _hue(c: Color) -> String:
+	if c.b <= minf(c.r, c.g):
+		return "_a"
+	return "_c" if c.g > c.r else "_m"
 
 
 ## 一批敌弹被消掉（一笔斩过、墨墙挡下、自机重生清场）。cut 的格式是 [位置, 颜色, 位置, 颜色, ...]。
@@ -317,14 +328,14 @@ func bullets_cancelled(cut: Array) -> void:
 	if not _active() or cut.is_empty():
 		return
 	var n: int = cut.size() / 2
-	# 一次清掉很多时隔几个放一组，免得满屏金屑。
+	# 一次清掉很多时隔几个放一组，免得满屏墨点。
 	var step: int = maxi(1, n / 40)
 	for i: int in range(0, n, step):
 		var p: Vector2 = cut[i * 2]
-		_emit(&"cancel_ring", p)
-		_emit(&"ink_dot", p)
-		for k: int in range(4):
-			_emit(&"grain", p, Vector2.from_angle(randf() * TAU) * randf_range(60.0, 230.0))
+		_emit(StringName("cancel" + _hue(cut[i * 2 + 1])), p)
+		_emit(&"spray", p, Vector2.from_angle(randf() * TAU) * randf_range(120.0, 420.0))
+		for k: int in range(2):
+			_emit(&"grain", p, Vector2.from_angle(randf() * TAU) * randf_range(90.0, 330.0))
 
 
 ## 擦弹：敌弹贴着自机飞过。
@@ -332,10 +343,10 @@ func graze(pos: Vector2) -> void:
 	if not _active():
 		return
 	var a: float = randf() * TAU
-	var at: Vector2 = pos + Vector2.from_angle(a) * 14.0
-	_emit(&"graze", at, Vector2.from_angle(a + randf_range(-0.6, 0.6)) * randf_range(120.0, 260.0))
-	_emit(&"graze", at, Vector2.from_angle(a + randf_range(-0.9, 0.9)) * randf_range(60.0, 160.0))
-	_emit(&"graze", at, Vector2.from_angle(a + randf_range(-0.4, 0.4)) * randf_range(180.0, 320.0))
+	# 从机身边上往外迸：机身是橙红的，火星留在上面看不见，飞到纸底上才看得清。
+	var at: Vector2 = pos + Vector2.from_angle(a) * 28.0
+	for i: int in range(3):
+		_emit(&"graze", at, Vector2.from_angle(a + randf_range(-0.6, 0.6)) * randf_range(240.0, 560.0))
 
 
 ## 自机坠毁。
@@ -345,49 +356,55 @@ func player_death(pos: Vector2) -> void:
 	_aberration = 0.4
 
 
-## 起笔：笔尖落下的那一下。
+## 起笔：笔尖落下的那一下，墨在纸上洇开。
 func stroke_started(pos: Vector2) -> void:
 	if not _active():
 		return
-	_emit(&"nib_ring", pos)
-	for i: int in range(5):
-		_emit(&"spray", pos, Vector2.from_angle(randf() * TAU) * randf_range(70.0, 210.0))
+	_emit(&"nib", pos)
+	for i: int in range(2):
+		_emit(&"spray", pos, Vector2.from_angle(randf() * TAU) * randf_range(150.0, 420.0))
 
 
 ## 行笔甩出的散墨。dir 是行笔方向，speed 是笔速（单位每秒）。
 func ink_spray(pos: Vector2, dir: Vector2, speed: float) -> void:
-	if not _active():
+	# 宁少勿多：笔越快甩得越勤，慢笔几乎不甩。
+	if not _active() or randf() > clampf(speed / 1500.0, 0.15, 0.75):
 		return
-	var roll: float = randf()
-	var side: float = (-1.0 if roll < 0.5 else 1.0) * (150.0 + absf(roll - 0.5) * 300.0)
-	_emit(&"spray", pos, Vector2(-dir.y, dir.x) * side + dir * minf(165.0, speed * 0.15))
+	var side := Vector2(-dir.y, dir.x) * (-1.0 if randf() < 0.5 else 1.0)
+	_emit(&"spray", pos + side * 8.0, (side * randf_range(0.35, 1.0) + dir * randf_range(0.2, 1.0)) * randf_range(220.0, 720.0))
 
 
 ## 一笔斩中敌机。dir 是笔画在该处的走向，force 0..1 是这一笔的力度。
 func slash_hit(pos: Vector2, dir: Vector2, force: float) -> void:
 	if not _active():
 		return
-	var parts: Dictionary = _slash_parts()
-	_spawn(_ground, pos, parts["ground"], 1.4)
-	_spawn(_top, pos, parts["air"], 0.3, dir.angle())
+	# 斩口的溅墨朝刀的去向甩：溅墨的主方向由种子定（1.7 倍种子就是角度），加整圈只换形状不换方向。
+	var toward: float = (fposmod(dir.angle(), TAU) + TAU * float(randi_range(1, 24))) / 1.7
+	_spawn(_ground, pos + dir * 16.0, _slash_parts()["ground"], 1.1, 0.0, toward)
+	# 刀光靠一点点速度定方向。
+	_emit(&"slash_cut", pos + dir * 10.0, dir * 40.0)
 	# 火星大多顺着刀的去向喷出去，少数向两侧崩开。
 	var side := Vector2(-dir.y, dir.x)
-	for i: int in range(int(round(5.0 + 9.0 * force))):
-		if i % 3 == 0:
-			var sgn: float = -1.0 if (i / 3) % 2 == 0 else 1.0
-			_emit(&"slash_spark", pos, (side * sgn).rotated(randf_range(-0.5, 0.5)) * randf_range(180.0, 520.0))
+	for i: int in range(int(round(4.0 + 7.0 * force))):
+		if i % 4 == 0:
+			var sgn: float = -1.0 if (i / 4) % 2 == 0 else 1.0
+			_emit(&"slash_spark", pos, (side * sgn).rotated(randf_range(-0.5, 0.5)) * randf_range(180.0, 460.0))
 		else:
-			_emit(&"slash_spark", pos, dir.rotated(randf_range(-0.42, 0.42)) * randf_range(320.0, 980.0))
+			var off: float = randf_range(-1.0, 1.0)
+			_emit(&"slash_spark", pos, dir.rotated(off * 0.36) * randf_range(420.0, 1250.0) * (1.0 - 0.4 * absf(off)))
+	for i: int in range(5):
+		_emit(&"spray", pos, dir.rotated(randf_range(-0.45, 0.45)) * randf_range(350.0, 1000.0))
 	wave(pos, 90.0, 6.0 * force, 0.28)
-	light(pos, Color(1.0, 0.35, 0.18), 230.0, 1.2 + 1.0 * force, 0.3)
+	# 光只在斩口闪一下，主要照机体；纸面只给一点。
+	light(pos, Color(1.0, 0.52, 0.34), 95.0, 0.7 + 0.5 * force, 0.12, 0.1)
 
 
 ## 斩的刀口沿笔路扫过时甩出的火星。dir 是刀口的去向，power 是刀光强度 0..1。
 func slash_trail(pos: Vector2, dir: Vector2, power: float) -> void:
-	if not _active() or randf() > power:
+	if not _active() or randf() > power * 0.7:
 		return
 	var side := Vector2(-dir.y, dir.x) * (1.0 if randf() < 0.5 else -1.0)
-	_emit(&"slash_spark", pos, side.rotated(randf_range(-0.5, 0.5)) * randf_range(90.0, 300.0) - dir * randf_range(0.0, 160.0))
+	_emit(&"slash_spark", pos, (side * randf_range(0.25, 1.0) + dir * randf_range(0.1, 1.3)) * randf_range(120.0, 420.0))
 
 
 ## 反击墨矢命中敌机。
@@ -396,7 +413,8 @@ func riposte_hit(pos: Vector2, dir: Vector2) -> void:
 		return
 	_emit(&"jade_pop", pos)
 	for i: int in range(4):
-		_emit(&"jade", pos, (-dir).rotated(randf_range(-1.3, 1.3)) * randf_range(120.0, 360.0))
+		_emit(&"jade", pos, (-dir).rotated(randf_range(-1.1, 1.1)) * randf_range(180.0, 560.0))
+	_emit(&"spray", pos, (-dir).rotated(randf_range(-0.9, 0.9)) * randf_range(200.0, 500.0))
 
 
 ## 在战场上冒一行小字（例如「斩 ×2」）。color 是 sRGB 颜色。
@@ -484,53 +502,54 @@ func _explosion_parts(size: StringName) -> Dictionary:
 	return _parts[key]
 
 
+## 一笔斩中的一次性零件。刀光和火星走常驻的粒子池，这里只有溅墨（它要按刀的方向定形状）。
 func _slash_parts() -> Dictionary:
 	if _parts.has(&"slash"):
 		return _parts[&"slash"]
-	var sq: Texture2D = FxKit.square()
 	var ground: Array = [
-		# 斩口溅出的一小滩墨。
-		[1, 0.9, FxKit.motion({"size": [124.0, 124.0], "angle": [0.0, 360.0]}),
-			FxKit.look(FxKit.SPLAT, {"opacity": 0.62, "fingers": 13.0}), sq],
+		[1, 0.8, FxKit.motion({"size": [190.0, 190.0], "drift": [GROUND_DRIFT, GROUND_DRIFT]}),
+			FxKit.look(FxKit.BLOT, {"cells": 5.0, "wet": 0.80, "squeeze": 1.6}), FxKit.square()],
 	]
-	var air: Array = [
-		# 斩口迸出的一道短亮线，顺着刀的去向。长的那道刀光画在笔迹本身上（见 stroke_body.gdshader）。
-		[1, 0.12, FxKit.motion({"size": [150.0, 150.0]}), FxKit.look(FxKit.SLASH, {"thick": 0.06}), sq],
-		[1, 0.09, FxKit.motion({"size": [96.0, 96.0], "angle": [0.0, 360.0]}),
-			FxKit.look(FxKit.FLASH, {"tint": Vector3(3.2, 1.5, 0.8), "rays": 4.0}), sq],
-	]
-	_parts[&"slash"] = {"ground": ground, "air": air}
+	_parts[&"slash"] = {"ground": ground, "air": []}
 	return _parts[&"slash"]
 
 
 ## 常驻的粒子池：高频的小特效逐粒放出，不为每一次命中新建节点。
+## 纸底很浅，加法发光只会发白，所以火星都带实体颜色：头上一点白热（hot），身子橙红，尾巴朱红。
 func _build_pools() -> void:
 	var sq: Texture2D = FxKit.square()
-	var warm: Dictionary = {"col_a": Vector3(3.6, 3.0, 2.1), "col_b": Vector3(3.0, 1.3, 0.25), "col_c": Vector3(1.3, 0.15, 0.02), "mid": 0.4, "body": 0.8, "streak": 1.0, "fade_out": 0.5}
-	# 火羽命中的火星与一点白光。
-	_pool(_low, &"hit", 320, 0.28, {"damp": [900.0, 1700.0], "base": 4.0, "size": [2.2, 3.6], "scale_curve": [[0.0, 1.0], [1.0, 0.2]], "life_rand": 0.4, "align": true, "stretch": [700.0, 2.0]}, FxKit.P_GLOW, warm, FxKit.streak())
-	_pool(_low, &"hit_pop", 64, 0.09, {"size": [34.0, 50.0], "angle": [0.0, 360.0]}, FxKit.FLASH, {"tint": Vector3(2.6, 2.0, 1.2), "rays": 0.0}, sq)
-	# 一笔斩中的朱砂火星。
-	_pool(_top, &"slash_spark", 160, 0.42, {"damp": [700.0, 1500.0], "base": 4.0, "size": [2.6, 4.4], "stretch": [700.0, 2.2], "scale_curve": [[0.0, 1.0], [1.0, 0.2]], "life_rand": 0.4, "align": true}, FxKit.P_GLOW,
-		{"col_a": Vector3(3.6, 2.6, 1.8), "col_b": Vector3(2.8, 0.42, 0.10), "col_c": Vector3(0.9, 0.05, 0.02), "mid": 0.3, "body": 0.9, "streak": 1.0, "fade_out": 0.5}, FxKit.streak())
-	# 敌机枪口的一闪：青、品红各一池。
-	_pool(_low, &"muzzle_c", 48, 0.16, {"size": [46.0, 58.0], "angle": [0.0, 360.0]}, FxKit.FLASH, {"tint": Vector3(0.5, 2.2, 2.7), "rays": 0.0}, sq)
-	_pool(_low, &"muzzle_m", 48, 0.16, {"size": [50.0, 64.0], "angle": [0.0, 360.0]}, FxKit.FLASH, {"tint": Vector3(2.7, 0.5, 1.9), "rays": 0.0}, sq)
-	# 敌弹被截断：金屑、小墨圈、一点墨。
-	_pool(_top, &"grain", 320, 0.6, {"damp": [220.0, 460.0], "size": [3.5, 7.0], "scale_curve": [[0.0, 1.0], [0.7, 0.8], [1.0, 0.2]], "life_rand": 0.45, "gravity": Vector2(0.0, 40.0)}, FxKit.P_GLOW,
-		{"col_a": Vector3(3.4, 2.7, 1.2), "col_b": Vector3(2.6, 1.6, 0.35), "col_c": Vector3(1.0, 0.5, 0.06), "mid": 0.35, "body": 0.9, "fade_out": 0.4, "flicker": 0.4}, sq)
-	_pool(_top, &"cancel_ring", 96, 0.24, {"size": [46.0, 58.0], "angle": [0.0, 360.0]}, FxKit.RING, {"width": 0.06, "ink_strength": 0.36, "hot_strength": 0.55, "hot": Vector3(2.6, 1.9, 0.6)}, sq)
-	_pool(_ground, &"ink_dot", 128, 0.7, {"size": [12.0, 22.0], "scale_curve": [[0.0, 0.5], [0.15, 1.0], [1.0, 1.1]], "angle": [0.0, 360.0], "life_rand": 0.3}, FxKit.P_INK, {"opacity": 0.6, "fade_out": 0.6}, sq)
-	# 擦弹的白金火星。
-	_pool(_top, &"graze", 96, 0.3, {"damp": [300.0, 700.0], "base": 4.0, "size": [2.0, 3.2], "stretch": [300.0, 1.8], "scale_curve": [[0.0, 1.0], [1.0, 0.2]], "life_rand": 0.3, "align": true}, FxKit.P_GLOW,
-		{"col_a": Vector3(3.4, 3.2, 2.6), "col_b": Vector3(2.6, 2.0, 1.0), "col_c": Vector3(1.0, 0.6, 0.2), "mid": 0.4, "body": 0.7, "streak": 1.0, "fade_out": 0.5}, FxKit.streak())
-	# 墨矢命中：青色火星与一点青光。
-	_pool(_low, &"jade", 96, 0.3, {"damp": [500.0, 1100.0], "base": 4.0, "size": [2.2, 3.6], "stretch": [500.0, 2.0], "scale_curve": [[0.0, 1.0], [1.0, 0.2]], "life_rand": 0.4, "align": true}, FxKit.P_GLOW,
-		{"col_a": Vector3(2.6, 3.4, 2.8), "col_b": Vector3(0.4, 2.2, 1.6), "col_c": Vector3(0.05, 0.6, 0.45), "mid": 0.4, "body": 0.85, "streak": 1.0, "fade_out": 0.5}, FxKit.streak())
-	_pool(_low, &"jade_pop", 48, 0.12, {"size": [54.0, 70.0], "angle": [0.0, 360.0]}, FxKit.FLASH, {"tint": Vector3(0.7, 2.6, 2.0), "rays": 4.0}, sq)
-	# 运笔的散墨与起笔的墨圈。
-	_pool(_top, &"spray", 160, 0.66, {"damp": [280.0, 620.0], "size": [3.0, 10.0], "scale_curve": [[0.0, 1.0], [0.6, 0.9], [1.0, 0.4]], "life_rand": 0.35, "align": true, "stretch": [420.0, 2.4]}, FxKit.P_INK, {}, sq)
-	_pool(_top, &"nib_ring", 8, 0.32, {"size": [120.0, 120.0], "angle": [0.0, 360.0]}, FxKit.RING, {"width": 0.05, "ink_strength": 0.75, "hot_strength": 0.0}, sq)
+	var spark: Dictionary = {"body": 0.95, "streak": 1.0, "fade_out": 0.5, "lead": 1.0, "min_px": 1.7, "nose": 1.0}
+	# 火羽命中的火星与一小朵火光；重弹那朵大一圈。
+	_pool(_low, &"hit", 320, 0.26, {"damp": [1200.0, 2400.0], "base": 4.0, "size": [2.6, 4.8], "scale_curve": [[0.0, 1.0], [0.5, 0.8], [1.0, 0.25]], "life_rand": 0.4, "align": true, "stretch": [760.0, 2.2]}, FxKit.P_GLOW,
+		spark.merged({"col_a": Vector3(2.4, 0.40, 0.03), "col_b": Vector3(1.8, 0.19, 0.012), "col_c": Vector3(0.8, 0.04, 0.006), "mid": 0.45, "hot": 3.0}), FxKit.streak())
+	_pool(_low, &"hit_pop", 64, 0.09, {"size": [40.0, 54.0], "angle": [0.0, 360.0]}, FxKit.FLASH, {"tint": Vector3(2.2, 0.36, 0.03), "hot": 2.2, "rays": 7.0, "thick": 0.030, "core": 0.17}, sq)
+	_pool(_low, &"hit_pop_heavy", 32, 0.12, {"size": [78.0, 96.0], "angle": [0.0, 360.0]}, FxKit.FLASH, {"tint": Vector3(2.5, 0.40, 0.03), "hot": 3.2, "rays": 11.0, "thick": 0.028, "core": 0.14}, sq)
+	# 一笔斩中：刀光一道，朱砂火星一把。
+	_pool(_top, &"slash_cut", 16, 0.14, {"base": 4.0, "size": [48.0, 48.0], "align": true}, FxKit.SLASH, {}, FxKit.streak())
+	_pool(_top, &"slash_spark", 160, 0.38, {"damp": [900.0, 2000.0], "base": 4.0, "size": [2.6, 5.0], "stretch": [900.0, 2.6], "scale_curve": [[0.0, 1.0], [0.5, 0.8], [1.0, 0.2]], "life_rand": 0.4, "align": true}, FxKit.P_GLOW,
+		spark.merged({"col_a": Vector3(2.3, 0.17, 0.02), "col_b": Vector3(1.4, 0.06, 0.01), "col_c": Vector3(0.6, 0.02, 0.005), "mid": 0.4, "hot": 3.4}), FxKit.streak())
+	# 敌机枪口的一小朵，颜色跟弹走；花心让出来给刚出膛的弹。
+	for hue: String in BULLET_TINT:
+		_pool(_low, StringName("muzzle" + hue), 48, 0.16, {"size": [80.0, 100.0], "angle": [0.0, 360.0]}, FxKit.FLASH,
+			{"tint": BULLET_TINT[hue], "hot": 0.0, "rays": 9.0, "thick": 0.036, "core": 0.0, "halo": 0.5, "hollow": 0.16}, sq)
+	# 敌弹被截断：弹的亮色缩进去，墨洇出来，再崩两粒金屑。
+	for hue: String in BULLET_TINT:
+		_pool(_top, StringName("cancel" + hue), 96, 0.42, {"size": [38.0, 62.0], "angle": [0.0, 360.0], "life_rand": 0.3, "drift": [GROUND_DRIFT, GROUND_DRIFT]}, FxKit.DAB,
+			{"tint": BULLET_TINT[hue], "depth": 0.82, "glow": 1.0, "from": 0.22, "to": 0.52}, sq)
+	_pool(_top, &"grain", 256, 0.42, {"damp": [500.0, 900.0], "base": 4.0, "size": [2.2, 3.6], "scale_curve": [[0.0, 1.0], [0.6, 0.8], [1.0, 0.3]], "life_rand": 0.45, "align": true, "stretch": [360.0, 1.7]}, FxKit.P_GLOW,
+		spark.merged({"col_a": Vector3(1.5, 0.62, 0.05), "col_b": Vector3(1.1, 0.40, 0.03), "col_c": Vector3(0.6, 0.18, 0.02), "mid": 0.4, "hot": 1.4}), FxKit.streak())
+	# 擦弹的金色火星。
+	_pool(_top, &"graze", 96, 0.26, {"damp": [500.0, 1000.0], "base": 4.0, "size": [2.8, 4.2], "stretch": [560.0, 2.0], "scale_curve": [[0.0, 1.0], [0.6, 0.8], [1.0, 0.25]], "life_rand": 0.35, "align": true}, FxKit.P_GLOW,
+		spark.merged({"col_a": Vector3(1.9, 0.80, 0.07), "col_b": Vector3(1.5, 0.48, 0.03), "col_c": Vector3(0.7, 0.18, 0.02), "mid": 0.45, "hot": 2.6}), FxKit.streak())
+	# 墨矢命中：石青色火星与一小朵青光。
+	_pool(_low, &"jade", 96, 0.28, {"damp": [900.0, 1700.0], "base": 4.0, "size": [2.6, 4.4], "stretch": [560.0, 2.2], "scale_curve": [[0.0, 1.0], [0.5, 0.8], [1.0, 0.25]], "life_rand": 0.4, "align": true}, FxKit.P_GLOW,
+		spark.merged({"col_a": Vector3(0.04, 0.95, 0.62), "col_b": Vector3(0.02, 0.50, 0.36), "col_c": Vector3(0.01, 0.20, 0.17), "mid": 0.4, "hot": 1.8}), FxKit.streak())
+	_pool(_low, &"jade_pop", 48, 0.12, {"size": [56.0, 72.0], "angle": [0.0, 360.0]}, FxKit.FLASH, {"tint": Vector3(0.02, 0.70, 0.48), "hot": 1.8, "rays": 9.0, "thick": 0.034, "core": 0.16}, sq)
+	# 飞墨：运笔、斩口、消弹都从这一池里放。大小悬殊，大小由着色器定，这里给的是最大的那颗。
+	# 执笔时战场慢到四分之一，寿命按这个给短，看上去是半秒多。
+	_pool(_low, &"spray", 192, 0.42, {"damp": [900.0, 1900.0], "size": [11.0, 13.0], "scale_curve": [[0.0, 1.0], [0.5, 0.95], [1.0, 0.85]], "life_rand": 0.35, "align": true, "stretch": [420.0, 2.8]}, FxKit.P_DROP, {"shuffle": 1.0, "tiny": 0.30}, sq)
+	# 起笔那一下的墨晕。同样按慢镜给寿命，实际约四分之一秒。
+	_pool(_low, &"nib", 8, 0.12, {"size": [104.0, 104.0], "angle": [0.0, 360.0]}, FxKit.DAB, {"depth": 0.66, "from": 0.14, "to": 0.56}, sq)
 
 
 func _pool(parent: Node2D, pool_name: StringName, amount: int, life: float, move: Dictionary, shader: Shader, params: Dictionary, tex: Texture2D) -> void:
@@ -540,15 +559,38 @@ func _pool(parent: Node2D, pool_name: StringName, amount: int, life: float, move
 	_pools[pool_name] = p
 
 
-## 开场先在画面外把每种特效各放一次，让显卡把着色器编好，第一次真用的时候不卡。
-func _prewarm() -> void:
-	var off := Vector2(-3000.0, -3000.0)
+## 预热（scripts/fx/prewarm.gd）用：把现有的每种特效各摆一份到 parent 里，寿命给得很长，编译再慢也不会没画就灭了。
+## 直接取当前的配方和粒子池，新加的池子不用在这里登记；新加的一次性配方要在 _all_recipes 里点到。
+func fill_prewarm(parent: Node2D, pos: Vector2) -> void:
+	var pools := Node2D.new()
+	parent.add_child(pools)
+	bind_stage(pools, pools, pools)
+	var looks: Array = []
+	for p: GPUParticles2D in _pools.values():
+		looks.append([p.process_material, p.material, p.texture])
+	for recipe: Dictionary in _all_recipes():
+		for layer: Array in recipe.values():
+			for spec: Array in layer:
+				looks.append([spec[2], spec[3], spec[4]])
+	bind_stage(null, null, null)
+	pools.free()
+	for l: Array in looks:
+		var p: GPUParticles2D = FxKit.burst(2, 600.0, l[0], l[1], l[2])
+		p.position = pos
+		parent.add_child(p)
+		p.emitting = true
+	if _post != null:
+		var post := MeshInstance2D.new()
+		post.mesh = _post.mesh
+		post.material = _post_mat
+		post.position = pos
+		post.z_index = _post.z_index
+		parent.add_child(post)
+
+
+## 全部一次性配方。算过一次就存在 _parts 里，第一次爆炸时不用再造材质。
+func _all_recipes() -> Array:
 	for size: StringName in SIZES:
-		var parts: Dictionary = _explosion_parts(size)
-		_spawn(_ground, off, parts["ground"], 0.3)
-		_spawn(_low, off, parts["air"], 0.3)
-	var sl: Dictionary = _slash_parts()
-	_spawn(_ground, off, sl["ground"], 0.3)
-	_spawn(_top, off, sl["air"], 0.3)
-	for pool_name: StringName in _pools:
-		_emit(pool_name, off)
+		_explosion_parts(size)
+	_slash_parts()
+	return _parts.values()

@@ -6,10 +6,33 @@ static func get_demo(demo_name: String) -> Array:
 	match demo_name:
 		"dense":
 			return _dense(100.0)
+		"busy":
+			# 和 mix:busy 同样的打法（见敌就画），但不挂录音节点：它收笔时要写文件，自己就会拖出长帧。
+			var mix: Script = load("res://scripts/dev/demos_mix.gd")
+			var painter: Node = (mix.get(&"Painter") as Script).new()
+			(Engine.get_main_loop() as SceneTree).root.add_child.call_deferred(painter)
+			return mix.call(&"_weave")
 		"stress":
 			return _sorted(_dense(100.0) + _bombs(100.0))
 		"restart":
 			return _sorted(_dense(130.0) + _restarts([66.0, 80.0, 94.0]))
+		"gallery":
+			# 从标题进陈列室，每一项停 4 秒，走完一圈（配合 --scene=title）。
+			var ev: Array = [{"t": 1.5, "do": "tap", "action": "ui_down"}, {"t": 1.8, "do": "tap", "action": "ui_accept"}]
+			for i: int in range(15):
+				ev.append({"t": 6.0 + 4.0 * float(i), "do": "tap", "action": "ui_down"})
+			return ev
+		"menus":
+			# 从标题开局，暂停再继续，不躲不画直到坠机结算，再来一局（配合 --scene=title，不加 --god）。
+			return [
+				{"t": 1.5, "do": "tap", "action": "ui_accept"},
+				{"t": 6.0, "do": "tap", "action": "pause"}, {"t": 7.5, "do": "tap", "action": "ui_accept"},
+				{"t": 9.0, "do": "call", "node": "/root/Game", "method": "set_lives", "args": [1]},
+				{"t": 9.0, "do": "call", "node": "/root/Main/World/StageSlot/Stage/Player", "method": "hit"},
+				{"t": 14.0, "do": "call", "node": "/root/Main/World/StageSlot/Stage/Player", "method": "hit"},
+				{"t": 18.0, "do": "tap", "action": "ui_accept"},
+				{"t": 24.0, "do": "call", "node": "/root/Game", "method": "finish_run", "args": [true]},
+			]
 		"first":
 			# 开局先只飞不画，把第一次命中、第一次爆炸、第一次执笔分开看。
 			return [
