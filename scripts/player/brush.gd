@@ -454,8 +454,13 @@ func _update_cuts(rdt: float) -> void:
 
 ## 刀口扫到一架敌机。
 func _cut_hit(c: Dictionary, h: Dictionary) -> void:
-	var e: Enemy = h["enemy"]
-	if not is_instance_valid(e) or not e.alive:
+	# 敌机可能在刀光扫到之前就被打掉并释放了：先用不带类型的变量接住，确认还在再当敌机用
+	# （把已释放的对象赋给带类型的变量，引擎会直接报错）。
+	var raw: Variant = h["enemy"]
+	if not is_instance_valid(raw):
+		return
+	var e: Enemy = raw
+	if not e.alive:
 		return
 	var force: float = float(c["force"])
 	Fx.slash_hit(e.position, h["dir"], force)

@@ -30,7 +30,8 @@ WINUSER="${WINUSER:-$(cd /mnt/c && /mnt/c/Windows/System32/cmd.exe /c 'echo %USE
 CAP="/mnt/c/Users/$WINUSER/AppData/Local/Temp/inksky-slice-cap"
 OUT="$CAP/$NAME"
 rm -rf "$OUT"; mkdir -p "$OUT"
-cp "$ROOT/tools/win/deskrun.ps1" "$CAP/deskrun.ps1"
+# 启动脚本复制到各自的输出目录：几路截图同时跑时不会互相覆盖同一个文件。
+cp "$ROOT/tools/win/deskrun.ps1" "$OUT/deskrun.ps1"
 GODOT_WIN="$(wslpath -w "${GODOT_WIN_BIN:-$HOME/.local/bin/godot4-win/Godot_v4.8-stable_win64.exe}")"
 OUT_WIN="$(wslpath -w "$OUT")"
 FIXED=""; [ "$REAL" = 1 ] || FIXED="--fixed-fps 60"
@@ -48,7 +49,7 @@ flock -x 8
 flock $LOCK 9
 flock -u 8
 /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass \
-  -File "$(wslpath -w "$CAP/deskrun.ps1")" -Cmd "$CMD" -TimeoutSec "$TIMEOUT" </dev/null | tr -d '\r' | grep -E '^(pid|exit)=' || true
+  -File "$(wslpath -w "$OUT/deskrun.ps1")" -Cmd "$CMD" -TimeoutSec "$TIMEOUT" </dev/null | tr -d '\r' | grep -E '^(pid|exit)=' || true
 if [ -f "$OUT/run.log" ]; then
   grep -E 'ERROR|WARNING|SCRIPT ERROR|\[capture\]|Parse Error|at: ' "$OUT/run.log" | grep -v -E 'leaked|ObjectDB' | head -${SHOT_LOG_LINES:-30} || true
 fi

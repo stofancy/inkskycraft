@@ -148,7 +148,7 @@ func _process(delta: float) -> void:
 		replay()
 	items[index].tick(delta)
 	if player != null:
-		_tick_player(delta)
+		player.tick(delta)
 	for e: Enemy in enemies:
 		e.tick(delta)
 		if _pinned.has(e):
@@ -160,14 +160,6 @@ func _process(delta: float) -> void:
 		s.tick(delta)
 	brush.tick(delta)
 	Audio.set_slowmo(Clock.slow_amount)
-
-
-## 自机只在战斗状态下开火（见 player.gd 的 _fire）。推进它的这一下把状态记成战斗，随即改回，
-## 不发状态切换的信号，别处看不到。
-func _tick_player(delta: float) -> void:
-	Game.state = &"play"
-	player.tick(delta)
-	Game.state = &"gallery"
 
 
 ## 换项时清场。粒子池留着，只收走一次性的那些；开场在画面外预热的不动它。

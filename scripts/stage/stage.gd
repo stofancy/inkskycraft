@@ -168,8 +168,10 @@ func _check_end(delta: float) -> void:
 		Game.finish_run(true)
 
 
-## 屏幕上还有没有可打的敌机（自机据此决定是否开火）。
+## 屏幕上还有没有可打的敌机（自机据此决定是否开火）。结算画面出来之后不再开火。
 func has_target() -> bool:
+	if Game.state != &"play":
+		return false
 	for e: Enemy in enemies:
 		if e.alive and e.is_on_screen(20.0):
 			return true

@@ -238,7 +238,7 @@ func _move(rdt: float) -> void:
 
 
 func _fire(delta: float) -> void:
-	firing = entering <= 0.0 and stage != null and stage.has_target() and Game.state == &"play"
+	firing = entering <= 0.0 and stage != null and stage.has_target()
 	_fire_cd -= delta
 	if firing and _fire_cd <= 0.0:
 		_fire_cd = FIRE_INTERVAL
