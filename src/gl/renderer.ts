@@ -23,7 +23,6 @@ import { PaintedGorge, type GorgeView } from './painted-gorge';
 import { ThunderSystem } from './thunder';
 import { LeichiSystem } from './leichi';
 import { ElementalVfx } from './elemental-vfx';
-import { MantraGlyphs } from './mantra-glyphs';
 import { ImpactSystem } from './impact';
 import { InkBursts } from './ink-bursts';
 import { SpellLayer } from './spell';
@@ -70,7 +69,6 @@ export class Renderer {
   thunder!: ThunderSystem;
   leichi!: LeichiSystem;
   elemental!: ElementalVfx;
-  mantraGlyphs!: MantraGlyphs;
   impact!: ImpactSystem;
   inkBursts!: InkBursts;
   moveTitles!: MoveTitles;
@@ -191,7 +189,6 @@ export class Renderer {
     this.thunder = new ThunderSystem(gl, sharedDepth);
     this.leichi = new LeichiSystem(gl);
     this.elemental = new ElementalVfx(gl);
-    this.mantraGlyphs = new MantraGlyphs(gl);
     this.impact = new ImpactSystem(gl);
     this.fireballs.quality = ultra ? 1 : 0.75;
     this.fireballs.scale = 0.5;
