@@ -75,4 +75,5 @@ func _apply() -> void:
 		# 结算的总时长只比平时多一点点，揭开的那段相应加快。
 		cover = 1.0 - (_t - _rise) / (REVEAL - _rise * 0.5)
 	_mat.set_shader_parameter("cover", cover)
-	_mat.set_shader_parameter("side_cover", 0.0 if _rise > 0.0 else cover)
+	# 两侧栏不整块盖黑：底图一直隐约看得见，只把换掉的小字压下去，很快让开。
+	_mat.set_shader_parameter("side_cover", 0.0 if _rise > 0.0 else 0.72 * cover * cover)
