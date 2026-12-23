@@ -77,7 +77,7 @@ void main(){
   lit+=a.a*(vec3(1.,.77,.42)*spec*.20+vec3(.28,.51,.67)*rim*.32);
   if(volume){
     // 纸背透暖光，低处接峡谷的青色反光。保留金箔边缘，纤维不能像金属一样整面发亮。
-    float graze=pow(1.-max(0.,n.z),3.);
+    float graze=pow(clamp(1.-n.z,0.,1.),3.); // 归一化误差会让 n.z 略大于 1，负底数的 pow 会出坏像素
     float rimGold=max(0.,dot(n.xy,vec2(-.84,-.54)));
     lit=a.rgb*color.rgb*(vec3(.49,.59,.71)+vec3(.92,.82,.69)*sun);
     lit+=a.a*(graze*(vec3(.065,.22,.27)+vec3(1.32,.63,.16)*rimGold)+.12*spec);
