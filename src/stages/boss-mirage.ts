@@ -15,7 +15,7 @@ import { AJAR, AWAY, TEETH, gape as opening, lip } from './boss-mirage-shell';
 import { Sea, TALL, type Pearl, type Prop, type Struck, type Tower } from './boss-mirage-sea';
 
 export const MIRAGE_PHASES=['护珠','海市','合壳','醒梦'] as const;
-const HP=[2700,3000,2900,3300], TIME=[58,60,62,68];
+const HP=[2250,2500,2500,2800], TIME=[58,60,62,68];
 const bead=(radius:number):EnemyDef=>({sprite:'boss-mirage-soft',hp:1,radius,noCollide:true,score:0});
 /** 身上的命中点：第几节、多大。第一个是后颈。 */
 const BEADS=[[2,54],[6,50],[10,46],[14,40],[19,32]] as const;
@@ -74,12 +74,13 @@ export class MirageBattle implements BossActor {
   /** 壳在动的时候不接受打断，合完再说。 */
   private busy=false;
   /** 叼着珠子扑过来，或者缠着人的时候，划它一下能打断。 */
-  private biting=false; private wrapping=false;
+  private biting=false; private lunging=false; private wrapping=false;
   private chasing=false;
   /** 这趟追珠从什么时候开始的，途中砸中过它没有。 */
   private chaseAt=-1; private hurtOnce=false;
   private springing=false;
   private opened=false;
+  private trail:{pts:readonly number[];at:number}={pts:[],at:-9};
   private nextShot=0; private shots=0;
   private said=new Set<string>();
   private queue:{who:string;text:string;sec:number}[]=[];
@@ -121,7 +122,7 @@ export class MirageBattle implements BossActor {
   }
   private stagger(why:NonNullable<MirageBattle['broken']>,seconds:number) {
     this.broken=why; this.soft=Math.max(this.soft,seconds);
-    this.biting=this.wrapping=false; this.danger='none'; this.jet=undefined;
+    this.biting=this.lunging=this.wrapping=false; this.danger='none'; this.jet=undefined;
     this.w.clearBullets(true);
   }
   /** 珠子撞在它身上。 */
@@ -270,10 +271,15 @@ export class MirageBattle implements BossActor {
   private brushed() {
     const {w,sea}=this, now=w.brush.active ? sea.touch(w.brush.pts) : undefined;
     this.eyed=now ? 'pearl' in now ? now.pearl : 'tower' in now ? now.tower : now.prop : undefined;
-    const pts=this.strokes.take();
+    const taken=this.strokes.take();
+    if(taken) this.trail={pts:[...taken],at:w.t};
+    // 墨还没干的那一笔也算拦在路上。
+    const wet=w.brush.active && w.brush.pts.length>=8 ? w.brush.pts : w.t-this.trail.at<1.1 ? this.trail.pts : undefined, pts=taken ?? (this.lunging ? wet : undefined);
     if(!pts) return;
     const near=(x:number,y:number,r:number)=>{ for(let i=0;i<pts.length;i+=2) if(Math.hypot(pts[i]-x,pts[i+1]-y)<r) return true; return false; };
-    if(this.biting && near(this.x,this.y+30,150)) { this.parry('截下嘴里的珠子'); return; }
+    // 迎面拦一笔就行，它自己会撞上来，不必等松手。
+    if(this.biting && near(this.x,this.y+40,this.lunging?120:150)) { this.parry('截下嘴里的珠子'); return; }
+    if(!taken) return;
     if(this.wrapping) for(let k=0;k<LINKS-2;k++) { const r=this.eel.at(k); if(near(r.x,r.y,r.wide*.5+10)) { this.parry('划开缠上来的身子'); return; } }
     for(const g of [...this.ghosts]) if(near(g.pose.x,g.pose.y,100)) { this.fade(g); w.journal.event('划散假龙'); return; }
     const hit=sea.touch(pts);
@@ -308,7 +314,7 @@ export class MirageBattle implements BossActor {
 
   pen(left:boolean):[number,number]|undefined {
     const {sea,w}=this, p=w.player;
-    if(this.biting) return [this.x+(left?110:-110),this.y+45];
+    if(this.biting) return [mix(this.x,p.x,.4)+(left?120:-120),mix(this.y,p.y,.4)];
     const near=<T extends {x:number;y:number}>(list:T[])=>list.sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y))[0];
     const props=near(sea.props.filter(b=>b.state==='float'));
     if(this.phase===3 && props) return [props.x,props.y];
@@ -316,7 +322,7 @@ export class MirageBattle implements BossActor {
     if(q && !q.spat && (q.state==='float' || q.state==='nest' && (sea.clam?.lid ?? 0)>.55)) return [q.x,q.y-10];
     const tower=near(sea.towers.filter(k=>k.real&&!k.shot&&k.goneAt===Infinity));
     if(tower) return [tower.x,tower.y+10];
-    return props && [props.x,props.y];
+    return this.phase===1 && props ? [props.x,props.y] : undefined;
   }
 
   // ================================================================ 弹
@@ -345,6 +351,23 @@ export class MirageBattle implements BossActor {
     for(let i=-n;i<=n;i++) if(Math.abs(i-gap)>1) this.shoot(m.x,m.y,a+i*spread/n,speed*(1-.16*Math.abs((i+n)%4-2)/2),{shape:'orb',color:c[Math.abs(i)%2],size:11});
     w.sfx('boss:pearl',{vol:.4,pan:(m.x-450)/600});
   }
+  /** 旋：张嘴吐出几条转着的水珠臂，臂与臂之间的空当跟着转，人顺着转就行。 */
+  private *whirl(arms:number,sec:number,dir:number):Co {
+    const {w}=this;
+    let a=w.rng.next()*TAU, beat=0;
+    this.gapeTo=.7; this.glareTo=.6;
+    yield* this.swim(.45,()=>this.hover(w.t,225));
+    yield* this.swim(sec,(_,t)=>{
+      if(w.t>=this.nextShot) {
+        this.nextShot=w.t+.135/w.difficulty.count; a+=dir*.21; beat++;
+        const m=this.mouth();
+        for(let i=0;i<arms;i++) this.shoot(m.x,m.y,a+i*TAU/arms,138+14*Math.sin(beat*.5),{shape:'orb',color:i%2?'magenta':'violet',size:11});
+        if(beat%5===0) w.sfx('boss:pearl',{vol:.3,pan:(m.x-450)/600});
+      }
+      return [450+120*Math.sin(t*1.1),225];
+    });
+    this.gapeTo=this.glareTo=0;
+  }
   /** 边游边从鳍尖上抖落的花瓣弹。 */
   private shed(every:number,speed:number) {
     const {w,eel}=this;
@@ -368,22 +391,23 @@ export class MirageBattle implements BossActor {
     }
   }
   private hover(t:number,y=225):[number,number] { return [450+205*Math.sin(t*.62),y+38*Math.sin(t*1.24+.6)]; }
-  private rest() { this.gapeTo=this.glareTo=0; this.aimed=undefined; this.quick=7; this.danger='none'; this.biting=this.wrapping=this.chasing=false; this.depthTo=0; this.scaleTo=1; this.jet=undefined; }
+  private rest() { this.gapeTo=this.glareTo=0; this.aimed=undefined; this.quick=7; this.danger='none'; this.biting=this.lunging=this.wrapping=this.chasing=false; this.depthTo=0; this.scaleTo=1; this.jet=undefined; }
   /** 游回上面，绕一个弧，不走直线。 */
   private *home(sec=1.1,x=450,y=235):Co {
     const sx=this.x, sy=this.y, side=sx<450?-1:1;
-    yield* this.swim(sec,k=>{ const e=smooth(k); return [mix(sx,x,e)+side*130*Math.sin(e*PI),mix(sy,y,e)]; });
+    yield* this.swim(sec,k=>{ const e=smooth(k); if(this.phase>1) this.shed(.16-.02*this.phase,116+8*this.phase); return [mix(sx,x,e)+side*130*Math.sin(e*PI),mix(sy,y,e)]; });
   }
 
   /** 咬：脖子往后一缩，盯着人，忽然窜下来合嘴。 */
   private *bite(quick=1):Co {
     const {w,sea}=this, from={x:this.x,y:this.y}, p=w.player;
-    const wind=[0,.85,.76,.68,.62][this.phase]*quick*w.difficulty.warn;
+    const wind=[0,.85,.76,.68,.78][this.phase]*quick*w.difficulty.warn;
     let tx=p.x, ty=p.y;
     this.gapeTo=1; this.glareTo=1; this.quick=9;
     w.sfx('boss:inhale',{vol:.7,pan:(this.x-450)/600});
     yield* this.swim(wind,k=>{
       if(k<.72) { tx=mix(tx,p.x,.4); ty=mix(ty,p.y,.4); }
+      if(this.phase===4 && k>.2) this.biting=true;
       const a=Math.atan2(ty-from.y,tx-from.x), back=130*Math.sin(smooth(k)*PI*.5);
       this.aimed=a;
       if(w.frameNo%3===0) { const m=this.mouth(), q=w.fx.rng.next()*TAU; w.r.partHigh.emitRaw(m.x+Math.cos(q)*90,m.y+Math.sin(q)*90,-Math.cos(q)*230,-Math.sin(q)*230,.36,0,0,4,1,0,0,.6,1.2,1.2,.8,.4,1,1,1); }
@@ -392,7 +416,7 @@ export class MirageBattle implements BossActor {
     if(this.broken) return this.rest();
     const sx=this.x, sy=this.y, far=Math.hypot(tx-sx,ty-sy)+40, a=Math.atan2(ty-sy,tx-sx);
     const ex=Math.min(850,Math.max(50,sx+Math.cos(a)*far)), ey=Math.min(1080,sy+Math.sin(a)*far);
-    this.danger='head'; this.biting=this.phase===4;
+    this.danger='head'; this.lunging=this.phase===4;
     w.sfx('rush',{pan:(sx-450)/600});
     yield* this.swim(Math.max(.24,far/2300),k=>{
       const e=k*k*(2.2-1.2*k);
@@ -406,7 +430,7 @@ export class MirageBattle implements BossActor {
     sea.splash(this.x,this.y+50,1.7);
     if(this.phase>=3) { const m=this.mouth(), n=this.phase*4; for(let i=0;i<n;i++) this.shoot(m.x,m.y,i*TAU/n+.16,132,{shape:'orb',color:'violet',size:11}); }
     yield* this.swim(.1,()=>undefined);
-    this.danger='none'; this.biting=false; this.glareTo=.1; this.soft=Math.max(this.soft,[0,1.2,1.05,.95,.85][this.phase]);
+    this.danger='none'; this.biting=this.lunging=false; this.glareTo=.1; this.soft=Math.max(this.soft,[0,1.2,1.05,.95,.85][this.phase]);
     // 咬空了，头在水面上顿一下，才慢慢抬起来。
     const hx=this.x, hy=this.y;
     yield* this.swim([0,1.05,.9,.8,.7][this.phase],k=>[hx+14*Math.sin(k*9),hy-24*smooth(k)]);
@@ -424,7 +448,7 @@ export class MirageBattle implements BossActor {
     yield* this.swim(3.5-.1*this.phase,k=>{
       const a=from+dir*TAU*1.42*k, R=mix(R0,R1,smooth(k*1.1));
       if(w.t>=this.nextShot && this.phase>=2) {
-        this.nextShot=w.t+.2/w.difficulty.count;
+        this.nextShot=w.t+(.22-.02*this.phase)/w.difficulty.count;
         const r=this.eel.at(3+this.shots++%5*4);
         this.shoot(r.x,r.y,Math.atan2(cy-r.y,cx-r.x)+(this.shots%3-1)*.5,88,{shape:'petal',color:'violet',size:12});
       }
@@ -491,7 +515,7 @@ export class MirageBattle implements BossActor {
       slam(w,450,this.y+90,.75,{color:[.7,1.4,1.4],sound:'boss:surf'});
       sea.waves.push({y:this.y+70,speed:[0,350,380,400,430][this.phase],at:w.t,power:1});
       w.journal.event('掀大浪');
-      yield* this.swim(i+1<n?1.55:2.3,(k,t)=>[450+60*Math.sin(t*1.4),190+90*Math.sin(clamp01(k*3)*PI)]);
+      yield* this.swim(i+1<n?1.55:2.3,(k,t)=>{ if(this.phase>1) this.shed(.2-.025*this.phase,150); return [450+60*Math.sin(t*1.4),190+90*Math.sin(clamp01(k*3)*PI)]; });
     }
     if(sea.clam) sea.clam.want=1;
     this.rest();
@@ -523,7 +547,7 @@ export class MirageBattle implements BossActor {
       x+=dx/d*v+Math.cos(t*4.2)*46*w.dt; y+=dy/d*v;
       this.goal=[x,y]; this.aimed=Math.atan2(p.y-this.y,p.x-this.x);
       // 急得一路掉鳞片。
-      this.shed(.2-.02*this.phase,118+8*this.phase);
+      this.shed(.13-.012*this.phase,118+8*this.phase);
       if(p.state!=='fly' && p.state!=='toss' && Math.hypot(p.x-this.x,p.y-70-this.y)<54 || t>13) break;
       if(this.broken && this.broken!=='loose') return yield* this.fetch();
       this.broken=undefined;
@@ -644,7 +668,7 @@ export class MirageBattle implements BossActor {
     const {w}=this;
     if(this.y>330) yield* this.home(.9);
     yield* this.swim(1.2,()=>this.hover(w.t,215)); if(this.broken) return;
-    this.scallop(6,1.2,155,n%3-1);
+    this.scallop(7,1.25,155,n%3-1);
     yield* this.pounce(); if(this.broken) return;
     yield* this.home(.9); if(this.broken) return;
     yield* this.spout(n%2?1:-1); if(this.broken) return;
@@ -780,14 +804,15 @@ export class MirageBattle implements BossActor {
         this.shoot(x,y+side*16,side*PI/2+(w.rng.next()-.5)*.5,104,{shape:'orb',color:'violet',size:12});
         this.shoot(900-x,y+side*16,side*PI/2+(w.rng.next()-.5)*.5,104,{shape:'orb',size:12});
       }
-      for(const b of sea.props) if(b.state==='float') {
+      // 两侧豁口里夹不着，推到当中才咬得住。
+      for(const b of sea.props) if(b.state==='float' && Math.abs(b.x-450)<300) {
         // 壳唇顶着东西一起走，直到两头都咬住。
         const half=TALL[b.kind]*b.size/2, top=lip(b.x,this.phi,1)+half, low=lip(b.x,this.phi,-1)-half;
         if(top>=low) { prop=b; return true; }
         b.y=Math.min(low,Math.max(top,b.y));
       }
       const q=sea.pearl;
-      if(q && q.state!=='held') {
+      if(q && q.state!=='held' && Math.abs(q.x-450)<300) {
         const half=TALL.pearl/2, top=lip(q.x,this.phi,1)+half, low=lip(q.x,this.phi,-1)-half;
         if(top>=low) { pearl=true; return true; }
         q.y=Math.min(low,Math.max(top,q.y));
@@ -799,8 +824,7 @@ export class MirageBattle implements BossActor {
     if(this.broken) return;
     yield* (n%2?this.coil():this.dive());
     if(this.broken) return;
-    this.scallop(8,1.35,165,n%3-1);
-    yield* this.swim(.8,()=>this.hover(w.t));
+    yield* this.whirl(4,2.2,n%2?1:-1);
   }
 
   /** 没人碰珠子，它自己去把珠子衔起来。 */
@@ -944,7 +968,7 @@ export class MirageBattle implements BossActor {
     this.burstPhi=this.phi; this.burstAt=w.t; this.phi=AWAY; this.strain=this.crack=this.leak=0;
     slam(w,450,600,1,{dirY:-1,color:[1.6,1.4,.9],sound:'explode_l'});
     w.sfx('boss_part'); w.sfx('boss:bronze',{vol:.8}); w.sfx('boss:light_street'); w.sfx('boss:surf');
-    w.fx.shockwave(450,600,950,22,1.3); w.moves.hitstop(.1); w.fx.shake(.7);
+    w.fx.flash(.5); w.fx.shockwave(450,600,950,22,1.3); w.moves.hitstop(.1); w.fx.shake(.7);
     w.journal.event('巨壳碎裂');
     // 关着的船先沉一下，再从碎壳底下冒上来。
     sea.props=sea.props.filter(b=>b.kind!=='boat');
@@ -953,7 +977,7 @@ export class MirageBattle implements BossActor {
     let up=0, back=false;
     for(;;) {
       const t=w.t-at;
-      this.dawn=smooth(t/1.5); this.sky=smooth(t*2.2)*(1-.9*smooth((t-1.8)/2)); this.dusk=.85*(1-smooth(t/.9)); this.haze=mix(.3,.16,smooth(t));
+      this.dawn=smooth(t/.5); this.sky=smooth(t*2.2)*(1-.9*smooth((t-1.8)/2)); this.dusk=.85*(1-smooth(t/.9)); this.haze=mix(.3,.16,smooth(t));
       while(up<fleet.length && t>.55+up*.26) { const [x,y,size]=fleet[up++]; sea.prop('boat',x,y,{size,lit:0}); w.sfx('boss:boat_free',{vol:.5,pan:(x-450)/600}); }
       sea.props.forEach((b,i)=>{ if(b.kind==='boat' && b.state==='float') b.lit=Math.min(1,b.lit+w.dt*(1.1-.08*i)); });
       if(t>2.5 && !back) {
@@ -981,9 +1005,11 @@ export class MirageBattle implements BossActor {
     this.scallop(8,1.3,168,n%3-1);
     yield* this.bite(); if(this.broken) return;
     yield* this.home(.75); if(this.broken) return;
+    yield* this.whirl(5,2.6,n%2?1:-1); if(this.broken) return;
     yield* this.coil(); if(this.broken) return;
     if(n%2) yield* this.dive(); else yield* this.spout(w.player.x<450?1:-1);
     if(this.broken) return;
+    this.scallop(9,1.4,172,1-n%3);
     yield* this.bite(.85); if(this.broken) return;
     yield* this.home(.75); if(this.broken) return;
     yield* this.tide(2);
@@ -1134,7 +1160,8 @@ export class MirageBattle implements BossActor {
     w.music('clear',1.2);
     this.glide.cut();
     // 护着当中那条船盘成一圈。灯一盏盏亮起来，它抬头看。
-    const cx=450, cy=400, sx=this.x, sy=this.y, hug=sea.prop('boat',cx,cy+40,{size:.86,lit:0});
+    const cx=450, cy=480, sx=this.x, sy=this.y, hug=sea.prop('boat',cx,cy,{size:.86,lit:0});
+    let freed=-1;
     boats.push(hug);
     for(const b of boats) b.lit=Math.min(b.lit,.25);
     this.say(won ? [
@@ -1149,12 +1176,14 @@ export class MirageBattle implements BossActor {
     const t0=w.t;
     let gift=false;
     while(this.talking || w.t-t0<4) {
-      const t=w.t-t0, a=-PI/2-t*1.15, R=mix(245,205,smooth(t/3)), out=smooth((t-3.4)/2), join=smooth(t/1.1);
-      // 先绕着船游，看清了，身子散开，头低下来靠在船边。
-      const tx=mix(cx+Math.cos(a)*R*1.05,cx,out), ty=mix(cy+Math.sin(a)*R*.8,cy-150,out)+7*Math.sin(t*1.5);
+      // 绕着船游大半圈，慢下来，身子圈着船，头从底下探上来看；看清了，才松开身子游到一边。
+      const t=w.t-t0, a=-PI/2-3.45*smooth(t/5.2)-.12*Math.sin(t*.7), join=smooth(t/1.2), R=mix(250,222,smooth(t/4));
+      if(freed<0 && t>5 && !this.queue.length) freed=w.t;
+      const off=freed<0?0:smooth((w.t-freed)/2.4), hx=cx+Math.cos(a)*R*1.05, hy=cy+Math.sin(a)*R*.92+7*Math.sin(t*1.5);
+      const tx=mix(hx,680,off)-150*Math.sin(off*PI)*(1-off), ty=mix(hy,360,off);
       this.goal=[mix(sx,tx,join),mix(sy,ty,join)];
       this.pose.calm+=(smooth((t-(won?4.4:2))/1.6)-this.pose.calm)*.06;
-      this.soft=this.pose.calm>.5?0:9; this.glareTo=0;
+      this.soft=this.pose.calm>.5?0:9; this.glareTo=0; this.eel.sway=.35;
       this.sky=mix(this.sky,.3,.02); this.dawn=Math.min(1,this.dawn+w.dt);
       this.mood=[mix(this.mood[0],1,.03),mix(this.mood[1],.98,.03),mix(this.mood[2],.97,.03)]; this.haze+=(.06-this.haze)*.03; this.dusk*=.96;
       boats.forEach((b,i)=>{ if(t>.6+i*.42) { if(b.lit<.3) w.sfx('boss:light_street',{vol:.3,pan:(b.x-450)/600}); b.lit=Math.min(1,b.lit+w.dt*1.5); } });

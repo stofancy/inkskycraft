@@ -6,7 +6,7 @@ import { PLAY_H } from '../types';
 import { HARBOR, LAGOON } from '../art/bosses/mirage';
 import { PI, TAU, clamp01, mix, smooth } from './boss-kit';
 import { LINKS, type Eel } from './boss-mirage-body';
-import { onShell } from './boss-mirage-shell';
+import { lip, onShell } from './boss-mirage-shell';
 import type { Clam, Pearl, Prop, Tower } from './boss-mirage-sea';
 import type { MirageBattle } from './boss-mirage';
 
@@ -26,7 +26,7 @@ function arena(r:Renderer,b:MirageBattle) {
   // 灯就是场上看得见的灯：珠子、船灯、蜃嘴里的光。假的不发光，也照不出影子。
   if(b.jet) add({x:b.jet.x,y:b.jet.y,radius:1200,color:[1.2,1.9,1.9],angle:b.jet.angle,spread:.13+.05*b.jet.load});
   // 壳裂开的那一刻，天光从上往下灌。
-  if(b.sky>.01) for(const x of [180,450,720]) add({x,y:-60,radius:1500,color:[2.1*b.sky,1.75*b.sky,1.15*b.sky],angle:PI/2+(450-x)*.0006,spread:.22});
+  if(b.sky>.01) for(const x of [180,450,720]) add({x,y:-60,radius:1500,color:[1.15*b.sky,.98*b.sky,.66*b.sky],angle:PI/2+(450-x)*.0006,spread:.42});
   const p0=sea.pearl;
   if(p0) add({x:p0.x,y:p0.y,radius:p0.state==='fly'?420:290,color:p0.state==='fly'?[1.7,1.75,1.5]:[.62,.7,.66]});
   if(b.glare>.02) add({x:b.x,y:b.y+70,radius:330,color:[.7*b.glare,1.2*b.glare,1.25*b.glare]});
@@ -105,12 +105,14 @@ function boat(r:Renderer,b:MirageBattle,s:Prop) {
   if(s.state==='rise') {
     // 从水底顶上来：船身先是水下一团暗影，破水的时候整条仰着，再落平。
     const k=smooth(age/.95), line=s.y+H*.44, heave=Math.sin(k*PI);
+    shade(r,s.x,line,W*(.7+.5*k),H*(.9-.3*k),.6*k);
     hoop(r,s.x,line,(120+170*k)*s.size,(40+60*k)*s.size,20,.9*(1-k));
     m.pose(s.x,line-34*heave*s.size,(flipX?1:-1)*.3*heave,.8+.2*k+.1*heave,tone(1-k,[1.1,1.06,.96]),Math.min(1,k*2.4),.1*heave);
     m.grid(r.atlas.get('boss-mirage-boat'),0,8,8,(u,v)=>m.point(flipX?1-u:u,v,(u-.5)*W,(v-1)*H+(1-k)*H*.4,26*Math.sin(u*PI)+20,.12*heave,.1*heave,.05*heave));
     return;
   }
   const down=s.state==='sink'?smooth(age/.9):0, y=s.y+bob+H*.44+40*down, press=s.state==='prop'?.88+.02*Math.sin(t*40):1, a=1-down;
+  if(s.state!=='caged') { shade(r,s.x,y+2,W*1.16,H*.62,.5*a); shade(r,s.x+14,y-H*.42,W*.8,H*1.05,.2*a); }
   hoop(r,s.x,y+4,(122+5*Math.sin(t*2))*s.size,26*s.size,10,.5*a);
   mirror(r,'boss-mirage-boat',s.x,y+2,W,H,t,.62*a,{squash:.72,glow:.05*s.lit,mirrorX:flipX});
   const lit=b.eyed===s?.2:0;
@@ -230,7 +232,7 @@ function hide(r:Renderer,e:Eel,t:number,o:Look) {
       const s=(i+v)*part, b=e.at(s), a=(u-.5)*PI*.94, half=b.wide*.5*(1-.2*d);
       const row=(i%3+v)/3, x=Math.sin(a)*half, z=Math.cos(a)*half*.82-s*1.6-34*d;
       const ripple=(d>.05?5*d*Math.sin(s*2.3+t*6):0)+(o.ghost?(3+20*o.pierced)*Math.sin(s*3.1+t*13):0), g=o.nape*Math.exp(-(((s-2.4)/1.7)**2))*Math.pow(Math.cos(a),3)*(.8+.2*Math.sin(t*14));
-      m.point(u,row,b.x+b.nx*(x+ripple),b.y+b.ny*(x+ripple),z,g*1.1,g*.8,g*.36,0,0,.86+.14*Math.cos(a));
+      m.point(u,row,b.x+b.nx*(x+ripple),b.y+b.ny*(x+ripple),z,g*1.9,g*1.3,g*.5,0,0,.86+.14*Math.cos(a));
     });
   }
 }
@@ -335,33 +337,41 @@ function shells(r:Renderer,b:MirageBattle,over:boolean) {
         if(j===4 || j>4 && j<9 && twig.length) { const [tx,ty]=onShell(u+(h(3)>.5?1:-1)*(j-4)*.017,v+.008*(j-4)*(h(j)-.2),phi,side); twig.push(tx+shake,ty); fine.push(.5*(1-(j-4)/4.6)); }
         u+=(h(j+5)-.5)*.034;
       }
-      const s0=side*(150+330*b.leak), lean=(path[0]-450)*.3;
+      const s0=lip(path[0],phi,-side)-lip(path[0],phi,side), lean=(path[0]-450)*.12;
       const lay=(k:number,style:number,c:RGB,a:number)=>{ r.ribbonMid.strip(path,wide.map(v=>1+v*k),style,...c,a); r.ribbonMid.strip(twig,fine.map(v=>1+v*k),style,...c,a); };
       lay(9,RS.Calligraphy,[.2,.12,.16],.8);
-      lay(20+22*b.leak,RS.Glow,[1.3,1.02,.56],.34+.5*b.leak);
-      lay(4+5*b.leak,RS.Beam,[1.5,1.36,1],.75);
-      if(b.leak>.02) r.ribbonMid.strip([path[0],path[1],path[0]+lean*.5,path[1]+s0*.5,path[0]+lean,path[1]+s0],[14,46,90],RS.Glow,1.2,.98,.6,.4*b.leak*grow);
+      lay(18+12*b.leak,RS.Glow,[1.3,.98,.5],.3+.16*b.leak);
+      lay(3+3*b.leak,RS.Beam,[1.5,1.3,.86],.6);
+      if(b.leak>.02) r.ribbonMid.strip([path[0],path[1],path[0]+lean*.5,path[1]+s0*.5,path[0]+lean,path[1]+s0],[12,34,58],RS.Glow,1.2,.94,.52,.24*b.leak*grow);
     }
   }
 }
 
-/** 壳碎开：每片扇面切成小块，连着贝壳的花纹各自翻着飞出去。 */
+/** 壳碎开：扇面裂成大小不一的尖片，带着原来的花纹各自翻着飞出去，断口亮一下金边。 */
 function shards(r:Renderer,b:MirageBattle) {
   const age=b.w.t-b.burstAt;
-  if(!(age>=0 && age<2.6)) return;
-  const m=r.relief, valve=r.atlas.get('boss-mirage-valve'), nu=9, nv=5;
-  for(const side of [1,-1]) for(let j=0;j<nv;j++) for(let i=0;i<nu;i++) {
-    const h=(i*7+j*13+(side>0?0:5))*.618%1, h2=(i*11+j*5+(side>0?3:0))*.755%1, u0=.12+.76*i/nu, v0=.12+.88*j/nv, uc=u0+.38/nu, vc=v0+.44/nv;
-    const [cx,cy,cz]=onShell(uc,vc,b.burstPhi,side), k=age*(1-.16*age), out=420+520*h;
-    const dx=(cx-450)*.0024*out*k+(h2-.5)*260*k, dy=-side*(160+out)*k*(.55+.5*(1-vc))+side*90*k+240*age*age, lift=(200+620*h2)*k;
-    const spin=(h-.5)*9*age, roll=(h2-.5)*11*age, cs=Math.cos(spin), sn=Math.sin(spin), cr=Math.cos(roll), sr=Math.sin(roll);
-    m.pose(0,0,0,1,[1.04,1,.98],1-smooth((age-1.5-.5*h)/.6),.4*Math.max(0,1-age*4));
-    m.grid(valve,0,2,2,(p,q)=>{
-      // 每块切成歪一点的四边形，拼合时严丝合缝。
-      const u=u0+.76/nu*p, v=v0+.88/nv*q, [x,y]=onShell(u,v,b.burstPhi,side), ax=x-cx, ay=y-cy, bx=ax*cr, z=-ax*sr;
-      const g=.5*Math.max(0,1-age*2);
-      m.point(u,v,cx+dx+(bx*cs-ay*sn)*(1+lift*.0005),cy+dy+(bx*sn+ay*cs)*(1+lift*.0005),Math.min(900,cz*.4+z+lift),g*1.2,g,g*.6);
-    });
+  if(!(age>=0 && age<2.8)) return;
+  const m=r.relief, valve=r.atlas.get('boss-mirage-valve'), soft=r.atlas.get('boss-mirage-band'), nu=10, nv=6;
+  const jit=(i:number,j:number,k:number)=>((i*12.9898+j*78.233+k*37.719)*.6180339%1+1)%1-.5;
+  for(const side of [1,-1]) {
+    const node=(i:number,j:number)=>[.1+.8*(i+(i>0&&i<nu?.72*jit(i,j,side):0))/nu,.1+.9*(j+(j>0&&j<nv?.72*jit(i,j,side+5):0))/nv] as const;
+    for(let j=0;j<nv;j++) for(let i=0;i<nu;i++) for(let half=0;half<2;half++) {
+      const cut=jit(i,j,3)>0, A=node(i,j), B=node(i+1,j), C=node(i+1,j+1), D=node(i,j+1);
+      const tri=cut ? half?[A,C,D]:[A,B,C] : half?[B,C,D]:[A,B,D];
+      const h=jit(i*2+half,j,7+side)+.5, h2=jit(i*2+half,j,11+side)+.5;
+      const uc=(tri[0][0]+tri[1][0]+tri[2][0])/3, vc=(tri[0][1]+tri[1][1]+tri[2][1])/3, [cx,cy,cz]=onShell(uc,vc,b.burstPhi,side);
+      const k=age*(1-.15*age), out=520+760*h*h, dx=(cx-450)*.0026*out*k+(h2-.5)*340*k, dy=-side*(120+out*.8)*k*(.35+.8*(1-vc))+side*(h-.3)*170*k+300*age*age, lift=(120+760*h2)*k;
+      const spin=(h-.5)*11*age, roll=(h2-.5)*17*age, cs=Math.cos(spin), sn=Math.sin(spin), cr=Math.cos(roll), sr=Math.sin(roll), big=1+lift*.0007;
+      const pts=tri.map(([u,v])=>{ const [x,y]=onShell(u,v,b.burstPhi,side), ax=x-cx, ay=y-cy, bx=ax*cr; return {u,v,x:cx+dx+(bx*cs-ay*sn)*big,y:cy+dy+(bx*sn+ay*cs)*big,z:Math.min(1100,cz*.4-ax*sr+lift)}; });
+      const alpha=1-smooth((age-1.2-1.1*h)/.7), hot=Math.max(0,1-age*1.7);
+      const face=(z:number,sx:number,sy:number,glow:number)=>m.grid(valve,0,1,1,(p,q)=>{ const a=pts[q>.5?2:p>.5?1:0]; m.point(a.u,a.v,a.x+sx,a.y+sy,a.z+z,glow*1.1,glow*.9,glow*.5,0,0,cr<0?.62:1); });
+      // 垫一层错开的底，看得出壳有厚度。
+      m.pose(0,0,0,1,[.46,.4,.5],alpha,0); face(-16,5*Math.sign(sn||1),9,0);
+      m.pose(0,0,0,1,[1.03,1,1],alpha,.25*hot); face(0,0,0,.5*hot);
+      if(hot>.02) { m.pose(0,0,0,1,[1.6,1.3,.7],hot*alpha,0);
+        for(let e=0;e<3;e++) { const a=pts[e], c=pts[(e+1)%3], l=Math.hypot(c.x-a.x,c.y-a.y)||1, nx=-(c.y-a.y)/l*5, ny=(c.x-a.x)/l*5;
+          m.grid(soft,0,1,1,(p,q)=>m.point(.5,q,mix(a.x,c.x,p)+nx*(q-.5)*2,mix(a.y,c.y,p)+ny*(q-.5)*2,mix(a.z,c.z,p)+6,.9*hot,.7*hot,.3*hot)); } }
+    }
   }
 }
 
@@ -434,7 +444,7 @@ export function drawMirage(r:Renderer,b:MirageBattle) {
   for(const k of sea.towers) tower(r,b,k,true);
   for(const p of sea.props) if(p.kind==='coral') coral(r,b,p,true);
   const lid=sea.clam && clam(r,b,sea.clam);
-  if(sea.pearl) pearlMirror(r,b,sea.pearl);
+  if(sea.pearl && (sea.pearl.state!=='held' || b.show>.6)) pearlMirror(r,b,sea.pearl);
   for(const p of sea.props) if(p.state==='caged') boat(r,b,p);
   shells(r,b,false);
   waves(r,b);
@@ -452,7 +462,7 @@ export function drawMirage(r:Renderer,b:MirageBattle) {
     for(let k=2;k<LINKS;k+=3) { const q=b.eel.at(k); shade(r,q.x+16,q.y+44,q.wide*2.1,q.wide*1.7,.2*(1-q.depth)*b.show); }
     m.volume(()=>spirit(r,b.eel,b.pose,t,{alpha:b.show,tint:WHITE,glow:b.glare,ghost:false,nape:b.nape,pierced:0}));
   }
-  if(sea.pearl && !resting) pearl(r,b,sea.pearl);
+  if(sea.pearl && !resting && (sea.pearl.state!=='held' || b.show>.6)) pearl(r,b,sea.pearl);
   shells(r,b,true);
   shards(r,b);
   // 撑着壳的东西要露在壳唇前面。
