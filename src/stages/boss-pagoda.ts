@@ -1,5 +1,5 @@
 // 宝塔：天城立在河心收名字的塔。塔灯照到谁，全塔的弓窗就朝谁放箭；打落的塔檐漂在水上，背后是影子，躲得住也推得动。
-// 四段：探灯、钩船、转塔、倒塔。骨架在 boss-pagoda-tower.ts，河面在 boss-pagoda-river.ts，画法在 art/bosses/pagoda.ts。
+// 四段：探灯、钩船、转塔、倒塔。骨架在 boss-pagoda-tower.ts，河面在 boss-pagoda-river.ts，画法在 boss-pagoda-draw.ts。
 import type { EnemyDef, Enemy } from '../game/enemy';
 import type { World } from '../game/world';
 import type { Co, G } from '../game/api';
@@ -10,7 +10,8 @@ import { PK } from '../gl/particles';
 import { PI, TAU, Strokes, clamp01, mix, shareHealth, slam, smooth, sweep, touchStroke, turn, type BossActor } from './boss-kit';
 import { REST_PITCH, Tower, project, ringPoint, type Storey, type V3 } from './boss-pagoda-tower';
 import { River, type Boat, type Chain, type Eave } from './boss-pagoda-river';
-import { PAGODA_RIVER, drawPagoda } from '../art/bosses/pagoda';
+import { PAGODA_RIVER } from '../art/bosses/pagoda';
+import { drawPagoda } from './boss-pagoda-draw';
 
 const WARM:[number,number,number]=[2,1.25,.4], HORN:readonly [number,number,number]=[.25,1.15,.95], ARROW:readonly [number,number,number]=[1.7,1.15,.42];
 /** 倒在河上时各层拉开多少，灯头正好落在玩家够得着的地方。 */
@@ -73,7 +74,7 @@ export class PagodaBattle implements BossActor {
   private rate(p:Enemy) {
     if(!this.phase) return 0;
     const s=this.tower.storeys.find(k=>k.part===p), lamp=p===this.lampPart;
-    let k=lamp ? 1 : s!.draw>.4 ? .8 : .62;
+    let k=lamp ? 1 : s!.draw>.4 ? .88 : .7;
     if(this.exposed) k*=lamp && this.fall>=1 ? 2.4 : 1.8;
     if(s && s.out>.5) k*=1.25;
     return k*(1+.1*this.helpers.length);
