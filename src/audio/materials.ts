@@ -53,7 +53,7 @@ export const TAKES = {
   paper_roar: 1, paper_stream: 1, paper_fold: 1, paper_gift: 1,
   paper_wind: 1, paper_open: 2, paper_grab: 1, paper_hook: 1, paper_cut: 2, paper_stamp: 1, paper_burn: 1, paper_deed: 2,
   metamorph_dive: 1, metamorph_wings: 1, ending_oars: 1,
-  water: 2, roar: 1, plank: 1, rush: 1, seal: 1, warning: 1, safe: 3, counter_success: 1,
+  water: 2, roar: 1, plank: 1, rush: 1, roll: 1, seal: 1, warning: 1, safe: 3, counter_success: 1,
   counter_fail: 1, bomb: 1, extend: 1, laser_charge: 2, laser_fire: 2, bullet_time: 1, medal: 3,
 } as const;
 
@@ -89,7 +89,7 @@ export const EFFECTS: Record<Effect, Clip> = {
   'boss:bronze': 'bronze', 'boss:hinge': 'hinge', 'boss:pearl': 'pearl', 'boss:surf': 'surf',
   'boss:lion': 'lion', 'boss:drum': 'thunder_drum', 'boss:wingbeat': 'wingbeat', 'boss:inhale': 'inhale', 'boss:jaws': 'jaws',
   brush_start: 'brush_start', brush_release: 'brush_release', bullet_time: 'bullet_time',
-  slash: 'slash', seal: 'seal', roar: 'roar', ricochet: 'ricochet', rush: 'rush',
+  slash: 'slash', seal: 'seal', roar: 'roar', ricochet: 'ricochet', rush: 'rush', roll: 'roll',
   lamp: 'lamp', festival: 'festival',
   metamorph_dive: 'metamorph_dive', metamorph_wings: 'metamorph_wings', ending_oars: 'ending_oars',
   plank: 'plank', safe: 'safe', counter_success: 'counter_success', counter_fail: 'counter_fail',

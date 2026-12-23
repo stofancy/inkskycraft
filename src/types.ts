@@ -12,7 +12,7 @@ export type MoveId = 'guard' | 'cut' | 'dash' | 'assist' | 'counter';
 
 export type Action =
   | 'up' | 'down' | 'left' | 'right'
-  | 'shoot' | 'bomb' | 'brush' | 'focus' | 'weapon' | 'move' | 'guard'
+  | 'shoot' | 'bomb' | 'brush' | 'focus' | 'weapon' | 'move' | 'guard' | 'roll'
   | 'pause' | 'confirm' | 'back';
 
 export interface InputState {
@@ -289,7 +289,7 @@ export type Sfx =
   | 'mantra_swell' | 'mantra_drop' | 'mantra_metal' | 'mantra_thunder'
   | 'bomb' | 'bomb_red' | 'bomb_blue' | 'bomb_purple'
   | 'brush_start' | 'brush_release' | 'bullet_time' | 'slash' | 'seal'
-  | 'roar' | 'ricochet' | 'rush' | 'plank' | 'safe' | 'lamp' | 'festival'
+  | 'roar' | 'ricochet' | 'rush' | 'roll' | 'plank' | 'safe' | 'lamp' | 'festival'
   | 'metamorph_dive' | 'metamorph_wings' | 'ending_oars'
   | `line:${'bridge' | 'cross' | 'clear' | 'return' | 'tow' | 'city'}`
   | 'counter_success' | 'counter_fail' | 'skill_unlock'

@@ -38,6 +38,7 @@ import { Progression } from './progression';
 import { CompanionSystem } from './companion';
 import { ComboSystem } from './combos';
 import { ShopSystem } from './shop';
+import { Roll } from './roll';
 import { MoveSystem } from './moves';
 import { fieldGoal } from './field-goal';
 
@@ -109,6 +110,7 @@ export class World implements G {
   readonly combos: ComboSystem;
   readonly moves: MoveSystem;
   readonly shop: ShopSystem;
+  readonly roll = new Roll(this);
   challengeState: (ChallengeOpts & { remaining: number; result: boolean | null; elapsed: number }) | null = null;
   restLabel = '';
   onMilestone: (label: string) => void = () => { this.restLabel = ''; };
@@ -270,6 +272,7 @@ export class World implements G {
     this.combos.resetStage();
     this.moves.resetStage();
     this.shop.resetStage();
+    this.roll.reset();
     this.contentStats.bodies = this.contentStats.challenges = this.contentStats.successes = this.contentStats.failures = this.contentStats.milestones = 0;
     this.contentStats.types.clear();
     this.r.fluid.clear();
@@ -414,6 +417,7 @@ export class World implements G {
 
     const oldWeapon = p.weapon;
     p.update(realDt, dt);
+    this.roll.update(realDt);
     this.grazeBurst.update(dt, focusPress);
 
     // 力场原地压缩
@@ -1097,6 +1101,7 @@ export class World implements G {
 
     // 传招要从爆烟里穿出来，经过自机时留在机身下面。敌弹仍画在最上层。
     this.progression.draw(r);
+    this.roll.draw();
     this.player.draw(r, this.real);
     this.paperDecoy.draw(r);
     if (!this.trial && !this.stageSealed) this.companions.draw(r, this.real);
