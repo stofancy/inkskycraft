@@ -31,10 +31,12 @@ void fragment() {
 	// 每团各自的噪声，随时间向外翻卷。n 定大轮廓，n2 是更碎的一层。
 	vec2 q = p * 2.1 + v_rand * 61.0;
 	vec2 flow = (p / max(r, 0.001)) * t * 0.6;
-	float n = fx_fbm(q - flow);
+	// 轮廓用鼓包状的噪声掺一半：边缘是一个个圆鼓的包，包与包之间有折痕，高分屏上也有细节。
+	// 到后段少掺一些，免得散开的墨烟里出现一圈圈的环。
+	float late = smoothstep(0.35, 1.0, t);
+	float n = mix(fx_fbm(q - flow), fx_billow(q * 1.25 - flow * 1.2 + 3.1) * 1.55 + 0.03, mix(0.55, 0.18, late));
 	float n2 = fx_fbm(q * 2.3 - flow * 1.7 + 7.7);
 	// 密度：中心高、边缘低，噪声把轮廓咬成不规则的团；越到后面噪声占比越大，整团散成一缕一缕。
-	float late = smoothstep(0.35, 1.0, t);
 	float dens = (1.0 - r / 0.84) * mix(1.0, 0.62, late) + (n - 0.5) * mix(1.0, 1.45, late) + (n2 - 0.47) * 0.5 * late;
 	// 贴近方片边缘处强制归零，免得被方片的边切出直线。
 	dens -= smoothstep(0.78, 1.0, r) * 0.9;

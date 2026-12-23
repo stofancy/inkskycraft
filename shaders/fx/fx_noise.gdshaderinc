@@ -26,3 +26,15 @@ float fx_fbm(vec2 p) {
 	}
 	return s;
 }
+
+// 鼓包状的噪声：一个个圆鼓的包，之间是锐利的折痕，像翻滚的浓烟。返回值大致 0..1，平均约 0.3。
+float fx_billow(vec2 p) {
+	float a = 0.5;
+	float s = 0.0;
+	for (int i = 0; i < 5; i++) {
+		s += a * abs(fx_noise(p) * 2.0 - 1.0);
+		p = p * 2.07 + vec2(11.7, 5.3);
+		a *= 0.5;
+	}
+	return s;
+}
