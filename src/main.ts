@@ -71,23 +71,13 @@ async function boot(): Promise<void> {
 
   const extraSprites = import.meta.env.MODE !== 'offline' && q.get('pipeline') === '1' ? (await import('./art/sprites_pipeline')).PIPELINE_SPRITES : undefined;
   await r.init(settings, (p) => ui.screen('loading', { progress: p }), extraSprites);
-  // ?dragon=2d 切回折面版纸龙，方便同场对照。加载失败时也自动用它。
-  if (q.get('dragon') !== '2d') {
-    // 试点期间把版本写在标题页角落。模型没载入时明说，免得拿旧画面当新版评价。
-    const revision = typeof __INK_REVISION__ === 'string' ? __INK_REVISION__ : '';
+  // 试点期间把版本写在标题页角落，换机器试玩时一眼能对上是哪一版。
+  if (typeof __INK_REVISION__ === 'string') {
     const tag = document.createElement('div');
     tag.style.cssText = 'position:fixed;left:8px;bottom:6px;z-index:99;font:12px sans-serif;color:#cfe;opacity:.75;pointer-events:none';
-    tag.textContent = `三维纸龙版 ${revision} · 模型加载中`;
+    tag.textContent = '纸龙试点 ' + __INK_REVISION__;
     document.body.append(tag);
-    const load = r.loadDragon().then(() => {
-      tag.textContent = `三维纸龙版 ${revision} · 模型已加载`;
-      setInterval(() => { tag.hidden = game?.state !== 'title'; }, 500);
-    }, e => {
-      console.warn('三维纸龙加载失败，改用折面版', e);
-      tag.style.cssText += ';font-size:16px;color:#fff;background:#a22;padding:6px 10px;opacity:1';
-      tag.textContent = `三维纸龙没有加载成功，现在显示的是旧版二维龙：${(e as Error)?.message ?? e}`;
-    });
-    if (debug.stage !== undefined || q.has('paper')) await load;
+    setInterval(() => { tag.hidden = !!game && game.state !== 'title'; }, 500);
   }
   layout();
   console.info('GPU:', r.gpuName());

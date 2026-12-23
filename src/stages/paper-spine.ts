@@ -7,6 +7,8 @@ interface Rig {
   bodies: Enemy[];
   tail: Enemy;
   sway: number;
+  /** 盘在峰上时龙身缠住的那一圈从哪里起头。龙头俯仰转动都不牵动它。 */
+  readonly coiled: { x: number; y: number } | null;
   tailDrive(): { angle:number; lag:number; k:number } | null;
 }
 
@@ -34,7 +36,7 @@ export function paperSpine(e: Enemy, r: Rig, dt: number, reset: boolean): void {
     b = r.bodies,
     n = b.length,
     neck = e.anchor('neck'),
-    lead = { x: e.x, y: e.y },
+    lead = r.coiled ?? { x: e.x, y: e.y },
     reach = Math.abs(e.info.anchors.neck[1]) * e.scaleY;
   if (reset || !s.len.length) {
     s.len = b.map((p) => {

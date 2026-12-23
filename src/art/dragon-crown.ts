@@ -93,11 +93,18 @@ export function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
   const elapsed=b.age-b.wind;
   const entry=b.releaseT;
   const roar=ease((entry-.23)*7)*ease((.62-entry)*8);
-  const jaw=h.frame===2 ? ease(elapsed/.23)*ease((b.warn+b.strike+.06-elapsed)/.24) : 0;
-  const fire=Math.max(roar,jaw,b.exposed?.8:0,ash);
+  // 扑咬：后缩时仰头张口、离镜头更近；扑出时压低，咬到的一瞬合嘴，再叼着往上一提。
+  const q=b.enabled ? b.pounce : null, snap=q?.held ? ease(q.held*14) : 0;
+  const air=b.breathing;
+  const jaw=q ? ease(q.coil*1.6)*(1-snap)+.22*snap*Math.abs(Math.sin(q.held*17)) :
+    air ? air.sweep>=0 && air.sweep<=1 ? 1 : air.sweep<0 ? .75*air.inhale : .1 :
+    h.frame===2 ? ease(elapsed/.23)*ease((b.warn+b.strike+.06-elapsed)/.24) : 0;
+  const near=q ? .24*q.coil*(1-ease(q.fly*1.2))-.07*snap+.13*ease((q.held-.16)*2.4)*ease((1-b.progress)*4) :
+    air && air.sweep<0 ? .12*air.inhale : 0;
+  const fire=Math.max(roar,jaw,b.exposed||b.perch?.state==='fall'?.8:0,ash);
   const flare=ease((entry-.127)/.031)*ease((.29-entry)/.095);
   const relay=relayLight(h,t)+flare*1.36, turn=Math.sin(b.bodies[0].angle-h.angle);
-  foldedHead(r,h,t,motion,turn,fire,relay,entry,ash,h.hitDirX*h.hitShake*.61);
+  foldedHead(r,h,t,motion,turn,fire,relay,entry,ash,h.hitDirX*h.hitShake*.61,false,1+near*motion);
 }
 
 interface Face {
@@ -105,13 +112,13 @@ interface Face {
 }
 
 export function foldedHead(r:Renderer,h:Face,t:number,motion:number,turn:number,fire:number,relay:number,
-  entry=1,ash=0,dx=0,mini=false) {
+  entry=1,ash=0,dx=0,mini=false,size=1) {
   const m=r.relief;
   const up=Math.cos(h.angle)<0, side=Math.sin(h.angle)<0?-1:1;
   const yaw=ease((Math.abs(Math.sin(h.angle))-.08)/(up?.84:.81));
   const weight=ease((yaw-.30)/.40);
   const map=rotations[up?1:0];
-  const scale=1+motion*(.015*Math.sin(t*3.2)+.05*fire);
+  const scale=size*(1+motion*(.015*Math.sin(t*3.2)+.05*fire));
   const tilt=turn*.184+.047*motion*Math.sin(3.6*t);
   const pitch=.085*fire+.049*Math.sin(t*3.3)*motion;
   const ct=Math.cos(tilt),st=Math.sin(tilt),cp=Math.cos(pitch),sp=Math.sin(pitch);

@@ -228,9 +228,9 @@ function perch(c:Ctx,b:PaperBattle) {
   const {peak:k}=p, t=clamp((w.t-p.at)/.5,0,1);
   c.save();
   c.globalAlpha=t;
-  meter(c,k.x,k.y+104*k.size,122,k.hp/k.maxHp,amber);
+  meter(c,k.x,k.y-114*k.size,122,k.hp/k.maxHp,amber);
   if(!w.brush.active && w.player.ink>.3) {
-    const q=(w.t-p.at)%2.6/2.6, y=k.y+62, tip=k.x-120+240*clamp(q*2.2,0,1);
+    const q=(w.t-p.at)%2.6/2.6, y=k.y-46, tip=k.x-120+240*clamp(q*2.2,0,1);
     c.globalAlpha=t*clamp((1-q)*2,0,.8);
     c.beginPath(); c.moveTo(k.x-120,y+10); c.lineTo(tip,y+10-20*clamp(q*2.2,0,1)); outline(c,ivory,4);
     arrow(c,tip,y+10-20*clamp(q*2.2,0,1),1,ivory);

@@ -36,30 +36,32 @@ export class PaperPeaks {
   private raise(y: number) {
     const { w } = this, n = this.step++;
     const x = clamp(LANES[n % LANES.length] + (w.rng.next() - .5) * 70, 130, 770);
-    const size = .92 + .30 * w.rng.next();
-    const part = w.spawn({ sprite: 'pd-island', hp: 1, invulnerable: true, noCollide: true, ground: true, hits: [[0, 30, 84]] }, x, y);
+    const size = 1.52 + .28 * w.rng.next();
+    const part = w.spawn({ sprite: 'pd-island', hp: 1, invulnerable: true, noCollide: true, ground: true, hits: [[0, 10, 72]] }, x, y);
     part.data.decorative = true;
     part.data.contentRole = 'prop';
     part.data.paperCover = true;
     part.scaleX = part.scaleY = size;
     part.mirror = n % 2 === 1;
-    const p: Peak = { part, x, y, rx: 84 * size, ry: 82 * size, size, kind: n % 3, seed: w.rng.next() * 6.28,
+    const p: Peak = { part, x, y, rx: 68 * size, ry: 84 * size, size, kind: n % 3, seed: w.rng.next() * 6.28,
       hp: 30, maxHp: 30, held: false, hitAt: -Infinity, hitX: x, hitY: y, brokenAt: Infinity, push: 0 };
     this.list.push(p);
-    this.born = this.travelled - (y + 150);
+    this.born = this.travelled - (y + 190);
   }
 
   tick() {
     const { w } = this, dy = this.halted ? 0 : PEAK_SPEED * w.dt;
     this.travelled += dy;
-    if (this.travelled - this.born > GAP && !this.halted) this.raise(-150);
+    // 碎得多了就补得勤些，场上总有能躲的峰。
+    const standing = this.list.filter(p => p.brokenAt === Infinity).length;
+    if (this.travelled - this.born > (standing < 3 ? GAP * .55 : GAP) && !this.halted) this.raise(-190);
     for (const p of this.list) {
       p.y += dy;
       p.part.x = p.x; p.part.y = p.y;
       p.hitY += dy;
     }
     this.list = this.list.filter(p => {
-      const keep = p.y < 1420 && w.t - p.brokenAt < 2.4;
+      const keep = p.y < 1420 && w.t - p.brokenAt < 1.6;
       if (!keep && !p.part.dead) w.remove(p.part);
       return keep;
     });
@@ -67,8 +69,8 @@ export class PaperPeaks {
 
   /** 纸龙挑一座还在上半屏、站得住的峰。 */
   perchable(x: number): Peak | undefined {
-    return this.list.filter(p => p.brokenAt === Infinity && p.y > 40 && p.y < 350)
-      .sort((a, b) => Math.abs(a.y - 225) + .25 * Math.abs(a.x - x) - Math.abs(b.y - 225) - .25 * Math.abs(b.x - x))[0];
+    return this.list.filter(p => p.brokenAt === Infinity && p.y > 20 && p.y < 315)
+      .sort((a, b) => Math.abs(a.y - 190) + .25 * Math.abs(a.x - x) - Math.abs(b.y - 190) - .25 * Math.abs(b.x - x))[0];
   }
 
   /** 从 from 往下看，玩家身前还有没有能躲的峰。 */

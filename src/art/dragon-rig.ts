@@ -3,10 +3,10 @@ import { clamp } from '../core/math';
 import type { Renderer } from '../gl/renderer';
 import type { Enemy } from '../game/enemy';
 import type { PaperBattle } from '../stages/paper-battle';
-import { paperSkin, ease as smooth, ivory } from './dragon-skin';
+import type { Peak } from '../stages/paper-peaks';
+import { paperSkin, depthAt, ease as smooth, ivory } from './dragon-skin';
 import { bequeath } from './dragon-ward';
 import { crown } from './dragon-crown';
-import { poseDragon } from './dragon-mech';
 import { dab, awaken, splitScroll, twinFire, looseSeals } from './dragon-wind';
 
 function scatter(r:Renderer,b:PaperBattle,p:Enemy,at:number) {
@@ -72,7 +72,7 @@ function rake(r:Renderer,b:PaperBattle,t:number,motion:number) {
 }
 
 function talons(r:Renderer,b:PaperBattle,motion:number) {
-  const m=r.relief, parts=r.atlas.get('pd-scroll-parts');
+  const m=r.relief, parts=r.atlas.get('pd-scroll-parts'), h=b.head;
   for(const {part:p,side} of b.claws) {
     if (p.dead || p.alpha<=0) continue;
     const parent=p.parent, now=b.w.t;
@@ -85,7 +85,12 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
     const grab=strike && b.landedAt;
     const close=grab ? smooth((now-grab+.09)/.2)*(1-release) : 0;
     const size=p.scaleX*80;
-    const wrist=p.local(0,-31), z=parent===b.bodies[5] ? 61+180*load:138+133*load;
+    // 扑咬时两只前爪向前张开，咬住后往回抱。
+    const front=parent!==b.bodies[5], q=b.pounce, pull=front && q && !tow ? motion*(1.3*smooth(q.fly*1.6)-.35*q.coil*(1-q.fly))*(1-smooth(q.held*5)) : 0;
+    const ax=(-Math.sin(h.angle)*74+side*Math.cos(h.angle)*24)*pull, ay=(Math.cos(h.angle)*74+side*Math.sin(h.angle)*24)*pull;
+    const base=parent && b.perch ? depthAt(parent===b.bodies[5]?5:0)+34 : front?138:61;
+    const wrist=p.local(0,-31), z=base+(front?133:180)*load+40*Math.max(0,pull);
+    wrist.x+=ax; wrist.y+=ay;
 
     if(parent) {
       const shoulder=parent.local(side*13,0);
@@ -105,7 +110,7 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
       joint(shoulder,elbow,z-66,z-19,111);
       joint(elbow,wrist,z-19,z,91);
     }
-    m.pose(p.x,p.y,p.angle,1,p.tint,alpha,p.flash*.52,parent?.data.curl||0);
+    m.pose(p.x+ax,p.y+ay,p.angle,1,p.tint,alpha,p.flash*.52,parent?.data.curl||0);
     m.grid(parts,0,15,16,(u,v)=>{
       const toe=smooth((v-.4)*1.75);
       const fan=1+toe*(.19*load-.53*close);
@@ -119,14 +124,35 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
 }
 
 /** 折面版没有三维山峰，用原来的浮岛画片顶替。 */
-function islands(r:Renderer,b:PaperBattle) {
-  const m=r.relief;
-  for(const p of b.harbor.peaks.list) {
-    const age=b.w.t-p.brokenAt;
-    if(age>.4) continue;
-    m.pose(p.x,p.y,0,p.size,[.93,1.06,1.08],age>0?1-age/.4:1,Math.max(0,.3-(b.w.t-p.hitAt)));
-    const {w,h}=p.part.info;
-    m.grid(p.part.info,p.kind,4,4,(u,v)=>m.point(u,v,(u-.5)*w,(v-.5)*h,10*Math.sin(u*Math.PI),0,0,0));
+/** 一座石峰。越打裂口越长，石心的火从缝里透出来；打断后沿裂口散成几大块。 */
+function island(r:Renderer,b:PaperBattle,p:Peak) {
+  const m=r.relief, t=b.w.t, age=t-p.brokenAt, {w,h}=p.part.info, flip=p.part.mirror?-1:1;
+  const hurt=1-p.hp/p.maxHp, hit=Math.max(0,1-(t-p.hitAt)*7), shake=hit*(1+4*hurt)*Math.sin(t*71);
+  if(age>=0) {
+    if(age>1.3) return;
+    m.pose(p.x,p.y,0,p.size,[.93,1.06,1.08],smooth((1.3-age)*1.7),.04*Math.max(0,1-age*5));
+    m.detach(age,p.push,p.seed,()=>m.grid(p.part.info,p.kind,20,12,(u,v)=>
+      m.point(u,v,(u-.5)*w*flip,(v-.5)*h,30*Math.sin(u*Math.PI),.14*Math.max(0,1-age*3),.05*Math.max(0,1-age*3),0)));
+    return;
+  }
+  m.pose(p.x+shake,p.y,0,p.size,[.93,1.06,1.08],1,.05*hit);
+  m.grid(p.part.info,p.kind,8,8,(u,v)=>m.point(u,v,(u-.5)*w*flip,(v-.5)*h,30*Math.sin(u*Math.PI)));
+  if(hurt<.08) return;
+  const stock=r.atlas.get('pd-xuan');
+  for(let i=0;i<4;i++) {
+    const grow=clamp(hurt*1.5-i*.16,0,1);
+    if(!grow) continue;
+    // 裂纹从山心往外爬，每折一段换一个方向。
+    const a=p.seed+i*1.72, reach=(34+13*Math.sin(a*3))*grow;
+    for(const core of [0,1]) {
+      m.pose(p.x+shake,p.y,0,p.size,core?[.5,.16,.05]:[.012,.014,.02],1,0);
+      m.grid(stock,0,1,7,(u,v)=>{
+        const jag=(Math.round(v*7)%2?1:-1)*3.4*(1-v), wide=(core?.9:3)*(1-v)*(.4+grow);
+        const d=4+v*reach, side=(u*2-1)*wide+jag, cs=Math.cos(a), sn=Math.sin(a)*.8;
+        const heat=core*(p.held?1.5:.7)*hurt*(.7+.3*Math.sin(t*9+i));
+        m.point(.3+u*.02,.3+v*.2,cs*d-sn*side,24+sn*d+cs*side,33+core,heat*1.6,heat*.5,heat*.07);
+      });
+    }
   }
 }
 
@@ -150,7 +176,8 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
     flame:b.phase===4?(defeated?1-settle:1-smooth(exit/1.86)):0,dive:motion*Math.max(fly,dive),
     opacity,tremor:shock*motion,travel:b.harbor.peaks.travelled};
   if(h.dead) return;
-  if(!r.dragon) islands(r,b);
+  const seat=b.perch && b.perch.state!=='fall' ? b.perch.peak : undefined;
+  for(const p of b.harbor.peaks.list) if(p!==seat || !b.spine.p.length) island(r,b,p);
   if(!b.spine.p.length) return;
   const m=r.relief;
   if(b.cord?.cut===Infinity) {
@@ -164,19 +191,14 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
   if(first && intro>.114 && intro<.324) dab(r,intro);
   m.focus(h.x,h.y,zoom);
   const shade=r.atlas.get('pd-shade');
-  // 三维龙自带整条投影，折面版才需要垫圆影。
-  const solid=r.dragon;
-  if(!solid) for (const p of [h,...b.bodies]) {
+  for(const p of [h,...b.bodies]) {
     if(p.dead||p.alpha<=0) continue;
     const x=h.x+(p.x-h.x)*zoom, y=h.y+(p.y-h.y)*zoom;
     const s=p===h?1.72:.66*p.scaleX;
     r.shadows.push(shade,x+22,y+24,p.angle,zoom*s,zoom*s*1.22,0,0,0,1,1,1,p.alpha*.52*peel);
   }
-  if(solid) {
-    solid.begin(t,print,{x:h.x,y:h.y,k:zoom},h.data.curl>0 ? 1 : h.alpha,.62*peel);
-    poseDragon(solid,b,t,motion*peel);
-    m.insert(glare=>{ solid.light(glare); solid.draw(r.scene); });
-  } else m.volume(()=>{
+  m.volume(()=>{
+    if(seat) island(r,b,seat);
     paperSkin(r,b,t,motion*peel);
     talons(r,b,motion*peel);
     crown(r,b,t,motion*peel);

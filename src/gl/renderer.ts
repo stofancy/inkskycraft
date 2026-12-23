@@ -20,7 +20,6 @@ import { GpuTimer, Lights, Scene3D, SceneTargets } from './scene3d';
 import { SpriteRenderer, type SpriteLayer } from './sprites';
 import { Relief } from './relief';
 import { PaintedGorge, type GorgeView } from './painted-gorge';
-import type { DragonStage } from './dragon/rig';
 import { ThunderSystem } from './thunder';
 import { LeichiSystem } from './leichi';
 import { ElementalVfx } from './elemental-vfx';
@@ -59,16 +58,6 @@ export class Renderer {
   relief!: Relief;
   private gorge!: PaintedGorge;
   gorgeView?: GorgeView;
-  /** 三维纸龙。进关后再加载，标题页不背这份代码。 */
-  dragon?: DragonStage;
-  private dragonLoad?: Promise<void>;
-  loadDragon(): Promise<void> {
-    return this.dragonLoad ??= Promise.all([import('./dragon/rig'), import('./dragon/models').then(m => m.loadModels())]).then(async ([{ DragonStage }, models]) => {
-      const stage = new DragonStage(this.gl, this.canvas, models);
-      await stage.warm();
-      this.dragon = stage;
-    });
-  }
   bullets!: BulletRenderer;
   ribbons!: RibbonRenderer;
   fluid!: Fluid;

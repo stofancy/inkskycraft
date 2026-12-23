@@ -59,7 +59,7 @@ export interface Perch {
 }
 /** 扑击在出招前三成多就到位，剩下的时间咬住、甩头、收势。 */
 const POUNCE = .37, COIL = 118;
-const RING = 138, INHALE = 1.35, SWEEP = 2.45, REST = 1.0, DOWN = 3.7;
+const RING = 128, INHALE = 1.35, SWEEP = 2.45, REST = 1.0, DOWN = 3.7;
 
 export class PaperMotion {
   move: Move = 'claw';
@@ -388,6 +388,11 @@ export class PaperMotion {
     this.seize(peak);
   }
 
+  get coiled(): Point | null {
+    const p = this.perch;
+    return p?.state === 'hold' ? { x: p.peak.x + p.from.x, y: p.peak.y + p.from.y } : null;
+  }
+
   /** 吸气、横扫、换气。返回当前一轮走到哪里。 */
   get breathing(): { inhale: number; sweep: number } | null {
     const p = this.perch;
@@ -434,7 +439,7 @@ export class PaperMotion {
         p.volley = cycle;
         if (this.phase !== 3 && cycle > 0) { this.leap(peak); this.start(); return; }
       }
-      if (peak.y > 640 && (b.sweep < 0 || b.sweep > 1)) { this.leap(peak); this.start(); return; }
+      if (peak.y > 630 && (b.sweep < 0 || b.sweep > 1)) { this.leap(peak); this.start(); return; }
       if (b.inhale < .6 || p.swept !== cycle && b.sweep < 0) {
         p.sweep = pl.x > h.x ? 1 : -1;
         this.target = { x: pl.x, y: pl.y };
@@ -444,7 +449,7 @@ export class PaperMotion {
       this.heading += wrap(look - this.heading) * (1 - Math.exp(-dt * (b.sweep >= 0 && b.sweep <= 1 ? 16 : 6)));
       const pull = b.sweep < 0 ? b.inhale : 0, kick = b.sweep >= 0 && b.sweep <= 1 ? Math.sin(this.clock * 34) * 2.2 : 0;
       h.x = peak.x + p.from.x * (1 - k) + 30 * Math.sin(this.clock * 1.9) * k - Math.cos(this.heading) * (58 * pull - kick);
-      h.y = peak.y + p.from.y * (1 - k) + (62 + 11 * Math.sin(this.clock * 3.8)) * k - Math.sin(this.heading) * (58 * pull - kick);
+      h.y = peak.y + p.from.y * (1 - k) + (116 + 9 * Math.sin(this.clock * 3.8)) * k - Math.sin(this.heading) * (58 * pull - kick);
       h.frame = b.sweep >= 0 && b.sweep <= 1 ? 2 : 1;
     } else {
       // 峰断了。先失重往下掉，再挣扎着稳住身子，这段时间龙首没有遮挡。

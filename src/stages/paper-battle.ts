@@ -648,7 +648,7 @@ export class PaperBattle extends PaperMotion {
     const {w}=this;
     this.seenSlash=w.brush.released;
     w.player.ink=Math.max(w.player.ink,.42);
-    this.harbor.peaks.hold(peak,this.phase===3?105:85,(amount,x,y)=>{
+    this.harbor.peaks.hold(peak,this.phase===3?88:76,(amount,x,y)=>{
       peak.hitAt=w.t; peak.hitX=x; peak.hitY=y;
       w.fx.burst(x,y,2,110,[1.1,.9,.5],.3);
       if (this.harbor.peaks.wear(peak,amount,x)) this.topple(peak);

@@ -18,6 +18,14 @@ function hermite(a:number,b:number,c:number,d:number,t:number) {
   return b+.5*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)));
 }
 
+// 盘峰时按山腰的斜面绕圈：下半圈压在山前，上半圈藏到山后，越往尾越低。
+function around(b:PaperBattle,x:number,y:number,z:number,s:number,t:number) {
+  const p=b.perch?.state==='fall'?undefined:b.perch?.peak;
+  if(!p) return z;
+  const near=ease((255-Math.hypot(x-p.x,y-p.y))/90);
+  return z+((y-p.y)*1.15-7*s+52+6*Math.sin(s-t*1.7)-z)*near;
+}
+
 // 弯曲处共用横截面，节与节之间不会跳纹。首尾错开纵深，回身时前一弯从后一弯上面越过。
 function bend(b:PaperBattle,t:number,motion:number) {
   const points=b.spine.p, n=b.bodies.length;
@@ -28,9 +36,9 @@ function bend(b:PaperBattle,t:number,motion:number) {
       const k=spine[at]??(spine[at]={x:0,y:0,z:0,tx:0,ty:0,radius:0,bank:0,left:0,right:0});
       k.x=hermite(a.x,p.x,c.x,d.x,v);
       k.y=hermite(a.y,p.y,c.y,d.y,v);
-      k.z=85-16*s+(32+12*motion)*Math.sin(s*1.07-t*1.91)*ease(s*.67);
+      k.z=around(b,k.x,k.y,85-16*s+(32+12*motion)*Math.sin(s*1.07-b.spine.beat)*ease(s*.67),s,t);
       k.radius=(40+4*Math.sin(.76*s)-24*Math.pow(s/n,1.8))*(1+.034*motion*Math.cos(s*2.2-t*3));
-      k.bank=.18+.47*motion*Math.sin(s*.92-t*1.58);
+      k.bank=.18+.47*motion*Math.sin(s*.92-b.spine.beat);
     }
   }
   for(let i=0;i<=n*STEPS;i++) {
@@ -52,6 +60,9 @@ function bend(b:PaperBattle,t:number,motion:number) {
     }
   }
 }
+
+/** 某一节龙身的高度，龙爪跟着它走。 */
+export const depthAt=(i:number)=>spine[i*STEPS+STEPS/2]?.z??85;
 
 // 纸鳍顺流而伏，转弯时外侧张开，内侧随竹篾收拢。
 function fins(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
@@ -166,7 +177,8 @@ function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
   const open=active?1:warn?.35:0;
   const ash=d.curl||0, fire=(b.phase===4&&b.enabled ? d.heat??0:0);
   const hot=d.danger&&b.enabled?1:0, relay=relayLight(p,t);
-  const drawIn=b.breath?.feeding && b.warning?1-ease(Math.abs(i-8.5+10*(b.age-b.wind)/b.warn)*.43):0;
+  const air=b.breathing, load=air ? air.sweep<0?air.inhale:0 : b.breath?.feeding && b.warning?(b.age-b.wind)/b.warn:0;
+  const drawIn=load>0?1-ease(Math.abs(i-8.5+10*load)*.43):0;
   const alpha=p.alpha, stock=r.atlas.get('pd-vellum');
   const age=t-(d.tearAt??-100);
   const ripped=d.tearAt!==undefined && !open;
