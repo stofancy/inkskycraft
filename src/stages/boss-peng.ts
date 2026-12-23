@@ -699,6 +699,9 @@ class PengBattle implements BossActor {
   private *finale():Co {
     const {w,g,rig,want,sun,winds}=this, p=w.player;
     this.stage=3; this.armed(false);
+    // 从这里起停火，泼墨和招式也收住，手里只留一支笔。世界只认化鹏交接这一个标志，
+    // 时刻给负数，交接的水浪和声音都不会出来。
+    this.e.data.metamorph={elapsed:-9,kun:{data:{tideAt:-9}}};
     winds.clear(); w.clearBullets(true); this.reset(); this.biting=false; this.cracks=3;
     // 爬回太阳里去。
     w.music(null,1.1);
