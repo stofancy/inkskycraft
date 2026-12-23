@@ -13,6 +13,7 @@ try {
   const source = process.argv[2] ?? 'http://127.0.0.1:5173/';
   const url = /^(https?|file):/.test(source) ? new URL(source) : pathToFileURL(source);
   if (url.protocol === 'file:') await page.setOfflineMode(true);
+  page.on('console', m => { if (m.type()==='info' && m.text().startsWith('断峰')) console.log(m.text()); });
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => {
     if (m.type() === 'error' || /图片加载失败|INVALID_OPERATION|INVALID_FRAMEBUFFER/.test(m.text())) errors.push(m.text().slice(0,180));
@@ -63,7 +64,7 @@ try {
     // 用一整次施放覆盖多个真实分件，防止回旋、落雷或余波再次拆掉下一目标。
     const casts = [];
     for (const [diff, weapon, level] of [['normal','red',1], ['hard','blue',3], ['easy','purple',5]]) {
-      for (const phase of [2, 3]) {
+      for (const phase of [2]) {
         const b = start(phase, diff, level);
         const hook = b.harbor.chain;
         p.setWeapon(weapon, false);
@@ -75,7 +76,7 @@ try {
         if (phase === 2) {
           check(b.claws.filter(a => a.part.hp <= 0).length === 1, '大招未单独拆掉出击爪');
           check(hook?.cut < Infinity && hook.counter && hook.claw.hp <= 0 && b.harbor.durability > 90, '大招未解救云梭');
-        } else check(b.register?.left === 1, '一次大招应拆掉一行名字');
+        }
         casts.push({phase, diff, weapon, level, hp: b.head.hp});
       }
     }
@@ -146,183 +147,65 @@ try {
       check(link.cut < Infinity && b.tether?.stagger > 0, route + '未让纸龙松爪后仰');
     }
 
-    // 自动开火也要给玩家留出侧移、夺印或飞到印下正射的时间。
-    for (const action of ['stay','trace','shoot']) {
-      const {register:book}=start(3);
-      g.testRun.god=false;
-      Object.assign(p,{power:4,missile:1,autoFire:true});
-      dispatchEvent(new KeyboardEvent('keydown',{code:'ShiftLeft'}));
-      until(()=>book.progress>.12,'自动射击提前代打官印');
-      const seal=book.stamp;
-      check(book.canTrace && book.lit===1 && Math.abs(seal.x-p.x)>120, '大印没有侧悬');
-      if (action==='trace') {
-        hold(54,'KeyC');
-        check(book.returning && book.loosened && !book.stamp, '自动射击打断夺印');
-      } else if (action==='shoot') {
-        dispatchEvent(new KeyboardEvent('keyup',{code:'ShiftLeft'}));
-        hold(22,seal.x>p.x?'ArrowRight':'ArrowLeft');
-        check(seal.data.front && seal.data.shotArmor>1, '飞到官印正面没有亮出弱点');
-        until(()=>!book.stamp||book.landed,'瞄准后大印没有落下');
-        check(book.loosened && !book.landed && seal.hp<=0 && !p.deathbombT,'对准大印没能打落');
-        check(book.rows.every(({part})=>part.hpFrac>.625 && part.hpFrac<=.8125),'射碎一印应各解一结');
-      } else {
-        until(()=>p.deathbombT>0,'原地持续开火意外躲过落印');
-        check(book.landed && book.goal.x===p.x,'大印偏离预告');
+    // 石峰随江面往下走，出画后有新的接上。
+    {
+      const b=start(1), {peaks}=b.harbor, first=[...peaks.list], y0=first[0].y;
+      step(180);
+      check(first[0].y-y0>140 && peaks.travelled>140,'石峰没有随江面下移');
+      step(900);
+      check(peaks.list.length>=3 && peaks.list.some(n=>!first.includes(n)),'石峰没有续上');
+    }
+    const perched=(phase,god)=>{
+      const b=start(phase);
+      g.testRun.god=god;
+      until(()=>b.perch?.state==='hold','没有盘上石峰',2400);
+      return b;
+    };
+    // 躲在别的峰后，火扫过来烧的是石头。站在空处不动会被扫中。
+    const breath={};
+    for (const hide of [true,false]) {
+      let b, cover;
+      for (let i=0;i<6;i++) {
+        b=perched(3,true);
+        cover=b.harbor.peaks.list.find(n=>n!==b.perch.peak && n.brokenAt===Infinity && n.y>b.head.y+150 && n.y<900);
+        if (cover) break;
       }
-      dispatchEvent(new KeyboardEvent('keyup',{code:'ShiftLeft'}));
-    }
-
-    // 官印离手后才横穿半场，避免只在出生点测两侧。曾在 x=807 处让红圈与印面只差 3 像素。
-    for (const diff of ['normal','hard']) for (const weapon of ['red','blue','purple']) for (const dir of [-1,1]) {
-      const book=start(3,diff).register;
-      g.testRun.god=false;
-      p.setWeapon(weapon,false);
-      // 普通难度刻意移到印下才开火。困难难度在横移时就持续开火。
-      p.autoFire=diff==='hard';
-      const toward=dir<0?'ArrowLeft':'ArrowRight', away=dir<0?'ArrowRight':'ArrowLeft';
-      until(()=>book.stamp,'未掷印');
-      hold(51,toward);
-      check(Math.abs(p.x-450)>340 && !book.interceptDirection,'未贴边或红圈提前指路');
-      const stamp=book.stamp;
-      let last=stamp.x;
+      check(cover,'盘峰时没有可躲的石峰');
+      const h=b.head, before=b.harbor.peaks.blocked;
+      let hits=0;
       until(()=>{
-        check(Math.abs(stamp.x-last)<28,'红圈锁定时官印瞬移');
-        last=stamp.x;
-        return book.progress>.18;
-      },'贴边未锁定');
-      const danger=book.goal.x;
-      check(book.interceptDirection===-dir && Math.abs(stamp.x-danger)>150,'贴边指向错误或印面压住落点');
-      hold(22,away);
-      check(book.goal.x===danger && stamp.data.front && !book.interceptDirection,'移到印下后仍在追踪或要求横移');
-      p.autoFire=true;
-      until(()=>!book.stamp || book.landed,'贴边正射未结束');
-      check(!book.landed && book.loosened && !p.deathbombT && p.alive && p.lives===p.startLives,
-        '贴边按指引射印无效 '+[weapon,dir,diff]);
+        const a=Math.atan2(cover.y-h.y,cover.x-h.x), d=hide ? 135 : 0;
+        // 贴着石峰背面随它一起往下退。
+        if (hide) { p.x=cover.x+Math.cos(a)*d; p.y=Math.min(1130,cover.y+Math.sin(a)*d); }
+        else { p.x=h.x>450?h.x-90:h.x+90; p.y=Math.min(1100,h.y+330); }
+        p.entering=0; p.invuln=0;
+        if (b.breath?.touches(p.x,p.y)) hits++;
+        return b.breathing?.sweep===2;
+      },'横扫没有结束',400);
+      breath[hide?'hidden':'open']=hits;
+      if (hide) check(!hits && b.harbor.peaks.blocked>before,'躲在峰后仍被火烧到 '+hits);
+      else check(hits>0,'站在空处没有被扫中');
     }
-
-    // 印举到头顶、尚未向侧面展开时会和上行姓名重合。满级横划及两次回锋只该磨绳。
-    const raised=start(3,'normal',1,{brushPower:5,passives:['W1','W4']}).register;
-    until(()=>!p.entering,'未进入战场');
-    hold(64,'ArrowUp');
-    until(()=>raised.canTrace,'没有举印');
-    const seal=raised.stamp, intact=seal.hp, row=raised.rows[0].part;
-    check(Math.hypot(seal.x-row.x,seal.y-row.y)<20 && !raised.progress,'没让待展官印与名字重合 '+[seal.x,seal.y,row.x,row.y]);
-    draw(t=>[row.x-105+210*t,row.y]);
-    step(34);
-    check(row.hp<row.maxHp && seal.hp===intact,'横划或回锋误伤待展官印 '+[intact,seal.hp]);
-
-    // 贴近名册只横划名字，不再顺带磨掉旁边的官印。满级回锋也须留在笔路上。
-    const near=start(3,'normal',1,{brushPower:5,passives:['W1','W4']}).register;
-    until(()=>!p.entering,'未进入战场');
-    hold(74,'ArrowUp');
-    until(()=>near.progress>.16,'近身未展印');
-    const sideSeal=near.stamp, sideHP=sideSeal.hp;
-    const top=near.rows[0].part;
-    draw(t=>[top.x-105+210*t,top.y]);
-    step(22);
-    check(top.hp<top.maxHp && sideSeal.hp===sideHP,'横划名签磨到了侧印');
-
-    // 一级三色按住集中慢移，在最远和最近的展印位置也要来得及正射。
-    for (const offset of [-41,0,41]) for (const weapon of ['red','blue','purple']) {
-      const book=start(3,'hard').register;
-      g.testRun.god=false;
-      p.setWeapon(weapon,false);
-      until(()=>!p.entering,'未进入战场');
-      hold(74,'ArrowUp');
-      if (offset) hold(Math.abs(offset),offset<0 ? 'ArrowLeft' : 'ArrowRight');
-      until(()=>book.progress>.16,'近身没有落印预告');
-      const stamp=book.stamp, x=stamp.x, danger=book.goal.x;
-      check(Math.abs(p.y-510)<30 && Math.abs(x-450)>200 && x>=80 && x<=820 &&
-        book.interceptDirection===Math.sign(x-p.x),'悬印或引导压住名签');
-      const dx=x-p.x;
-      p.autoFire=true;
-      dispatchEvent(new KeyboardEvent('keydown',{code:'ShiftLeft'}));
-      hold(Math.round(Math.abs(dx)*60/200),dx>0?'ArrowRight':'ArrowLeft');
-      until(()=>!book.stamp || book.landed,'近身正射未结束');
-      dispatchEvent(new KeyboardEvent('keyup',{code:'ShiftLeft'}));
-      check(book.goal.x===danger && book.loosened && !book.landed && !p.deathbombT && p.alive && p.lives===p.startLives,
-        '贴近名册时集中横移没赶上 '+[offset,weapon,x,p.x,stamp.hp]);
+    // 打断脚下的峰，或一笔横贯山腰，龙都会摔下来露出龙首。
+    const fallen={};
+    for (const route of ['shoot','stroke']) {
+      const b=perched(3,true), {peak}=b.perch, hp=b.head.hp, at=w.t;
+      if (route==='shoot') {
+        p.autoFire=true;
+        until(()=>{ p.x=peak.x; p.y=peak.y+330; return b.perch?.state==='fall'; },'普通火力打不断石峰',600);
+      } else for (let i=0;i<2;i++) {
+        p.ink=1;
+        draw(t=>[peak.x-150+300*t,peak.y+45]);
+        step(12);
+      }
+      check(b.perch?.state==='fall' && peak.brokenAt<Infinity && b.exposed && b.head.hp<hp-150,route+' 没有让纸龙摔下来');
+      fallen[route]=+(w.t-at).toFixed(1);
+      console.info('断峰 '+route+' '+fallen[route]+'s');
+      until(()=>!b.perch || b.perch.state!=='fall','纸龙没有重新飞起',400);
     }
-
-    // 两笔削掉一部分朱绳。耗尽起笔余量后，不应逐帧白送墨。
-    const rapid = start(3).register;
-    p.ink = .38;
-    for (const {part} of rapid.rows) draw(t => [part.x-120+240*t,part.y]);
-    step(15);
-    check(rapid.left===2 && rapid.rows.every(({part})=>part.hpFrac<1 && part.hpFrac>.75),
-      '连划没有削绳，或直接跳过查封令');
-    check(p.ink<w.progression.brushMods.minInk,'松手后不应无限补墨');
-    until(()=>rapid.canTrace,'低墨时缺少悬印');
-    check(p.ink>=w.progression.brushMods.minInk,'官印出手没给低墨玩家夺印机会');
-
-    const order = start(3), r = order.register;
-    until(() => r.stamp && r.progress > .1, '缺少落印预警');
-    const {x, y} = r.stamp;
-    draw(t => [x + 95*Math.cos(t*2*Math.PI), y + 95*Math.sin(t*2*Math.PI)]);
-    check(!r.stamp && r.left === 2, '圈大印应只解除本次追击');
-    const spent = p.ink;
-    check(r.returning && !r.returning.repair && !w.targetable(r.returning.part), '满甲截印没有回墨或仍有危险判定');
-    until(() => !r.returning, '印没有飞回朱雀', 48);
-    check(p.ink>spent+.15, '回墨未生效');
-    check(r.counters===1 && r.rows.every(({part})=>part.hpFrac===.625), '第一次圈印没有解开两行外结');
-    hold(21, 'KeyC', 'ArrowLeft');
-    check(r.left===2 && r.rows[0].part.hpFrac<.625,'内结仍在时应削绳');
-    until(()=>r.lit===0 && r.progress>.1,'第二枚印没有转向云梭',390);
-    hold(61,'KeyC');
-    check(r.counters===2 && r.rows.every(({part})=>part.hpFrac===.25),'第二次圈印没能解开内结');
-    hold(21, 'KeyC', 'ArrowLeft');
-    check(r.left===1,'解结后横划应只消掉对应名字');
-    hold(21, 'KeyC', 'ArrowRight');
-    check(!r.left && r.swift && r.tearing,'连续截印撕令未触发回签');
-    until(()=>order.phase===4,'撕令后未能出段');
-    check(w.chapterPath.cloudShip?.release==='swift','两次截印未给后程留墨');
-
-    // 不落笔也能在停火前射穿两行。中线贯穿仍应看到官印从朱雀转向云梭。
-    const phaseFrames = () => Math.ceil(w.bossPhaseLimit*60)+30;
-    const beam = start(3), decree = beam.register;
-    p.setWeapon('blue',false);
-    Object.assign(p,{x:450,y:960,power:5,missile:0,entering:0,autoFire:true});
-    dispatchEvent(new KeyboardEvent('keydown',{code:'ShiftLeft'}));
-    until(()=>decree.lit===1 && decree.canTrace,'中线开火跳过首印');
-    until(()=>decree.lit===0 && decree.canTrace,'中线开火跳过压船',480);
-    until(()=>!decree.left || !beam.enabled,'中线射击无法结束查封令',phaseFrames());
-    dispatchEvent(new KeyboardEvent('keyup',{code:'ShiftLeft'}));
-    check(!decree.left && !decree.swift,'纯射击未在停火前通关，或漏印仍得抢先奖励');
-
-    const timeout = start(3), pending = timeout.register;
-    hold(21,'KeyC','ArrowRight');
-    const remaining = pending.rows[0].part.hp;
-    check(remaining>0 && remaining<pending.rows[0].part.maxHp,'停火前缺少受损名签');
-    until(() => !timeout.enabled, '查封令到时未能停火', phaseFrames());
-    check(pending.left===2 && pending.rows[0].part.hp===remaining && !pending.stamp && !w.bulletCount(),
-      '停火后必须保留实际剩余血量');
-    hold(21,'KeyC','ArrowRight');
-    check(pending.left===1,'停火后无法一笔补救');
-    p.autoFire = true;
-    until(() => timeout.phase === 4, '停火后无法用射击补救', 1200);
-    check(w.chapterPath.cloudShip?.release==='delayed', '超时补救误判为抢先撕令');
-
-    const distant = start(3);
-    const topRow = distant.register.rows[0].part;
-    p.setWeapon('purple',false);
-    Object.assign(p,{x:450,y:1164,power:5,missile:0,entering:0});
-    until(() => !distant.enabled, '底边等待查封令停火', phaseFrames());
-    check(topRow.hp>0 && p.y-topRow.y>760 && !p.missile,'名签测试未覆盖远距无墨矢');
-    p.autoFire = true;
-    until(() => distant.phase===4,'紫电在底边射不到停火后的上行名签',1200);
-    check(w.chapterPath.cloudShip?.release==='delayed','补救不应得到抢先奖励');
-
-    // 先让船真实挨一次大印。落印后圈残影无效，下一次原地按住 C 可夺印补船甲。
-    const damaged = start(3), ledger = damaged.register;
-    until(() => ledger.lit===0 && ledger.landed, '官印没有拍到云梭', 850);
-    const hit = ledger.stamp, dent = damaged.harbor.durability;
-    draw(t => [hit.x+85*Math.cos(t*2*Math.PI),hit.y+85*Math.sin(t*2*Math.PI)]);
-    check(dent<=75 && !ledger.returning, '圈落地残影不应修船');
-    until(() => ledger.lit===1 && ledger.progress>.1, '缺少下一次夺印机会', 450);
-    hold(61,'KeyC');
-    check(ledger.left===2 && ledger.returning?.repair, '按住画笔未能夺印，或误消名字');
-    until(() => !ledger.returning, '印没有飞回云梭', 48);
-    check(damaged.harbor.durability>dent+20, '截印未能补甲');
+    const waited=start(3);
+    until(()=>waited.phase===4,'断峰段超时没有进入末段',Math.ceil(w.bossPhaseLimit*60)+900);
+    check(w.chapterPath.cloudShip?.release==='delayed','超时不应得到抢先奖励');
 
     const last = start(4);
     const lastLimit = w.bossPhaseLimit;

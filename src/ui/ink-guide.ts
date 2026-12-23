@@ -620,9 +620,9 @@ export class InkGuide {
   render(w: World, playing: boolean) {
     this.sight.render(w, playing, this.ctx?.canvas);
     const s = w.trial, rescue = w.player.deathbombT > 0;
-    // 收起施法中的操作提示，保留查封令上的名字与撕卷，以及仍在计时的救援与竞渡。
+    // 收起施法中的操作提示，保留仍在计时的救援与竞渡。
     const cue = playing && !rescue && !s && !w.bridge ? w.enemies.find(e => !e.dead &&
-      (!w.mantra.cast || e.data.paperBattle?.register?.present) && (e.data.cue || e.data.bodyPhase === 'revoke') &&
+      !w.mantra.cast && (e.data.cue || e.data.bodyPhase === 'revoke') &&
       (e.data.cue !== 'castOff' || e.data.escortTarget || w.t-e.data.savedAt < 1.3)) : undefined;
     // 两排车共用一次示范。出招成功就收起整层，后排入场时不能重新挂出空画布。
     const mark = !w.player.alive && w.player.respawnT>.2 && w.player.respawnT<1.35 && w.lastImpact;

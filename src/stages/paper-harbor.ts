@@ -1,15 +1,11 @@
-// 云梭随朱雀留出的航道飞行。浮岛和桥面挡住纸龙的弹，龙头、爪和甩尾可撞碎掩体。
+// 云梭随朱雀留出的航道飞行。石峰挡住纸龙的弹，龙头、爪和甩尾会把它撞碎。
 import type { Enemy } from '../game/enemy';
 import type { G } from '../game/api';
 import type { World } from '../game/world';
-import type { Bullet } from '../game/bullets';
 import { clamp, approach, segDist2, segIntersect } from '../core/math';
 import type { PaperMotion } from './paper-motion';
+import { PaperPeaks } from './paper-peaks';
 
-interface Cover {
-  part:Enemy; x:number; y:number; rx:number; ry:number; at:number;
-  hitAt:number; brokenAt:number; hitX:number; hitY:number;
-}
 interface Chain {
   claw:Enemy;
   at:number;
@@ -56,12 +52,9 @@ export function crossesChain(points:readonly number[],line:readonly number[]) {
 
 export class PaperHarbor {
   readonly ship:Enemy;
-  covers:Cover[] = [];
+  readonly peaks:PaperPeaks;
   chain:Chain | null = null;
   durability = 100;
-  blocked = 0;
-  private nextCover = Infinity;
-  private mirrored = false;
   private seen:readonly number[];
   nextHook = 0;
   private lastX = 260;
@@ -71,7 +64,7 @@ export class PaperHarbor {
     this.ship = this.prop('pd-ship',257,1220);
     this.ship.data.crew = cloudCrew(w);
     this.seen = w.brush.released;
-    this.terrain();
+    this.peaks = new PaperPeaks(w);
   }
 
   private prop(sprite:string,x:number,y:number,scale=1) {
@@ -82,66 +75,13 @@ export class PaperHarbor {
     return e;
   }
 
-  private terrain() {
-    const specs = [[152,497,1,67,82],[736,651,1.12,78,88],[207,900,.79,55,70],[606,401,.93,166,35]];
-    this.covers = specs.map(([cx,y,scale,rx,ry],i)=>{
-      const x = this.mirrored ? 900-cx : cx;
-      const part = this.prop(i===3?'pd-bridge':'pd-island',x,-135,scale);
-      part.def.ground = true;
-      part.mirror = i%2 === 1;
-      part.data.paperCover=true;
-      part.tint = i===3 ? [.89,.96,1] : [.93,1.06,1.08];
-      return {part,x,y,rx,ry,at:this.w.t+i*.12,hitAt:-Infinity,brokenAt:Infinity,hitX:x,hitY:y};
-    });
-    this.mirrored = !this.mirrored;
-    this.nextCover = Infinity;
-  }
-
-  coverOnLine(x:number,y:number,x1:number,y1:number) {
-    for (const c of this.covers) {
-      if (c.part.dead || c.part.y<c.y-1) continue;
-      if (segDist2(0,0,(x-c.x)/c.rx,(y-c.y)/c.ry,(x1-c.x)/c.rx,(y1-c.y)/c.ry)<1) return c;
-    }
-  }
-
-  // 敌弹移位后执行，按这帧实际走过的线段检查，不会从桥下漏过去。
-  block = (b:Bullet,dt:number) => {
-    const c=this.coverOnLine(b.x,b.y,b.x-b.vx*dt,b.y-b.vy*dt);
-    if(c) {
-      const w=this.w;
-      if (++this.blocked===1) {
-        w.ui.popup(c.x,Math.max(150,c.y-c.ry-22),c.part.def.sprite==='pd-bridge' ? '悬桥挡弹' : '浮岛挡弹','chain');
-      }
-      c.hitAt=w.t; c.hitX=b.x; c.hitY=b.y;
-      w.fx.burst(b.x,b.y,3,70,[.42,1.5,1.45],.25);
-      return false;
-    }
-  };
-
-  crash(x:number,y:number,r:number) {
-    const w = this.w;
-    for (const c of this.covers) {
-      if (c.part.dead || c.part.y < c.y-1 || ((x-c.x)/(c.rx+r))**2+((y-c.y)/(c.ry+r))**2 >= 1) continue;
-      // 这一帧就能从断口飞过。崩落残片只读最后一次接触点，不再拦弹。
-      c.brokenAt=w.t;
-      c.hitX=clamp(x,c.x-c.rx*.86,c.x+c.rx*.86);
-      c.hitY=clamp(y,c.y-c.ry,c.y+c.ry);
-      w.remove(c.part);
-      w.fx.burst(c.hitX,c.hitY,33,240,[.9,.85,.69]);
-      w.fx.shockwave(c.hitX,c.hitY,175,5,.47);
-      const bridge=c.part.def.sprite==='pd-bridge';
-      w.sfx(bridge?'explode_m':'explode_s',{pan:(c.hitX-450)/570});
-      if (this.covers.every(v=>v.part.dead)) this.nextCover = w.t+3;
-    }
-  }
+  coverOnLine(x:number,y:number,x1:number,y1:number) { return this.peaks.onLine(x,y,x1,y1); }
+  get block() { return this.peaks.block; }
+  crash(x:number,y:number,r:number) { this.peaks.crash(x,y,r); }
 
   tick() {
     const {ship,w} = this;
-    if (w.t > this.nextCover) this.terrain();
-    for (const c of this.covers) {
-      const t = clamp((w.t-c.at)/2.65,0,1);
-      c.part.y = c.y-(135+c.y)*(1-t)**3;
-    }
+    this.peaks.tick();
     const c = this.chain;
     if (c && c.cut === Infinity && c.hooked) {
       const dx = c.claw.x-ship.x, dy = c.claw.y-ship.y;
@@ -247,6 +187,7 @@ export class PaperHarbor {
   }
 
   dispose() {
-    for (const e of [this.ship,...this.covers.map(c=>c.part)]) this.w.remove(e);
+    this.peaks.dispose();
+    this.w.remove(this.ship);
   }
 }

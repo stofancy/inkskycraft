@@ -8,7 +8,7 @@ const [{ output }] = await build({
   build: { write: false, lib: { entry, formats: ['es'], fileName: 'test' } },
   plugins: [{ name: entry, resolveId: id => id.endsWith('/' + entry) ? entry : null, load: id => id !== entry ? null : `
     export { World } from '/src/game/world.ts';
-    export { Serpent, Sparrow } from '/src/stages/stage1_boss.ts';
+    export { Sparrow } from '/src/stages/stage1_boss.ts';
     export { Pagoda, Mirage } from '/src/stages/stage2_boss.ts';
     export { Leigong } from '/src/stages/stage3_leigong.ts';
     export { Kun, Peng } from '/src/stages/stage3_boss.ts';
@@ -19,7 +19,7 @@ globalThis.WebGL2RenderingContext = {};
 globalThis.matchMedia = () => ({ matches: false });
 const local = new Map();
 Object.defineProperty(globalThis, 'localStorage', { value: { getItem:k => local.get(k), setItem:(k,v) => local.set(k,v) } });
-const { World, Serpent, Sparrow, Pagoda, Mirage, Leigong, Kun, Peng, readCombatLogs, ALL_SPRITES } =
+const { World, Sparrow, Pagoda, Mirage, Leigong, Kun, Peng, readCombatLogs, ALL_SPRITES } =
   await import('data:text/javascript;base64,' + Buffer.from(output[0].code).toString('base64'));
 const defs = new Map(ALL_SPRITES.map(s => [s.id, s]));
 const quiet = new Proxy({}, { get: () => () => {} });
@@ -29,7 +29,7 @@ const renderer = new Proxy({
   bgParams: Array.from({ length: 4 }, () => [0, 0, 0, 0]),
 }, { get: (o, k) => o[k] ?? quiet });
 
-for (const [def, phase] of [[Pagoda,1], [Pagoda,3], [Mirage,1], [Leigong,2], [Peng,2], [Kun,3], [Serpent,3]]) {
+for (const [def, phase] of [[Pagoda,1], [Pagoda,3], [Mirage,1], [Leigong,2], [Peng,2], [Kun,3]]) {
   const input = { device:'keyboard', axisX:0, axisY:0, down:()=>false, weaponPick:()=>null, pressed:()=>false, consume:()=>{} };
   const w = new World(renderer, quiet, quiet, input);
   w.setDifficulty('normal');
@@ -43,7 +43,7 @@ for (const [def, phase] of [[Pagoda,1], [Pagoda,3], [Mirage,1], [Leigong,2], [Pe
     const h = w.bossE;
     if (!h || h.data.phase !== phase || !w.bossPhaseLimit) continue;
     if (h.data.offer) break;
-    const parts = h.data.combatTargets ?? h.data.paperBattle?.register?.rows.map(r => r.part);
+    const parts = h.data.combatTargets;
     if (def === Peng && parts) Object.assign(w.player, { x:parts[0].x, y:parts[0].y + 100 });
     const target = parts?.find(p => !p.invulnerable && !p.dead);
     if (!target) continue;
@@ -71,22 +71,6 @@ for (const [def, phase] of [[Pagoda,1], [Pagoda,3], [Mirage,1], [Leigong,2], [Pe
 
   // 超时后雷公直接退场，其余测试段需停火补救。先等一秒，再逐一射穿剩余目标。
   const boss = w.bossE;
-  if (def === Serpent) {
-    // 同帧雷弧先打穿一行，追踪矢还在命中已经归零的名签。不能透支下一行。
-    const [upper,lower] = boss.data.paperBattle.register.rows.map(r=>r.part);
-    const expected=lower.hp;
-    w.damage(upper,9000,upper.x,upper.y,true,'purple');
-    w.damage(upper,9000,upper.x,upper.y,true,'missile');
-    assert.equal(upper.hp,0,'追击让已除名的签纸出现负血量');
-    w.journal.save();
-    const sameFrame=readCombatLogs().runs[0].bars.at(-1);
-    assert.equal(sameFrame.remaining,expected,'暂停读到了上一帧的血量');
-    assert.equal(sameFrame.damage.missile,undefined);
-    assert.ok(Math.abs(sameFrame.damage.blue+sameFrame.damage.purple-upper.maxHp)<.01);
-    w.tick(1/60);
-    assert.equal(boss.hp,expected,'一笔划掉了另一张名签的血量');
-    assert.equal(boss.data.paperBattle.register.left,1);
-  }
   for (let i = 0; i < 3000 && w.bossPhaseLimit; i++) w.tick(1/60);
   for (let i = 0; i < 60; i++) w.tick(1/60);
   w.journal.save();
@@ -99,7 +83,7 @@ for (const [def, phase] of [[Pagoda,1], [Pagoda,3], [Mirage,1], [Leigong,2], [Pe
   }
   assert.deepEqual(timed.recovery, { inputSeconds:1, result:'active' }, bar.name);
   for (let i = 0; i < 180 && boss.data.phase === phase; i++) {
-    const parts = boss.data.combatTargets ?? boss.data.paperBattle?.register?.rows.map(r => r.part);
+    const parts = boss.data.combatTargets;
     const next = parts?.find(p => !p.dead && p.hp > 0);
     if (next && def === Peng) Object.assign(w.player, { x:next.x, y:next.y + 100 });
     if (next && !next.invulnerable) w.damage(next, 10000, next.x, next.y, true, 'blue');

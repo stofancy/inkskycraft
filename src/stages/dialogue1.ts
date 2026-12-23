@@ -62,7 +62,6 @@ const LINES: Record<string, QuickLine> = {
   'M1-PD-ROLL': ['xiaoman', 'alarmed', '把桥工都拦住了，谁来修桥？', 3],
   'M1-PD-FERRY': ['moyuan', 'calm', '我叫了艘云梭，去左岸接桥工！', 2.8],
   'M1-PD-PRACTICE': ['xiaoman', 'alarmed', '纸龙盯上云梭了，别让它拖走船！', 2.8],
-  'M1-PD-ORDER': ['zhilong', 'calm', '云梭私渡，朱雀开道。依令查封。', 3.2],
   'M1-TQ-IN': ['tongque', 'calm', '桥工都在禁行簿上。我的翅膀，也让这道令锁住了。', 3],
   'M1-TQ-DIVE': ['chiyan', 'alarmed', '对准青桩，等红线一亮就往旁边闪！', 3],
   'M1-TQ-STRIP': ['chiyan', 'alarmed', '尾羽成剑了！打断剑柄！', 3],

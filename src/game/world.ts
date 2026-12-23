@@ -175,7 +175,7 @@ export class World implements G {
   // 放线时纸龙还在近景，等它掠过才自动起枪。手动射击仍由玩家决定。
   get canAutoFire(): boolean {
     const paper = this.bossE?.data.paperBattle;
-    return this.enemies.length > 0 && (!paper || paper.enabled || !!paper.register?.left);
+    return this.enemies.length > 0 && (!paper || paper.enabled);
   }
   get activeBossPhase(): number { return this.bossE?.data.phase ?? 1; }
   private releaseBomb = 0;

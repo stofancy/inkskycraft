@@ -10,9 +10,9 @@ import { PaperBreath } from './paper-breath';
 import { PaperMotion } from './paper-motion';
 import { paperSpine, type PaperSpine } from './paper-spine';
 import { CREW_ROLES, PaperHarbor, crossesChain } from './paper-harbor';
-import { PaperRegister, ROW_HP } from './paper-register';
+import type { Peak } from './paper-peaks';
 
-export const PAPER_PHASES = ['巡检', '钩船', '查封令', '失控'] as const;
+export const PAPER_PHASES = ['盘峰', '钩船', '断峰', '失控'] as const;
 const SCALE = 1.55;
 const PI = Math.PI;
 const smooth = (v:number) => { const t = clamp(v,0,1); return t*t*(3-2*t); };
@@ -33,7 +33,6 @@ export class PaperBattle extends PaperMotion {
   readonly spine:PaperSpine = {path:[],p:[],q:[],len:[],fin:0,last:0,ang:[],av:[]};
   readonly claws:Claw[];
   readonly harbor:PaperHarbor;
-  register:PaperRegister | null = null;
   breath?:PaperBreath;
   private nextSpiral = 0;
   private nextFan = 0;
@@ -153,12 +152,6 @@ export class PaperBattle extends PaperMotion {
     }
     if (lock.phase!==this.phase) return null;
     if (lock.focus) return lock.focus;
-    if (this.phase===3 && this.register) {
-      const {rows,lit} = this.register;
-      const row = rows[lit]?.part.hp>0 ? rows[lit] : rows.find(r=>r.part===struck && r.part.hp>0);
-      lock.focus = (row ?? rows.find(r=>r.part.hp>0))?.part;
-      return lock.focus ?? null;
-    }
     if (this.phase===2) {
       const link = this.harbor.chain;
       if (link?.cut===Infinity) {
@@ -175,13 +168,16 @@ export class PaperBattle extends PaperMotion {
   // 泼墨、贯穿光束、赤燕冲击波各算共享部件中最重的一击。火羽的每颗弹仍各自结算。
   private hurt(p:Enemy,amount:number,source:DamageSource,x:number,y:number) {
     const {w,head:h} = this;
-    if (!this.enabled || this.phase===3 || this.shadow || h.hp<=0) return;
+    if (!this.enabled || this.shadow || h.hp<=0) return;
     if (this.hitFrame!==w.frameNo) {
       this.hitFrame = w.frameNo;
       this.high.ink = this.high.blue = this.high.companion = 0;
     }
+    // 盘在峰上时，打在龙身上的力也压进脚下的石头。
+    const {perch}=this;
+    if (perch && perch.state!=='fall' && this.harbor.peaks.wear(perch.peak,amount*.8,x)) this.topple(perch.peak);
     // 鳞甲与露金对枪弹、笔锋、协击、泼墨一视同仁，横划不能绕过护鳞。
-    if (p===h) amount *= h.frame===2 ? 1.35 : this.exposed || this.tether?.stagger ? 1.24 :
+    if (p===h) amount *= this.perch?.state==='fall' ? 1.9 : h.frame===2 ? 1.35 : this.exposed || this.tether?.stagger ? 1.24 :
       this.tether ? .31 : this.phase===4 ? .7 : .44;
     else if (!p.data.paperOpen) amount *= .24;
     else amount *= this.phase===4 ? .36 + (p.data.heat ?? 0)*1.52 : .84;
@@ -202,7 +198,7 @@ export class PaperBattle extends PaperMotion {
         const broken=this.bodies.indexOf(p);
         for (let i=0;i<broken;i++) this.bodies[i].data.relayAt=w.t+.044*(broken-i);
         h.data.relayAt=w.t+.044*(broken+1);
-        if(this.breath?.feeding) {
+        if(this.breath?.feeding && !this.perch) {
           this.breath.cut();
           this.expose(2.35,'截焰 · 追龙首');
         } else this.expose(this.phase===4 ? 2.35 : 1.35,'破印 · 追龙首');
@@ -251,7 +247,7 @@ export class PaperBattle extends PaperMotion {
         const [x,y] = c.parent!.info.anchors[a.side<0?'clawL':'clawR'];
         const fore=c.parent===this.bodies[0];
         const stride=Math.sin(w.t*2.57+a.side+(fore?0:2.8));
-        const carry=this.phase===3?.76:1;
+        const carry=1;
         c.offX=x*(fore?2.21:2.07)*carry; c.offY=y-6+stride*11;
         c.followRot = true;
         c.scaleX = c.scaleY = (fore?1.14:.96)*carry;
@@ -279,14 +275,14 @@ export class PaperBattle extends PaperMotion {
 
   private exposure() {
     const {w,head:h,phase,bodies} = this;
-    const attack = this.active && phase!==3;
+    const attack = this.active;
     const jaw = this.move==='bite'||this.move==='cloud';
     const block = this.move==='wall'||this.move==='coil';
     const sweep = this.move==='tail' && this.active;
-    if (w.t-this.openedAt>4.35 && phase<=2 && !this.shadow) this.flare();
+    if (w.t-this.openedAt>4.35 && phase<=3 && !this.shadow) this.flare();
     const t = w.t-this.openedAt;
-    const holdFire = this.move==='fire' && (this.warning||this.active);
-    const armed = !this.shadow && phase!==3;
+    const holdFire = this.move==='fire' && (this.warning||this.active) || !!this.breath?.feeding;
+    const armed = !this.shadow;
     enable(h,armed);
     h.def.noCollide = !(attack && (jaw || this.move==='wall'));
     h.contact = jaw ? 'jaw' : 'scales';
@@ -296,14 +292,14 @@ export class PaperBattle extends PaperMotion {
         p.hp = h.hp;
       }
       p.tint = this.shadow ? [.33,.52,.61] : [1,1,1];
-      p.alpha = this.shadow ? .23 : phase===3 ? .76 : 1;
+      p.alpha = this.shadow ? .23 : 1;
       if (p.data.burnUntil>w.t && armed) {
         this.strikeDragon(w.dt*1.22,'burn');
         if (w.frameNo%6===0) w.fx.burst(p.x,p.y,2,61,[1.7,.57,.14],.35);
       }
     }
     // 龙首收鳞时偏青，张口和断钩踉跄时露金。主动破钩可直接换来一段追击。
-    const folded = armed && phase<=2 && h.frame!==2 && !this.tether?.stagger;
+    const folded = armed && phase<=3 && this.perch?.state!=='fall' && h.frame!==2 && !this.tether?.stagger;
     h.glow = 0;
     if (this.exposed && armed) {
       h.glow = .6+.24*Math.sin(w.t*14);
@@ -592,16 +588,17 @@ export class PaperBattle extends PaperMotion {
 
   private barrage() {
     const {w,phase,head:h,move,harbor} = this;
-    if (this.shadow||this.tether?.stagger||w.t-this.phaseAt<.72) return;
+    if (this.shadow||this.tether?.stagger||this.perch?.state==='fall'||w.t-this.phaseAt<.72) return;
     if (this.gripAt && !this.reboundAt && move==='claw') return;
     const now = w.t, ship = harbor.ship;
-    const breath=phase!==3 && move==='fire' && (this.warning||this.active);
-    if(breath || move==='fire' && phase!==3 && this.age<this.wind) {
+    const breath=move==='fire' && (this.warning||this.active);
+    if(this.perch) this.breath?.tick();
+    if(breath || move==='fire' && this.age<this.wind) {
       if(breath) this.breath?.tick();
       this.nextSpiral=now+.32;
       this.nextFan=now+.68;
     }
-    const busy = phase===3 || this.tether || this.active;
+    const busy = this.tether || this.active || !!this.perch;
     const rate = w.difficulty.count * (busy ? .42 : phase===1 ? .69 : .86);
     if (now >= this.nextSpiral) {
       this.nextSpiral = now+.13/rate;
@@ -637,10 +634,75 @@ export class PaperBattle extends PaperMotion {
     }
   }
 
+  protected override findPeak() { return this.harbor.peaks.perchable(this.head.x); }
+
+  protected override carry(dy:number) {
+    const s=this.spine;
+    for (const v of s.path) v.y+=dy;
+    for (const v of s.p) v.y+=dy;
+    for (const v of s.q) v.y+=dy;
+  }
+
+  protected override seize(peak:Peak) {
+    const {w}=this;
+    this.seenSlash=w.brush.released;
+    w.player.ink=Math.max(w.player.ink,.42);
+    this.harbor.peaks.hold(peak,this.phase===3?105:85,(amount,x,y)=>{
+      peak.hitAt=w.t; peak.hitX=x; peak.hitY=y;
+      w.fx.burst(x,y,2,110,[1.1,.9,.5],.3);
+      if (this.harbor.peaks.wear(peak,amount,x)) this.topple(peak);
+    });
+    this.head.data.paperPen=(left:boolean)=>[clamp(peak.x+(left?-185:185),12,888),peak.y+48];
+  }
+
+  private seenSlash:readonly number[]=[];
+  /** 一笔横贯山腰。石峰只剩一半时直接断，否则先砍出一道大口子。 */
+  private slash() {
+    const {w,perch:p}=this;
+    const stroke=w.brush.released;
+    if (!p || p.state==='fall') { this.seenSlash=stroke; return; }
+    if (stroke===this.seenSlash) return;
+    this.seenSlash=stroke;
+    const {peak}=p;
+    let left=Infinity, right=-Infinity;
+    for (let i=2;i<stroke.length;i+=2) {
+      if (Math.abs(stroke[i+1]-peak.y-20)>120) continue;
+      left=Math.min(left,stroke[i],stroke[i-2]); right=Math.max(right,stroke[i],stroke[i-2]);
+    }
+    if (Math.min(right,peak.x+90)-Math.max(left,peak.x-90)<105) return;
+    peak.hitAt=w.t; peak.hitX=peak.x; peak.hitY=peak.y+40;
+    w.sfx('boss:paper_cut');
+    w.fx.impulse(right-left>0?5:-5,2);
+    w.fx.burst(peak.x,peak.y+30,24,260,[1.9,1.3,.5],.6);
+    if (this.harbor.peaks.wear(peak,peak.maxHp*.52,left<peak.x-60?peak.x-1:peak.x+1)) this.topple(peak);
+  }
+
+  private topple(peak:Peak) {
+    const {w,head:h}=this;
+    this.breath?.cut();
+    this.strikeDragon(210,'counter');
+    this.expose(3.9,'断峰 · 追龙首');
+    h.data.paperPen=undefined;
+    h.flash=.6;
+    w.clearBullets(true);
+    w.sfx('boss:paper_roar',{pan:(peak.x-450)/600});
+    w.fx.shake(.45);
+    w.player.ink=Math.min(1,w.player.ink+.2);
+  }
+
+  protected override leap(peak:Peak) {
+    this.head.data.paperPen=undefined;
+    this.harbor.peaks.shatter(peak);
+    this.w.sfx('rush',{pan:(peak.x-450)/600});
+  }
+
   private guidance() {
     const {head:h,move,phase,harbor} = this;
-    if (phase===3) return;
+    const perch=this.perch, breath=this.breathing;
     if (harbor.chain?.cut===Infinity) h.data.hudHint = '横划锁链，或射爪救云梭';
+    else if (perch?.state==='fall') h.data.hudHint = '山峰断了，趁它摔下来打龙首';
+    else if (perch?.state==='hold' && breath && breath.inhale>.25 && breath.sweep<=1) h.data.hudHint = '飞到山峰后面躲火';
+    else if (perch) h.data.hudHint = '打它脚下的山峰，或横划一笔斩断';
     else if (this.gripAt && !this.reboundAt && move==='claw') h.data.hudHint = '向外飞，挣开龙爪';
     else if ((this.warning||this.active) && move==='tail') h.data.hudHint =
       Math.abs(this.w.player.x-this.gap)<=75 ? '已避开龙尾 · 提防敌弹' : '避开龙尾，飞入青线间';
@@ -667,14 +729,16 @@ export class PaperBattle extends PaperMotion {
       mark.x=p.x; mark.y=p.y; mark.at=Math.max(mark.at,w.t);
     }
     const warning = this.warning, plunge=this.plunge;
-    if(this.register) {
-      this.age+=w.dt;
-      this.register.command();
-    } else super.tick(w.dt);
+    super.tick(w.dt);
+    this.slash();
     if(!plunge && this.plunge>0) w.sfx('rush',{pan:(this.target.x-450)/620});
     this.pose(w.dt);
     this.harbor.tick();
-    if(this.phase!==3 && this.move==='fire' && (this.warning||this.active)) {
+    const swept=this.perch && this.breathing && this.breathing.sweep>=0 && this.breathing.sweep<=1;
+    if(swept) {
+      const id=this.round*100+this.perch!.volley;
+      if(this.breath?.round!==id) { this.breath=new PaperBreath(this,id); this.flare(); }
+    } else if(this.move==='fire' && (this.warning||this.active)) {
       if(this.breath?.round!==this.round) {
         this.breath=new PaperBreath(this,this.round);
         if(this.phase<=2) this.flare();
@@ -684,16 +748,12 @@ export class PaperBattle extends PaperMotion {
     this.exposure();
     this.crossScales();
     this.hands();
-    if (this.phase!==3) {
-      if (this.warning && !warning) {
-        w.sfx(this.move==='cloud'?'boss:paper_wind':'warning',{vol:.48});
-      }
-      if (this.active && this.attackRound!==this.round) {
-        this.attackRound = this.round;
-        if (this.move!=='tether') w.journal.event('出招 · '+this.head.data.action);
-        if (this.move==='bite'||this.move==='cloud'||this.move==='wall') w.sfx('rush');
-      }
-    } else this.register?.tick(true);
+    if (this.warning && !warning) w.sfx(this.move==='cloud'?'boss:paper_wind':'warning',{vol:.48});
+    if ((this.active || this.perch) && this.attackRound!==this.round) {
+      this.attackRound = this.round;
+      if (this.move!=='tether') w.journal.event('出招 · '+this.head.data.action);
+      if (this.move==='bite'||this.move==='cloud'||this.move==='wall') w.sfx('rush');
+    }
     this.guidance();
     this.barrage();
   }
@@ -720,7 +780,8 @@ export class PaperBattle extends PaperMotion {
       p.glow = 0;
       if (p.parent || p===h) p.alpha = 1;
     }
-    if (this.register) this.register.tick(false);
+    if (this.perch) { this.harbor.peaks.release(this.perch.peak); this.perch=null; }
+    this.head.data.paperPen=undefined;
     // 未拆掉的爪在收卷后仍随龙游动，保留实际战损。
     if (h.hp>0) w.clearBullets(false);
   }
@@ -778,7 +839,7 @@ export class PaperBattle extends PaperMotion {
     const side=h.x>450 ? -1 : 1;
     this.shed={at:w.t,x:h.x,y:h.y,side};
     // 破令自带撕卷与接人声，换招时把这一声放轻。
-    w.sfx('boss:paper_fold',{vol:this.phase===3?.38:1,pan:(h.x-450)/590});
+    w.sfx('boss:paper_fold',{vol:1,pan:(h.x-450)/590});
     w.fx.impulse(side*2,4);
     for(const [i,p] of [h,...this.bodies].entries()) p.data.relayAt=w.t+i*.065;
   }
@@ -799,7 +860,6 @@ export class PaperBattle extends PaperMotion {
         }
         this.pose(w.dt);
         this.harbor.tick();
-        if (this.register && !this.register.left) this.register.tick(false);
       }
       yield;
     }
@@ -830,8 +890,7 @@ export class PaperBattle extends PaperMotion {
       for (const a of this.claws) a.part.data.paperOwner = h;
     }
     if (phase===3) {
-      w.music('edict', .76);
-      this.register = new PaperRegister(w,h,this.harbor);
+      w.music('raid', .8);
     }
     if (phase===4) {
       w.music('ashes', .48);
@@ -869,7 +928,6 @@ export class PaperBattle extends PaperMotion {
       harbor.ship.x=shipStart.x+(shipStart.x<450?-155:155)*Math.sin(PI*depart);
       harbor.ship.y=shipStart.y-(shipStart.y+139)*depart;
       harbor.ship.angle=(shipStart.x<450?-1:1)*.31*Math.sin(PI*2*depart);
-      for (const c of harbor.covers) c.part.alpha = clamp(1-age*.73,0,1);
       for (const [i,p] of parts.entries()) {
         const t = clamp((age-i*.176)/(p===h ? .49 : .39),0,1);
         if (t===0) continue;
@@ -921,7 +979,6 @@ export class PaperBattle extends PaperMotion {
         p.alpha = 1-smooth((out-.78)/.84);
       }
       harbor.ship.y -= w.dt*(64+130*k);
-      for (const c of harbor.covers) c.part.alpha = clamp(1-age*.71,0,1);
       if (age>=2.27) break;
       yield;
     }
@@ -954,28 +1011,11 @@ export class PaperBattle extends PaperMotion {
           if (!practice && pilot>0) w.say('墨鸢','着急',CREW_ROLES[pilot]+'驾云梭去接人了，快帮他解开锁链！',3);
           else hailCloudShip(w,practice);
         }
-        if (n===3) sayLine(w,'M1-PD-ORDER');
         const broken = yield* w.phase(h,{
-          name:'纸龙 · '+PAPER_PHASES[n-1], hp:[1560,1690,2*ROW_HP,2080][n-1],time:[54,63,39,72][n-1],
+          name:'纸龙 · '+PAPER_PHASES[n-1], hp:[1560,1690,1500,2080][n-1],time:[54,63,60,72][n-1],
         },()=>this.phaseFight(n));
         h.data.phaseResults.push({phase:n,broken});
-        if (this.register) {
-          if (!broken) {
-            const finishRecovery = w.journal?.beginRecovery();
-            // 计时结束只停火。卷轴保留实际剩余血量，射击或画笔都能完成。
-            w.caption('小满','还差最后几笔，划掉名字，或开火打穿封条！',3);
-            while (this.register.left) { this.register.tick(false); yield; }
-            h.hp = 0;
-            finishRecovery?.();
-            yield* w.wait(.72);
-          }
-          w.chapterPath.cloudShip = {
-            armor:this.harbor.durability,
-            release:!broken ? 'delayed' : this.register.swift ? 'swift' : 'free',
-          };
-          this.register.dispose();
-          this.register = null;
-        }
+        if (n===3) w.chapterPath.cloudShip = { armor:this.harbor.durability, release:broken ? 'free' : 'delayed' };
         if (n===4) h.data.bossResult = broken ? 'broken' : 'survived';
       }
       // 保留录制脚本读取的离场时钟和结算入口，两条路线由实际末段结果区分。
@@ -986,7 +1026,6 @@ export class PaperBattle extends PaperMotion {
       else yield* this.withdraw();
     } finally {
       h.data.cue = h.data.paperPen = h.data.paperCastTarget = undefined;
-      this.register?.dispose();
       this.harbor.dispose();
       for (const c of h.children) w.remove(c);
     }
