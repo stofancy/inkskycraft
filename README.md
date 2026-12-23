@@ -25,7 +25,7 @@ tools/export.sh              # 输出到 build/win/
 tools/export.sh <输出目录>    # 可以是 /mnt/c/... 下的目录，含中文和空格时加引号
 ```
 
-需要 Godot 4.8 的 Windows x86_64 导出模板（`~/.local/share/godot/export_templates/4.8.stable/`）。输出是一个内嵌资源的 `墨空-Godot切片.exe`，旁边放 `试玩说明.txt`、`CREDITS.md` 和字体授权 `Zhuque-OFL.txt`。脚本先导入再导出，引擎输出里出现 `ERROR:` 或 `Parse Error` 就以非零状态退出，并保留上一次的包。
+需要 Godot 4.8 的 Windows x86_64 导出模板（`~/.local/share/godot/export_templates/4.8.stable/`）。输出是一个内嵌资源的 `墨空-Godot切片.exe`，旁边放 `试玩说明.txt`、`CREDITS.md`、字体授权 `Zhuque-OFL.txt` 和引擎许可全文 `GODOT-LICENSES.txt`（由 `tools/licenses.gd` 向引擎取得）。脚本先导入再导出，引擎输出里出现 `ERROR:` 或 `Parse Error` 就以非零状态退出，并保留上一次的包。
 
 预设在 `export_presets.cfg`：名为 `Windows`，不带控制台包装程序，不签名；`tools/`、`build/`、`*.md`、`*.txt` 不进包；`scripts/dev/` 要进包，因为 `Capture` 是自动加载。
 
@@ -54,7 +54,7 @@ tools/shot.sh exe_check --exe='C:\...\墨空-Godot切片.exe' -- --scene=play --
 | `tools/` | 见下 |
 | `build/` | 导出结果，不进仓库 |
 
-`tools/` 里有：`godot.sh`（无窗口运行）、`shot.sh` 与 `win/deskrun.ps1`（隐藏桌面截图）、`sheet.py`（拼对照图）、`export.sh`（导出）、`api.py`（查接口）、`bake_assets.py`（从网页版和 `../skycraft-godot` 整理贴图，需要 numpy 和 Pillow）、`reference/`（场景和资源文件的格式样例）。
+`tools/` 里有：`godot.sh`（无窗口运行）、`shot.sh` 与 `win/deskrun.ps1`（隐藏桌面截图）、`sheet.py`（拼对照图）、`export.sh`（导出）、`api.py`（查接口）、`bake_assets.py`（从网页版和 `../skycraft-godot` 整理贴图，需要 numpy 和 Pillow）、`bake_ui.py`（生成菜单选中底和残机图标）、`licenses.gd`（导出引擎许可全文）、`reference/`（场景和资源文件的格式样例）。
 
 自动加载的顺序固定：`Clock`（时间、慢镜、顿帧）、`Game`（状态与分数；状态是 `title`、`play`、`gallery`、`clear`、`over`）、`Audio`、`Fx`（特效出口）、`Capture`（截图与演示，不带参数时什么都不做）。
 

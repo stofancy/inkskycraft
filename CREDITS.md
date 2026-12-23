@@ -67,16 +67,18 @@ Versilian Studios LLC，[录音库固定版本](https://github.com/sgossner/VCSL
 
 | 切片内文件 | 原始来源 | 作者、生成工具和许可 |
 | --- | --- | --- |
-| `assets/sprites/player_hull.png`、`player_hull_n.png` | 网页版 `public/art/player/xiaoman/sheet.png` | 来源待补 |
-| `assets/sprites/hornet.png`、`hornet_n.png` | 网页版 `public/art/enemies/ch1/hornet/sheet.png` | 来源待补 |
-| `assets/sprites/kite.png`、`kite_n.png` | 网页版 `public/art/enemies/ch1/kite/sheet.png` | 来源待补 |
+| `assets/sprites/player_hull.png`、`player_hull_n.png` | 网页版 `public/art/player/xiaoman/sheet.png` | 见表下说明 |
+| `assets/sprites/hornet.png`、`hornet_n.png` | 网页版 `public/art/enemies/ch1/hornet/sheet.png` | 见表下说明 |
+| `assets/sprites/kite.png`、`kite_n.png` | 网页版 `public/art/enemies/ch1/kite/sheet.png` | 见表下说明 |
 | `assets/sprites/player_quill*.png`、`player_shoulder*.png`、`player_keel*.png`、`player_shadow.png` | 网页版 `src/art/zhuque.ts` 的代码绘图 | 项目自有代码 |
 | `assets/sprites/player_focus.png` | 网页版 `src/art/sprites_player.ts` 的代码绘图 | 项目自有代码 |
 | `assets/sprites/brush_tip.png` | 网页版 `public/art/vfx/ink-brush.webp`，外加代码画的细圈 | 网页版说明记为 OpenAI 图像生成工具为该项目创作 |
-| `assets/ui/stage1_dawn.png` | 网页版 `public/art/panoramas/stage1-dawn.webp` | 来源待补 |
-| `assets/ui/menu_stroke.png`、`life.png`、`life_lost.png` | 脚本按公式生成 | 项目自制；生成脚本未放进仓库 |
+| `assets/ui/stage1_dawn.png` | 网页版 `public/art/panoramas/stage1-dawn.webp`（网页版提交 8370694，2026-12-13） | 见表下说明 |
+| `assets/ui/menu_stroke.png`、`life.png`、`life_lost.png` | `tools/bake_ui.py` 按公式生成 | 项目自制 |
 | `assets/textures/` | `tools/bake_assets.py` 按公式生成 | 项目自制 |
+
+自机机身、飞蜂、铜风筝和侧栏底图这四项，网页版仓库没有单独写明来源。网页版 README 的「素材与署名」一节记载同期的毛笔、纸龙、铜雀、晓山机关等美术都是 OpenAI 图像生成工具为该项目创作的，这四项按项目的一贯做法应属同一来源，这一点是推断，对外发布前请制作人确认。网页版整体尚未声明授权。
 
 ## 引擎
 
-Godot Engine 4.8，MIT 许可。导出的 exe 包含引擎本体，版权声明和第三方组件清单见 [godotengine.org/license](https://godotengine.org/license/)。对外发布前把声明全文随包附上（待补）。
+Godot Engine 4.8，MIT 许可。导出的 exe 包含引擎本体。引擎的许可、它带的第三方组件清单和各许可全文由 `tools/licenses.gd` 直接向引擎取得，导出时写成 `GODOT-LICENSES.txt` 放在 exe 旁边。
