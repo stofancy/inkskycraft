@@ -883,7 +883,7 @@ export class MirageBattle implements BossActor {
     if(sea.clam && sea.clam.goneAt===Infinity) sea.clam.goneAt=w.t;
     const p=sea.pearl ?? sea.jewel(this.x,this.y,'held');
     p.state='held'; p.arc=undefined;
-    this.once('p3',[['蜃','我把壳关上，看你们谁进得来！',2.2],['老盾','壳要合拢了！快推个硬东西过去，把壳口卡住！',2.8]]);
+    this.once('p3',[['蜃','我把壳关上，看你们谁进得来！',2.2],['老盾','壳要合拢了！壳口要是卡上块石头，它就关不严。',2.8]]);
     let n=0;
     for(;;) yield* this.act(this.clamp(n++));
   }

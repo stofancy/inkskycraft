@@ -398,7 +398,7 @@ export class PagodaBattle implements BossActor {
     for(let t=0;t<.7;t+=w.dt) { k.vs+=k.side*-30*w.dt; k.open=clamp01(t/.5); yield; }
     k.from={...k.line[k.line.length-1]}; k.boat=b; k.state='cast'; k.at=w.t;
     w.sfx('boss:paper_swift',{pan:this.pan(b.x)});
-    this.once('hook','老盾','它又去钩船了！拿漂着的塔檐去撞那条链子，能撞断！',3.4);
+    this.once('hook','老盾','它又去钩船了！那条链子锈成这样，我看经不起一撞。',3.4);
   }
 
   private snap(k:Chain,at:{x:number;y:number},byWave=false) {

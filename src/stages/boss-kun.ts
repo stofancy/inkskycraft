@@ -618,12 +618,12 @@ export const Kun:EnemyDef={
     f.dusk=.6;
     if(from<=3) {
       if(from<3) { f.place({x:450,y:520,z:-900,yaw:0,pitch:.3,size:BIG,curl:0,roll:0}); yield* breach(f,450,{wind:.6}); }
-      if(from<=3) g.caption('老盾','它张着嘴，什么都往里吸。你把那几座碎楼推进它嘴里，它一噎住就吸不动了。',4);
+      if(from<=3) g.caption('老盾','它张着嘴，什么都往里吸，连塌下来的楼都敢吞，也不怕噎着。',4);
       yield* g.phase(e,{hp:1700,time:60},()=>third(f));
       for(const q of f.nails) if(!q.out && q.side) q.outAt=w0(f);
     }
     f.dusk=.35; f.suck=0; f.throat=0; f.flow=60;
-    g.caption('小满','就剩脑门上那颗大的了。等它撞懵了，链子一松就拔！',3.4);
+    g.caption('小满','就剩脑门上那颗大的了。鲲，你再忍最后这一下。',3.4);
     f.cut();
     yield* over(f,.6,()=>hover(f,f.w.t));
     f.solid=true;

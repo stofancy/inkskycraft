@@ -70,11 +70,6 @@ const LINES: Record<string, QuickLine> = {
   'PD-WIN2': ['xiaoman', 'calm', '认出来就好。你没伤得太重吧？', 3],
   'PD-WIN3': ['zhilong', 'calm', '珠子给你。这只小纸龙也带上，要命的时候它替你挡一下。', 4.8],
   'PD-OUT': ['zhilong', 'calm', '火烧完了，我想起你了，小满。珠子你拿去吧。', 3.8],
-  'M1-TQ-IN': ['tongque', 'calm', '掌门有令，谁也不许过关。我的翅膀也让这道令锁住了。', 4.7],
-  'M1-TQ-DIVE': ['chiyan', 'alarmed', '对准青桩，等红线一亮就往旁边闪！', 3],
-  'M1-TQ-STRIP': ['chiyan', 'alarmed', '尾羽成剑了！打断剑柄！', 3],
-  'M1-TQ-SHY': ['tongque', 'calm', '赤燕，帮我把胸前这两道锁解开。', 3],
-  'M1-TQ-RETRY': ['moyuan', 'calm', '从一侧羽根划过金心，连到另一边。', 2],
   'M1-END': ['xiaoman', 'calm', '铜雀让路了。我去灯河查电池，回头再找师父问清楚。', 4.5],
 };
 
