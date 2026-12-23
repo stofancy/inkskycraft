@@ -89,6 +89,17 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
     setBrushLoop(active, speed = 0) {
       samples?.setBrushLoop(active, speed);
     },
+    playDialogue(id, text) {
+      if (!samples || document.hidden || !voiceEnabled) return null;
+      if (ctx?.state === 'suspended') resume();
+      return samples.playDialogue(id, text, voiceEnabled);
+    },
+    prefetchDialogue(lines) {
+      samples?.prefetchDialogue(lines, voiceEnabled);
+    },
+    stopDialogue() {
+      samples?.stopDialogue();
+    },
     setVolumes(m, mu, s, voices = voiceEnabled) {
       masterVol = m;
       musicVol = mu;

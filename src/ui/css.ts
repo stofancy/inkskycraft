@@ -692,7 +692,29 @@ const RAW = /* css */ `
 }
 
 .motion-glyph{display:inline-block;white-space:pre;transform-origin:center}
-@media(prefers-reduced-motion:reduce){.ik *{transition:none!important;animation:none!important}}
+/* 暂停式立绘剧情对白（dev 迁移） */
+.story-dialogue{position:absolute;inset:0;z-index:24;pointer-events:auto;cursor:pointer}
+.story-dialogue[hidden]{display:none}
+.story-shade{position:absolute;inset:0;background:rgba(0,0,0,.4)}
+.story-faces{position:absolute;left:0;right:0;bottom:280u;height:660u;overflow:hidden;pointer-events:none}
+.story-portrait{position:absolute;bottom:0;width:470u;height:650u;object-fit:contain;object-position:bottom;filter:drop-shadow(0 8u 14u #000a);transition:filter .25s,opacity .25s}
+.story-portrait img,.story-portrait svg{width:100%;height:100%;object-fit:contain;object-position:bottom}
+.story-portrait.side-0{left:-40u}.story-portrait.side-1{right:-40u}
+.story-portrait.dimmed{filter:brightness(.35) saturate(.45);opacity:.65}
+.story-portrait.speaking{animation:story-pop .3s ease-out both}
+.story-portrait.side-1.speaking{animation-name:story-pop-right}
+.story-box{position:absolute;left:24u;right:24u;bottom:22u;height:270u;padding:20u 28u 16u;border-top:2u solid #b49557;border-bottom:1u solid #756344;background:linear-gradient(110deg,#151511f5,#1f211bf5);box-shadow:0 -12u 38u #0006}
+.story-speaker small{font-family:var(--font-body);font-size:20u;letter-spacing:.04em;color:var(--paper2);margin-left:16u}
+.story-speaker{font-family:var(--font-title);font-size:30u;letter-spacing:.12em;color:var(--gold);height:46u}
+.story-text{font-family:var(--font-body);font-size:28u;line-height:1.65;letter-spacing:0;height:139u;color:var(--paper);white-space:pre-wrap;line-break:strict;overflow:hidden;text-shadow:0 1u 3u #000}
+.story-text.overflowing{overflow-y:auto;scrollbar-width:thin}
+.story-footer{display:flex;align-items:center;gap:20u;padding-top:10u;font-size:18u;color:var(--paper2)}
+.story-next{color:var(--gold);flex:1}.story-skip{font-size:16u}
+.story-dialogue.memory .story-portrait{filter:sepia(.6) saturate(.45)}
+.story-dialogue.memory .story-portrait.dimmed{filter:sepia(.6) brightness(.35)}
+@keyframes story-pop{from{opacity:0;transform:translateX(-80u)}to{opacity:1;transform:none}}
+@keyframes story-pop-right{from{opacity:0;transform:translateX(80u)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.ik *{transition:none!important;animation:none!important}.story-portrait.speaking{animation:none}}
 
 `;
 

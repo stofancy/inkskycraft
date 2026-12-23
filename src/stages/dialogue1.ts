@@ -1,11 +1,33 @@
 // 晓山返笔。通讯跟随遭遇触发，救援中的手势提示交给场景。
 import type { G } from '../game/api';
 import type { DialogueActor } from '../types';
+import { CH1_LINES } from './dialogue1_data';
+import { CH2_LINES } from './dialogue2_data';
+import { CH3_LINES } from './dialogue3_data';
+import { BOSS_DIALOGUE_BY_ID } from './dialogue1_boss_data';
+export { CH1_LINES, CH2_LINES, CH3_LINES, BOSS_DIALOGUE_BY_ID };
 
 const LABEL = { calm: '平静', smug: '得意', alarmed: '着急' } as const;
 type Expr = keyof typeof LABEL;
 const ALL_EXPRS: Expr[] = ['calm', 'smug', 'alarmed'];
-const NAMES: Record<string, string> = { xiaoman: '小满', chiyan: '赤燕', laodun: '老盾', moyuan: '墨鸢', suanpan: '算盘', zhangmen: '掌门', tongque: '铜雀', zhilong: '纸龙' };
+const NAMES: Record<string, string> = { xiaoman: '小满', chiyan: '赤燕', laodun: '老盾', moyuan: '墨鸢', suanpan: '算盘', zhangmen: '掌门', tongque: '铜雀', zhilong: '纸龙', leigong: '雷公' };
+const SPEAKER_TO_ID: Record<string, string> = {
+  小满: 'xiaoman', 朱雀: 'xiaoman', 赤燕: 'chiyan', 曜雀: 'chiyan', 老盾: 'laodun', 墨鸢: 'moyuan',
+  算盘: 'suanpan', 掌门: 'zhangmen', 总镖头: 'zhangmen', 铜雀: 'tongque', 纸龙: 'zhilong',
+  工头: 'gongtou', 屿长: 'gongtou', 蜃: 'mirage', 雷公: 'leigong',
+};
+export const STORY_LINES_BY_ID = new Map(
+  [...CH1_LINES, ...CH2_LINES, ...CH3_LINES, ...Object.values(BOSS_DIALOGUE_BY_ID)].map(line => [line.id, line]),
+);
+export function storyActor(speaker: string, identity?: string): DialogueActor {
+  const id = SPEAKER_TO_ID[speaker];
+  return id ? {
+    name: speaker,
+    identity,
+    portrait: `art/portraits/${id}/calm.png`,
+    expressions: Object.fromEntries(ALL_EXPRS.map(e => [LABEL[e], `art/portraits/${id}/${e}.png`])),
+  } : { name: speaker, identity };
+}
 const actors: Record<string, DialogueActor> = {};
 for (const id of Object.keys(NAMES)) {
   actors[id] = {
@@ -15,9 +37,11 @@ for (const id of Object.keys(NAMES)) {
   };
 }
 
+export type Line = { id: string; trigger: string; speaker: string; emotion: 'calm' | 'smug' | 'alarmed'; text: string; memory: boolean; pause?: boolean; identity?: string };
+
 // 台词 ID -> [说话人, 表情, 台词, 时长]
-type Line = [string, Expr, string, number];
-const LINES: Record<string, Line> = {
+type QuickLine = [string, Expr, string, number];
+const LINES: Record<string, QuickLine> = {
   'M1-0-00': ['xiaoman', 'alarmed', '桥塌了！左岸还有三个人！', 4],
   'M1-CLEAR': ['xiaoman', 'smug', '都过去了！车队交给我！', 2.5],
   'M1-BACK': ['xiaoman', 'alarmed', '左岸还有人！我把车队引开！', 2.5],

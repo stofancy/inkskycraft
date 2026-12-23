@@ -7,6 +7,7 @@ import type {
   DialogueActor, GameUI, HudState, InputState, PopupKind, Rect, ScreenData, ScreenName, Settings, StageResult, UIEvents, WeaponColor,
 } from '../types';
 import { Motion, CURVES, MOTION } from './motion';
+import { createDialogue } from './dialogue';
 import { CSS } from './css';
 import { combatLogPanel, COMBAT_LOG_CSS } from './combat-log';
 import { impactMap } from './impact-map';
@@ -217,6 +218,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
   let baseData: ScreenData = {};
   let challengeState: HudState['challenge'] = null;
   let pilotInput: InputState | undefined;
+  let storyDlg: ReturnType<typeof createDialogue> | null = null;
 
   // ------------------------------------------------ HUD
   const R: Record<string, HTMLElement> = {};
@@ -2264,14 +2266,23 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     noticeL = h('div', 'noticel', '', dock);
     comboEl = h('div', 'combo-banner', '', noticeL);
     scr = h('div', 'scr', '', play);
+    storyDlg = createDialogue(play, () => ev.onDialogueSound?.(), () => ev.onDialogueStop?.());
     buildHud();
     hostL.classList.add('off'); hostR.classList.add('off');
     hudVis = false;
     layout(pr, vp);
   }
 
+  function dialogue(actor: DialogueActor, expression: string, text: string, lineId: string, memory: boolean, onDone: () => void, onSkip: () => void) {
+    storyDlg?.show(actor, expression, text, lineId, memory, onDone, onSkip);
+  }
+  function dialogueClose() { storyDlg?.reset(); }
+  function dialogueTick(dt: number, inp: InputState) { storyDlg?.tick(dt, inp); }
+  function dialogueActive() { return storyDlg?.state().active ?? false; }
+
   return {
     mount, layout, hud, screen, menuInput, popup, caption,
     stageCard, warning, say, notice,
+    dialogue, dialogueClose, dialogueTick, dialogueActive,
   };
 }

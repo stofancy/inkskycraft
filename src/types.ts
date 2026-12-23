@@ -20,6 +20,8 @@ export interface InputState {
   down(a: Action): boolean;
   /** 本帧刚按下（边沿触发）。 */
   pressed(a: Action): boolean;
+  /** 可选：消费输入缓冲。 */
+  consume?(a: Action): void;
   /** 模拟摇杆或方向键合成的轴，-1..1。 */
   readonly axisX: number;
   readonly axisY: number;
@@ -229,15 +231,23 @@ export interface UIEvents {
   onSettingsChange(s: Settings): void;
   onDifficultyChange(d: 'easy' | 'normal' | 'hard'): void;
   onChoice?(id: string): void;
+  onDialogueSound?(): void;
+  onDialogueStop?(): void;
   /** 让音频播放菜单音效。 */
   onMenuSound(kind: 'move' | 'ok' | 'back'): void;
 }
 
 export interface Rect { x: number; y: number; w: number; h: number }
 
+export interface DialogueVoiceState {
+  id: string;
+  state: 'loading' | 'playing' | 'ended' | 'stopped' | 'silent';
+}
+
 /** 通讯角色；某表情没有立绘时使用 portrait。 */
 export interface DialogueActor {
   name: string;
+  identity?: string;
   portrait?: string;
   expressions?: Record<string, string>;
 }
@@ -260,6 +270,11 @@ export interface GameUI {
   caption(speaker: string, text: string, duration: number): void;
   /** 角色通讯，duration 秒；省略时为 4 秒。 */
   say(actor: string | DialogueActor, expression: string, text: string, duration?: number): void;
+  /** 暂停式立绘剧情对白面板（dev 迁移）。 */
+  dialogue?(actor: DialogueActor, expression: string, text: string, lineId: string, memory: boolean, onDone: () => void, onSkip: () => void): void;
+  dialogueClose?(): void;
+  dialogueTick?(dt: number, input: InputState): void;
+  dialogueActive?(): boolean;
 }
 
 // ---------------------------------------------------------------- 音频
@@ -310,6 +325,10 @@ export interface GameAudio {
   setSlowmo(amount: number): void;
   /** 执笔循环音效：active=false 停止，speed 为笔尖速率（像素/秒）。 */
   setBrushLoop?(active: boolean, speed?: number): void;
+  /** 剧情对白中文配音（dev 282 条实录对白）。 */
+  playDialogue?(id: string, text: string): DialogueVoiceState | null;
+  prefetchDialogue?(lines: readonly { id: string; text: string }[]): void;
+  stopDialogue?(): void;
   setVolumes(master: number, music: number, sfx: number, voiceEnabled?: boolean): void;
   beat(): BeatInfo;
 }
