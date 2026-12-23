@@ -65,4 +65,3 @@ A short wooden rope bridge with a plank deck slung between two small floating ro
 
 Avoid: night, dark overall tone, large black shadow areas, muddy details, dense repeating texture, many tiny houses, crowded composition, clouds or sky behind the object, ground plane, cast shadow on background, text, seal stamp, watermark, frame, 3D render, low poly, flat vector, cartoon outline, photo. No vermilion, azure or violet color areas.
 ```
-

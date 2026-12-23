@@ -666,22 +666,22 @@ export class Brush {
     // 成墙时连同压感交给墨墙，只渲染一份笔迹。
     const madeRiposteWall = !loops.length && !w.trial && w.riposte.wall(pts, bb, spds, pools);
     if (madeRiposteWall) this.strokes.pop();
+    w.mantra.aimStroke(pts, hitSet, loops);
     this.lastForm = !loops.length ? identifyStroke(pts) : null;
-    // 在不干扰接弹墨墙、试炼、断桥与九阵判定的常态战斗下，叠加 dev 三色执笔持续体与横/竖笔法。
-    if (!w.trial && !w.bridge?.waiting && !w.nine && !madeRiposteWall && !w.stageSealed && pts.length >= 4) {
+    // 在常态杂兵战且未触发泼墨接招时，叠加 dev 三色执笔持续体与横/竖笔法（保留首领机制与试炼的精确结算）。
+    if (!w.trial && !w.bridge?.waiting && !w.nine && !w.fightingBoss && !w.stageSealed && !w.mantra.strokeLink && pts.length >= 4) {
       const cast = this.colors.cast(pts);
       if (this.lastForm === '横') {
         this.colors.wall(pts, cast);
       } else if (this.lastForm === '竖') {
         this.paths.spear(pts, cast);
-      } else if (hitSet.size && cast.color === 'red') {
+      } else if (!madeRiposteWall && hitSet.size && cast.color === 'red') {
         for (const e of hitSet) if (!e.dead && !this.colors.boss(e)) this.colors.burn(e, cast);
-      } else if (hitSet.size >= 2 && cast.color === 'purple') {
+      } else if (!madeRiposteWall && hitSet.size >= 2 && cast.color === 'purple') {
         const normals = [...hitSet].filter(e => !e.dead && !this.colors.boss(e));
         if (normals.length) this.colors.network(normals, cast);
       }
     }
-    w.mantra.aimStroke(pts, hitSet, loops);
     // 一笔圈中领队时，当笔也能接住刚落下的令。
     w.nine?.collectOrder(pts,loops);
     w.progression.onBrushRelease(pts, credit, erased + sealedBullets, sealedEnemies, loops, cut);
