@@ -213,7 +213,7 @@ npm test
 - 九阵试锋的[全景](public/art/panoramas/nine.webp)和[三位阵主](public/art/enemies/nine/)由 OpenAI 图像生成工具为本项目创作。游戏用[分件动画](src/art/nine-spirits.ts)驱动狮口、鱼鳍、羽翼等部位。
 - 晓山的[六种机关](public/art/enemies/ch1/workshop/)同样由 OpenAI 图像生成工具为本项目创作。[游戏内动画](src/art/workshop.ts)分别驱动翅膀、墨涡、扇面、吊铃和卷筒。
 
-项目整体尚未声明授权。转载、分发或商用前请联系作者，第三方素材遵循各自许可。
+项目代码与游戏美术、音乐、配音采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)。第三方素材与字体遵循各自许可。
 
 ## 截图来源
 
