@@ -11,6 +11,10 @@ const FLASH: Shader = preload("res://shaders/fx/flash.gdshader")
 const RING: Shader = preload("res://shaders/fx/ring.gdshader")
 const SPLAT: Shader = preload("res://shaders/fx/splat.gdshader")
 const SLASH: Shader = preload("res://shaders/fx/slash.gdshader")
+const P_EMBER: Shader = preload("res://shaders/fx/p_ember.gdshader")
+const BLOT: Shader = preload("res://shaders/fx/blot.gdshader")
+const BLAZE: Shader = preload("res://shaders/fx/blaze.gdshader")
+const GUST: Shader = preload("res://shaders/fx/gust.gdshader")
 
 static var _square: ImageTexture = null
 static var _streak: ImageTexture = null
@@ -66,7 +70,9 @@ static func curve_xy(px: Array, py: Array) -> CurveXYZTexture:
 ##   gravity 重力（Vector2）、size [最小, 最大] 粒子大小（像素）、base 贴图边长（默认 16）、
 ##   scale_curve 大小随寿命的曲线、angle [最小, 最大] 初始角度（度）、spin [最小, 最大] 自转（度每秒）、
 ##   radius 出生范围半径、life_rand 寿命随机 0..1、align 是否让 Y 轴对齐速度、
-##   stretch [最大速度, 拉长倍数] 飞得快时沿速度方向拉长、turbulence [强度, 尺度] 扰流。
+##   stretch [最大速度, 拉长倍数] 飞得快时沿速度方向拉长、turbulence [强度, 尺度] 扰流、
+##   turb_influence [最小, 最大] 扰流能把速度带偏多少（默认 0.05～0.2）、
+##   drift [最小, 最大] 向屏幕下方的漂移速度（像素每秒）：单独叠加，不受减速影响，初速耗尽后仍被甩向身后。
 static func motion(c: Dictionary) -> ParticleProcessMaterial:
 	var m := ParticleProcessMaterial.new()
 	m.particle_flag_disable_z = true
@@ -108,8 +114,14 @@ static func motion(c: Dictionary) -> ParticleProcessMaterial:
 		m.turbulence_enabled = true
 		m.turbulence_noise_strength = float(tb[0])
 		m.turbulence_noise_scale = float(tb[1])
-		m.turbulence_influence_min = 0.05
-		m.turbulence_influence_max = 0.2
+		var ti: Array = c.get("turb_influence", [0.05, 0.2])
+		m.turbulence_influence_min = float(ti[0])
+		m.turbulence_influence_max = float(ti[1])
+	if c.has("drift"):
+		var dr: Array = c["drift"]
+		m.directional_velocity_min = float(dr[0])
+		m.directional_velocity_max = float(dr[1])
+		m.directional_velocity_curve = curve_xy([[0.0, 0.0], [1.0, 0.0]], [[0.0, 1.0], [1.0, 1.0]])
 	return m
 
 
