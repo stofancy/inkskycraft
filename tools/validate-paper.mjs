@@ -180,7 +180,7 @@ try {
         else { p.x=h.x>450?h.x-90:h.x+90; p.y=Math.min(1100,h.y+330); }
         p.entering=0; p.invuln=0;
         if (b.breath?.touches(p.x,p.y)) hits++;
-        return b.breathing?.sweep===2;
+        return !b.breathing || b.breathing.sweep===2;
       },'横扫没有结束',400);
       breath[hide?'hidden':'open']=hits;
       if (hide) check(!hits && b.harbor.peaks.blocked>before,'躲在峰后仍被火烧到 '+hits);

@@ -72,7 +72,7 @@ export function poseDragon(stage: DragonStage, b: PaperBattle, t: number, motion
     const j = joints[i] ??= { x: 0, y: 0, z: 0, radius: 0, roll: 0 };
     j.x = hermite(a.x, q.x, c.x, d.x, v); j.y = hermite(a.y, q.y, c.y, d.y, v);
     const loose = smooth(s * .5);
-    j.z = 128 - 17 * s + (26 + 16 * motion) * Math.sin(s * 1.05 - t * 1.9) * loose;
+    j.z = 128 - 17 * s + (26 + 24 * motion) * Math.sin(s * .92 - b.spine.beat + 1.1) * loose;
     j.z = heave(b, j.x, j.y, j.z, s, t);
     j.radius = (50 - 25 * Math.pow(s / n, 1.55)) * (1 + .02 * motion * Math.cos(s * 2.2 - t * 3));
   }
@@ -80,7 +80,7 @@ export function poseDragon(stage: DragonStage, b: PaperBattle, t: number, motion
     const a = joints[Math.max(0, i - 2)], c = joints[i], d = joints[Math.min(SEGMENTS, i + 2)];
     const bend = angleDiff(Math.atan2(c.y - a.y, c.x - a.x), Math.atan2(d.y - c.y, d.x - c.x));
     const lean = i > 1 && i < SEGMENTS - 1 ? clamp(bend * .72, -.62, .62) : 0;
-    c.roll = lean + .26 * motion * Math.sin(i * .47 - t * 1.55);
+    c.roll = lean + .42 * motion * Math.sin(i * .66 - b.spine.beat);
   }
   const breathing = b.breathing, inhale = breathing && breathing.sweep < 0 ? breathing.inhale : 0;
   const wind = b.breath?.feeding && b.warning || inhale > 0, charge = inhale || warn;
@@ -113,9 +113,11 @@ export function poseDragon(stage: DragonStage, b: PaperBattle, t: number, motion
   let pitch = 1.10, rise = 0, jaw = .12 + .06 * Math.sin(t * 1.3), fire = .12;
   const perch = b.perch;
   if (b.enabled && lunge && (warn || active)) {
-    pitch = active ? .52 + .5 * smooth((p - .55) * 4) : 1.10 + .30 * smooth(warn * 1.5);
-    rise = active ? 170 * (1 - smooth(p * 2.2)) - 40 : 190 * smooth(warn * 1.3);
-    jaw = active ? 1.12 * (1 - smooth((p - .60) * 11)) : smooth(warn * 1.7);
+    // 仰起张口，扑出时压平身子，咬到的一瞬合嘴，再带着猎物往上一提。
+    const q = b.pounce!, bite = q.held ? smooth(q.held * 16) : 0;
+    pitch = active ? mix(1.40, .46, smooth(q.fly * 2)) + .62 * smooth((q.held - .1) * 3) : 1.10 + .30 * q.coil;
+    rise = active ? 210 * (1 - smooth(q.fly * 1.15)) - 45 * bite + 95 * smooth((q.held - .15) * 2.4) : 210 * q.coil;
+    jaw = active ? 1.15 * (1 - bite) + .10 * bite * Math.abs(Math.sin(q.held * 19)) : smooth(warn * 1.7);
     fire = .45 * jaw;
   } else if (b.enabled && move === 'fire' && (warn || active)) {
     pitch = active ? 1.10 : 1.10 + .28 * Math.sin(Math.PI * Math.min(1, warn * 1.08));
@@ -149,7 +151,7 @@ export function poseDragon(stage: DragonStage, b: PaperBattle, t: number, motion
   const head: HeadState = {
     x: h.x + h.hitDirX * h.hitShake * .6, y: h.y, z: 186 + m.rise.to(rise * motion, dt) + 8 * breathe,
     angle: h.angle, yaw: yaw + kick * .35, pitch: m.pitch.to(pitch, dt) + .035 * breathe,
-    roll: m.roll.to(clamp(-turn * .34, -.5, .5), dt) + kick * .5 + .05 * Math.sin(t * 1.7) * motion,
+    roll: m.roll.to(clamp(-turn * .62, -.72, .72), dt) + kick * .5 + .05 * Math.sin(t * 1.7) * motion,
     size: 1.16, jaw: clamp(m.jaw.to(jaw, dt), 0, 1.15), fire,
     eyes: (.35 + .15 * Math.sin(t * 6.6) + .8 * fire + (b.warning ? .5 : 0) + relayLight(h, t) * 1.5) * smooth((entry - .125) * 32),
     flare: clamp(fire * .8 + (b.exposed ? .9 : 0) + warn * .5 + roar, 0, 1.4),
@@ -173,11 +175,16 @@ export function poseDragon(stage: DragonStage, b: PaperBattle, t: number, motion
       const shoulder = parent.local(side * 19, i < 2 ? 4 : 0);
       s.sx = shoulder.x; s.sy = shoulder.y; s.sz = home.z - 8;
     } else { s.sx = wrist.x - side * 34; s.sy = wrist.y - 44; s.sz = 60; }
-    s.wz = home.z - 34 + 20 * Math.sin(t * 2.6 + i * 2) * motion + (tow ? 60 : 0);
+    s.wz = home.z - 34 + 34 * Math.sin(b.spine.beat - (i < 2 ? 1 : 7) * .92 + side * 1.2 + 1.2) * motion + (tow ? 60 : 0);
     if (strike) s.wz += (330 * motion * load * (1 - slam) ** 1.4 + (205 - s.wz) * slam);
+    // 扑咬时两只前爪向前张开，咬住后往回抱。
+    const reach = i < 2 && b.pounce ? (b.pounce.coil * -.35 + 1.35 * smooth(b.pounce.fly * 1.6)) * (1 - smooth(b.pounce.held * 5)) : 0;
+    if (reach && !tow) {
+      s.wx += (-Math.sin(h.angle) * 78 + side * Math.cos(h.angle) * 26) * reach; s.wy += (Math.cos(h.angle) * 78 + side * Math.sin(h.angle) * 26) * reach; s.wz += 62 * Math.max(0, reach);
+    }
     s.pitch = strike ? mix(-.15, .34 * load * (1 - slam) - .30 * grab, load) : -.22 + .12 * Math.sin(t * 2.2 + i);
     s.grip = grab ? .95 : strike ? .05 : tow ? 1 : .34 + .10 * Math.sin(t * 1.9 + i * 1.7);
-    s.spread = strike ? load * (1 - grab) : 0;
+    s.spread = strike ? load * (1 - grab) : Math.max(0, reach);
     s.heat = strike ? .3 + 1.5 * load : tow ? 1 : 0;
     s.flash = c.flash * .5; s.burn = parent?.data.curl || 0; s.tint = c.tint;
     s.ghost = fallen === Infinity ? clamp(1 - c.alpha * (parent?.alpha ?? 1) / base, 0, 1) * .8 : 1 - c.alpha;

@@ -67,8 +67,8 @@ export class PaperPeaks {
 
   /** 纸龙挑一座还在上半屏、站得住的峰。 */
   perchable(x: number): Peak | undefined {
-    return this.list.filter(p => p.brokenAt === Infinity && p.y > -40 && p.y < 305)
-      .sort((a, b) => Math.abs(a.y - 160) + .25 * Math.abs(a.x - x) - Math.abs(b.y - 160) - .25 * Math.abs(b.x - x))[0];
+    return this.list.filter(p => p.brokenAt === Infinity && p.y > 40 && p.y < 350)
+      .sort((a, b) => Math.abs(a.y - 225) + .25 * Math.abs(a.x - x) - Math.abs(b.y - 225) - .25 * Math.abs(b.x - x))[0];
   }
 
   /** 从 from 往下看，玩家身前还有没有能躲的峰。 */

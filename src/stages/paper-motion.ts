@@ -57,6 +57,8 @@ export interface Perch {
   approach: number;
   volley: number; swept: number; sweep: number;
 }
+/** 扑击在出招前三成多就到位，剩下的时间咬住、甩头、收势。 */
+const POUNCE = .37, COIL = 118;
 const RING = 138, INHALE = 1.35, SWEEP = 2.45, REST = 1.0, DOWN = 3.7;
 
 export class PaperMotion {
@@ -98,6 +100,31 @@ export class PaperMotion {
   private lastGoal: Point | null = null;
   tether: Tether | null = null;
   perch: Perch | null = null;
+  /** 收招从龙头实际停下的地方接着飞。 */
+  private endAt: Point | null = null;
+  /** 换动作时不改龙头当下的速度。新旧路线的差值留作余势，在几帧里消掉。 */
+  private raw: Point | null = null;
+  private out: Point = { x: 0, y: 0 };
+  private vel: Point = { x: 0, y: 0 };
+  private off: Point = { x: 0, y: 0 };
+  private offV: Point = { x: 0, y: 0 };
+  private stage = '';
+  private turned = false;
+
+  /** 扑咬走到哪：coil 后缩蓄力，fly 扑出，held 咬住后的秒数。 */
+  get pounce(): { coil: number; fly: number; held: number } | null {
+    if (!this.enabled || this.move !== 'bite' && this.move !== 'cloud' || !this.warning && !this.active) return null;
+    if (this.warning) return { coil: smooth((this.age - this.wind) / this.warn), fly: 0, held: 0 };
+    const q = this.progress / POUNCE;
+    return { coil: 1, fly: smooth(clamp(q)) ** 1.25, held: Math.max(0, this.progress - POUNCE) * this.strike };
+  }
+  /** 龙身横向游动的幅度。缠在山上和拦路时收小，别把缝隙晃没。 */
+  get sway() {
+    if (this.perch) return this.perch.state === 'fall' ? 34 : 13;
+    if (this.tether) return 20;
+    if (this.move === 'wall' || this.move === 'coil') return 11;
+    return this.pounce?.coil ? 25 + 19 * (1 - this.pounce.fly) * this.pounce.coil : 27;
+  }
   protected findPeak(): Peak | undefined { return undefined; }
   protected seize(_peak: Peak) {}
   protected carry(_dy: number) {}
@@ -150,6 +177,8 @@ export class PaperMotion {
     this.shadow = false;
     this.tether = null;
     this.lastGoal = null;
+    this.raw = null;
+    this.off = { x: 0, y: 0 }; this.offV = { x: 0, y: 0 };
     this.start();
   }
 
@@ -168,7 +197,7 @@ export class PaperMotion {
     // 失控后龙尾收紧就顺势横拦。仅缩短转身与收势，玩家读红线的时间不变。
     this.wind = this.phase===4 ? 1.08 : 1.34;
     this.rest = this.phase===4 ? .92 : 1.32;
-    this.c1 = this.r1 = null;
+    this.c1 = this.r1 = this.endAt = null;
     this.from = { x: this.head.x, y: this.head.y };
     this.gap = this.round % 2 ? 330 : 590;
     const p = this.w.player;
@@ -181,7 +210,7 @@ export class PaperMotion {
         : this.move === 'wall'
           ? { x: -130, y: 230 }
           : this.move === 'tail'
-            ? { x: 450 - this.dir * 120, y: 320 }
+            ? { x: 450 - this.dir * 120, y: 385 }
             : this.move === 'coil'
               ? { x: 760, y: 650 }
               : { x: clamp(this.target.x + (this.round % 2 ? -180 : 180), 160, 740), y: 318 };
@@ -200,6 +229,32 @@ export class PaperMotion {
 
   tick(dt: number) {
     if (!this.enabled || dt <= 0) return;
+    const h = this.head, last = this.raw, { out, vel, off, offV } = this;
+    if (last) { h.x += last.x - out.x; h.y += last.y - out.y; }
+    this.advance(dt);
+    const breath = this.breathing, stage = this.move + (this.tether ? '-' + (this.tether.stagger > 0) : this.perch ? this.perch.state + (this.perch.state === 'climb' && this.clock - this.perch.at >= this.perch.approach) + (breath ? Math.sign(breath.sweep) + '/' + (breath.sweep > 1) : '')
+      : this.warning ? '1' : this.active ? '2' : this.age < this.wind ? '0' : '3');
+    const raw = { x: h.x, y: h.y };
+    const now = last && { x: (raw.x - last.x) / dt, y: (raw.y - last.y) / dt };
+    if (last && stage !== this.stage) {
+      off.x = out.x + vel.x * dt - raw.x; off.y = out.y + vel.y * dt - raw.y;
+      this.turned = true;
+    } else {
+      // 换招那一帧路线可能跳开，隔一帧才量得出新路线自己的速度。
+      if (this.turned && now) { offV.x = vel.x - now.x; offV.y = vel.y - now.y; this.turned = false; }
+      const w = 11, e = Math.exp(-w * dt);
+      for (const k of ['x', 'y'] as const) {
+        const c = offV[k] + w * off[k];
+        off[k] = (off[k] + c * dt) * e; offV[k] = (offV[k] - w * c * dt) * e;
+      }
+    }
+    this.stage = stage;
+    h.x = raw.x + off.x; h.y = raw.y + off.y;
+    if (last) { vel.x = (h.x - out.x) / dt; vel.y = (h.y - out.y) / dt; }
+    this.raw = raw; out.x = h.x; out.y = h.y;
+  }
+
+  private advance(dt: number) {
     const h = this.head;
     if (this.perch && !this.tether) { this.cling(this.perch, dt); return; }
     if (!this.tether && this.age >= this.wind + this.warn + this.strike + this.rest) this.start();
@@ -225,9 +280,9 @@ export class PaperMotion {
           y: this.launch.y - lead.y * (this.move === 'tail' ? 750 : 300),
         };
       pos = cubic(this.from, this.c1, c2, this.launch, smooth(t / this.wind));
-    } else if (t < this.wind + this.warn) pos = this.launch;
+    } else if (t < this.wind + this.warn) pos = this.pounce ? this.lunge(this.pounce) : this.launch;
     else if (this.active) {
-      if (this.move === 'bite' || this.move === 'cloud') pos = mix(this.launch, this.finish(), smooth(p));
+      if (this.pounce) pos = this.lunge(this.pounce);
       else if (this.move === 'wall') pos = { x: -130 + 1160 * p, y: 230 + 620 * p };
       else if (this.move === 'coil') {
         const q = smooth(p),
@@ -237,7 +292,7 @@ export class PaperMotion {
       } else pos = this.launch;
     } else {
       // 收招顺着出招方向再飞一段，绕大弯回到画面上方。
-      const end = this.finish();
+      const end = this.endAt ??= { x: h.x, y: h.y };
       this.r1 ??= ahead(260);
       pos = cubic(
         end,
@@ -259,20 +314,35 @@ export class PaperMotion {
     } else if (this.move==='fire' && (this.warning || this.active)) {
       this.heading=this.fireAxis;
       const inhale=smooth((t-this.wind)/this.warn);
-      const thrust=-32*inhale+56*smooth(p*9)*(1-smooth(p));
-      const k=1-Math.exp(-dt*11);
-      h.x+=(this.launch.x+thrust*Math.cos(this.heading)-h.x)*k;
-      h.y+=(this.launch.y+thrust*Math.sin(this.heading)-h.y)*k;
+      // 吸气时整颗头往后拔，喷出时被火顶得向前一冲，随后左右微摆。
+      const thrust=-78*inhale**1.6+112*smooth(p*11)*(1-.7*smooth(p*1.4)), drift=17*Math.sin(this.clock*2.7);
+      const k=1-Math.exp(-dt*13), cx=Math.cos(this.heading), sy=Math.sin(this.heading);
+      h.x+=(this.launch.x+thrust*cx-drift*sy-h.x)*k;
+      h.y+=(this.launch.y+thrust*sy+drift*cx-h.y)*k;
       this.lastGoal={x:h.x,y:h.y};
       this.speed=0;
     } else if ((this.move === 'bite' || this.move === 'cloud') && (this.warning || this.active)) {
       // 张口阶段先对准预警线，扑出后沿原线咬到警戒圈。不要让转向半径把扑击甩到圈外。
-      const k = this.active ? 1 : 1 - Math.exp(-dt * 7);
+      const k = this.active ? 1 : 1 - Math.exp(-dt * 9), q = this.pounce!;
       h.x += (pos.x - h.x) * k;
       h.y += (pos.y - h.y) * k;
-      this.heading = Math.atan2(this.target.y - this.launch.y, this.target.x - this.launch.x);
+      this.heading = Math.atan2(this.target.y - this.launch.y, this.target.x - this.launch.x)
+        + (q.held ? .42 * Math.sin(q.held * 19) * Math.exp(-q.held * 3.6) : .16 * Math.sin(this.clock * 4.2) * (1 - q.coil));
       this.lastGoal = pos;
       this.speed = 0;
+    } else if (this.move === 'tail' && (this.warning || this.active)) {
+      // 甩尾靠腰带动。蓄势时头往尾巴那侧拧，扫出时反向猛转，画出一小段弧线。
+      const q = this.warning ? 0 : clamp(p / .5), d = this.dir;
+      const lean = this.warning ? .52 * smooth((t - this.wind) / this.warn) : .52 - 1.5 * smooth(q);
+      const go = this.warning ? 62 : 62 + 290 * Math.sin(PI * q) ** 1.5;
+      this.speed += (go - this.speed) * (1 - Math.exp(-dt * 7));
+      this.heading += wrap(-PI / 2 + d * lean - this.heading) * (1 - Math.exp(-dt * 9));
+      h.x += Math.cos(this.heading) * this.speed * dt;
+      h.y += Math.sin(this.heading) * this.speed * dt;
+      // 头留在血条下面，别拧出画外。
+      const hold = 1 - Math.exp(-dt * 3.2);
+      h.x += (clamp(h.x, 170, 730) - h.x) * hold; h.y += (Math.max(h.y, 300) - h.y) * hold;
+      this.lastGoal = { x: h.x, y: h.y };
     } else this.steer(pos, dt);
     const face = this.heading - PI / 2;
     h.angle += wrap(face - h.angle) * (1 - Math.exp(-dt * 10));
@@ -294,6 +364,16 @@ export class PaperMotion {
       (this.warning || this.active) ? 2 : this.warning || this.tether ? 1 : 0;
     this.shadow = this.move === 'cloud' && t < this.wind + this.warn - .42;
   }
+  /** 先沿来路缩成一张弓，再整条弹出去。咬住后带着余劲左右甩头。 */
+  private lunge(q: { coil: number; fly: number; held: number }): Point {
+    const end = this.finish(), d = this.lead(), back = COIL * q.coil ** 1.5;
+    const from = { x: this.launch.x - d.x * back, y: this.launch.y - d.y * back };
+    const at = mix(from, end, q.fly);
+    const shake = q.held ? 25 * Math.sin(q.held * 19) * Math.exp(-q.held * 3.6) : 24 * Math.sin(this.clock * 4.2) * (1 - q.fly) * (1 - q.coil * .7);
+    const through = q.held ? 24 * (1 - Math.exp(-q.held * 9)) - 46 * smooth(q.held * 1.3) : 0;
+    return { x: at.x + d.x * through - d.y * shake, y: at.y + d.y * through + d.x * shake };
+  }
+
   private climb(peak: Peak) {
     const h = this.head, dx = h.x - peak.x, dy = h.y - peak.y;
     // 顺着当前航向切入圆周，绕够一圈后停在朝玩家的南侧。
@@ -329,7 +409,7 @@ export class PaperMotion {
       this.carry(PEAK_SPEED * dt);
       const R = (a: number, r: number): Point => ({ x: peak.x + Math.cos(a) * r, y: peak.y + Math.sin(a) * r * .94 });
       const entry = R(p.a0, RING + 26), tan = { x: -Math.sin(p.a0) * p.dir, y: Math.cos(p.a0) * p.dir };
-      const spin = p.turn / 5.6;
+      const spin = p.turn / 4.9;
       if (t < p.approach) {
         const from = { x: p.from.x, y: p.from.y + peak.y }, d = Math.hypot(entry.x - from.x, entry.y - from.y);
         const at = (q: number) => cubic(from, { x: from.x + p.way.x * d * .4, y: from.y + p.way.y * d * .4 },
@@ -338,7 +418,8 @@ export class PaperMotion {
         h.x = a.x; h.y = a.y;
         if (Math.hypot(b.x - a.x, b.y - a.y) > .5) this.heading = Math.atan2(b.y - a.y, b.x - a.x);
       } else {
-        const q = clamp((t - p.approach) / spin), a = p.a0 + p.dir * p.turn * q, s = R(a, RING + 26 * (1 - q));
+        // 先借冲劲甩上去，越缠越紧，收在峰前时已经慢下来。
+        const q = clamp((t - p.approach) / spin), a = p.a0 + p.dir * p.turn * (q + .38 * q * (1 - q)), s = R(a, RING + 26 * (1 - q));
         h.x = s.x; h.y = s.y;
         this.heading = Math.atan2(Math.cos(a) * p.dir, -Math.sin(a) * p.dir);
         if (q >= 1) { p.state = 'hold'; p.at = this.clock; p.from = { x: h.x - peak.x, y: h.y - peak.y }; }
@@ -353,7 +434,7 @@ export class PaperMotion {
         p.volley = cycle;
         if (this.phase !== 3 && cycle > 0) { this.leap(peak); this.start(); return; }
       }
-      if (peak.y > 610 && (b.sweep < 0 || b.sweep > 1)) { this.leap(peak); this.start(); return; }
+      if (peak.y > 640 && (b.sweep < 0 || b.sweep > 1)) { this.leap(peak); this.start(); return; }
       if (b.inhale < .6 || p.swept !== cycle && b.sweep < 0) {
         p.sweep = pl.x > h.x ? 1 : -1;
         this.target = { x: pl.x, y: pl.y };
@@ -362,8 +443,8 @@ export class PaperMotion {
       const look = b.sweep >= 0 && b.sweep <= 1 ? this.sweepAngle(b.sweep) : b.inhale > .6 && b.sweep < 0 ? this.sweepAngle(0) : aim;
       this.heading += wrap(look - this.heading) * (1 - Math.exp(-dt * (b.sweep >= 0 && b.sweep <= 1 ? 16 : 6)));
       const pull = b.sweep < 0 ? b.inhale : 0, kick = b.sweep >= 0 && b.sweep <= 1 ? Math.sin(this.clock * 34) * 2.2 : 0;
-      h.x = peak.x + p.from.x * (1 - k) + 13 * Math.sin(this.clock * 1.4) * k - Math.cos(this.heading) * (26 * pull - kick);
-      h.y = peak.y + p.from.y * (1 - k) + 62 * k - Math.sin(this.heading) * (30 * pull - kick);
+      h.x = peak.x + p.from.x * (1 - k) + 30 * Math.sin(this.clock * 1.9) * k - Math.cos(this.heading) * (58 * pull - kick);
+      h.y = peak.y + p.from.y * (1 - k) + (62 + 11 * Math.sin(this.clock * 3.8)) * k - Math.sin(this.heading) * (58 * pull - kick);
       h.frame = b.sweep >= 0 && b.sweep <= 1 ? 2 : 1;
     } else {
       // 峰断了。先失重往下掉，再挣扎着稳住身子，这段时间龙首没有遮挡。
@@ -493,7 +574,7 @@ export class PaperMotion {
       -3000 * dt,
       3000 * dt,
     );
-    const rate = Math.min(9, this.speed / 100);
+    const rate = Math.min(8, this.speed / 138);
     this.heading = wrap(this.heading + clamp(turn, -rate * dt, rate * dt));
     h.x += Math.cos(this.heading) * this.speed * dt;
     h.y += Math.sin(this.heading) * this.speed * dt;

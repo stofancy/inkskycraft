@@ -30,7 +30,7 @@ function enable(e:Enemy, active:boolean) {
 }
 
 export class PaperBattle extends PaperMotion {
-  readonly spine:PaperSpine = {path:[],p:[],q:[],len:[],fin:0,last:0,ang:[],av:[]};
+  readonly spine:PaperSpine = {path:[],p:[],q:[],len:[],fin:0,last:0,ang:[],av:[],beat:0,amp:0};
   readonly claws:Claw[];
   readonly harbor:PaperHarbor;
   breath?:PaperBreath;
@@ -246,12 +246,13 @@ export class PaperBattle extends PaperMotion {
       } else {
         const [x,y] = c.parent!.info.anchors[a.side<0?'clawL':'clawR'];
         const fore=c.parent===this.bodies[0];
-        const stride=Math.sin(w.t*2.57+a.side+(fore?0:2.8));
+        // 划水和龙身的波同拍，左右错半拍。
+        const stride=Math.sin(this.spine.beat-(fore?1:7)*.92+a.side*1.2);
         const carry=1;
-        c.offX=x*(fore?2.21:2.07)*carry; c.offY=y-6+stride*11;
+        c.offX=x*(fore?2.21:2.07)*carry; c.offY=y-6+stride*19;
         c.followRot = true;
         c.scaleX = c.scaleY = (fore?1.14:.96)*carry;
-        c.offRot = -a.side*(.61+.24*stride);
+        c.offRot = -a.side*(.61+.38*stride);
         c.syncToParent();
       }
     }
