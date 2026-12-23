@@ -64,7 +64,20 @@ for (const asset of [...Object.values(panels).map(p=>p[0]),'bomb/drum']) {
 }
 const articulated = ALL_SPRITES.filter(d => d.articulate && !Object.hasOwn(panels,d.id));
 const workshop = new Set();
+const bossParts = new Set();
 for (const actor of articulated) {
+  if (typeof actor.image === 'string' && actor.image.startsWith('art/bosses/')) {
+    const webp = readFileSync(new URL(actor.image, root));
+    assert.equal(webp.toString('ascii',0,4),'RIFF',actor.id+' 首领分件需为 WebP');
+    assert.equal(webp.toString('ascii',8,12),'WEBP',actor.id+' 首领分件需为 WebP');
+    if (actor.id !== 'pd-body') {
+      assert.equal(webp.toString('ascii',8,16),'WEBPVP8X',actor.id+' 首领分件需为透明 WebP');
+      assert.ok(webp[20]&16,actor.id+' 丢失透明通道');
+    }
+    assert.ok((actor.frames ?? 1) >= 1, actor.id);
+    bossParts.add(actor.id);
+    continue;
+  }
   assert.equal(actor.image, 'art/enemies/ch1/workshop/' + actor.id.slice(2) + '.png');
   const png = readFileSync(new URL(actor.image, root));
   assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20),png[25]], [256,256,6], actor.id+' 需要带透明度的原画');
@@ -73,5 +86,6 @@ for (const actor of articulated) {
   workshop.add(actor.image);
 }
 assert.equal(workshop.size,6,'山城机关原画未全部装配');
+assert.equal(bossParts.size,9,'首领分件数量变化，请确认后更新');
 assert.equal(paths.size, 12, '角色分镜登记数量变化，请确认后更新');
-console.log(`${actors.length} 个角色共享 ${paths.size} 张分镜，另有 ${workshop.size} 台关节机关和 4 种战斗分件。尺寸、帧数、帧率、播放方式、锚点、事件与切图报告一致。`);
+console.log(`${actors.length} 个角色共享 ${paths.size} 张分镜，另有 ${workshop.size} 台关节机关、${bossParts.size} 件首领分件和 4 种战斗分件。尺寸、帧数、帧率、播放方式、锚点、事件与切图报告一致。`);

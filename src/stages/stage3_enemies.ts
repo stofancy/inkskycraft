@@ -128,7 +128,7 @@ export const Lancer=ordinary('lancer','e_lancer',20,function*(e,g){
   e.vel(a,570);
 });
 
-const Gun:EnemyDef={sprite:'s3_node',hp:35,score:300,noCollide:true};
+const Gun:EnemyDef={sprite:'s3_node',hp:33,score:300,noCollide:true};
 export const Wingfort=ordinary('wingfort','e_wingfort',200,function*(e,g){
   yield* e.moveTo(e.x,210,.65);
   const guns=[-65,65].map(x=>g.attach(e,Gun,[x,65]));

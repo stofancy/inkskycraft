@@ -1,5 +1,6 @@
 // node tools/validate-combat-storage.mjs  · 只使用进程内的假存储，重新加载模块模拟刷新。
 import assert from 'node:assert/strict';
+import { build } from 'vite';
 
 const key = 'inksky.combat.v1';
 let raw = null, quota = false, blocked = false;
@@ -15,7 +16,11 @@ Object.defineProperty(globalThis, 'localStorage', { value: {
     raw = value;
   },
 } });
-const load = name => import('../src/game/combat-log.ts?' + name);
+const [{ output }] = await build({
+  configFile: false, publicDir: false, logLevel: 'error',
+  build: { write: false, lib: { entry: 'src/game/combat-log.ts', formats: ['es'], fileName: 'combat-log' } },
+});
+const load = name => import('data:text/javascript;base64,' + Buffer.from(output[0].code + '\n// ' + name).toString('base64'));
 const world = {
   items:{seed:1745}, t: 0, kills: 0, stageIndex: 1, currentCheckpoint: 'SERPENT', diffId: 'normal',
   player: { alive:true, entering:0, weapon: 'red', power: 4, missile: 1, lives: 3, bombs: 2 },

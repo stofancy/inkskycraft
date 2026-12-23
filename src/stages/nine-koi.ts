@@ -67,7 +67,7 @@ export function* koiDance(g:G,e:Enemy,side:number,counter:()=>void,rank?:string)
       e.data.hudHint='打碎紫影，截断回击';
       yield* e.moveTo(450+side*220,244,.84,'inOutSine');
       const dx=(900-2*e.x)/(e.mirror ? -e.scaleX : e.scaleX);
-      const echo=shadow=g.attach(e,{sprite:'guard_koi',hp:38,radius:68,noCollide:true,score:0,onDeath:counter},[dx,0]);
+      const echo=shadow=g.attach(e,{sprite:'guard_koi',hp:34,radius:68,noCollide:true,score:0,onDeath:counter},[dx,0]);
       echo.data.contentRole='part';
       echo.alpha=.69;echo.tint=[1.38,.42,1.65];echo.scaleX=echo.scaleY=.83;
       g.fx.burst(echo.x,echo.y,18,138,[1.2,.36,1.6]);

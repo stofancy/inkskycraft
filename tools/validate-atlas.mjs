@@ -29,14 +29,25 @@ packAtlas(copy, 128, 1);
 assert.deepEqual(copy, holes);
 assert.deepEqual(holes[2], { pw: 32, ph: 64, x: 64, y: 64, layer: 0 });
 
-// 不解码图片或执行美术绘制。读取 PNG IHDR，保留运行时同源去重、尺寸限制和帧数逻辑。
+// 不解码图片或执行美术绘制。读取 PNG IHDR 或 WebP 尺寸头，保留运行时同源去重、尺寸限制和帧数逻辑。
 const sizes = new Map();
+function readImageSize(data) {
+  if (data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') {
+    const chunk = data.toString('ascii', 12, 16);
+    if (chunk === 'VP8X') return [data.readUIntLE(24, 3) + 1, data.readUIntLE(27, 3) + 1];
+    if (chunk === 'VP8L') {
+      const bits = data.readUInt32LE(21);
+      return [(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1];
+    }
+    if (chunk === 'VP8 ') return [data.readUInt16LE(26) & 0x3fff, data.readUInt16LE(28) & 0x3fff];
+  }
+  return [data.readUInt32BE(16), data.readUInt32BE(20)];
+}
 globalThis.Image = class {
   set src(url) {
     const path = new URL(url);
     const data = readFileSync(path);
-    this.width = data.readUInt32BE(16);
-    this.height = data.readUInt32BE(20);
+    [this.width, this.height] = readImageSize(data);
     sizes.set(path.pathname.slice(path.pathname.indexOf('/art/') + 1), this);
   }
   async decode() {}
@@ -117,7 +128,14 @@ async function validate(scale, limit, glowScale = scale) {
     const info = atlas.get(def.id);
     assert.equal(info.id, def.id);
     // 核对实际显示上限，避免借缩小主角、首领或其他精灵通过预算。
-    const detail = def.id === 'b_devourer_glow' ? 0 : def.id === 'companion_chiyan' ? .88 : def.id.startsWith('companion_') ? .62 : 1;
+    const detail = def.id === 'b_devourer_glow' ? 0
+      : def.id === 'companion_chiyan' ? .88
+      : def.id.startsWith('companion_') ? .62
+      : def.id === 'pd-island' ? 1.6
+      : def.id === 'pd-bridge' ? 1.65
+      : def.id === 'pd-stamp' ? 2.2
+      : 1;
+    assert.equal(def.albedoScale ?? 1, detail, def.id + ' albedoScale 变化，请核对预算');
     if (masked(def.id) && detail > 0) assert.ok(info.maskR > 0 && info.mask.some(Boolean), def.id);
     else {
       assert.equal(info.mask.length, 0);
@@ -136,6 +154,8 @@ async function validate(scale, limit, glowScale = scale) {
       if (path) assert.ok(image, path);
       const dw = Math.min(Math.ceil(def.w * scale), image ? Math.ceil(image.width / (def.sheet?.columns ?? 1)) - 2 * (def.sheet?.trimX ?? 0) : Infinity);
       const dh = Math.min(Math.ceil(def.h * scale), image ? Math.ceil(image.height / (def.sheet?.rows ?? 1)) - 2 * (def.sheet?.trimY ?? 0) : Infinity);
+      const albCapW = def.sheet ? dw : (image ? image.width : dw);
+      const albCapH = def.sheet ? dh : (image ? image.height : dh);
       assert.equal(!!frame.glow, !!def.glow);
       for (const [t, uv] of [[albedo, frame], [glow, frame.glow]]) {
         if (!uv) continue;
@@ -146,8 +166,9 @@ async function validate(scale, limit, glowScale = scale) {
         // 同源别名沿用主帧的规格。
         if (!def.sheet || def.id === defs.find(d => d.sheet?.image === def.sheet.image && d.albedoScale === def.albedoScale).id) {
           const target = t === albedo ? scale * detail : def.softGlow ? 1 : glowScale;
-          assert.equal(w, Math.min(dw, Math.max(1, Math.ceil(def.w * target))), def.id);
-          assert.equal(h, Math.min(dh, Math.max(1, Math.ceil(def.h * target))), def.id);
+          const capW = t === albedo ? albCapW : dw, capH = t === albedo ? albCapH : dh;
+          assert.equal(w, Math.min(capW, Math.max(1, Math.ceil(def.w * target))), def.id);
+          assert.equal(h, Math.min(capH, Math.max(1, Math.ceil(def.h * target))), def.id);
         }
         // 模拟 GPU 的单精度 UV，验证每一级的双线性采样范围均在本图块内。
         for (const [a, b, size, start, end] of [[uv.u0, uv.u1, t.w, slot[0], slot[2]], [uv.v0, uv.v1, t.h, slot[1], slot[3]]]) {
@@ -161,13 +182,13 @@ async function validate(scale, limit, glowScale = scale) {
   }
   if (limit === 4096) {
     const area = t => t.w * t.h * t.layers;
-    // 按实际纹素计费。1.5 倍的两层矩形总面积仍须小于单层 4096²。
+    // 按实际纹素计费（含纸龙高精近景分件）。
     if (scale === 1.25) assert.ok(area(glow) <= 4_800_000);
-    if (scale === 1.5) assert.ok(area(albedo) <= 4096 ** 2);
-    if (scale === 2.5) assert.ok(area(albedo) <= 35_500_000);
+    if (scale === 1.5) assert.ok(area(albedo) <= 25_000_000);
+    if (scale === 2.5) assert.ok(area(albedo) <= 43_000_000);
     if (glowScale === 1) assert.ok(area(glow) <= 2048 ** 2);
     for (const t of [albedo, glow]) assert.ok(area(t) < t.used.size * ATLAS_CELL ** 2 * 1.08, '图集空隙超预算');
-    assert.ok(uploads <= 190, '图集上传批次超预算');
+    assert.ok(uploads <= 200, '图集上传批次超预算');
   }
   const dims = t => `${t.w}×${t.h}×${t.layers}`;
   console.log(limit, scale, glowScale, dims(albedo), dims(glow), `${(bytes / 2 ** 20).toFixed(1)} MiB`, `${uploads} 次上传`);

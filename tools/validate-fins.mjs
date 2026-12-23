@@ -44,7 +44,7 @@ function begin(y, shoot, rescued=5) {
   return {w,p,input,fins,tick};
 }
 
-// 同一列的亮鳍吃足伤害。换边时另一侧恢复鳍甲，画笔始终可穿甲。
+// 同一列的鳍吃更高倍率；抬鳍出招或引雷卸甲后亮起并吃足额外伤害，画笔始终可穿甲。
 {
   const {w,p,fins,tick}=begin(850,false,0);
   assert.match(w.hud(60).boss.hint,/鳍下/);
@@ -53,13 +53,20 @@ function begin(y, shoot, rescued=5) {
     tick();
     for(const fin of fins){
       const aimed=fin===target, hp=fin.hp;
-      assert.equal(fin.tint[0]>1,aimed);
+      assert.equal(fin.tint[0]>1,false);
       w.damage(fin,10,fin.x,fin.y,true,'red');
-      assert.equal(hp-fin.hp,aimed?10:6);
+      assert.ok(Math.abs((hp-fin.hp)-(aimed?7.3:4.3))<1e-6);
       const before=fin.hp;
       w.damage(fin,10,fin.x,fin.y,true,'ink');
       assert.equal(before-fin.hp,10);
     }
+    target.data.cue='finWave';
+    tick();
+    assert.equal(target.tint[0]>1,true);
+    const cueHp=target.hp;
+    w.damage(target,10,target.x,target.y,true,'red');
+    assert.ok(Math.abs((cueHp-target.hp)-12.5)<1e-6);
+    target.data.cue=undefined;
   }
 }
 
@@ -73,14 +80,20 @@ function begin(y, shoot, rescued=5) {
 function fight(y, chase) {
   const {w,p,input,fins,tick}=begin(y,true);
   let pen, frame=0;
-  while(frame<900 && w.fightingBoss && w.bossE.hp>0 && p.alive && !p.deathbombT){
-    if(chase && frame%6===0){
-      const target=fins.find(n=>!n.dead);
+  while(frame<1500 && w.fightingBoss && w.bossE.hp>0 && p.alive && !p.deathbombT){
+    if(chase && frame%3===0){
+      const target=fins.find(n=>!n.dead && (n.data.cue || n.data.exposed)) ?? fins.find(n=>!n.dead);
       if(!target)break;
       const {x,y}=target;
-      input.axisX=Math.abs(p.x-x)>22 ? Math.sign(x-p.x) : 0;
-      // 每侧只画一次。后续交给站位、普通射击和援雷。
-      if(!pen && target.data.lastSealedAt===undefined && w.brush.pointerDown(1,x,y+75))pen={x,y,i:0};
+      const pillar=w.enemies.find(e=>!e.dead && e.data.cue==='lightning');
+      const goalX=pillar && pillar.data.weakWeapon==='red'
+        ? (pillar.x<450 ? pillar.x+64 : pillar.x-64)
+        : x;
+      input.axisX=Math.abs(p.x-goalX)>14 ? Math.sign(goalX-p.x) : 0;
+      const needsSeal=target.data.lastSealedAt===undefined
+        || (target.data.wave && !(target.data.lastSealedAt>=target.data.wave.start));
+      // 抬鳍或初次开场各圈封一次，亮红雷柱时横移引雷，后续交给站位、普通射击和截浪引雷。
+      if(!pen && !pillar && needsSeal && w.brush.pointerDown(1,x,y+75))pen={x,y,i:0};
     }
     if(pen){
       const t=++pen.i/26;
