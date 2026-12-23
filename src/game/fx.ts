@@ -47,13 +47,12 @@ export class FxSystem implements Fx {
   density = 1;
   shakeEnabled = true;
   private readonly motion = matchMedia('(prefers-reduced-motion: reduce)');
-  private low: ParticleSystem;
-  private high: ParticleSystem;
 
-  constructor(readonly r: Renderer, readonly audio: GameAudio, readonly rng: Rng) {
-    this.low = r.partLow;
-    this.high = r.partHigh;
-  }
+  constructor(readonly r: Renderer, readonly audio: GameAudio, readonly rng: Rng) {}
+
+  // 标题先于战场资源打开，粒子层到开战时才存在，所以用时再取。
+  private get low() { return this.r.partLow; }
+  private get high() { return this.r.partHigh; }
 
   private n(count: number): number {
     return Math.round(count * this.density);

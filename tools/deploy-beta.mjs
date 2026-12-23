@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { buildRevision } from './build-revision.mjs';
 
-const site = 'https://beta.inkskycraft.pages.dev/';
+const site = 'https://inksky-beta.ztmdsbt.site/';
 const root = new URL('../', import.meta.url);
 function run(name, command, args) {
   const r = spawnSync(command, args, { cwd: root, encoding: 'utf8', shell: process.platform === 'win32' });

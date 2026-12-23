@@ -129,6 +129,10 @@ export class Renderer {
   playCss: Rect = { x: 0, y: 0, w: 1, h: 1 };
   renderScale = 1;
   onResize: (() => void) | null = null;
+  /** 战场资源是否备齐。标题菜单先于它打开，此前只有画幅尺寸可用。 */
+  ready = false;
+  /** 泼墨贴图还在路上。开战不等它，只是暂不响应泼墨键。 */
+  mantraLoading = true;
   /** 触控时缩进画幅，逻辑坐标、指针与渲染仍共用 playCss。 */
   playInsets?: (w: number, h: number) => { bottom: number; margin: number };
 
@@ -163,10 +167,9 @@ export class Renderer {
     this.shotPos[o + 1] = y;
   }
 
-  async init(settings: Settings, onProgress: (p: number) => void, extraSprites?: SpriteDef[]): Promise<void> {
+  async init(onProgress: (p: number) => void, extraSprites?: SpriteDef[]): Promise<void> {
     const gl = this.gl;
-    this.renderScale = settings.renderScale;
-    this.quality = settings.quality;
+    window.addEventListener('resize', () => this.resize());
     const pxPerUnit = (window.innerHeight * (window.devicePixelRatio || 1)) / PLAY_H;
     this.texScale = Math.min(2.5, Math.max(1.25, Math.ceil(pxPerUnit * 4) / 4));
     // 高像素密度触屏的柔光以战场逻辑分辨率绘制；机体、题字和碰撞仍用原精度。
@@ -179,8 +182,8 @@ export class Renderer {
     this.gorge = new PaintedGorge(gl, this.atlas);
     this.bullets = new BulletRenderer(gl);
     this.ribbons = new RibbonRenderer(gl);
-    const ultra = settings.quality === 'ultra';
-    this.fluid = new Fluid(gl, settings.quality);
+    const ultra = this.quality === 'ultra';
+    this.fluid = new Fluid(gl, this.quality);
     this.post = new Post(gl);
     this.partLow = new ParticleSystem(gl, PARTICLES[this.quality]);
     this.partHigh = new ParticleSystem(gl, PARTICLES[this.quality] * 2);
@@ -221,9 +224,12 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     onProgress(0.92);
     // 仅先编译标题背景，其余 3D 关卡背景在空闲时逐个分帧预编译，大幅缩短首屏启动卡顿
     this.bgProgs('title');
+    this.ready = true;
     this.resize();
-    window.addEventListener('resize', () => this.resize());
-    await this.spell.loaded;
+    this.setBackground(this.bgId);
+    // 等待期间可能在设置里换过画质。
+    if (this.compactGlow) await this.atlas.setGlowScale(this.glowScale());
+    this.spell.loaded.then(() => { this.mantraLoading = false; }, e => console.warn('泼墨贴图加载失败', e));
     onProgress(1);
     const rest = Object.keys(BACKGROUNDS).filter((id) => id !== 'title');
     const warm = () => {
@@ -256,6 +262,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
   }
 
   setBackground(id: string): void {
+    if (!this.ready) { this.bgId = id; return; }
     if (id !== this.bgId) {
       // 三幕共用一张纹理，切关时丢弃旧请求。加载中和离线时保留纸墨底。
       this.panoramaReady = false;
@@ -305,6 +312,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
   setQuality(q: 'high' | 'ultra'): void {
     if (q === this.quality) return;
     this.quality = q;
+    if (!this.ready) return;
     this.fluid.setQuality(q);
     this.partLow.setCapacity(PARTICLES[q]);
     this.partHigh.setCapacity(PARTICLES[q] * 2);
@@ -338,6 +346,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
       x: Math.round(this.playCss.x * dpr), y: Math.round(this.playCss.y * dpr),
       w: Math.round(pw * dpr), h: Math.round(ph * dpr),
     };
+    if (!this.ready) { this.onResize?.(); return; }
     this.scene.resize(this.playPx.w, this.playPx.h);
     this.post.resize(this.playPx.w, this.playPx.h);
     this.elemental?.resize(this.playPx.w, this.playPx.h);

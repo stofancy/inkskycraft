@@ -30,7 +30,7 @@ let cover: ReturnType<typeof bootScreen>;
 async function boot(): Promise<void> {
   const paper = q.get('paper') === '1' || import.meta.env.VITE_PAPER === '1';
   cover = bootScreen(paper);
-  cover.progress(.04);
+  cover.progress(.6);
   const canvas = document.getElementById('gl') as HTMLCanvasElement;
   const uiRoot = document.getElementById('ui') as HTMLElement;
   const settings = loadSettings();
@@ -44,13 +44,23 @@ async function boot(): Promise<void> {
     if (Date.now() - last > 5000) { sessionStorage.setItem('inksky.reload', String(Date.now())); location.reload(); }
   });
   const r = new Renderer(canvas);
+  r.quality = settings.quality;
+  r.renderScale = settings.renderScale;
 
   let game: Game | null = null;
+  // 战场还没备齐时先记下玩家的选择，备齐后立即开局。
+  let pending: (() => void) | undefined;
+  const begin = (start: () => void) => {
+    if (r.ready && !loading) return start();
+    pending = start;
+    cover.cover();
+  };
+  let loading = true;
   const events = {
-    onStart: (resume?: import('./game/journey').Journey) => game?.onStart(resume),
-    onRaceStart: () => game?.onRaceStart(),
-    onNineStart: (seed: number) => game?.onNineStart(seed),
-    onTestStart: (options: import('./game/test-options').TestRunOptions) => game?.onTestStart(options),
+    onStart: (resume?: import('./game/journey').Journey) => begin(() => game?.onStart(resume)),
+    onRaceStart: () => begin(() => game?.onRaceStart()),
+    onNineStart: (seed: number) => begin(() => game?.onNineStart(seed)),
+    onTestStart: (options: import('./game/test-options').TestRunOptions) => begin(() => game?.onTestStart(options)),
     onPause: () => game?.onPause(),
     onResume: () => game?.onResume(),
     onQuitToTitle: () => game?.onQuitToTitle(),
@@ -64,7 +74,6 @@ async function boot(): Promise<void> {
     onMenuSound: (k: 'move' | 'ok' | 'back') => game?.onMenuSound(k),
   };
   ui.mount(uiRoot, events);
-  ui.screen('loading');
   const touch = navigator.maxTouchPoints > 0 ? new TouchControls(uiRoot.querySelector('.ik')!, input) : null;
   if (touch) r.playInsets = (w, h) => touch.layout(w, h);
   const layout = () => ui.layout(r.playCss, { w: window.innerWidth, h: window.innerHeight - (touch?.bottom ?? 0) });
@@ -76,7 +85,6 @@ async function boot(): Promise<void> {
   if (q.has('stage')) unlock();
 
   const extraSprites = import.meta.env.MODE !== 'offline' && q.get('pipeline') === '1' ? (await import('./art/sprites_pipeline')).PIPELINE_SPRITES : undefined;
-  await r.init(settings, p => cover.progress(.04 + .96 * p), extraSprites);
   // 试点期间把版本写在标题页角落，换机器试玩时一眼能对上是哪一版。
   if (typeof __INK_REVISION__ === 'string') {
     const tag = document.createElement('div');
@@ -85,11 +93,32 @@ async function boot(): Promise<void> {
     document.body.append(tag);
     setInterval(() => { tag.hidden = !!game && game.state !== 'title'; }, 500);
   }
-  layout();
-  console.info('GPU:', r.gpuName());
-
+  r.resize();
   game = new Game(r, audio, ui, input, settings, debug);
-  (window as unknown as { __game: Game }).__game = game;
+  if (debug.stage === undefined) {
+    game.toTitle();
+    let polled = 0;
+    const lobby = (now: number) => {
+      if (!loading) return;
+      if (now - polled > 15) {
+        polled = now;
+        input.poll();
+        if (!pending) ui.menuInput(input);
+      }
+      requestAnimationFrame(lobby);
+    };
+    requestAnimationFrame(lobby);
+    await cover.titleReady();
+    cover.open();
+  }
+  cover.progress(0);
+  cover.fetchMantra();
+  await r.init(p => cover.progress(p), extraSprites);
+  loading = false;
+  console.info('GPU:', r.gpuName());
+  // 调试入口等泼墨贴图也到齐才开放，脚本拿到的始终是完整状态。
+  const ready = game;
+  void r.spell.loaded.finally(() => { (window as unknown as { __game: Game }).__game = ready; });
 
   // 指针直接落在画面上，键盘和手柄沿战机轨迹落笔。
   const brush = game.world.brush;
@@ -138,8 +167,6 @@ async function boot(): Promise<void> {
       for (let i = 0; i < debug.skip * 60 && game.state === 'playing'; i++) w.tick(1 / 60);
       w.debugAuto = !!debug.bot;
     }
-  } else {
-    game.toTitle();
   }
   if (q.get('pipeline') === '1') {
     const { installAnimationScene } = await import('../tools/anim-scene');
@@ -224,8 +251,8 @@ async function boot(): Promise<void> {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
-  // 直接进战斗的调试入口不等标题画。
-  void cover.open(game.state !== 'title');
+  pending?.();
+  cover.open();
 }
 
 boot().catch((e) => {
