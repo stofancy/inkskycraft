@@ -7,6 +7,7 @@ import type { KunFight, Gun, House } from './boss-kun-fight';
 import type { Nail, Point } from './boss-kun-chain';
 import { BODY_W, SEA, halfAt, project, sunk } from './boss-kun-rig';
 import { PI, clamp01, mix, smooth } from './boss-kit';
+import { drawSun } from './boss-peng-draw';
 
 const DIR='art/bosses/ch3/kun/', PENG_ARENA='art/bosses/ch3/peng/arena.webp';
 const PLATE:Record<string,[number,number]>={city:[170,200]};
@@ -426,16 +427,20 @@ export function drawKun(r:Renderer,b:KunFight) {
   if(b.throat>.03) lamps.push({x:b.mouth.x,y:b.mouth.y,radius:1150,color:b.suck<0?[2.2*b.throat,2*b.throat,1.5*b.throat]:[.25*b.throat,1.5*b.throat,1.75*b.throat]});
   for(const s of b.shells) { const c=shellAt(s,t); lamps.push({x:c.x,y:c.y,radius:190,color:[1.6,.75,.2]}); }
   if(b.morph>0) { const k=Math.sin(clamp01(b.morph)*PI); lamps.push({x:450,y:300,radius:1000,color:[1.3*k,1*k,.45*k]}); }
+  // 鹏一开场太阳就在这个位置。鳞褪完时让它从云后亮起来，换首领那一帧光才不会跳。
+  const sun=smooth((b.morph-.5)/.4);
+  if(sun>0) lamps.push({x:706,y:206,radius:760,color:[.71*sun,.43*sun,.14*sun]});
   const d=b.dusk, dawn=smooth(b.morph);
   r.arena={
     image:DIR+'arena.webp', next:b.morph>=0?PENG_ARENA:undefined, mix:smooth((b.morph-.3)/.55),
     t, scroll:b.scroll, opacity:b.show, billow:b.billow, windY:mix(b.flow*.5,120,dawn), windX:mix(9,34,dawn), shiftX:(450-w.player.x)*.03*dawn,
-    ambient:[mix(mix(.94,.5,d),.8,dawn),mix(mix(.97,.62,d),.86,dawn),mix(mix(1,.76,d),.95,dawn)], fog:b.fog, fogColor:[mix(.66,.86,dawn),mix(.75,.92,dawn),mix(.8,1,dawn)],
+    ambient:[mix(mix(.94,.5,d),.8,dawn),mix(mix(.97,.62,d),.86,dawn),mix(mix(1,.76,d),.95,dawn)], fog:mix(b.fog,.2,sun), fogColor:[mix(.66,.86,dawn),mix(.75,.92,dawn),mix(.8,1,dawn)],
     lamps, rings:b.rings,
     blockers:b.houses.filter(h=>h.goneAt===Infinity).map(h=>({x:h.x,y:h.y,r:46*h.size})),
   };
   if(b.show<=0) return;
   if(!(w.t>0)) return;
+  if(sun>0) drawSun(r,706,206,1,0,t,sun);
   puffs(m,r,b,false);
   if(b.tether) {
     const n=b.tether;
