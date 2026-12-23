@@ -7,7 +7,7 @@ import type { Peak } from '../stages/paper-peaks';
 import { paperSkin, depthAt, ease as smooth, ivory } from './dragon-skin';
 import { bequeath } from './dragon-ward';
 import { crown } from './dragon-crown';
-import { dab, awaken, splitScroll, twinFire, looseSeals } from './dragon-wind';
+import { dab, awaken, splitScroll, inferno, pearl, looseSeals } from './dragon-wind';
 
 function scatter(r:Renderer,b:PaperBattle,p:Enemy,at:number) {
   const t=b.w.t-b.burning-at*.176-.105;
@@ -125,7 +125,7 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
 
 /** 折面版没有三维山峰，用原来的浮岛画片顶替。 */
 /** 一座石峰。越打裂口越长，石心的火从缝里透出来；打断后沿裂口散成几大块。 */
-function island(r:Renderer,b:PaperBattle,p:Peak) {
+function island(r:Renderer,b:PaperBattle,p:Peak,show=1) {
   const m=r.relief, t=b.w.t, age=t-p.brokenAt, {w,h}=p.part.info, flip=p.part.mirror?-1:1;
   const hurt=1-p.hp/p.maxHp, hit=Math.max(0,1-(t-p.hitAt)*7), shake=hit*(1+4*hurt)*Math.sin(t*71);
   if(age>=0) {
@@ -135,9 +135,11 @@ function island(r:Renderer,b:PaperBattle,p:Peak) {
       m.point(u,v,(u-.5)*w*flip,(v-.5)*h,30*Math.sin(u*Math.PI),.14*Math.max(0,1-age*3),.05*Math.max(0,1-age*3),0)));
     return;
   }
-  m.pose(p.x+shake,p.y,0,p.size,[.93,1.06,1.08],1,.05*hit);
-  m.grid(p.part.info,p.kind,8,8,(u,v)=>m.point(u,v,(u-.5)*w*flip,(v-.5)*h,30*Math.sin(u*Math.PI)));
-  if(hurt<.08) return;
+  // 被火燎过的山发红。刚从江底顶上来的先露一个尖。
+  const up=b.harbor.peaks.grown(p), scorch=b.inferno?.blast?.3:0;
+  m.pose(p.x+shake,p.y+(1-up)*h*.42*p.size,0,p.size,[.93+scorch,1.06,1.08-scorch],show*Math.min(1,up*3),.05*hit);
+  m.grid(p.part.info,p.kind,8,8,(u,v)=>m.point(u,v,(u-.5)*w*flip*(.6+.4*up),(v-.5)*h*up,30*Math.sin(u*Math.PI)));
+  if(hurt<.08 || show<1) return;
   const stock=r.atlas.get('pd-xuan');
   for(let i=0;i<4;i++) {
     const grow=clamp(hurt*1.5-i*.16,0,1);
@@ -167,8 +169,8 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
   const dive=b.plunge;
   const zoom=reduced?1:1+1.14*fly;
   const shock=b.landedAt ? Math.max(0,1-(t-b.landedAt)*3) : 0;
-  const print=first?1-peel+1-clamp((intro-.036)/.084,0,1):0;
-  const entrance=first?Math.min(1,.104*smooth(intro/.067)+Math.max(0,intro-.157)*1.51):intro*1.35;
+  const print=first?1-peel+1-b.unroll:0;
+  const entrance=first?Math.min(1,.104*smooth(b.unroll)+Math.max(0,intro-.157)*1.51):intro*1.35;
   const settle=defeated?smooth((exit-1.52)/1.15):0;
   // 等传招的画卷铺开，再悄悄接回晓山。泼墨尚未收势时也留在峡谷。
   const opacity=1-smooth((transfer-.24)/.51);
@@ -177,7 +179,7 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
     opacity,tremor:shock*motion,travel:b.harbor.peaks.travelled};
   if(h.dead) return;
   const seat=b.perch && b.perch.state!=='fall' ? b.perch.peak : undefined;
-  for(const p of b.harbor.peaks.list) if(p!==seat || !b.spine.p.length) island(r,b,p);
+  for(const p of b.harbor.peaks.list) if(p!==seat || !b.spine.p.length) island(r,b,p,first?smooth((intro-.3)*4):1);
   if(!b.spine.p.length) return;
   const m=r.relief;
   if(b.cord?.cut===Infinity) {
@@ -212,6 +214,7 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
   if(first && intro<.357) awaken(r,b);
   splitScroll(r,b);
   looseSeals(r,b);
-  twinFire(r,b);
+  inferno(r,b);
+  pearl(r,b);
   if(defeated && exit>0) bequeath(r,t,exit,b.w.player,reduced);
 }

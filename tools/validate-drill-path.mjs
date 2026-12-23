@@ -297,54 +297,35 @@ assert(sparrowWings().every(n => n.hp === n.maxHp));
 assert(cue('swordSweep').data.sweep.end > 0);
 console.log('铜雀桥工拆桩、残翼、挥剑方向和独立演武通过');
 
-// 打下第一招伸来的爪。第二招应改用其他爪钩船，第三招保留此前拖船造成的损伤。
+// 打下第一招伸来的爪。下一段应改用其他爪钩船。云梭没有船甲，重练时总是自由身。
 const dragon = () => w.bossE?.data.paperBattle;
-for (const phase of [2, 3]) {
+{
+  const phase = 2;
   enter(1, 'SERPENT');
-  until(() => dragon()?.warning && dragon().claw);
+  // 开场对白加上小满自己落笔，最长约 36 秒。
+  until(() => dragon()?.warning && dragon().claw, 2800);
   const index = dragon().claws.findIndex(a => a.part === dragon().claw);
   circle(dragon().claw, 78);
   until(() => dragon()?.phase === 2, Math.ceil((w.bossPhaseLimit+4)*60));
-  if (phase === 3) {
-    // 错过前两次钩船，之后横划截链。全程放任拖拽会沉到零甲，无法再验证重练回滚。
-    const harbor = dragon().harbor;
-    until(() => harbor.durability <= 44);
-    until(() => {
-      if (dragon()?.phase === 3) return true;
-      const c = harbor.chain;
-      if (c?.hooked && c.cut === Infinity) {
-        const [x,y] = c.line.slice(12,14);
-        assert(w.brush.pointerDown(1, x-140, y+15));
-        w.brush.pointerMove(1, x+140, y-15, true);
-      }
-      return false;
-    }, Math.ceil((w.bossPhaseLimit+4)*60));
-  }
-  const {durability, ship} = dragon().harbor;
-  const tint = [...ship.tint];
-  if (phase === 3) assert(durability > 0 && durability < 100, '先漏钩再截链应留有受损的船甲');
   drill(() => {
     until(() => dragon()?.phase === phase);
     const {harbor, claws} = dragon();
-    assert.equal(harbor.durability, durability);
-    assert.deepEqual(harbor.ship.tint, tint);
-    if (phase === 2) {
-      assert.equal(claws[index].part.parent, null);
-      assert.equal(claws.filter(a => a.part.parent).length, 3);
-      until(() => harbor.chain?.hooked);
-      assert.notEqual(harbor.chain.claw, claws[index].part);
-    }
+    assert.equal(harbor.captive, null);
+    assert.equal(claws[index].part.parent, null);
+    assert.equal(claws.filter(a => a.part.parent).length, 3);
+    until(() => harbor.chain?.hooked);
+    assert.notEqual(harbor.chain.claw, claws[index].part);
   }, () => {
-    // 让这招再伤一次船甲，重练不能取失手那一刻的耐久。
-    until(() => dragon().harbor.durability < durability, 800);
+    // 放任它把云梭抓走，重练时船应该回来了。
+    until(() => dragon().harbor.captive, 1500);
     assert.equal(dragon().phase, phase);
   });
 }
 direct(1, 'SERPENT');
-until(() => dragon()?.phase === 2);
-assert.equal(dragon().harbor.durability, 100);
+until(() => dragon()?.phase === 2, 2800);
+assert.equal(dragon().harbor.captive, null);
 assert(dragon().claws.every(a => a.part.parent));
-console.log('纸龙落爪、钩船与查封令船甲和独立演武通过');
+console.log('纸龙落爪、夺船和独立演武通过');
 
 // 金灯两岸可以任意漏一枚。故意不射塔心，分清落印造成的伤害和少掉的水幕。
 for (const mask of [0, 1, 2, 3]) {

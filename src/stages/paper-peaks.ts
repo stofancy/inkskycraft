@@ -13,9 +13,12 @@ export interface Peak {
   held: boolean;
   hitAt: number; hitX: number; hitY: number;
   brokenAt: number; push: number;
+  /** 从江底顶上来的时刻。随江面漂来的没有这一段。 */
+  risenAt: number;
 }
 
 export const PEAK_SPEED = 56;
+const GROW = .7;
 // 左右错开，中路不连着来，玩家总能找到一条直飞的路。
 const LANES = [205, 684, 452, 168, 640, 300, 742, 470];
 const GAP = 355;
@@ -26,6 +29,9 @@ export class PaperPeaks {
   travelled = 0;
   blocked = 0;
   halted = false;
+  /** 江水走多快。纸龙缠住山或吸气时，整条江都跟着慢下来。 */
+  want = PEAK_SPEED;
+  speed = PEAK_SPEED;
   private step = 0;
   private born = 0;
 
@@ -33,9 +39,9 @@ export class PaperPeaks {
     for (const y of [905, 560, 205, -150]) this.raise(y);
   }
 
-  private raise(y: number) {
+  private raise(y: number, at?: number) {
     const { w } = this, n = this.step++;
-    const x = clamp(LANES[n % LANES.length] + (w.rng.next() - .5) * 70, 130, 770);
+    const x = at ?? clamp(LANES[n % LANES.length] + (w.rng.next() - .5) * 70, 130, 770);
     const size = 1.52 + .28 * w.rng.next();
     const part = w.spawn({ sprite: 'pd-island', hp: 1, invulnerable: true, noCollide: true, ground: true, hits: [[0, 10, 72]] }, x, y);
     part.data.decorative = true;
@@ -44,13 +50,15 @@ export class PaperPeaks {
     part.scaleX = part.scaleY = size;
     part.mirror = n % 2 === 1;
     const p: Peak = { part, x, y, rx: 68 * size, ry: 84 * size, size, kind: n % 3, seed: w.rng.next() * 6.28,
-      hp: 30, maxHp: 30, held: false, hitAt: -Infinity, hitX: x, hitY: y, brokenAt: Infinity, push: 0 };
+      hp: 30, maxHp: 30, held: false, hitAt: -Infinity, hitX: x, hitY: y, brokenAt: Infinity, push: 0, risenAt: at === undefined ? -Infinity : w.t };
     this.list.push(p);
-    this.born = this.travelled - (y + 190);
+    if (at === undefined) this.born = this.travelled - (y + 190);
+    return p;
   }
 
   tick() {
-    const { w } = this, dy = this.halted ? 0 : PEAK_SPEED * w.dt;
+    const { w } = this, dy = this.halted ? 0 : this.speed * w.dt;
+    this.speed += (this.want - this.speed) * (1 - Math.exp(-w.dt * 2.4));
     this.travelled += dy;
     // 碎得多了就补得勤些，场上总有能躲的峰。
     const standing = this.list.filter(p => p.brokenAt === Infinity).length;
@@ -69,14 +77,29 @@ export class PaperPeaks {
 
   /** 纸龙挑一座还在上半屏、站得住的峰。 */
   perchable(x: number): Peak | undefined {
-    return this.list.filter(p => p.brokenAt === Infinity && p.y > 20 && p.y < 315)
-      .sort((a, b) => Math.abs(a.y - 190) + .25 * Math.abs(a.x - x) - Math.abs(b.y - 190) - .25 * Math.abs(b.x - x))[0];
+    return this.list.filter(p => p.brokenAt === Infinity && p.y > 90 && p.y < 390)
+      .sort((a, b) => Math.abs(a.y - 280) + .25 * Math.abs(a.x - x) - Math.abs(b.y - 280) - .25 * Math.abs(b.x - x))[0];
   }
 
-  /** 从 from 往下看，玩家身前还有没有能躲的峰。 */
-  shelter(from: number) {
-    return this.list.some(p => p.brokenAt === Infinity && !p.held && p.y > from + 150 && p.y < 980);
+  /** 能躲火的峰：身后还留得出一架机身的位置。 */
+  shelters(from: number) {
+    return this.list.filter(p => p.brokenAt === Infinity && !p.held && p.y > from + 165 && p.y < 860);
   }
+
+  /** 龙吼把江底的石头震起来。场上不够躲时才补。 */
+  quake(from: number, near: number) {
+    const have = this.shelters(from);
+    for (let n = have.length; n < 2; n++) {
+      const side = have.length ? (have[0].x < 450 ? 640 : 260) : near < 450 ? 250 : 650;
+      const p = this.raise(650 + 90 * n, clamp(side + (this.w.rng.next() - .5) * 60, 150, 750));
+      have.push(p);
+      this.w.fx.burst(p.x, p.y + 90, 26, 260, [.72, .86, .84], .8);
+      this.w.sfx('explode_s', { vol: .6, pan: (p.x - 450) / 570 });
+    }
+  }
+
+  /** 从江底顶上来时先冒一个尖。 */
+  grown(p: Peak) { const k = clamp((this.w.t - p.risenAt) / GROW, 0, 1); return 1 - (1 - k) ** 3; }
 
   hold(p: Peak, hp: number, hurt: (amount: number, x: number, y: number) => void) {
     p.held = true;
@@ -141,7 +164,7 @@ export class PaperPeaks {
   crash(x: number, y: number, r: number) {
     for (const p of this.list) {
       if (p.brokenAt !== Infinity || p.held || p.y < 40) continue;
-      if (((x - p.x) / (p.rx * .8 + r)) ** 2 + ((y - p.y) / (p.ry * .8 + r)) ** 2 < 1) this.shatter(p, x);
+      if (((x - p.x) / (p.rx * .8 + r)) ** 2 + ((y - p.y) / (p.ry * .8 + r)) ** 2 < 1) { this.shatter(p, x); return p; }
     }
   }
 

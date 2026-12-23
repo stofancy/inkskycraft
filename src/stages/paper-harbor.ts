@@ -1,4 +1,4 @@
-// 云梭随朱雀留出的航道飞行。石峰挡住纸龙的弹，龙头、爪和甩尾会把它撞碎。
+// 云梭自己会找地方躲，也会抛绳帮忙。它不掉血，只会被抓走；抓走了还能抢回来。
 import type { Enemy } from '../game/enemy';
 import type { G } from '../game/api';
 import type { World } from '../game/world';
@@ -54,7 +54,11 @@ export class PaperHarbor {
   readonly ship:Enemy;
   readonly peaks:PaperPeaks;
   chain:Chain | null = null;
-  durability = 100;
+  /** 抓着云梭的那只爪。船还在它手里，就帮不上忙。 */
+  captive: Enemy | null = null;
+  freedAt = -9;
+  /** 下一关按两面帆还是一面帆算。 */
+  get durability() { return this.captive ? 45 : 100; }
   private seen:readonly number[];
   nextHook = 0;
   private lastX = 260;
@@ -77,12 +81,21 @@ export class PaperHarbor {
 
   coverOnLine(x:number,y:number,x1:number,y1:number) { return this.peaks.onLine(x,y,x1,y1); }
   get block() { return this.peaks.block; }
-  crash(x:number,y:number,r:number) { this.peaks.crash(x,y,r); }
+  crash(x:number,y:number,r:number) { return this.peaks.crash(x,y,r); }
 
-  tick() {
+  /** goal 是这会儿该去的地方：火来了躲山后，珠子掉了去珠子下面。 */
+  tick(goal?:{x:number;y:number}) {
     const {ship,w} = this;
     this.peaks.tick();
     const c = this.chain;
+    const held = this.captive;
+    if (held && !held.parent) this.release();
+    if (this.captive) {
+      const k = 1-Math.exp(-w.dt*9), at = held!.local(0,58);
+      ship.x += (at.x-ship.x)*k; ship.y += (at.y-ship.y)*k;
+      ship.angle = Math.sin(w.t*7)*.16;
+      return;
+    }
     if (c && c.cut === Infinity && c.hooked) {
       const dx = c.claw.x-ship.x, dy = c.claw.y-ship.y;
       const len = Math.hypot(dx,dy)||1;
@@ -92,8 +105,8 @@ export class PaperHarbor {
       c.tow = Math.min(1,c.tow+w.dt/(6.6*w.difficulty.warn));
     } else {
       const {player:p} = w;
-      this.lastX = approach(this.lastX,clamp(p.x*.6-32,105,670),3.7,w.dt);
-      this.lastY = approach(this.lastY,clamp(p.y*.52+386,715,1060),3.7,w.dt);
+      this.lastX = approach(this.lastX,goal?.x ?? clamp(p.x*.6-32,105,670),3.7,w.dt);
+      this.lastY = approach(this.lastY,goal?.y ?? clamp(p.y*.52+386,715,1060),3.7,w.dt);
       ship.x = approach(ship.x,this.lastX,3.5,w.dt);
       ship.y = approach(ship.y,this.lastY,3.5,w.dt);
       if (c && w.t-c.cut>.6) this.chain = null;
@@ -101,28 +114,27 @@ export class PaperHarbor {
     ship.angle = Math.sin(w.t*2)*.04;
   }
 
-  hurt(amount:number) {
-    if (!this.durability) return;
-    const wings = cloudWings(this.durability);
-    this.durability = Math.max(0,this.durability-amount);
-    if (cloudWings(this.durability)<wings)
-      this.w.ui.popup(clamp(this.ship.x,172,728),this.ship.y-70,'船甲受损 · 剩一面帆','info');
-    this.ship.flash = amount>1 ? .8 : .27;
-    this.ship.tint = this.durability ? [1,.8,.76] : [.7,.58,.55];
-    this.w.fx.burst(this.ship.x,this.ship.y,amount>1 ? 22 : 5,155,[1.8,.58,.22]);
-    if (amount>1 || !this.durability) this.w.sfx('counter_fail');
+  private capture(claw:Enemy) {
+    const {w,ship} = this;
+    this.captive = claw;
+    ship.flash = .6;
+    w.journal.event('云梭被抓');
+    w.fx.burst(ship.x,ship.y,18,170,[1.8,.58,.22]);
+    w.sfx('boss:paper_grab');
   }
 
-  repair(amount:number, byStamp = false) {
-    const before = this.durability;
-    this.durability = Math.min(100,before+amount);
-    this.ship.tint = [1,1,1];
-    const restored = cloudWings(this.durability)>cloudWings(before);
-    if (restored || byStamp) {
-      const text = restored ? '补好船甲 · 两面青帆' : '圈印补甲 +' + (this.durability-before);
-      this.w.ui.popup(clamp(this.ship.x,172,728),this.ship.y-70,text,'chain');
-    }
-    this.w.fx.shockwave(this.ship.x,this.ship.y,115,5,.42);
+  /** 龙一吃痛就撒手，船掉头飞回来。 */
+  release() {
+    const {w,ship} = this;
+    if (!this.captive) return;
+    this.captive = null;
+    this.freedAt = w.t;
+    this.lastX = ship.x; this.lastY = ship.y;
+    ship.flash = .5;
+    w.journal.event('夺回云梭');
+    w.fx.burst(ship.x,ship.y,20,190,[.4,1.7,1.3]);
+    w.fx.shockwave(ship.x,ship.y,115,5,.42);
+    w.sfx('extend',{vol:.5});
   }
 
   cast(f:PaperMotion,claw:Enemy) {
@@ -163,8 +175,8 @@ export class PaperHarbor {
     // 挂钩必须由真实交互解开。追着龙首开火、灼烧和连带伤害不再替玩家割断绳索。
     if (cut || claw.hp<=0) this.cut(f,true);
     else if (c.tow>=1) {
-      this.hurt(28);
       this.cut(f,false);
+      this.capture(claw);
     }
   }
 
@@ -174,14 +186,13 @@ export class PaperHarbor {
     const w = this.w;
     c.cut = w.t;
     f.head.data.paperPen = undefined;
-    this.nextHook = w.t+5.65;
-    w.journal.event(won ? c.claw.hp<=0 ? '破爪松钩' : '横断锁链' : '云梭受损');
+    this.nextHook = w.t+13;
+    w.journal.event(won ? c.claw.hp<=0 ? '破爪松钩' : '横断锁链' : '锁链收紧');
     if (won) {
       f.recoil();
       w.clearBullets(true);
       w.sfx('boss:paper_cut',{take:1});
       w.fx.burst(c.line[12],c.line[13],26,185,[1.8,1.4,.6]);
-      this.repair(10);
     }
     f.unhook();
   }

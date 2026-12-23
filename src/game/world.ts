@@ -1716,7 +1716,7 @@ export class World implements G {
     e.phaseLock = true;
     this.bossPhaseT = 0;
     this.bossPhaseLimit = opts.time ?? 60;
-    if (opts.name) this.ui.caption('', opts.name, 2.5);
+    if (opts.name && !e.data.paperBattle) this.ui.caption('', opts.name, 2.5);
     this.journal.open(e, opts.name ?? '');
     const scope = new Scope(e.scope);
     scope.run(body());
@@ -1744,7 +1744,7 @@ export class World implements G {
       this.player.ink = Math.min(1, this.player.ink + .3);
       this.addScore(15000);
       this.ui.popup(e.x, e.y + 88, '击破 +15,000', 'chain');
-    } else if (!e.data.offer) {
+    } else if (!e.data.offer && !e.data.paperBattle) {
       this.ui.popup(e.x, e.y + 88, e.data.objective ? '敌方停火' : '撑过攻势', 'info');
     }
     if (this.bossPhases > 0 && broken) {

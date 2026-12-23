@@ -10,6 +10,7 @@ export const PAPER_SPRITES: SpriteDef[] = [
   { id:'pd-vellum', w:384, h:384, image:roll('vellum') },
   { id:'pd-brush', w:240, h:456, image:'art/vfx/ink-brush.webp' },
   { id:'pd-bloom', w:408, h:408, image:roll('blot') },
+  { id:'pd-pearl', w:176, h:176, image:roll('pearl') },
   { id:'pd-xuan', w:460, h:460, image:roll('scroll') },
   {
     id:'pd-shade', w:192, h:192,

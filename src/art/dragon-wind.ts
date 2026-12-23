@@ -1,6 +1,5 @@
 // 同一张宣纸的裂边和碎片。沿断口各自起飞，纸片绕本身的折线卷动。
 import { RS } from '../gl/ribbons';
-import { liveEmber } from '../stages/paper-breath';
 import type { Renderer } from '../gl/renderer';
 import type { PaperBattle } from '../stages/paper-battle';
 import { ease, ivory } from './dragon-skin';
@@ -91,50 +90,64 @@ export function splitScroll(r:Renderer,b:PaperBattle) {
   }
 }
 
-export function twinFire(r:Renderer,b:PaperBattle) {
-  const f=b.breath, air=b.breathing;
-  if(air && air.sweep<0 && air.inhale>.2) {
-    // 吸气时四周的墨气往口中收，喷口先亮，火会从这一侧扫起。
-    const m=b.head.anchor('mouth'), load=ease((air.inhale-.2)/.8), a=b.sweepAngle(0), t=b.w.t;
-    r.relief.illuminate(m.x,m.y,150+130*load,load*1.5,1.5,.5,.07);
-    r.ribbonInk.line(m.x,m.y,m.x+1250*Math.cos(a),m.y+1250*Math.sin(a),12+22*load,RS.DragonFire,t,1,-1,.30+.45*load);
-  }
-  if(!f || f.stopped) return;
-  const {head:h,w}=b, time=w.t, m=h.anchor('mouth');
-  const load=ease((b.age-b.wind)/b.warn);
-  if(f.feeding) {
-    const glow=(b.warning && !b.perch?.25+.67*load:f.sweeping?1.25:1)*(.94+.06*Math.sin(time*23));
-    r.relief.illuminate(m.x,m.y,213,glow*1.34,1.4,.42,.054);
-  }
-  for(const [i,jet] of f.jets.entries()) {
-    const {path,angle}=jet, c=Math.cos(angle), s=Math.sin(angle), side=2*i-1;
-    if(f.feeding && b.warning && !b.perch) {
-      r.ribbonInk.line(m.x,m.y,m.x+1180*c,m.y+1180*s,27+12*load,RS.DragonFire,time,side,-1,.55+load*.45);
-      continue;
+// 龙火焚江。从龙口向四面推开一整面火，撞上山就断，山背后空出一条没烧着的影子。
+export function inferno(r:Renderer,b:PaperBattle) {
+  const f=b.inferno;
+  if(!f) return;
+  const t=b.w.t, m=b.head.anchor('mouth'), {peaks}=b.harbor;
+  const calm=b.w.brush.reducedMotion?.5:1;
+  if(!f.blast) {
+    // 四周的墨气和火星往口中收，喷口越来越亮。
+    r.relief.illuminate(m.x,m.y,130+330*f.load,f.load*2.1*calm,1.5,.55,.09);
+    for(let i=0;i<14;i++) {
+      const a=i*2.39996, q=(t*1.5+i*.381)%1, d=(1-q)*(230+190*f.load)+22, l=60*(1-q)+18;
+      const c=Math.cos(a+q*.7), s=Math.sin(a+q*.7);
+      r.ribbonInk.line(m.x+c*(d+l),m.y+s*(d+l),m.x+c*d,m.y+s*d,5+9*q,RS.DragonFire,t,1,-1,f.load*Math.sin(q*3.14)*.9);
     }
-    if(!path.length) continue;
-    // 从最后喷出的近端往前画。碰到空缺要收笔，即使池中的对象已被另一枚弹复用。
+    return;
+  }
+  const p=b.progress, reach=ease(p*7)*1500, fade=ease((1-p)*7);
+  r.relief.illuminate(m.x,m.y,620,fade*1.9*calm,1.5,.62,.13);
+  const N=30, step=(Math.PI+.7)/N;
+  for(let i=0;i<=N;i++) {
+    const a=-.35+i*step+.012*Math.sin(t*9+i*2.1), c=Math.cos(a), s=Math.sin(a);
+    let far=reach*(.94+.06*Math.sin(t*17+i));
+    for(const k of peaks.list) if(k.brokenAt===Infinity) {
+      // 椭圆与射线的近端交点。
+      const ex=(k.x-m.x)/k.rx, ey=(k.y-m.y)/k.ry, dx=c/k.rx, dy=s/k.ry;
+      const A=dx*dx+dy*dy, B=ex*dx+ey*dy, D=B*B-A*(ex*ex+ey*ey-.8);
+      if(D>0 && B>0) far=Math.min(far,(B-Math.sqrt(D))/A);
+    }
+    if(far<40) continue;
     const pts:number[]=[], widths:number[]=[];
-    let offset=0;
-    const flush=()=>{
-      if(widths.length>1) r.ribbonInk.strip(pts,widths,RS.DragonFire,time,side,offset);
-      pts.length=widths.length=0;
-    };
-    for(let j=path.length-1;j>=0;j--) {
-      const q=path[j];
-      if(!liveEmber(q)) { flush(); continue; }
-      const p=q.bullet;
-      if(j===path.length-1 && f.feeding && Math.hypot(p.x-m.x,p.y-m.y)<45) {
-        pts.push(m.x,m.y);
-        widths.push(28);
-      }
-      if(widths.length && Math.hypot(pts[pts.length-2]-p.x,pts[pts.length-1]-p.y)>(f.sweeping?96:50)) flush();
-      if(!widths.length) offset=Math.max(0,(p.x-b.launch.x)*c+(p.y-b.launch.y)*s-85);
-      pts.push(p.x,p.y);
-      widths.push(p.size*(1.48+Math.min(1,p.age*2)*1.19)*(f.sweeping?1.5:1));
+    for(let j=0;j<=7;j++) {
+      const d=20+(far-20)*j/7, wave=Math.sin(d*.011-t*15+i*1.7)*d*.012;
+      pts.push(m.x+c*d-s*wave,m.y+s*d+c*wave);
+      widths.push(24+d*step*1.75);
     }
-    flush();
+    r.ribbonInk.strip(pts,widths,RS.DragonFire,t,i%2?1:-1,0,.8*fade);
   }
+}
+
+// 龙珠。落在外面时慢慢转，被吹走、被拽回时拖一道火尾。
+export function pearl(r:Renderer,b:PaperBattle) {
+  const q=b.pearl, m=r.relief, t=b.w.t;
+  if(q.state==='home') return;
+  if(q.state==='belly') {
+    const {x,y}=q.spot(), k=ease(q.age*1.6)*(1+.12*Math.sin(t*12)+.8*Math.max(0,1-(t-q.hitAt)*8));
+    // 火珠隔着纸透出来。绕到山后那一段只剩余光。
+    const seat=b.perch?.peak, veil=seat&&y<seat.y&&Math.hypot((x-seat.x)/seat.rx,(y-seat.y)/seat.ry)<.9?.2:1, size=(112+18*q.progress)*k;
+    m.illuminate(x,y,190,k*(.35+.3*q.progress),1.7,.42,.05);
+    m.pose(x,y,-t*2.4,1,[1.15,.92,.8],(.3+.7*veil)*Math.min(1,q.age*2),0);
+    m.grid(r.atlas.get('pd-pearl'),0,1,1,(u,v)=>m.point(u,v,(u-.5)*size*1.25,(v-.5)*size*1.25,420,.16,.05,0));
+    return;
+  }
+  const pop=q.state==='loose'?1+.5*Math.max(0,1-q.age*3):1;
+  const near=q.state==='loose'?.5+.5*Math.sin(t*5):.4;
+  const size=(q.state==='mine'?96:q.state==='given'?84:122)*pop;
+  m.illuminate(q.x,q.y,size*1.7,.3+.15*near,1.5,.8,.2);
+  m.pose(q.x,q.y,t*(q.state==='mine'?5:1.3),1,[1.12,1.08,1.05],1,0);
+  m.grid(r.atlas.get('pd-pearl'),0,1,1,(u,v)=>m.point(u,v,(u-.5)*size*1.25,(v-.5)*size*1.25,420,.1+.1*near,.06,.01));
 }
 
 // 朱印解体，长纸条卷起。一旦松开就留在破印的位置，龙转身时不会把纸片一并带走。

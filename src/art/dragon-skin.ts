@@ -38,6 +38,8 @@ function bend(b:PaperBattle,t:number,motion:number) {
       k.y=hermite(a.y,p.y,c.y,d.y,v);
       k.z=around(b,k.x,k.y,85-16*s+(32+12*motion)*Math.sin(s*1.07-b.spine.beat)*ease(s*.67),s,t);
       k.radius=(40+4*Math.sin(.76*s)-24*Math.pow(s/n,1.8))*(1+.034*motion*Math.cos(s*2.2-t*3));
+      // 火团把龙身撑鼓一截，跟着它往前拱。
+      if(b.pearl.state==='belly') k.radius+=(36+5*Math.sin(t*11))*Math.exp(-(((s-b.pearl.s)/.62)**2))*ease(b.pearl.age*1.6);
       k.bank=.18+.47*motion*Math.sin(s*.92-b.spine.beat);
     }
   }
@@ -85,35 +87,6 @@ function fins(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
       m.point(.5+.5*u,.5+.5*v,u*length,y,z);
     });
   }
-}
-
-// 里层的朱砂被掀开的金边包住。只在可打时亮起，热浪和命中光都走纸面自身的坐标。
-function mountSeal(r:Renderer,b:PaperBattle,i:number,open:number,fire:number,t:number) {
-  const p=b.bodies[i], k=spine[i*STEPS+STEPS/2], m=r.relief;
-  const scroll=r.atlas.get('pd-xuan'), face=r.atlas.get('pd-scroll-face');
-  const w=Math.max(25,k.radius*.88), h=w*1.21;
-  const flicker=.7+.25*Math.sin(t*7.2+i*.5);
-  const alpha=p.alpha*ease(open*5);
-  m.pose(k.x,k.y,Math.atan2(k.ty,k.tx)+Math.PI*.5,1,ivory,alpha,p.flash*.57);
-  for(const side of [-1,1]) {
-    const angle=1.23*open, cs=Math.cos(angle), sn=Math.sin(angle);
-    m.grid(scroll,0,5,8,(u,v)=>{
-      const end=1-Math.abs(2*v-1)**1.66;
-      const x=w*(1.38-.12*v), out=w*1.56*end*u;
-      const z=k.z+k.radius*.54+6*(1-u)+sn*out;
-      const gold=1.64*ease((u-.66)*3)*fire;
-      m.point(i*.086+.09*u,.43+.24*v,side*(x+out*(.48-cs)),(v-.5)*h*2.41,z,gold,.62*gold,.23*gold);
-    });
-  }
-  // 印纹也印在龙的额上。折口盖在下层卷面上，中央随呼吸鼓起。
-  m.grid(face,0,10,12,(u,v)=>{
-    const x=u*2-1, y=v*2-1;
-    const dx=x*w*(.92-.21*y*y)*open;
-    const z=k.z+k.radius+6+open*(7-8*x*x-4*y*y);
-    const edge=ease((Math.max(Math.abs(x),Math.abs(y))-.68)*4.7);
-    const light=(.04+.16*flicker+edge*1.72)*fire;
-    m.point(.242+.103*u+(1-v)*.03,.336+.127*v,dx,y*h,z,light,.67*edge*light,.13*edge*light);
-  });
 }
 
 // 蒙皮内的竹笼。环箍和三道纵篾都有真实弧度，转身时能看到对面的纸背。
@@ -172,16 +145,14 @@ function ribs(r:Renderer,i:number,p:Enemy,heat:number,age:number,motion:number) 
 function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
   const m=r.relief, p=b.bodies[i], d=p.data;
   if(p.dead || p.alpha<=0) return;
-  const active=b.enabled && d.paperOpen && d.sealHp>0 && (b.phase<4||d.hot);
-  const warn=b.enabled && d.warning;
-  const open=active?1:warn?.35:0;
-  const ash=d.curl||0, fire=(b.phase===4&&b.enabled ? d.heat??0:0);
+  const ash=d.curl||0, fire=b.phase===4&&b.enabled ? .3+.2*Math.sin(t*3.1-i*.8) : 0;
   const hot=d.danger&&b.enabled?1:0, relay=relayLight(p,t);
-  const air=b.breathing, load=air ? air.sweep<0?air.inhale:0 : b.breath?.feeding && b.warning?(b.age-b.wind)/b.warn:0;
+  const air=b.inferno, load=air&&!air.blast?air.load:0;
   const drawIn=load>0?1-ease(Math.abs(i-8.5+10*load)*.43):0;
+  const lump=b.pearl.state==='belly'?ease(b.pearl.age*1.6)*(1+.9*Math.max(0,1-(t-b.pearl.hitAt)*9)):0;
   const alpha=p.alpha, stock=r.atlas.get('pd-vellum');
   const age=t-(d.tearAt??-100);
-  const ripped=d.tearAt!==undefined && !open;
+  const ripped=d.tearAt!==undefined;
   const cut=ripped?ease(age/.102)*(.74+.21*ease((.64-age)/.39)+.12*ash):0;
   if(cut>0) ribs(r,i,p,Math.max(fire,1-ease(age/.8),ash),age,motion);
   fins(r,b,i,t,motion);
@@ -200,14 +171,14 @@ function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
     const strip=Math.max(0,1-Math.abs(Math.hypot(.59*(v-.5),(u-.5)*1.83)-.19)*10);
     const lift=hot*rim*6+ash*v*33+cut*strip*(8+5*Math.cos(11*u+13*v-4*t));
     const x=(radius+lift)*sin, z=k.z+cos*radius+ash*lift;
-    const through=along*(.046+fire*.54+open*.29+hot*.69+relay*1.37+drawIn*.98+wake*.34)+.75*hot*rim+ash*2;
+    const through=along*(.046+fire*.54+hot*.69+relay*1.37+drawIn*.98+wake*.34)+.75*hot*rim+ash*2
+      +(lump?lump*(.9+.2*Math.sin(t*13+s*5))*Math.exp(-(((s-b.pearl.s)/.55)**2)):0);
     const across=.5+.5*sin, shade=k.left+(k.right-k.left)*across;
     const mural=(i%4+v)/4;
     m.point(v,clamp(.5+(u-.5)*1.83,.01,.99),k.x-k.ty*x,k.y+k.tx*x,z,
       through,through*(hot?.126:.43),through*.046,
       (i&4)?1-mural:mural,clamp(.5+(u-.5)*1.19,.01,.99),shade);
   });
-  if(open) mountSeal(r,b,i,open,active?1:.38,t);
   if(ripped && age<.64 && motion>.5) {
     // 飞出的碎鳞带走印面上的朱砂和金纸。
     for(let j=0;j<7;j++) {
