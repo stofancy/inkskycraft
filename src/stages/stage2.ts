@@ -195,7 +195,6 @@ export const STAGE2:StageDef={
       }
       if(c===2 && g.checkpoint('PAGODA')){
         if(route.seals!==undefined)g.chapterPath.riverSeals=route.seals;
-        if(!g.rescued) g.caption('老盾','拆开塔链，看看原契！',2.5);
         yield* g.boss(Pagoda,450,-180,{warning:false,music:false,startPhase:g.testBossPhase('PAGODA')});
         g.drop('1up',450,380);
         yield* g.milestone('宝塔断链 · 取回原契');
