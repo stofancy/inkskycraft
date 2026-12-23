@@ -1,0 +1,62 @@
+shader_type canvas_item;
+render_mode unshaded, blend_disabled;
+// 战场整幅画面的后处理，画在战场所有内容之上、泛光之前：
+//   1. 冲击波：爆炸处一圈向外扩开的折射，把背景和敌机一起推歪再弹回。
+//   2. 执笔：画面褪成水墨（保留朱红），四周压暗并泛一点赭红。
+//   3. 全屏闪光、受创时的色散、四角暗角。
+// 读的是引擎提供的屏幕贴图（线性 HDR），输出仍是 HDR，后面的泛光照常生效。
+
+uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
+
+// 屏幕 UV 换算成战场坐标：world = SCREEN_UV * uv_scale + uv_offset。
+uniform vec2 uv_scale = vec2(2133.0, 1200.0);
+uniform vec2 uv_offset = vec2(-616.0, 0.0);
+// 冲击波：xy 圆心（战场坐标），z 当前半径，w 推开的强度（战场单位）。
+uniform vec4 waves[8];
+uniform float wave_width[8];
+uniform int wave_count = 0;
+// 执笔强度 0..1。
+uniform float ink_mode = 0.0;
+uniform vec3 flash_color = vec3(1.0, 0.95, 0.85);
+uniform float flash = 0.0;
+// 色散强度。
+uniform float aberration = 0.0;
+// 暗角强度。
+uniform float vignette = 0.2;
+
+void fragment() {
+	vec2 uv = SCREEN_UV;
+	vec2 world = uv * uv_scale + uv_offset;
+	vec2 push = vec2(0.0);
+	for (int i = 0; i < wave_count; i++) {
+		vec4 w = waves[i];
+		vec2 d = world - w.xy;
+		float r = length(d);
+		float x = (r - w.z) / wave_width[i];
+		push += (d / max(r, 1.0)) * (x * exp(-x * x * 2.0) * w.w);
+	}
+	uv += push / uv_scale;
+	// 战场中心为原点的坐标，用来算暗角和色散方向。
+	vec2 pq = (world - vec2(450.0, 600.0)) / vec2(900.0, 1200.0);
+	vec3 col;
+	if (aberration > 0.0005) {
+		vec2 shift = pq * aberration * (0.4 + dot(pq, pq) * 3.0) * vec2(900.0, 1200.0) / uv_scale;
+		col.r = texture(screen_tex, uv + shift).r;
+		col.g = texture(screen_tex, uv).g;
+		col.b = texture(screen_tex, uv - shift).b;
+	} else {
+		col = texture(screen_tex, uv).rgb;
+	}
+	float edge = smoothstep(0.25, 0.85, length(pq * vec2(1.0, 0.9)) * 1.25);
+	if (ink_mode > 0.0) {
+		float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+		float redness = clamp((col.r - max(col.g, col.b)) / max(col.r, 0.001), 0.0, 1.0);
+		vec3 tone = mix(vec3(0.02, 0.018, 0.016), vec3(0.93, 0.88, 0.78), smoothstep(0.0, 1.0, pow(max(lum, 0.0), 0.8)));
+		vec3 keep = mix(tone, col, smoothstep(0.35, 0.8, redness));
+		col = mix(col, keep, ink_mode * 0.88);
+	}
+	col += flash_color * flash;
+	col *= 1.0 - (vignette + ink_mode * 0.22) * edge;
+	col += vec3(0.28, 0.03, 0.01) * edge * ink_mode * 0.35;
+	COLOR = vec4(max(col, vec3(0.0)), 1.0);
+}

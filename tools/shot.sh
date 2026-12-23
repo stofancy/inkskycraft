@@ -37,7 +37,7 @@ else
   CMD="\"$GODOT_WIN\" --path \"$(wslpath -w "$ROOT")\" --audio-driver Dummy $FIXED --log-file \"$OUT_WIN\\run.log\" -- --out=$OUT_WIN $WIN $*"
 fi
 cd /mnt/c
-flock "$ROOT/.godot.lock" /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass \
+flock -s "$ROOT/.godot.lock" /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass \
   -File "$(wslpath -w "$CAP/deskrun.ps1")" -Cmd "$CMD" -TimeoutSec "$TIMEOUT" </dev/null | tr -d '\r' | grep -E '^(pid|exit)=' || true
 if [ -f "$OUT/run.log" ]; then
   grep -E 'ERROR|WARNING|SCRIPT ERROR|\[capture\]|Parse Error|at: ' "$OUT/run.log" | grep -v -E 'leaked|ObjectDB' | head -${SHOT_LOG_LINES:-30} || true

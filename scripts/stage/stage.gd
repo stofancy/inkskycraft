@@ -29,6 +29,7 @@ var _out_timer: float = -1.0
 @onready var player: Player = $Player
 @onready var brush: Brush = $Brush
 @onready var bullets: EnemyBullets = $EnemyBullets
+@onready var fx_ground: Node2D = $FxGround
 @onready var fx_low: Node2D = $FxLow
 @onready var fx_top: Node2D = $FxTop
 
@@ -39,7 +40,7 @@ func _ready() -> void:
 	Game.scroll = 0.0
 	player.stage = self
 	brush.stage = self
-	Fx.bind_stage(fx_low, fx_top)
+	Fx.bind_stage(fx_ground, fx_low, fx_top)
 	_events = Waves.build()
 	Game.run_finished.connect(_on_run_finished)
 	Audio.music(&"stage1", 0.6, true)
@@ -50,7 +51,7 @@ func _exit_tree() -> void:
 	if Game.stage == self:
 		Game.stage = null
 		Game.player = null
-		Fx.bind_stage(null, null)
+		Fx.bind_stage(null, null, null)
 
 
 func _process(delta: float) -> void:
