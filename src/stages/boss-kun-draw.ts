@@ -329,9 +329,8 @@ function eyes(m:Relief,r:Renderer,b:KunFight) {
   }
 }
 
-const shade=(r:Renderer,x:number,y:number,w:number,h:number,a:number)=>{
-  for(let i=0;i<3;i++) { const k=1-i*.27; r.ribbonInk.line(x-w*k,y,x+w*k,y,h*k,RS.InkArrow,.012,.02,.04,a*.4); }
-};
+/** 落在背上的软影子。 */
+const shade=(m:Relief,r:Renderer,x:number,y:number,w:number,h:number,a:number)=>quad(m,r,'boss-kun-puff',x,y,w*2.6,h*2.6,0,[.02,.03,.06],a);
 
 export function drawKun(r:Renderer,b:KunFight) {
   const m=r.relief, {w,pose:p}=b, t=w.t, flash=0;
@@ -381,8 +380,8 @@ export function drawKun(r:Renderer,b:KunFight) {
   for(const f of b.flails) flail(m,r,b,f);
   for(const h of b.houses) house(m,r,b,h);
   // 机体和炮弹的影子落在它背上，看得出飞得多高。
-  if(b.onBack>0 && w.player.alive) shade(r,w.player.x+26,w.player.y+44,30,17,b.onBack);
-  for(const s of b.shells) { const k=clamp01((t-s.at)/s.sec); shade(r,s.x,s.y,mix(26,74,k),mix(17,50,k),.35+.65*k); }
+  if(b.onBack>0 && w.player.alive) shade(m,r,w.player.x+26,w.player.y+44,30,17,b.onBack);
+  for(const s of b.shells) { const k=clamp01((t-s.at)/s.sec); shade(m,r,s.x,s.y,mix(26,74,k),mix(17,50,k),.35+.65*k); }
 }
 
 const shellAt=(s:{x0:number;y0:number;x:number;y:number;at:number;sec:number},t:number)=>{

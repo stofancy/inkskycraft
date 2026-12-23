@@ -6,14 +6,14 @@ const DIR='art/bosses/ch3/kun/';
 const pic=(id:string,w:number,h:number,albedoScale=2):SpriteDef=>({id:'boss-kun-'+id,w,h,image:DIR+id+'.webp',albedoScale});
 export const KUN_PARTS: SpriteDef[] = [
   pic('whole',435,753),
-  pic('fin',330,219,3),
-  pic('maw',350,202,3),
-  pic('city',170,200,5),
-  pic('nail',36,75,8),
-  pic('house',118,150,4),
-  pic('link',17,30,8),
-  pic('gun',40,59,8),
-  pic('cloud',300,82,3),
+  pic('fin',330,219,1.5),
+  pic('maw',350,202,1.6),
+  pic('city',170,200,3),
+  pic('nail',36,75,5),
+  pic('house',118,150,2.2),
+  pic('link',17,30,5),
+  pic('gun',40,59,5),
+  pic('cloud',300,82,1.3),
   {id:'boss-kun-puff',w:128,h:128,softGlow:true,draw(c){
     // 几团叠在一起的软云，边上带一点青。
     for(const [x,y,r,a] of [[0,4,60,.5],[-20,8,38,.4],[22,2,36,.42],[2,-14,34,.5]] as const) {
@@ -25,4 +25,4 @@ export const KUN_PARTS: SpriteDef[] = [
 ];
 // 化鹏最后几秒用大鹏的原画，尺寸和落位跟 boss-peng-rig 的静止姿势一致，换人的那一帧才接得上。
 const PENG='art/bosses/ch3/peng/';
-for(const [id,w,h,scale] of [['body',281,422,1.9],['wing',460,225.3,1.5],['tail',430,256,1.1],['feather',54,213,1.3],['decree',52,157,3]] as const) KUN_PARTS.push({id:'boss-kun-new-'+id,w,h,image:PENG+id+'.webp',albedoScale:scale});
+for(const [id,w,h,scale] of [['body',281,422,1.2],['wing',460,225.3,1],['tail',430,256,1],['feather',54,213,1],['decree',52,157,2]] as const) KUN_PARTS.push({id:'boss-kun-new-'+id,w,h,image:PENG+id+'.webp',albedoScale:scale});
