@@ -42,14 +42,17 @@ const names: Record<Move, string> = {
 };
 const CHAIN_SLACK = 650;
 const STAGGER_SECS = .82;
-// 一招冲着玩家来，一招养火，轮着来。每段只有一两种攻击，看两轮就能记住。
+// 前两段招少、分得开。第三段起连抓、连扑，点着火以后不停手，要一边躲一边顾着肚里那团火。
 const moves: Record<number, Move[]> = {
-  1: ['bite', 'perch', 'tail', 'perch'],
-  2: ['bite', 'brew', 'wall', 'perch'],
-  3: ['perch', 'cloud', 'perch', 'tail'],
+  1: ['bite', 'perch', 'tail', 'bite', 'perch'],
+  2: ['bite', 'tail', 'brew', 'wall', 'bite', 'tail', 'perch'],
+  3: ['tail', 'perch', 'claw', 'claw', 'brew', 'bite', 'tail', 'perch', 'cloud', 'claw'],
   // 失控了，不等肚里的火走到嘴边，张口就喷。
-  4: ['roar', 'perch', 'wall', 'brew', 'tail'],
+  4: ['roar', 'claw', 'claw', 'tail', 'brew', 'bite', 'cloud', 'claw', 'perch', 'wall', 'tail'],
 };
+const strikes = (m: Move) => m === 'bite' || m === 'tail' || m === 'cloud' || m === 'wall' || m === 'claw';
+/** 每段的动作快慢，和红线亮给玩家看的时长。 */
+const TEMPO = [1, .9, 1, 1.12, 1.26], NOTICE = [1, 1.22, 1.05, .9, .78];
 /** 不由招式表决定的动作：追珠、挨了重击翻滚、一头撞进山里拔不出来。 */
 export interface Drive { kind: 'chase' | 'reel' | 'stuck'; at: number; secs: number; x: number; y: number; speed: number }
 /** 盘柱：飞近、绕上去、伏在峰顶养火。峰断了就摔下来，火养成了就蹬碎它飞走。 */
@@ -83,6 +86,8 @@ export class PaperMotion {
   gap = 450;
   dir = 1;
   tailSet = false;
+  /** 这一招打完紧跟着还有一招。 */
+  private chained = false;
   // 预告末尾才扑下。着地后可以抓住，也可能提前被笔锋截停。
   reboundAt = 0;
   private aborted?:Point;
@@ -154,7 +159,7 @@ export class PaperMotion {
 
   constructor(readonly w: World, readonly head: Enemy, readonly bodies: Enemy[], readonly tail: Enemy) {}
   get clock() { return this.w.t; }
-  private get paceMul() { return (.84 + .16 * this.w.difficulty.intelligence) * (this.phase === 4 ? 1.18 : 1); }
+  private get paceMul() { return (.84 + .16 * this.w.difficulty.intelligence) * TEMPO[this.phase]; }
 
   /** 龙爪钩住云梭：停下当前招式，进入锁链拉扯。 */
   hook(claw: Enemy, ship: Point) {
@@ -193,6 +198,7 @@ export class PaperMotion {
     this.phase = phase;
     this.round = this.turn = 0;
     this.enabled = true;
+    this.chained = false;
     this.shadow = false;
     this.tether = null;
     this.lastGoal = null;
@@ -214,16 +220,17 @@ export class PaperMotion {
     this.tailSet = false;
     this.aborted=undefined;
     this.reboundAt=0;
-    // 失控后龙尾收紧就顺势横拦。仅缩短转身与收势，玩家读红线的时间不变。
-    this.wind = this.phase===4 ? 1.08 : 1.34;
-    this.rest = this.phase===4 ? .92 : 1.32;
+    // 连招：上一招没收完就转身，下一招接着来。
+    this.wind = this.chained && strikes(this.move) ? 1.08 : 1.34;
+    this.chained = strikes(this.move) && strikes(moveset[this.turn % moveset.length]);
+    this.rest = this.chained ? .8 : 1.32;
     this.c1 = this.r1 = this.endAt = null;
     this.from = { x: this.head.x, y: this.head.y };
     this.gap = this.round % 2 ? 330 : 590;
     const p = this.w.player;
     this.target = {x:p.x, y:p.y};
-    this.warn = this.paceMul * this.w.difficulty.warn * (this.move === 'tail' ? 1.35 : 1.06);
-    if (this.move==='claw') this.warn=this.paceMul*this.w.difficulty.warn*1.64;
+    this.warn = this.paceMul * this.w.difficulty.warn * NOTICE[this.phase] * (this.move === 'tail' ? 1.35 : 1.06);
+    if (this.move==='claw') this.warn=this.paceMul*this.w.difficulty.warn*NOTICE[this.phase]*1.64;
     this.launch =
       this.move === 'cloud'
         ? { x: this.target.x >= 450 ? 65 : 835, y: 1090 }
@@ -243,7 +250,7 @@ export class PaperMotion {
       this.warn = 1.95 * this.w.difficulty.warn;
       this.target = { x: this.launch.x, y: 1200 };
     }
-    this.strike = this.move === 'wall' ? 2.72 : this.move === 'brew' ? Infinity : this.move === 'roar' ? 1.8 :
+    this.strike = this.move === 'wall' ? 2.72 : this.move === 'brew' ? this.phase >= 3 ? 1.5 : Infinity : this.move === 'roar' ? 1.8 :
       this.move === 'tail' ? 1.87 : this.move === 'claw' ? 3.25 : 1.42;
     this.head.data.action = names[this.move];
     if (peak) this.climb(peak);

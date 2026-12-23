@@ -3,7 +3,7 @@ import { clamp, segDist2 } from '../core/math';
 import type { PaperBattle } from './paper-battle';
 
 type State = 'home' | 'belly' | 'loose' | 'mine' | 'back' | 'given';
-const SECS = [0, 9, 8.6, 8.6, 7.2], HP = [0, 60, 58, 56, 62];
+const SECS = [0, 10, 8.6, 7.4, 6.4], HP = [0, 52, 58, 64, 70];
 /** 伸手就能接住的距离，和珠子会自己靠过来的距离。 */
 const CATCH = 62, NEAR = 145;
 

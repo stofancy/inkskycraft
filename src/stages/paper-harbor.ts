@@ -12,6 +12,8 @@ interface Chain {
   hooked:boolean;
   counter:boolean;
   cut:number;
+  /** 挨过一刀，还连着几股。 */
+  frayed:number;
   tow:number;
   tension:number;
   gripX:number;
@@ -143,7 +145,7 @@ export class PaperHarbor {
     claw.maxHp = 43;
     claw.hp = Math.min(claw.hp,claw.maxHp);
     this.seen = w.brush.released;
-    this.chain = {claw,at:w.t,hooked:false,counter:false,cut:Infinity,tow:0,tension:0,gripX:claw.x,line:[]};
+    this.chain = {claw,at:w.t,hooked:false,counter:false,cut:Infinity,frayed:0,tow:0,tension:0,gripX:claw.x,line:[]};
     w.player.ink = Math.max(.5,w.player.ink);
     f.hook(claw,ship);
     f.head.data.paperPen = (left:boolean) => {
@@ -173,7 +175,14 @@ export class PaperHarbor {
     const cut = stroke !== this.seen && crossesChain(stroke,c.line);
     this.seen = stroke;
     // 挂钩必须由真实交互解开。追着龙首开火、灼烧和连带伤害不再替玩家割断绳索。
-    if (cut || claw.hp<=0) this.cut(f,true);
+    if (cut && !c.frayed) {
+      // 一刀只断一半，它吃痛反而拽得更狠，要再补一刀。
+      c.frayed = w.t;
+      c.tow = Math.min(.8,c.tow+.1);
+      w.player.ink = Math.max(.42,w.player.ink);
+      w.fx.burst(c.line[12],c.line[13],16,150,[1.8,1.2,.4]);
+      w.sfx('boss:paper_cut',{vol:.6});
+    } else if (cut || claw.hp<=0) this.cut(f,true);
     else if (c.tow>=1) {
       this.cut(f,false);
       this.capture(claw);

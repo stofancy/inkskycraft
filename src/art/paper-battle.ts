@@ -42,7 +42,7 @@ function drawCord(c:Ctx,b:PaperBattle) {
   const {line,cut}=b.cord, w=b.w;
   const age=Math.max(0,w.t-cut), torn=cut!==Infinity;
   const k=clamp(age/.46,0,1);
-  const ready=w.brush.active && crossesChain(w.brush.pts,line);
+  const ready=b.taut && w.brush.active && crossesChain(w.brush.pts,line);
   const pulse=w.brush.reducedMotion?.5:Math.sin(w.t*9)*.5+.5;
   c.save(); c.globalAlpha=1-k; c.lineCap='round';
   for(const d of [-1,1]) {
@@ -54,11 +54,11 @@ function drawCord(c:Ctx,b:PaperBattle) {
       c.lineTo(x,y);
     }
     c.strokeStyle='#2d1115'; c.lineWidth=10; c.stroke();
-    c.strokeStyle=ready?mint:'#f63822'; c.lineWidth=7; c.stroke();
+    c.strokeStyle=ready?mint:b.taut?'#ff4a2c':'#8c3a30'; c.lineWidth=b.taut?9:5; c.stroke();
     c.strokeStyle=ready?ivory:'#ffc16e'; c.lineWidth=2.2;
     c.setLineDash([10,5]); c.lineDashOffset=-w.t*d*34; c.stroke(); c.setLineDash([]);
   }
-  if(!torn&&b.plunge<.53) {
+  if(!torn&&b.taut&&b.plunge<.53) {
     const x=line[12], y=line[13];
     const l=clamp(x,118,782);
     c.beginPath(); c.moveTo(l-96,y); c.lineTo(l+96,y);
@@ -142,7 +142,7 @@ function chain(c:Ctx,b:PaperBattle) {
   c.beginPath();
   for (let i=0;i<line.length;i+=2) c.lineTo(line[i],line[i+1]);
   c.strokeStyle='#191312'; c.lineWidth=13; c.stroke();
-  c.strokeStyle='#9e573e'; c.lineWidth=7; c.stroke();
+  c.strokeStyle='#9e573e'; c.lineWidth=link.frayed?3:7; c.stroke();
   c.strokeStyle=color; c.lineWidth=7; c.setLineDash([10,10]); c.lineDashOffset=w.t*42; c.stroke();
   c.restore();
   ring(c,claw.x,claw.y,59,color);
@@ -159,7 +159,7 @@ function chain(c:Ctx,b:PaperBattle) {
     arrow(c,x-102+204*k,y,1,mint);
     c.restore();
   }
-  message(c,cuttable?'松手断链':'划断',clamp(x+139,60,831),y-29,cuttable?mint:ivory);
+  message(c,cuttable?link.frayed?'松手断链':'松手，砍一刀':link.frayed?'再划一刀':'划断',clamp(x+139,60,831),y-29,cuttable?mint:ivory);
   ring(c,ship.x,ship.y,72,danger,link.tow);
 }
 
@@ -176,6 +176,19 @@ function perch(c:Ctx,b:PaperBattle) {
 
 /** 甩石柱：没落笔时在手边那根上示范一笔，落笔后画出它会砸到哪。 */
 function toss(c:Ctx,b:PaperBattle) {
+  // 冲着自己来的先画：蓄势时标出是哪根、砸向哪；飞出来以后落点不再动。
+  const p=b.w.player, incoming=b.harbor.peaks.shots.filter(s=>s.shot!.foe);
+  for(const k of b.ammo ? [b.ammo,...incoming] : incoming) {
+    const to=k.shot?.foe??p, cutting=!!k.shot && b.w.brush.active && b.parried(b.w.brush.pts)===k, color=cutting?mint:danger;
+    c.save();
+    c.beginPath(); c.moveTo(k.x,k.y); c.lineTo(to.x,to.y);
+    c.lineWidth=74; c.strokeStyle='#ff733b26'; c.stroke();
+    c.setLineDash([19,16]); c.lineDashOffset=-b.w.t*120; outline(c,color,4); c.setLineDash([]);
+    ring(c,to.x,to.y,74,color);
+    if(cutting) message(c,'松手，劈回去',clamp(k.x,130,770),k.y,mint);
+    c.restore();
+  }
+  if(incoming.length) return;
   const {w,handy:k}=b, hit=w.brush.active ? b.pick(w.brush.pts) : undefined;
   if(hit) {
     const {peak:p,target:t,angle:a}=hit, x=t?.x??p.x+Math.cos(a)*420, y=t?.y??p.y+Math.sin(a)*420;
@@ -187,7 +200,7 @@ function toss(c:Ctx,b:PaperBattle) {
     c.restore();
     return;
   }
-  if(!k || w.brush.active || b.hurled>=2 || b.stunned || w.player.ink<.25) return;
+  if(!k || w.brush.active || b.ammo || b.move==='claw' || b.shadow || b.hurled>=2 || b.stunned || w.player.ink<.25) return;
   const h=b.head, a=Math.atan2(h.y-k.y,h.x-k.x), q=clamp((w.t*.8%1)/.62,0,1), l=92;
   const x=k.x-Math.cos(a)*l, y=k.y-Math.sin(a)*l;
   c.save();

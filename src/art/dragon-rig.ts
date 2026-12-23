@@ -135,7 +135,7 @@ function island(r:Renderer,b:PaperBattle,p:Peak,show=1) {
     return;
   }
   // 被火燎过的山发红。刚从江底顶上来的先露一个尖。
-  const up=b.harbor.peaks.grown(p), scorch=(b.inferno?.blast?.3:0)+(b.handy===p&&b.w.brush.active?.22:0), turn=p.shot?.angle??0;
+  const up=b.harbor.peaks.grown(p), scorch=(b.inferno?.blast?.3:0)+(b.handy===p&&b.w.brush.active?.22:0)+(b.ammo===p||p.shot?.foe?.5:0), turn=p.shot?.angle??0;
   m.pose(p.x+shake,p.y+(1-up)*h*.42*p.size,turn,p.size,[.93+scorch,1.06,1.08-scorch],show*Math.min(1,up*3),.05*hit);
   m.grid(p.part.info,p.kind,8,8,(u,v)=>m.point(u,v,(u-.5)*w*flip*(.6+.4*up),(v-.5)*h*up,30*Math.sin(u*Math.PI)));
   if(p.shot) return;
@@ -184,7 +184,7 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
   // 等传招的画卷铺开，再悄悄接回晓山。泼墨尚未收势时也留在峡谷。
   const opacity=1-smooth((transfer-.24)/.51);
   if(opacity>0) r.gorgeView={t,x:h.x,y:h.y,entrance,
-    flame:b.phase===4?(defeated?1-settle:1-smooth(exit/1.86)):0,dive:motion*Math.max(fly,dive),
+    flame:b.phase===4?(defeated?1-settle:1-smooth(exit/1.86)):b.phase===3?.3:0,dive:motion*Math.max(fly,dive),
     opacity,tremor:shock*motion,travel:b.harbor.peaks.travelled};
   if(h.dead) return;
   const seat=b.perch && b.perch.state!=='fall' ? b.perch.peak : undefined;

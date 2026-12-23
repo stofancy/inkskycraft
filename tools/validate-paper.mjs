@@ -99,6 +99,11 @@ try {
       b.start('claw');
       until(()=>b.cord && b.warning, '首段缺少龙爪引线');
       const {line}=b.cord, target=b.target;
+      if (route==='pointer') {
+        draw(t=>[line[12]-130+t*260,line[13]]);
+        check(b.cord?.cut===Infinity,'绳子还松着就被割断了');
+      }
+      if (route!=='dodge') until(()=>b.taut,'引绳没有绷直',200);
       if (route==='dodge') {
         hold(32,'ArrowLeft');
         until(()=>b.landedAt, '龙爪未按预告着地');
@@ -119,6 +124,12 @@ try {
       const link = b.harbor.chain;
       if (route === 'keyboard') hold(21, 'KeyC', 'ArrowRight');
       if (route === 'pointer') draw(t => [link.line[12] + 120 - 240*t, link.line[13]]);
+      if (route !== 'shoot') {
+        check(link.cut === Infinity && link.frayed, route + '第一刀应当只断一半');
+        step(6);
+        if (route === 'keyboard') hold(21, 'KeyC', 'ArrowRight');
+        else draw(t => [link.line[12] + 120 - 240*t, link.line[13]]);
+      }
       if (route === 'shoot') {
         const dx = link.claw.x - p.x;
         hold(Math.round(Math.abs(dx) / 7), dx > 0 ? 'ArrowRight' : 'ArrowLeft');

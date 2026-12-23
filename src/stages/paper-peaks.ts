@@ -18,7 +18,9 @@ export interface Peak {
   /** 火烧透了，到这一刻就塌。 */
   razeAt?: number;
   /** 被一笔划断甩出去，正在飞。 */
-  shot?: { at: number; vx: number; vy: number; angle: number; spin: number; target?: Enemy };
+  shot?: { at: number; vx: number; vy: number; angle: number; spin: number; target?: Enemy;
+    /** 纸龙抽过来的，落在这一点上。 */
+    foe?: { x: number; y: number } };
 }
 
 export const PEAK_SPEED = 56;
@@ -98,9 +100,9 @@ export class PaperPeaks {
   }
 
   /** 江面烧空以后顶起新的一批：远处一根给龙盘，近处两根给人用。避开龙头正趴着的那一侧。 */
-  regrow(near: number) {
+  regrow(near: number, count = 3) {
     const { w } = this, s = near < 450 ? 1 : -1;
-    [[450 + 190 * s, 340], [450 - 225 * s, 700], [450 + 190 * s, 890]].forEach(([x, y], i) => {
+    [[450 + 190 * s, 340], [450 - 225 * s, 700], [450 + 190 * s, 890]].slice(0, count).forEach(([x, y], i) => {
       const p = this.raise(y, x);
       p.risenAt = w.t + .2 * i;
       w.fx.burst(x, y + 170, 26, 260, [.72, .86, .84], .8);
@@ -122,11 +124,25 @@ export class PaperPeaks {
     w.sfx('explode_s', { vol: .7, pan: (p.x - 450) / 570 });
   }
 
+  /** 纸龙用尾巴抽过来，直直砸向 x、y。 */
+  fling(p: Peak, x: number, y: number) {
+    const a = Math.atan2(y - p.y, x - p.x);
+    this.hurl(p, a);
+    p.shot!.foe = { x, y };
+  }
+
+  /** 从江底顶起一根来。 */
+  sprout(x: number, y: number) {
+    this.w.fx.burst(x, y + 170, 26, 260, [.72, .86, .84], .8);
+    this.w.sfx('explode_s', { vol: .5, pan: (x - 450) / 570 });
+    return this.raise(y, x);
+  }
+
   private fly() {
     const { w } = this, dt = w.dt;
     for (const p of [...this.shots]) {
-      const s = p.shot!, t = w.t - s.at, speed = 420 + 1500 * Math.min(1, t * 1.8);
-      let a = Math.atan2(s.vy, s.vx);
+      const s = p.shot!, t = w.t - s.at, speed = s.foe ? 260 + 900 * Math.min(1, t * 1.1) : 420 + 1500 * Math.min(1, t * 1.8);
+      let a = s.foe ? Math.atan2(s.foe.y - p.y, s.foe.x - p.x) : Math.atan2(s.vy, s.vx);
       if (s.target && !s.target.dead) a = Math.atan2(s.target.y - p.y, s.target.x - p.x);
       s.vx = Math.cos(a) * speed; s.vy = Math.sin(a) * speed;
       s.angle += s.spin * dt;
@@ -134,15 +150,16 @@ export class PaperPeaks {
       p.part.x = p.x; p.part.y = p.y;
       if (w.frameNo % 2 === 0) w.fx.burst(p.x, p.y, 3, 90, [.78, .84, .74], .5);
       // 飞过去的一路把弹也撞碎。
-      for (const b of w.bullets.list) if (!b.dead && !b.hard && Math.hypot(b.x - p.x, b.y - p.y) < 105) w.bulletToGold(b);
+      if (!s.foe) for (const b of w.bullets.list) if (!b.dead && !b.hard && Math.hypot(b.x - p.x, b.y - p.y) < 105) w.bulletToGold(b);
+      if (s.foe && Math.hypot(s.foe.x - p.x, s.foe.y - p.y) < speed * dt * 1.2) { this.shatter(p); continue; }
       if (t > 1.7 || p.x < -120 || p.x > 1020 || p.y < -160 || p.y > 1360) this.shatter(p);
     }
   }
 
   /** 龙吼把江底的石头震起来。场上不够躲时才补。 */
-  quake(from: number, near: number) {
+  quake(from: number, near: number, least = 2) {
     const have = this.shelters(from);
-    for (let n = have.length; n < 2; n++) {
+    for (let n = have.length; n < least; n++) {
       const side = have.length ? (have[0].x < 450 ? 640 : 260) : near < 450 ? 250 : 650;
       const x = clamp(side + (this.w.rng.next() - .5) * 60, 150, 750), y = 720 + 80 * n;
       // 旁边已经立着一根的话往中间让，两根不叠在一起。
@@ -217,9 +234,15 @@ export class PaperPeaks {
   }
 
   crash(x: number, y: number, r: number) {
+    const p = this.touch(x, y, r);
+    if (p) this.shatter(p, x);
+    return p;
+  }
+
+  touch(x: number, y: number, r: number) {
     for (const p of this.list) {
       if (p.brokenAt !== Infinity || p.held || p.y < 40) continue;
-      if (((x - p.x) / (p.rx * .8 + r)) ** 2 + ((y - p.y) / (p.ry * .8 + r)) ** 2 < 1) { this.shatter(p, x); return p; }
+      if (((x - p.x) / (p.rx * .8 + r)) ** 2 + ((y - p.y) / (p.ry * .8 + r)) ** 2 < 1) return p;
     }
   }
 
