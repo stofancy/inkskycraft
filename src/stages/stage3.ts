@@ -9,7 +9,7 @@ import {
 import { waveCheckpoint } from './checkpoints';
 import { retreat } from './retreat';
 import { Kun,Peng } from './stage3_boss';
-import { Leigong } from './stage3_leigong';
+import { Leigong } from './boss-leigong';
 import { stormEncounter, type Storm } from './stage3_storm';
 import { cloudWeb, type WebPass } from './stage3_web';
 import { returnBolt } from './stage3_volley';

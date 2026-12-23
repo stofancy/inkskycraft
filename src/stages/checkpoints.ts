@@ -1,7 +1,7 @@
 // 开发菜单只展示每场遭遇的首个入口。第二个旧 ID 保留给链接和回归测试。
 import { Serpent, Sparrow } from './stage1_boss';
 import { Pagoda, Mirage } from './stage2_boss';
-import { Leigong } from './stage3_leigong';
+import { Leigong } from './boss-leigong';
 import { Kun, Peng } from './stage3_boss';
 export interface TestCheckpoint { id: string; label: string; phases?: number; scroll: number; alias?: boolean }
 const firstAliases: Record<number,string> = { 0:'E01',4:'E02',8:'E03',12:'E04',16:'E05',20:'E06',24:'E07',36:'E08',40:'E09',44:'E10' };
