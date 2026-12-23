@@ -11,6 +11,8 @@ export class Nail {
   /** 链子两头在画面上的位置。a 是钉环，b 是城上的铜桩。 */
   readonly a:Point={x:0,y:0,z:0};
   readonly b:Point={x:0,y:0,z:0};
+  /** 脑门上的大钉两边各拴一条，另一头在这里。 */
+  twin?:Point;
   /** 钉子扎进皮肤的地方，和钉身朝外的方向（画面坐标）。 */
   readonly root:Point={x:0,y:0,z:0};
   axis={x:0,y:-1};
@@ -50,12 +52,12 @@ export class Nail {
   hold(pull:number) { this.pull=pull; this.pullV=0; }
 
   /** 链子走过的折线。钩住时从钉环绷到笔尖，再绷回铜桩。 */
-  line(out:Point[], count:number, tip?:{x:number;y:number}):Point[] {
-    const {a,b}=this, dx=b.x-a.x, dy=b.y-a.y, len=Math.hypot(dx,dy)||1;
+  line(out:Point[], count:number, tip?:{x:number;y:number}, b=this.b):Point[] {
+    const {a}=this, dx=b.x-a.x, dy=b.y-a.y, len=Math.hypot(dx,dy)||1;
     const age=this.twang, hum=age<.6?Math.sin(age*95)*7*(1-age/.6):0;
     const nx=-dy/len, ny=dx/len;
     // 松链往外、往低处垂。
-    const out0=Math.sign(nx*this.side)||1, sag=len*.34*this.slack;
+    const out0=Math.sign(nx*(this.side||b.x-a.x))||1, sag=len*.34*this.slack;
     const cx=(a.x+b.x)/2+nx*out0*sag+this.swing*this.slack*60+nx*hum, cy=(a.y+b.y)/2+ny*out0*sag+this.slack*len*.16+ny*hum;
     const l1=tip?Math.hypot(tip.x-a.x,tip.y-a.y):0, l2=tip?Math.hypot(tip.x-b.x,tip.y-b.y):0, cut=tip?l1/(l1+l2||1):0;
     for(let i=0;i<=count;i++) {
@@ -75,7 +77,7 @@ export class Nail {
 }
 
 /** 笔锋从链子上挂过。 */
-export interface Hook { nail:Nail; x:number; y:number; tip:{x:number;y:number}; from:number; travel:number; dead:boolean }
+export interface Hook { nail:Nail; end:Point; x:number; y:number; tip:{x:number;y:number}; from:number; travel:number; dead:boolean }
 
 const cross=(ax:number,ay:number,bx:number,by:number,cx:number,cy:number,dx:number,dy:number)=>{
   const d=(bx-ax)*(dy-cy)-(by-ay)*(dx-cx);
@@ -107,16 +109,15 @@ export class Hooks {
     const n=pts.length;
     if(!this.hook) for(let i=Math.max(2,this.seen);i<n;i+=2) {
       const h=this.touch(nails,pts[i-2],pts[i-1],pts[i],pts[i+1]);
-      if(h) { this.hook={nail:h.nail,x:h.x,y:h.y,tip:{x:h.x,y:h.y},from:i,travel:0,dead:false}; this.on.caught(h.nail); break; }
+      if(h) { this.hook={nail:h.nail,end:h.end,x:h.x,y:h.y,tip:{x:h.x,y:h.y},from:i,travel:0,dead:false}; this.on.caught(h.nail); break; }
     }
     this.seen=n;
     const h=this.hook;
     if(!h || h.dead) return;
     if(h.nail.out) { h.dead=true; return; }
-    const x=pts[n-2], y=pts[n-1], {a,b}=h.nail;
-    // 拉力取两样里大的：离钉子远了多少，或者把链子往旁边拽开了多少。
-    const away=Math.hypot(x-a.x,y-a.y)-Math.hypot(h.x-a.x,h.y-a.y), aside=near(x,y,a.x,a.y,b.x,b.y)*.95;
-    h.travel=Math.max(away,aside,0);
+    const x=pts[n-2], y=pts[n-1], {a}=h.nail, b=h.end;
+    // 往哪边拽都行，横着把链子拉开最省力，顺着链子拉要多走一点。
+    h.travel=Math.max(Math.hypot(x-h.x,y-h.y)*.8,near(x,y,a.x,a.y,b.x,b.y)*.95);
     const dx=x-h.x, dy=y-h.y, l=Math.hypot(dx,dy)||1;
     h.nail.pullX=dx/l; h.nail.pullY=dy/l;
     if(able(h.nail)) {
@@ -134,18 +135,20 @@ export class Hooks {
     }
   }
   /** 当前正拉着这根链子的笔尖。 */
-  tipOf(n:Nail) { const h=this.hook; return h && !h.dead && h.nail===n?h.tip:undefined; }
+  tipOf(n:Nail,end=n.b) { const h=this.hook; return h && !h.dead && h.nail===n && h.end===end?h.tip:undefined; }
   drop() { this.hook=undefined; }
 
   private touch(nails:readonly Nail[],ax:number,ay:number,bx:number,by:number) {
     for(const nail of nails) {
       if(nail.out) continue;
-      const p=nail.line(this.path,8);
-      for(let i=1;i<p.length;i++) {
-        const c=cross(ax,ay,bx,by,p[i-1].x,p[i-1].y,p[i].x,p[i].y);
-        if(c) return {nail,...c};
-        // 触屏手指粗，擦着边也算挂上。
-        if(near(bx,by,p[i-1].x,p[i-1].y,p[i].x,p[i].y)<17) return {nail,x:bx,y:by};
+      for(const end of nail.twin?[nail.b,nail.twin]:[nail.b]) {
+        const p=nail.line(this.path,8,undefined,end);
+        for(let i=1;i<p.length;i++) {
+          const c=cross(ax,ay,bx,by,p[i-1].x,p[i-1].y,p[i].x,p[i].y);
+          if(c) return {nail,end,...c};
+          // 触屏手指粗，擦着边也算挂上。
+          if(near(bx,by,p[i-1].x,p[i-1].y,p[i].x,p[i].y)<22) return {nail,end,x:bx,y:by};
+        }
       }
     }
   }

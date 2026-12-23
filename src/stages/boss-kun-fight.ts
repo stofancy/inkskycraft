@@ -70,7 +70,9 @@ export class KunFight implements BossActor {
   tether?:Nail; tetherPulled=false;
   show=1;
   /** 化鹏走到哪一步，-1 是还没开始。 */
-  morph=-1; morphAt=Infinity;
+  morph=-1; decreeAt=Infinity;
+  /** 新翅膀扇下去多少，正数往下。 */
+  wingBeat=0;
   mouth={x:450,y:300,r:120};
   pops=0; chokes=0;
   private readonly seen=new WeakSet<object>();
@@ -80,13 +82,14 @@ export class KunFight implements BossActor {
     const w=this.w=g as unknown as World;
     body.data.staged=true;
     body.data.actor=this;
-    body.data.combatTargets=undefined;
+    for(const id of ['kun','peng']) w.r.pictures.load('art/bosses/ch3/'+id+'/arena.webp');
     this.nails=[
       new Nail(.225,-.38,0,-1), new Nail(.225,.38,0,1),
       new Nail(.485,-.52,1,-1), new Nail(.485,.52,1,1),
       new Nail(.655,-.62,2,-1), new Nail(.655,.62,2,1),
       new Nail(.243,0,0,0,1.2),
     ];
+    this.nails[6].twin={x:0,y:0,z:0};
     for(const n of this.nails) {
       const p=n.part=g.attach(body,part('boss-kun-nail',15*n.size),[0,0],{followRot:false});
       p.data.staged=true; p.data.contentRole='part';
@@ -236,7 +239,8 @@ export class KunFight implements BossActor {
       const rise=this.riseOf(n);
       n.a.x=n.root.x+n.axis.x*rise*n.scale; n.a.y=n.root.y+n.axis.y*rise*n.scale; n.a.z=n.root.z+30*size;
       const side=n.side||0, post=plates[n.station], ck2=CITIES[n.station].k*size;
-      pin(n.b,post(side*CITY_W*.42*ck2,-CITY_H*.36*ck2,16*ck2));
+      pin(n.b,post((side||-1)*CITY_W*.42*ck2,-CITY_H*.36*ck2,16*ck2));
+      if(n.twin) pin(n.twin,post(CITY_W*.42*ck2,-CITY_H*.36*ck2,16*ck2));
       const free=this.able(n) && !n.cracked;
       n.slack+=((n.out?1:n.side===0?0:free?1:n.cracked?.55:0)-n.slack)*(1-Math.exp(-dt*7));
       n.step(dt,kick*n.side*9+Math.sin(w.t*2.1+n.s*20)*.5);
@@ -288,7 +292,7 @@ export class KunFight implements BossActor {
     }
     this.pull(n,dx,dy);
     this.pops++;
-    this.hurtBody(n.side===0?1:.23,'拔钉');
+    this.hurtBody(n.side===0?1:[0,.23,.2,.16,.2][body.data.phase]??.2,'拔钉');
     body.data.phase>=2 && w.clearBullets(true);
     if(n.side!==0) this.say(this.pops);
   }
@@ -515,10 +519,11 @@ export class KunFight implements BossActor {
   }
   pen(left:boolean):[number,number]|undefined {
     const {w,mouth:m}=this;
-    if(this.tether) return [450+(left?62:-62),Math.min(520,this.tether.a.y-150)];
+    if(this.tether) return [450+(left?14:-14),Math.min(520,this.tether.a.y-150)];
     // 链子松着的优先，再是碎楼。只给起笔的地方，往哪拉、往哪推由玩家定。
     const n=this.nails.filter(q=>this.able(q) && q.a.y>60 && q.a.y<1130).sort((a,b)=>Number(b.cracked)-Number(a.cracked)||Math.abs(a.a.x-w.player.x)-Math.abs(b.a.x-w.player.x))[0];
-    if(n) return [(n.a.x+n.b.x)/2+(left?46:-46),(n.a.y+n.b.y)/2+n.slack*20];
+    // 笔直接落在链子当中，随便往哪边一拽都算挂上。
+    if(n) { const q=n.line([],8,undefined,n.twin&&!left?n.twin:n.b)[4]; return [q.x,q.y]; }
     const h=this.houses.filter(q=>q.sent===undefined&&!q.spat&&q.goneAt===Infinity).sort((a,b)=>Math.hypot(a.x-w.player.x,a.y-w.player.y)-Math.hypot(b.x-w.player.x,b.y-w.player.y))[0];
     if(h) { const dx=m.x-h.x, dy=m.y-h.y, l=Math.hypot(dx,dy)||1; return [h.x-dx/l*62,h.y-dy/l*62]; }
   }

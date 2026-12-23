@@ -38,7 +38,7 @@ function* sink(f:KunFight,sec=.75):Co {
 }
 
 /** 云底的暗影先游过来，那片云鼓起来，它再顶破云海撞出来。 */
-function* breach(f:KunFight,x:number,o:{from?:number;wind?:number;y?:number}={}):Co {
+function* breach(f:KunFight,x:number,o:{from?:number;wind?:number;y?:number;calm?:boolean}={}):Co {
   const {w,g}=f, side=o.from??(x>450?-1:1), y=o.y??REST_Y, wind=(o.wind??1.05)*g.difficulty.warn;
   f.solid=false; f.loosenSide=0;
   f.place({x:450-side*620,y:760,z:-1120,yaw:side*1.1,pitch:.05,roll:side*.2,curl:side*.5,arch:0,size:BIG,flap:.2,jaw:0});
@@ -71,7 +71,7 @@ function* breach(f:KunFight,x:number,o:{from?:number;wind?:number;y?:number}={})
       out=true;
       f.splash(c.x,c.y,1.25);
       slam(w,c.x,c.y,1,{dirY:-1,sound:'boss:surf'});
-      spray(f,c.x,c.y+60);
+      if(!o.calm) spray(f,c.x,c.y+60);
     }
   });
   f.billow=11;
@@ -249,7 +249,9 @@ function* second(f:KunFight):Co {
       f.onBack=rise*.8; f.fog=.25-.1*rise;
       // 三排钉子轮流到眼前。到了就翻身。
       const s=[.225,.485,.655][done], at=done<3?rowOf(f,s):0;
-      const speed=done<3&&at>60?150:260;
+      // 重炮开火时它绷住身子慢下来，炮弹落在哪块皮肉上看得准。
+      const braced=f.shells.length>0||f.guns.some(q=>q.heavy&&q.charge>.7);
+      const speed=(done<3&&at>60?150:260)*(braced?.35:1);
       y+=speed*dt;
       f.aim({y,z:mix(-900,-150,rise),x:450+26*Math.sin(t*.7),roll:.08*Math.sin(t*.9),curl:.05*Math.sin(t*.5)});
       if(done<3 && at>330) {
@@ -273,6 +275,7 @@ function* second(f:KunFight):Co {
         const c=project(f.rig.at(.9));
         slam(w,450+side*230,Math.min(1080,c.y),.8,{sound:'boss:drum'});
         f.splash(450+side*230,Math.min(1080,c.y),.9);
+        spray(f,450+side*230,Math.min(1000,c.y));
         yield* over(f,.25,()=>{ y+=300*w.dt; f.aim({y}); });
         f.solid=false;
       }
@@ -291,17 +294,17 @@ function* barrage(f:KunFight):Co {
   for(let i=0;f.body.data.phase===2;i++) {
     const heavy=f.guns.find(q=>q.heavy && live(q) && q.y>90), small=f.guns.filter(q=>!q.heavy && live(q));
     if(heavy && i%2===0) g.fork(mortar(f,heavy));
-    for(let j=0;j<3;j++) {
+    for(let j=0;j<4;j++) {
       for(const q of small) if(live(q)) {
         q.kick=1;
-        const n=j===1?4:3;
+        const n=j%2?4:3;
         for(let k=0;k<n;k++) f.shoot(q.x+Math.cos(q.angle)*30,q.y+Math.sin(q.angle)*30,q.angle+(k-(n-1)/2)*.24,215,{shape:'rice',color:'amber',size:8});
         w.fx.burst(q.x+Math.cos(q.angle)*30,q.y+Math.sin(q.angle)*30,5,160,[2,1,.3],.22);
         w.sfx('enemy_shot',{vol:.35,pan:pan(q.x)});
       }
       yield* g.wait(.34/g.difficulty.aggression);
     }
-    yield* g.wait((heavy?1.05:.8)/g.difficulty.aggression);
+    yield* g.wait((heavy?.8:.6)/g.difficulty.aggression);
   }
 }
 function* mortar(f:KunFight,q:Gun):Co {
@@ -324,8 +327,8 @@ function* mortar(f:KunFight,q:Gun):Co {
 
 // ------------------------------------------------------------ 第三段：吸海
 
-function gape(f:KunFight,t:number,jaw:number,y=250) {
-  f.aim({x:450+30*Math.sin(t*.5),y:y+10*Math.sin(t*1.3),z:30,pitch:1.12,yaw:.04*Math.sin(t*.6),roll:.05*Math.sin(t*.7),curl:.12*Math.sin(t*.4),arch:.3,size:BIG,flap:.1,jaw});
+function gape(f:KunFight,t:number,jaw:number,y=430) {
+  f.aim({x:450+30*Math.sin(t*.5),y:y+10*Math.sin(t*1.3),z:0,pitch:.74,yaw:.04*Math.sin(t*.6),roll:.05*Math.sin(t*.7),curl:.12*Math.sin(t*.4),arch:.3,size:BIG,flap:.1,jaw});
 }
 function* inhale(f:KunFight,sec:number,count:number):Co {
   const {w,g}=f, p=w.player, since=w.t;
@@ -384,7 +387,7 @@ function* choke(f:KunFight):Co {
   yield* over(f,1.1,(k,t)=>{ gape(f,w.t,.62+.1*Math.sin(t*26)*(1-k)); f.throat=.35; f.aim({arch:.7,roll:.12*Math.sin(t*17)*(1-k)}); });
   for(let i=0;i<2;i++) {
     w.sfx('boss:lion',{vol:.6});
-    yield* over(f,.5,k=>{ gape(f,w.t,i?.5-.5*k:.4+.5*Math.sin(k*PI)); f.aim({z:30+90*Math.sin(k*PI),pitch:1.12-.25*Math.sin(k*PI)}); });
+    yield* over(f,.5,k=>{ gape(f,w.t,i?.5-.5*k:.4+.5*Math.sin(k*PI)); f.aim({z:90*Math.sin(k*PI),pitch:.74-.25*Math.sin(k*PI)}); });
     for(let j=0;j<20;j++) w.r.partHigh.emitRaw(m.x,m.y,w.fx.rng.range(-380,380),w.fx.rng.range(80,560),1.2,1,260,5,2,j,4,.9,.5,.2,1,.4,.15,.05,PK.Shard);
   }
   f.throat=0;
@@ -396,7 +399,7 @@ function* spew(f:KunFight):Co {
   const {w,g}=f, m=f.mouth;
   f.cut();
   w.sfx('boss:inhale',{vol:.6});
-  yield* over(f,.75*g.difficulty.warn,(k,t)=>{ gape(f,w.t,1-.75*smooth(k),230); f.aim({size:BIG+.12*k,arch:.3+.6*k}); f.suck=.4*(1-k); f.throat=1+1.2*k; w.fx.shake(.02*(t>0?1:0)); });
+  yield* over(f,.75*g.difficulty.warn,(k,t)=>{ gape(f,w.t,1-.75*smooth(k),390); f.aim({size:BIG+.12*k,arch:.3+.6*k}); f.suck=.4*(1-k); f.throat=1+1.2*k; w.fx.shake(.02*(t>0?1:0)); });
   f.cut();
   w.sfx('boss:lion',{vol:1}); w.sfx('boss:surf',{vol:1});
   slam(w,m.x,m.y+40,.8,{dirY:1,sound:'boss:lion'});
@@ -405,7 +408,7 @@ function* spew(f:KunFight):Co {
   for(const h of f.houses) if(h.sent===undefined && h.goneAt===Infinity) { h.spat=true; h.vy=360; h.vx=(h.x-450)*.5; }
   f.houses.push({x:m.x,y:m.y+30,vx:Math.cos(aim)*430,vy:Math.sin(aim)*430,angle:0,spin:3,size:.95,seed:w.rng.next(),bornAt:w.t-1,goneAt:Infinity,spat:true});
   yield* over(f,1.7,(k,t)=>{
-    gape(f,w.t,1,300); f.aim({z:80,pitch:.98});
+    gape(f,w.t,1,480); f.aim({z:60,pitch:.62});
     f.suck=-(1-smooth((k-.6)*2.5)); f.throat=2*(1-k); f.flow=520*(1-k);
     if(w.player.alive) w.player.y=Math.min(1160,w.player.y+120*dtOf(f)*(1-k));
     if(t<next) return;
@@ -447,8 +450,11 @@ function* whip(f:KunFight,side:number):Co {
     q.hot=true;
     w.sfx('rush',{vol:1,pan:side*.6}); w.sfx('boss:bronze',{vol:.7,pan:side*.6});
     f.cut();
-    const from=q.angle;
-    yield* over(f,.62,k=>{ hover(f,w.t,450+side*90*smooth(k),300); f.aim({yaw:-side*.4*smooth(k),roll:side*.2*smooth(k)}); q.angle=mix(from,a1,smooth(k)); });
+    const from=q.angle; let next=0;
+    yield* over(f,.62,k=>{ hover(f,w.t,450+side*90*smooth(k),300); f.aim({yaw:-side*.4*smooth(k),roll:side*.2*smooth(k)}); q.angle=mix(from,a1,smooth(k));
+      // 链子扫过的地方甩下一串碎铜。
+      if((next-=w.dt)<=0) { next=.05; const c=Math.cos(q.angle), d=Math.sin(q.angle); for(const l of [.62,.98]) f.shoot(n.b.x+c*q.len*l,n.b.y+d*q.len*l,q.angle+side*-.5,l>.9?120:80,{shape:'crystal',color:'amber',size:9}); }
+    });
     q.hot=false;
     yield* over(f,.3,k=>{ q.len=mix(690,90,k); hover(f,w.t); });
   } finally { f.flails.splice(f.flails.indexOf(q),1); }
@@ -518,7 +524,7 @@ function* opening(f:KunFight):Co {
   f.tether=undefined;
   f.place({x:450,y:520,z:-900,yaw:0,pitch:.3,roll:0,curl:0,arch:.1,size:BIG,flap:.12,jaw:0});
   g.music('kun',.6);
-  yield* breach(f,450,{wind:.6});
+  yield* breach(f,450,{wind:.6,calm:true});
   const talk=function*(who:string,text:string,sec:number):Co { g.caption(who,text,sec); yield* over(f,sec,()=>hover(f,w.t)); };
   yield* talk('鲲','疼……别碰那条链子，钉子扎在我身上。',2.9);
   yield* talk('小满','它是活的！天城这么重，原来一直压在它背上。',2.9);
@@ -539,22 +545,46 @@ function* rebirth(f:KunFight,won:boolean):Co {
   if(!n.out) f.pull(n,w.player.x<450?-.6:.6,-.8);
   for(const q of f.nails) if(!q.out) f.pull(q,q.side,-.4);
   g.caption('鲲',won?'都拔出来了……我好久没这么轻过。':'我自己来。最后这一颗，我自己挣断它。',3);
-  yield* over(f,1.6,k=>{ const q=smooth(k); f.relief=1.3; f.aim({x:450,y:mix(f.pose.y,330,q*.2),z:0,pitch:.6,roll:0,curl:0,arch:-.1,yaw:0,flap:.2,jaw:0}); f.finLift=.5*q; });
-  f.morphAt=w.t;
+  // 松快下来，慢慢浮平。整条鱼头一回都在画面里。
+  const y0=f.pose.y, p0=f.pose.pitch;
+  yield* over(f,2.6,k=>{ const q=smooth(k); f.relief=1.3; f.aim({x:450,y:mix(y0,450,q),z:0,pitch:mix(p0,.04,q),roll:.1*Math.sin(k*PI*2),curl:.12*Math.sin(k*PI),arch:-.1*Math.sin(k*PI),yaw:0,size:mix(BIG,.9,q),flap:.2,jaw:0}); f.finLift=.25*Math.sin(k*PI); });
   w.sfx('metamorph_wings');
-  g.fork((function*():Co { yield* g.wait(1.9); g.caption('小满','它的鳍变成翅膀了！鲲，你要飞走了吗？',2.8); })());
-  yield* over(f,4.6,(k,t)=>{
-    f.morph=k; f.relief=1.3*(1-k);
-    f.fog=.25*(1-k); f.flow=60+90*k;
-    f.aim({x:450,y:mix(330,250,smooth(k*1.3)),z:0,pitch:mix(.6,.12,smooth(k*1.2)),size:mix(1.8,1,smooth(k*1.1)),arch:0,flap:.25*(1-k)});
-    f.finLift=.5+.35*Math.sin(t*2.6)*(1-smooth((k-.8)*5))-.5*smooth((k-.75)*4);
-    if(Math.floor(t*18)!==Math.floor((t-w.dt)*18) && k<.8) for(let i=0;i<7;i++) {
-      const s=w.fx.rng.range(.05,.95), v=f.rig.skin(s,w.fx.rng.range(-.9,.9)), c=project(v), gold=w.fx.rng.next()<.55;
+  g.fork((function*():Co { yield* g.wait(1.7); g.caption('小满','它的鳍变成翅膀了！鲲，你要飞走了吗？',2.8); })());
+  // 云海的卷动对齐到大鹏那边的算法，换人时底图不跳。
+  const drift=((f.scroll-w.t*46)%1350+1350)%1350-1350;
+  f.flow=0;
+  let flapped=false;
+  yield* over(f,4.8,(k,t)=>{
+    f.morph=k*.999; f.relief=1.3*(1-k); f.scroll=w.t*46+drift*(1-smooth(k));
+    f.fog=mix(.25,.2,k); f.billow=mix(f.billow,15,.05);
+    f.aim({x:450,y:mix(450,250,smooth(k/.42)),z:0,pitch:.04,size:.9,roll:0,curl:0,arch:0,flap:.12});
+    f.finLift=.2*Math.sin(t*2);
+    // 翅膀先高高扬起，再狠狠扇一下。
+    f.wingBeat=-.7*smooth((k-.5)/.2)*(1-smooth((k-.76)/.05))+.75*smooth((k-.76)/.05)*(1-smooth((k-.82)/.16));
+    if(!flapped && k>.79) {
+      flapped=true;
+      w.sfx('boss:wingbeat');
+      slam(w,450,330,.9,{dirY:1,color:[1.8,1.4,.6],sound:'boss:wingbeat'});
+      f.ring(450,300,1.3,620); f.ring(450,300,.9,420);
+      w.fx.push(450,400,0,900,420);
+      for(let i=0;i<70;i++) { const a=w.fx.rng.next()*TAU, v=w.fx.rng.range(140,620); w.r.partHigh.emitRaw(450+Math.cos(a)*150,260+Math.sin(a)*70,Math.cos(a)*v,Math.sin(a)*v*.8,w.fx.rng.range(1,2.1),1.3,60,w.fx.rng.range(7,13),4,a,w.fx.rng.range(-4,4),1.5,1.2,.6,1,1,.5,.1,PK.Leaf); }
+    }
+    if(Math.floor(t*24)!==Math.floor((t-w.dt)*24) && k>.12 && k<.78) for(let i=0;i<7;i++) {
+      const s=w.fx.rng.range(.05,.95), v=f.rig.skin(s,w.fx.rng.range(-.9,.9)), c=project(v), gold=w.fx.rng.next()<.6;
       w.r.partHigh.emitRaw(c.x,c.y,(c.x-450)*.7+w.fx.rng.range(-60,60),-w.fx.rng.range(30,190),w.fx.rng.range(1,2),.7,-20,gold?6:9,1.5,w.fx.rng.next()*6,3,gold?1.7:.35,gold?1.2:.75,gold?.4:1.2,1,gold?1:.1,gold?.5:.3,gold?.1:.7,PK.Leaf);
     }
   });
-  g.caption('衡天','想飞？额头上还有我一道令，回去把他们拦下来。',2.6);
-  yield* over(f,1.5,()=>{ f.morph=1; f.aim({x:450,y:250,flap:0}); f.finLift=0; });
+  f.morph=1; f.wingBeat=0; f.relief=0; f.houses.length=0;
+  const still=(t:number)=>{ f.scroll=w.t*46; f.wingBeat=.02*Math.sin(t*2.7); };
+  yield* over(f,.5,(_,t)=>still(t));
+  g.caption('衡天','想飞？你额头上还有我一道令。回去，把他们拦下来。',3);
+  yield* over(f,.35,(_,t)=>still(t));
+  f.decreeAt=w.t;
+  yield* over(f,.2,(_,t)=>still(t));
+  slam(w,450,240,.8,{dirY:1,color:[2,.4,.25],sound:'boss:bronze'});
+  w.sfx('boss:drum');
+  yield* over(f,1.9,(k,t)=>{ still(t*(1-k)); });
+  f.wingBeat=0;
 }
 
 export const Kun:EnemyDef={
@@ -574,12 +604,12 @@ export const Kun:EnemyDef={
       else f.place({x:450,y:REST_Y,z:0,yaw:0,pitch:REST_P,arch:.28,size:BIG});
     }
     f.ready=true; f.solid=from!==2;
-    if(from<=1) yield* g.phase(e,{hp:1700,time:62},()=>first(f));
+    if(from<=1) yield* g.phase(e,{hp:1050,time:60},()=>first(f));
     if(from<=2) {
       if(from<2) { f.nails[1].out||f.pull(f.nails[1],.7,.5); g.caption('小满','城上的炮醒了。我贴着它的背飞过去，把后面的钉子也拔了。',3.4); }
       f.dusk=.25;
       yield* sink(f,.6);
-      yield* g.phase(e,{hp:4200,time:80},()=>second(f));
+      yield* g.phase(e,{hp:2100,time:72},()=>second(f));
       f.onBack=0; f.solid=false;
       for(const i of [0,2,3]) if(!f.nails[i].out) f.nails[i].outAt=w0(f);
     }
@@ -587,7 +617,7 @@ export const Kun:EnemyDef={
     if(from<=3) {
       if(from<3) { f.place({x:450,y:520,z:-900,yaw:0,pitch:.3,size:BIG,curl:0,roll:0}); yield* breach(f,450,{wind:.6}); }
       if(from<=3) g.caption('老盾','它喘不上气，张着嘴什么都往里吸。你把那几座碎楼推给它，先把它的嘴堵上。',4);
-      yield* g.phase(e,{hp:4200,time:66},()=>third(f));
+      yield* g.phase(e,{hp:1700,time:60},()=>third(f));
       for(const q of f.nails) if(!q.out && q.side) q.outAt=w0(f);
     }
     f.dusk=.35; f.suck=0; f.throat=0; f.flow=60;
@@ -595,7 +625,7 @@ export const Kun:EnemyDef={
     f.cut();
     yield* over(f,.6,()=>hover(f,f.w.t));
     f.solid=true;
-    const won=yield* g.phase(e,{hp:3400,time:52},()=>fourth(f));
+    const won=yield* g.phase(e,{hp:1250,time:46},()=>fourth(f));
     yield* rebirth(f,won);
   },
 };
