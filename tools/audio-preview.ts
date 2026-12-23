@@ -1,7 +1,8 @@
 // 音频预览与离线自测。
 // 页面按钮：试听每首音乐 / 每个音效。控制台/评估：window.audioTest(opts) 用 OfflineAudioContext 渲染并统计。
 //   SHOT_EVAL='return await window.audioTest({})' node tools/shot.mjs http://127.0.0.1:5173/tools/audio.html .shots/a.png 1500
-import { createAudio, makeSongOut, scheduleSteps } from '../src/audio';
+import { createAudio } from '../src/audio';
+import { makeSongOut, scheduleSteps } from '../src/audio/offline';
 import { buildGraph } from '../src/audio/engine';
 import { getSong, MUSIC_IDS } from '../src/audio/songs';
 import { playSfx, SFX_IDS } from '../src/audio/sfx';

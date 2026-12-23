@@ -270,23 +270,29 @@ export class RibbonBatch {
     D[o + 8] = style; D[o + 9] = len;
   }
 
+  private lensBuf = new Float32Array(256);
+  private movePts = new Float32Array(194);
+  private moveW1 = new Float32Array(97);
+  private moveW2 = new Float32Array(97);
+
   /**
    * 折线光带。pts 为扁平 [x0,y0,x1,y1,...]；width 为半宽（数字或逐点数组）。
    * color 为线性 HDR 颜色，alpha 为整体透明度。u 坐标 = 累计长度（Trail 风格下 0 在尾端）。
    */
-  strip(pts: ArrayLike<number>, width: number | ArrayLike<number>, style: RS, r: number, g: number, b: number, a = 1): void {
-    const n = pts.length / 2;
+  strip(pts: ArrayLike<number>, width: number | ArrayLike<number>, style: RS, r: number, g: number, b: number, a = 1, countPts?: number): void {
+    const n = countPts ?? (pts.length >> 1);
     if (n < 2) return;
-    // 累计长度
+    if (n > this.lensBuf.length) this.lensBuf = new Float32Array(Math.max(n, this.lensBuf.length * 2));
+    const lens = this.lensBuf;
     let total = 0;
-    const lens = new Float32Array(n);
+    lens[0] = 0;
     for (let i = 1; i < n; i++) {
       total += Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]);
       lens[i] = total;
     }
     let pLx = 0, pLy = 0, pRx = 0, pRy = 0, pU = 0;
     for (let i = 0; i < n; i++) {
-      const i0 = Math.max(0, i - 1), i1 = Math.min(n - 1, i + 1);
+      const i0 = i > 0 ? i - 1 : 0, i1 = i + 1 < n ? i + 1 : n - 1;
       let dx = pts[i1 * 2] - pts[i0 * 2], dy = pts[i1 * 2 + 1] - pts[i0 * 2 + 1];
       const d = Math.hypot(dx, dy) || 1;
       dx /= d; dy /= d;
@@ -306,35 +312,51 @@ export class RibbonBatch {
     }
   }
 
-  /** 直线段光带。 */
+  /** 直线段光带（零临时数组分配，直接标量写 6 顶点）。 */
   line(x0: number, y0: number, x1: number, y1: number, width: number, style: RS, r: number, g: number, b: number, a = 1): void {
-    this.strip([x0, y0, x1, y1], width, style, r, g, b, a);
+    const dx0 = x1 - x0, dy0 = y1 - y0;
+    const total = Math.hypot(dx0, dy0);
+    if (total <= 1e-6) return;
+    const inv = 1 / total;
+    const nx = -dy0 * inv * width, ny = dx0 * inv * width;
+    const pLx = x0 + nx, pLy = y0 + ny, pRx = x0 - nx, pRy = y0 - ny;
+    const Lx = x1 + nx, Ly = y1 + ny, Rx = x1 - nx, Ry = y1 - ny;
+    this.v(pLx, pLy, 0, -1, r, g, b, a, style, total);
+    this.v(pRx, pRy, 0, 1, r, g, b, a, style, total);
+    this.v(Lx, Ly, total, -1, r, g, b, a, style, total);
+    this.v(pRx, pRy, 0, 1, r, g, b, a, style, total);
+    this.v(Rx, Ry, total, 1, r, g, b, a, style, total);
+    this.v(Lx, Ly, total, -1, r, g, b, a, style, total);
   }
 
-  /** 主动招式的笔触。age 为出招秒数；几何与纹理均使用连续沿程坐标。 */
+  /** 主动招式的笔触。age 为出招秒数；复用 scratch 缓冲零 GC 分配。 */
   move(id: 'cut' | 'guard', x: number, y: number, age: number): void {
     const alpha = Math.min(1, Math.max(0, (0.65 - age) / 0.22));
-    const pts: number[] = [], widths: number[] = [];
+    const pts = this.movePts, w1 = this.moveW1;
     if (id === 'cut') {
       const travel = Math.min(1, age / 0.11);
+      const ageFade = Math.min(1, age / 0.025);
       for (let i = 0; i <= 40; i++) {
         const t = i / 40, u = t * travel;
-        pts.push(x + 12 * Math.sin(u * Math.PI) - 6 * u, y - 14 - 416 * u);
-        // 落笔圆腹 → 提腕笔腹 → 零宽尖锋；宽度沿实际已写部分计算。
-        widths.push((i === 40 ? 0 : (28 + 25 * Math.exp(-u * 10)) * Math.pow(1 - t, 0.58)) * Math.sqrt(Math.min(1,t/.07)) * Math.min(1, age / .025));
+        pts[i * 2] = x + 12 * Math.sin(u * Math.PI) - 6 * u;
+        pts[i * 2 + 1] = y - 14 - 416 * u;
+        w1[i] = (i === 40 ? 0 : (28 + 25 * Math.exp(-u * 10)) * Math.pow(1 - t, 0.58)) * Math.sqrt(Math.min(1, t / 0.07)) * ageFade;
       }
-      this.strip(pts, widths, RS.Calligraphy, .92, .11, .035, alpha);
+      this.strip(pts, w1, RS.Calligraphy, 0.92, 0.11, 0.035, alpha, 41);
     } else {
-      const radius = 80 + 75 * Math.min(1, age / .2), wet = Math.min(1, age / .4);
+      const radius = 80 + 75 * Math.min(1, age / 0.2), wet = Math.min(1, age / 0.4);
+      const w2 = this.moveW2, outerMul = 1.5 + wet;
       for (let i = 0; i <= 96; i++) {
-        const a = i * Math.PI / 48;
-        const r = radius + 2.8 * Math.sin(a * 7) + 1.8 * Math.sin(a * 13);
-        pts.push(x + Math.cos(a) * r, y + Math.sin(a) * r);
-        widths.push((5 + wet * 7) * (1 + .24 * Math.sin(a * 5) + .15 * Math.cos(a * 9)));
+        const a = (i * Math.PI) / 48;
+        const rad = radius + 2.8 * Math.sin(a * 7) + 1.8 * Math.sin(a * 13);
+        pts[i * 2] = x + Math.cos(a) * rad;
+        pts[i * 2 + 1] = y + Math.sin(a) * rad;
+        const ww = (5 + wet * 7) * (1 + 0.24 * Math.sin(a * 5) + 0.15 * Math.cos(a * 9));
+        w1[i] = ww;
+        w2[i] = ww * outerMul;
       }
-      this.strip(pts, widths, RS.InkHalo, .045, .16, .14, alpha);
-      // 外缘逐渐出现稀淡渗圈，主体与边缘共享同一圆心。
-      if (wet > .25) this.strip(pts, widths.map(w => w * (1.5 + wet)), RS.InkHalo, .02, .035, .03, alpha * .18);
+      this.strip(pts, w1, RS.InkHalo, 0.045, 0.16, 0.14, alpha, 97);
+      if (wet > 0.25) this.strip(pts, w2, RS.InkHalo, 0.02, 0.035, 0.03, alpha * 0.18, 97);
     }
   }
 

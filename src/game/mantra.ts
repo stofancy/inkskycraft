@@ -3,8 +3,8 @@
 //   1.35–1.45 蓄力  1.45–2.0 释放  0.15–3.0 全屏墨浪（V1/V2 原样移植）。
 // 触发、无敌、清弹、伤害与次数仍由 player.bomb() 和本类的 wave() 负责，这里只管演出与时间节奏。
 import { MantraBudget } from './mantra-budget';
-import { drawBagua, drawDragon, drawThunder, guaPos, type FormPose } from './mantra-forms';
-import { BIRD_TARGETS, WING_SPAN, birdPoint, drawBird, tailPoint, wingTip, type BirdPose } from './mantra-bird';
+import { drawThunder, guaPos, type FormPose } from './mantra-forms';
+import { BIRD_TARGETS, WING_SPAN, birdPoint, tailPoint, wingTip, type BirdPose } from './mantra-bird';
 import { Ease, clamp, deg, smoothstep } from '../core/math';
 import { PK, type ParticleSpec } from '../gl/particles';
 import { RS } from '../gl/ribbons';
@@ -19,7 +19,6 @@ const SHAKE = [3, 4, 5, 6, 12];               // 落定震屏（像素）
 const FLY0 = [0.95, 0.97, 0.99, 1.01, 1.0];  // 结印起飞
 const FLY = [0.34, 0.34, 0.34, 0.34, 0.35];
 const CHARGE = 1.35, RELEASE = 1.45, RELEASE_DUR = 0.35, WAVE0 = 0.15, TOTAL = 3.0;
-const DRAGON_PATH: [number, number][] = [[.12, .62], [.22, .8], [.45, .84], [.72, .78], [.83, .62], [.6, .5], [.38, .42], [.3, .3], [.4, .18], [.62, .2], [.79, .24]];
 const DRAGON_R = 260, DRAGON_LEN = 1700;      // 青龙盘绕半径与身长
 const BURST = 1.28;                           // 红、青：神兽从字里炸出的时刻
 const STRIKE = 1.75;                          // 紫：天雷劈落
@@ -66,6 +65,8 @@ export class Mantra {
   bombBlocked = false;
   degraded = false;
   private slowFrames = 0;
+  private spineCache: { T: number; cx: number; cy: number; res: { pts: [number, number][]; nx: number[]; ny: number[]; head: [number, number]; ang: number } } | null = null;
+  private readonly dragonStripBuf = new Float32Array(28 * 10);
   constructor(readonly w: World) { this.budget = new MantraBudget(w); }
 
   observeFrameTime(ms: number): void { if (ms > 24) this.slowFrames++; else this.slowFrames = 0; if (this.slowFrames >= 10) this.degraded = true; }
@@ -118,6 +119,7 @@ export class Mantra {
 
   clear(): void {
     this.cast = null;
+    this.spineCache = null;
     const r = this.w.r;
     if (!r.spell) return;
     r.spell.clear();
@@ -230,8 +232,10 @@ export class Mantra {
     const d = t - RELEASE;
     return [cx, cy - 2600 * d - 0.5 * 16000 * d * d];
   }
-  /** 龙身脊线：沿龙头走过的轨迹按等弧长取点（头在前），叠加越近尾越大的横向摆动。 */
+  /** 龙身脊线：沿龙头走过的轨迹按等弧长取点（头在前），叠加越近尾越大的横向摆动；单帧同姿态复用缓存免重算。 */
   private dragonSpine(fp: FormPose): { pts: [number, number][]; nx: number[]; ny: number[]; head: [number, number]; ang: number } {
+    const cached = this.spineCache;
+    if (cached && cached.T === fp.T && cached.cx === fp.cx && cached.cy === fp.cy) return cached.res;
     const T = fp.T, H = 0.003, N = 28, L = DRAGON_LEN;
     const hist: [number, number][] = [this.dragonHead(T, fp.cx, fp.cy)];
     const arc: number[] = [0];
@@ -261,14 +265,16 @@ export class Mantra {
     }
     const h = pts[0], q = this.dragonHead(T - 0.012, fp.cx, fp.cy);
     const ang = Math.atan2(h[1] - q[1], h[0] - q[0]);
-    return { pts, nx, ny, head: h, ang: Math.hypot(h[0] - q[0], h[1] - q[1]) < 0.01 ? -Math.PI / 2 : ang };
+    const res = { pts, nx, ny, head: h, ang: Math.hypot(h[0] - q[0], h[1] - q[1]) < 0.01 ? -Math.PI / 2 : ang };
+    this.spineCache = { T: fp.T, cx: fp.cx, cy: fp.cy, res };
+    return res;
   }
   private drawDragonSprite(sp: SpellLayer['sprites'], fp: FormPose): void {
     const T = fp.T, a = fp.alpha * smoothstep(BURST - 0.02, BURST + 0.03, T);
     if (a < 0.01) return;
     const sp2 = this.dragonSpine(fp), N = sp2.pts.length;
     const grow = 1 + 0.35 * outQuart(Math.min(1, fp.tau));
-    const data = new Float32Array(N * 10);
+    const data = this.dragonStripBuf;
     let s = 0;
     for (let i = 0; i < N; i++) {
       if (i) s += Math.hypot(sp2.pts[i][0] - sp2.pts[i - 1][0], sp2.pts[i][1] - sp2.pts[i - 1][1]);

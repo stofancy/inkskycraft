@@ -30,10 +30,17 @@ export class Roll {
   cancel(){this.protectionUntil=0;this.frameActive=false;this.left=0;this.trails=[];}
   update(dt:number):void {
     if(this.charges<this.maxCharges){this.recharge-=dt;while(this.recharge<=1e-8&&this.charges<this.maxCharges){this.charges++;this.recharge+=1.5;}if(this.charges===this.maxCharges)this.recharge=0;}
-    this.trails.forEach(t=>t.t+=dt);this.trails=this.trails.filter(t=>t.t<.25);
+    let tw = 0;
+    for (let i = 0; i < this.trails.length; i++) {
+      const t = this.trails[i];
+      t.t += dt;
+      if (t.t < .25) this.trails[tw++] = t;
+    }
+    this.trails.length = tw;
     this.frameActive=false;const p=this.w.player;this.oldX=p.x;this.oldY=p.y;
     if(!p.alive){this.cancel();return;}
-    if(this.w.input.pressed('roll')&&!p.locked&&!this.active&&p.entering<=0&&this.charges>0){
+    if(this.w.input.buffered('roll')&&!p.locked&&!this.active&&p.entering<=0&&this.charges>0){
+      this.w.input.consume('roll');
       this.protectionUntil=this.w.real+.5;p.invuln=Math.max(p.invuln,.5);
       this.w.audio.sfx('roll');
       this.w.progression.trigger('jifeng');

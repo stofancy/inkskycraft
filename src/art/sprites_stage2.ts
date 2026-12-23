@@ -641,18 +641,11 @@ function previewMirage(ctx: Ctx, glow: boolean): void {
 export const STAGE2_SPRITES: SpriteDef[] = [
   { id: 'e_lantern', w: 44, h: 56, radius: 15, draw: drawLantern, glow: glowLantern },
   { id: 'e_junk', w: 100, h: 170, radius: 34, draw: drawJunk, glow: glowJunk, anchors: { gunF: [0, 52], gunR: [0, -50] } },
-  { id: 'e_junk_gun', w: 36, h: 36, radius: 12, draw: drawJunkGun, glow: glowJunkGun, anchors: { muzzle: [0, 17] } },
   { id: 'e_rotor', w: 60, h: 60, frames: ROTOR_FRAMES, radius: 20, draw: drawRotor, glow: glowRotor },
   { id: 'e_moth', w: 70, h: 56, frames: 2, radius: 20, draw: drawMoth, glow: glowMoth },
   {
     id: 'b_mirage_body', w: 360, h: 300, radius: 110, draw: drawMirageBody, glow: glowMirageBody,
     anchors: { shellL: MIRAGE_SHELL_L, pearl: MIRAGE_PEARL, head: MIRAGE_HEAD },
   },
-  {
-    id: 'b_mirage_shell', w: 240, h: 320, radius: 100, draw: drawShell, glow: glowShell,
-    anchors: { root: [118, 0], gun1: SHELL_GUNS[0], gun2: SHELL_GUNS[1] },
-  },
-  { id: 'b_mirage_pearl', w: 100, h: 100, radius: 40, draw: drawPearl, glow: glowPearl },
-  { id: 'b_mirage_head', w: 180, h: 160, radius: 60, draw: drawMirageHead, glow: glowMirageHead, anchors: { mouth: [0, 68], neck: [0, -72] } },
   { id: 'preview_mirage', w: 760, h: 440, draw: (c) => previewMirage(c, false), glow: (c) => previewMirage(c, true) },
 ];

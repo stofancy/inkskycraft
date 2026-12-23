@@ -4,6 +4,7 @@ import type { Co,G } from '../game/api';
 import type { World } from '../game/world';
 import type { DialogueActor, DialogueVoiceState } from '../types';
 import { CH1_LINES } from './dialogue1_data';
+import { publicURL } from '../core/assets';
 export { CH1_LINES };
 const LABEL={calm:'平静',smug:'得意',alarmed:'着急'} as const;
 const IDS:Record<string,string>={小满:'xiaoman',赤燕:'chiyan',老盾:'laodun',算盘:'suanpan',总镖头:'zhangmen',铜雀:'tongque',纸龙:'zhilong',屿长:'gongtou',蜃:'mirage',墨鸢:'moyuan',雷公:'leigong'};
@@ -17,6 +18,7 @@ export class ChapterDialogue {
  onLineStart?: (line:Line)=>void;onLineEnd?: (line:Line)=>void;
  private completed=false;private segment=0;
  private voice:DialogueVoiceState|null=null;
+ private commEl:HTMLElement|null=null;private lastBlocked:boolean|null=null;private idleCleared=false;
  get groupTimings(){return this.groups.map(v=>({event:v.event,ids:v.lines.map(l=>l.id),grouped:v.lines.length>1,triggered:v.at,started:v.started,delay:v.started===undefined?null:v.started-v.at,dropped:!!v.expired,done:v.done,afterLine:v.afterLine}));}
  constructor(readonly g:World,readonly lines:readonly Line[]=[...CH1_LINES,...Object.values(BOSS_DIALOGUE_BY_ID)]){g.ui.resetCommunications();g.audio.prefetchDialogue([]);}
  get spawnPaused(){return this.paused;}
@@ -40,7 +42,7 @@ export class ChapterDialogue {
  }
  *conversation(...events:string[]):Co{const segment=`conversation-${++this.segment}`;const groups=events.map(id=>this.event(id,true)).filter(Boolean) as Group[];for(const group of groups)group.segment=segment;while(groups.some(v=>!v.done))yield;}
  brief(id:number):void{this.briefIds.push(id);this.briefRemaining=3.65;this.g.ui.missionBrief(id);}
- private actor(line:Line):DialogueActor{const id=IDS[line.speaker],expr=LABEL[line.emotion];if(!id)return {name:line.speaker,identity:line.identity,portrait:'',expressions:{}};return {name:line.speaker,identity:line.identity,portrait:`/art/portraits/${id}/calm.png`,expressions:{[expr]:`/art/portraits/${id}/${id==='suanpan'?'calm':line.emotion}.png`}};}
+ private actor(line:Line):DialogueActor{const id=IDS[line.speaker],expr=LABEL[line.emotion];if(!id)return {name:line.speaker,identity:line.identity,portrait:'',expressions:{}};return {name:line.speaker,identity:line.identity,portrait:publicURL(`art/portraits/${id}/calm.png`),expressions:{[expr]:publicURL(`art/portraits/${id}/${line.emotion}.png`)}};}
  private end(line:Line){this.g.audio.stopDialogue();this.voice=null;this.lineEnds[line.id]=this.g.presentationTime;this.onLineEnd?.(line);}
  private automaticReady(){
   if(this.voice?.state==='loading'||this.voice?.state==='playing')return false;
@@ -54,14 +56,20 @@ export class ChapterDialogue {
   this.current=null;this.completed=false;this.until=0;this.g.audio.prefetchDialogue([]);
  }
  tick(dt:number):void{
-  const blocked=this.g.bossCombat.dialogueBlocked;const el=document.querySelector<HTMLElement>('.communication');if(el)el.style.visibility=blocked?'hidden':'';if(blocked){this.g.audio.stopDialogue();if(this.current)this.until+=dt;return;}
+  const blocked=this.g.bossCombat.dialogueBlocked;
+  if(blocked!==this.lastBlocked){
+   if(!this.commEl||!this.commEl.isConnected)this.commEl=document.querySelector<HTMLElement>('.communication');
+   if(this.commEl){this.commEl.style.visibility=blocked?'hidden':'';this.lastBlocked=blocked;}
+  }
+  if(blocked){this.g.audio.stopDialogue();if(this.current)this.until+=dt;return;}
   if(this.briefRemaining>0){this.briefRemaining=Math.max(0,this.briefRemaining-dt);return;}
   if(this.current&&this.current.index>0&&(this.completed||(!this.current.long&&this.automaticReady()))){const group=this.current;this.end(group.lines[group.index-1]);this.completed=false;if(group.index>=group.lines.length){group.done=true;this.current=null;}}
   if(!this.current){while(this.queue.length){const index=this.queue.findIndex(v=>this.g.real>=v.notBefore&&(!v.afterLine||this.lineEnds[v.afterLine]!==undefined));if(index<0)break;const next=this.queue.splice(index,1)[0];
    if(!next.long&&!next.persistent&&(next.lines.length===1||next.event.startsWith('B-'))&&this.g.real-next.queuedAt>6){this.drop(next,'战斗喊话排队超过6秒');continue;}
    next.started=this.g.presentationTime;this.current=next;this.until=0;break;
   }}
-  if(!this.current){this.g.ui.chapterSay({name:''},'','','',false);return;}
+  if(!this.current){if(!this.idleCleared){this.idleCleared=true;this.g.ui.chapterSay({name:''},'','','',false);}return;}
+  this.idleCleared=false;
   if(this.g.ui.dialogueState().active)return;
   if(this.current.long||this.automaticReady()){
    const line=this.current.lines[this.current.index];

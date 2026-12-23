@@ -1,3 +1,4 @@
+import { publicURL } from '../core/assets';
 // 生成音乐、配音和离线分层音效的事件目录。后续玩法只需发出同名事件。
 export const MUSIC_FILES = {
   "title": "title",
@@ -64,8 +65,8 @@ export const NEW_SFX_IDS = ["brush_start", "brush_loop", "brush_release", "bomb_
 export const isNewSfx = (id:string) => (NEW_SFX_IDS as readonly string[]).includes(id);
 export const SFX_FILES = ['shot_red','shot_blue','shot_purple','hit','hit_red','hit_blue','hit_purple','hit_armor','explode_s','explode_m','explode_l','explode_boss','item','bomb','graze','warning','slash','seal','menu_ok','menu_back', ...P4_SFX_IDS] as const;
 export const MATERIALS = [
-  ...[...new Set(Object.values(MUSIC_FILES))].map(id => ({ id: `music:${id}`, url: `/audio/music/${id}.ogg`, bus: 'music' })),
-  ...NEW_SFX_IDS.map(id => ({ id, url: `/audio/sfx/new/${id}.ogg`, bus: 'sfx' })),
-  ...SFX_FILES.filter(id => !isNewSfx(id)).map(id => ({ id, url: `/audio/sfx/${id}.ogg`, bus: 'sfx' })),
-  ...Object.values(VOICE_EVENTS).flat().map(id => ({ id, url: `/audio/voice/${id}.ogg`, bus: 'voice' })),
+  ...[...new Set(Object.values(MUSIC_FILES))].map(id => ({ id: `music:${id}`, url: publicURL(`audio/music/${id}.ogg`), bus: 'music' })),
+  ...NEW_SFX_IDS.map(id => ({ id, url: publicURL(`audio/sfx/new/${id}.ogg`), bus: 'sfx' })),
+  ...SFX_FILES.filter(id => !isNewSfx(id)).map(id => ({ id, url: publicURL(`audio/sfx/${id}.ogg`), bus: 'sfx' })),
+  ...Object.values(VOICE_EVENTS).flat().map(id => ({ id, url: publicURL(`audio/voice/${id}.ogg`), bus: 'voice' })),
 ];

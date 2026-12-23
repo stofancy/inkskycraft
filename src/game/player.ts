@@ -31,6 +31,32 @@ const BLUE_HALF_WIDTH = [9, 12, 16, 20];
 const BLUE_DPS = [24, 28, 32, 36];
 const THUNDER_N = [1, 2, 3, 4];
 const THUNDER_DPS = [20, 23, 26, 30];
+const WEAPON_CYCLE: readonly WeaponColor[] = ['red', 'blue', 'purple'];
+const WEAPON_LABEL: Record<WeaponColor, string> = { red: '朱', blue: '青', purple: '紫' };
+let boltPtsScratch = new Float32Array(128);
+let boltWScratch = new Float32Array(64);
+function scaleW(src: number[], k: number): Float32Array {
+  const n = src.length;
+  if (boltWScratch.length < n) boltWScratch = new Float32Array(n);
+  for (let i = 0; i < n; i++) boltWScratch[i] = src[i] * k;
+  return boltWScratch;
+}
+function movePts(src: number[], sx: number, sy: number, ex: number, ey: number, u?: number): Float32Array {
+  const len = src.length, n = len >> 1;
+  if (boltPtsScratch.length < len) boltPtsScratch = new Float32Array(len);
+  if (u !== undefined) {
+    const ox = sx + (ex - sx) * u, oy = sy + (ey - sy) * u;
+    for (let i = 0; i < len; i += 2) { boltPtsScratch[i] = src[i] + ox; boltPtsScratch[i + 1] = src[i + 1] + oy; }
+  } else {
+    const inv = 1 / Math.max(1, n - 1);
+    for (let i = 0; i < n; i++) {
+      const f = i * inv;
+      boltPtsScratch[i * 2] = src[i * 2] + sx + (ex - sx) * f;
+      boltPtsScratch[i * 2 + 1] = src[i * 2 + 1] + sy + (ey - sy) * f;
+    }
+  }
+  return boltPtsScratch;
+}
 
 export class Player {
   x = PLAY_W / 2;
@@ -64,9 +90,13 @@ export class Player {
   bank = 0;
   focus = false;
   firing = false;
+  autoFire = false;
   /** 被关卡机制锁住：不能移动、不能翻滚，射击与技能照常。 */
   locked = false;
   bombT = 0;
+  /** 85ms 决死泼墨回魂窗口（受致命击后允许瞬间按泼墨逆转）。 */
+  private deathBombT = 0;
+  private deathBombNoMiss = true;
   readonly hitR = 3.2;
   readonly grazeR = 26;
   private shots: Shot[] = [];
@@ -113,7 +143,7 @@ export class Player {
     this.entering = 0;
     this.invuln = 2;
     this.armor = 3;
-    this.colorChangedAt=-1;this.previousColor=this.color;this.bombT = 0;if(!this.echo)this.w.roll?.reset();
+    this.colorChangedAt=-1;this.previousColor=this.color;this.bombT = 0;this.deathBombT = 0;if(!this.echo)this.w.roll?.reset();
     this.shots = [];
     this.missileCd = 0;
     this.thunderTargets = [];
@@ -135,6 +165,30 @@ export class Player {
     this.invuln = Math.max(0, this.invuln - realDt);
     this.sfxCd -= realDt;
 
+    if (this.deathBombT > 0) {
+      // 85ms 决死泼墨回魂窗口：按下泼墨且满足释放条件时免死回甲并还原本次 noMiss
+      if (inp.buffered('bomb') && !w.bossCombat.inputLocked && !w.mantra.bombBlocked && this.bombs > 0 && this.bombT <= 0) {
+        inp.consume('bomb');
+        this.deathBombT = 0;
+        this.alive = true;
+        this.armor = 1;
+        w.noMiss = this.deathBombNoMiss;
+        this.invuln = Math.max(this.invuln, 3.4);
+        this.bomb();
+        w.audio.sfx('counter_success', { vol: 0.7 });
+        w.ui.popup(this.x, this.y - 60, '决死 · 泼墨回魂', 'seal');
+        w.aura.update(realDt);
+        this.updateShots(dt);
+        w.mantra.update(realDt);
+        return;
+      }
+      this.deathBombT -= realDt;
+      if (this.deathBombT <= 0) this.finalizeLose();
+      w.aura.update(realDt); w.mantra.update(realDt);
+      this.updateShots(dt);
+      return;
+    }
+
     if (!this.alive) {
       w.aura.update(realDt);w.mantra.update(realDt);
       this.respawnT -= realDt;
@@ -150,11 +204,19 @@ export class Player {
       const sp=w.roll.frameActive||this.locked?0:420*(w.skills.boosted?1.1:1)*(w.bossCombat.inputLocked?.3:1);
       this.x = clamp(this.x + inp.axisX * sp * realDt, 26, PLAY_W - 26);
       this.y = clamp(this.y + inp.axisY * sp * realDt, 50, PLAY_H - 36);
-      this.bank = approach(this.bank, inp.axisX, 9, realDt);
-      if(inp.pressed('weapon')) { const colors:WeaponColor[]=['red','blue','purple'];this.weapon=colors[(colors.indexOf(this.weapon)+1)%3];this.thunderTargets=[];w.ui.popup(this.x,this.y-70,{red:'朱',blue:'青',purple:'紫'}[this.weapon],'info'); }
-      if (inp.pressed('bomb')&&!w.bossCombat.inputLocked) this.bomb();
+      this.bank = approach(this.bank, inp.axisX, 11, realDt);
+      if (inp.buffered('weapon')) {
+        inp.consume('weapon');
+        this.weapon = WEAPON_CYCLE[(WEAPON_CYCLE.indexOf(this.weapon) + 1) % 3];
+        this.thunderTargets.length = 0;
+        w.ui.popup(this.x, this.y - 70, WEAPON_LABEL[this.weapon], 'info');
+      }
+      if (inp.buffered('bomb') && !w.bossCombat.inputLocked) {
+        inp.consume('bomb');
+        this.bomb();
+      }
     }
-    this.firing = inp.down('shoot') && !inp.down('brush') && this.entering <= 0&&!w.bossCombat.inputLocked;
+    this.firing = (inp.down('shoot') || this.autoFire) && !inp.down('brush') && this.entering <= 0 && !w.bossCombat.inputLocked;
     this.ink = Math.min(1, this.ink + realDt * 0.012);
     if(!w.bossCombat.inputLocked)w.aura.update(realDt);
     this.fire(dt);
@@ -206,12 +268,24 @@ export class Player {
       this.thunderRetarget -= dt;
       if (this.thunderRetarget <= 0) {
         this.thunderRetarget = 0.12;
-        const n = this.baseThunderTargets+(boost?2:0) + (w.progression.has('liansuo')?2:0);
-        const cands = w.enemies.filter((e) => w.targetable(e,true) && e.y < this.y + 60 && Math.hypot(e.x - this.x, e.y - this.y) < 760);
-        cands.sort((a, b) => Math.hypot(a.x - this.x, a.y - this.y) - Math.hypot(b.x - this.x, b.y - this.y));
-        this.thunderTargets = cands.slice(0, n);w.progression.onDischarge(this.thunderTargets);
+        const n = this.baseThunderTargets + (boost ? 2 : 0) + (w.progression.has('liansuo') ? 2 : 0);
+        const cands: Enemy[] = [];
+        const maxD2 = 760 * 760, maxY = this.y + 60;
+        for (let i = 0; i < w.enemies.length; i++) {
+          const e = w.enemies[i];
+          if (e.y < maxY && w.targetable(e, true)) {
+            const dx = e.x - this.x, dy = e.y - this.y;
+            if (dx * dx + dy * dy < maxD2) cands.push(e);
+          }
+        }
+        cands.sort((a, b) => ((a.x - this.x) ** 2 + (a.y - this.y) ** 2) - ((b.x - this.x) ** 2 + (b.y - this.y) ** 2));
+        if (cands.length > n) cands.length = n;
+        this.thunderTargets = cands;
+        w.progression.onDischarge(this.thunderTargets);
       }
-      this.thunderTargets = this.thunderTargets.filter((e) => !e.dead);
+      let tw = 0;
+      for (let i = 0; i < this.thunderTargets.length; i++) if (!this.thunderTargets[i].dead) this.thunderTargets[tw++] = this.thunderTargets[i];
+      this.thunderTargets.length = tw;
       if (this.sfxCd <= 0) { w.audio.sfx('shot_purple', { vol: 0.45 }); this.sfxCd = 0.12; }
     }
     // V2 追踪墨矢：左右展开后加速转向，与主武器颜色独立。
@@ -279,7 +353,9 @@ export class Player {
         else{s.x=w.hitX;s.y=w.hitY;s.dead=true;}
       }
     }
-    this.shots = this.shots.filter((s) => !s.dead);
+    let sw = 0;
+    for (let i = 0; i < this.shots.length; i++) if (!this.shots[i].dead) this.shots[sw++] = this.shots[i];
+    this.shots.length = sw;
 
     if (!this.alive) return;
     // 青光束：贯穿
@@ -362,14 +438,15 @@ export class Player {
   /** 所有致死入口（弹幕、激光、撞机、Boss 机制判死）统一走这里：扣 1 格羽甲，掉光才掉命。 */
   hit(): void {
     const w = this.w;
-    if (!this.alive || this.invuln > 0 || w.brush.protected) return;
+    if (!this.alive || this.deathBombT > 0 || this.invuln > 0 || w.brush.protected) return;
     if(w.companions.absorbHit())return;
     const boss=w.enemies.find(e=>e.data.bossCombat&&!e.dead);if(boss)boss.data.playerHits=(boss.data.playerHits??0)+1;
+    const wasNoMiss = w.noMiss;
     w.noMiss = false;
     this.armor--;
     this.hurtAt = w.real;
     this.hurtSeq++;
-    if (this.armor <= 0) { this.lose(); return; }
+    if (this.armor <= 0) { this.lose(wasNoMiss); return; }
     this.invuln = 1.5;
     w.fx.flash(0.12, [1, 0.25, 0.2]);
     w.fx.shake(0.2);
@@ -377,8 +454,23 @@ export class Player {
     w.audio.sfx('graze', { vol: 0.8 });
   }
 
-  private lose(): void {
+  private lose(wasNoMiss = false): void {
     const w = this.w;
+    if (!this.echo && this.bombs > 0 && this.bombT <= 0 && !w.bossCombat.inputLocked && !w.mantra.bombBlocked) {
+      // 开启 85ms 决死泼墨窗口，延后掉命、掉 P 点与涅槃结算，防刷道具且保留生死一线反杀手感
+      this.alive = false;
+      this.deathBombT = 0.085;
+      this.deathBombNoMiss = wasNoMiss;
+      w.fx.flash(0.28, [1, 0.35, 0.2]);
+      w.fx.shake(0.35);
+      return;
+    }
+    this.finalizeLose();
+  }
+
+  private finalizeLose(): void {
+    const w = this.w;
+    this.deathBombT = 0;
     this.alive = false;
     this.lives--;
     this.respawnT = 1.4;
@@ -425,19 +517,27 @@ export class Player {
     }
     if (!this.alive) return;
     let frame = clamp(Math.round((this.bank + 1) * 2), 0, 4);
-    if (this.sprite.frames.length === 16) { // 正式分镜：待机 0-3 循环，左倾 4-7、右倾 12-15 保持末帧
-      frame = this.bank < -.35 ? 4 + Math.min(3, Math.floor((-this.bank - .35) * 6)) : this.bank > .35 ? 12 + Math.min(3, Math.floor((this.bank - .35) * 6)) : Math.floor(time * 10) % 4;
+    if (this.sprite.frames.length === 16) { // 正式分镜：平滑消除倾转死区，待机 0-3 循环，微倾即平滑入左 4-7 / 右 12-15
+      const ab = Math.abs(this.bank);
+      if (ab > 0.08) {
+        const idx = Math.min(3, Math.floor((ab - 0.08) * 4.4));
+        frame = this.bank < 0 ? 4 + idx : 12 + idx;
+      } else {
+        frame = Math.floor(time * 10) % 4;
+      }
     }
     const ward=this.echo?0:w.companions.talismanProtection;
     const blink = !ward && !this.echo && w.roll.protectionRemaining<=0 && this.invuln > 0 && Math.floor(time * 20) % 2 === 0;
     const inkBody=!this.echo&&w.brush.protected,restore=inkBody?1-clamp(w.brush.protectionRemaining/.3,0,1):1;
     const alpha = this.echo?(w.skills.mirrorFlash>0?.9:.45):inkBody ? .55+.45*restore : blink ? .35 : 1;
-    if(inkBody)r.player.add(this.sprite,{x:this.x,y:this.y,frame,sx:1.09,sy:1.09,r:.12,g:.18,b:.17,alpha:.28*(1-restore),glow:0});
-    r.shadows.add(this.sprite, { x: this.x, y: this.y, frame, alpha });
+    const bankScale = 1 - Math.abs(this.bank) * 0.06;
+    const bankRot = this.bank * 0.13;
+    if(inkBody)r.player.add(this.sprite,{x:this.x,y:this.y,frame,rot:bankRot,sx:1.09*bankScale,sy:1.09,r:.12,g:.18,b:.17,alpha:.28*(1-restore),glow:0});
+    r.shadows.add(this.sprite, { x: this.x, y: this.y, frame, rot: bankRot, sx: bankScale, alpha });
     const tint=inkBody?.18+.82*restore:1;
     const mix=clamp((w.presentationTime-this.colorChangedAt)/.15,0,1);
     const recoil=this.echo?0:w.skills.cannon.recoil;
-    const body={x:this.x,y:this.y+recoil,frame,sx:this.echo?1+Math.sin(time*9)*.018:w.roll.scaleX,sy:this.echo?1+Math.cos(time*8)*.018:1-recoil*.008,flash:this.echo?w.skills.mirrorFlash*5:Math.max(ward*.3,w.roll.flash,clamp(1-(w.real-this.hurtAt)/.2,0,1)*3),r:tint,g:tint*(!this.echo&&w.skills.boosted?.4:1),b:tint*(!this.echo&&w.skills.boosted?.2:1),glow:inkBody?restore*(.7+this.weaponLevel*.045):.7+this.weaponLevel*.045};
+    const body={x:this.x,y:this.y+recoil,frame,rot:bankRot,sx:(this.echo?1+Math.sin(time*9)*.018:w.roll.scaleX)*bankScale,sy:this.echo?1+Math.cos(time*8)*.018:1-recoil*.008,flash:this.echo?w.skills.mirrorFlash*5:Math.max(ward*.3,w.roll.flash,clamp(1-(w.real-this.hurtAt)/.2,0,1)*3),r:tint,g:tint*(!this.echo&&w.skills.boosted?.4:1),b:tint*(!this.echo&&w.skills.boosted?.2:1),glow:inkBody?restore*(.7+this.weaponLevel*.045):.7+this.weaponLevel*.045};
     if(ward)r.player.add(this.sprite,{...body,sx:body.sx*1.045,sy:body.sy*1.045,flash:3,alpha:ward*.8});
     if(mix<1)r.player.add(r.atlas.get(`player_body_${this.previousColor}`),{...body,alpha:alpha*(1-mix)});
     r.player.add(!this.echo&&w.skills.boosted?'player_body_red':this.sprite,{...body,alpha:alpha*mix});
@@ -499,42 +599,29 @@ export class Player {
     for (let gi = this.bolts.length - 1; gi >= 0; gi--) {
       for (let bi = 0; bi < this.bolts[gi].length; bi++) {
         const b = this.bolts[gi][bi];
-        let t = b.trunk, branches = b.branches;
-        if (gi === 0) {
-          const pts = t.pts, last = pts.length - 2;
-          const { from, to } = b;
-          const sx = (from ? from.x : g.x) - pts[0], sy = (from ? from.y + from.radius * .65 : g.y) - pts[1];
-          const ex = to ? to.x - pts[last] : sx, ey = to ? to.y+to.radius*.65 - pts[last + 1] : sy;
-          const move = (p: number[], u?: number): number[] => p.map((v, i) => {
-            const f = u ?? Math.floor(i / 2) / (p.length / 2 - 1);
-            return v + (i % 2 ? sy + (ey - sy) * f : sx + (ex - sx) * f);
-          });
-          branches = b.branches.map(br => {
-            let nearest = 0, best = Infinity;
-            for (let i = 0; i < pts.length; i += 2) {
-              const d = Math.hypot(pts[i] - br.pts[0], pts[i + 1] - br.pts[1]);
-              if (d < best) { best = d; nearest = i; }
-            }
-            return { pts: move(br.pts, nearest / last), w: br.w };
-          });
-          t = { pts: move(pts), w: t.w };
-        }
+        const t = b.trunk, branches = b.branches;
+        const ptsSrc = t.pts, ptCount = ptsSrc.length >> 1;
         // 余像仅留下弱紫辉，主形保留单次放电的清晰体积。
         if (gi > 0) {
-          r.ribbonMid.strip(t.pts, t.w.map(x => x * 2.3), RS.Glow, 0.25, 0.035, 0.6, 0.11);
+          r.ribbonMid.strip(ptsSrc, scaleW(t.w, 2.3), RS.Glow, 0.25, 0.035, 0.6, 0.11, ptCount);
           continue;
         }
-        r.ribbonMid.strip(t.pts, t.w.map(x => x * 3.8), RS.Glow, 0.33, 0.06, 0.78, 0.28);
-        r.ribbonMid.strip(t.pts,t.w.map(x=>x*.62),RS.Beam,.48,.08,1.3,.55+lv*.1);
-        r.ribbonMid.strip(t.pts,t.w.map(x=>x*.16),RS.Beam,1.1,.85,1.9,.4+lv*.12);
-        for (let j = 0; j < branches.length; j++) {
-          const br = branches[j];
-          r.ribbonMid.strip(br.pts, br.w.map(x => x * 3), RS.Glow, 0.35, 0.06, 0.8, 0.18+lv*.04);
-          r.ribbonMid.strip(br.pts,br.w.map(x=>x*.8),RS.Beam,.85,.35,1.7,.5+lv*.1);
+        const last = ptsSrc.length - 2;
+        const { from, to } = b;
+        const sx = (from ? from.x : g.x) - ptsSrc[0], sy = (from ? from.y + from.radius * .65 : g.y) - ptsSrc[1];
+        const ex = to ? to.x - ptsSrc[last] : sx, ey = to ? to.y + to.radius * .65 - ptsSrc[last + 1] : sy;
+        const tPts = movePts(ptsSrc, sx, sy, ex, ey);
+        r.ribbonMid.strip(tPts, scaleW(t.w, 3.8), RS.Glow, 0.33, 0.06, 0.78, 0.28, ptCount);
+        r.ribbonMid.strip(tPts, scaleW(t.w, .62), RS.Beam, .48, .08, 1.3, .55 + lv * .1, ptCount);
+        r.ribbonMid.strip(tPts, scaleW(t.w, .16), RS.Beam, 1.1, .85, 1.9, .4 + lv * .12, ptCount);
+        for (let i = 2; i < ptCount - 2; i += 5) {
+          r.lights.add(tPts[i * 2], tPts[i * 2 + 1], 130, 0.32, 0.14, 0.68);
         }
-        const n = t.pts.length / 2;
-        for (let i = 2; i < n - 2; i += 5) {
-          r.lights.add(t.pts[i * 2], t.pts[i * 2 + 1], 130, 0.32, 0.14, 0.68);
+        for (let j = 0; j < branches.length; j++) {
+          const br = branches[j], bCount = br.pts.length >> 1;
+          const bPts = movePts(br.pts, sx, sy, ex, ey, br.attachFrac ?? 0.5);
+          r.ribbonMid.strip(bPts, scaleW(br.w, 3), RS.Glow, 0.35, 0.06, 0.8, 0.18 + lv * .04, bCount);
+          r.ribbonMid.strip(bPts, scaleW(br.w, .8), RS.Beam, .85, .35, 1.7, .5 + lv * .1, bCount);
         }
       }
     }

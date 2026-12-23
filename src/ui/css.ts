@@ -1,4 +1,5 @@
 // UI 样式。写法约定：`24u` = 24 * 游戏区缩放(--u)，`24h` = 24 * HUD 缩放(--hu)。
+import { publicURL } from '../core/assets';
 import { FONT_CSS } from './fonts';
 
 const RAW = /* css */ `
@@ -121,13 +122,13 @@ const RAW = /* css */ `
 .wseal.w-red .seal-red,.wseal.w-blue .seal-blue,.wseal.w-purple .seal-purple{display:block}
 .w-red{--wc:#d8382a}.w-blue{--wc:#1f9fc0}.w-purple{--wc:#8f5be8}
 .lat{display:grid;grid-template-columns:repeat(4,18h);gap:4h}
-.lat i{width:18h;height:18h;background:url('/art/ui/hud/level-off.png') center/100% 100%;transition:all .2s}
-.lat i.on{background-image:url('/art/ui/hud/level-on.png')}
+.lat i{width:18h;height:18h;background:url('${publicURL('art/ui/hud/level-off.png')}') center/100% 100%;transition:all .2s}
+.lat i.on{background-image:url('${publicURL('art/ui/hud/level-on.png')}')}
 .wl{display:flex;align-items:center;gap:8h;font-size:14h;color:var(--paper2);letter-spacing:.2em}
 .wl b{font-size:20h;color:var(--paper);letter-spacing:0}
 .mis{display:flex;align-items:center;gap:8h;font-size:14h;color:var(--paper2)}
-.mis .arrows{display:flex;gap:4h}.mis i{width:18h;height:18h;background:url('/art/ui/hud/arrow-off.png') center/100% 100%}
-.mis i.on{background-image:url('/art/ui/hud/arrow-on.png')}
+.mis .arrows{display:flex;gap:4h}.mis i{width:18h;height:18h;background:url('${publicURL('art/ui/hud/arrow-off.png')}') center/100% 100%}
+.mis i.on{background-image:url('${publicURL('art/ui/hud/arrow-on.png')}')}
 
 /* 窄屏：HUD 收进游戏区顶部 */
 .stage .dn{font-size:12h;letter-spacing:.3em;color:var(--paper2);opacity:.6;margin-top:2h}
@@ -199,8 +200,8 @@ const RAW = /* css */ `
 .pop.info{color:var(--paper);font-size:26u;letter-spacing:.1em}
 .pop.chain{color:#ffd76a;font-size:30u;font-weight:900;font-style:italic;text-shadow:0 0 12u #ff9a3a80,0 2px 3px #000}
 .pop.extend{color:#ffe08a;font-size:38u;font-weight:900;letter-spacing:.12em;text-shadow:0 0 16u #ffbf4080,0 2px 4px #000}
-.pop.seal{color:var(--red);font-size:74u;font-weight:900;letter-spacing:.06em;filter:url(#ik-rough-s);
-  text-shadow:0 0 1px #fff4,0 0 18u #ff3a1f70,0 2px 2px #000}
+.pop.seal{color:var(--red);font-size:74u;font-weight:900;letter-spacing:.06em;
+  text-shadow:0 0 2px #fff6,0 0 20u #ff3a1f88,0 2px 3px #000}
 
 /* Boss 血条 */
 .boss{top:26u;bottom:auto;height:60u;padding:0 40u;opacity:0}
@@ -350,7 +351,7 @@ const RAW = /* css */ `
 .panel.wide.book-open .how,.panel.wide.book-open .hnote,.panel.wide.gallery-open .how,.panel.wide.gallery-open .hnote{display:none}
 /* 三垣成长与反制：墨骨铜金框架 */
 
-.rest-screen{background:linear-gradient(#080a0ece,#09090edb),url('/art/direction/rest-background.png') center/cover!important}
+.rest-screen{background:linear-gradient(#080a0ece,#09090edb),url('${publicURL('art/direction/rest-background.png')}') center/cover!important}
 .panel{max-height:calc(1120 * var(--u) * 1px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--gold2) #0b0908}
 .rest-panel{width:830u;padding:30u 36u;background:linear-gradient(145deg,#161c1ef5,#100f13f5 60%,#1d1711f5);border-color:#c3a26480}
 .rest-panel .ph1{font-size:40u;letter-spacing:.14em;padding:0;margin-top:16u;filter:none}
@@ -389,12 +390,12 @@ const RAW = /* css */ `
 .presentation-dock .capl{grid-row:2}.presentation-dock .noticel{grid-row:3}
 .presenting .keyhost{visibility:hidden}
 .card,.warn{height:100%;display:flex;align-items:center;gap:12px;padding:0;background:none;border:0;position:relative;isolation:isolate;text-shadow:0 1px 3px #000;}
-.card .ink-brush,.warn .ink-brush{position:absolute;inset:-16px -20px;background:url('/art/ui/ink-brush-v1.png') center/100% 100% no-repeat;pointer-events:none;z-index:-1}
+.card .ink-brush,.warn .ink-brush{position:absolute;inset:-16px -20px;background:url('${publicURL('art/ui/ink-brush-v1.png')}') center/100% 100% no-repeat;pointer-events:none;z-index:-1}
 .chapter-seal,.warning-seal{width:30px;height:36px;border:1px solid #cb4836;color:#ef6f55;display:grid;place-items:center;flex:none;font-size:24px;font-weight:900;filter:url(#ik-seal)}
 .chapter-copy,.warning-copy{min-width:0}.c-no,.w-en{font-size:12px;letter-spacing:.15em;color:var(--gold);margin-bottom:3px}
 .c-t,.w-name{font-size:27px;font-weight:900;letter-spacing:.08em;line-height:1.2;overflow-wrap:anywhere}
 .c-s,.w-sub{font-size:14px;line-height:1.4;color:var(--paper2);margin-top:4px}
-.warn .ink-brush{background-image:url('/art/ui/ink-brush-v2.png')}.w-en{color:#f28c70}
+.warn .ink-brush{background-image:url('${publicURL('art/ui/ink-brush-v2.png')}')}.w-en{color:#f28c70}
 .communication{display:flex;align-items:center;gap:14px;height:100%;padding:0;border:0;position:relative;isolation:isolate}
 .communication::before{content:"";position:absolute;inset:-20px -38px;background:radial-gradient(ellipse at 60% 50%,#141311ef 15%,#11110fc9 45%,transparent 74%);z-index:-1;pointer-events:none}
 .portrait{position:relative;flex:none;width:96px;height:148px;display:grid;place-items:center;color:#88745a;overflow:hidden}

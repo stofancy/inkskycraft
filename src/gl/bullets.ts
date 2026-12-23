@@ -60,6 +60,8 @@ void main() {
     float core=exp(-pow(p.x/2.0,2.0)*3.2-p.y*p.y*32.0);
     float halo=exp(-dot(q,q)*.85)*smoothstep(3.0,2.2,length(p));
     float tail=exp(-pow((p.x+1.7)/.8,2.0)*2.0-p.y*p.y*13.0)*.28;
+    float lum=body*.9+halo*.3+tail+core;
+    if(lum*vC.y<0.002)discard;
     o=vec4((col*(body*.9+halo*.3+tail)+vec3(1.8,1.65,1.4)*core)*vC.y*uIntensity,0.0);
     return;
   }
@@ -77,7 +79,9 @@ void main() {
   float body=1.0-smoothstep(-aa,aa,d);
   float core=1.0-smoothstep(-.38,-.09,d);
   if(shape==2||shape==4)core=1.0-smoothstep(-.16,-.035,d);
-  if(!enemy){o=vec4((col*(body+exp(-max(d,0.0)*4.0)*.3)+vec3(1.8)*core)*vC.y*uIntensity,0.0);return;}
+  if(!enemy){float glow=exp(-max(d,0.0)*4.0)*.3;if((body+glow+core)*vC.y<0.002)discard;o=vec4((col*(body+glow)+vec3(1.8)*core)*vC.y*uIntensity,0.0);return;}
+  float outA=body*vC.y;
+  if(outA<0.002)discard;
   // 将 HDR 色板归一后转为线性色，淡云背景上保留饱和色与窄白芯。
   vec3 base=pow(clamp(col/max(1.0,max(col.r,max(col.g,col.b))),0.0,1.0),vec3(2.2));
   float edge=1.0-smoothstep(-aa*2.0,-aa*.5,d);
@@ -88,7 +92,7 @@ void main() {
   float white=exp(-dot(coreP,coreP)*24.0);
   vec3 color=mix(base*.48,base,edge);
   color=mix(color,vec3(1.0,.94,.78),white);
-  o=vec4(color*body*vC.y,body*vC.y);
+  o=vec4(color*outA,outA);
 
 }`;
 

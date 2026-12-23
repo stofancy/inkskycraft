@@ -6,6 +6,7 @@ import type { Enemy } from './enemy';
 import type { DamageSource,WeaponColor } from '../types';
 import type { Co } from './api';
 import { BossDamageBudget } from './boss-damage-budget';
+import { publicURL } from '../core/assets';
 export type BossCommand='封'|'竖'|'横'|'色击'|'翻滚';
 export interface BossQte {boss:Enemy;command:BossCommand;target:Enemy|{x:number;y:number;radius:number};hint:string;failure:string;color?:WeaponColor;band?:{x:number;width:number};teach?:boolean;final?:boolean;onSuccess?:()=>void;onFailure?:()=>void}
 interface Window extends BossQte {id:number;state:'warning'|'entry'|'window'|'success'|'failure'|'exit';age:number;remaining:number;duration:number;result:boolean|null;wrong:string;settled:boolean;rollStarted:boolean;rollCrossed:boolean;rollX:number;rollY:number}
@@ -24,7 +25,10 @@ export class BossCombat {
  mode(name:string,kind:'对白演出'|'机制段'|'打血时间'):void{this.modeName=name;this.modeKind=kind;}
  beginBattle(e:Enemy):void {this.battlePauseStarted=this.w.dialoguePauseSeconds;this.battle={boss:e.def.name!,start:this.w.real,total:0,pausedDialogueSeconds:0,categories:{对白演出:0,机制段:0,破招窗口:0,打血时间:0},segments:[]};e.data.battleStartedClock=this.clock;e.data.battleHardDeadline=this.w.real+(e.def.name==='纸龙'?300:250);}
  endBattle(e:Enemy):void {if(!this.battle)return;this.battle.pausedDialogueSeconds=this.w.dialoguePauseSeconds-this.battlePauseStarted;this.battle.total=Object.values(this.battle.categories).reduce((s,v)=>s+v,0);e.data.battleTiming=this.battle;this.battles.push(this.battle);this.battle=null;this.qte=null;this.present();}
- private overlay:HTMLDivElement|null=null;private summaryLeft=0;private summary:PhaseLedger|null=null;private locks=new Set<string>();private transitionUntil=0;
+ private overlay:HTMLDivElement|null=null;private commEl:HTMLElement|null=null;private canvasEl:HTMLCanvasElement|null=null;
+ private lastHtml='';private lastRectKey='';private lastDialogueBlocked:boolean|null=null;private lastFreeze:boolean|null=null;private lastWarning:boolean|null=null;
+ private ringBuf=new Float32Array(98);
+ private summaryLeft=0;private summary:PhaseLedger|null=null;private locks=new Set<string>();private transitionUntil=0;
  private blocked:{x:number;y:number;left:number;label:string}[]=[];
  get clock(){return this.w.real-this.excluded;}
  get freeze(){return !!this.qte&&this.qte.state!=='warning';}
@@ -85,7 +89,8 @@ export class BossCombat {
  update(realDt:number):void {
   if(this.battle){const kind=this.qte?'破招窗口':this.modeKind==='打血时间'&&this.w.enemies.some(e=>e.data.bossCombat&&!e.dead&&e.hp<=0)?'机制段':this.modeKind,name=this.qte?`${this.qte.command}破招`:this.modeName;this.battle.categories[kind]+=realDt;const last=this.battle.segments.at(-1);if(last?.name===name&&last.kind===kind)last.seconds+=realDt;else this.battle.segments.push({name,kind,seconds:realDt});}
   this.recoveryLeft=Math.max(0,this.recoveryLeft-realDt);
-  this.summaryLeft=Math.max(0,this.summaryLeft-realDt);for(const b of this.blocked)b.left-=realDt;this.blocked=this.blocked.filter(b=>b.left>0);
+  this.summaryLeft=Math.max(0,this.summaryLeft-realDt);
+  let bw=0;for(let i=0;i<this.blocked.length;i++){const b=this.blocked[i];b.left-=realDt;if(b.left>0)this.blocked[bw++]=b;}this.blocked.length=bw;
   const q=this.qte;if(!q){this.present();return;}this.excluded+=realDt;
   q.age+=realDt;const inp=this.w.input,p=this.w.player;
   if(this.inputLocked)for(const a of ['bomb','companionQ','companionE','companionR','move'] as const)if(inp.pressed(a)){inp.consume(a);this.lockedFlash=a;this.w.ui.popup(p.x,p.y-70,'破招时暂不可用','chain');}
@@ -110,19 +115,57 @@ export class BossCombat {
   if(this.w.roll.frameActive&&Math.min(q.rollX,p.x)<=b.x+b.width/2&&Math.max(q.rollX,p.x)>=b.x-b.width/2)q.rollCrossed=true;
   if(!this.w.roll.active&&q.rollCrossed&&Math.abs(p.x-b.x)>b.width/2+p.hitR)this.settle(true);
  }
- draw():void {this.present();const q=this.qte,r=this.w.r;if(this.recoveryLeft>0){const p=this.w.player;for(let i=0;i<32;i++){const a=i/32*Math.PI*2,b=(i+1)/32*Math.PI*2;r.ribbonTop.line(p.x+Math.cos(a)*38,p.y+Math.sin(a)*38,p.x+Math.cos(b)*38,p.y+Math.sin(b)*38,3,RS.Glow,1.4,1.2,.6,.8);}}if(q&&this.freeze)for(const s of this.w.companions.team)for(let i=0;i<32;i++){const a=i/32*Math.PI*2,b=(i+1)/32*Math.PI*2;r.ribbonTop.line(s.x+Math.cos(a)*23,s.y-38+Math.sin(a)*9,s.x+Math.cos(b)*23,s.y-38+Math.sin(b)*9,2,RS.Glow,1,1,.8,.95);}
+ private drawCircle(cx:number,cy:number,rx:number,ry:number,segs:number,w:number,r:number,g:number,b:number,a:number):void {
+  const buf=this.ringBuf,step=Math.PI*2/segs;
+  for(let i=0;i<=segs;i++){const ang=i*step;buf[i*2]=cx+Math.cos(ang)*rx;buf[i*2+1]=cy+Math.sin(ang)*ry;}
+  this.w.r.ribbonTop.strip(buf,w,RS.Glow,r,g,b,a,segs+1);
+ }
+ draw():void {const q=this.qte,r=this.w.r;if(this.recoveryLeft>0){const p=this.w.player;this.drawCircle(p.x,p.y,38,38,32,3,1.4,1.2,.6,.8);}if(q&&this.freeze)for(const s of this.w.companions.team)this.drawCircle(s.x,s.y-38,23,9,32,2,1,1,.8,.95);
   if(this.stroke)r.ribbonTop.strip(this.stroke,4,RS.Calligraphy,.08,.07,.06,1);
-  if(this.qte?.state==='success')for(let i=0;i<48;i++){const a=i/48*Math.PI*2,b=(i+1)/48*Math.PI*2;r.ribbonTop.line(q!.target.x+Math.cos(a)*q!.target.radius*1.6,q!.target.y+Math.sin(a)*q!.target.radius*1.6,q!.target.x+Math.cos(b)*q!.target.radius*1.6,q!.target.y+Math.sin(b)*q!.target.radius*1.6,5,RS.Glow,2,1.5,.4,1);}
+  if(this.qte?.state==='success')this.drawCircle(q!.target.x,q!.target.y,q!.target.radius*1.6,q!.target.radius*1.6,48,5,2,1.5,.4,1);
  }
  private present():void {
-  const comm=document.querySelector<HTMLElement>('.communication');if(comm)comm.style.visibility=this.dialogueBlocked?'hidden':'';const q=this.qte;if(!this.overlay){this.overlay=document.createElement('div');this.overlay.id='boss-combat';document.body.append(this.overlay);}
-  const r=this.w.r.playCss;Object.assign(this.overlay.style,{position:'fixed',left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px',pointerEvents:'none',zIndex:'22',fontFamily:'InkskyFangsong,serif',color:'#f5e8ca'});
-  const paper=this.w.enemies.find(e=>!e.dead&&e.data.paperEffects)?.data.paperEffects;const program=paper?`<svg viewBox="0 0 900 1200" style="position:absolute;inset:0;width:100%;height:100%">${paper.svg()}</svg>`:'';
-  const target=q?`<svg viewBox="0 0 900 1200" style="position:absolute;inset:0;width:100%;height:100%"><defs><marker id="boss-arrow" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="white"/></marker></defs><path d="M450 180 L${q.target.x} ${q.target.y-q.target.radius-15}" stroke="white" stroke-width="2" stroke-dasharray="10 8" marker-end="url(#boss-arrow)"/><circle cx="${q.target.x}" cy="${q.target.y}" r="${q.target.radius+8+Math.sin(q.age*3)*3}" stroke="${q.state==='success'?'#edc868':'white'}" stroke-width="4" fill="none"/>${q.band?`<rect x="${q.band.x-q.band.width/2}" y="210" width="${q.band.width}" height="980" stroke="white" stroke-width="3" fill="#d548413b"/>`:''}${q.command==='横'?`<path d="M${q.target.x-q.target.radius} ${q.target.y-12}v24 M${q.target.x+q.target.radius} ${q.target.y-12}v24" stroke="white" stroke-width="4"/>`:''}${(['封','竖'].includes(q.command)&&(q.duration===5||q.teach))?`<path d="${q.command==='封'?`M${q.target.x+q.target.radius*1.3} ${q.target.y}a${q.target.radius*1.3} ${q.target.radius*1.3} 0 1 1 0 -1`:`M${q.target.x} ${q.target.y+140}v-280`}" stroke="#ddd" stroke-width="5" fill="none" stroke-dasharray="25 12" opacity=".55"><animate attributeName="stroke-dashoffset" values="100;0" dur="1.5s" repeatCount="indefinite"/></path>`:''}</svg>`:'';
-  const bar=q?`<div data-qte="${q.state}" style="position:absolute;top:9%;left:5%;right:5%;background:#202329ed;border:2px solid ${q.state==='success'?'#edc868':q.state==='failure'?'#888':'#d95a50'};padding:10px 12px;display:flex;gap:10px;align-items:center;font-size:${Math.max(16,r.w*.031)}px"><b>${q.state==='success'?'破':q.command==='翻滚'?'Shift':q.command==='色击'?'中键':q.command}</b><span style="flex:1">${q.state==='success'?'破招成功':q.wrong||q.hint}</span>${q.color?`<i style="width:18px;height:18px;background:${q.color==='red'?'#de5938':q.color==='blue'?'#6ecdae':'#ad79e8'}"></i>`:''}<svg viewBox="0 0 40 40" width="36" height="36"><circle cx="20" cy="20" r="16" stroke="#56595a" stroke-width="3" fill="none"/><circle cx="20" cy="20" r="16" stroke="${q.state==='failure'?'#888':'#edc868'}" stroke-width="3" fill="none" stroke-dasharray="${100*q.remaining/q.duration} 101" transform="rotate(-90 20 20)"/></svg></div>`:'';
-  const boss=this.w.enemies.find(e=>!e.dead&&e.data.copperSimple);
+  const blocked=this.dialogueBlocked;
+  if(blocked!==this.lastDialogueBlocked){
+   if(!this.commEl||!this.commEl.isConnected)this.commEl=document.querySelector<HTMLElement>('.communication');
+   if(this.commEl){this.commEl.style.visibility=blocked?'hidden':'';this.lastDialogueBlocked=blocked;}
+  }
+  const freeze=this.freeze;
+  if(freeze!==this.lastFreeze){
+   if(!this.canvasEl||!this.canvasEl.isConnected)this.canvasEl=document.querySelector<HTMLCanvasElement>('#gl');
+   if(this.canvasEl){this.canvasEl.style.filter=freeze?'saturate(.35)':'';this.lastFreeze=freeze;}
+  }
+  const q=this.qte;
+  let paper:any=null,boss:Enemy|undefined;
+  const enemies=this.w.enemies;
+  for(let i=0;i<enemies.length;i++){
+   const e=enemies[i];if(e.dead)continue;
+   if(!paper&&e.data.paperEffects)paper=e.data.paperEffects;
+   if(!boss&&e.data.copperSimple)boss=e;
+  }
+  if(!q&&!paper&&!boss){
+   if(this.overlay&&this.lastHtml){this.overlay.innerHTML='';this.lastHtml='';}
+   if(this.overlay&&this.lastWarning){this.overlay.style.boxShadow='';this.lastWarning=false;}
+   return;
+  }
+  if(!this.overlay){
+   this.overlay=document.createElement('div');this.overlay.id='boss-combat';
+   Object.assign(this.overlay.style,{position:'fixed',pointerEvents:'none',zIndex:'22',fontFamily:'InkskyFangsong,serif',color:'#f5e8ca'});
+   document.body.append(this.overlay);
+  }
+  const r=this.w.r.playCss;
+  const rectKey=`${r.x|0},${r.y|0},${r.w|0},${r.h|0}`;
+  if(rectKey!==this.lastRectKey){
+   this.lastRectKey=rectKey;
+   this.overlay.style.left=r.x+'px';this.overlay.style.top=r.y+'px';this.overlay.style.width=r.w+'px';this.overlay.style.height=r.h+'px';
+  }
+  const program=paper?`<svg viewBox="0 0 900 1200" style="position:absolute;inset:0;width:100%;height:100%">${paper.svg()}</svg>`:'';
+  const pulseR=q?(q.target.radius+8+Math.round(Math.sin(q.age*3)*6)*0.5):0;
+  const target=q?`<svg viewBox="0 0 900 1200" style="position:absolute;inset:0;width:100%;height:100%"><defs><marker id="boss-arrow" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="white"/></marker></defs><path d="M450 180 L${q.target.x} ${q.target.y-q.target.radius-15}" stroke="white" stroke-width="2" stroke-dasharray="10 8" marker-end="url(#boss-arrow)"/><circle cx="${q.target.x}" cy="${q.target.y}" r="${pulseR}" stroke="${q.state==='success'?'#edc868':'white'}" stroke-width="4" fill="none"/>${q.band?`<rect x="${q.band.x-q.band.width/2}" y="210" width="${q.band.width}" height="980" stroke="white" stroke-width="3" fill="#d548413b"/>`:''}${q.command==='横'?`<path d="M${q.target.x-q.target.radius} ${q.target.y-12}v24 M${q.target.x+q.target.radius} ${q.target.y-12}v24" stroke="white" stroke-width="4"/>`:''}${(['封','竖'].includes(q.command)&&(q.duration===5||q.teach))?`<path d="${q.command==='封'?`M${q.target.x+q.target.radius*1.3} ${q.target.y}a${q.target.radius*1.3} ${q.target.radius*1.3} 0 1 1 0 -1`:`M${q.target.x} ${q.target.y+140}v-280`}" stroke="#ddd" stroke-width="5" fill="none" stroke-dasharray="25 12" opacity=".55"><animate attributeName="stroke-dashoffset" values="100;0" dur="1.5s" repeatCount="indefinite"/></path>`:''}</svg>`:'';
+  const pct=q?Math.round((100*q.remaining/q.duration)*2)/2:0;
+  const bar=q?`<div data-qte="${q.state}" style="position:absolute;top:9%;left:5%;right:5%;background:#202329ed;border:2px solid ${q.state==='success'?'#edc868':q.state==='failure'?'#888':'#d95a50'};padding:10px 12px;display:flex;gap:10px;align-items:center;font-size:${Math.max(16,r.w*.031)}px"><b>${q.state==='success'?'破':q.command==='翻滚'?'Shift':q.command==='色击'?'中键':q.command}</b><span style="flex:1">${q.state==='success'?'破招成功':q.wrong||q.hint}</span>${q.color?`<i style="width:18px;height:18px;background:${q.color==='red'?'#de5938':q.color==='blue'?'#6ecdae':'#ad79e8'}"></i>`:''}<svg viewBox="0 0 40 40" width="36" height="36"><circle cx="20" cy="20" r="16" stroke="#56595a" stroke-width="3" fill="none"/><circle cx="20" cy="20" r="16" stroke="${q.state==='failure'?'#888':'#edc868'}" stroke-width="3" fill="none" stroke-dasharray="${pct} 101" transform="rotate(-90 20 20)"/></svg></div>`:'';
   const rig=boss?.data.rig;
-  const title=boss&&this.w.real<(boss.data.phaseTitleUntil??0)?`<div data-phase-title style="position:absolute;top:43%;left:10%;width:80%;padding:16px 0;background:url('/art/ui/ink-brush-v1.png') center/100% 100% no-repeat;text-align:center;font-size:42px;letter-spacing:.28em;color:#f3e7cd;text-shadow:0 3px 8px #191c20">${boss.data.phaseTitle}</div>`:'';
+  const title=boss&&this.w.real<(boss.data.phaseTitleUntil??0)?`<div data-phase-title style="position:absolute;top:43%;left:10%;width:80%;padding:16px 0;background:url('${publicURL('art/ui/ink-brush-v1.png')}') center/100% 100% no-repeat;text-align:center;font-size:42px;letter-spacing:.28em;color:#f3e7cd;text-shadow:0 3px 8px #191c20">${boss.data.phaseTitle}</div>`:'';
   const wings=rig&&boss?.data.phaseIndex===2?rig.wings.filter((v:any)=>!v.broken).map((v:any)=>{
    const p=v.lock,scale=boss.scaleX,ink=this.w.player.ink>=this.w.progression.brushMods.minInk;
    return `<rect x="${p.x-34*scale}" y="${p.y-56*scale}" width="${68*scale}" height="6" fill="#20232a"/><rect data-wing-hp x="${p.x-34*scale}" y="${p.y-56*scale}" width="${68*scale*p.hpFrac}" height="6" fill="#de6049"/>${ink?`<path data-vertical-guide d="M${p.x} ${p.y+145}v-290" stroke="#3a3530" stroke-width="8" stroke-dasharray="30 10" opacity=".45"/>`:''}`;
@@ -130,8 +173,8 @@ export class BossCombat {
   const seal=boss?.data.sealWindow?`<circle data-seal-guide cx="${rig.controller.x}" cy="${rig.controller.y}" r="${72*boss!.scaleX}" fill="none" stroke="#39352f" stroke-width="8" stroke-dasharray="28 7" opacity=".5"/>`:'';
   const copper=rig?`<svg viewBox="0 0 900 1200" style="position:absolute;inset:0;width:100%;height:100%">${wings}${seal}</svg>`:'';
   const html=program+target+bar+copper+title;
-  if(this.overlay.innerHTML!==html)this.overlay.innerHTML=html;
-  const canvas=document.querySelector<HTMLCanvasElement>('#gl');if(canvas)canvas.style.filter=this.freeze?'saturate(.35)':'';
-  this.overlay.style.boxShadow=q?.state==='warning'?'inset 0 0 0 5px #db554b':'';
+  if(this.lastHtml!==html){this.lastHtml=html;this.overlay.innerHTML=html;}
+  const warn=q?.state==='warning';
+  if(warn!==this.lastWarning){this.lastWarning=warn;this.overlay.style.boxShadow=warn?'inset 0 0 0 5px #db554b':'';}
  }
 }

@@ -66,9 +66,6 @@ void main() {
     float rd = top + amp * 2.3 * (ridge1(x * freq, 3.3 + fi * 7.1, 0.95 - 0.10 * fi) - 0.45);
     float dy = rd - uv.y;                       // >0 在山体内
     float inside = smoothstep(0.0, 0.0022, dy);
-    if (inside <= 0.0) {
-      // 山顶月光勾边（山外近脊处的一丝亮）
-    }
     float depth = fi / 4.0;
     // 山体墨色：越近越浓越深
     vec3 farInk = hexc(0x7f95a3), nearInk = hexc(0x0b1116);
@@ -78,13 +75,12 @@ void main() {
     float mn = fbm(vec2(x * (1.3 + 0.2 * fi) + flow * 6.0, uv.y * (5.0 + fi)) + fi * 5.0, 4);
     vec3 mistC = mix(hexc(0xa5b8c3), hexc(0x4a5f6e), depth * 0.85) * (0.8 + 0.3 * moonB);
     float mf = smoothstep(0.03, 0.26 + 0.05 * fi, dy + 0.12 * (mn - 0.5)) * (1.0 - 0.85 * depth);
-    float fade = 1.0 - mf;
     vec3 body = mix(ink, mistC, mf);
     // 皴：垂直笔触与干笔飞白
     float cun = vnoise(vec2(x * 95.0, uv.y * (6.0 + 3.0 * fi)) + fi * 11.0);
     float cun2 = vnoise(vec2(x * 210.0 + 3.0, uv.y * 24.0));
     float stroke = smoothstep(0.45, 0.8, cun * 0.65 + cun2 * 0.35);
-    body *= 1.0 - 0.34 * stroke * smoothstep(0.16, 0.0, dy) * (0.5 + 0.5 * depth) - 0.10 * stroke * (1.0 - smoothstep(0.0, 0.3, dy)) * 0.0;
+    body *= 1.0 - 0.34 * stroke * smoothstep(0.16, 0.0, dy) * (0.5 + 0.5 * depth);
     // 山脊浓墨勾边 + 月光侧亮边
     float rim = smoothstep(0.014, 0.0, dy) * step(0.0, dy);
     body = mix(body, ink * 0.6, rim * 0.5 * (0.4 + 0.6 * stroke));

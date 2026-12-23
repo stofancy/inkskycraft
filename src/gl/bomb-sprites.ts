@@ -1,6 +1,7 @@
 // 泼墨大招的贴图精灵：朱雀翼、身、火羽、火墙。贴图在 public/art/vfx/bomb/，到位前不画。
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL } from './util';
+import { publicURL } from '../core/assets';
 
 export type BombTex = 'zhu-wing-l' | 'zhu-body' | 'zhu-feathers' | 'zhu-wall' | 'blue-body' | 'blue-head' | 'blue-wall' | 'blue-strip' | 'purple-taiji' | 'purple-gua' | 'purple-bolt';
 const FILES: BombTex[] = ['zhu-wing-l', 'zhu-body', 'zhu-feathers', 'zhu-wall', 'blue-body', 'blue-head', 'blue-wall', 'blue-strip', 'purple-taiji', 'purple-gua', 'purple-bolt'];
@@ -111,10 +112,12 @@ export class BombSprites {
     gl.bindVertexArray(null);
     for (const f of FILES) {
       const img = new Image();
-      img.src = `/art/vfx/bomb/${f}.png`;
+      img.src = publicURL(`art/vfx/bomb/${f}.png`);
       img.decode().then(() => {
         const t = gl.createTexture()!;
         gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -134,31 +137,39 @@ export class BombSprites {
   addStrip(s: BombStrip): void { if (s.count >= 2) this.strips.push(s); }
   clear(): void { this.list.length = 0; this.strips.length = 0; }
   private drawStrips(top: boolean): void {
-    const gl = this.gl, keep: BombStrip[] = [];
-    gl.bindVertexArray(this.svao); gl.bindBuffer(gl.ARRAY_BUFFER, this.svbo);
-    const p = this.sprog.use();
-    for (const st of this.strips) {
-      if (!!st.top !== top) { keep.push(st); continue; }
+    const gl = this.gl, arr = this.strips;
+    let w = 0, bound = false;
+    for (let i = 0; i < arr.length; i++) {
+      const st = arr[i];
+      if (!!st.top !== top) { arr[w++] = st; continue; }
       const t = this.tex.get(st.tex);
       if (!t) continue;
+      if (!bound) {
+        gl.bindVertexArray(this.svao); gl.bindBuffer(gl.ARRAY_BUFFER, this.svbo);
+        this.sprog.use();
+        bound = true;
+      }
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, st.data, 0, st.count * 10);
-      p.set('uG', st.glow ?? 0); p.tex('uTex', t);
+      this.sprog.set('uG', st.glow ?? 0).tex('uTex', t);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, st.count * 2);
     }
-    this.strips = keep;
+    arr.length = w;
   }
   draw(time: number, top = false): void {
+    if (!this.strips.length && !this.list.length) return;
     const gl = this.gl;
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (this.strips.length) this.drawStrips(top);
-    if (!this.list.length) return;
-    gl.bindVertexArray(this.vao);
-    const p = this.prog.use();
-    const keep: BombSprite[] = [];
-    for (const s of this.list) {
-      if (!!s.top !== top) { keep.push(s); continue; }
+    const list = this.list;
+    if (!list.length) return;
+    let w = 0, bound = false;
+    const p = this.prog;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (!!s.top !== top) { list[w++] = s; continue; }
       const t = this.tex.get(s.tex);
       if (!t) continue;
+      if (!bound) { gl.bindVertexArray(this.vao); p.use(); bound = true; }
       const cell = s.cell ?? -1, at = ATLAS[s.tex], atlas = !!at && cell >= 0;
       const cols = at ? at[0] : 1, rows = at ? at[1] : 1;
       const du = atlas ? 1 / cols : 1, dv = atlas ? 1 / rows : 1, u0 = atlas ? (cell % cols) * du : 0, v0 = atlas ? Math.floor(cell / cols) * dv : 0;
@@ -167,6 +178,7 @@ export class BombSprites {
       p.tex('uTex', t);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
-    this.list = keep;
+    list.length = w;
+    if (bound) gl.bindVertexArray(null);
   }
 }

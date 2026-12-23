@@ -21,25 +21,6 @@ vec3 fbmd(vec2 p, int oct) {
   }
   return vec3(s, d);
 }
-// 山脊噪声（1-|2n-1|）+ 导数，山脊处尖锐
-vec3 ridged(vec2 p, int oct) {
-  float a = 0.5, s = 0.0; vec2 d = vec2(0.0); mat2 m = mat2(1.0);
-  for (int i = 0; i < 8; i++) {
-    if (i >= oct) break;
-    vec3 n = noised(m * p + float(i) * 5.17);
-    float t = 2.0 * n.x - 1.0;
-    s += a * (1.0 - abs(t)); d += a * (-2.0 * sign(t) * (n.yz * m)); m = M_FB * m; a *= 0.5;
-  }
-  return vec3(s, d);
-}
-// 皴法笔触：沿坡向 g 拉长的条纹噪声，返回 0..1
-float cun(vec2 p, vec2 g, float sc) {
-  vec2 d = g / (length(g) + 1e-5);
-  vec2 q = vec2(dot(p, d), dot(p, vec2(-d.y, d.x))) * sc;
-  float a = vnoise(vec2(q.x * 0.03, q.y * 0.22));
-  float b = vnoise(vec2(q.x * 0.07 + 5.0, q.y * 0.5));
-  return a * 0.6 + b * 0.4;
-}
 // 宣纸：fp 为游戏区逻辑坐标（0..900,0..1200），返回线性颜色
 vec3 paperCol(vec2 fp, vec3 tone) {
   float mott = fbm(fp * 0.012, 3);

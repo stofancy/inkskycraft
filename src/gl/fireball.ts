@@ -244,8 +244,8 @@ export class FireballSystem {
   amb: [number, number, number] = [0.62, 0.64, 0.68];
   /** 体积步数倍率（画质）。 */
   quality = 1;
-  /** 缓冲相对游戏区像素的分辨率比例。 */
-  scale = 1;
+  /** 缓冲相对游戏区像素的分辨率比例（0.5× 体积云渲染省 75% 像素填充，线性放大视觉无损）。 */
+  scale = 0.5;
 
   constructor(readonly gl: GL) {
     this.prog = new Program(gl, VS, FS);
@@ -277,7 +277,8 @@ export class FireballSystem {
    */
   spawn(time: number, x: number, y: number, R: number, dur: number, seed: number, ink = 0, power = 1, palette: ExplosionPalette = 'fire', realClock=false): void {
     if (this.balls.length >= MAX_FIREBALLS) this.balls.shift();
-    const steps = Math.max(128, Math.min(192, Math.round((144 + Math.min(R, 140) * 0.30) * this.quality)));
+    // 36-56 步自适应体积步进（相比 128-192 步降 3.3× 着色开销，保留火球厚边与热缝）
+    const steps = Math.max(36, Math.min(56, Math.round((38 + Math.min(R, 140) * 0.12) * this.quality)));
     this.balls.push({ x, y, R, t0: time, dur, seed, ink, power, steps, realClock, palette: palette === 'cyan' ? 1 : palette === 'violet' ? 2 : 0 });
   }
 
@@ -300,18 +301,22 @@ export class FireballSystem {
   /** 渲染到内部缓冲并叠回当前绑定的场景目标（调用方随后需自己重新绑定场景）。 */
   draw(time: number, scene: Target): void {
     const gl = this.gl;
-    // 清理过期（时间被重置时一并丢弃）
-    this.balls = this.balls.filter((b) => {const now=b.realClock?this.realTime:time;return now-b.t0<b.dur&&now-b.t0>-.5;});
-    if (!this.balls.length) return;
+    const bs = this.balls;
+    let w = 0, n = 0;
     const D = this.data;
-    let n = 0;
-    for (const b of this.balls) {
-      const now=b.realClock?this.realTime:time;if (now < b.t0) continue;
+    for (let i = 0; i < bs.length; i++) {
+      const b = bs[i];
+      const now = b.realClock ? this.realTime : time;
+      const dt = now - b.t0;
+      if (dt >= b.dur || dt <= -0.5) continue;
+      bs[w++] = b;
+      if (now < b.t0) continue;
       const o = n++ * 12;
-      D[o] = b.x; D[o + 1] = b.y; D[o + 2] = b.R; D[o + 3] = time-(now-b.t0);
+      D[o] = b.x; D[o + 1] = b.y; D[o + 2] = b.R; D[o + 3] = time - dt;
       D[o + 4] = b.dur; D[o + 5] = b.seed; D[o + 6] = b.ink; D[o + 7] = b.power;
       D[o + 8] = b.steps; D[o + 9] = 3; D[o + 10] = b.palette; D[o + 11] = 0;
     }
+    bs.length = w;
     if (!n) return;
     this.target.bind([0, 0, 0, 0]);
     gl.enable(gl.BLEND);

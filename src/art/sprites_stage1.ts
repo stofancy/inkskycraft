@@ -991,6 +991,6 @@ const sparrowPreview: SpriteDef = {
 };
 
 export const STAGE1_SPRITES: SpriteDef[] = [
-  crane, kite, turtle, turtleGun, chariot, serpentHead, serpentSeg, serpentTail, serpentPreview,
+  crane, kite, turtle, turtleGun, chariot, serpentPreview,
   sparrowBody, sparrowWing, sparrowTail, sparrowCore, sparrowPreview,
 ];
