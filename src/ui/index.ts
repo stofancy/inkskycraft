@@ -69,7 +69,7 @@ const DEFS = `<svg class="defs" xmlns="http://www.w3.org/2000/svg"><defs>
 </filter>
 </defs></svg>`;
 
-const ICON_LIFE = '<svg viewBox="0 0 24 24"><path d="M12 1.5 14 9l8.5 7-8-1.6L12 22.5 9.5 14.400 1.500 16 10 9z" fill="#d8382a" stroke="#dcb75e" stroke-width="1.2" stroke-linejoin="round"/><path d="M12 5v9" stroke="#0b0908" stroke-width="1.6"/></svg>';
+const ICON_LIFE = '<svg viewBox="0 0 24 24"><g fill="#d8382a" stroke="#dcb75e" stroke-width=".9" stroke-linejoin="round"><path d="M11.500 14.500C10.500 18 7.500 18.500 7 22.800 10.200 21 11.600 19 12 16.500 12.400 19 13.800 21 17 22.800 16.500 18.500 13.500 18 12.500 14.500Z"/><path d="M13 7.500C16.500 5 20.500 5.800 23.200 11 20.800 10.400 19 11.600 17 13.200 15.800 12.400 14.300 12.300 12.500 13ZM11 7.500C7.500 5 3.500 5.800.8 11 3.200 10.400 5 11.600 7 13.200 8.200 12.400 9.700 12.300 11.500 13Z"/><path d="M12 1.200 14.200 8.500 12 17 9.800 8.500Z"/></g><circle cx="12" cy="9" r="1.500" fill="#7fe0ea"/></svg>';
 const ICON_BOMB = '<svg viewBox="0 0 24 24"><path d="M12 1.500C12 1.500 4.500 10.500 4.500 15.500a7.500 7.500 0 0 0 15 0C19.500 10.500 12 1.500 12 1.500Z" fill="#14100e" stroke="#dcb75e" stroke-width="1.300"/><path d="M8.500 15a3.500 3.500 0 0 0 2.500 3.400" stroke="#efe6d2" stroke-width="1.400" fill="none" stroke-linecap="round" opacity=".7"/></svg>';
 
 // 砚池水位对应笔墨。外圈逐格蓄势，十二格齐时倒计追击。

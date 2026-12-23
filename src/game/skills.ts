@@ -9,6 +9,8 @@ import { PLAY_W, PLAY_H, type Action, type SkillSlot } from '../types';
 import type { Enemy } from './enemy';
 import type { World } from './world';
 import { auraLine, auraRing } from './aura';
+import { drawFighter, type FighterPose } from '../art/zhuque';
+import { drawBlaze, drawRipples, drawThunderRing, paperScraps } from '../art/zhuque-fx';
 
 export const SKILL_IDS = ['chaifa', 'tishen', 'zhongpao', 'shenying', 'bilei'] as const;
 export type SkillId = typeof SKILL_IDS[number];
@@ -28,9 +30,26 @@ export function filterSkills(value: unknown): SkillId[] {
 interface Decoy {
   x: number; y: number; vx: number; hits: number; left: number; expires: number; age: number;
   fromX: number; fromY: number; openX: number; openY: number; rushing: boolean; dx: number; dy: number;
+  /** 上次替主人挨打的时刻，扑出去时机头的朝向。只用于画面。 */
+  struck: number; face: number;
 }
 interface ReturnShot { x: number; y: number; vx: number; vy: number; target: Enemy | null; damage: number; homing: boolean }
 interface Unlock { id: SkillId; x: number; y: number; age: number }
+
+/** 剪纸替身露在墨外的纸边。 */
+const PAPER = [1.0, .90, .72] as const;
+/** 替身扑出去时的收翅。 */
+const DIVE: FighterPose['wings'] = [{ lift: -.1, bend: 0, curl: 0, sweep: .7, wrist: .7 }, { lift: -.1, bend: 0, curl: 0, sweep: .7, wrist: .7 }];
+const rnd = (n: number) => (Math.random() - .5) * n;
+/** 雷环着地：一圈电星贴着地面弹开，把周围的墨往外推。 */
+function thunderLands(w: World, x: number, y: number, radius: number) {
+  for (let i = 0; i < 30; i++) {
+    const a = i * Math.PI / 15, c = Math.cos(a), s = Math.sin(a);
+    w.r.partHigh.emitRaw(x + c * radius, y + s * radius, c * (170 + rnd(160)), s * (170 + rnd(160)), .2 + Math.random() * .25, 4, 0,
+      3.4, .5, 0, 0, 1.6, 1.1, 2.6, 1, .4, .1, .9, PK.Spark);
+    if (i % 5 === 0) w.fx.push(x + c * radius * .6, y + s * radius * .6, c * 520, s * 520, 26);
+  }
+}
 
 export class Skills {
   readonly unlocked = new Set<SkillId>(SKILL_IDS);
@@ -40,6 +59,9 @@ export class Skills {
   mirrorLeft = 0;
   shieldLeft = 0;
   mirrorFlash = 0;
+  /** 蜃影、雷池各自的入场只响一次。 */
+  private ringLanded = true;
+  private echoShot = 0;
   cannonCharges = 1;
   readonly cannonMaxCharges = 3;
   readonly cannon: HeavyCannon;
@@ -54,7 +76,6 @@ export class Skills {
   private mirrorAge = 0;
   private mirrorFireCd = 0;
   private pearls = 0;
-  private valveLeft = 0;
   private rodAfter = 0;
   private readiness = new Map<SkillId, boolean>();
   private readonly slotsCache: SkillSlot[] = SKILL_IDS.map(id => ({
@@ -79,6 +100,8 @@ export class Skills {
     return lv >= 2 ? 3 : lv >= 1 ? 2 : 1;
   }
   get shieldRadius() { return 110; }
+  /** 雷池张开了多久。 */
+  get shieldAge() { return SKILL_RULES.bilei.duration - this.shieldLeft; }
 
   resetRun(): void {
     this.unlocked.clear();
@@ -101,7 +124,7 @@ export class Skills {
     this.arcs = [];
     this.flashes = [];
     this.unlocks = [];
-    this.heatClock = this.mirrorAim = this.pearls = this.mirrorAge = this.mirrorFireCd = this.valveLeft = this.rodAfter = 0;
+    this.heatClock = this.mirrorAim = this.pearls = this.mirrorAge = this.mirrorFireCd = this.rodAfter = 0;
     this.readiness.clear();
   }
 
@@ -133,7 +156,6 @@ export class Skills {
     const hot = this.boostLeft > 0;
     this.boostLeft = this.boostLeft <= dt + 1e-9 ? 0 : this.boostLeft - dt;
     if (hot && !this.boostLeft) {
-      this.valveLeft = 0.3;
       const p = this.w.player;
       this.w.audio.sfx('hit_armor');
       for (let i = 0; i < 20; i++) {
@@ -146,7 +168,6 @@ export class Skills {
     this.mirrorFlash = Math.max(0, this.mirrorFlash - dt);
     if (mirrored && !this.mirrorLeft) this.endMirror();
     if (rod && !this.shieldLeft) this.rodAfter = 0.3;
-    this.valveLeft = Math.max(0, this.valveLeft - dt);
     this.rodAfter = Math.max(0, this.rodAfter - dt);
     const inp = this.w.input;
     if (readInput && this.w.player.alive && this.w.player.entering <= 0 && !this.w.trial && !this.w.stageSealed) {
@@ -171,7 +192,7 @@ export class Skills {
     if (id === 'tishen') {
       this.decoys = [[-95, -20], [95, -20], [0, -120]].map(([dx, dy], i) => ({
         x: p.x, y: p.y, vx: i, hits: 0, left: rules.duration, expires: w.real + rules.duration, age: 0,
-        fromX: p.x, fromY: p.y, openX: clamp(p.x + dx, 26, 874), openY: Math.max(30, p.y + dy), rushing: false, dx, dy,
+        fromX: p.x, fromY: p.y, openX: clamp(p.x + dx, 26, 874), openY: Math.max(30, p.y + dy), rushing: false, dx, dy, struck: -1, face: 0,
       }));
     }
     if (id === 'shenying') {
@@ -181,7 +202,7 @@ export class Skills {
       this.echoPos = { x: p.x, y: p.y };
       w.fx.shockwave(p.x, p.y, 100, 3, 0.3);
     }
-    if (id === 'bilei') this.shieldLeft = rules.duration;
+    if (id === 'bilei') { this.shieldLeft = rules.duration; this.ringLanded = false; }
     if (id === 'zhongpao') {
       this.cannon.start(p.weapon, this.cannonLevel);
       this.cannonCharges--;
@@ -207,9 +228,12 @@ export class Skills {
         this.heatClock %= 0.08;
         w.fx.shockwave(p.x, p.y, 72, 1.6, 0.16);
       }
-      for (const side of [-1, 1]) {
-        w.fx.emitHigh({ x: p.x + side * 13, y: p.y + 45, vy: 180, life: 0.18, size: 7, sizeEnd: 0, r: 2.5, g: 2.3, b: 1.9, a: 0.8, kind: PK.Ember });
-      }
+    }
+    if (!this.ringLanded && this.shieldAge >= 0.2) {
+      this.ringLanded = true;
+      w.fx.shockwave(p.x, p.y, 165, 8, 0.32);
+      w.fx.shake(0.1);
+      thunderLands(w, p.x, p.y, this.shieldRadius);
     }
     this.updateDecoys(realDt);
     if (this.mirrorLeft > 0) {
@@ -220,6 +244,7 @@ export class Skills {
       this.mirrorFireCd -= dt;
       if (p.firing && this.mirrorFireCd <= 0) {
         this.mirrorFireCd = 0.16;
+        this.echoShot = w.real;
         const target = this.nearest(this.echoPos.x, this.echoPos.y, null);
         if (target) {
           const a = Math.atan2(target.y - this.echoPos.y, target.x - this.echoPos.x);
@@ -271,16 +296,18 @@ export class Skills {
       if (d.rushing) {
         const target = this.nearest(d.x, d.y, null);
         if (!target) {
-          w.fx.burst(d.x, d.y, 12, 140, [1.5, 0.7, 0.2], 0.25);
+          this.shred(d);
           continue;
         }
         const dx = target.x - d.x, dy = target.y - d.y, dist = Math.hypot(dx, dy) || 1;
         const step = 1200 * dt;
+        d.face = Math.atan2(dx, -dy);
         d.x += (dx / dist) * Math.min(dist, step);
         d.y += (dy / dist) * Math.min(dist, step);
         if (dist <= step + target.radius + 16 || w.shotHit(d.x, d.y, 18, oldX, oldY)) {
           this.deal(target, 70 + d.hits * 8);
-          w.fx.burst(d.x, d.y, 16, 200, [1.9, 0.75, 0.18], 0.35);
+          w.fx.burst(d.x, d.y, 10, 200, [1.9, 0.75, 0.18], 0.3);
+          this.shred(d);
           w.audio.sfx('explode_s', { vol: 0.5 });
           continue;
         }
@@ -291,6 +318,12 @@ export class Skills {
       this.decoys[dw++] = d;
     }
     this.decoys.length = dw;
+  }
+
+  /** 替身散架：纸屑、墨点，原地洇开一团墨。 */
+  private shred(d: Decoy): void {
+    paperScraps(this.w.r, d.x, d.y, 26, 330);
+    this.w.fx.ink(d.x, d.y, 34, 0.7);
   }
 
   private endMirror(): void {
@@ -361,7 +394,8 @@ export class Skills {
           b.dead = true;
           d.hits++;
           this.stats.decoyHits++;
-          w.fx.burst(b.x, b.y, 5, 70, [1.5, 0.6, 0.12], 0.15);
+          d.struck = w.real;
+          paperScraps(w.r, b.x, b.y, 5, 170);
           if (d.hits === 14) d.rushing = true;
           break;
         }
@@ -393,23 +427,29 @@ export class Skills {
 
   draw(): void {
     const w = this.w, p = w.player, r = w.r;
-    const pInfo = r.atlas.get('player');
+    if (!p.alive) return;
+    const pose = p.rig.update(w.real), color = p.weapon;
     for (const d of this.decoys) {
-      const k = clamp(d.age / 0.25, 0, 1);
-      const sx = 0.62 * Math.max(0.08, Math.abs(Math.cos((1 - k) * Math.PI * 2)));
-      const rot = Math.sin(w.real * 2 + d.vx) * 0.12;
-      r.air.push(pInfo, d.x, d.y, rot, sx, 0.62, 0, 0, 0.2, 0.96, 0.9, 0.78, 0.85);
+      // 剪纸翻两个面展开，跟着本体一起扇翅。挨一下抖一下，裂口越来越多；扑出去时收翅成梭。
+      const k = clamp(d.age / 0.25, 0, 1), sore = clamp(1 - (w.real - d.struck) / 0.14, 0, 1);
+      const cut: FighterPose = { ...pose, roll: pose.roll + (1 - k) * Math.PI * 3 + Math.sin(w.real * 2 + d.vx * 2) * 0.16,
+        yaw: d.rushing ? d.face : pose.yaw + Math.sin(w.real * 1.7 + d.vx) * 0.07, wings: d.rushing ? DIVE : pose.wings, fire: 0 };
+      drawFighter(r, cut, {
+        color, x: d.x + sore * rnd(5), y: d.y + sore * rnd(5), scale: 0.74 * (0.5 + 0.5 * k),
+        ink: 1, tint: PAPER, torn: d.hits ? 0.12 + d.hits / 14 * 0.36 : 0, flash: sore * 0.2, alpha: 0.96,
+      });
+      if (d.rushing) r.ribbonMid.line(d.x - Math.sin(d.face) * 110, d.y + Math.cos(d.face) * 110, d.x, d.y, 15, RS.Calligraphy, 0.05, 0.045, 0.05, 0.85);
     }
     if (this.mirrorLeft > 0) {
-      const e = this.echoPos, shimmer = Math.sin(w.real * 9) * 3;
-      r.player.push(pInfo, e.x, e.y, 0, -1, 1, 0, 0, 0.9, 0.55, 1.15, 1.35, 0.78);
-      auraRing(r.ribbonTop, e.x, e.y, 54 + shimmer, 68, [0.65, 1, 1.2], 0.75, 0, 2.5);
-      if (this.mirrorAge < 0.3) r.ribbonMid.line(p.x, p.y, e.x, e.y, 26, RS.InkHalo, 0.55, 0.85, 1, 0.5);
+      const e = this.echoPos, fade = Math.min(1, this.mirrorLeft / 0.4, this.mirrorAge / 0.12);
+      drawRipples(r, e.x, e.y, w.real, fade, this.mirrorFlash / 0.12);
+      drawFighter(r, { ...pose, fire: 0 }, { color, x: e.x, y: e.y, mirror: true, water: 1, alpha: 0.92 * fade, flash: this.mirrorFlash * 3 });
+      const shot = clamp(1 - (w.real - this.echoShot) / 0.12, 0, 1);
+      if (shot > 0) r.ribbonMid.line(e.x, e.y - 86, e.x, e.y - 30, 9 * shot, RS.Trail, 0.5, 1.3, 1.6, shot);
       for (let i = 0; i < this.pearls; i++) {
         const a = w.real * 2 + (i * Math.PI * 2) / Math.max(1, this.pearls);
         r.bullets.add(e.x + Math.cos(a) * 72, e.y + Math.sin(a) * 72, 0, 5, 0, 1.1, 1.4, 1.8, 1, 0.6, 0.25);
       }
-      if (this.mirrorFlash > 0) auraRing(r.ribbonTop, e.x, e.y, 90 * (1 - this.mirrorFlash / 0.12) + 20, 70, [0.6, 1.2, 1.5], this.mirrorFlash / 0.12);
     }
     this.cannon.draw();
     for (const s of this.returns) {
@@ -423,22 +463,12 @@ export class Skills {
       auraRing(r.ribbonTop, f.x, f.y, 6 + 16 * (1 - k), 6 + 16 * (1 - k), [1.3, 1, 2.2], k, 0, 1.5);
     }
     if (this.shieldLeft > 0) {
-      const k = Math.min(1, (SKILL_RULES.bilei.duration - this.shieldLeft) / 0.15);
+      // 电场从大半径接着天上落下来的那一圈长开，不从机身上冒出来。
+      const k = this.shieldAge < 0.2 ? 0 : 0.6 + 0.4 * clamp((this.shieldAge - 0.2) / 0.12, 0, 1);
       const fade = Math.min(1, this.shieldLeft / 0.5);
-      r.leichi?.set(p.x, p.y, this.shieldRadius, k, fade, w.real, this.flashes.slice(-8).map(f => ({ x: f.x, y: f.y, age: 0.14 - f.left })));
+      drawThunderRing(r, pose, this.shieldRadius, this.shieldAge, fade, w.real);
+      if (k > 0) r.leichi?.set(p.x, p.y, this.shieldRadius, k, fade, w.real, this.flashes.slice(-8).map(f => ({ x: f.x, y: f.y, age: 0.14 - f.left })));
     }
-    if (this.boosted) {
-      for (const side of [-1, 1]) {
-        const pts: number[] = [];
-        for (let i = 0; i <= 8; i++) pts.push(p.x + side * (38 + Math.sin(w.real * 25 + i) * 5), p.y - 45 + i * 15);
-        auraLine(r.ribbonTop, pts, 2, [2, 0.45, 0.08], 0.65);
-      }
-      r.ribbonMid.line(p.x, p.y + 35, p.x, p.y + 130, 17, RS.AuraFire, 2.4, 0.65, 0.12, 0.85);
-    }
-    if (this.valveLeft > 0) {
-      for (const side of [-1, 1]) {
-        r.ribbonTop.line(p.x + side * 22 * (this.valveLeft / 0.3), p.y + 14, p.x + side * 4, p.y + 14, 5, RS.Brush, 0.45, 0.3, 0.12, 0.9);
-      }
-    }
+    drawBlaze(r, pose, color, pose.fire, w.time !== r.lastFrameTime);
   }
 }

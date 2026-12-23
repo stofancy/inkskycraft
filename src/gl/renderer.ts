@@ -19,6 +19,7 @@ import { River, type RiverFrame } from './river';
 import { GpuTimer, Lights, Scene3D, SceneTargets } from './scene3d';
 import { SpriteRenderer, type SpriteLayer } from './sprites';
 import { Relief } from './relief';
+import { FighterMesh } from './fighter-mesh';
 import { PaintedGorge, type GorgeView } from './painted-gorge';
 import { Arena, Pictures, type ArenaView } from './arena';
 import { ThunderSystem } from './thunder';
@@ -57,6 +58,7 @@ export class Renderer {
   readonly atlas: Atlas;
   sprites!: SpriteRenderer;
   relief!: Relief;
+  fighters!: FighterMesh;
   private gorge!: PaintedGorge;
   gorgeView?: GorgeView;
   /** 首领自己的手绘战场。首领每帧写一次，画完清空。 */
@@ -184,6 +186,7 @@ export class Renderer {
     this.sprites = new SpriteRenderer(gl, this.atlas);
     const sharedDepth = new DepthTarget(gl);
     this.relief = new Relief(gl, this.atlas, sharedDepth);
+    this.fighters = new FighterMesh(gl, this.atlas);
     this.gorge = new PaintedGorge(gl, this.atlas);
     this.pictures = new Pictures(gl);
     this.arenas = new Arena(gl, this.pictures);
@@ -471,6 +474,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     // 2. 地面 → 3. 各幕太阳匹配投影 → 4. 墨流体 → 5. 低层粒子
     S.draw(this.ground);
     S.draw(this.shadows, 1, sh[0], sh[1], 0.92, sh[2], sh[3]);
+    this.fighters.shadow(sh, real);
     if (this.bgId !== 'title') this.fluid.composite(time, 1.6);
     this.partLow.draw();
     // 6. 空中敌机 → 7. 碎片/火球/墨爆 → 8. 玩家与光带 → 9. 道具
@@ -489,6 +493,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.ribbons.draw(this.ribbonMid, time);
     this.thunder.draw(time, this.scene);
     S.draw(this.player);
+    this.fighters.draw(real);
     this.impact.draw(time, this.scene);
     S.draw(this.items);
     // 10. 前景（云、雨）
