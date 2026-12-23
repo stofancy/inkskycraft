@@ -21,6 +21,9 @@ import { SpriteRenderer, type SpriteLayer } from './sprites';
 import { Relief } from './relief';
 import { PaintedGorge, type GorgeView } from './painted-gorge';
 import { ThunderSystem } from './thunder';
+import { LeichiSystem } from './leichi';
+import { ElementalVfx } from './elemental-vfx';
+import { MantraGlyphs } from './mantra-glyphs';
 import { ImpactSystem } from './impact';
 import { InkBursts } from './ink-bursts';
 import { SpellLayer } from './spell';
@@ -65,6 +68,9 @@ export class Renderer {
   fireballs!: FireballSystem;
   debris!: DebrisSystem;
   thunder!: ThunderSystem;
+  leichi!: LeichiSystem;
+  elemental!: ElementalVfx;
+  mantraGlyphs!: MantraGlyphs;
   impact!: ImpactSystem;
   inkBursts!: InkBursts;
   moveTitles!: MoveTitles;
@@ -183,6 +189,9 @@ export class Renderer {
     this.fireballs = new FireballSystem(gl);
     this.debris = new DebrisSystem(gl, sharedDepth);
     this.thunder = new ThunderSystem(gl, sharedDepth);
+    this.leichi = new LeichiSystem(gl);
+    this.elemental = new ElementalVfx(gl);
+    this.mantraGlyphs = new MantraGlyphs(gl);
     this.impact = new ImpactSystem(gl);
     this.fireballs.quality = ultra ? 1 : 0.75;
     this.fireballs.scale = 0.5;
@@ -334,6 +343,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     };
     this.scene.resize(this.playPx.w, this.playPx.h);
     this.post.resize(this.playPx.w, this.playPx.h);
+    this.elemental?.resize(this.playPx.w, this.playPx.h);
     this.fireballs?.resize(this.playPx.w, this.playPx.h);
     this.resizeBg();
     this.onResize?.();
@@ -443,6 +453,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     if (this.bgId !== 'title') this.fluid.composite(time, 1.6);
     this.partLow.draw();
     // 6. 空中敌机 → 7. 碎片/火球/墨爆 → 8. 玩家与光带 → 9. 道具
+    this.elemental.draw(this.scene, true);
     this.relief.draw(this.scene);
     S.draw(this.air);
     // 落笔在机甲表面，破裂的纸屑、火芯和来弹会盖过墨迹。仍在手里的笔留在最上层。
@@ -453,6 +464,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.inkBursts.draw(time);
     S.draw(this.inkBursts.layer);
     this.inkBursts.layer.clear();
+    this.elemental.draw(this.scene, false);
     this.ribbons.draw(this.ribbonMid, time);
     this.thunder.draw(time, this.scene);
     S.draw(this.player);
@@ -472,6 +484,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.moveTitles.draw(real);
     S.draw(this.moveTitles.layer);
     this.moveTitles.layer.clear();
+    this.leichi.draw();
     this.bullets.draw(time, this.post);
     this.ribbons.draw(this.ribbonTop, time);
     if (this.fluidReal) this.spell.drawTop(real);
@@ -502,6 +515,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.ribbonMid.clear();
     this.ribbonTop.clear();
     this.thunder.clear();
+    this.elemental.clear();
     this.impact.clear();
     this.bullets.clear();
     this.shotPosN = 0;
