@@ -585,11 +585,11 @@ export class PagodaBattle implements BossActor {
     this.begin('逐层对转');
     this.drizzle=0;
     w.sfx('boss:hinge',{vol:1,pan:this.pan(x0)});
-    yield* this.over(.75*w.difficulty.warn,k=>{ tower.stretch=.42*ease.out(k); for(const [i,s] of tower.storeys.entries()) s.want=(i%2?-1:1)*3.4*k; this.hunt(.4); });
+    yield* this.over(.75*w.difficulty.warn,k=>{ tower.stretch=.42*ease.out(k); tower.y=mix(y0,610,smooth(k)); for(const [i,s] of tower.storeys.entries()) s.want=(i%2?-1:1)*3.4*k; this.hunt(.4); });
     let next=0, step=0;
     yield* this.over(sec,k=>{
       const t=k*sec;
-      tower.x=mix(x0,450+130*Math.sin(t*.9),smooth(t)); tower.y=mix(y0,525+34*Math.sin(t*1.3),smooth(t));
+      tower.x=mix(x0,450+130*Math.sin(t*.9),smooth(t)); tower.y=610+30*Math.sin(t*1.3);
       tower.stretch=.42+.05*Math.sin(t*5);
       this.hunt([0,.5,.5,.55,.65][n]);
       next-=w.dt;
