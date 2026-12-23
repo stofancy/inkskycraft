@@ -1,16 +1,22 @@
 // 关卡脚本与敌人 AI 使用的游戏接口。关卡子代理只需读这个文件和 enemy.ts / bullets.ts 的类型。
 import type { Rng } from '../core/math';
 import type { Co } from '../core/tasks';
-import type { DialogueActor, MusicId, Sfx } from '../types';
+import type { DialogueActor, MusicId, Sfx, SoundOptions } from '../types';
 import type { DamageSource } from '../types';
+import type { HitKind } from './combat-log';
 import type { DiffCfg } from '../core/difficulty';
 import type { Bullet, BulletStyle } from './bullets';
 import type { Enemy, EnemyDef, ExplosionSize, ItemKind } from './enemy';
 
 export type { Co };
 export type ExplosionPalette = 'neon' | 'fire' | 'ink' | 'cyan' | 'violet';
-export interface ChallengeOpts { action: 'brush' | 'bomb' | 'focus'; title: string; hint: string; duration: number }
-export interface ForceOpts { x: number; y: number; radius: number; strength: number; duration: number; mode: 'attract' | 'repel' | 'wind'; vx?: number; vy?: number }
+export interface ChallengeOpts { action: 'bomb' | 'focus'; title: string; hint: string; duration: number }
+export interface ForceOpts {
+  x: number; y: number; radius: number; strength: number; duration: number;
+  mode: 'attract' | 'repel' | 'wind'; vx?: number; vy?: number;
+  /** 光束被截住、起风的部件被拆掉时，力场也失效。 */
+  source?: Enemy | Laser;
+}
 
 /** 敌方激光。 */
 export interface LaserOpts {
@@ -59,6 +65,7 @@ export interface Fx {
   burst(x: number, y: number, count: number, speed: number, color: [number, number, number], life?: number): void;
   /** 向中心汇聚的充能粒子，持续 sec 秒。 */
   charge(x: number, y: number, radius: number, sec: number, color: [number, number, number]): void;
+  clearCharges(): void;
   /** 色差强度脉冲 0..1。 */
   aberration(amount: number): void;
 }
@@ -90,7 +97,27 @@ export interface BossOpts {
  * 坐标：游戏区 900×1200，y 向下；角度为弧度，0 = 向右，PI/2 = 向下（朝玩家方向）。
  * 时间：秒，受「一笔」子弹时间缩放影响（协程里的 wait 自动适配）。
  */
+/** 从失手处再练，只带入前一段已经做出的选择，当前招式从头打。 */
+export interface ChapterPath {
+  bridgeCrew?: number;
+  paper?: { durability: number; tint: Enemy['tint']; clawHp: number[] };
+  cloudShip?: { armor: number; release: 'swift' | 'free' | 'delayed' };
+  sparrowWingHp?: number[];
+  lane?: 'shelter' | 'bounty' | 'open';
+  riverSeals?: number;
+  riverLamp?: number;
+  pagodaBank?: number;
+  escort?: { stretch: number; side: number };
+  shellExit?: number;
+  dock?: number;
+  skySeal?: number;
+  brokenWings?: boolean[];
+}
+
 export interface G {
+  /** 只由限时结束后仍需操作的机关开启，补救结束时调用返回的回调。 */
+  readonly journal?: { beginRecovery(): (() => void) | undefined; event(label: string): void };
+  readonly chapterPath: ChapterPath;
   /** 关卡已进行时间（秒）。 */
   readonly t: number;
   /** 本帧时长（秒，已缩放）。 */
@@ -98,9 +125,12 @@ export interface G {
   /** 累计滚动距离（单位）。 */
   readonly scroll: number;
   /** ink 为墨量 0..1，可写（如终幕自动补满）。 */
-  readonly player: { readonly x: number; readonly y: number; readonly alive: boolean; ink: number };
+  readonly player: {
+    readonly x: number; readonly y: number; readonly alive: boolean; readonly flight: number;
+    readonly bombT: number; readonly power: number; readonly missile: number; ink: number;
+  };
   /** 一笔状态：active 为正在落笔（子弹时间中）；pts 为本笔点列 [x0,y0,x1,y1,…]，末两项是笔尖。 */
-  readonly brush: { readonly active: boolean; readonly pts: readonly number[] };
+  readonly brush: { readonly active: boolean; readonly pts: readonly number[]; readonly released: readonly number[] };
   readonly rng: Rng;
   /** 难度等级 0..1，随关卡推进与玩家火力略升，可用于调节弹量/弹速。 */
   readonly rank: number;
@@ -128,7 +158,7 @@ export interface G {
   liveEnemies(): readonly Enemy[];
   /** 等待直到没有存活的非地面敌人（或超时）。 */
   waitClear(timeout?: number): Co;
-  damage(e: Enemy, amount: number, x?: number, y?: number, quiet?: boolean, source?: DamageSource): void;
+  damage(e: Enemy, amount: number, x?: number, y?: number, quiet?: boolean, source?: DamageSource, kind?: HitKind): void;
   remove(e: Enemy): void;
 
   // ---------- 子弹 ----------
@@ -155,6 +185,9 @@ export interface G {
   /** 所选Boss的1起算阶段；普通游戏/其他Boss返回undefined。 */
   testBossPhase(id: string): number | undefined;
   /** 未抵达所选检查点时为true，供开场/清场/休整跳过使用。 */
+  readonly rescued: number;
+  recordRescue(count?: number): void;
+  bridgeRaid(): Co;
   readonly seekingCheckpoint: boolean;
   /** 滚动速度（单位/秒，默认 60），sec 秒内平滑过渡。 */
   scrollSpeed(v: number, sec?: number): void;
@@ -163,7 +196,7 @@ export interface G {
   /** 背景闪光（雷电等）0..1，会自然衰减。 */
   bgFlash(amount: number): void;
   music(id: MusicId | null, fade?: number): void;
-  sfx(id: Sfx, opts?: { pan?: number; vol?: number; pitch?: number }): void;
+  sfx(id: Sfx, opts?: SoundOptions): void;
   /** 关卡标题卡（开场用）。 */
   card(title: string, subtitle: string): void;
   /** 剧情字幕。 */
@@ -175,6 +208,8 @@ export interface G {
   /** 遭遇结束后的安全成长窗口，与商店访问独立。 */
   growthChoice(slot:number): Co;
   /** 限时反制，新按下生效；不会消耗常规泼墨库存。 */
+  rescue(kind: 'cut' | 'seal' | 'bridge'): Generator<unknown, boolean, unknown>;
+  sealTarget(target: Enemy, title: string, hint: string): Generator<unknown, boolean, unknown>;
   challenge(opts: ChallengeOpts): Generator<unknown, boolean, unknown>;
   /** 已预告的风/潮/吸力场，仅改变移动，不直接造成伤害。 */
   force(opts: ForceOpts): void;

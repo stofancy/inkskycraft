@@ -1,4 +1,4 @@
-// 弹光缓冲：1/4 分辨率 HDR 屏幕空间柔光图，带脏标志空帧免 clear。
+// 弹光缓冲：1/4 分辨率 HDR 屏幕空间柔光图。
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, Target, type GL } from './util';
 
@@ -48,7 +48,6 @@ export class LightBuffer {
   private data = new Float32Array(4096 * F);
   private n = 0;
   private cap = 0;
-  private dirty = true;
   scale = 0.25;
 
   constructor(readonly gl: GL) {
@@ -68,7 +67,6 @@ export class LightBuffer {
 
   resize(playW: number, playH: number): void {
     this.target.resize(Math.max(16, playW * this.scale), Math.max(16, playH * this.scale));
-    this.dirty = true;
   }
 
   seg(ax: number, ay: number, bx: number, by: number, radius: number, r: number, g: number, b: number): void {
@@ -86,14 +84,9 @@ export class LightBuffer {
     this.seg(x, y, x, y, radius, r, g, b);
   }
 
-  /** 绘制并清空；连续空帧跳过 FBO 绑定与 clear。 */
+  /** 无光时调用者不会采样这张图，下一次实际绘制前再清空。 */
   flush(): boolean {
-    if (this.n === 0) {
-      if (!this.dirty) return false;
-      this.target.bind([0, 0, 0, 0]);
-      this.dirty = false;
-      return false;
-    }
+    if (this.n === 0) return false;
     const gl = this.gl;
     this.target.bind([0, 0, 0, 0]);
     gl.enable(gl.BLEND);
@@ -111,7 +104,6 @@ export class LightBuffer {
     gl.bindVertexArray(null);
     gl.disable(gl.BLEND);
     this.n = 0;
-    this.dirty = true;
     return true;
   }
 }

@@ -78,7 +78,7 @@ function frame() {
   hs.multiplier = 1 + Math.floor(t) % 6 * 0.75;
   hs.weapon = (['red', 'blue', 'purple'] as const)[Math.floor(t / 4) % 3];
   hs.power = 1 + Math.floor(t / 1.5) % 8;
-  hs.boss = bossOn ? { name: '铜雀', hp: 0.75 - (t * 0.05) % 0.7, phasesLeft: 3, timer: 42 - t % 40 } : null;
+  hs.boss = bossOn ? { name: '铜雀', hp: 0.75 - (t * 0.05) % 0.7, phasesLeft: 3, timerKind: 'survive', timer: 42 - t % 40 } : null;
   ui.hud(hs, screen !== 'title' && screen !== 'loading' && screen !== 'ending');
   ui.menuInput(input);
   edge.clear();

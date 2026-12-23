@@ -23,11 +23,11 @@ const SHAPE_IDX: Record<BulletShape, number> = Object.fromEntries(
 ) as Record<BulletShape, number>;
 
 const DEFAULT_SIZE: Record<BulletShape, number> = {
-  orb: 7, rice: 7, needle: 8, star: 8, ring: 8, petal: 7, big: 16, crystal: 8, flame: 9,
+  orb: 7, rice: 7, needle: 8, star: 8, ring: 8, petal: 7, big: 16, crystal: 8, flame: 9, ember: 22,
 };
 /** 判定半径 / 视觉尺寸。 */
 const HIT_FACTOR: Record<BulletShape, number> = {
-  orb: 0.75, rice: 0.6, needle: 0.4, star: 0.7, ring: 0.75, petal: 0.6, big: 0.8, crystal: 0.6, flame: 0.6,
+  orb: 0.75, rice: 0.6, needle: 0.4, star: 0.7, ring: 0.75, petal: 0.6, big: 0.8, crystal: 0.6, flame: 0.6, ember: 0.60,
 };
 
 export interface BulletStyle {
@@ -42,17 +42,21 @@ export interface BulletStyle {
   maxSpeed?: number;
   /** 角速度（弧度/秒），弯曲弹道。 */
   angVel?: number;
-  /** 发射前悬停秒数（悬停时仍显示，不移动）。 */
+  /** 蓄势秒数。允许编队更新位置，起飞前空心预警、不判受击或擦弹。 */
   delay?: number;
   /** 寿命（秒），到时消失。默认无限；设了 angVel 时默认 14。 */
   life?: number;
   /** 自定义每帧更新；返回 false 则销毁。dt 已含时间缩放。 */
   update?: (b: Bullet, dt: number) => boolean | void;
+  /** 同一轮灯火、磁珠或同一对镜瓣共用一个对象。回池后不保留任何同伴指针。 */
+  counter?: { readonly kind: 'fox' | 'mirror' | 'drum' } | { readonly kind: 'coil' };
   /** 不能被擦弹 / 抹除（极少用）。 */
   hard?: boolean;
 }
 
 export class Bullet {
+  /** 同一个池对象再次出膛时属于另一条轨迹。 */
+  flightId = 0;
   x = 0; y = 0;
   speed = 0;
   private _angle = 0;
@@ -74,7 +78,10 @@ export class Bullet {
   hard = false;
   seed = 0;
   update: BulletStyle['update'] = undefined;
+  counter: BulletStyle['counter'];
   private _data: Record<string, number> | null = null;
+
+  get warning(): boolean { return this.delay > 0 && this.age <= this.delay; }
 
   get angle(): number { return this._angle; }
   set angle(a: number) {
@@ -97,9 +104,11 @@ export class Bullet {
 export class BulletPool {
   list: Bullet[] = [];
   private free: Bullet[] = [];
+  private nextFlight = 1;
 
   spawn(x: number, y: number, angle: number, speed: number, st: BulletStyle = {}): Bullet {
     const b = this.free.pop() ?? new Bullet();
+    b.flightId = this.nextFlight++;
     const shape = st.shape ?? 'orb';
     b.x = x; b.y = y; b.angle = angle; b.speed = speed;
     b.accel = st.accel ?? 0; b.minSpeed = st.minSpeed ?? 0; b.maxSpeed = st.maxSpeed ?? 1e9;
@@ -111,6 +120,7 @@ export class BulletPool {
     b.grazed = false; b.dead = false; b.hard = !!st.hard;
     b.seed = Math.random();
     b.update = st.update;
+    b.counter = st.counter;
     b.resetData();
     this.list.push(b);
     return b;

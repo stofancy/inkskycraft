@@ -4,6 +4,7 @@ import { Clock, Scope, type Co } from '../core/tasks';
 import type { SpriteInfo } from '../gl/atlas';
 import type { MusicId, DamageSource } from '../types';
 import type { G } from './api';
+import type { Impact } from './impact';
 import { oscillate, type BoneAnimation } from '../core/animation';
 import type { SpriteDeform } from '../gl/sprites';
 
@@ -26,6 +27,10 @@ export interface EnemyDef {
   ground?: boolean;
   /** 伤害倍率（<1 为装甲，命中音效变为金属声），默认 1。 */
   armor?: number;
+  /** 用指定颜色命中弱点时的倍率，默认 1.35。 */
+  weakScale?: number;
+  /** 专门给画圈拆解的机关。圈内重击仍能一次打掉锁扣，擦边短划不享受。 */
+  sealBreak?: boolean;
   /** 死亡爆炸规模，默认按 hp 推算。 */
   explosion?: ExplosionSize;
   /** 死亡掉落。 */
@@ -43,7 +48,7 @@ export interface EnemyDef {
   /** 不与玩家机体碰撞。 */
   noCollide?: boolean;
   /** Boss 信息：有此项时由 g.boss() 管理阶段血条。 */
-  boss?: { name: string; phases: number; music?: MusicId };
+  boss?: { name: string; phases: number; music?: MusicId; departure?: 'flight' | 'dive' | 'lift' };
   /** 渲染层（默认 ground → 'ground'，其余 'air'）。 */
   layer?: 'ground' | 'air';
   /** 行为协程。 */
@@ -55,6 +60,56 @@ export interface EnemyDef {
 export type TweenProp = 'offX' | 'offY' | 'offRot' | 'scaleX' | 'scaleY' | 'alpha' | 'angle';
 
 let nextId = 1;
+
+/** 同一轮散射落在长身、双翼或挂件上，仍算命中同一个首领。普通编队各自结算。 */
+export function salvoTarget(e: Enemy): Enemy {
+  if (e.data.paperOwner) return e.data.paperOwner;
+  let hull = e;
+  while (hull.parent) hull = hull.parent;
+  return hull.def.boss ? hull : e;
+}
+
+/** 首领的甲面只吃部分普通笔伤。画圈打断、横划断链、引雷等由各机关直接处理。 */
+export function brushImpact(e: Enemy, closed = false): number {
+  const hull = salvoTarget(e);
+  if (!hull.def.boss || (closed && e.def.sealBreak)) return 1;
+  // 破绽时落笔更值。瞄准系数只影响枪弹，画笔不要求战机也飞到该列。
+  const open = e.data.shotArmor > 1 || e.data.charging;
+  // 小机关可以同时切到两三件，还会连带削减本体血量。圈封仍可单点破甲。
+  // 精准圈住独立机关，仍可在一次开瓣内断浪或分次卸翼。龙身多节只共用一条本体血条。
+  if (closed && e!==hull && !e.data.paperOwner) return open ? .62 : .32;
+  if (closed) return open ? .45 : .23;
+  if (e===hull) return open ? .34 : .17;
+  return open ? .145 : .075;
+}
+
+// 同一笔的正斩和两次回锋共享落墨时机。换目标、换阶段或主动抓住新破绽可以立即再斩。
+export interface Cut { angle: number; force: number; spread: number; struck: Map<Enemy,number> }
+export const INK_DRY = 2.1;
+
+export function wetCut(e:Enemy,t:number) {
+  const ink=e.cut;
+  if (!ink || ink.until <= t || ink.phase!==salvoTarget(e).data.phase) return;
+  if (!ink.open && (e.data.shotArmor>1 || e.data.charging)) return;
+  return ink;
+}
+
+export function cutPower(e:Enemy,t:number,cut:Cut):number {
+  const hull = salvoTarget(e);
+  if (!hull.def.boss) return cut.force;
+  const prior = cut.struck.get(e);
+  if (prior !== undefined) return prior;
+  const ink = wetCut(e,t);
+  // 小笔试探后补一记长斩，可以补足整笔的伤害。没有「略低于长度门槛就能一直划」的例外。
+  const power = ink ? cut.force-.945*Math.min(ink.force,cut.force) : cut.force;
+  if (!ink || cut.force > ink.force) {
+    e.cut = {angle:cut.angle-e.angle,force:cut.force,until:ink?.until ?? t+INK_DRY,
+      phase:hull.data.phase,open:e.data.shotArmor > 1 || !!e.data.charging};
+  }
+  const share = power*cut.spread;
+  cut.struck.set(e,share);
+  return share;
+}
 
 export class Enemy {
   readonly id = nextId++;
@@ -84,6 +139,9 @@ export class Enemy {
   invulnerable: boolean;
   /** 被封印剩余秒数（定身、变红）。 */
   sealed = 0;
+  cut?: {angle:number;force:number;until:number;phase:number|undefined;open:boolean};
+  /** 只在蓄力期间挂载。三羽真正命中时触发，普通射击、圈封和泼墨不能代领。 */
+  onFeather?: () => void;
   /** 墨鸢减速倍率，到期由伙伴系统恢复。 */
   companionSpeed = 1;
   flash = 0;
@@ -93,10 +151,15 @@ export class Enemy {
   hitDirX = 0;
   hitDirY = -1;
   radius: number;
+  /** 子弹粗筛需要包住分离的爪尖、翼端等额外命中圆。只在生成时算一次。 */
+  readonly hitExtent: number;
   readonly info: SpriteInfo;
   readonly scope: Scope;
   /** 脚本用的临时数据。 */
   data: Record<string, any> = {};
+  contact?: Impact['contact'];
+  /** 挂在甲面上的弱点。只给穿过该弱点的弹道让路，其余弹仍能打中本体。 */
+  shotWindows?: readonly Enemy[];
   children: Enemy[] = [];
   parent: Enemy | null = null;
   /** 作为部件时相对父体的本地偏移（父体精灵坐标）。 */
@@ -118,6 +181,9 @@ export class Enemy {
     this.info = info;
     this.hp = this.maxHp = def.hp;
     this.radius = def.radius ?? info.radius;
+    let extent = Math.max(this.radius, info.maskR);
+    if (def.hits) for (const [x,y,r] of def.hits) extent = Math.max(extent, Math.hypot(x,y) + r);
+    this.hitExtent = extent;
     this.invulnerable = !!def.invulnerable;
     this.scope = new Scope(parentScope);
   }

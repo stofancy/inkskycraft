@@ -16,6 +16,9 @@ export interface SpriteSheet extends PlaybackSpec {
   image: string;
   columns: number;
   rows: number;
+  /** 每格左右、上下各去掉的全透明源像素数，逻辑宽高按相同比例换算。 */
+  trimX?: number;
+  trimY?: number;
 }
 
 export interface SpriteDef {
@@ -26,6 +29,8 @@ export interface SpriteDef {
   frames?: number;
   /** 同源 public/art 路径；数组为序列帧。加载失败时使用 draw。 */
   image?: string | string[];
+  /** 烘焙时按原画上的机械关节分层合成各帧。图片缺失时仍走 draw。 */
+  articulate?(ctx: CanvasRenderingContext2D, image: HTMLImageElement, frame: number): void;
   /** 单张分镜，等格按行播放。可用 sheet.mjs 输出的对齐图和元数据。 */
   sheet?: SpriteSheet;
   /** 图片每帧在矩形内的缩放，默认 1。 */
@@ -34,6 +39,10 @@ export interface SpriteDef {
   pivot?: [number, number];
   draw?(ctx: CanvasRenderingContext2D, frame: number): void;
   glow?(ctx: CanvasRenderingContext2D, frame: number): void;
+  /** 按实战最大显示比例烘焙底色，不改变逻辑尺寸与发光精度。0 只用于底色完全透明的精灵。 */
+  albedoScale?: number;
+  /** 散射灯晕只需一倍采样，金属轮廓和笔触仍按画质烘焙。 */
+  softGlow?: boolean;
   /**
    * 命名挂点（精灵本地坐标，未镜像状态）：炮口、炮塔座、部件连接点、引擎喷口等。
    * 关卡脚本用它来对齐弹幕发射点和部件位置。

@@ -41,7 +41,10 @@ function compileShader(gl: GL, type: number, src: string): WebGLShader {
   return s;
 }
 
-type UInfo = { loc: WebGLUniformLocation; type: number; unit?: number };
+type UInfo = {
+  loc: WebGLUniformLocation; type: number; unit?: number;
+  a?: number; b?: number; c?: number; d?: number;
+};
 
 const activeProg = new WeakMap<GL, WebGLProgram | null>();
 
@@ -91,7 +94,18 @@ export class Program {
     const info = this.u.get(name);
     if (!info) return this;
     const gl = this.gl;
+    // 单个向量按分量记值，不能比较数组引用（相机、光照和震屏会就地修改）。
+    if (typeof a !== 'number' && (
+      (a.length === 2 && info.type === gl.FLOAT_VEC2) ||
+      (a.length === 3 && info.type === gl.FLOAT_VEC3) ||
+      (a.length === 4 && info.type === gl.FLOAT_VEC4)
+    )) {
+      b = a[1]; c = a.length >= 3 ? a[2] : undefined; d = a.length === 4 ? a[3] : undefined;
+      a = a[0];
+    }
     if (typeof a === 'number') {
+      // uniform 值随 program 保留。只缓存本程序的值，纹理绑定仍逐次设置。
+      if (Object.is(a, info.a) && Object.is(b, info.b) && Object.is(c, info.c) && Object.is(d, info.d)) return this;
       switch (info.type) {
         case gl.FLOAT: gl.uniform1f(info.loc, a); break;
         case gl.FLOAT_VEC2: gl.uniform2f(info.loc, a, b!); break;
@@ -100,8 +114,11 @@ export class Program {
         case gl.INT: case gl.BOOL: gl.uniform1i(info.loc, a | 0); break;
         default: throw new Error(`uniform ${name} 类型不支持标量 set()`);
       }
+      info.a = a; info.b = b; info.c = c; info.d = d;
       return this;
     }
+    // 传入整组 uniform 时也会覆盖第一个元素。
+    info.a = undefined;
     switch (info.type) {
       case gl.FLOAT: gl.uniform1fv(info.loc, a as Float32List); break;
       case gl.FLOAT_VEC2: gl.uniform2fv(info.loc, a as Float32List); break;

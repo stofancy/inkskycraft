@@ -11,8 +11,9 @@ export const FX_SPRITES: SpriteDef[] = [{
     for(let i=0;i<7;i++){const a=i*Math.PI*2/7;ctx.beginPath();ctx.ellipse(Math.cos(a)*r*.5,Math.sin(a)*r*.5,r*.55,r*.17,a,0,Math.PI*2);ctx.fill();}
   },
 },{
-  id:'move_title',w:320,h:320,
-  sheet:{image:'art/moves/title-sheet.png',columns:1,rows:5,count:5,fps:1,mode:'once'},
+  // 五帧题字都在 512 像素方格的中间 160 行。保留与原图相同的 5:8 比例。
+  id:'move_title',w:320,h:100,
+  sheet:{image:'art/moves/title-sheet.png',columns:1,rows:5,trimY:176,count:5,fps:1,mode:'once'},
   draw(ctx,frame){
     const names=['回墨护身','一笔破阵','飞身追击','伙伴合击','回身反击'];
     ctx.font='bold 45px "InkskyText", serif';ctx.textAlign='center';ctx.textBaseline='middle';

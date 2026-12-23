@@ -1,4 +1,4 @@
-// 局部毁伤、羽刃与武器装甲：预分配 Float32Array 零 GC 标量直写，复用 VBO bufferSubData。
+// 局部毁伤、羽刃：预分配 Float32Array 零 GC 标量直写，复用 VBO bufferSubData。
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL, type Target } from './util';
 
@@ -74,7 +74,7 @@ export class ImpactSystem {
 
   private line(ax: number, ay: number, bx: number, by: number, w: number, cr: number, cg: number, cb: number, alpha: number): void {
     const d = Math.hypot(bx - ax, by - ay) || 1;
-    const dx = -(by - ay) / d * w, dy = (bx - ax) / d * w;
+    const dx = (by - ay) / d * w, dy = -(bx - ax) / d * w;
     this.tri(ax + dx, ay + dy, -2, bx + dx, by + dy, -2, ax - dx, ay - dy, -2, cr, cg, cb, alpha);
     this.tri(bx + dx, by + dy, -2, bx - dx, by - dy, -2, ax - dx, ay - dy, -2, cr, cg, cb, alpha);
   }
@@ -89,24 +89,12 @@ export class ImpactSystem {
     const lX = x - size * 0.21 * cs - size * 0.08 * sn, lY = y - size * 0.21 * sn + size * 0.08 * cs;
     const rX = x + size * 0.21 * cs - size * 0.08 * sn, rY = y + size * 0.21 * sn + size * 0.08 * cs;
     const ridgeX = x + size * 0.05 * sn, ridgeY = y - size * 0.05 * cs;
-    const hX = x - size * 0.035 * cs - size * 0.04 * sn, hY = y - size * 0.035 * sn + size * 0.04 * cs;
+    const hX = x - size * 0.082 * cs - size * 0.04 * sn, hY = y - size * 0.082 * sn + size * 0.04 * cs;
     this.tri(tipX, tipY, 0, lX, lY, 0, ridgeX, ridgeY, -4, cr, cg, cb, alpha);
     this.tri(lX, lY, 0, tailX, tailY, 0, ridgeX, ridgeY, -4, cr * 0.58, cg * 0.58, cb * 0.58, alpha);
     this.tri(tipX, tipY, 0, ridgeX, ridgeY, -4, rX, rY, 0, cr * 1.3, cg * 1.3, cb * 1.3, alpha);
     this.tri(ridgeX, ridgeY, -4, tailX, tailY, 0, rX, rY, 0, 0.58, 0.27, 0.055, alpha);
-    this.tri(tipX, tipY, 0, hX, hY, -4.2, ridgeX, ridgeY, -4, 1.15, 0.51, 0.12, alpha);
-  }
-
-  armor(x: number, y: number, power: number, palette: 'red' | 'blue' | 'purple', bank: number, alpha = 1, flare = 0): void {
-    const pairs = Math.ceil(power / 2);
-    for (let i = 0; i < pairs; i++) {
-      const spread = (13 + i * 4) + flare * (5 + i * 2);
-      const sz = (8 + i * 1.2) * (1 + flare * 0.22);
-      const baseA = 0.38 + i * 0.1 + flare * 0.18;
-      this.feather(x - spread, y + 12 + i * 5, -baseA + bank * 0.15, sz, palette, alpha);
-      this.feather(x + spread, y + 12 + i * 5, baseA + bank * 0.15, sz, palette, alpha);
-    }
-    this.feather(x, y - 9 - flare * 3, bank * 0.08, (10 + power * 0.55) * (1 + flare * 0.18), palette, alpha);
+    this.tri(tipX, tipY, 0, hX, hY, -4.2, ridgeX, ridgeY, -4, 1.44, .77, .18, alpha);
   }
 
   scar(x: number, y: number, angle: number, size: number, palette: 'red' | 'blue' | 'purple' | 'ink' | 'companion' | 'neutral', heat: number, alpha: number): void {
@@ -143,62 +131,54 @@ export class ImpactSystem {
     }
   }
 
-  /** 青玉裂片、朱色笔芒、紫色折雷；拒伤用灰金断弧，寿命与范围均短促。 */
-  hit(x: number, y: number, source: 'red' | 'blue' | 'purple' | 'ink' | 'companion' | 'neutral', age: number, blocked: boolean, alpha = 1): void {
-    const duration = blocked ? 0.22 : 0.18;
+  /** 弹开时只有护面上的灰金弧。穿透则从切口抛出碎玉、熔丝或折雷。 */
+  hit(x: number, y: number, source: 'red' | 'blue' | 'purple' | 'ink' | 'companion' | 'neutral',
+      age: number, blocked: boolean, alpha = 1, seed = 0, reduced = false): void {
+    const duration = blocked ? .22 : .18;
     if (age < 0 || age >= duration) return;
-    const t = age / duration, fade = (1 - t) * alpha;
+    const t = age / duration, fade = (1 - t * t) * alpha;
+    const flight = (1 - Math.exp(-3.6 * t)) * (reduced ? .52 : 1);
     if (blocked) {
-      const r = 10 + t * 7;
-      for (let i = 0; i < 12; i++) {
-        if (i % 4 === 3) continue;
-        const a = i * Math.PI / 6, b = a + 0.31;
-        this.line(x + Math.cos(a) * r, y + Math.sin(a) * r, x + Math.cos(b) * r, y + Math.sin(b) * r, 1.1, 0.72, 0.62, 0.37, fade);
+      const r = 11 + flight * 6;
+      for (let i = -5; i < 5; i++) {
+        const a = i * .235 + Math.sin(seed) * .24, b = a + .235;
+        const edge = 1 - Math.abs(i + .5) / 5;
+        this.line(x + Math.sin(a)*r, y + Math.cos(a)*r, x + Math.sin(b)*r, y + Math.cos(b)*r,
+          .55 + edge * 1.25, 1.6, 1.36, .78, fade * edge);
       }
       return;
     }
-    if (source === 'purple') {
-      for (let s = -1; s <= 1; s += 2) {
-        const x1 = x + s * 9, y1 = y - 5;
-        const x2 = x + s * 5, y2 = y - 11;
-        const x3 = x + s * (16 + 9 * t), y3 = y - 16;
-        const x4 = x + s * 13, y4 = y - 23 - 5 * t;
-        this.line(x, y, x1, y1, 1.4, 1.15, 0.22, 2, fade);
-        this.line(x1, y1, x2, y2, 1.4, 1.15, 0.22, 2, fade);
-        this.line(x2, y2, x3, y3, 1.4, 1.15, 0.22, 2, fade);
-        this.line(x3, y3, x4, y4, 1.4, 1.15, 0.22, 2, fade);
+    const jade = source === 'blue', electric = source === 'purple', hot = source === 'red';
+    const r = jade ? .06 : electric ? 1.36 : hot ? 2.7 : .4;
+    const g = jade ? 1.56 : electric ? .26 : hot ? .45 : .19;
+    const b = jade ? 1.17 : electric ? 2.5 : .045;
+    // 同一机体连续受击时，各次抛射方向与速度有别。
+    const bank = .43 * Math.sin(seed * 4.2);
+    for (let i = 0; i < (electric ? 3 : 6); i++) {
+      const v = .5 + .5 * Math.sin(seed * 39 + i * 28.74);
+      const angle = bank + (electric ? (i - 1) * 1.03 : (i - 2.5) * .73) + .51 * (v - .5);
+      const ca = Math.sin(angle), sa = -Math.cos(angle);
+      const dist = 3 + flight * (electric ? 16 + 36*v : 18 + 49*v);
+      const curl = t * t * (electric ? 3 : 12) * Math.sin(4*i + seed);
+      const cx = x + ca * dist + curl, cy = y + sa * dist + t*t*(jade ? 22 : 14);
+      if (electric) {
+        let px = x, py = y;
+        for (let j = 1; j <= 4; j++) {
+          const bend = (j % 2 ? -1 : 1) * (3 + 3 * v) * (1 - j * .18);
+          const qx = x + (cx-x) * j * .25 + sa*bend, qy = y + (cy-y) * j * .25 - ca*bend;
+          this.line(px, py, qx, qy, 2.5 - .37*j, r, g, b, fade);
+          this.line(px, py, qx, qy, .87 - .14*j, 3.2, 2.1, 3.8, fade);
+          px = qx; py = qy;
+        }
+        continue;
       }
-      this.line(x, y, x + 5, y + 12 + 7 * t, 1.2, 0.85, 0.16, 1.6, fade);
-    } else if (source === 'blue') {
-      const r = 6 + t * 16;
-      for (let i = 0; i < 4; i++) {
-        const a = i * Math.PI / 2 + 0.35, ca = Math.cos(a), sa = Math.sin(a);
-        const cx = x + ca * r, cy = y + sa * r;
-        const p0x = cx - 5 * ca + 2 * sa, p0y = cy - 5 * sa - 2 * ca;
-        const p1x = cx + 7 * ca, p1y = cy + 7 * sa;
-        const p2x = cx - 4 * sa, p2y = cy + 4 * ca;
-        const p3x = cx + 3 * sa, p3y = cy - 3 * ca;
-        this.tri(p0x, p0y, 0, p1x, p1y, 0, p2x, p2y, -3, 0.05, 1.15, 0.9, fade);
-        this.tri(p0x, p0y, 0, p3x, p3y, -1, p1x, p1y, 0, 0.32, 1.9, 1.55, fade);
-      }
-    } else {
-      const cr = source === 'red' ? 1.85 : 0.3, cg = source === 'red' ? 0.20 : 0.16, cb = source === 'red' ? 0.04 : 0.05;
-      const len = 15 + 10 * t;
-      for (let i = 0; i < 5; i++) {
-        const a = i * Math.PI * 2 / 5 - 0.8, ca = Math.cos(a), sa = Math.sin(a);
-        this.tri(
-          x + 3 * ca + 1.8 * sa, y + 3 * sa - 1.8 * ca, -2,
-          x + len * ca, y + len * sa, -2,
-          x + 7 * ca - 2.6 * sa, y + 7 * sa + 2.6 * ca, -2,
-          cr, cg, cb, fade,
-        );
-        this.tri(
-          x + 3 * ca + 0.4 * sa, y + 3 * sa - 0.4 * ca, -2,
-          x + len * 0.8 * ca, y + len * 0.8 * sa, -2,
-          x + 6 * ca - 0.5 * sa, y + 6 * sa + 0.5 * ca, -2,
-          2, 0.65, 0.16, fade * 0.8,
-        );
-      }
+      const len = (jade ? 5 + 5*v : 12 + 15*v) * (1 - .75*t);
+      const width = jade ? 3.7 + Math.sin(age * 48 + i) * 1.7 : 1.4 + v;
+      const ax = cx - len*ca, ay = cy - len*sa;
+      const bx = cx + len*.6*ca, by = cy + len*.6*sa;
+      this.tri(ax, ay, 0, bx, by, 0, cx - width*sa, cy + width*ca, -2, r, g, b, fade);
+      this.tri(ax, ay, 0, cx + width*.65*sa, cy - width*.65*ca, -1, bx, by, 0,
+        jade ? .81 : 2.85, jade ? 2.4 : 1.46, jade ? 1.9 : .38, fade);
     }
   }
 

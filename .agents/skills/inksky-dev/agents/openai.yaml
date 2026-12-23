@@ -1,0 +1,4 @@
+interface:
+  display_name: "墨空开发与验收"
+  short_description: "选择墨空本地回归、复现场景、验证离线包并对比两轮实拍结果"
+  default_prompt: "用 $inksky-dev 复现当前改动并运行合适的墨空回归检查。"

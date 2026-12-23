@@ -12,7 +12,7 @@ export type MoveId = 'guard' | 'cut' | 'dash' | 'assist' | 'counter';
 
 export type Action =
   | 'up' | 'down' | 'left' | 'right'
-  | 'shoot' | 'bomb' | 'brush' | 'focus' | 'weapon' | 'move'
+  | 'shoot' | 'bomb' | 'brush' | 'focus' | 'weapon' | 'move' | 'guard'
   | 'pause' | 'confirm' | 'back';
 
 export interface InputState {
@@ -24,7 +24,7 @@ export interface InputState {
   readonly axisX: number;
   readonly axisY: number;
   /** 最近一次使用的设备，用于 UI 显示按键提示。 */
-  readonly device: 'keyboard' | 'gamepad';
+  readonly device: 'keyboard' | 'gamepad' | 'touch';
 }
 
 // ---------------------------------------------------------------- 设置
@@ -35,11 +35,14 @@ export interface Settings {
   /** 特效档位。 */
   quality: 'high' | 'ultra';
   screenShake: boolean;
-  /** 自动连射（按住射击可暂停或直接免按射击键）。 */
+  /** 出现敌人时自动连射。 */
   autoFire?: boolean;
+  /** auto 随输入设备切换。未指定表示沿用方向指令。护身始终有独立按键。 */
+  quickMove?: Exclude<MoveId, 'guard'> | 'auto';
   masterVol: number; // 0..1
   musicVol: number;  // 0..1
   sfxVol: number;    // 0..1
+  voiceEnabled: boolean;
   showFps: boolean;
 }
 
@@ -47,10 +50,12 @@ export const DEFAULT_SETTINGS: Settings = {
   renderScale: 1,
   quality: 'ultra',
   screenShake: true,
-  autoFire: false,
+  autoFire: true,
+  quickMove: 'auto',
   masterVol: 0.8,
   musicVol: 0.7,
   sfxVol: 0.8,
+  voiceEnabled: true,
   showFps: false,
 };
 
@@ -60,14 +65,39 @@ export interface BossHud {
   name: string;
   /** 当前阶段剩余血量 0..1。 */
   hp: number;
+  /** 站稳金环、夺印时改为显示操作进度。 */
+  progress?: number;
   /** 剩余阶段数（含当前阶段）。 */
   phasesLeft: number;
-  /** 阶段计时（秒），无则 undefined。 */
+  /** 到时分别为变阵、停火后继续拆解、收走未夺取的印、退潮。 */
+  timerKind: 'survive' | 'objective' | 'offer' | 'tide';
+  /** 当前战斗倒计时。停火后尚未完成的目标没有时限。 */
   timer?: number;
   hint?: string;
 }
 
 export interface HudState {
+  lane?: 'shelter' | 'bounty' | 'open';
+  riverSeals?: number;
+  skySeal?: number;
+  brokenWings?: boolean[];
+  deathbomb?: number;
+  bombLocked?: boolean;
+  paperDecoy?: 'ready' | 'spent' | 'active';
+  /** 替身免墨、笔画接招的实际剩余时间占比。 */
+  paperDecoyLeft?: number;
+  strokeLink?: { color: WeaponColor; remaining: number };
+  returnGoal?: string;
+  reply?: import('./game/reply-drill').ReplyId;
+  /** 场上当前可做的事。空串只展示战果，未提供时沿用救援面板。 */
+  fieldGoal?: string;
+  arrival?: { id: 'SPARROW' | 'MIRAGE' | 'KUN' | 'PAPER'; progress: number };
+  nine?: import('./game/nine-run').NineRun['hud'];
+  race?: { group: number; lit: number; previous?: number };
+  rescued?: number;
+  ripostes?: number;
+  rush?: number;
+  charge?: number;
   score: number;
   hiScore: number;
   lives: number;
@@ -76,6 +106,8 @@ export interface HudState {
   ink: number;
   /** 墨量是否足够发动一笔。 */
   inkReady: boolean;
+  guardInRange?: boolean;
+  guardRefund?: boolean;
   /** 主武器等级 1..8。 */
   power: number;
   weapon: WeaponColor;
@@ -83,25 +115,37 @@ export interface HudState {
   missile: number;
   /** 连击倍率，1.0 起。 */
   multiplier: number;
+  chain?: number;
+  chainLeft?: number;
   graze: number;
+  /** 擦弹攒下的金羽。满三枚时，在战斗中重新按下集中反击。 */
+  feathers?: number;
+  grazeReady?: boolean;
+  focusing?: boolean;
   /** 当前金印奖牌面值。 */
   medalValue: number;
   stage: number;
   stageName: string;
   boss: BossHud | null;
   brushActive: boolean;
+  brushResult?: string;
   fps: number;
   /** 当前难度名（简单/普通/困难）。 */
   difficulty: string;
   companions?: { name: string; level: number; xp: number; kind?:string; role?:string; active?:number; count?:number }[];
-  passives?: { id:string; name:string; icon:string; timer:number; triggers:number }[];
+  passives?: { id:string; name:string; icon:string; timer:number; triggers:number; gesture?:'换色'|'收笔' }[];
+  casting?: WeaponColor;
+  freeBridge?: boolean;
+  bombBlocked?: boolean;
   growth?: { brush: number; bomb: number; talents: number };
   combo?: string;
-  activeMoves?: { feedback: string; history: string; moves: { id: string; name: string; input: string; cost: number; cooldown: number; available: boolean }[] };
-  challenge?: { title: string; hint: string; action: 'brush' | 'bomb' | 'focus'; remaining: number; duration: number } | null;
+  activeMoves?: { feedback: string; history: string; quickId?: string; guardPending?: boolean; moves: { id: string; name: string; input: string; cost: number; cooldown: number; available: boolean }[] };
+  challenge?: { title: string; hint: string; action: 'bomb' | 'focus'; remaining: number; duration: number } | null;
 }
 
 export interface StageResult {
+  rescued?: number;
+  ripostes?: number;
   stage: number;
   stageName: string;
   score: number;
@@ -115,15 +159,46 @@ export interface StageResult {
 
 export type ScreenName =
   | 'none' | 'title' | 'pause' | 'settings' | 'continue'
-  | 'test' | 'gameover' | 'results' | 'ending' | 'loading' | 'growth';
+  | 'test' | 'reply' | 'race' | 'nine' | 'gameover' | 'results' | 'ending' | 'loading' | 'growth';
 
-export interface ChoiceCard { id: string; name: string; description: string; detail?: string; cost?: number; disabled?: boolean; preview?:string; icon?:string }
+export interface ChoiceCard {
+  id: string; name: string; description: string; detail?: string; reason?: string;
+  cost?: number; disabled?: boolean; preview?: string; icon?: string;
+}
+
+export interface Loadout {
+  weapon: WeaponColor; power: number; missile: number;
+  brush: number; bomb: number; credits: number;
+  talents: { id: string; name: string; description: string; icon: string; triggers?: number }[];
+  companions?: { kind: string; name: string; role: string; level: number; xp: number; upgrades: readonly string[] }[];
+  carried: string[];
+}
 
 export interface ScreenData {
+  signatures?: readonly number[][];
+  race?: import('./game/lantern-race').RaceResult;
+  nine?: import('./game/nine-run').NineResult;
+  reply?: import('./game/reply-drill').ReplyResult;
+  retryLabel?: string;
+  retryPractice?: () => void;
+  practiceGear?: import('./game/test-options').TestRunOptions;
+  retryStage?: () => void;
+  impact?: import('./game/impact').Impact;
+  loss?: {
+    stage: number; stageName: string; x: number; y: number; rescued: number;
+    encounter?: string; practice?: () => void; frame?: HTMLCanvasElement;
+  };
+  newRecord?: boolean;
   results?: StageResult;
+  journeySaved?: boolean;
+  returnTrip?: { name: string; hint: string; go: () => void };
+  returnNote?: string;
+  stopTrip?: () => void;
+  unranked?: boolean;
   /** continue 画面倒计时秒数。 */
   countdown?: number;
   finalScore?: number;
+  savedByStage?: number[];
   hiScore?: number;
   settings?: Settings;
   /** 标题画面当前难度。 */
@@ -132,16 +207,21 @@ export interface ScreenData {
   progress?: number;
   choices?: ChoiceCard[];
   choiceTitle?: string;
+  choiceHeading?: string;
   choiceHint?: string;
+  loadout?: Loadout;
   moves?: { name: string; input: string; effect: string; window?: number; cost?: number }[];
 }
 
-export type PopupKind = 'score' | 'seal' | 'extend' | 'graze' | 'info' | 'chain';
+export type PopupKind = 'score' | 'seal' | 'sealCount' | 'extend' | 'graze' | 'info' | 'chain';
 
 /** UI 回调给游戏的事件。 */
 export interface UIEvents {
-  onStart(): void;
+  onStart(resume?: import('./game/journey').Journey): void;
+  onRaceStart?(): void;
+  onNineStart?(seed: number): void;
   onTestStart?(options: import('./game/test-options').TestRunOptions): void;
+  onPause?(): void;
   onResume(): void;
   onQuitToTitle(): void;
   onContinue(yes: boolean): void;
@@ -186,12 +266,17 @@ export interface GameUI {
 
 export type Sfx =
   | 'shot_red' | 'shot_blue' | 'shot_purple' | 'missile'
-  | 'hit' | 'hit_armor' | 'hit_red' | 'hit_blue' | 'hit_purple'
+  | 'hit' | 'hit_armor' | 'hit_weak' | 'hit_red' | 'hit_blue' | 'hit_purple'
   | `move:${string}` | `companion:${string}` | `boss:${string}`
   | 'explode_s' | 'explode_m' | 'explode_l' | 'explode_boss'
   | 'graze' | 'item' | 'item_bomb' | 'item_ink' | 'powerup' | 'weapon_change' | 'medal'
+  | 'mantra_start' | 'mantra_hit' | 'mantra_finale'
+  | 'mantra_swell' | 'mantra_drop' | 'mantra_metal' | 'mantra_thunder'
   | 'bomb' | 'bomb_red' | 'bomb_blue' | 'bomb_purple'
   | 'brush_start' | 'brush_release' | 'bullet_time' | 'slash' | 'seal'
+  | 'roar' | 'ricochet' | 'rush' | 'plank' | 'safe' | 'lamp' | 'festival'
+  | 'metamorph_dive' | 'metamorph_wings' | 'ending_oars'
+  | `line:${'bridge' | 'cross' | 'clear' | 'return' | 'tow' | 'city'}`
   | 'counter_success' | 'counter_fail' | 'skill_unlock'
   | 'player_die' | 'extend' | 'warning'
   | 'menu_move' | 'menu_ok' | 'menu_back'
@@ -200,8 +285,8 @@ export type Sfx =
   | `move:${MoveId}`;
 
 export type MusicId =
-  | 'title' | 'stage1' | 'stage2' | 'stage3'
-  | 'boss' | 'finalboss' | 'clear' | 'gameover' | 'ending';
+  | 'title' | 'stage1' | 'stage2' | 'stage3' | 'raid' | 'paper' | 'edict' | 'ashes' | 'race'
+  | 'boss' | 'mirage' | 'kun' | 'finalboss' | 'clear' | 'gameover' | 'ending';
 
 export interface BeatInfo {
   /** 当前小节内的拍位置（整数拍 + 小数）。 */
@@ -211,17 +296,20 @@ export interface BeatInfo {
   bpm: number;
 }
 
+export interface SoundOptions { pan?: number; vol?: number; take?: number }
+
 /** 由 src/audio 实现。 */
 export interface GameAudio {
   /** 首次用户手势时调用。可重复调用。 */
   init(): Promise<void>;
-  sfx(id: Sfx, opts?: { pan?: number; vol?: number; pitch?: number }): void;
+  sfx(id: Sfx, opts?: SoundOptions): void;
   /** 切换音乐，null 为停止。 */
   music(id: MusicId | null, fadeSec?: number): void;
-  /** 一笔（子弹时间）强度 0..1：低通、降调、混响加深。 */
+  setMusicPaused(paused: boolean): void;
+  /** 一笔（子弹时间）强度 0..1：收暗战场声，保留乐队和前景动作。 */
   setSlowmo(amount: number): void;
   /** 执笔循环音效：active=false 停止，speed 为笔尖速率（像素/秒）。 */
   setBrushLoop?(active: boolean, speed?: number): void;
-  setVolumes(master: number, music: number, sfx: number): void;
+  setVolumes(master: number, music: number, sfx: number, voiceEnabled?: boolean): void;
   beat(): BeatInfo;
 }

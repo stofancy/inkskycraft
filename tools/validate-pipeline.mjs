@@ -7,8 +7,9 @@ import assert from 'node:assert/strict';
 const base = process.argv[2] ?? 'http://127.0.0.1:5174/';
 const out = process.argv[3] ?? '.shots/p0-01';
 mkdirSync(out, { recursive: true });
-const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: true,
-  args: ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--no-first-run'] });
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', headless: true, pipe: true,
+  args: [...(process.env.SHOT_NOVK ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=vulkan', '--enable-features=Vulkan']),
+    '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--no-first-run'] });
 const report = { base, errors: [], frames: [], console: [] };
 try {
   const page = await browser.newPage();
@@ -72,15 +73,28 @@ try {
   const scene = page.frames().find(f => f.url().includes('pipeline=1'));
   assert.ok(scene);
   // 先采集真实运行时间，再逐帧固定采样以便重放比较。
-  report.liveAnimation = await scene.evaluate(async () => {
+  report.liveAnimation = await scene.evaluate(async software => {
     const g = window.__game, a = window.__anim;
     const start = { time: g.world.time, rot: a.left.angle };
-    await new Promise(r => setTimeout(r, 5000));
+    // 主循环每次最多追四个逻辑帧。软件光栅化下以游戏时间为准，并记录真实耗时。
+    const begin = performance.now();
+    let min = start.rot, max = start.rot, samples = 0;
+    while (performance.now() - begin < (software ? 45000 : 5000)) {
+      await new Promise(requestAnimationFrame);
+      samples++;
+      min = Math.min(min,a.left.angle);
+      max = Math.max(max,a.left.angle);
+      if (software && g.world.time - start.time >= 3) break;
+    }
     const end = { time: g.world.time, rot: a.left.angle };
-    if (end.time - start.time < 3 || Math.abs(end.rot - start.rot) < .005) throw new Error('实时动画没有持续推进');
+    const motion = {start,end,samples,arc:max-min,elapsedMs:Math.round(performance.now()-begin)};
+    if (!(end.time - start.time >= 3 && motion.arc >= .005))
+      throw new Error('实时动画没有持续推进 ' + JSON.stringify(motion));
     g.update = () => {};
-    return { start, end };
-  });
+    window.drawPipeline = g.render.bind(g);
+    g.render = () => {};
+    return motion;
+  }, !!process.env.SHOT_NOVK);
   for (let t = 0; t <= 5; t += .5) {
     const data = await scene.evaluate(time => {
       const g = window.__game, w = g.world, a = window.__anim;
@@ -99,24 +113,25 @@ try {
         const point = e.local(-s.w / 2 + (k % s.maskW) * 4 + 2 - s.pivot[0], -s.h / 2 + Math.floor(k / s.maskW) * 4 + 2 - s.pivot[1]);
         if (!w.hitMask(e, point.x, point.y, .1)) throw new Error('图片遮罩坐标与挂点不同步');
       }
-      g.render();
+      window.drawPipeline();
       return { time, leftAngle: a.left.angle, rightAngle: a.right.angle, maxJointError: Math.max(...errors), glError: g.r.gl.getError() };
     }, t);
     assert.equal(data.glError, 0);
     report.frames.push(data);
     await page.screenshot({ path: `${out}/anim-${t.toFixed(1)}.png` });
   }
-  await scene.evaluate(() => { window.__anim.setDeform(false); window.__game.render(); });
+  await scene.evaluate(() => { window.__anim.setDeform(false); window.drawPipeline(); });
   await page.screenshot({ path: `${out}/deform-off.png` });
   report.breakPart = await scene.evaluate(() => {
     const a = window.__anim, g = window.__game;
-    a.breakWing(); g.render();
+    a.breakWing(); window.drawPipeline();
     if (!a.left.dead || a.right.dead || a.body.dead || a.tail.dead) throw new Error('独立击破影响到其他部件');
     return { leftDead: a.left.dead, rightAlive: !a.right.dead, bodyAlive: !a.body.dead, tailAlive: !a.tail.dead };
   });
   await page.screenshot({ path: `${out}/wing-broken.png` });
   report.gpu = await scene.evaluate(() => window.__game.r.gpuName());
-  report.frameTime = await scene.evaluate(async () => {
+  report.frameTime = process.argv.includes('--no-bench') ? null : await scene.evaluate(async () => {
+    window.__game.render = window.drawPipeline;
     const r = window.__game.r, timer = r.startTimer('frame'), samples = [];
     for (let i = 0; i < 180; i++) {
       await new Promise(resolve => requestAnimationFrame(resolve));

@@ -1,8 +1,10 @@
 import type { SpriteDef } from './types';
+import { bindActorSheet, trimActor } from './sheets';
 
 function sprite(kind: 'chiyan' | 'laodun' | 'moyuan' | 'suanpan', color: string): SpriteDef {
   return {
     id: `companion_${kind}`, w: 96, h: 96, frames: 3, radius: 10, anchors: { core: [0, 0] },
+    albedoScale: kind === 'chiyan' ? .88 : .62, // CompanionSystem.draw 中只有赤燕俯冲时会放大。
     draw(ctx, frame) {
       ctx.save(); ctx.strokeStyle = '#ba9a55'; ctx.lineWidth = 1.4;
       for (const side of [-1, 1]) for (let i = 0; i < 3 + frame; i++) {
@@ -25,15 +27,9 @@ export const companionSprites: SpriteDef[] = [
   sprite('suanpan', '#d8ba69'),
 ];
 
-const sheets = import.meta.glob('/public/art/companions/*/sheet.json', { eager: true, import: 'default' });
+const margin: Record<string,number> = {chiyan:30, laodun:26, moyuan:18, suanpan:40};
 for (const def of companionSprites) {
-  const kind = def.id.replace('companion_', '');
-  const meta = sheets[`/public/art/companions/${kind}/sheet.json`] as { columns: number; rows: number; count: number; fps: number; mode: 'loop' | 'once' | 'pingpong'; frameSize: number[]; anchorPixel: number[] } | undefined;
-  if (!meta) continue;
-  def.sheet = { image: `art/companions/${kind}/sheet.png`, columns: meta.columns, rows: meta.rows, count: meta.count, fps: meta.fps, mode: meta.mode };
-  def.frames = meta.count;
-  delete def.image;
-  delete def.imageScale;
-  delete def.glow; // 正式 PNG 分镜清除旧程序化 3 帧 glow
-  def.pivot = [(meta.anchorPixel[0] / meta.frameSize[0] - 0.5) * def.w, (meta.anchorPixel[1] / meta.frameSize[1] - 0.5) * def.h];
+  const kind = def.id.slice('companion_'.length);
+  bindActorSheet(def, `companions/${kind}`, 12);
+  trimActor(def,12,margin[kind]);
 }

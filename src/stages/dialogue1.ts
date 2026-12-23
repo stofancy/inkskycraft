@@ -1,4 +1,4 @@
-// 第一章对白：按 studio/specs/dialogue-ch1.md 接入，经 G.say 走通讯窗。
+// 晓山返笔。通讯跟随遭遇触发，救援中的手势提示交给场景。
 import type { G } from '../game/api';
 import type { DialogueActor } from '../types';
 
@@ -18,48 +18,48 @@ for (const id of Object.keys(NAMES)) {
 // 台词 ID -> [说话人, 表情, 台词, 时长]
 type Line = [string, Expr, string, number];
 const LINES: Record<string, Line> = {
-  'M1-0-00': ['xiaoman', 'calm', '我是修机徒弟小满，来救修桥工。', 3],
-  'M1-0-01': ['xiaoman', 'alarmed', '断桥上的工人，被机器拦住了。', 3],
-  'M1-0-02': ['xiaoman', 'calm', '师父教过我：人在，桥才在。', 3],
-  'M1-0-03': ['zhangmen', 'calm', '小满，先回来。检修交给师兄。', 3],
-  'M1-0-04': ['xiaoman', 'alarmed', '师父，我先救人，再回去见您。', 3],
-  'M1-0-05': ['chiyan', 'calm', '赤燕火力手，先把拦路炮拆了！', 3],
-  'M1-0-06': ['xiaoman', 'smug', '赤燕，你那旧机像条咸鱼。', 3],
-  'M1-0-07': ['chiyan', 'smug', '咸鱼也有梦想！旧机子也要起飞！', 3],
-  'M1-0-08': ['xiaoman', 'smug', '飞起来了！回镇给它刷漆。', 3],
-  'M1-0-09': ['laodun', 'calm', '老盾护航。人先走，我来挡弹。', 3],
-  'M1-0-10': ['xiaoman', 'calm', '你护工人，我拆拦路炮。', 3],
-  'M1-1-00': ['moyuan', 'calm', '我是侦察机墨鸢，拍下了断桥。', 3],
-  'M1-1-01': ['moyuan', 'calm', '我拍的是断桥，广播播的却是新桥。', 3],
-  'M1-1-03': ['suanpan', 'calm', '修理机器人算盘，镇上又停电了。', 3],
-  'M1-1-04': ['suanpan', 'alarmed', '掌门，怎么突然之间没电了呢？', 3],
-  'M1-1-05': ['xiaoman', 'alarmed', '师父在山上，只看得到广播。', 3],
-  'M1-1-07': ['suanpan', 'alarmed', '电池都往河边运，镇上拿什么开工？', 3],
-  'M1-1-08': ['xiaoman', 'calm', '记下去向，先救桥上的人。', 3],
-  'M1-2-00': ['xiaoman', 'calm', '纸龙是巡逻机，连修桥的人也查？', 3],
-  'M1-2-04': ['xiaoman', 'calm', '前面是纸龙，先让它停下。', 3],
-  'M1-2-06': ['moyuan', 'calm', '纸龙回报：桥已经修好。', 3],
-  'M1-2-07': ['chiyan', 'alarmed', '修好了？断桥的洞自己长的？', 3],
-  'M1-2-08': ['xiaoman', 'calm', '先过检查，再去桥口放人。', 3],
-  'M1-3-00': ['xiaoman', 'calm', '纸龙停了，继续去桥口救人。', 3],
-  'M1-3-01': ['laodun', 'calm', '铜雀是守桥机器，堵着桥口。', 3],
-  'M1-3-03': ['xiaoman', 'alarmed', '师父若知道停电，一定会撤令。', 3],
-  'M1-3-05': ['suanpan', 'calm', '灯河是运电池的河，记住方向。', 3],
-  'M1-3-07': ['xiaoman', 'calm', '先开桥口，再沿灯河找回电池。', 3],
-  'M1-3-09': ['chiyan', 'calm', '铜雀的旧甲，是我亲手装的。', 3],
-  'M1-3-10': ['xiaoman', 'calm', '师父教过我：人在，桥才在。', 3],
+  'M1-0-00': ['xiaoman', 'alarmed', '桥塌了！左岸还有三个人！', 4],
+  'M1-CLEAR': ['xiaoman', 'smug', '都过去了！车队交给我！', 2.5],
+  'M1-BACK': ['xiaoman', 'alarmed', '左岸还有人！我把车队引开！', 2.5],
+  'M1-0-02': ['zhangmen', 'calm', '纸龙刚报过平安。桥上今天没人。', 3],
+  'M1-0-03': ['moyuan', 'alarmed', '可我拍到了他们举灯求救！', 2.8],
+  'M1-0-05': ['chiyan', 'calm', '紫线连着供墨盘。盘一碎，两门炮都哑火。', 3.5],
+  'M1-1-00': ['xiaoman', 'alarmed', '镇上又停电了。备用电池呢？', 3],
+  'M1-1-02': ['suanpan', 'alarmed', '镇上的备用电池，都让炮车运走了！', 2.8],
+  'M1-1-05': ['moyuan', 'calm', '货单上写着，下一车送往灯河码头。', 3],
+  'M1-2-01': ['xiaoman', 'alarmed', '纸龙每天巡桥三趟。调出它拍的照片。', 3],
+  'M1-2-03': ['suanpan', 'alarmed', '三张照片，连云都没动过。', 2.5],
+  'M1-2-05': ['xiaoman', 'calm', '我拦住纸龙，墨鸢去取原片。', 2.8],
+  'M1-3-00': ['moyuan', 'alarmed', '原片里有桥工！小满，我这就发给你师父。', 3],
+  'M1-3-02': ['zhangmen', 'alarmed', '我签了开桥令。铜雀却回我「查无此人」。', 3],
+  'M1-3-04': ['chiyan', 'calm', '铜雀的翅膀是我装的。拆翼根，能少挨几炮。', 3.5],
+  'M1-3-05': ['xiaoman', 'calm', '师父教过我，守桥是为了让人过去。', 3],
   'M1-PD-IN': ['zhilong', 'calm', '桥没修好，修桥的人禁止通行。', 3],
-  'M1-TQ-IN': ['tongque', 'calm', '桥没修好，谁都别走。掌门有令。', 3],
-  'M1-TQ-STRIP': ['chiyan', 'smug', '敌羞，吾去脱他衣！', 3],
-  'M1-TQ-SHY': ['tongque', 'alarmed', '旧甲退壳。这是……羞？', 3],
-  'M1-TQ-RETRY': ['moyuan', 'calm', '回墨，再圈住发光的核心。', 2],
-  'M1-END': ['xiaoman', 'calm', '工人能下桥了，沿灯河找回电池！', 2],
+  'M1-PD-ROLL': ['xiaoman', 'alarmed', '把桥工都拦住了，谁来修桥？', 3],
+  'M1-PD-FERRY': ['moyuan', 'calm', '我叫了艘云梭，去左岸接桥工！', 2.8],
+  'M1-PD-PRACTICE': ['xiaoman', 'alarmed', '纸龙盯上云梭了，别让它拖走船！', 2.8],
+  'M1-PD-ORDER': ['zhilong', 'calm', '云梭私渡，朱雀开道。依令查封。', 3.2],
+  'M1-TQ-IN': ['tongque', 'calm', '桥工都在禁行簿上。我的翅膀，也让这道令锁住了。', 3],
+  'M1-TQ-DIVE': ['chiyan', 'alarmed', '对准青桩，等红线一亮就往旁边闪！', 3],
+  'M1-TQ-STRIP': ['chiyan', 'alarmed', '尾羽成剑了！打断剑柄！', 3],
+  'M1-TQ-SHY': ['tongque', 'calm', '赤燕，帮我把胸前这两道锁解开。', 3],
+  'M1-TQ-RETRY': ['moyuan', 'calm', '从一侧羽根划过金心，连到另一边。', 2],
+  'M1-END': ['xiaoman', 'calm', '铜雀让路了。师父，我去灯河查那批电池。', 3],
 };
 
 let played = new Set<string>();
 let lastAt = -99;
 /** 新一局开始时清空「只播一次」记录。 */
 export function resetDialogue(): void { played = new Set(); lastAt = -99; }
+
+/** 云梭的去向由本局过桥结果决定。直达演武没有上游救援记录。 */
+export function hailCloudShip(g: G, practice: boolean) {
+  if (practice) sayLine(g, 'M1-PD-PRACTICE');
+  else if (!g.rescued) sayLine(g, 'M1-PD-FERRY');
+  else g.say('工头', '着急', g.rescued === 3
+    ? '小满，我们过桥了！云梭上装的都是补桥的木料。'
+    : '小满，我开云梭回去，左岸还有人！', 3.6);
+}
 
 /** 播放一条台词；同一条只播一次。返回是否播出。 */
 export function sayLine(g: G, id: string, opts: { spaced?: boolean; after?: string; repeat?: boolean } = {}): boolean {
@@ -68,12 +68,20 @@ export function sayLine(g: G, id: string, opts: { spaced?: boolean; after?: stri
   if (opts.after && !played.has(opts.after)) return false;
   if (opts.spaced && g.t - lastAt < 4.5) return false;
   played.add(id); lastAt = g.t;
+  if (id === 'M1-0-00') g.sfx('line:bridge');
+  if (id === 'M1-CLEAR') g.sfx('line:clear');
+  if (id === 'M1-BACK') g.sfx('line:return');
   g.say(actors[l[0]], LABEL[l[1]], l[2], l[3]);
   return true;
 }
 
 /** 普通遭遇对白：encounter 开始时按 chapter/round 查表。 */
 export function sayEncounter(g: G, chapter: number, round: number): void {
+  if (chapter === 0 && round === 5 && g.rescued) {
+    g.sfx('line:tow');
+    g.say('工头', '得意', '小满！左炮我来拖，你去打供墨盘！', 3.8);
+    return;
+  }
   const id = `M1-${chapter}-${String(round).padStart(2, '0')}`;
   if (LINES[id]) sayLine(g, id);
 }

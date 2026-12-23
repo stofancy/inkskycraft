@@ -3,20 +3,24 @@
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-export async function validateExpandedMoves(page,out,checks){
+import {pathToFileURL} from 'node:url';
+export async function validateExpandedMoves(page,out,checks,tap){
  const wait=ms=>new Promise(r=>setTimeout(r,ms));
  await page.evaluate(()=>{window.__game.onResume();window.testPad.buttons.forEach(b=>{b.pressed=false;b.value=0;});window.testPad.axes=[0,0];});
  await page.setViewport({width:1600,height:900});await wait(100);
  const prep=()=>page.evaluate(()=>{
   const g=window.__game,w=g.world,p=w.player;g.debug.god=false;w.root.cancel();w.enemies=[];w.bullets.clear();w.lasers=[];
-  w.challengeState=null;w.lastWeaponTarget=null;w.moves.resetStage();w.fx.clear();w.fx.trauma=w.fx.flashAmt=w.fx.caAmt=0;w.r.partLow.reset();w.r.partHigh.reset();w.r.fluid.clear();w.r.impact.clear();w.items.clear();p.reset(false);p.x=450;p.y=900;p.ink=1;p.invuln=0;p.weapon='red';
+  // 这里核算的是单一招式的伤害。关闭默认连射以隔离火羽，保留真实的伙伴与护身结算。
+  p.autoFire=false;
+  w.challengeState=null;w.lastWeaponTarget=null;w.moves.resetStage();w.riposte.reset();w.fx.clear();w.fx.trauma=w.fx.flashAmt=w.fx.caAmt=0;w.r.partLow.reset();w.r.partHigh.reset();w.r.fluid.clear();w.r.impact.clear();w.items.clear();p.reset(false);p.bombs=0;p.x=450;p.y=900;p.ink=1;p.invuln=0;p.weapon='red';
   w.companions.resetStage();w.combos.resetStage();w.progression.resetStage();for(const s of w.companions.team){s.level=1;s.cooldown=99;}w.timeScale=1;
  });
- const tap=async key=>{await page.keyboard.down(key);await wait(65);await page.keyboard.up(key);await wait(55);};
  const state=()=>page.evaluate(()=>({id:window.__game.world.moves.lastId,total:window.__game.world.moves.total}));
  const keyboard=[];
  for(const [id,keys]of [['dash',['ArrowUp','ArrowRight']],['assist',['ArrowLeft','ArrowDown','ArrowRight']],['counter',['ArrowDown','ArrowLeft']]]){
-  await prep();const before=await state();for(const key of keys)await tap(key);await tap('KeyF');const after=await state();
+  await prep();
+  if(id==='assist')await page.evaluate(()=>window.__game.world.spawn({sprite:'e_hornet',hp:500,noCollide:true},450,650).id);
+  const before=await state();for(const key of keys)await tap(key);await tap('KeyF');const after=await state();
   assert.equal(after.id,id);assert.equal(after.total,before.total+1);keyboard.push(id);checks.push(`keyboard ${id}`);
  }
  // 冻结 RAF 更新并替换输入源，避免截图耗时影响帧间隔；固定输入仍走方向识别和 World.tick。
@@ -88,10 +92,88 @@ export async function validateExpandedMoves(page,out,checks){
  await fixture('dash');await advance(4);await page.evaluate(()=>{const w=window.__game.world;w.shoot(w.player.x,w.player.y,0,0,{hard:true,size:100});});await advance(1);assert.equal((await result()).alive,true);assert.ok((await result()).hard>0);await page.evaluate(()=>{const w=window.__game.world;w.moves.resetStage();w.player.invuln=0;});await advance(1);assert.equal((await result()).alive,false);checks.push('dash brief contact protection / same overlapping hard bullet kills after protection');
  // 空伙伴不扣墨、不触发事件；随后恢复队伍，覆盖实际队伍子集路径。
  await prep();await page.evaluate(()=>{const w=window.__game.world;window.p206.team=w.companions.team.splice(0);window.p206.events=[];});const emptyBefore=await result();await trigger('assist');const empty=await result();assert.equal(empty.ink,emptyBefore.ink);assert.equal(empty.total,emptyBefore.total);assert.deepEqual(empty.events,[]);await page.evaluate(()=>window.__game.world.companions.team.push(...window.p206.team));checks.push('empty team rejects joint without ink or event');
+ await prep();
+ await page.evaluate(()=>{
+  const w=window.__game.world;
+  w.companions.setTestSelection(['chiyan','moyuan']);
+  w.spawn({sprite:'e_hornet',hp:500,score:0,noCollide:true},450,100);
+  window.p206.events=[];
+ });
+ const farBefore=await result();await trigger('assist');const far=await result();
+ assert.equal(far.ink,farBefore.ink);assert.equal(far.total,farBefore.total);assert.deepEqual(far.events,[]);
+ assert.equal(await page.evaluate(()=>__game.world.moves.hud.moves.find(m=>m.id==='assist').cooldown),0);
+ await page.evaluate(()=>__game.world.companions.setTestSelection(null));
+ checks.push('合击无人能出手时不耗墨、不进冷却');
+ // 满编的老盾可随时展开，算盘也可以回墨，均不能代替接敌。开火后立即可追击同一远敌。
+ await page.evaluate(()=>{window.__game.world.player.ink=.4;});
+ await trigger('assist');const refused=await result();
+ assert.equal(refused.total,farBefore.total);assert.equal(refused.ink,.4);
+ assert.ok(refused.companions.every(s=>!s.active));
+ const assistReady=()=>page.evaluate(()=>__game.world.moves.hud.moves.find(m=>m.id==='assist').available);
+ assert.equal(await assistReady(),false);
+ assert.equal(await page.evaluate(()=>__game.world.moves.feedback),'先射中敌人');
+ await page.evaluate(()=>{const w=window.__game.world;w.player.setWeapon('blue',false);w.input.held.add('shoot');});
+ await advance(5);
+ assert.equal(await assistReady(),true);
+ assert.equal(await page.evaluate(()=>__game.world.moves.feedback),'');
+ await page.evaluate(()=>{const w=window.__game.world;w.spawn({sprite:'e_hornet',hp:500,noCollide:true},570,620);});
+ await trigger('assist');
+ const aimed=await result();
+ assert.equal(aimed.total,refused.total+1);
+ assert.equal(aimed.targets[0].marked,true);assert.equal(aimed.targets[1].marked,false);
+ await page.evaluate(()=>window.__game.world.input.held.clear());
+ await advance(65);
+ const chased=await result();
+ assert.equal(chased.targets[0].source,'companion');assert.equal(chased.targets[1].hp,aimed.targets[1].hp);
+ checks.push('全员空合击不消耗，赤燕和墨鸢优先追击主武器实际命中的远敌');
+ // 赤燕已在执行一次追击。补给留到归队，起飞后不再等一秒预备。
+ await prep();
+ await page.evaluate(()=>{
+  const w=window.__game.world;
+  w.spawn({sprite:'e_hornet',hp:500,noCollide:true},570,620);
+  w.companions.burst('chiyan');
+  w.shop.state.assistCharges=1;
+ });
+ const charges=()=>page.evaluate(()=>__game.world.shop.state.assistCharges);
+ await advance(5);
+ assert.equal(await charges(),1);assert.equal((await result()).targets[0].marked,false);
+ await advance(85);
+ const flying=await result();
+ assert.equal(await charges(),0);assert.equal(flying.targets[0].marked,true);
+ await advance(17);
+ const strike=await result();
+ assert.equal(flying.targets[0].hp-strike.targets[0].hp,22);
+ assert.equal(await charges(),0);
+ checks.push('赤燕执行连招时保留补给匣，归队后立即追击一次');
+ for(const swept of [false,true]){
+  await prep();
+  const move=await page.evaluate(swept=>{
+   const w=window.__game.world;
+   w.spawn({sprite:'e_hornet',hp:500,noCollide:true},450,650);
+   const input=(x,y,t=.08)=>{w.input.axisX=x;w.input.axisY=y;w.moves.update(t,0);};
+   input(-1,0);
+   if(swept)input(-.7,.7);else input(0,0);
+   input(0,1,swept ? .08 : .2);input(.7,.7);input(1,0);
+   w.input.edges.add('move');input(0,0);w.input.edges.clear();
+   return w.moves.lastId;
+  },swept);
+  assert.equal(move,swept?'assist':'cut');
+ }
+ checks.push('左移躲弹回中后可独立使出破阵，连续半圈仍为合击');
  for(const [id,cost]of [['guard',.18],['cut',.12],['dash',.15],['assist',.25],['counter',.1]]){
-  await fixture(id);const once=await result();assert.ok(Math.abs(once.ink-(1-cost))<1e-6);assert.deepEqual(once.events,[`move:${id}`]);await trigger(id);assert.equal((await result()).total,once.total);assert.deepEqual((await result()).events,[`move:${id}`]);
+  await fixture(id);
+  const once=await result();
+  const events=[`move:${id}`];
+  if(id==='guard')assert.equal(await page.evaluate(()=>window.p206.events.filter(e=>e==='ricochet').length),3);
+  assert.ok(Math.abs(once.ink-(1-cost))<1e-6);
+  assert.deepEqual(once.events,events);
+  await trigger(id);
+  assert.equal((await result()).total,once.total);
+  assert.deepEqual((await result()).events,events);
  }checks.push('five costs / cooldown rejection / one move audio event per accepted move');
- // 连续 60Hz 帧 + 合击收尾帧；每张都来自游戏世界正常渲染。
+ // 固定步进不变。快速回归每招留六幅，完整审图保留 0–23 连续帧及收尾。
+ const sample=process.argv.includes('--sample');
+ const framesToDraw = sample ? [0,10,23,35,47,63] : [...Array.from({length:24},(_,i)=>i),35,47,63];
  const strips=[];const names={guard:'回墨护身',cut:'一笔破阵',dash:'飞身追击',assist:'伙伴合击',counter:'回身反击'};
  mkdirSync(`${out}/frames`,{recursive:true});
  for(const id of Object.keys(names)){
@@ -99,7 +181,7 @@ export async function validateExpandedMoves(page,out,checks){
   for(let frame=0;frame<=64;frame++){
    if(id==='counter'&&frame===10)await page.evaluate(()=>{const w=window.__game.world;w.shoot(w.player.x,w.player.y-65,0,0);});
    if(frame>0)await advance(1);
-   if(frame<=23||[35,47,63].includes(frame)){
+   if(framesToDraw.includes(frame)){
     await page.evaluate(()=>window.p206.render());const file=`frames/${id}-${String(frame).padStart(2,'0')}.png`;
     await page.screenshot({path:`${out}/${file}`});frames.push({frame,file,...await result()});
    }
@@ -107,17 +189,18 @@ export async function validateExpandedMoves(page,out,checks){
   strips.push({id,name:names[id],frames});
  }
  await fixture('counter');await page.evaluate(()=>window.__game.world.moves.resetStage());assert.equal((await result()).counter,0);assert.equal((await result()).title,null);assert.equal((await result()).stop,0);checks.push('stage reset clears stance, hitstop and title');
- const html=`<!doctype html><meta charset="utf-8"><title>P2-06 连续帧</title><style>body{background:#171a1c;color:#eee;font:16px sans-serif;margin:20px}section{margin-bottom:40px}.strip{display:grid;grid-template-columns:repeat(6,180px);gap:6px}.crop{width:180px;height:240px;overflow:hidden}.crop img{width:426.667px;height:240px;transform:translateX(-123.333px)}small{display:block}a{color:#d6bb7f}</style><p>固定 60Hz：帧 0–23 连续，另附 35/47/63 收尾。点击查看完整游戏截图。</p>${strips.map(s=>`<section id="${s.id}"><h2>${s.name}</h2><div class="strip">${s.frames.map(f=>`<div><small>帧 ${f.frame} · 停顿 ${f.stop.toFixed(3)}s</small><a href="${f.file}"><div class="crop"><img src="${f.file}"></div></a></div>`).join('')}</div></section>`).join('')}`;
+ const html=`<!doctype html><meta charset="utf-8"><title>招式动作分解</title><style>body{background:#171a1c;color:#eee;font:16px sans-serif;margin:20px}section{margin-bottom:40px}.strip{display:grid;grid-template-columns:repeat(6,180px);gap:6px}.crop{width:180px;height:240px;overflow:hidden}.crop img{width:426.667px;height:240px;transform:translateX(-123.333px)}small{display:block}a{color:#d6bb7f}</style><p>固定 60Hz，取帧 ${framesToDraw.join("、")}。点击查看完整游戏截图。</p>${strips.map(s=>`<section id="${s.id}"><h2>${s.name}</h2><div class="strip">${s.frames.map(f=>`<div><small>帧 ${f.frame} · 停顿 ${f.stop.toFixed(3)}s</small><a href="${f.file}"><div class="crop"><img src="${f.file}"></div></a></div>`).join('')}</div></section>`).join('')}`;
  writeFileSync(`${out}/frames.html`,html);
- const proof=await page.browser().newPage();await proof.setViewport({width:1140,height:1600,deviceScaleFactor:1});await proof.goto(`file://${resolve(out,'frames.html')}`);await proof.waitForFunction(()=>[...document.images].every(i=>i.complete));
+ const proof=await page.browser().newPage();await proof.setViewport({width:1140,height:1600,deviceScaleFactor:1});await proof.goto(pathToFileURL(resolve(out,'frames.html')).href);await proof.waitForFunction(()=>[...document.images].every(i=>i.complete && i.naturalWidth));
  for(const s of strips)await(await proof.$(`#${s.id}`)).screenshot({path:`${out}/${s.id}-strip.png`});await proof.close();
- const performance=await page.evaluate(async()=>{
+ const performance=process.argv.includes('--no-bench') ? null : await page.evaluate(async()=>{
   const g=window.__game,r=g.r,cpu=[],interval=[],gpu=[];let previous=0;
   if(r.gl.getExtension('EXT_disjoint_timer_query_webgl2'))r.startTimer('frame');
   for(let i=0;i<90;i++){const t=await new Promise(requestAnimationFrame);window.p206.advance(1);const start=window.performance.now();window.p206.render();const end=window.performance.now();if(i>=30){cpu.push(end-start);if(previous)interval.push(t-previous);if(r.timer?.ms.frame)gpu.push(r.timer.ms.frame);}previous=t;}
   const stats=a=>{a.sort((x,y)=>x-y);return a.length?{samples:a.length,mean:a.reduce((x,y)=>x+y,0)/a.length,p95:a[Math.floor(a.length*.95)]}:null;};
   return {gpuName:r.gpuName(),viewport:r.playPx,quality:r.quality,cpuSubmissionMs:stats(cpu),frameIntervalMs:stats(interval),gpuSmoothedMs:stats(gpu),glError:r.gl.getError(),scope:'ordinary two-target scene, 60 frames after warm-up; no stress or performance gate'};
- });assert.equal(performance.glError,0);
+ });
+ assert.equal(performance ? performance.glError : await page.evaluate(()=>window.__game.r.gl.getError()),0);
  writeFileSync(`${out}/expanded.json`,JSON.stringify({keyboard,numeric,bounded,expired,strips,performance,notes:'four integrated companions; chase after preview, shield, control mark and conditional low-ink support'},null,2));
- return {keyboard,numeric,consecutiveFrames:24,totalScreenshots:135,frameRate:60,performance};
+ return {keyboard,numeric,consecutiveFrames:sample?0:24,totalScreenshots:strips.length*framesToDraw.length,frameRate:60,performance};
 }

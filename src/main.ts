@@ -4,10 +4,11 @@
 //   diff=easy|normal|hard 覆盖难度（默认读 localStorage，缺省为普通）
 import { createAudio } from './audio/index';
 import { Input } from './core/input';
-import { loadHiScore, loadSettings } from './core/settings';
+import { loadSettings } from './core/settings';
 import { Game, type DebugOpts } from './game/game';
 import { Renderer } from './gl/renderer';
 import { createUI } from './ui/index';
+import { TouchControls } from './ui/touch';
 
 const q = new URLSearchParams(location.search);
 const debug: DebugOpts = {
@@ -27,7 +28,7 @@ async function boot(): Promise<void> {
   const settings = loadSettings();
   const input = new Input();
   const audio = createAudio();
-  const ui = createUI();
+  const ui = createUI(q.get('paper') === '1' || import.meta.env.VITE_PAPER === '1');
   // 上下文丢失（驱动重置、浏览器冷启动时 GPU 通道重建）后整页重载；5 秒内不重复，避免循环
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); console.warn('WebGL 上下文丢失'); });
   canvas.addEventListener('webglcontextrestored', () => {
@@ -38,8 +39,11 @@ async function boot(): Promise<void> {
 
   let game: Game | null = null;
   const events = {
-    onStart: () => game?.onStart(),
+    onStart: (resume?: import('./game/journey').Journey) => game?.onStart(resume),
+    onRaceStart: () => game?.onRaceStart(),
+    onNineStart: (seed: number) => game?.onNineStart(seed),
     onTestStart: (options: import('./game/test-options').TestRunOptions) => game?.onTestStart(options),
+    onPause: () => game?.onPause(),
     onResume: () => game?.onResume(),
     onQuitToTitle: () => game?.onQuitToTitle(),
     onContinue: (y: boolean) => game?.onContinue(y),
@@ -51,20 +55,60 @@ async function boot(): Promise<void> {
   };
   ui.mount(uiRoot, events);
   ui.screen('loading', { progress: 0 });
-  const layout = () => ui.layout(r.playCss, { w: window.innerWidth, h: window.innerHeight });
-  r.onResize = layout;
+  const touch = navigator.maxTouchPoints > 0 ? new TouchControls(uiRoot.querySelector('.ik')!, input) : null;
+  if (touch) r.playInsets = (w, h) => touch.layout(w, h);
+  const layout = () => ui.layout(r.playCss, { w: window.innerWidth, h: window.innerHeight - (touch?.bottom ?? 0) });
+  let redraw = true;
+  r.onResize = () => { layout(); redraw = true; };
 
   const unlock = () => { audio.init().catch((e) => console.warn('音频初始化失败', e)); };
   input.onFirstGesture = unlock;
   if (q.has('stage')) unlock();
 
-  const extraSprites = q.get('pipeline') === '1' ? (await import('./art/sprites_pipeline')).PIPELINE_SPRITES : undefined;
+  const extraSprites = import.meta.env.MODE !== 'offline' && q.get('pipeline') === '1' ? (await import('./art/sprites_pipeline')).PIPELINE_SPRITES : undefined;
   await r.init(settings, (p) => ui.screen('loading', { progress: p }), extraSprites);
   layout();
   console.info('GPU:', r.gpuName());
 
-  game = new Game(r, audio, ui, input, settings, loadHiScore(), debug);
+  game = new Game(r, audio, ui, input, settings, debug);
   (window as unknown as { __game: Game }).__game = game;
+
+  // 指针直接落在画面上，键盘和手柄沿战机轨迹落笔。
+  const brush = game.world.brush;
+  canvas.style.touchAction = 'none';
+  const point = (e: PointerEvent): [number, number] => {
+    const { x, y, w, h } = r.playCss;
+    return [(e.clientX - x) * 900 / w, (e.clientY - y) * 1200 / h];
+  };
+  canvas.addEventListener('pointerdown', e => {
+    if (game?.state !== 'playing' || e.button !== 0) return;
+    const [x, y] = point(e);
+    if (x >= 0 && x <= 900 && y >= 0 && y <= 1200 && brush.pointerDown(e.pointerId, x, y, e.timeStamp)) {
+      canvas.setPointerCapture(e.pointerId);
+      unlock();
+    }
+  });
+  const dragPoint = (e: PointerEvent, end = false) => {
+    const [x, y] = point(e);
+    brush.pointerMove(e.pointerId, Math.max(0, Math.min(900, x)), Math.max(0, Math.min(1200, y)), end, e.timeStamp);
+  };
+  const drag = (e: PointerEvent) => {
+    if (game?.state !== 'playing') return brush.cancelPointer(e.pointerId);
+    if (!brush.active) return;
+    // 浏览器常把一帧内的多个笔尖位置合并。逐点还原转折，避免快画的弧线被切成直线。
+    const samples = e.type === 'pointermove' ? e.getCoalescedEvents?.() : undefined;
+    if (samples?.length) {
+      for (const sample of samples) dragPoint(sample);
+    } else dragPoint(e, e.type === 'pointerup');
+  };
+  canvas.addEventListener('pointermove', drag);
+  canvas.addEventListener('pointerup', drag);
+  canvas.addEventListener('lostpointercapture', e => brush.cancelPointer(e.pointerId));
+  canvas.addEventListener('pointercancel', e => brush.cancelPointer(e.pointerId));
+  const release = () => { touch?.clear(); brush.interrupt(); };
+  window.addEventListener('blur', release);
+  window.addEventListener('pagehide', () => { release(); game?.world.journal.save(); });
+  if (touch) window.addEventListener('resize', release);
 
   if (debug.stage !== undefined) {
     game.world.newGame();
@@ -72,7 +116,9 @@ async function boot(): Promise<void> {
     if (debug.skip) {
       const w = game.world;
       w.player.invuln = debug.skip + 3;
-      for (let i = 0; i < debug.skip * 60; i++) w.tick(1 / 60);
+      w.debugAuto = true;
+      for (let i = 0; i < debug.skip * 60 && game.state === 'playing'; i++) w.tick(1 / 60);
+      w.debugAuto = !!debug.bot;
     }
   } else {
     game.toTitle();
@@ -101,25 +147,62 @@ async function boot(): Promise<void> {
 
   const STEP = 1 / 60;
   let acc = 0;
-  let last = performance.now();
+  let last: number | undefined;
+  let drawnState = game.state;
   let fpsAcc = 0, fpsN = 0;
+  const resetClock = () => {
+    last = undefined;
+    acc = fpsAcc = fpsN = 0;
+    redraw = true;
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { release(); game?.world.journal.save(); }
+    resetClock();
+  });
+  let lostFocus = false;
+  window.addEventListener('blur', () => { lostFocus = !document.hasFocus(); resetClock(); });
+  window.addEventListener('focus', () => { lostFocus = false; resetClock(); });
+  window.addEventListener('pageshow', resetClock);
+
   const frame = (now: number) => {
-    let dt = (now - last) / 1000;
+    if (document.hidden) {
+      requestAnimationFrame(frame);
+      return;
+    }
+    // 并排窗口或点击地址栏时仍有动画帧，玩家却收不到按键。保留现场，回焦后手动续战。
+    if (lostFocus && game!.state === 'playing') game!.onPause();
+    const dt = last === undefined ? 0 : Math.max(0, (now - last) / 1000);
     last = now;
-    if (dt > 0.1) dt = 0.1;
-    fpsAcc += dt; fpsN++;
-    if (fpsAcc >= 0.5) { game!.fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
-    if (Math.abs(dt - STEP) < 0.0015) dt = STEP; // 60Hz 显示器上锁步，避免抖动
-    acc += dt;
-    let n = 0;
-    while (acc >= STEP - 1e-6 && n < 4) {
+    if (game!.world.mantra.cast) game!.world.mantra.observeFrameTime(dt * 1000);
+    // 最多追四步。容忍 rAF 时间戳的取整误差，把余量留到下一帧，避免刷新率偏离 60 时累积漂移。
+    const advance = Math.min(dt, 4 * STEP);
+    let skipped = !lostFocus && drawnState === 'playing' && game!.state === 'playing' ? dt - advance : 0;
+    acc += advance;
+    while (acc >= STEP - 0.0002) {
       input.poll();
+      if (skipped > 0) {
+        if (!input.pressed('pause')) game!.world.journal.addFrameDelay(skipped);
+        skipped = 0;
+      }
       game!.update(STEP);
       acc -= STEP;
-      n++;
+      redraw = true;
     }
-    if (n === 4) acc = 0;
-    game!.render();
+    // 落笔途中切换输入设备，等收笔后再调整画幅，保持指尖和墨线对齐。
+    const playing = game!.state === 'playing';
+    if ((!playing || !brush.active) && touch?.sync(playing, !!game!.settings.autoFire || !!game!.world.reply)) {
+      if (!playing) brush.interrupt();
+      r.resize();
+    }
+    // 高刷空帧保留上一次合成结果。切屏和重设画布尺寸无需等下一次模拟。
+    if (redraw || drawnState !== game!.state) {
+      drawnState = game!.state;
+      redraw = false;
+      game!.render();
+      if (dt > 0) fpsN++;
+    }
+    fpsAcc += dt;
+    if (fpsAcc >= 0.5) { game!.fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
