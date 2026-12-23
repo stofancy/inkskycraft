@@ -56,9 +56,11 @@ void main(){
   q+=d*front*front*(.24*rush+.14*tremor);
   // 画心首尾相接往下卷。接口两侧各留一段叠画，山形在云里换过去。
   float roll=fract(q.y-travel), join=smoothstep(.80,1.,roll);
+  // 接口处坐标跳变，梯度要取自未折回的坐标，否则会采到最模糊的一层，露出横线。
+  vec2 span=(river.zw-river.xy)*vec2(1.,.80), gx=dFdx(q)*span, gy=dFdy(q)*span;
   float x=clamp(q.x,.004,.996);
-  vec3 col=texture(sheets,vec3(mix(river.xy,river.zw,vec2(x,clamp(roll*.80+.16,.004,.996))),page)).rgb;
-  if(join>0.) col=mix(col,texture(sheets,vec3(mix(river.xy,river.zw,vec2(x,clamp((roll-1.)*.80+.16,.004,.996))),page)).rgb,join);
+  vec3 col=textureGrad(sheets,vec3(mix(river.xy,river.zw,vec2(x,clamp(roll*.80+.16,.004,.996))),page),gx,gy).rgb;
+  if(join>0.) col=mix(col,textureGrad(sheets,vec3(mix(river.xy,river.zw,vec2(x,clamp((roll-1.)*.80+.16,.004,.996))),page),gx,gy).rgb,join);
   vec3 cool=vec3(.044,.18,.217);
   float mist=smoothstep(.32,.95,veil)*(.34+.66*curl);
   col=col*(.86-.33*veil)+cool*mist*.8+vec3(.009,.014,.021);
