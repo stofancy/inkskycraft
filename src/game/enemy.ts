@@ -29,8 +29,6 @@ export interface EnemyDef {
   armor?: number;
   /** 用指定颜色命中弱点时的倍率，默认 1.35。 */
   weakScale?: number;
-  /** 专门给画圈拆解的机关。圈内重击仍能一次打掉锁扣，擦边短划不享受。 */
-  sealBreak?: boolean;
   /** 死亡爆炸规模，默认按 hp 推算。 */
   explosion?: ExplosionSize;
   /** 死亡掉落。 */
@@ -48,7 +46,7 @@ export interface EnemyDef {
   /** 不与玩家机体碰撞。 */
   noCollide?: boolean;
   /** Boss 信息：有此项时由 g.boss() 管理阶段血条。 */
-  boss?: { name: string; phases: number; music?: MusicId; departure?: 'flight' | 'dive' | 'lift' };
+  boss?: { name: string; phases: number; music?: MusicId; departure?: 'lift' };
   /** 渲染层（默认 ground → 'ground'，其余 'air'）。 */
   layer?: 'ground' | 'air';
   /** 行为协程。 */
@@ -72,7 +70,7 @@ export function salvoTarget(e: Enemy): Enemy {
 /** 首领的甲面只吃部分普通笔伤。画圈打断、横划断链、引雷等由各机关直接处理。 */
 export function brushImpact(e: Enemy, closed = false): number {
   const hull = salvoTarget(e);
-  if (!hull.def.boss || (closed && e.def.sealBreak)) return 1;
+  if (!hull.def.boss) return 1;
   // 破绽时落笔更值。瞄准系数只影响枪弹，画笔不要求战机也飞到该列。
   const open = e.data.shotArmor > 1 || e.data.charging;
   // 小机关可以同时切到两三件，还会连带削减本体血量。圈封仍可单点破甲。
@@ -158,8 +156,6 @@ export class Enemy {
   /** 脚本用的临时数据。 */
   data: Record<string, any> = {};
   contact?: Impact['contact'];
-  /** 挂在甲面上的弱点。只给穿过该弱点的弹道让路，其余弹仍能打中本体。 */
-  shotWindows?: readonly Enemy[];
   children: Enemy[] = [];
   parent: Enemy | null = null;
   /** 作为部件时相对父体的本地偏移（父体精灵坐标）。 */

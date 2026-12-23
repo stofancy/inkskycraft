@@ -1,4 +1,3 @@
-import { RIVER_BOSSES } from './lamp-river';
 import type { SpriteDef } from './types';
 import {
   PAL, TONE, poly, sym, ell, rrect, ngon, body, hatch, rivetLine, rivetRing, seamLine, seamPath,
@@ -262,5 +261,4 @@ export const STAGE2_SPRITES: SpriteDef[] = [
   { id: 'e_junk', w: 100, h: 170, radius: 34, draw: drawJunk, glow: glowJunk, anchors: { gunF: [0, 52], gunR: [0, -50] } },
   { id: 'e_rotor', w: 60, h: 60, frames: ROTOR_FRAMES, radius: 20, draw: drawRotor, glow: glowRotor },
   { id: 'e_moth', w: 70, h: 56, frames: 2, radius: 20, draw: drawMoth, glow: glowMoth },
-  ...RIVER_BOSSES,
 ];

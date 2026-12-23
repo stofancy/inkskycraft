@@ -365,7 +365,7 @@ export class Player {
           if (!w.targetable(e) || e.y >= this.y + 60) continue;
           const dx = e.x - this.x, dy = e.y - this.y;
           const d2 = dx * dx + dy * dy;
-          if (d2 > THUNDER_RANGE ** 2 && !e.data.freeLock) {
+          if (d2 > THUNDER_RANGE ** 2) {
             // 只补偿首领、首领部件和大型目标，普通战车的挂炮也要飞入射程。
             if (!e.def.boss && !e.parent?.def.boss && e.radius <= 60) continue;
             // 只沿瞄准方向探到射程边缘，避免把横向翼宽当成整圈射程加成。
@@ -374,11 +374,8 @@ export class Player {
           }
           cands.push(e);
         }
-        // 收束主雷时，横移对准游动的亮鳞才会抢锁。追随伙伴标记仍由天赋决定。
-        const aimed = (e: Enemy) => e.data.hot && e.data.sealHp > 0 && Math.abs(e.x - this.x) < 78 ? 1 : 0;
         cands.sort((a, b) =>
           (hasT1 ? Number(w.companions.isMarked(b)) - Number(w.companions.isMarked(a)) : 0)
-          || (this.focus ? aimed(b) - aimed(a) : 0)
           || ((a.x - this.x) ** 2 + (a.y - this.y) ** 2) - ((b.x - this.x) ** 2 + (b.y - this.y) ** 2),
         );
         if (cands.length && cands[0] !== this.thunderTargets[0]) {

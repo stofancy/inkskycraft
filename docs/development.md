@@ -39,7 +39,7 @@ npm run check:changed
 
 `check:changed` 合并暂存区、未暂存和未跟踪文件。用 `npm run check:changed -- --base HEAD~1` 覆盖最近一次提交，或传入已核对的分支名，从共同祖先开始计算差异。重命名检查新旧两端。只有文档改动或空工作区会提示未运行。选测按路径归组，改共享行为时应补跑对应场景。可用 `--plan` 预览。
 
-选测会补上通关脚本容易跳过的专项检查。修改 `src/ui/guardian.ts` 会检查首领入场提示，修改 `src/stages/stage3_metamorph.ts` 会重放鲲化鹏，修改 `src/game/impact.ts` 会验证失手回看。单独复现可以用 `npm run lab -- test guardian metamorph hit-view`。
+选测会补上通关脚本容易跳过的专项检查。修改 `src/ui/guardian.ts` 会检查纸龙传招的画面，修改 `src/game/impact.ts` 会验证失手回看。单独复现可以用 `npm run lab -- test guardian hit-view`。
 
 大部分检查默认省略可选截图，招式检查按固定时钟逐步运行，保存关键动作。`--shots` 增加完整连续帧和其余可选截图。`--bench` 运行对应脚本中耗时的性能采样，如 `npm run lab -- test moves sheets --bench`。软件光栅化结果仅用于同环境对比，不能推断实机帧率。
 

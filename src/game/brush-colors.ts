@@ -51,7 +51,7 @@ export class BrushColors {
   vulnerability(e:Enemy):number {return this.marks.get(e)?.boss?1.25:e.sealed>0?1.5:1;}
   boss(e:Enemy):boolean {
     for(let owner:Enemy|null=e;owner;owner=owner.parent)if(owner.phaseLock||owner.def.boss)return true;
-    return !!(e.data.bossOwner?.phaseLock||e.data.bossOwner?.def.boss);
+    return false;
   }
   damage(e:Enemy,amount:number,cast:BrushCast):number {
     const before=e.hp;

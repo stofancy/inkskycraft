@@ -107,12 +107,7 @@ function pathRecord(s: HudState) {
     // 前一波夺到的印到下一处检查点才写入战果。入塔前看当场动作，首领战再报总数。
     if (s.lane === 'bounty') return s.boss ? `<span>金灯 · </span>夺印 ×${s.riverSeals ?? 0}` : '金灯<span> · 夺印破塔</span>';
   }
-  if (s.stage !== 3) return '';
-  const seal = ['卸甲', '回墨', '压阵'][s.skySeal ?? -1];
-  const [left, right] = s.brokenWings ?? [];
-  const wing = left && right ? '双翼已断' : left ? '左翼已断' : right ? '右翼已断' : '';
-  const detail = wing || ['破甲增伤', '每轮补墨', '挡风清弹'][s.skySeal ?? -1];
-  return seal ? seal + '印<span> · ' + detail + '</span>' : detail ?? '';
+  return '';
 }
 
 const MISSIONS: Record<number, { goal: string; record: string; max: number; aid: string; full: string }> = {
@@ -358,7 +353,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     const mission = MISSIONS[s.stage];
     const rescueKey = s.reply ? 'reply/'+s.reply : s.nine ? `nine/${s.nine.wave}/${s.nine.seals}/${s.nine.quota}/${s.nine.defeated}/${s.nine.countered}/${s.nine.gold}/${s.nine.order}/${s.nine.contact}/${s.passives?.length}` :
       s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` :
-      `${s.stage}/${s.rescued}/${s.returnGoal}/${s.fieldGoal}/${s.lane}/${s.riverSeals}/${s.skySeal}/${s.brokenWings}/${!!s.boss}`;
+      `${s.stage}/${s.rescued}/${s.returnGoal}/${s.fieldGoal}/${s.lane}/${s.riverSeals}/${!!s.boss}`;
     if (prev.rescueKey !== rescueKey) {
       prev.rescueKey = rescueKey;
       const path = pathRecord(s);
@@ -614,18 +609,10 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       if (prev.btarget !== (b.hint ?? '')) setText('btarget', b.hint ?? '');
       if (prev.bph !== b.phasesLeft) { prev.bph = b.phasesLeft; R.bph.innerHTML = '<i></i>'.repeat(Math.max(1, Math.min(9, b.phasesLeft))); }
       const seconds = Math.ceil(b.timer ?? 0);
-      const clock = seconds <= 0 ? '' : b.timerKind === 'tide' ? `迎潮 ${seconds}秒`
-        : b.timerKind === 'objective' ? `${seconds}秒后停火`
-        : b.timerKind === 'offer' ? `夺印 ${seconds}秒` : `撑过 ${seconds}秒`;
+      const clock = seconds <= 0 ? '' : b.timerKind === 'offer' ? `夺印 ${seconds}秒` : `撑过 ${seconds}秒`;
       if (prev.btm !== clock) { setText('btm', clock); R.btm.hidden = !clock; }
-      const charging = b.progress !== undefined;
-      const modeChanged = prev.charging !== charging;
-      if (modeChanged) {
-        prev.charging = charging;
-        bossEl.classList.toggle('charging', charging);
-      }
-      const hpVal = Math.min(1, Math.max(0, b.progress ?? b.hp));
-      if (modeChanged || charging || hpVal > bossTrail + 0.01) {
+      const hpVal = Math.min(1, Math.max(0, b.hp));
+      if (hpVal > bossTrail + 0.01) {
         bossTrail = hpVal;
         bossTrailHold = 0;
       } else if (hpVal < bossTrail) {
