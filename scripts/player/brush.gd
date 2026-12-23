@@ -18,7 +18,7 @@ const HALF_W: float = 18.0
 ## 墨墙挡弹的判定半宽、存在的秒数（战场时间）、成墙所需的最小跨度。
 const WALL_PAD: float = 12.0
 const WALL_LIFE: float = 1.6
-const WALL_MIN_SPAN: float = 60.0
+const WALL_MIN_SPAN: float = 110.0
 const MAX_WALLS: int = 2
 ## 跨度超过这个值的一笔，收笔后给 0.3 秒无敌，留出重新接管飞行的时间。
 const GRACE_SPAN: float = 120.0
@@ -34,7 +34,7 @@ const CUT_MAX_TIME: float = 0.12
 const CUT_GLOW_TIME: float = 0.26
 ## 没有斩到敌机时刀光的强度（斩到时为 1）。
 const CUT_IDLE_POWER: float = 0.4
-## 「斩 ×N」飘字的颜色：朱红。
+## 「斩」「斩 ×N」飘字的颜色：朱红。
 const CUT_TEXT_COLOR := Color(1.0, 0.25, 0.1)
 ## 「墨不足」「墨尽」飘字的颜色：淡墨灰。
 const DRY_TEXT_COLOR := Color(0.78, 0.8, 0.78)
@@ -427,7 +427,8 @@ func _update_cuts(rdt: float) -> void:
 			c["done"] = true
 			if int(c["count"]) > 0:
 				# 飘字冒在最后斩到的那架敌机上方（收笔处有笔尖挡着）。
-				Fx.popup((c["at"] as Vector2) + Vector2(0.0, -52.0), "斩 ×%d" % int(c["count"]), CUT_TEXT_COLOR)
+				var cnt: int = int(c["count"])
+				Fx.popup((c["at"] as Vector2) + Vector2(0.0, -52.0), "斩" if cnt == 1 else "斩 ×%d" % cnt, CUT_TEXT_COLOR)
 		if not alive_stroke:
 			continue
 		var g: float = 1.0 - (t - dur) / CUT_GLOW_TIME

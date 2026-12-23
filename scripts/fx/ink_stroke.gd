@@ -11,6 +11,17 @@ const FMT_C0: int = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SH
 const FMT_C01: int = (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 ## 一个点的形状受前后各 3 个采样点影响，所以新点落下后要回头重算这么多个点。
 const TAIL: int = 4
+## 前后各这么多个采样点算「就在附近」，定笔带宽度时逐个比较。
+const NEAR: int = 40
+## 采样点每这么多个编成一组、记一个包围盒，用来找出「笔路绕回来，隔得远却挨得近」的点。
+const CHUNK: int = 16
+## 附近的点如果走向相差不到这个余弦对应的角度就不比较：手抖出来的小弯不值得收窄笔带。
+const SAME_DIR: float = 0.97
+## 拐角外侧最多伸出半宽的这么多倍；折得越急伸得越少，原路折回时只剩 MITRE_SHARP 倍，免得笔带在折角外甩出一根长刺。
+const MITRE: float = 1.25
+const MITRE_SHARP: float = 0.75
+## 离得比这更远的点不可能挤到这里的笔带（淡墨半宽上限的两倍多一点）。
+const REACH: float = 310.0
 
 static var _materials: Dictionary = {}
 
@@ -34,6 +45,14 @@ var _bc := PackedFloat32Array()
 var _wv := PackedVector2Array()
 var _wc := PackedFloat32Array()
 var _idx := PackedInt32Array()
+## 各采样点的走向、横向（都是单位向量）和转角一半的余弦。
+var _tan := PackedVector2Array()
+var _nrm := PackedVector2Array()
+var _cosh := PackedFloat32Array()
+## 每个采样点两个数：笔带往两侧各自最多能伸多远，以及是哪个点卡住的（-1 表示没有）。
+var _lim := PackedFloat32Array()
+var _src := PackedInt32Array()
+var _boxes: Array[Rect2] = []
 var _star_c := PackedVector2Array()
 var _star_t := PackedVector2Array()
 var _star_seed := PackedFloat32Array()
@@ -223,30 +242,82 @@ func _build_strips(from: int, n: int) -> void:
 	_bc.resize(n * 8)
 	_wv.resize(n * 2)
 	_wc.resize(n * 8)
-	for i: int in range(from, n):
-		var t: Vector2 = _path[mini(n - 1, i + 1)] - _path[maxi(0, i - 1)]
+	_tan.resize(n)
+	_nrm.resize(n)
+	_cosh.resize(n)
+	_lim.resize(n * 2)
+	_src.resize(n * 2)
+	# 走向取前后两段的角平分线。from 前一个点的走向也跟着 from 变。
+	var g0: int = maxi(0, from - 1)
+	for i: int in range(g0, n):
+		var a: Vector2 = _path[i] - _path[i - 1] if i > 0 else Vector2.ZERO
+		var b: Vector2 = _path[i + 1] - _path[i] if i < n - 1 else Vector2.ZERO
+		var al: float = a.length()
+		var bl: float = b.length()
+		a = a / al if al > 0.001 else Vector2.ZERO
+		b = b / bl if bl > 0.001 else Vector2.ZERO
+		if a == Vector2.ZERO:
+			a = b
+		if b == Vector2.ZERO:
+			b = a
+		if a == Vector2.ZERO:
+			a = Vector2.RIGHT
+			b = Vector2.RIGHT
+		var t: Vector2 = a + b
 		var tl: float = t.length()
-		t = t / tl if tl > 0.0 else Vector2.RIGHT
-		var nrm := Vector2(-t.y, t.x)
+		var nr: Vector2
+		if tl > 0.35:
+			t /= tl
+			nr = Vector2(-t.y, t.x)
+		else:
+			# 几乎原路折回：前后两段方向相反，平分线就是折回去的方向。
+			nr = (b - a).normalized() * (1.0 if a.cross(b) >= 0.0 else -1.0)
+			t = Vector2(nr.y, -nr.x)
+		_tan[i] = t
+		_nrm[i] = nr
+		_cosh[i] = clampf(tl * 0.5, 0.0, 1.0)
+	_update_boxes(g0, n)
+	var first: int = _update_limits(g0, n)
+	for i: int in range(first, n):
+		var nr: Vector2 = _nrm[i]
 		var c: Vector2 = _path[i]
+		var ch: float = _cosh[i]
 		var w: float = _width[i]
 		var ww: float = 1.65 * w + 12.0 * pools[i]
+		# 拐角上顶点落在角平分线上：伸到 半宽÷cos(半转角) 才够着笔带的边；太急的角截短。
+		var reach: float = 1.0 / ch if ch >= 0.8 else lerpf(MITRE_SHARP, MITRE, (ch / 0.8) * (ch / 0.8))
+		var lp: float = _lim[i * 2]
+		var lm: float = _lim[i * 2 + 1]
+		var bp: float = minf(w * reach, lp)
+		var bm: float = minf(w * reach, lm)
+		var wp: float = minf(ww * reach, lp)
+		var wm: float = minf(ww * reach, lm)
 		var k: int = i * 2
-		_bv[k] = c + nrm * w
-		_bv[k + 1] = c - nrm * w
+		_bv[k] = c + nr * bp
+		_bv[k + 1] = c - nr * bm
 		_buv[k] = Vector2(_arc[i], -1.0)
 		_buv[k + 1] = Vector2(_arc[i], 1.0)
-		_wv[k] = c + nrm * ww
-		_wv[k + 1] = c - nrm * ww
+		_wv[k] = c + nr * wp
+		_wv[k + 1] = c - nr * wm
+		# CUSTOM0：xy 是顶点离笔路的偏移；z 是它离笔路中线的带符号垂直距离；w 是这里笔带名义上的半宽。
+		# 着色器用 z ÷ w 当横向位置，所以顶点被收回来时只是把笔带裁掉一块，纹理不跟着挤。
 		var o: int = i * 8
-		_bc[o] = nrm.x * w
-		_bc[o + 1] = nrm.y * w
-		_bc[o + 4] = -nrm.x * w
-		_bc[o + 5] = -nrm.y * w
-		_wc[o] = nrm.x * ww
-		_wc[o + 1] = nrm.y * ww
-		_wc[o + 4] = -nrm.x * ww
-		_wc[o + 5] = -nrm.y * ww
+		_bc[o] = nr.x * bp
+		_bc[o + 1] = nr.y * bp
+		_bc[o + 2] = -bp * ch
+		_bc[o + 3] = w
+		_bc[o + 4] = -nr.x * bm
+		_bc[o + 5] = -nr.y * bm
+		_bc[o + 6] = bm * ch
+		_bc[o + 7] = w
+		_wc[o] = nr.x * wp
+		_wc[o + 1] = nr.y * wp
+		_wc[o + 2] = -wp * ch
+		_wc[o + 3] = ww
+		_wc[o + 4] = -nr.x * wm
+		_wc[o + 5] = -nr.y * wm
+		_wc[o + 6] = wm * ch
+		_wc[o + 7] = ww
 	var want: int = maxi(0, n - 1) * 6
 	var have: int = _idx.size()
 	if have < want:
@@ -262,6 +333,89 @@ func _build_strips(from: int, n: int) -> void:
 			_idx[q + 5] = v + 2
 	_set_mesh(_wash, _wv, _buv, _wc, PackedFloat32Array(), _idx, n > 1)
 	_set_mesh(_body, _bv, _buv, _bc, PackedFloat32Array(), _idx, n > 1)
+
+
+func _update_boxes(from: int, n: int) -> void:
+	var count: int = (n + CHUNK - 1) / CHUNK
+	_boxes.resize(count)
+	for cb: int in range(from / CHUNK, count):
+		var s: int = cb * CHUNK
+		var r := Rect2(_path[s], Vector2.ZERO)
+		for k: int in range(s + 1, mini(n, s + CHUNK)):
+			r = r.expand(_path[k])
+		_boxes[cb] = r
+
+
+## 笔带是沿笔路两侧各伸出半宽的一条带子。拐弯比半宽还急的地方，内侧的带子会越过拐角叠到另一段上，
+## 半透明的墨被画两三遍，拐角处就出现一块块折面。这里给每个采样点的两侧各算一个上限：
+## 伸到「离别的采样点和离自己一样近」的地方为止，过了那里就归另一段画。
+## from 起的点是这一帧变过的。返回需要重写顶点的最小下标。
+func _update_limits(from: int, n: int) -> int:
+	var lo: int = maxi(0, from - NEAR)
+	var first: int = lo
+	# 变过的这一段的包围盒：只有挨着它的远处的点才可能受影响。
+	var dirty := Rect2(_path[from], Vector2.ZERO)
+	for k: int in range(from + 1, n):
+		dirty = dirty.expand(_path[k])
+	dirty = dirty.grow(REACH)
+	for cb: int in range(_boxes.size()):
+		var s: int = cb * CHUNK
+		if s >= lo:
+			break
+		if not _boxes[cb].intersects(dirty):
+			continue
+		first = mini(first, s)
+		for i: int in range(s, mini(lo, s + CHUNK)):
+			_limit_point(i, from, n)
+	for i: int in range(lo, n):
+		_limit_point(i, from, n)
+	return first
+
+
+func _limit_point(i: int, from: int, n: int) -> void:
+	var o: int = i * 2
+	if i < from and _src[o] < from and _src[o + 1] < from:
+		# 这个点没动，原来卡住它的点也没动：只跟变过的点再比一遍。
+		for k: int in range(from, n):
+			_consider(i, k)
+		return
+	_lim[o] = INF
+	_lim[o + 1] = INF
+	_src[o] = -1
+	_src[o + 1] = -1
+	var k0: int = maxi(0, i - NEAR)
+	var k1: int = mini(n - 1, i + NEAR)
+	for k: int in range(k0, k1 + 1):
+		if k != i:
+			_consider(i, k)
+	# 笔路绕回来、挨到这个点附近的那些点。
+	var c: Vector2 = _path[i]
+	for cb: int in range(_boxes.size()):
+		var s: int = cb * CHUNK
+		var e: int = mini(n, s + CHUNK)
+		if s >= k0 and e - 1 <= k1:
+			continue
+		if not _boxes[cb].grow(REACH).has_point(c):
+			continue
+		for k: int in range(s, e):
+			if k < k0 or k > k1:
+				_consider(i, k)
+
+
+## 第 k 个点会不会把第 i 个点某一侧的笔带卡得更短。
+func _consider(i: int, k: int) -> void:
+	var rel: Vector2 = _path[k] - _path[i]
+	var dp: float = rel.dot(_nrm[i])
+	if absf(dp) < 0.5:
+		return
+	if absi(k - i) <= NEAR and _tan[i].dot(_tan[k]) > SAME_DIR:
+		return
+	# 沿横向走出多远，离第 k 个点就和离自己一样近。
+	var reach: float = rel.length_squared() / (2.0 * absf(dp))
+	var o: int = i * 2 + (0 if dp > 0.0 else 1)
+	if reach < _lim[o]:
+		_lim[o] = reach
+		_src[o] = k
 
 
 ## 墨星带着行笔的惯性甩在笔路两侧。位置只取决于已经落下的笔路，不逐帧重抽。

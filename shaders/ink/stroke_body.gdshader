@@ -2,7 +2,8 @@ shader_type canvas_item;
 render_mode blend_premul_alpha, unshaded;
 // 一笔的墨骨：起笔饱墨、行笔飞白、收笔出锋，边缘有水痕。留成墨墙时毛束之间泛出石青和金线。
 // 自网页版 src/gl/ribbons.ts 的 Writing / InkWall 样式移植。
-// UV.x 是沿笔程的弧长（战场单位），UV.y 是横向位置 -1..1；CUSTOM0.xy 是这个顶点离笔路中心的偏移。
+// UV.x 是沿笔程的弧长（战场单位）；CUSTOM0.xy 是这个顶点离笔路中心的偏移，z 是它离笔路中线的带符号垂直距离，
+// w 是这里笔带名义上的半宽（拐弯处顶点会被收回来，这时 |z| 小于 w）。
 // 纹理只跟笔程和纸面位置有关，不随时间变化：拖画和成墙时已经落下的毛束留在原处。
 #include "res://shaders/ink/ink_noise.gdshaderinc"
 
@@ -25,15 +26,15 @@ varying float v_half;
 varying float v_side;
 
 void vertex() {
-	v_half = length(CUSTOM0.xy);
-	v_side = UV.y * v_half;
+	v_half = CUSTOM0.w;
+	v_side = CUSTOM0.z;
 	VERTEX -= CUSTOM0.xy * (1.0 - shrink);
 }
 
 void fragment() {
 	float u = UV.x;
-	// 横向位置用「距离 ÷ 半宽」逐像素算。直接用插值出来的 UV.y 的话，笔带宽窄变化的地方两个三角形各插各的，
-	// 顺着笔程走的细线（金线、飞白）会折成锯齿。
+	// 横向位置用「离中线的距离 ÷ 名义半宽」逐像素算：笔带宽窄变化、或者拐弯处被裁掉一块时，
+	// 顺着笔程走的细线（金线、飞白）不会跟着折成锯齿。
 	float v = v_side / max(v_half, 0.001);
 	float x = u + seed;
 	float load = 1.0 - smoothstep(8.0, 89.0, u);

@@ -14,8 +14,8 @@ varying float v_half;
 varying float v_side;
 
 void vertex() {
-	v_half = length(CUSTOM0.xy);
-	v_side = UV.y * v_half;
+	v_half = CUSTOM0.w;
+	v_side = CUSTOM0.z;
 	VERTEX -= CUSTOM0.xy * (1.0 - shrink);
 }
 
