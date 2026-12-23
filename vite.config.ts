@@ -23,7 +23,7 @@ function publish(path: string): boolean {
 }
 
 // 图片和字体的地址带指纹，脚本也是，浏览器存一年都不会过期。其余文件照旧每次核对。
-const HEADERS = ['/assets/*', '/art/*.avif', '/art/*.webp', '/art/*.png', '/fonts/*.woff2']
+const HEADERS = ['/js/*', '/art/*.avif', '/art/*.webp', '/art/*.png', '/fonts/*.woff2']
   .map(path => path + '\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n').join('');
 
 export default defineConfig(async ({ command }) => {
@@ -51,9 +51,12 @@ export default defineConfig(async ({ command }) => {
       });
       packed!.write(dir);
       writeFileSync(join(dir, '_headers'), HEADERS);
+      // 没有这一页，Cloudflare 会拿首页顶替缺失的文件，再按上面的规则缓存一年。
+      writeFileSync(join(dir, '404.html'), '<!doctype html><meta charset="utf-8"><title>404</title>没有这个文件');
     },
   }],
   build: {
+    assetsDir: 'js',
     target: 'es2022', outDir: 'dist', assetsInlineLimit: 0, copyPublicDir: false,
     rolldownOptions: {
       input: { game: 'index.html', fx: 'tools/fx.html', anim: 'tools/anim.html' },

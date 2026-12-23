@@ -4,6 +4,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { buildRevision } from './build-revision.mjs';
 
 const site = 'https://inksky-beta.ztmdsbt.site/';
+// 核对只走这个地址。新域名有边缘缓存，文件没同步完就去取，会把错误内容存下来。
+const origin = 'https://beta.inkskycraft.pages.dev/';
 const root = new URL('../', import.meta.url);
 function run(name, command, args) {
   const r = spawnSync(command, args, { cwd: root, encoding: 'utf8', shell: process.platform === 'win32' });
@@ -25,8 +27,8 @@ run('部署', 'wrangler', ['pages', 'deploy', 'dist', '--project-name', 'inkskyc
 const revision = buildRevision();
 for (let i = 0; i < 20; i++) {
   try {
-    const page = await (await fetch(site, { cache: 'no-store' })).text();
-    const scripts = [...page.matchAll(/assets\/[\w-]+\.js/g)].map(m => site + m[0]);
+    const page = await (await fetch(origin, { cache: 'no-store' })).text();
+    const scripts = [...page.matchAll(/js\/[\w-]+\.js/g)].map(m => origin + m[0]);
     const code = await Promise.all(scripts.map(async url => (await fetch(url)).text()));
     if (code.some(text => text.includes(revision))) {
       console.log(`已部署 ${revision}  ${site}?paper=1`);
