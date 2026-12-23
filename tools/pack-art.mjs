@@ -6,7 +6,7 @@ import { extname, join } from 'node:path';
 
 const root = join(import.meta.dirname, '..');
 const cache = join(root, 'node_modules/.cache/ink-art');
-const QUALITY = 70, EFFORT = 4;
+const QUALITY = 71, EFFORT = 4;
 const hash = data => createHash('sha256').update(data).digest('hex').slice(0, 8);
 
 /** 返回 { 原路径: 发布路径 } 和写出这些文件的函数。keep 决定哪些原图要发布。 */
