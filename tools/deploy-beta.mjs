@@ -1,0 +1,39 @@
+// npm run beta：推送当前分支，构建，部署到 Cloudflare 的 beta，再核对线上就是这一版。平时只打印一行结果。
+import { spawnSync } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { buildRevision } from './build-revision.mjs';
+
+const site = 'https://beta.inkskycraft.pages.dev/';
+const root = new URL('../', import.meta.url);
+function run(name, command, args) {
+  const r = spawnSync(command, args, { cwd: root, encoding: 'utf8', shell: process.platform === 'win32' });
+  const text = (r.stdout ?? '') + (r.stderr ?? '');
+  if (r.status !== 0) {
+    console.error(`${name}失败\n${r.error ?? ''}${text.trim().split('\n').slice(-15).join('\n')}`);
+    process.exit(1);
+  }
+  return text.trim();
+}
+
+const branch = run('读取分支', 'git', ['branch', '--show-current']);
+if (!branch || branch === 'main') { console.error('请在自己的分支上部署，不要用 main'); process.exit(1); }
+if (run('检查改动', 'git', ['status', '--porcelain'])) { console.error('还有没提交的改动，先提交再部署'); process.exit(1); }
+run('推送', 'git', ['push', '-q', 'origin', branch]);
+run('构建', 'npm', ['run', '-s', 'build']);
+run('部署', 'wrangler', ['pages', 'deploy', 'dist', '--project-name', 'inkskycraft', '--branch', 'beta']);
+
+const revision = buildRevision();
+for (let i = 0; i < 20; i++) {
+  try {
+    const page = await (await fetch(site, { cache: 'no-store' })).text();
+    const scripts = [...page.matchAll(/assets\/[\w-]+\.js/g)].map(m => site + m[0]);
+    const code = await Promise.all(scripts.map(async url => (await fetch(url)).text()));
+    if (code.some(text => text.includes(revision))) {
+      console.log(`已部署 ${revision}  ${site}?paper=1`);
+      process.exit(0);
+    }
+  } catch { /* 刚部署完可能短暂取不到，再等 */ }
+  await sleep(2000);
+}
+console.error('部署命令成功，但 40 秒内线上还不是 ' + revision);
+process.exit(1);

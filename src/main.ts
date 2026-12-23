@@ -2,6 +2,7 @@
 // 调试参数：?stage=0|1|2|3 直接开始某关（0 为引擎测试关）  god=1 无敌  power=1..8
 //   weapon=red|blue|purple  autofire=1 自动射击  bot=1 自动移动  skip=秒 快进关卡脚本
 //   diff=easy|normal|hard 覆盖难度（默认读 localStorage，缺省为普通）
+import { bootScreen } from './ui/boot';
 import { createAudio } from './audio/index';
 import { Input } from './core/input';
 import { loadSettings } from './core/settings';
@@ -24,13 +25,18 @@ const debug: DebugOpts = {
   diff: q.get('diff') ?? undefined,
 };
 
+let cover: ReturnType<typeof bootScreen>;
+
 async function boot(): Promise<void> {
+  const paper = q.get('paper') === '1' || import.meta.env.VITE_PAPER === '1';
+  cover = bootScreen(paper);
+  cover.progress(.04);
   const canvas = document.getElementById('gl') as HTMLCanvasElement;
   const uiRoot = document.getElementById('ui') as HTMLElement;
   const settings = loadSettings();
   const input = new Input();
   const audio = createAudio();
-  const ui = createUI(q.get('paper') === '1' || import.meta.env.VITE_PAPER === '1');
+  const ui = createUI(paper);
   // 上下文丢失（驱动重置、浏览器冷启动时 GPU 通道重建）后整页重载；5 秒内不重复，避免循环
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); console.warn('WebGL 上下文丢失'); });
   canvas.addEventListener('webglcontextrestored', () => {
@@ -58,7 +64,7 @@ async function boot(): Promise<void> {
     onMenuSound: (k: 'move' | 'ok' | 'back') => game?.onMenuSound(k),
   };
   ui.mount(uiRoot, events);
-  ui.screen('loading', { progress: 0 });
+  ui.screen('loading');
   const touch = navigator.maxTouchPoints > 0 ? new TouchControls(uiRoot.querySelector('.ik')!, input) : null;
   if (touch) r.playInsets = (w, h) => touch.layout(w, h);
   const layout = () => ui.layout(r.playCss, { w: window.innerWidth, h: window.innerHeight - (touch?.bottom ?? 0) });
@@ -70,7 +76,7 @@ async function boot(): Promise<void> {
   if (q.has('stage')) unlock();
 
   const extraSprites = import.meta.env.MODE !== 'offline' && q.get('pipeline') === '1' ? (await import('./art/sprites_pipeline')).PIPELINE_SPRITES : undefined;
-  await r.init(settings, (p) => ui.screen('loading', { progress: p }), extraSprites);
+  await r.init(settings, p => cover.progress(.04 + .96 * p), extraSprites);
   // 试点期间把版本写在标题页角落，换机器试玩时一眼能对上是哪一版。
   if (typeof __INK_REVISION__ === 'string') {
     const tag = document.createElement('div');
@@ -218,9 +224,12 @@ async function boot(): Promise<void> {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+  // 直接进战斗的调试入口不等标题画。
+  void cover.open(game.state !== 'title');
 }
 
 boot().catch((e) => {
   console.error(e);
+  cover?.fail();
   document.body.insertAdjacentHTML('beforeend', `<pre style="position:fixed;left:20px;top:20px;color:#f66;font:14px monospace;white-space:pre-wrap;z-index:99">启动失败：${String(e?.message ?? e)}</pre>`);
 });

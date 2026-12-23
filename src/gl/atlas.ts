@@ -90,6 +90,9 @@ interface PackJob extends Required<AtlasRect> {
   glow?: GlowRect;
 }
 
+/** 进度条里下载图片占的份额，其余是烘焙。 */
+const LOAD = .8;
+
 export class Atlas {
   readonly map = new Map<string, SpriteInfo>();
   albedo!: WebGLTexture;
@@ -105,7 +108,7 @@ export class Atlas {
 
   async build(defs: SpriteDef[], scale: number, onProgress?: (p: number) => void, glowScale = scale): Promise<void> {
     const list = [...defs.filter((d) => !d.id.startsWith('preview_')), MISSING];
-    const images = await loadSpriteImages(list);
+    const images = await loadSpriteImages(list, p => onProgress?.(p * LOAD));
 
     // 按 sheet.image 去重：同源分镜家族仅烘焙一次，其余同族敌机共享 UV 与比例遮罩
     const sheetCanonical = new Map<string, SpriteDef>();
@@ -173,9 +176,9 @@ export class Atlas {
     }
 
     const total = albJobs.length + this.glowFrames.length;
-    this.albedo = await this.upload(albJobs, images, n => onProgress?.(n / total));
+    this.albedo = await this.upload(albJobs, images, n => onProgress?.(LOAD + (1 - LOAD) * n / total));
     this.requestedScale = glowScale;
-    await this.updateGlow(n => onProgress?.((albJobs.length + n) / total));
+    await this.updateGlow(n => onProgress?.(LOAD + (1 - LOAD) * (albJobs.length + n) / total));
 
     // 绑定同族别名（共享已烘焙 UV，按各自逻辑尺寸快速映射碰撞遮罩）
     for (const { def, canonical } of aliases) {

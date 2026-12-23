@@ -9,7 +9,7 @@ export function artURL(path: string): string {
   return publicURL(path);
 }
 
-export async function loadSpriteImages(defs: SpriteDef[]): Promise<SpriteImages> {
+export async function loadSpriteImages(defs: SpriteDef[], onProgress?: (p: number) => void): Promise<SpriteImages> {
   const paths = new Set<string>();
   for (const def of defs) {
     const count = spriteFrames(def);
@@ -18,6 +18,7 @@ export async function loadSpriteImages(defs: SpriteDef[]): Promise<SpriteImages>
     else if (def.image) for (const path of def.image.slice(0, count)) paths.add(path);
   }
   const images: SpriteImages = new Map();
+  let done = 0;
   await Promise.all([...paths].map(async path => {
     // 小于原帧一半时 ImageBitmap 的采样与 img 不同，会改变透明边缘的碰撞遮罩。
     const image = new Image();
@@ -28,6 +29,7 @@ export async function loadSpriteImages(defs: SpriteDef[]): Promise<SpriteImages>
     } catch (error) {
       console.warn(`图片加载失败，使用绘制回退：${path}`, error);
     }
+    onProgress?.(++done / paths.size);
   }));
   return images;
 }

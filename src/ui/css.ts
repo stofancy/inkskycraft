@@ -34,7 +34,7 @@ const RAW = /* css */ `
 .ik svg.defs{position:absolute;width:0;height:0}
 
 /* 字体角色：标题书写感、正文阅读、数字整齐排列；占位家族由配置生成。 */
-.ttl,.c-t,.w-name,.ph1,.big,.stage .sm,.res .rh .n,.end h1,.load .ld,.wseal,.chapter-seal,.warning-seal{font-family:var(--font-title)}
+.ttl,.c-t,.w-name,.ph1,.big,.stage .sm,.res .rh .n,.end h1,.wseal,.chapter-seal,.warning-seal{font-family:var(--font-title)}
 .digits,.mv,.gv,.bn .tm,.cnt .cn,.rr .rv,.qte-clock b,.sv{font-family:var(--font-number);font-variant-numeric:tabular-nums}
 /* ---------- HUD 宿主 ---------- */
 .host{position:absolute;transition:opacity .35s;display:flex;justify-content:center;align-items:flex-start;padding-top:60h}
@@ -499,13 +499,6 @@ const RAW = /* css */ `
   .end-hint{margin-top:.35em}
   .end-credits{position:static;max-width:none;margin:1em auto 1.2em}
 }
-
-/* 载入 */
-.load .ld{font-size:78u;font-weight:900;letter-spacing:.6em;padding-left:.6em;filter:url(#ik-rough);color:var(--paper)}
-.lbar{width:420u;height:6u;background:#ffffff18;margin-top:36u;position:relative;overflow:hidden;border-radius:3u}
-.lbar b{position:absolute;inset:0;transform-origin:left;transform:scaleX(0);background:linear-gradient(90deg,var(--red2),var(--gold));transition:transform .2s linear}
-.lpct{margin-top:14u;font-size:20u;letter-spacing:.3em;color:var(--paper2)}
-.load{background:radial-gradient(ellipse at center,#17120f 0,#080605 100%)}
 
 .panel.wide.book-open .how,.panel.wide.book-open .brush-lessons,.panel.wide.gallery-open .how,.panel.wide.gallery-open .brush-lessons{display:none}
 /* 三垣成长与反制：墨骨铜金框架 */
