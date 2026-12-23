@@ -1,8 +1,8 @@
 // 一份原始资源清单同时用于源码预检、构建版逐项比对和两轮素材差异。
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { root } from './environment.mjs';
 import { offlineFiles } from './offline.mjs';
@@ -46,6 +46,21 @@ print(json.dumps([sizes, errors]))
   return Object.keys(sizes).length;
 }
 
+// 发布时图片会转成 AVIF，图片和字体的文件名带内容指纹。原名还在就逐字节比，改了名就核对指纹。
+function checkPublished(dist,path,data) {
+  if (existsSync(join(dist,path))) {
+    if (!readFileSync(join(dist,path)).equals(data)) throw Error('与发布副本内容不一致');
+    return;
+  }
+  const ext = extname(path), stem = basename(path,ext) + '.', dir = join(dist,dirname(path));
+  const copies = existsSync(dir) ? readdirSync(dir).filter(f => f.startsWith(stem) && /^[0-9a-f]{8}\.\w+$/.test(f.slice(stem.length))) : [];
+  if (!copies.length) throw Error('构建版缺少这个文件');
+  for (const name of copies) {
+    const sha = createHash('sha256').update(readFileSync(join(dir,name))).digest('hex');
+    if (!name.startsWith(stem + sha.slice(0,8) + '.')) throw Error('构建版文件与指纹不符 ' + name);
+  }
+}
+
 export function audit(paths,source,dist) {
   const files = {}, errors = [];
   let bytes = 0;
@@ -61,7 +76,7 @@ export function audit(paths,source,dist) {
       const sha256 = createHash('sha256').update(data).digest('hex');
       files[path] = {bytes:data.length,sha256};
       bytes += data.length;
-      if (dist && !readFileSync(join(dist,path)).equals(data)) throw Error('与发布副本内容不一致');
+      if (dist) checkPublished(dist,path,data);
     } catch (error) { errors.push(path + '　' + error.message); }
   }
   const decodedImages = inspectImages(source,files,errors);

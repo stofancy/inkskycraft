@@ -91,10 +91,11 @@ try {
       await stroke(x, y, toX, toY);
       await tick(8);
       assert.ok(await page.evaluate(() => __game.world.bridge.retreat[0]), '超时后不能追记');
+      // 迟到的那一笔救不回第一人，但留在桥面的朱火会烧掉第二颗火球，后两人照常过桥。
       await tick(520);
       assert.deepEqual(await page.evaluate(() => [__game.world.rescued, __game.world.chapterPath.bridgeCrew]),
-        [1, 4], '只救下蓝衣少年');
-      console.log(device, '过期笔迹、单端和迟到均无效，只有少年登岸');
+        [2, 6], '失足的第一人不能算获救');
+      console.log(device, '过期笔迹、单端和迟到均无效，失足的人没有登岸');
       continue;
     }
     if (device === 'last-second') {

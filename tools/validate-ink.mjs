@@ -154,27 +154,6 @@ try {
   assert.ok(help.assisted && help.done && help.successes===2);
   assert.equal(help.bombs,stock,'代笔既不消耗泼墨，也不能拿到亲自搭桥的补给');
 
-  for(const [chapter,checkpoint,bossPhase] of [[1,'SPARROW',6],[2,'MIRAGE',6],[3,'PENG',3]]) {
-    await startAt(chapter,checkpoint,bossPhase);
-    await page.evaluate(()=>{
-      for(let i=0;i<2400 && !window.__game.world.trial;i++)tick();
-      tick(30);
-    });
-    await shot('13-'+checkpoint);
-    const core=await state();
-    assert.equal(core.scene,'boss');
-    await page.keyboard.down('z');await page.keyboard.down('c');await tick(3);await page.keyboard.up('c');await tick(300);
-    await page.keyboard.up('z');
-    assert.equal((await state()).done,false);
-    await tick(700);
-    assert.equal((await state()).failures,1);
-    assert.equal((await state()).scene,'boss');
-    await stroke(ring(core.x,core.y));
-    assert.equal((await state()).done,true);
-    await tick(120);
-    assert.equal((await state()).scene,undefined);
-    assert.equal((await state()).sealed,core.sealed+1,'终章封住免疫伤害的核心，也应恰好计一次封印');
-  }
   // 两帧之间划过缆绳也应救出真船。引雷必须进线、撤出、雷击。
   await startAt(2,'W07');await tick(69);
   await shot('14-boat');
@@ -199,7 +178,7 @@ try {
   assert.equal((await state()).rescued,1);
   await shot('18-discharged');
   assert.deepEqual(errors,[]);
-  console.log('斩锁、圈弹、断桥、求助、键鼠、暂停、三首领重试、救舟、引雷通过');
+  console.log('斩锁、圈弹、断桥、求助、键鼠、暂停、救舟、引雷通过');
 } finally {
   await browser.close();
 }

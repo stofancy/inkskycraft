@@ -30,13 +30,12 @@ export function targets(run) {
   };
 }
 
-const withOutput = new Set(['companions','departures','ending','integration','moves','pipeline','race',
+const withOutput = new Set(['companions','ending','integration','moves','pipeline','race',
   'seal-motion','sheets','smoke','test-menu','touch','vfx']);
 
 // 战斗报告不依赖截图。每一轮都保留可按阶段、配装和出招追查的原始数值。
 const combatReports = new Map([
-  ['boss-pressure','pressure.json'], ['dragon-duel','duel.json'], ['wave-pressure','waves.json'],
-  ['firepower','firepower.json'], ['boss-builds','builds.json'],
+  ['wave-pressure','waves.json'], ['firepower','firepower.json'],
 ]);
 
 export async function runStep(step, dir, options, server, exec) {
@@ -44,7 +43,6 @@ export async function runStep(step, dir, options, server, exec) {
   const url = await server.url(target);
   if (id === 'unit') return exec(['--test','--test-concurrency=1',...unitFiles()]);
   if (id === 'fonts') return exec(['tools/fonts/subset.mjs']);
-  if (id === 'probe-paper') return exec(['tools/probe-paper.mjs']);
   if (id === 'assets') return exec(['tools/lab/assets.mjs',join(dir,'assets.json')]);
   if (id === 'typecheck') return exec(['node_modules/typescript/bin/tsc','--noEmit','-p','.']);
   if (id === 'build') {

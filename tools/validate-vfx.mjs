@@ -42,7 +42,7 @@ try {
     w.player.x=240;w.moves.execute(ACTIVE_MOVES[1]);
     w.player.x=660;w.moves.execute(ACTIVE_MOVES[0]);
    }else if(mode==='hits'){
-    const boss=w.spawn({sprite:'b_sparrow_body',hp:10000,noCollide:true,boss:{name:'同一机体三色命中',phases:1,music:'boss1'}},450,310);
+    const boss=w.spawn({sprite:'boss-sparrow-body',hp:10000,noCollide:true,boss:{name:'同一机体三色命中',phases:1,music:'boss1'}},450,310);
     boss.scaleX=2.7;boss.scaleY=1.4;window.vfxBoss=boss;
     for(const [i,source]of ['blue','red','purple'].entries()){
      const x=220+i*230;w.damage(boss,2,310+i*140,300,true,source);
@@ -94,7 +94,7 @@ try {
    const stats=values=>{const a=[...values].sort((a,b)=>a-b);return {samples:a.length,mean:a.reduce((x,y)=>x+y,0)/a.length,p95:a[Math.floor(a.length*.95)],max:a.at(-1)};};
    const run=async(stress)=>{
     window.vfxReset();
-    const boss=w.spawn({sprite:'b_sparrow_body',hp:1e8,noCollide:true},450,290);
+    const boss=w.spawn({sprite:'boss-sparrow-body',hp:1e8,noCollide:true},450,290);
     const enemies=[220,450,680].map(x=>w.spawn({sprite:'e_hornet',hp:1e8,noCollide:true},x,800));
     for(let i=0;i<120;i++)w.shoot(80+i%12*67,160+Math.floor(i/12)*85,0,0,{color:'magenta'});
     const pending=[],gpu=[],cpu=[],raf=[],counts=[];let previous=0;

@@ -52,7 +52,7 @@ try {
       dispatchEvent(new KeyboardEvent('keyup', { code }));
     };
     const until = ratio => {
-      for (let i = 0; i < 3600; i++) {
+      for (let i = 0; i < 5400; i++) {
         step();
         const head = w.bossE;
         if (head?.data.paperBattle?.phase === 1 && head.hp > 0 && head.hp <= head.maxHp * ratio) return head;
@@ -61,7 +61,7 @@ try {
     };
     until(.95);
     press('KeyX');
-    const head = until(.2);
+    const head = until(.7);
     press('Digit2');
     press('Escape');
     return { hp: head.maxHp, remaining: head.hp, time: w.t, state: g.state };
@@ -70,7 +70,7 @@ try {
   await click('combat-log');
   await shot('01-paused');
   const scroll = live + '.log-scroll';
-  assert.match(await page.$eval(scroll, el => el.innerText), /巡检/);
+  assert.match(await page.$eval(scroll, el => el.innerText), /守关/);
   await page.hover(scroll);
   await page.mouse.wheel({ deltaY: 480 });
   await page.waitForFunction(s => document.querySelector(s).scrollTop > 0, {}, scroll);
@@ -127,7 +127,7 @@ try {
   await page.tap(action('combat-log'));
   await page.tap(action('log-older'));
   await shot('03-touch');
-  assert.match(await page.$eval(scroll, el => el.innerText), /巡检/);
+  assert.match(await page.$eval(scroll, el => el.innerText), /守关/);
   assert.equal(await page.$eval(live + '.combat-log', el => {
     const body = el.querySelector('.log-scroll');
     return el.scrollWidth <= el.clientWidth + 1 && body.scrollWidth <= body.clientWidth + 1 &&
@@ -141,36 +141,7 @@ try {
   assert.ok(await page.$eval(action('log-newer'), b => b.disabled));
   await page.tap(action('log-back'));
   await page.waitForSelector(live + '.settings-panel');
-  // 从收尾封印起练没有单独血条。随后停在查封令超时一秒，验证触屏上能区分两个时段。
-  await page.evaluate(() => {
-    const g = window.__game, w = g.world;
-    const opts = { bossPhase:3, god:true, weapon:'red', power:6, missile:2, brushPower:1, bombLevel:1,
-      companions:[], passives:[] };
-    const step = () => { g.input.poll(); g.update(1/60); };
-    g.applySettings({ ...g.settings, autoFire:false });
-    g.onTestStart({ ...opts, chapter:3, checkpoint:'PENG' });
-    for (let i=0; i<900 && w.bossE?.data.phase !== 3; i++) step();
-    if (w.bossE?.data.phase !== 3) throw Error('未进入天城封印');
-    g.onQuitToTitle();
-    g.onTestStart({ ...opts, chapter:1, checkpoint:'SERPENT' });
-    for (let i=0; i<900 && !w.bossPhaseLimit; i++) step();
-    for (let i=0; i<2400 && w.bossPhaseLimit; i++) step();
-    for (let i=0; i<60; i++) step();
-    g.onPause();
-  });
-  await page.waitForSelector(action('combat-log'));
-  await page.tap(action('combat-log'));
-  await shot('04-touch-recovery');
-  const timed = (await records())[0].bars[0];
-  assert.equal(timed.result, 'survived');
-  assert.deepEqual(timed.recovery, { result:'active', inputSeconds:1 });
-  const details = await page.$eval(scroll, el => el.innerText);
-  for (const label of ['补救中', '限时内实操', '超时余血', '补救另用 1.00 秒', '限时内伤害'])
-    assert.ok(details.includes(label), label);
-  await page.tap(action('log-older'));
-  assert.match(await page.$eval(scroll, el => el.innerText), /封印不单独计时/);
   // 用固定记录单测十秒边界、筛选与跳转。战斗实测在上方完成，不把测试记录用作战斗结果。
-  await page.tap(action('log-back'));
   const fixture = { ...saved, id:'fixed', started:saved.started+1, status:'won', bars:[
     { ...bar, result:'broken', inputSeconds:10, remaining:0, damage:{red:bar.hp} },
     { ...bar, phase:2, name:'钩船', result:'broken', inputSeconds:10.01, remaining:0 },
@@ -194,12 +165,12 @@ try {
   await page.tap(live+'.log-summary button:first-child');
   const top = await page.$eval(scroll, el=>el.getBoundingClientRect().top);
   assert.ok(await page.$eval(live+'.log-scroll section:last-child',(e,y)=>Math.abs(e.getBoundingClientRect().top-y)<2 &&
-    e.querySelector('h3').innerText.includes('巡检'),top),'分段跳转顺序错误');
+    e.querySelector('h3').innerText.includes('守关'),top),'分段跳转顺序错误');
   await page.tap(action('export-log'));
   assert.deepEqual(await download(fixture.started),fixture,'筛选后应导出完整一局');
   await page.keyboard.press('v');
   await page.waitForSelector(filter(4)+'[aria-pressed=true]');
-  assert.ok(await page.$eval(scroll,el=>el.scrollTop===0 && el.innerText.includes('北冥开眼') && !el.innerText.includes('巡检')));
+  assert.ok(await page.$eval(scroll,el=>el.scrollTop===0 && el.innerText.includes('北冥开眼') && !el.innerText.includes('守关')));
   await page.evaluate(() => {
     const pad={ connected:true, axes:[0,0], buttons:Array.from({length:17},()=>({pressed:false,value:0})) };
     Object.defineProperty(navigator,'getGamepads',{ configurable:true, value:()=>[pad] });

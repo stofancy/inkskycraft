@@ -417,30 +417,6 @@ try {
   assert.equal(await stock(),bombs,'求助不得消耗泼墨');
   assert.equal((await state()).saved,0,'代画桥不直接算作获救');
   console.log('键盘搭桥、预警拦截、斩封伤害、硬弹、近身护身、返墨、代笔均通过');
-  // 用刚才两局的真实救援数直达铜雀，不开火。只有来援的桥工能拆桩。
-  await page.setViewport({width:1440,height:900});
-  for (const crew of [0, unguarded.saved, guarded.saved]) {
-    await page.evaluate(crew => {
-      const g=window.__game,w=g.world;
-      g.toTitle();
-      g.onTestStart({chapter:1,checkpoint:'SPARROW',bossPhase:2,passives:[],companions:[]});
-      w.recordRescue(crew);
-      for (let i=0;i<800 && !w.enemies.some(e=>e.data.weakLabel==='供墨桩');i++) tick();
-      tick(38);
-    },crew);
-    if(crew===3) {
-      if (out) await new Promise(resolve=>setTimeout(resolve,850)); // 等工头说完，保持战场逻辑定格
-      await shot('09-support');
-    }
-    await tick(104);
-    const support=await page.evaluate(()=>{
-      const w=window.__game.world;
-      return {hp:w.bossE.hpFrac,pillars:w.liveEnemies().filter(e=>e.data.weakLabel==='供墨桩').length};
-    });
-    assert.equal(support.pillars,3-crew);
-    assert.ok(Math.abs(support.hp-(1-.17*crew))<1e-6);
-    console.log('铜雀回援',crew,support);
-  }
   // 笔尖上限走现实时间，球走战斗时间。中段接住时已接近收笔上限，不能替玩家自动反击。
   const timing = await page.evaluate(() => {
     const g = window.__game, w = g.world, p = w.player, results = [];

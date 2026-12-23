@@ -132,20 +132,7 @@ try {
       const x=450+Math.cos(tag.angle)*128,y=450+Math.sin(tag.angle)*128;
       check(w.shotHit(x,y,1)===tag && w.shotHit(x,y+12,1,x,y-12)===tag,'名牌边缘漏判 '+i);
     }
-    g.toTitle();
-    g.onTestStart({chapter:1,checkpoint:'SPARROW',bossPhase:6,god:true,companions:[],passives:[]});
-    p.autoFire=false;
-    until(()=>w.bossPhaseLimit>0);
-    until(()=>w.trial?.finale==='wings',Math.ceil(60*w.bossPhaseLimit)+180);
-    check(w.bossE.data.exhausted && !w.bossE.data.brokePhase,'停火不应触发击破');
-    const kills=w.kills, score=w.score;
-    dispatchEvent(new KeyboardEvent('keydown',{code:'KeyC'}));
-    step(78);
-    check(w.trial.ready && w.trial.resolved<0,'接翼过早提交');
-    dispatchEvent(new KeyboardEvent('keyup',{code:'KeyC'}));
-    until(()=>!w.bossE);
-    check(w.stageSealed && w.kills===kills && w.score-score===2500,'护送误发击杀奖励');
-    return ['纸龙传招','实弹拦截','零墨接招','只挡一次','决死泼墨','复练快照','连按反制','八向名牌','停火接翼'];
+    return ['纸龙传招','实弹拦截','零墨接招','只挡一次','决死泼墨','复练快照','连按反制','八向名牌'];
   });
   console.log(checks);
   assert.deepEqual(errors,[]);

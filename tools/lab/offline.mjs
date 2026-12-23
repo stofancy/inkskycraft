@@ -40,6 +40,9 @@ export async function offlineFiles() {
   for (const id of Object.values(portraits)) files.add('art/portraits/' + id + '/calm.webp');
   for (const id of Object.values(actorIds)) for (const e of Object.values(expressions))
     files.add('art/portraits/' + id + '/' + e + '.png');
+  // 首领战场的底图进战时才加载，不在精灵清单里。
+  for (const path of ['ch1/tongque/arena','ch2/pagoda/arena','ch2/shen/arena','ch2/shen/under','ch3/leigong/arena','ch3/kun/arena','ch3/peng/arena'])
+    files.add('art/bosses/' + path + '.webp');
   // CSS、标题、画卷和灯笼直接引用文件名，不在此处维护第二份路径表。
   const src = join(root,'src');
   for (const file of readdirSync(src,{recursive:true})) {

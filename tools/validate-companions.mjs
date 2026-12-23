@@ -92,8 +92,9 @@ try{
   w.player.ink=0;
   return {result,combo:w.combos.record('brushRelease'),ink:w.player.ink};
  });
- assert.deepEqual(builds.result.map(r=>r.damage),[140,210,336,512]);
- assert.deepEqual(builds.result.map(r=>r.boss),[160,230,436,612]);
+ // 横划还会留下朱火墙，在墙上持续灼烧，比留圈多 168 点。
+ assert.deepEqual(builds.result.map(r=>r.damage),[308,378,336,512]);
+ assert.deepEqual(builds.result.map(r=>r.boss),[328,398,436,612]);
  assert.ok(builds.result.every(r=>r.sealed===0));
  assert.equal(builds.combo,'drawcut');assert.equal(builds.ink,0);checks.push({kind:'upgrades',...builds});
 

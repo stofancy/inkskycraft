@@ -308,7 +308,7 @@ try {
     await wait(160);
     const events = samples.log.slice(afterMoves).map(e => e.event);
     audio.setVolumes(.8, .7, .8, true);
-    audio.sfx('boss:tongque');
+    audio.sfx('line:bridge');
     const resumed = !!samples.voice;
     audio.music('title');
     await wait(60);

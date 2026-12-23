@@ -187,12 +187,12 @@ async function validate(scale, limit, glowScale = scale) {
   if (limit === 4096) {
     const area = t => t.w * t.h * t.layers;
     // 上限按实测用量加一成。只拦意外暴涨，删图后用量降了可以跟着收紧。
-    if (scale === 1.25) assert.ok(area(glow) <= 5_700_000, '发光图集超预算 ' + area(glow));
-    if (scale === 1.5) assert.ok(area(albedo) <= 46_300_000, '图集超预算 ' + area(albedo));
-    if (scale === 2.5) assert.ok(area(albedo) <= 78_400_000, '图集超预算 ' + area(albedo));
-    if (glowScale === 1) assert.ok(area(glow) <= 2048 ** 2, '低档发光图集超预算 ' + area(glow));
+    if (scale === 1.25) assert.ok(area(glow) <= 3_120_000, '发光图集超预算 ' + area(glow));
+    if (scale === 1.5) assert.ok(area(albedo) <= 41_400_000, '图集超预算 ' + area(albedo));
+    if (scale === 2.5) assert.ok(area(albedo) <= 72_400_000, '图集超预算 ' + area(albedo));
+    if (glowScale === 1) assert.ok(area(glow) <= 2_380_000, '低档发光图集超预算 ' + area(glow));
     for (const t of [albedo, glow]) assert.ok(area(t) < t.used.size * ATLAS_CELL ** 2 * 1.08, '图集空隙超预算');
-    assert.ok(uploads <= 280, '图集上传批次超预算 ' + uploads);
+    assert.ok(uploads <= 225, '图集上传批次超预算 ' + uploads);
   }
   const dims = t => `${t.w}×${t.h}×${t.layers}`;
   console.log(limit, scale, glowScale, dims(albedo), dims(glow), `${(bytes / 2 ** 20).toFixed(1)} MiB`, `${uploads} 次上传`);

@@ -162,8 +162,8 @@ try {
     // 战车中心尚未入射程。铜雀横向拉宽时，横宽也不应算入纵向锁定距离。
     setup('purple', 1, []);
     const small = tank(780), probes = [];
-    const boss = w.spawn({ sprite: 'b_sparrow_body', hp: 2000, noCollide: true,
-      boss: { name: '铜雀', phases: 1 } }, 450, p.y - 940);
+    const boss = w.spawn({ sprite: 'boss-sparrow-body', hp: 2000, noCollide: true,
+      boss: { name: '铜雀', phases: 1 } }, 450, p.y - 975);
     boss.scaleX = 1.6;
     const segment = w.hitSegment.bind(w);
     w.hitSegment = (e, ...args) => {
@@ -175,7 +175,7 @@ try {
     w.hitSegment = segment;
     w.remove(small);
     boss.scaleX = 1;
-    boss.y = p.y - 825;
+    boss.y = p.y - 860;
     const contact = damage(boss, 30), arc = draw().arcs[0], impact = hits.at(-1);
     const thunder = { miss, probes, fan, contact, arc, impact };
 

@@ -31,7 +31,7 @@ try {
     function trace(times) {
       setup('W2');
       w.shop.state.sealCharges = 2;
-      const boss = w.spawn({ sprite: 'b_kun_body', hp: 1050, armor: .85, noCollide: true }, 450, 150);
+      const boss = w.spawn({ sprite: 'boss-kun-whole', radius: 180, hp: 1050, armor: .85, noCollide: true }, 450, 150);
       boss.phaseLock = true;
       draw(Array(times).fill(square(450)).flat());
       const hp = boss.hp;
@@ -43,7 +43,7 @@ try {
     // 在同一个留圈里反复收甲、露心。首次落印、甲下蓄力和外挂机关不吃持续灼伤的减免。
     function ember(part=false) {
       setup('W2','W4');
-      const hull=w.spawn({sprite:'b_sparrow_body',hp:2000,boss:{name:'铜雀',phases:6},noCollide:true},450,part?470:150);
+      const hull=w.spawn({sprite:'boss-sparrow-body',radius:46,hp:2000,boss:{name:'铜雀',phases:6},noCollide:true},450,part?470:150);
       hull.phaseLock=true;
       const e=part?w.attach(hull,{sprite:'s2_node',hp:1000,noCollide:true},[0,-320]):hull;
       e.data.shotArmor=.52;
@@ -59,21 +59,21 @@ try {
       return [impact,burn(.52),burn(1),burn(1.7),burn(.52,true),burn(.52)];
     }
     const coreFire=ember(), partFire=ember(true);
-    function cut(span, closed = false, latch = false) {
+    function cut(span, closed = false) {
       setup('W1','W4');
-      const root = w.spawn({sprite:'m_leigong',hp:1000,boss:{name:'雷公',phases:2},noCollide:true},450,470);
+      const root = w.spawn({sprite:'boss-leigong-core',radius:90,hp:1000,boss:{name:'雷公',phases:2},noCollide:true},450,470);
       root.phaseLock = root.invulnerable = true;
-      const part = w.attach(root, {sprite:'m_leigong_drum',hp:270,sealBreak:latch}, [0,-320]);
+      const part = w.attach(root, {sprite:'boss-leigong-drum',radius:35,hp:270}, [0,-320]);
       draw(closed ? square(450) : [[450-span/2,150], [450+span/2,150]]);
       const first = part.maxHp-part.hp;
       for (let i = 0; i<66; i++) w.progression.update(1/60);
       return [first, part.maxHp-part.hp];
     }
-    const shortCut = cut(44), fullCut = cut(180), drum = cut(0,true), latch = cut(0,true,true);
+    const shortCut = cut(44), fullCut = cut(180), drum = cut(0,true);
     // 连续涂同一处不会重复享受首斩。两道回笔各自沿用原笔力度，换目标和新破绽不受影响。
     function wet(strikes) {
       setup('W1','W4');
-      const boss = w.spawn({sprite:'m_leigong',hp:2000,boss:{name:'雷公',phases:2},noCollide:true},450,270);
+      const boss = w.spawn({sprite:'boss-leigong-core',radius:90,hp:2000,boss:{name:'雷公',phases:2},noCollide:true},450,270);
       boss.phaseLock=true;
       const stroke = () => draw([[388,270],[512,270]]);
       for (let i=0;i<strikes;i++) {stroke();for(let k=0;k<12;k++)w.tick(1/60);}
@@ -94,7 +94,7 @@ try {
     function intercept(y,age,delay=0,sealed=false) {
       setup();
       p.x=450; p.y=980; p.entering=0;
-      const boss=w.spawn({sprite:'m_leigong',hp:2000,boss:{name:'雷公',phases:2},noCollide:true},450,270);
+      const boss=w.spawn({sprite:'boss-leigong-core',radius:90,hp:2000,boss:{name:'雷公',phases:2},noCollide:true},450,270);
       boss.phaseLock=true;
       w.bossPhaseLimit=60;
       const b=w.bullets.spawn(450,y,Math.PI/2,160,{delay});
@@ -108,7 +108,7 @@ try {
       intercept(810,2),intercept(810,2,0,true),intercept(930,.08)];
     setup();
     p.x=450; p.y=980; p.entering=0;
-    const pursuer=w.spawn({sprite:'m_leigong',hp:2000,boss:{name:'雷公',phases:2},noCollide:true},450,270);
+    const pursuer=w.spawn({sprite:'boss-leigong-core',radius:90,hp:2000,boss:{name:'雷公',phases:2},noCollide:true},450,270);
     pursuer.phaseLock=true;
     w.bossPhaseLimit=60;
     for(let i=0;i<6;i++)w.riposte.catch(w.bullets.spawn(450,940,0,100,{}));
@@ -116,7 +116,7 @@ try {
     for(let k=0;k<420;k++)w.riposte.update(1/60);
     surge.push(w.riposte.rush,pursuer.maxHp-pursuer.hp);
     setup();
-    const root = w.spawn({sprite:'m_leigong',hp:2000,boss:{name:'雷公',phases:2},noCollide:true},450,270);
+    const root = w.spawn({sprite:'boss-leigong-core',radius:90,hp:2000,boss:{name:'雷公',phases:2},noCollide:true},450,270);
     root.phaseLock=true;
     function swipe(len) {
       const hp=root.hp;
@@ -193,7 +193,7 @@ try {
     const waiting = shield.active;
     for (let i = 0; i < 60; i++) w.tick(1 / 60);
     return { once, retraced, coreFire, partFire, split, overlap, refreshed, magnet, short, protectedTime, early, late, longer, waiting,
-      shortCut, fullCut, drum, latch, spaced, smeared, taps, light, catches, surge,
+      shortCut, fullCut, drum, spaced, smeared, taps, light, catches, surge,
       blocked: delayed.dead && !hard.dead && shield.count === 1 };
   });
   console.log(result);
@@ -212,10 +212,10 @@ try {
   assert.deepEqual(near.slice(0,4),[true,1,1,2]);
   assert.deepEqual(result.surge.slice(0,4),[6,5,0,0]);
   assert.ok(result.surge[4]>6*near[4] && result.surge[4]<260);
-  const {shortCut,fullCut,drum,latch} = result;
+  const {shortCut,fullCut,drum} = result;
   assert.ok(Math.abs(fullCut[1]-fullCut[0]*2.2)<.01 && fullCut[1]<100, '完整一挥应有两道回笔');
   assert.ok(shortCut.every((n,i)=>n>0 && n<fullCut[i]*.22), '极短划不能靠回笔取得全额伤害');
-  assert.ok(drum[0]>0 && drum[0]<80 && latch[0]===160, '收甲的笔伤与圈锁破招分开');
+  assert.ok(drum[0]>0 && drum[0]<80, '圈住收甲的部件仍应减伤');
   const {spaced,smeared,taps}=result;
   assert.ok(smeared.total>spaced.total && smeared.total<spaced.total*1.15, '回笔重复全额伤害');
   assert.equal(smeared.chain,spaced.chain);

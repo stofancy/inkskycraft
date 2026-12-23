@@ -34,7 +34,7 @@ try {
         p.invuln=1;
       }
       if(w.currentCheckpoint!==point || w.activeBossPhase!==phase) throw Error('未进入指定遭遇 '+w.currentCheckpoint+' '+w.activeBossPhase);
-      w.addScore(98765); w.rescued=1; w.companions.team[0].level=2;
+      w.score=0; w.addScore(98765); w.rescued=1; w.companions.team[0].level=2;
       w.progression.talents.set('R1',1);
       w.shop.state.returnCharges=2;
       Object.assign(p,{weapon:'blue',power:7,missile:3,entering:0,invuln:0,bombT:0,lives:0,bombs:0});
