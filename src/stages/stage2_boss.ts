@@ -5,7 +5,7 @@ import { bloom, dismantle, expose, finished, lineUp, lockHint, mark, part, pearl
 import { impact, mirageMotion, wind } from './stage2_motion';
 import { escortPearl, sendBoats, tideVolleys } from './stage2_tide';
 
-export { Pagoda } from './stage2_pagoda';
+export { Pagoda } from './boss-pagoda';
 
 const DOWN=Math.PI/2;
 const Ghost:EnemyDef={...pearl,sprite:'b_mirage_ghost'};
