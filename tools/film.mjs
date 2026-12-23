@@ -40,7 +40,7 @@ async function shoot(browser, {boss,phase}) {
   const page = await browser.newPage(), errors = [], tag = boss+'-'+phase, log = [], t0 = Date.now();
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type()==='error' || /warn/.test(m.type()) && /缺少|INVALID/.test(m.text())) errors.push(m.text()); });
-  await page.setViewport({width:1200, height:1000});
+  await page.setViewport(opt.narrow ? {width:1200, height:1000} : {width:1920, height:1080}); // 宽屏台词在侧栏，--narrow=1 看叠在战场里的窄屏布局
   await page.evaluateOnNewDocument(() => {
     let seed = 1745;
     Math.random = () => ((seed = (1664525*seed + 1013904223) >>> 0) / 4294967296);
