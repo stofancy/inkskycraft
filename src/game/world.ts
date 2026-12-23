@@ -38,6 +38,9 @@ import { Progression } from './progression';
 import { CompanionSystem } from './companion';
 import { ComboSystem } from './combos';
 import { ShopSystem } from './shop';
+import { Roll } from './roll';
+import { INK_NAMES, InkScore } from './ink-score';
+import { Skills } from './skills';
 import { MoveSystem } from './moves';
 import { fieldGoal } from './field-goal';
 
@@ -109,6 +112,10 @@ export class World implements G {
   readonly combos: ComboSystem;
   readonly moves: MoveSystem;
   readonly shop: ShopSystem;
+  readonly roll = new Roll(this);
+  readonly inkScore = new InkScore();
+  readonly skills = new Skills(this);
+  onInkScore: (bossName: string) => void = () => {};
   challengeState: (ChallengeOpts & { remaining: number; result: boolean | null; elapsed: number }) | null = null;
   restLabel = '';
   onMilestone: (label: string) => void = () => { this.restLabel = ''; };
@@ -270,6 +277,8 @@ export class World implements G {
     this.combos.resetStage();
     this.moves.resetStage();
     this.shop.resetStage();
+    this.roll.reset();
+    this.skills.clearEffects();
     this.contentStats.bodies = this.contentStats.challenges = this.contentStats.successes = this.contentStats.failures = this.contentStats.milestones = 0;
     this.contentStats.types.clear();
     this.r.fluid.clear();
@@ -299,6 +308,8 @@ export class World implements G {
     this.combos.resetRun();
     this.moves.resetRun();
     this.shop.resetRun();
+    this.inkScore.resetRun();
+    this.skills.resetRun();
   }
 
   resetScore(): void {
@@ -413,7 +424,10 @@ export class World implements G {
     if (this.input.pressed('focus') && !this.challengeState && !this.trial) this.combos.record('focus');
 
     const oldWeapon = p.weapon;
+    this.skills.beginFrame(realDt);
     p.update(realDt, dt);
+    this.roll.update(realDt);
+    this.skills.update(realDt, dt);
     this.grazeBurst.update(dt, focusPress);
 
     // 力场原地压缩
@@ -495,6 +509,7 @@ export class World implements G {
     this.enemies.length = eW;
 
     this.bullets.tick(dt);
+    this.skills.intercept();
     this.updateLasers(dt);
     this.moves.interceptCounter();
     if (!this.trial) this.riposte.update(dt);
@@ -1097,6 +1112,8 @@ export class World implements G {
 
     // 传招要从爆烟里穿出来，经过自机时留在机身下面。敌弹仍画在最上层。
     this.progression.draw(r);
+    this.roll.draw();
+    this.skills.draw();
     this.player.draw(r, this.real);
     this.paperDecoy.draw(r);
     if (!this.trial && !this.stageSealed) this.companions.draw(r, this.real);
@@ -1237,6 +1254,9 @@ export class World implements G {
       bombBlocked: this.bombBlocked || !p.alive || p.entering > 0,
       freeBridge: this.bridge?.waiting ? this.bridge.canAssist : this.trial?.canAssist && this.trial.resolved < 0 ? true : undefined,
       growth: { brush: this.progression.brushLevel, bomb: this.progression.bombLevel, talents: this.progression.talents.size },
+      inkScore: this.inkScore.levels,
+      skills: this.skills.slots(),
+      rollCharges: this.roll.charges,
       guardInRange: !!guard, guardRefund: guard === 'refund', activeMoves: this.moves.hud,
       combo: this.combos.lastTimer > 0 ? this.combos.lastName : '',
     };
@@ -1669,7 +1689,17 @@ export class World implements G {
 
   private rewardBoss(e: Enemy) {
     // 主线每名首领只结一次墨谱。仅靠拖时间、重打演武或回援都不会重复养成。
-    if (e.data.brokePhase && !this.testOptions && !this.nine && !this.returnTrip) this.progression.grant('bomb', 12);
+    if (e.data.brokePhase && !this.testOptions && !this.nine && !this.returnTrip) {
+      this.progression.grant('bomb', 12);
+      const bossName = e.def.boss?.name ?? e.def.name ?? '';
+      if (this.inkScore.award(bossName)) {
+        const pick = ([this.player.weapon, 'red', 'blue', 'purple'] as const).find(c => this.inkScore.levels[c] < 3);
+        if (pick && this.inkScore.choose(pick)) {
+          this.ui.popup(e.x, Math.max(90, e.y - 60), `墨谱 · ${INK_NAMES[pick]}${this.inkScore.levels[pick]}阶`, 'extend');
+          this.onInkScore(bossName);
+        }
+      }
+    }
     const pts = Math.floor((e.def.score ?? 100000) * this.multiplier);
     this.addScore(pts);
     this.ui.popup(e.x, e.y, pts.toLocaleString(), 'score');

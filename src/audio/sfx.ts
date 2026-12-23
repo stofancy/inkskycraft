@@ -51,6 +51,7 @@ const cues: Record<Clip, Cue> = {
   brush_loop: { gap: 0, gain: .38, foreground: true },
   bullet_time: { gap: .72, gain: .38 },
   slash: { gap: .2, gain: .61, foreground: true },
+  roll: { gap: .08, gain: .76, foreground: true },
   seal: { gap: .24, gain: .81, foreground: true, focus: [.4, .44] },
   join_wings: finale, return_names: finale, bind_sky: finale,
   guard: { gap: .22, gain: .71, foreground: true },

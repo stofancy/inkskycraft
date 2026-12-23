@@ -618,6 +618,11 @@ export class Game implements UIEvents {
     const inp = this.input, w = this.world;
     switch (this.state) {
       case 'playing':
+        if (this.ui.dialogueActive?.()) {
+          this.ui.dialogueTick?.(dt, inp);
+          this.idle(dt);
+          break;
+        }
         if (inp.pressed('pause')) { this.onPause(); break; }
         this.applyDebug();
         w.tick(dt);

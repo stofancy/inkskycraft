@@ -1,6 +1,10 @@
 // 「一笔」：执笔后方向输入控制笔尖，鼠标可独立拖画。松开时划线为斩，闭环为封。
 import { clamp, closingPoint, dist2, extractLoops, pointInPoly, polyArea, polyBounds, segDist2, TAU } from '../core/math';
 import { CURVES } from '../ui/motion';
+import { BrushColors } from './brush-colors';
+import { BrushPaths } from './brush-paths';
+import { identifyStroke, type BrushForm } from './brush-shape';
+export type { BrushForm };
 import { firstArtOrigin } from '../art/first-art';
 import { PK } from '../gl/particles';
 import type { Renderer } from '../gl/renderer';
@@ -50,7 +54,13 @@ export class Brush {
   /** 本关封印计数（结算用）。 */
   sealed = 0;
 
-  constructor(readonly w: World) {}
+  readonly colors: BrushColors;
+  readonly paths: BrushPaths;
+  lastForm: BrushForm | null = null;
+  constructor(readonly w: World) {
+    this.colors = new BrushColors(w);
+    this.paths = new BrushPaths(w);
+  }
 
   /** 玩家移动先于笔迹更新，按下的首帧也要把方向交给画笔。 */
   get steering(): boolean {
@@ -286,6 +296,8 @@ export class Brush {
       if (s.t < (s.brief ? .85 : 1.6)) this.stamps[stw++] = s;
     }
     this.stamps.length = stw;
+    this.colors.update(realDt, this.w.dt);
+    this.paths.update(this.w.dt);
   }
 
   private canStart(): boolean {
@@ -652,8 +664,24 @@ export class Brush {
     }
     if (slashed) w.ui.popup(pts[(n - 1) * 2], pts[(n - 1) * 2 + 1] - 30, `斩 ×${slashed}`, 'chain');
     // 成墙时连同压感交给墨墙，只渲染一份笔迹。
-    if (!loops.length && !w.trial && w.riposte.wall(pts, bb, spds, pools)) this.strokes.pop();
+    const madeRiposteWall = !loops.length && !w.trial && w.riposte.wall(pts, bb, spds, pools);
+    if (madeRiposteWall) this.strokes.pop();
     w.mantra.aimStroke(pts, hitSet, loops);
+    this.lastForm = !loops.length ? identifyStroke(pts) : null;
+    // 在常态杂兵战且未触发泼墨接招时，叠加 dev 三色执笔持续体与横/竖笔法（保留首领机制与试炼的精确结算）。
+    if (!w.trial && !w.bridge?.waiting && !w.nine && !w.fightingBoss && !w.stageSealed && !w.mantra.strokeLink && pts.length >= 4) {
+      const cast = this.colors.cast(pts);
+      if (this.lastForm === '横') {
+        this.colors.wall(pts, cast);
+      } else if (this.lastForm === '竖') {
+        this.paths.spear(pts, cast);
+      } else if (!madeRiposteWall && hitSet.size && cast.color === 'red') {
+        for (const e of hitSet) if (!e.dead && !this.colors.boss(e)) this.colors.burn(e, cast);
+      } else if (!madeRiposteWall && hitSet.size >= 2 && cast.color === 'purple') {
+        const normals = [...hitSet].filter(e => !e.dead && !this.colors.boss(e));
+        if (normals.length) this.colors.network(normals, cast);
+      }
+    }
     // 一笔圈中领队时，当笔也能接住刚落下的令。
     w.nine?.collectOrder(pts,loops);
     w.progression.onBrushRelease(pts, credit, erased + sealedBullets, sealedEnemies, loops, cut);
@@ -672,6 +700,8 @@ export class Brush {
       const u = s.t / s.dur;
       inkStroke(r.ribbonInk, s.pts, s.spds, 1 - u, Math.min(1, u * 4), false, false, s.pools);
     }
+    this.colors.draw();
+    this.paths.draw();
     if (this.active) inkStroke(r.ribbonTop, this.pts, this.spds, 1, 0, false, trial?.ready, this.pools);
     if (this.active && this.pts.length >= 12) {
       const anchor = closingPoint(this.pts);
@@ -708,6 +738,9 @@ export class Brush {
   clear(): void {
     this.intercept=undefined;
     this.graceCooldown = 0;
+    this.lastForm = null;
+    this.colors.clear();
+    this.paths.clear();
     this.sawWetCut = false;
     this.pointer = null;
     this.active = false;

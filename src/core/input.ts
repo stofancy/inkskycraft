@@ -9,7 +9,8 @@ const KEYMAP: Record<string, Action[]> = {
   KeyX: ['bomb', 'back'], KeyK: ['bomb'],
   KeyC: ['brush'], KeyL: ['brush'],
   KeyV: ['weapon'], Tab: ['weapon'],
-  KeyE: ['guard'], KeyF: ['move'], KeyU: ['move'],
+  KeyE: ['guard'], KeyF: ['move'], KeyU: ['move'], KeyR: ['roll'],
+  KeyT: ['skill1'], KeyY: ['skill2'], KeyG: ['skill3'], KeyH: ['skill4'], KeyB: ['skill5'],
   ShiftLeft: ['focus'], ShiftRight: ['focus'],
   Escape: ['pause', 'back'], KeyP: ['pause'], Backspace: ['back'],
 };
@@ -24,7 +25,10 @@ const DIRECT_MOVE: Record<string, MoveShortcut> = {
 };
 interface MovePress { id?: MoveShortcut; axisX: number; axisY: number }
 
-const ACTIONS: Action[] = ['up', 'down', 'left', 'right', 'shoot', 'bomb', 'brush', 'focus', 'weapon', 'move', 'guard', 'pause', 'confirm', 'back'];
+const ACTIONS: Action[] = [
+  'up', 'down', 'left', 'right', 'shoot', 'bomb', 'brush', 'focus', 'weapon', 'move', 'guard', 'roll',
+  'skill1', 'skill2', 'skill3', 'skill4', 'skill5', 'pause', 'confirm', 'back',
+];
 
 /** 按标准手柄键位编号排列。 */
 const PAD_MAP: readonly (readonly Action[])[] = [

@@ -1,7 +1,8 @@
 import { EFFECTS, MUSIC_MAP, MUSIC_MATERIALS, SFX_MATERIALS, TAKE_IDS, VOICE_EVENTS, type Effect } from './materials';
 import { focusCue, type Graph } from './engine';
 import { SoundDirector, yieldTo } from './sfx';
-import type { MusicId, Sfx, SoundOptions } from '../types';
+import { DialogueVoice } from './dialogue-voice';
+import type { DialogueVoiceState, MusicId, Sfx, SoundOptions } from '../types';
 import { publicURL } from '../core/assets';
 
 interface Deck {
@@ -41,6 +42,7 @@ export class SampleAudio {
   private readonly actionBus: GainNode;
   private voice?: AudioBufferSourceNode;
   private voiceGain?: GainNode;
+  private dialogueVoice?: DialogueVoice;
   private brush?: { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; pressure: number };
   private oars?: { src: AudioBufferSourceNode; gain: GainNode };
   private sequence: Record<string, number> = {};
@@ -79,6 +81,29 @@ export class SampleAudio {
       }
     };
     await Promise.all(Array.from({ length: 6 }, worker));
+  }
+
+  private ensureDialogue(enabled: boolean): DialogueVoice {
+    if (!this.dialogueVoice) {
+      this.dialogueVoice = new DialogueVoice(
+        this.G.ctx, this.G.heroBus, enabled,
+        playing => focusCue(this.G, playing ? 12 : 0, playing ? .46 : 1, 'voice'),
+        (event, material) => this.record(event, material),
+      );
+    } else this.dialogueVoice.setEnabled(enabled);
+    return this.dialogueVoice;
+  }
+
+  playDialogue(id: string, text: string, enabled = true): DialogueVoiceState | null {
+    return this.ensureDialogue(enabled).play(id, text);
+  }
+
+  prefetchDialogue(lines: readonly { id: string; text: string }[], enabled = true): void {
+    this.ensureDialogue(enabled).prefetch(lines);
+  }
+
+  stopDialogue(): void {
+    this.dialogueVoice?.stop();
   }
 
   private record(event: string, material: string) {
@@ -251,6 +276,7 @@ export class SampleAudio {
   }
 
   stopVoice() {
+    this.dialogueVoice?.stop();
     if (!this.voice) return;
     const t = this.G.ctx.currentTime;
     this.voiceGain?.gain.setTargetAtTime(0, t, .004);

@@ -12,7 +12,8 @@ export type MoveId = 'guard' | 'cut' | 'dash' | 'assist' | 'counter';
 
 export type Action =
   | 'up' | 'down' | 'left' | 'right'
-  | 'shoot' | 'bomb' | 'brush' | 'focus' | 'weapon' | 'move' | 'guard'
+  | 'shoot' | 'bomb' | 'brush' | 'focus' | 'weapon' | 'move' | 'guard' | 'roll'
+  | 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5'
   | 'pause' | 'confirm' | 'back';
 
 export interface InputState {
@@ -20,6 +21,8 @@ export interface InputState {
   down(a: Action): boolean;
   /** 本帧刚按下（边沿触发）。 */
   pressed(a: Action): boolean;
+  /** 可选：消费输入缓冲。 */
+  consume?(a: Action): void;
   /** 模拟摇杆或方向键合成的轴，-1..1。 */
   readonly axisX: number;
   readonly axisY: number;
@@ -138,9 +141,27 @@ export interface HudState {
   freeBridge?: boolean;
   bombBlocked?: boolean;
   growth?: { brush: number; bomb: number; talents: number };
+  inkScore?: Record<WeaponColor, number>;
+  skills?: SkillSlot[];
+  rollCharges?: number;
   combo?: string;
   activeMoves?: { feedback: string; history: string; quickId?: string; guardPending?: boolean; moves: { id: string; name: string; input: string; cost: number; cooldown: number; available: boolean }[] };
   challenge?: { title: string; hint: string; action: 'bomb' | 'focus'; remaining: number; duration: number } | null;
+}
+
+export interface SkillSlot {
+  id: string;
+  name: string;
+  key: string;
+  icon: string;
+  cooldown: number;
+  cooldownMax: number;
+  ready: boolean;
+  visible: boolean;
+  active: number;
+  value?: string;
+  fill?: number;
+  unlocking?: boolean;
 }
 
 export interface StageResult {
@@ -229,15 +250,23 @@ export interface UIEvents {
   onSettingsChange(s: Settings): void;
   onDifficultyChange(d: 'easy' | 'normal' | 'hard'): void;
   onChoice?(id: string): void;
+  onDialogueSound?(): void;
+  onDialogueStop?(): void;
   /** 让音频播放菜单音效。 */
   onMenuSound(kind: 'move' | 'ok' | 'back'): void;
 }
 
 export interface Rect { x: number; y: number; w: number; h: number }
 
+export interface DialogueVoiceState {
+  id: string;
+  state: 'loading' | 'playing' | 'ended' | 'stopped' | 'silent';
+}
+
 /** 通讯角色；某表情没有立绘时使用 portrait。 */
 export interface DialogueActor {
   name: string;
+  identity?: string;
   portrait?: string;
   expressions?: Record<string, string>;
 }
@@ -260,6 +289,11 @@ export interface GameUI {
   caption(speaker: string, text: string, duration: number): void;
   /** 角色通讯，duration 秒；省略时为 4 秒。 */
   say(actor: string | DialogueActor, expression: string, text: string, duration?: number): void;
+  /** 暂停式立绘剧情对白面板（dev 迁移）。 */
+  dialogue?(actor: DialogueActor, expression: string, text: string, lineId: string, memory: boolean, onDone: () => void, onSkip: () => void): void;
+  dialogueClose?(): void;
+  dialogueTick?(dt: number, input: InputState): void;
+  dialogueActive?(): boolean;
 }
 
 // ---------------------------------------------------------------- 音频
@@ -274,7 +308,7 @@ export type Sfx =
   | 'mantra_swell' | 'mantra_drop' | 'mantra_metal' | 'mantra_thunder'
   | 'bomb' | 'bomb_red' | 'bomb_blue' | 'bomb_purple'
   | 'brush_start' | 'brush_release' | 'bullet_time' | 'slash' | 'seal'
-  | 'roar' | 'ricochet' | 'rush' | 'plank' | 'safe' | 'lamp' | 'festival'
+  | 'roar' | 'ricochet' | 'rush' | 'roll' | 'plank' | 'safe' | 'lamp' | 'festival'
   | 'metamorph_dive' | 'metamorph_wings' | 'ending_oars'
   | `line:${'bridge' | 'cross' | 'clear' | 'return' | 'tow' | 'city'}`
   | 'counter_success' | 'counter_fail' | 'skill_unlock'
@@ -285,8 +319,13 @@ export type Sfx =
   | `move:${MoveId}`;
 
 export type MusicId =
-  | 'title' | 'stage1' | 'stage2' | 'stage3' | 'raid' | 'paper' | 'edict' | 'ashes' | 'race'
-  | 'boss' | 'mirage' | 'kun' | 'finalboss' | 'clear' | 'gameover' | 'ending';
+  | 'title' | 'stage1' | 'stage1b' | 'stage2' | 'stage3' | 'stage4'
+  | 'raid' | 'paper' | 'edict' | 'ashes' | 'race'
+  | 'boss' | 'boss-zhilong' | 'boss-tongque-2' | 'boss-shen' | 'boss-shen-2'
+  | 'boss-leigong' | 'boss-leigong-2' | 'boss-kun' | 'boss-peng' | 'boss-clear'
+  | 'mirage' | 'kun' | 'finalboss'
+  | 'interlude' | 'rest' | 'fall' | 'warning'
+  | 'clear' | 'gameover' | 'ending';
 
 export interface BeatInfo {
   /** 当前小节内的拍位置（整数拍 + 小数）。 */
@@ -310,6 +349,10 @@ export interface GameAudio {
   setSlowmo(amount: number): void;
   /** 执笔循环音效：active=false 停止，speed 为笔尖速率（像素/秒）。 */
   setBrushLoop?(active: boolean, speed?: number): void;
+  /** 剧情对白中文配音（dev 282 条实录对白）。 */
+  playDialogue?(id: string, text: string): DialogueVoiceState | null;
+  prefetchDialogue?(lines: readonly { id: string; text: string }[]): void;
+  stopDialogue?(): void;
   setVolumes(master: number, music: number, sfx: number, voiceEnabled?: boolean): void;
   beat(): BeatInfo;
 }

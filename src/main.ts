@@ -51,6 +51,8 @@ async function boot(): Promise<void> {
     onChoice: (id: string) => game?.onChoice(id),
     onDifficultyChange: (d: 'easy' | 'normal' | 'hard') => game?.onDifficultyChange(d),
     onSettingsChange: (s: typeof settings) => game?.onSettingsChange(s),
+    onDialogueSound: () => audio.sfx('menu_ok', { vol: .45 }),
+    onDialogueStop: () => audio.stopDialogue?.(),
     onMenuSound: (k: 'move' | 'ok' | 'back') => game?.onMenuSound(k),
   };
   ui.mount(uiRoot, events);
