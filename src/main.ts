@@ -85,11 +85,11 @@ async function boot(): Promise<void> {
   if (q.has('stage')) unlock();
 
   const extraSprites = import.meta.env.MODE !== 'offline' && q.get('pipeline') === '1' ? (await import('./art/sprites_pipeline')).PIPELINE_SPRITES : undefined;
-  // 试点期间把版本写在标题页角落，换机器试玩时一眼能对上是哪一版。
+  // 把版本写在标题页角落，换机器试玩或反馈问题时一眼能对上是哪一版。
   if (typeof __INK_REVISION__ === 'string') {
     const tag = document.createElement('div');
     tag.style.cssText = 'position:fixed;left:8px;bottom:6px;z-index:99;font:12px sans-serif;color:#cfe;opacity:.75;pointer-events:none';
-    tag.textContent = '纸龙试点 ' + __INK_REVISION__;
+    tag.textContent = '版本 ' + __INK_REVISION__;
     document.body.append(tag);
     setInterval(() => { tag.hidden = !!game && game.state !== 'title'; }, 500);
   }
