@@ -1,5 +1,3 @@
-import { LEIGONG_SPRITES } from './leigong';
-import { KUNPENG_SPRITES } from './kunpeng';
 import type { SpriteDef } from './types';
 import {
   PAL, TONE, poly, sym, ell, rrect, ngon, body, scales, rivetLine, rivetRing, seamLine,
@@ -182,6 +180,4 @@ export const STAGE3_SPRITES: SpriteDef[] = [
   { id: 'e_drum', w: 64, h: 64, radius: 22, draw: drawDrumDrone, glow: glowDrumDrone },
   { id: 'e_lancer', w: 46, h: 76, radius: 14, draw: drawLancer, glow: glowLancer },
   { id: 'e_wingfort', w: 180, h: 130, radius: 55, draw: drawWingfort, glow: glowWingfort, anchors: { gun1: WF_GUNS[0], gun2: WF_GUNS[1], gun3: WF_GUNS[2], gun4: WF_GUNS[3] } },
-  ...LEIGONG_SPRITES,
-  ...KUNPENG_SPRITES,
 ];

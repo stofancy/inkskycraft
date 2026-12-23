@@ -22,10 +22,6 @@ interface Chain {
 
 // 两翼各撑一回青帆。船甲不足一半时，用余下桥板补一面。
 export const cloudWings = (armor:number) => armor>=50 ? 2 : 1;
-export const canopyWidth = (age:number) => 109*Math.sin(Math.PI/2*clamp(age/.74,0,1));
-export function underCanopy(p:G['player'], x:number, y:number, age:number) {
-  return p.alive && p.y>y+55 && Math.abs(p.x-x)<=canopyWidth(age);
-}
 export const CREW_ROLES = ['工头','老翁','少年'] as const;
 
 // 桥工按过桥时的红、绿、蓝衣辨认。旧进度只记人数，仍按原来的过桥顺序登船。

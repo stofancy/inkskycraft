@@ -102,21 +102,15 @@ export interface ChapterPath {
   bridgeCrew?: number;
   paper?: { clawHp: number[] };
   cloudShip?: { armor: number; release: 'swift' | 'free' | 'delayed' };
-  sparrowWingHp?: number[];
   lane?: 'shelter' | 'bounty' | 'open';
   riverSeals?: number;
   riverLamp?: number;
-  pagodaBank?: number;
   escort?: { stretch: number; side: number };
-  shellExit?: number;
-  dock?: number;
-  skySeal?: number;
-  brokenWings?: boolean[];
 }
 
 export interface G {
-  /** 只由限时结束后仍需操作的机关开启，补救结束时调用返回的回调。 */
-  readonly journal?: { beginRecovery(): (() => void) | undefined; event(label: string): void };
+  /** 战报。 */
+  readonly journal?: { event(label: string): void };
   readonly chapterPath: ChapterPath;
   /** 关卡已进行时间（秒）。 */
   readonly t: number;
@@ -209,7 +203,6 @@ export interface G {
   growthChoice(slot:number): Co;
   /** 限时反制，新按下生效；不会消耗常规泼墨库存。 */
   rescue(kind: 'cut' | 'seal' | 'bridge'): Generator<unknown, boolean, unknown>;
-  sealTarget(target: Enemy, title: string, hint: string): Generator<unknown, boolean, unknown>;
   challenge(opts: ChallengeOpts): Generator<unknown, boolean, unknown>;
   /** 已预告的风/潮/吸力场，仅改变移动，不直接造成伤害。 */
   force(opts: ForceOpts): void;

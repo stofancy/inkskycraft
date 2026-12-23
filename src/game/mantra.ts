@@ -95,7 +95,7 @@ function letters(w: World, timing: readonly number[]): Letter[] {
 /** 连击只延伸到活着的普通敌机。机关、任务目标、首领和挂件都沿用原判定。 */
 function canLink(e: Enemy): boolean {
   return e.hp > 0 && !e.def.boss && !e.phaseLock && !e.parent && !e.data.paperOwner && e.data.linkTo == null &&
-    e.data.contentRole === 'normal' && !e.data.cue && !e.data.objective && !e.data.disabled;
+    e.data.contentRole === 'normal' && !e.data.cue && !e.data.disabled;
 }
 type Col3 = [number, number, number];
 interface Theme {

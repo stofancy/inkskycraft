@@ -99,7 +99,7 @@ async function load(nextMode: typeof mode): Promise<void> {
             };
           }
           if(mode==='hits'){
-            const target=w.spawn({sprite:'b_sparrow_body',hp:1e8,noCollide:true},450,330);
+            const target=w.spawn({sprite:'b_devourer',hp:1e8,noCollide:true},450,330);
             target.scaleX=2.7;target.scaleY=1.4;
             const small=[220,450,680].map(x=>w.spawn({sprite:'e_hornet',hp:1e8,noCollide:true},x,670));
             for(let i=0;i<3;i++){w.shoot(340+i*140,300,0,0,{color:'magenta'});w.shoot(250+i*230,690,0,0,{color:'magenta'});}
@@ -120,12 +120,7 @@ async function load(nextMode: typeof mode): Promise<void> {
           w.player.x = 450; w.player.y = 830;
           w.player.weapon = weapon; w.player.power = power;
           game.debug.god = false; w.player.invuln = 0;
-          const target = w.spawn({sprite:['b_sparrow_body','b_mirage_body','b_peng_body'][stage-1],hp:50000,noCollide:true,radius:95,explosion:'xl'},450,350);
-          if (stage === 1 || stage === 3) {
-            const wing = { sprite: stage === 1 ? 'b_sparrow_wing' : 'b_peng_wing', hp: 50000, noCollide: true };
-            w.attach(target, wing, 'wingL');
-            w.attach(target, wing, 'wingL', { mirror: true });
-          }
+          const target = w.spawn({sprite:'b_devourer',hp:50000,noCollide:true,radius:95,explosion:'xl'},450,350);
           target.data.weakWeapon = weapon; target.data.weakLabel = '演出靶机';
           const ui = win.document.querySelector<HTMLElement>('#ui');
           if (ui) ui.style.display = 'none';

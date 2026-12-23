@@ -84,7 +84,6 @@ class PengBattle implements BossActor {
     e.invulnerable=true;
     this.glide.place(450,250);
     this.rig.x=450; this.rig.y=250; this.rig.loom=HOVER;
-    for(const n of w.liveEnemies()) if(n.data.kunShell) w.remove(n);
     for(const side of SIDES) for(const at of [.8,1.7]) {
       const n=g.attach(e,Node,[0,0],{followRot:false});
       n.data.staged=true; n.invulnerable=true;

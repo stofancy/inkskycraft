@@ -6,15 +6,12 @@ import { drawCommandSeal, drawNineGuide } from '../art/nine-guide';
 import { drawRaceHud } from './lantern-race';
 import { drawConvoy } from '../art/convoy';
 import { drawPaperBattle } from '../art/paper-battle';
-import { drawWrit } from '../art/hand-scroll';
 import { drawStoneChoice } from '../art/mountain-stone';
 import { drawFirstArt, firstArtLesson } from '../art/first-art';
-import { drawDivePost, drawFeatherRain, drawSwordSweep } from '../art/sword-sweep';
 import { drawCommand } from '../art/command';
 import { drawRiverEncounter } from '../art/river-boss';
 import { drawInkLock } from '../art/ink-lock';
-import { drawFinale } from '../art/finale';
-import { drawStormCue, drawWingSeal } from '../art/storm';
+import { drawStormCue } from '../art/storm';
 import { clamp, TAU } from '../core/math';
 import { BANKS, DECK, type InkTrial } from '../game/ink-trial';
 import type { Enemy } from '../game/enemy';
@@ -22,7 +19,7 @@ import type { World } from '../game/world';
 
 type Ctx = CanvasRenderingContext2D;
 const gold = '#ffdb80', white = '#fff4d2', ink = '#132920', jade = '#87ffe1';
-const success = { cut: '铜锁已断', seal: '紫弹化金', bridge: '桥已接通', boss: '封印落定' };
+const success = { cut: '铜锁已断', seal: '紫弹化金', bridge: '桥已接通' };
 
 function circle(c: Ctx, x: number, y: number, r: number, color: string, width = 0) {
   c.beginPath();
@@ -145,15 +142,11 @@ function replyCue(c: Ctx, w: World) {
 
 function heading(c: Ctx, s: InkTrial, w: World) {
   const done = s.resolved >= 0, arrived = s.crossing >= 1;
-  const final = s.target?.data.bodyPhase === 'final';
-  const title = !done ? s.title : s.finale === 'wings' ? '双翼重连' : s.finale === 'names' ? '封条已破' :
-    final ? '双翼缚定' : arrived ? '三人平安上岸' :
+  const title = !done ? s.title : arrived ? '三人平安上岸' :
     s.kind === 'bridge' && s.construction < 1 ? '墨迹成桥' : success[s.kind];
-  const compact = w.r.playCss.w > innerWidth * .8;
-  const y = s.target ? (compact ? (final ? 952 : 790) : 90) : 255;
+  const y = 255;
   wash(c, y, 137, 820);
-  const glyph = s.finale === 'wings' ? '接' : s.finale === 'names' ? '还' :
-    s.kind === 'cut' ? '斩' : s.kind === 'bridge' ? '渡' : '封';
+  const glyph = s.kind === 'cut' ? '斩' : s.kind === 'bridge' ? '渡' : '封';
   const x = 450 - title.length * 23 - 35;
   c.save();
   c.translate(x, y - 26); c.rotate(-.09);
@@ -164,28 +157,22 @@ function heading(c: Ctx, s: InkTrial, w: World) {
   text(c, title, 483, y - 25, 45, gold, true);
   let line = s.instruction;
   if (done) {
-    if (s.finale === 'wings') line = '晨光回到了铜雀胸口';
-    else if (s.finale === 'names') line = '船家和师父都能回家了';
-    else if (final) line = w.rescued ? '天城停坠 · 下城亮起 ' + w.rescued + ' 条街的灯火' : '天城停住了，云海重见天光';
-    else if (s.assisted) line = '老盾代笔 · ' + (arrived ? '大家都回来了' : '这次我来，你看着桥工');
+    if (s.assisted) line = '老盾代笔 · ' + (arrived ? '大家都回来了' : '这次我来，你看着桥工');
     else if (arrived) line = '桥工送来补给  ·  泼墨 ' + w.player.bombs + ' / 7';
     else if (s.kind === 'bridge') line = s.construction < 1 ? '木板沿着你的笔迹铺开' : '桥工正在过桥';
-    else line = s.kind === 'cut' ? '锁链松了，前面就是断桥' :
-      s.kind === 'seal' ? '弹群散了，还得把断桥接上' : '核心归位';
+    else line = s.kind === 'cut' ? '锁链松了，前面就是断桥' : '弹群散了，还得把断桥接上';
   }
   text(c, line, 450, y + 35, 30, white);
   if (done) return;
 
   const held = w.brush.active, pad = w.input.device === 'gamepad';
   const error = s.errorUntil > s.elapsed;
-  const loop = s.kind === 'boss' || s.kind === 'seal';
-  const controls = s.linked ? (w.input.device === 'touch' ? '一指沿金线划过，再松手' :
-    pad ? '按住 RT，连起三处后松手' : '沿金线拖画，或按住 C，连好再松手') :
-    w.input.device === 'touch' ? '在战场上拖画，松手落笔' :
+  const loop = s.kind === 'seal';
+  const controls = w.input.device === 'touch' ? '在战场上拖画，松手落笔' :
     loop ? (pad ? '松开摇杆，按住 RT 描圈，合拢后松手' : '鼠标画圈，或只按住 C，圈合拢再松手') :
     pad ? '按住 RT，摇杆运笔，画完松开' : '鼠标拖画，或按住 C 用方向键运笔';
-  const feedback = w.brush.tracing && !s.ready ? (s.linked ? '继续按住，等金线接通' : '继续按住，等圈合拢') : held || error ? s.hint : controls;
-  const low = final && compact ? 1145 : s.target || s.kind === 'cut' ? 962 : 937;
+  const feedback = w.brush.tracing && !s.ready ? '继续按住，等圈合拢' : held || error ? s.hint : controls;
+  const low = s.kind === 'cut' ? 962 : 937;
   wash(c, low, 62, 812);
   text(c, feedback, 450, low + 1, held || error ? 32 : 28,
     held && s.ready ? jade : error ? '#ffb498' : white, true);
@@ -274,11 +261,9 @@ function demonstration(c: Ctx, s: InkTrial, w: World) {
   }
   c.restore();
   if (!cut) {
-    if (s.kind === 'seal') {
-      circle(c, s.x, s.y, 32, '#8c2786a3');
-      circle(c, s.x, s.y, 23, '#ffd3fa', 3);
-      circle(c, s.x, s.y, 12, '#fff1ee');
-    }
+    circle(c, s.x, s.y, 32, '#8c2786a3');
+    circle(c, s.x, s.y, 23, '#ffd3fa', 3);
+    circle(c, s.x, s.y, 12, '#fff1ee');
     circle(c, s.x, s.y, 51 + 5 * Math.cos(t * 5), '#ffe598cf', 3);
   }
 }
@@ -287,7 +272,7 @@ function cursor(c: Ctx, w: World, s: InkTrial) {
   const { pts, active } = w.brush;
   if (!active) return;
   const color = s.ready ? jade : gold;
-  if (s.kind === 'boss' || s.kind === 'seal') circle(c, pts[0], pts[1], 24, white, 4);
+  if (s.kind === 'seal') circle(c, pts[0], pts[1], 24, white, 4);
   const x = pts[pts.length - 2], y = pts[pts.length - 1];
   circle(c, x, y, 12, ink);
   circle(c, x, y, 9, color, 4);
@@ -349,14 +334,6 @@ function drawGate(c: Ctx, w: World, gate: Enemy) {
 function fieldCue(c: Ctx, e: Enemy, w: World) {
   if (e.data.cue === 'nine') return drawNineGuide(c,w,e);
   if (e.data.cue === 'paper') return drawPaperBattle(c, w, e);
-  if (e.data.cue === 'writ') return drawWrit(c, w, e.data.writ);
-  if (e.data.cue === 'featherRain') {
-    const hilt = w.enemies.find(n => !n.dead && n.data.cue === 'swordSweep');
-    if (hilt) drawSwordSweep(c, w, hilt);
-    return drawFeatherRain(c, w, e, hilt);
-  }
-  if (e.data.cue === 'swordSweep') return drawSwordSweep(c, w, e);
-  if (e.data.cue === 'divePost') return drawDivePost(c, w, e);
   if (e.data.cue === 'convoy') return drawConvoy(c, w, e);
   if (e.data.cue === 'stoneChoice') return drawStoneChoice(c, w, e);
   if (e.data.cue === 'gate') return drawGate(c, w, e);
@@ -622,7 +599,7 @@ export class InkGuide {
     const s = w.trial, rescue = w.player.deathbombT > 0;
     // 收起施法中的操作提示，保留仍在计时的救援与竞渡。
     const cue = playing && !rescue && !s && !w.bridge ? w.enemies.find(e => !e.dead &&
-      !w.mantra.cast && (e.data.cue || e.data.bodyPhase === 'revoke') &&
+      !w.mantra.cast && e.data.cue &&
       (e.data.cue !== 'castOff' || e.data.escortTarget || w.t-e.data.savedAt < 1.3)) : undefined;
     // 两排车共用一次示范。出招成功就收起整层，后排入场时不能重新挂出空画布。
     const mark = !w.player.alive && w.player.respawnT>.2 && w.player.respawnT<1.35 && w.lastImpact;
@@ -684,18 +661,12 @@ export class InkGuide {
       if (guide) replyLine(c,w,guide,true,false);
       return;
     }
-    c.fillStyle = s.target ? '#09171344' : '#fae6b51a';
+    c.fillStyle = '#fae6b51a';
     c.fillRect(0, 0, 900, 1200);
     // 落笔后桥工走到前景。玩家即使停在桥面，也不会遮住被救的人。
     if (s.kind === 'bridge' && s.resolved >= 0) drawRescueBridge(c, w.real, s.construction, s.crossing, s.stroke, s.reverse);
     if (s.kind === 'cut') drawInkLock(c, s.elapsed, s.resolved);
-    if (s.linked) {
-      drawFinale(c, s, w);
-    } else if (s.resolved < 0) {
-      demonstration(c, s, w);
-    } else if (s.target?.data.bodyPhase === 'final') {
-      drawWingSeal(c, s, w.brush.released);
-    }
+    if (s.resolved < 0) demonstration(c, s, w);
     heading(c, s, w);
     if (s.resolved < 0) cursor(c, w, s);
   }

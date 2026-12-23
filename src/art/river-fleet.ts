@@ -6,7 +6,7 @@ import { BOARD_RADIUS, ESCORT_TIME, FERRY, MOORING, type LanternRun } from '../s
 import { GATE, type ShoalRun } from '../stages/stage2_chase';
 import { FLOAT_RADIUS, type Haul } from '../stages/stage2_haul';
 import { drawBearer, drawBounty, drawCrossing, drawPassage } from './river-fork';
-import { brushStroke, cueClock, pathFrom } from './style';
+import { brushStroke, pathFrom } from './style';
 
 type Ctx = CanvasRenderingContext2D;
 type Marker = (x: number, y: number, value: string, color: string) => void;
@@ -61,11 +61,6 @@ function moored(c: Ctx, e: Enemy, w: World, label: Marker, arrow: Arrow) {
     c.setLineDash([8,11]); stroke(c,guide,silk,4); c.setLineDash([]);
     brushStroke(c,[[x,y-78],[x,(tip+y-78)/2],[x,tip-5]],.85,8,gold);
     arrow(x,tip,Math.PI/2,gold);
-  }
-  if (e.data.braces) {
-    const near = Math.abs(w.player.x - x) < 94 && Math.abs(w.player.y - (y - 124)) < 90;
-    cueClock(c, x, near ? y + 124 : y - 124, e.data.remaining, gold);
-    return;
   }
   label(x,y-135,ready ? '松手放船' : '划断紫缆',ready ? jade : silk);
 }
@@ -370,7 +365,7 @@ function shoal(c: Ctx, run: ShoalRun, w: World, label: Marker, arrow: Arrow) {
   c.fill();
 }
 
-export function drawPaperKite(c: Ctx, x: number, y: number, angle: number, u: number) {
+function drawPaperKite(c: Ctx, x: number, y: number, angle: number, u: number) {
   c.save(); c.translate(x, y); c.rotate(angle + Math.PI/2);
   for(const d of [-1,1]) {
     const span=d*(21+5*Math.sin(u*TAU*2));

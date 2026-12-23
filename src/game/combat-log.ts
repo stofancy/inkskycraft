@@ -10,7 +10,6 @@ export const hitNames = {
   disarm: '拆件', relief: '援雷',
 } as const;
 export type HitKind = keyof typeof hitNames;
-const pairNames = new Map([['hammer','雷锤'],['eye','鲲眼'],['fin','鱼鳍'],['wing','鹏翼']]);
 export interface CombatKit {
   weapon: WeaponColor;
   power: number;
@@ -152,7 +151,6 @@ export class CombatJournal {
   private nextSave = 0;
   private lastAction = '';
   private stageKills = 0;
-  private partHits = new Map<Enemy, BarLog['damage']>();
   private readonly w: World;
   constructor(w: World) { this.w = w; }
 
@@ -227,17 +225,9 @@ export class CombatJournal {
     this.bar = { boss:boss.def.boss?.name ?? boss.def.name ?? boss.def.sprite, phase:boss.data.phase, name,
       hp:boss.maxHp, remaining:boss.hp, seconds:0, inputSeconds:0, kit:loadout(this.w), result:'active',
       events:[], damage:{} };
-    if (boss.data.offer) {
-      this.bar.offer = true;
-      this.bar.hp = this.bar.remaining = 0;
-    }
     this.run.bars.push(this.bar);
     if (this.run.bars.length > 60) this.run.bars.shift();
     this.save();
-  }
-
-  objective(hp: number) {
-    if (this.bar) this.bar.remaining = this.bar.hp = hp;
   }
 
   event(label: string) {
@@ -266,37 +256,9 @@ export class CombatJournal {
     this.note(school[this.w.player.weapon] + (rescue ? ' · 决死泼墨' : ' · 泼墨'));
   }
 
-  // 雷鼓、三垣各阵眼和水路锁具按各自血量折算到主血条。未登记的挂件不算。
-  hitPart(part: Enemy, kind: HitKind, amount: number) {
-    const parts: Enemy[] | undefined = this.boss?.data.combatTargets;
-    if (!this.bar || !(amount > 0)) return;
-    if (parts?.includes(part)) {
-      const total = parts.reduce((n,p) => n + p.maxHp, 0);
-      if (total > 0) this.hit(kind, amount * this.bar.hp / total);
-    } else if (part.parent === this.boss && (pairNames.has(part.data.bodyPhase) || part.data.bodyPhase === 'sparrow')) {
-      // 独立部件的损伤只进明细，拆掉时再按实际反噬记入主血条。
-      let hits = this.partHits.get(part);
-      if (!hits) this.partHits.set(part, hits = {});
-      hits[kind] = (hits[kind] ?? 0) + amount;
-    }
-  }
-
-  breakPart(part: Enemy, loss: number) {
-    const sparrow = part.data.bodyPhase === 'sparrow';
-    const name = sparrow ? part.data.weakLabel : pairNames.get(part.data.bodyPhase);
-    if (!name || !this.bar || part.parent !== this.boss || !(loss > 0)) return;
-    // 实际掉多少记多少，不把整条血按最后一击归给某一把武器。
-    const hits = this.partHits.get(part);
-    const detail = hits ? (Object.keys(hits) as HitKind[]).map(k=>hitNames[k]+' '+hundredth(hits[k]!)).join('、') : '';
-    this.partHits.delete(part);
-    // 铜雀在 onDeath 里调用 World.damage，已经扣过一次。其余双侧部件直接改写本体血量。
-    if (!sparrow) this.hit('disarm',loss);
-    this.event('拆掉'+name+' · 本体扣 '+hundredth(loss)+(detail ? ' · 部件受伤 '+detail : ''));
-  }
-
   hit(kind: HitKind, amount: number) {
     const b = this.bar;
-    if (!b || b.offer || !(amount > 0)) return;
+    if (!b || !(amount > 0)) return;
     b.damage[kind] = (b.damage[kind] ?? 0) + amount;
   }
 
@@ -307,25 +269,8 @@ export class CombatJournal {
     this.snapshot();
     b.result = result;
     for (const k of Object.keys(b.damage) as HitKind[]) b.damage[k] = hundredth(b.damage[k]!);
-    this.partHits.clear();
     this.bar = this.boss = undefined;
     this.save();
-  }
-
-  // 阶段已经结算。只另计补救实操，保留限时结束时的余血和各来源。
-  beginRecovery() {
-    const bar = this.run?.bars.at(-1);
-    if (bar?.result !== 'survived' || bar.recovery) return;
-    const recovery: NonNullable<BarLog['recovery']> = { inputSeconds:0, result:'active' };
-    bar.recovery = recovery;
-    this.inputAt = this.elapsed;
-    this.save();
-    return () => {
-      if (recovery.result !== 'active') return;
-      recovery.inputSeconds = hundredth(this.elapsed - this.inputAt);
-      recovery.result = 'completed';
-      this.save();
-    };
   }
 
   private snapshot() {
@@ -333,23 +278,9 @@ export class CombatJournal {
     const b = this.bar;
     b.inputSeconds = hundredth(this.elapsed - this.inputAt);
     b.seconds = hundredth(this.w.t - this.at);
-    if (b.offer) return;
-    const parts: Enemy[] | undefined = this.boss.data.combatTargets;
-    if (parts) {
-      // 同步读取部件，避开主血条晚一帧更新和塔链向上取整。封锁时未打掉的余量单列。
-      const scale = b.hp / parts.reduce((n,p) => n + p.maxHp, 0);
-      let live = 0, bypassed = 0;
-      for (const p of parts) {
-        if (p.dead) bypassed += Math.max(0,p.hp);
-        else live += Math.max(0,p.hp);
-      }
-      b.remaining = hundredth(live * scale);
-      if (bypassed > 0) b.bypassed = hundredth(bypassed * scale);
-      return;
-    }
     b.remaining = hundredth(Math.max(0,this.boss.hp));
-    // 铜雀卸翼、破印等关卡事件会直接改动主血条，不经过普通的命中结算。
-    if (b.result === 'active' && !this.boss.data.objective) {
+    // 关卡事件会直接改动主血条，不经过普通的命中结算。
+    if (b.result === 'active') {
       const other = b.hp - b.remaining - Object.values(b.damage).reduce((n,v)=>n+v,0);
       if (other > .05) this.hit('mechanism',other);
     }
@@ -360,11 +291,6 @@ export class CombatJournal {
     if (!r) return;
     this.trackKit();
     this.snapshot();
-    const recovery = r.bars.at(-1)?.recovery;
-    if (recovery?.result === 'active') {
-      recovery.inputSeconds = hundredth(this.elapsed - this.inputAt);
-      if (r.status !== 'active') recovery.result = 'left';
-    }
     this.nextSave = this.elapsed + 5;
     r.kit = loadout(this.w);
     r.stage = this.w.stageIndex;

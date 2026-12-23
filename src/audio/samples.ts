@@ -292,7 +292,7 @@ export class SampleAudio {
     const { ctx, heroBus } = this.G;
     const t = ctx.currentTime;
     const companion = id.startsWith('companion:');
-    const line = id.startsWith('line:') || id.startsWith('boss:');
+    const line = id.startsWith('line:');
     if (companion) {
       if (this.voice || t < this.G.mixUntil || t - this.lastCompanion < 10 || t - this.lastVoice < 4) return;
     } else if (!line && t - this.lastCompanion > .05 && (this.voice || t - this.lastVoice < 4)) return;

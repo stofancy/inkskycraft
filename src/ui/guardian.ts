@@ -3,12 +3,9 @@ import type { HudState } from '../types';
 
 const scenes = {
   PAPER: ['传招', '纸替身', '纸龙', '每场首领战挡一击　随后一招免墨'],
-  SPARROW: ['晓山', '铜雀', '守晨', '打断翼根，让翼炮停火'],
-  MIRAGE: ['灯河', '蜃', '藏灯', '瞄准双波纹里的实珠'],
-  KUN: ['云垣', '鲲', '衡天', '击破一只眼，停掉一侧光柱'],
 };
 
-/** 以关卡时钟揭画。暂停、慢动作与低帧率下都在首领接近前收卷。 */
+/** 以关卡时钟揭画，暂停与慢动作时跟着停。 */
 export function showGuardian(host: HTMLElement, cue: HudState['arrival']) {
   if (!cue) {
     if (host.dataset.id) {
@@ -34,15 +31,12 @@ export function showGuardian(host: HTMLElement, cue: HudState['arrival']) {
 
 export const GUARDIAN_CSS = `
 .guardian-reveal{position:absolute;inset:0;z-index:8;pointer-events:none;display:grid;place-items:center;
-  --accent:#ffc35d;--row:.6%;--eye-x:53.9%;--eye-y:51%;opacity:var(--cover,0);
+  opacity:var(--cover,0);
   background:linear-gradient(#03060673,#030608dd 52%,#03060735)}
 .guardian-reveal:not([data-id]){display:none}
-.guardian-reveal[data-id=MIRAGE]{--accent:#92f2eb;--row:50%;--eye-x:57.9%;--eye-y:38%}
-.guardian-reveal[data-id=KUN]{--accent:#ffd170;--row:99.25%;--eye-x:56.7%;--eye-y:44.5%}
 .guardian-reveal section{position:relative;width:min(100vw,184vh);aspect-ratio:3.06;overflow:hidden;isolation:isolate;
   box-shadow:0 0 5vw #000;clip-path:inset(0 var(--fold) var(--lift) 0);container-type:inline-size}
-.guardian-paint{position:absolute;inset:0;background:linear-gradient(90deg,#040e17ed 0%,#08131eb0 17%,transparent 47%),
-  url('art/panoramas/guardians.webp') center var(--row)/100% 306%;border-block:1px solid #f4c16b99}
+.guardian-paint{position:absolute;inset:0;border-block:1px solid #f4c16b99}
 .guardian-reveal i{position:absolute;left:var(--eye-x);top:var(--eye-y);width:26%;height:1.6%;transform:translate(-50%,-50%);
   background:linear-gradient(90deg,transparent,var(--accent),white,var(--accent),transparent);mix-blend-mode:screen;
   filter:blur(.12cqw);opacity:var(--glint)}

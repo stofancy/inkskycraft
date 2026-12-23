@@ -114,7 +114,6 @@ done
 | `paper_wind` | 风里先有纸响，随后露出一声兽吼 | `paper_wind`、`paper_open`、`roar`、`paper_cut_2` |
 | `paper_open` 两段 | 纸鳞分三次翻开，最后链扣合拢 | `paper_open`、`paper_cut_2`、`shot_purple`、`hit_armor`、`paper_hook` |
 | `paper_grab` | 链节刮过，落爪后约 90 毫秒接一声短吼 | `paper_grab`、`hit_armor`、`paper_hook`、`roar` |
-| `paper_deed` 两段 | 塔心和鼓心的文书先展卷后落款。卷轴用刷毛、纸片和轴扣，落印用木击、框鼓、手持音条与手铃。 | `brush_start`、`brush_release`、`brush_loop`、`paper_cut_2`、`menu_back`、`plank`、`paper_hook`、`HDrumL`、`sus_D5`、`HB_1` |
 | `paper_stamp` | 框鼓落印，衬以木裂、纸响和锣的尾音 | `paper_stamp`、`bridge_break`、`seal`、`paper_cut_2` |
 
 红羽随齐射发声，水束和雷弧约每两次脉冲接续一段。普通命中、擦甲和撕开弱点分别至少间隔 170、260 和 650 毫秒，连续命中不必松手才会再响。间隔由各类声音独立控制，密集爆裂的尾音不会占掉下一发。落爪时短暂压低战场声，给链扣和短吼留出位置。
