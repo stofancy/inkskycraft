@@ -270,7 +270,7 @@ export class Player {
       this.bank = approach(this.bank, steering ? 0 : inp.axisX, 11, realDt);
       // 选择友印和鲲鹏交接期间没有攻击目标。离场前按下的键也不留给下一段。
       if ((w.bombBlocked && !w.trial && !w.bridge) && inp.pressed('bomb')) inp.consume('bomb');
-      if (!w.bombBlocked && !w.bombLocked && (inp.pressed('bomb') || (inp.buffered?.('bomb', 120) && this.bombT <= 0 && !w.brush.active))) {
+      if (!w.bombBlocked && !w.bombLocked && !w.r.mantraLoading && (inp.pressed('bomb') || (inp.buffered?.('bomb', 120) && this.bombT <= 0 && !w.brush.active))) {
         if (this.bombs > 0 && this.bombT <= 0 && !w.brush.active) {
           inp.consume?.('bomb');
           this.bomb();

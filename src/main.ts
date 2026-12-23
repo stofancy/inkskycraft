@@ -2,6 +2,7 @@
 // 调试参数：?stage=0|1|2|3 直接开始某关（0 为引擎测试关）  god=1 无敌  power=1..8
 //   weapon=red|blue|purple  autofire=1 自动射击  bot=1 自动移动  skip=秒 快进关卡脚本
 //   diff=easy|normal|hard 覆盖难度（默认读 localStorage，缺省为普通）
+import { bootScreen } from './ui/boot';
 import { createAudio } from './audio/index';
 import { Input } from './core/input';
 import { loadSettings } from './core/settings';
@@ -9,6 +10,8 @@ import { Game, type DebugOpts } from './game/game';
 import { Renderer } from './gl/renderer';
 import { createUI } from './ui/index';
 import { TouchControls } from './ui/touch';
+
+declare const __INK_REVISION__: string;
 
 const q = new URLSearchParams(location.search);
 const debug: DebugOpts = {
@@ -22,13 +25,18 @@ const debug: DebugOpts = {
   diff: q.get('diff') ?? undefined,
 };
 
+let cover: ReturnType<typeof bootScreen>;
+
 async function boot(): Promise<void> {
+  const paper = q.get('paper') === '1' || import.meta.env.VITE_PAPER === '1';
+  cover = bootScreen(paper);
+  cover.progress(.6);
   const canvas = document.getElementById('gl') as HTMLCanvasElement;
   const uiRoot = document.getElementById('ui') as HTMLElement;
   const settings = loadSettings();
   const input = new Input();
   const audio = createAudio();
-  const ui = createUI(q.get('paper') === '1' || import.meta.env.VITE_PAPER === '1');
+  const ui = createUI(paper);
   // 上下文丢失（驱动重置、浏览器冷启动时 GPU 通道重建）后整页重载；5 秒内不重复，避免循环
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); console.warn('WebGL 上下文丢失'); });
   canvas.addEventListener('webglcontextrestored', () => {
@@ -36,13 +44,23 @@ async function boot(): Promise<void> {
     if (Date.now() - last > 5000) { sessionStorage.setItem('inksky.reload', String(Date.now())); location.reload(); }
   });
   const r = new Renderer(canvas);
+  r.quality = settings.quality;
+  r.renderScale = settings.renderScale;
 
   let game: Game | null = null;
+  // 战场还没备齐时先记下玩家的选择，备齐后立即开局。
+  let pending: (() => void) | undefined;
+  const begin = (start: () => void) => {
+    if (r.ready && !loading) return start();
+    pending = start;
+    cover.cover();
+  };
+  let loading = true;
   const events = {
-    onStart: (resume?: import('./game/journey').Journey) => game?.onStart(resume),
-    onRaceStart: () => game?.onRaceStart(),
-    onNineStart: (seed: number) => game?.onNineStart(seed),
-    onTestStart: (options: import('./game/test-options').TestRunOptions) => game?.onTestStart(options),
+    onStart: (resume?: import('./game/journey').Journey) => begin(() => game?.onStart(resume)),
+    onRaceStart: () => begin(() => game?.onRaceStart()),
+    onNineStart: (seed: number) => begin(() => game?.onNineStart(seed)),
+    onTestStart: (options: import('./game/test-options').TestRunOptions) => begin(() => game?.onTestStart(options)),
     onPause: () => game?.onPause(),
     onResume: () => game?.onResume(),
     onQuitToTitle: () => game?.onQuitToTitle(),
@@ -56,7 +74,6 @@ async function boot(): Promise<void> {
     onMenuSound: (k: 'move' | 'ok' | 'back') => game?.onMenuSound(k),
   };
   ui.mount(uiRoot, events);
-  ui.screen('loading', { progress: 0 });
   const touch = navigator.maxTouchPoints > 0 ? new TouchControls(uiRoot.querySelector('.ik')!, input) : null;
   if (touch) r.playInsets = (w, h) => touch.layout(w, h);
   const layout = () => ui.layout(r.playCss, { w: window.innerWidth, h: window.innerHeight - (touch?.bottom ?? 0) });
@@ -68,12 +85,41 @@ async function boot(): Promise<void> {
   if (q.has('stage')) unlock();
 
   const extraSprites = import.meta.env.MODE !== 'offline' && q.get('pipeline') === '1' ? (await import('./art/sprites_pipeline')).PIPELINE_SPRITES : undefined;
-  await r.init(settings, (p) => ui.screen('loading', { progress: p }), extraSprites);
-  layout();
-  console.info('GPU:', r.gpuName());
-
+  // 试点期间把版本写在标题页角落，换机器试玩时一眼能对上是哪一版。
+  if (typeof __INK_REVISION__ === 'string') {
+    const tag = document.createElement('div');
+    tag.style.cssText = 'position:fixed;left:8px;bottom:6px;z-index:99;font:12px sans-serif;color:#cfe;opacity:.75;pointer-events:none';
+    tag.textContent = '纸龙试点 ' + __INK_REVISION__;
+    document.body.append(tag);
+    setInterval(() => { tag.hidden = !!game && game.state !== 'title'; }, 500);
+  }
+  r.resize();
   game = new Game(r, audio, ui, input, settings, debug);
-  (window as unknown as { __game: Game }).__game = game;
+  if (debug.stage === undefined) {
+    game.toTitle();
+    let polled = 0;
+    const lobby = (now: number) => {
+      if (!loading) return;
+      if (now - polled > 15) {
+        polled = now;
+        input.poll();
+        if (!pending) ui.menuInput(input);
+      }
+      requestAnimationFrame(lobby);
+    };
+    requestAnimationFrame(lobby);
+    await cover.titleReady();
+    cover.open();
+  }
+  cover.progress(0);
+  cover.fetchMantra();
+  await r.init(p => cover.progress(p), extraSprites);
+  loading = false;
+  sessionStorage.removeItem('inksky.retry');
+  console.info('GPU:', r.gpuName());
+  // 调试入口等泼墨贴图也到齐才开放，脚本拿到的始终是完整状态。
+  const ready = game;
+  void r.spell.loaded.finally(() => { (window as unknown as { __game: Game }).__game = ready; });
 
   // 指针直接落在画面上，键盘和手柄沿战机轨迹落笔。
   const brush = game.world.brush;
@@ -122,8 +168,6 @@ async function boot(): Promise<void> {
       for (let i = 0; i < debug.skip * 60 && game.state === 'playing'; i++) w.tick(1 / 60);
       w.debugAuto = !!debug.bot;
     }
-  } else {
-    game.toTitle();
   }
   if (q.get('pipeline') === '1') {
     const { installAnimationScene } = await import('../tools/anim-scene');
@@ -208,9 +252,12 @@ async function boot(): Promise<void> {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+  pending?.();
+  cover.open();
 }
 
 boot().catch((e) => {
   console.error(e);
+  cover?.fail();
   document.body.insertAdjacentHTML('beforeend', `<pre style="position:fixed;left:20px;top:20px;color:#f66;font:14px monospace;white-space:pre-wrap;z-index:99">启动失败：${String(e?.message ?? e)}</pre>`);
 });

@@ -91,13 +91,21 @@ export function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
   if(h.dead||h.alpha<=0) return;
   const ash=h.data.curl||0;
   const elapsed=b.age-b.wind;
-  const entry=b.releaseT;
-  const roar=ease((entry-.23)*7)*ease((.62-entry)*8);
-  const jaw=h.frame===2 ? ease(elapsed/.23)*ease((b.warn+b.strike+.06-elapsed)/.24) : 0;
-  const fire=Math.max(roar,jaw,b.exposed?.8:0,ash,b.register?.raising??0,b.register?.stagger??0);
-  const flare=ease((entry-.127)/.031)*ease((.29-entry)/.095);
+  // 点睛以后的秒数。睁眼、吸一口气、张嘴把画吼破。
+  const woke=b.woke;
+  const roar=ease((woke-1.12)*6)*ease((2.9-woke)*2.4);
+  // 扑咬：后缩时仰头张口、离镜头更近；扑出时压低，咬到的一瞬合嘴，再叼着往上一提。
+  const q=b.enabled ? b.pounce : null, snap=q?.held ? ease(q.held*14) : 0;
+  const air=b.inferno, chase=b.drive?.kind==='chase';
+  const jaw=q ? ease(q.coil*1.6)*(1-snap)+.22*snap*Math.abs(Math.sin(q.held*17)) :
+    air ? air.blast ? 1 : .8*air.load : chase ? .62+.2*Math.sin(t*9) : b.drive ? .5+.4*Math.sin(t*13) :
+    h.frame===2 ? ease(elapsed/.23)*ease((b.warn+b.strike+.06-elapsed)/.24) : 0;
+  const near=woke<1.5 ? -.05*ease((woke-.62)*2.4)*ease((1.3-woke)*8) : q ? .24*q.coil*(1-ease(q.fly*1.2))-.07*snap+.13*ease((q.held-.16)*2.4)*ease((1-b.progress)*4) :
+    air ? .3*air.load : 0;
+  const fire=Math.max(roar,jaw,b.exposed||b.stunned?.8:0,ash);
+  const flare=ease(woke*6)*ease((1.9-woke)*1.6);
   const relay=relayLight(h,t)+flare*1.36, turn=Math.sin(b.bodies[0].angle-h.angle);
-  foldedHead(r,h,t,motion,turn,fire,relay,entry,ash,h.hitDirX*h.hitShake*.61);
+  foldedHead(r,h,t,motion,woke<1?0:turn,fire,relay,ease(woke*7),ash,h.hitDirX*h.hitShake*.61,false,1+near*motion);
 }
 
 interface Face {
@@ -105,17 +113,17 @@ interface Face {
 }
 
 export function foldedHead(r:Renderer,h:Face,t:number,motion:number,turn:number,fire:number,relay:number,
-  entry=1,ash=0,dx=0,mini=false) {
+  open=1,ash=0,dx=0,mini=false,size=1) {
   const m=r.relief;
   const up=Math.cos(h.angle)<0, side=Math.sin(h.angle)<0?-1:1;
   const yaw=ease((Math.abs(Math.sin(h.angle))-.08)/(up?.84:.81));
   const weight=ease((yaw-.30)/.40);
   const map=rotations[up?1:0];
-  const scale=1+motion*(.015*Math.sin(t*3.2)+.05*fire);
+  const scale=size*(1+motion*(.015*Math.sin(t*3.2)+.05*fire));
   const tilt=turn*.184+.047*motion*Math.sin(3.6*t);
   const pitch=.085*fire+.049*Math.sin(t*3.3)*motion;
   const ct=Math.cos(tilt),st=Math.sin(tilt),cp=Math.cos(pitch),sp=Math.sin(pitch);
-  const base=159, eyes=(.32+.13*Math.sin(t*6.6)+.14*fire+relay)*ease((entry-.125)*32);
+  const base=159, eyes=(.32+.13*Math.sin(t*6.6)+.14*fire+relay)*open;
   const close=.078*Math.sin(t*3.2)*motion+.342*(1-fire)-.04;
   const cj=Math.cos(close),sj=Math.sin(close);
   const face=r.atlas.get('pd-scroll-face'),silk=r.atlas.get('pd-silk');

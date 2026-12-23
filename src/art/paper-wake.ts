@@ -74,41 +74,68 @@ function partClouds(c:Ctx,b:PaperBattle,reduced:boolean) {
   }
 }
 
-// 关节角从正下方量起。用实际角速度求向后的切线，甩过支点后余风随阻尼收短。
-function sweep(c:Ctx,b:PaperBattle,reduced:boolean) {
-  const {p,av}=b.spine;
-  if (!av.length) return;
-  const alpha=c.globalAlpha;
-  for (let j=av.length-1;j>=5;j-=2) {
-    const tip=j===av.length-1 ? b.tail : p[j+1];
-    const dx=tip.x-p[3].x, dy=tip.y-p[3].y, r=Math.hypot(dx,dy);
-    const speed=unit((Math.abs(av[j])-.95)/3.1);
-    if (!speed || r<100) continue;
-    const d=Math.sign(av[j]), arc=speed*(reduced ? .38 : .82);
+// 尾巴抽过的地方留一道浓墨挥痕：外缘贴着尾尖，越旧越窄，几缕飞白顺着弧线拖在里侧。
+function slash(c:Ctx,b:PaperBattle,reduced:boolean) {
+  const now=b.w.t, s=b.smear.filter(p=>now-p.t<.46);
+  if (s.length<3) return;
+  const last=s.length-1, fade=1-unit((now-s[last].t)/.46), alpha=c.globalAlpha*fade*(reduced ? .5 : 1);
+  // f 是离尾尖多远（0 在尾尖，1 在尾根），from 是从第几成开始画。
+  const at=(i:number,f:number)=>({x:s[i].x+(s[i].ix-s[i].x)*f,y:s[i].y+(s[i].iy-s[i].y)*f});
+  const curve=(f:(u:number)=>number,start:number,back=false)=>{
+    const p=[];
+    for(let i=start;i<=last;i++) p.push(at(i,f((i-start)/(last-start||1))));
+    if(back) p.reverse();
+    if(!back) c.moveTo(p[0].x,p[0].y); else c.lineTo(p[0].x,p[0].y);
+    for(let i=1;i<p.length-1;i++) c.quadraticCurveTo(p[i].x,p[i].y,(p[i].x+p[i+1].x)/2,(p[i].y+p[i+1].y)/2);
+    c.lineTo(p[p.length-1].x,p[p.length-1].y);
+  };
+  const band=(outer:number,width:number,start:number,color:string,a:number)=>{
+    if(last-start<2) return;
+    c.beginPath();
+    curve(()=>outer,start);
+    curve(u=>outer+width*u**.8,start,true);
+    c.closePath(); c.globalAlpha=alpha*a; c.fillStyle=color; c.fill();
+  };
+  // 深底上先铺一层亮的水汽，再压一道墨，外缘是最亮的刀口。
+  band(-.05,.8,0,'#8fb9b4',.3);
+  band(-.07,.5,Math.floor(last*.12),foam,.42);
+  band(.1,.3,Math.floor(last*.3),ink,.62);
+  band(-.1,.13,0,foam,.95);
+  for(let i=0;i<(reduced?1:4);i++)
+    band([.2,.46,.31,.62][i],[.035,.05,.02,.03][i],Math.floor(last*[.45,.3,.55,.5][i]),foam,[.75,.5,.8,.4][i]);
+  if(reduced) return;
+  const p=s[last], q=s[last-2], a=Math.atan2(p.y-q.y,p.x-q.x);
+  c.globalAlpha=alpha;
+  scatter(c,p.x,p.y,300*(1.2-fade*.7),150,a);
+}
+
+// 从画外冲进来之前，云先在它要出来的地方翻起来。
+function gather(c:Ctx,b:PaperBattle) {
+  const q=unit((b.age-b.wind)/b.warn), {launch:o,target:t}=b, wall=b.move==='wall';
+  crest ??= makeCrest();
+  const way=wall?Math.atan2(620,1160):Math.atan2(t.y-o.y,t.x-o.x), out=wall?250:70;
+  // 浪头往外拱，从画边一直涌到能看清的地方。
+  c.translate(o.x+Math.cos(way)*(out+190*q),o.y+Math.sin(way)*(out+190*q));
+  c.rotate(way);
+  const alpha=c.globalAlpha*unit(q*3), size=.45+.95*q*q;
+  for (let i=0;i<3;i++) for (let d=-1;d<=1;d+=2) {
+    const roll=Math.sin(b.w.t*(7+i)+d*1.7+i*2);
     c.save();
-    c.transform(-d*dy/r,d*dx/r,dx/r,dy/r,tip.x,tip.y);
-    for (let i=0;i<(reduced?2:7);i++) {
-      const angle=arc*(1-i*.084), y=32-i*12, width=i===0?19: i===1?8:3;
-      const x=r*Math.sin(angle), end=r*(Math.cos(angle)-1);
-      const mid=r*Math.tan(angle/2);
-      c.globalAlpha=alpha*speed*(i===0 ? .41 : .77);
-      c.beginPath(); c.moveTo(30+i*6,y);
-      c.quadraticCurveTo(mid,y+width,x,y+end);
-      c.quadraticCurveTo(mid,y-width,30+i*6,y);
-      c.fillStyle=i%3 ? foam : ink; c.fill();
-    }
-    if (!reduced) scatter(c,42,36,arc*r*.54,36,-arc*.26);
+    c.translate(size*(66-i*52)+9*roll,d*size*(26+i*27)); c.scale(size,d*size); c.rotate(.12*roll);
+    c.globalAlpha=alpha*.5; c.fillStyle=ink; c.fill(crest.base);
+    c.globalAlpha=alpha*.8; c.fillStyle=foam; c.fill(crest.edge);
+    c.fillStyle='#accbc1'; c.fill(crest.curl);
     c.restore();
   }
 }
 
 export function drawPaperWake(c:Ctx,b:PaperBattle) {
-  if (!b.enabled || b.phase===3 || b.burning>=0 || b.w.mantra.cast) return;
-  if (!b.active) return;
+  if (!b.enabled || b.burning>=0 || b.w.mantra.cast) return;
   const reduced=b.w.brush.reducedMotion;
   c.save();
   c.globalAlpha*=reduced ? .46 : b.w.brush.active ? .58 : 1;
-  if (b.move==='tail') sweep(c,b,reduced);
-  else if (b.move==='wall'||b.move==='cloud'||b.move==='bite') partClouds(c,b,reduced);
+  if (b.move==='tail') slash(c,b,reduced);
+  else if (b.warning && (b.move==='wall'||b.move==='cloud')) gather(c,b);
+  else if (b.active && b.phase!==3 && (b.move==='wall'||b.move==='cloud'||b.move==='bite')) partClouds(c,b,reduced);
   c.restore();
 }

@@ -18,7 +18,7 @@ export const BULLET_COLORS = {
 } as const satisfies Record<string, readonly [number, number, number]>;
 export type BulletColor = keyof typeof BULLET_COLORS;
 
-const SHAPE_IDX: Record<BulletShape, number> = Object.fromEntries(
+export const SHAPE_IDX: Record<BulletShape, number> = Object.fromEntries(
   BULLET_SHAPES.map((s, i) => [s, i]),
 ) as Record<BulletShape, number>;
 

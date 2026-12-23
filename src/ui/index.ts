@@ -899,6 +899,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
   let onBack: (() => void) | null = null;
   let onConfirm: (() => void) | null = null;
   let lockUntil = 0;
+  let opened = false;
   let timers: number[] = [];
   let raf = 0;
   let journal: ReturnType<typeof combatLogPanel> | undefined;
@@ -1029,7 +1030,9 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     else if (name === 'settings') base = 'none';
     show(name, data);
     cur = name;
-    lockUntil = performance.now() + 220;
+    // 换屏后短暂不收键，免得上一屏的确认带过来。刚打开网页时没有上一屏。
+    lockUntil = opened ? performance.now() + 220 : 0;
+    opened = true;
   }
 
   function show(name: ScreenName | 'howto', data?: ScreenData, noAnim = false) {
@@ -1091,7 +1094,6 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       case 'gameover': buildGameover(data); break;
       case 'results': buildResults(data); break;
       case 'ending': buildEnding(data); break;
-      case 'loading': buildLoading(data); break;
     }
     if (!noAnim) {
       scr.querySelectorAll<HTMLElement>('.panel,.big,.ld,.sub1,.hint').forEach(el => motion.enter(el));
@@ -1102,7 +1104,6 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
   }
   function updateScreen(name: ScreenName, data?: ScreenData) {
     if (name === 'continue' && data?.countdown !== undefined) setCount(data.countdown);
-    if (name === 'loading' && data?.progress !== undefined) setProgress(data.progress);
   }
 
   // --- 标题
@@ -2193,20 +2194,6 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     renderHint();
     motion.brush(head);
     motion.enter(story, 'float', 230);
-  }
-
-  // --- 载入
-  function buildLoading(d?: ScreenData) {
-    scr.classList.add('load');
-    scr.innerHTML = `<div class="ld">研 墨</div><div class="lbar"><b></b></div><div class="lpct">0%</div>`;
-    setProgress(d?.progress ?? 0);
-  }
-  function setProgress(p: number) {
-    const b = scr.querySelector('.lbar b') as HTMLElement | null, t = scr.querySelector('.lpct');
-    if (!b || !t) return;
-    p = Math.min(1, Math.max(0, p));
-    b.style.transform = `scaleX(${p})`;
-    t.textContent = Math.round(p * 100) + '%';
   }
 
   // ------------------------------------------------ 菜单输入

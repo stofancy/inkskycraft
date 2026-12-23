@@ -69,7 +69,9 @@ const [{ output }] = await build({
 });
 if (output.length !== 1 || output[0].type !== 'chunk') throw Error('离线入口产生额外文件 src/main.ts');
 const js = output[0].code.replace(/<\/script/gi, '<\\/script');
-const page = readFileSync(join(root, 'index.html'), 'utf8').replace(/<link rel="preload"[^>]*>\s*/g, '');
+const page = readFileSync(join(root, 'index.html'), 'utf8').replace(/<link rel="preload"[^>]*>\s*/g, '').replace(/<script>\{ const l = [\s\S]*?<\/script>\s*/, '')
+  // 加载画面的两张图由脚本从包里取，不留网页旁边的相对地址。
+  .replace('src="./art/opening/inksky.webp" ', '').replace('--stroke: url(./art/ui/ink-brush-v2.png);', '');
 const entry = '<script type="module" src="./src/main.ts"></script>';
 const parts = page.split(entry);
 if (parts.length !== 2) throw Error('index.html 应有唯一游戏入口 ' + entry);

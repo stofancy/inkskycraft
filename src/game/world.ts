@@ -175,7 +175,7 @@ export class World implements G {
   // 放线时纸龙还在近景，等它掠过才自动起枪。手动射击仍由玩家决定。
   get canAutoFire(): boolean {
     const paper = this.bossE?.data.paperBattle;
-    return this.enemies.length > 0 && (!paper || paper.enabled || !!paper.register?.left);
+    return this.enemies.length > 0 && (!paper || paper.enabled);
   }
   get activeBossPhase(): number { return this.bossE?.data.phase ?? 1; }
   private releaseBomb = 0;
@@ -384,7 +384,7 @@ export class World implements G {
     this.frameNo++;
     // 子弹时间（执笔 0.25x，戏剧慢放 0.35x）
     if (this.dramaSlow > 0) this.dramaSlow = Math.max(0, this.dramaSlow - realDt);
-    const target = Math.min(this.mantra.timeScale, this.brush.active ? Brush.SLOW : this.dramaSlow > 0 ? 0.35 : 1);
+    const target = Math.min(this.mantra.timeScale, this.brush.active ? this.bossE?.data.brushPace ?? Brush.SLOW : this.dramaSlow > 0 ? 0.35 : 1);
     this.timeScale = approach(this.timeScale, target, this.brush.active ? 14 : 7, realDt);
     const slow = this.brush.active ? (1 - this.timeScale) / 0.75 : clamp((1 - this.timeScale) / 0.75, 0, 1) * (this.dramaSlow > 0 ? 0.35 : 1);
     this.audio.setSlowmo(this.brush.active ? (1 - this.timeScale) / 0.75 : 0);
@@ -609,6 +609,13 @@ export class World implements G {
     return false;
   }
 
+  /** 挥得太快、一帧就跨过机体的部件，由招式自己算扫过的地方，再从这里结算。 */
+  sweepHit(e: Enemy, x: number, y: number, r: number): void {
+    this.impacts.mark('body', e.id, x, y, r);
+    this.impacts.contact = e.contact;
+    this.player.onFatalHit(this.impacts);
+  }
+
   /** 命中判定 = 碰撞圆 或 精灵遮罩。 */
   hitShape(e: Enemy, x: number, y: number, r: number): boolean {
     return this.hitCircles(e, x, y, r) || this.hitMask(e, x, y, r);
@@ -798,17 +805,18 @@ export class World implements G {
     const owner = e.data.paperOwner;
     const pool = owner && !owner.data.combatTargets?.includes(e) ? owner : e;
     const before = pool.hp;
-    if (e.data.applyDamage) e.data.applyDamage(actual, source, x, y, kind);
-    else e.hp -= actual;
+    // 部件自己结算时可报回这一击的实扣，途中触发的机关伤害由它另行记账。
+    const own: number | undefined = e.data.applyDamage?.(actual, source, x, y, kind);
+    if (!e.data.applyDamage) e.hp -= actual;
+    const paid = own ?? Math.max(0, before - Math.max(0, pool.hp));
     if (pool === this.bossE) {
-      this.journal.hit(kind, before - Math.max(0,pool.hp));
+      this.journal.hit(kind, paid);
     } else if (this.bossE?.data.combatTargets || (e.parent && e.data.bodyPhase)) {
-      this.journal.hitPart(e, kind, before - Math.max(0, pool.hp));
+      this.journal.hitPart(e, kind, paid);
     }
     if (primary) this.lastWeaponTarget = e;
     e.lastDamageSource = source;
     // 同一束光穿过多节龙身时只在实扣的接触处喷出火星。
-    const paid = Math.max(0, before - Math.max(0, pool.hp));
     // 纸龙在部件内部才结算开合与露金。看实际倍率，不能把尾刀的溢伤误读成擦甲。
     const force = armor * weak * (e.data.applyDamage && pool.hp > 0 && actual > 0 ? paid/actual : 1);
     const contact = force < .59 ? 'glance' : force >= 1.2 ? 'weak' : 'hit';
@@ -1716,7 +1724,7 @@ export class World implements G {
     e.phaseLock = true;
     this.bossPhaseT = 0;
     this.bossPhaseLimit = opts.time ?? 60;
-    if (opts.name) this.ui.caption('', opts.name, 2.5);
+    if (opts.name && !e.data.paperBattle) this.ui.caption('', opts.name, 2.5);
     this.journal.open(e, opts.name ?? '');
     const scope = new Scope(e.scope);
     scope.run(body());
@@ -1744,7 +1752,7 @@ export class World implements G {
       this.player.ink = Math.min(1, this.player.ink + .3);
       this.addScore(15000);
       this.ui.popup(e.x, e.y + 88, '击破 +15,000', 'chain');
-    } else if (!e.data.offer) {
+    } else if (!e.data.offer && !e.data.paperBattle) {
       this.ui.popup(e.x, e.y + 88, e.data.objective ? '敌方停火' : '撑过攻势', 'info');
     }
     if (this.bossPhases > 0 && broken) {

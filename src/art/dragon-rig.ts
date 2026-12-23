@@ -2,12 +2,12 @@
 import { clamp } from '../core/math';
 import type { Renderer } from '../gl/renderer';
 import type { Enemy } from '../game/enemy';
-import type { PaperBattle } from '../stages/paper-battle';
-import { paperSkin, ease as smooth, ivory } from './dragon-skin';
+import { EYES, type PaperBattle } from '../stages/paper-battle';
+import type { Peak } from '../stages/paper-peaks';
+import { paperSkin, depthAt, ease as smooth, ivory } from './dragon-skin';
 import { bequeath } from './dragon-ward';
 import { crown } from './dragon-crown';
-import { reliefStamp } from './boss-rig';
-import { dab, awaken, splitScroll, twinFire, looseSeals } from './dragon-wind';
+import { TEAR, pupils, splitScroll, kiln, inferno, pearl, looseSeals } from './dragon-wind';
 
 function scatter(r:Renderer,b:PaperBattle,p:Enemy,at:number) {
   const t=b.w.t-b.burning-at*.176-.105;
@@ -72,7 +72,7 @@ function rake(r:Renderer,b:PaperBattle,t:number,motion:number) {
 }
 
 function talons(r:Renderer,b:PaperBattle,motion:number) {
-  const m=r.relief, parts=r.atlas.get('pd-scroll-parts');
+  const m=r.relief, parts=r.atlas.get('pd-scroll-parts'), h=b.head;
   for(const {part:p,side} of b.claws) {
     if (p.dead || p.alpha<=0) continue;
     const parent=p.parent, now=b.w.t;
@@ -85,7 +85,12 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
     const grab=strike && b.landedAt;
     const close=grab ? smooth((now-grab+.09)/.2)*(1-release) : 0;
     const size=p.scaleX*80;
-    const wrist=p.local(0,-31), z=parent===b.bodies[5] ? 61+180*load:138+133*load;
+    // 扑咬时两只前爪向前张开，咬住后往回抱。
+    const front=parent!==b.bodies[5], q=b.pounce, pull=front && q && !tow ? motion*(1.3*smooth(q.fly*1.6)-.35*q.coil*(1-q.fly))*(1-smooth(q.held*5)) : 0;
+    const ax=(-Math.sin(h.angle)*74+side*Math.cos(h.angle)*24)*pull, ay=(Math.cos(h.angle)*74+side*Math.sin(h.angle)*24)*pull;
+    const base=parent && b.perch ? depthAt(parent===b.bodies[5]?5:0)+34 : front?138:61;
+    const wrist=p.local(0,-31), z=base+(front?133:180)*load+40*Math.max(0,pull);
+    wrist.x+=ax; wrist.y+=ay;
 
     if(parent) {
       const shoulder=parent.local(side*13,0);
@@ -105,7 +110,7 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
       joint(shoulder,elbow,z-66,z-19,111);
       joint(elbow,wrist,z-19,z,91);
     }
-    m.pose(p.x,p.y,p.angle,1,p.tint,alpha,p.flash*.52,parent?.data.curl||0);
+    m.pose(p.x+ax,p.y+ay,p.angle,1,p.tint,alpha,p.flash*.52,parent?.data.curl||0);
     m.grid(parts,0,15,16,(u,v)=>{
       const toe=smooth((v-.4)*1.75);
       const fan=1+toe*(.19*load-.53*close);
@@ -118,55 +123,44 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
   }
 }
 
-// 掩体与纸龙共用光照，但不随压镜放大。只有被挡下的弹才能点亮石面。
-// 悬桥从实际撞点剖开，断面先坠，随后两端的桥亭才脱离。浮岛散成石块。
-function cover(r:Renderer,b:PaperBattle) {
-  const m=r.relief, reduced=b.w.brush.reducedMotion;
-  for (const [island,c] of b.harbor.covers.entries()) {
-    const p=c.part, age=b.w.t-c.brokenAt, broken=age>=0;
-    if (age>=.84 || p.dead && !broken || p.alpha<=0) continue;
-    const {w,h}=p.info, s=p.scaleX, bridge=p.def.sprite==='pd-bridge';
-    const t=broken ? age : 0, k=reduced ? t*.12 : t;
-    const light=b.w.t-c.hitAt;
-    // 从卷面穿入时，悬桥最后显形。
-    const mist=b.releaseT<1 && !(b.head.data.startPhase>1) ? smooth((b.releaseT-.77)/.23) : 1;
-    const alpha=p.alpha*mist*smooth((.84-t)/.51);
-    if(alpha<=0) continue;
-    const frame=bridge?0:island;
-    const hit=(c.hitX-p.x)/s, center=clamp(.5+hit/w,.11,.89);
-    const rise=(1-mist)*(reduced?0:52);
-    m.pose(p.x,p.y+rise,0,s,p.tint,alpha,broken ? Math.max(0,.54-t*3.9) : 0);
-    function surface(u:number,v:number,side:number) {
-      let x=(u-.5)*w, y=(v-.5)*h;
-      const ridge=bridge ? 1-4*(v-.5)**2 : Math.sin(u*Math.PI)*Math.sin(v*Math.PI);
-      // 主要起伏已经画在山石上，粗网格只负责映出受击时的弧光。
-      let z=bridge ? 6*ridge : 14*ridge+2*Math.sin(5*u+3*v);
-      let pulse=0, ember=0;
-      if (side) {
-        const span=w*(side<0 ? center : 1-center);
-        const hinge=x-side*w*.5;
-        const roll=-side*k*2.35, pitch=k*(side+2.4);
-        const up=y*Math.cos(pitch)-z*Math.sin(pitch);
-        z=y*Math.sin(pitch)+z*Math.cos(pitch);
-        x=side*(w*.5+93*k)+hinge*Math.cos(roll)-up*Math.sin(roll);
-        y=up*Math.cos(roll)+hinge*Math.sin(roll)+610*k*k-94*k;
-        ember=Math.max(0,1-t*3)*Math.max(0,Math.abs(hinge)/span-.86)*8;
-      } else if (!broken && light<.32) {
-        const wave=Math.hypot(x-hit,y-(c.hitY-p.y)/s)-light*296;
-        pulse=Math.max(0,1-Math.abs(wave)*.032)*(1-light/.32);
-      }
-      const cloud=bridge ? 0 : .042*smooth((v-.56)*2.8);
-      m.point(p.mirror?1-u:u,v,x,y,z,ember+.13*pulse,.55*ember+1.17*pulse+cloud,.12*ember+1.06*pulse+cloud);
-    }
-    if (broken && bridge) {
-      for (const side of [-1,1]) m.grid(p.info,0,10,12,(u,v)=>{
-        const seam=center+.018*Math.sin(v*18)+.009*Math.cos(v*42);
-        surface(side<0 ? u*seam : seam+u*(1-seam),v,side);
+/** 一根石柱，脚下没在云里。越打裂口越长，石心的火从缝里透出来；打断后沿裂口散成几大块。 */
+function island(r:Renderer,b:PaperBattle,p:Peak,show=1) {
+  const m=r.relief, t=b.w.t, age=t-p.brokenAt, {w,h}=p.part.info, flip=p.part.mirror?-1:1;
+  const hurt=1-p.hp/p.maxHp, hit=Math.max(0,1-(t-p.hitAt)*7), shake=hit*(1+4*hurt)*Math.sin(t*71);
+  if(age>=0) {
+    if(age>1.3) return;
+    m.pose(p.x,p.y,0,p.size,[.93,1.06,1.08],smooth((1.3-age)*1.7),.04*Math.max(0,1-age*5));
+    m.detach(age,p.push,p.seed,()=>m.grid(p.part.info,p.kind,20,12,(u,v)=>
+      m.point(u,v,(u-.5)*w*flip,(v-.5)*h,30*Math.sin(u*Math.PI),.14*Math.max(0,1-age*3),.05*Math.max(0,1-age*3),0)));
+    return;
+  }
+  // 被火燎过的山发红。刚从江底顶上来的先露一个尖。
+  const up=b.harbor.peaks.grown(p), scorch=(b.inferno?.blast?.3:0)+(b.handy===p&&b.w.brush.active?.22:0)+(b.ammo===p||p.shot?.foe?.5:0), turn=p.shot?.angle??0;
+  m.pose(p.x+shake,p.y+(1-up)*h*.42*p.size,turn,p.size,[.93+scorch,1.06,1.08-scorch],show*Math.min(1,up*3),.05*hit);
+  m.grid(p.part.info,p.kind,8,8,(u,v)=>m.point(u,v,(u-.5)*w*flip*(.6+.4*up),(v-.5)*h*up,30*Math.sin(u*Math.PI)));
+  if(p.shot) return;
+  // 云从柱脚前面慢慢淌过去，柱子像从深谷里立起来。
+  const mist=r.atlas.get('pd-mist');
+  for(let i=0;i<3;i++) {
+    const drift=Math.sin(t*(.21+i*.07)+p.seed+i*2.1), wide=(250+46*i)*p.size/1.6;
+    m.pose(p.x+drift*34+(i-1)*42,p.y+(118+i*22)*p.size,0,1,[1,1,1],show*(.62-.1*i),0);
+    m.grid(mist,0,1,1,(u,v)=>m.point(u,v,(u-.5)*wide,(v-.5)*wide*.42,120));
+  }
+  if(hurt<.08 || show<1) return;
+  const stock=r.atlas.get('pd-xuan');
+  for(let i=0;i<4;i++) {
+    const grow=clamp(hurt*1.5-i*.16,0,1);
+    if(!grow) continue;
+    // 裂纹从山心往外爬，每折一段换一个方向。
+    const a=p.seed+i*1.72, reach=(34+13*Math.sin(a*3))*grow;
+    for(const core of [0,1]) {
+      m.pose(p.x+shake,p.y,0,p.size,core?[.5,.16,.05]:[.012,.014,.02],1,0);
+      m.grid(stock,0,1,7,(u,v)=>{
+        const jag=(Math.round(v*7)%2?1:-1)*3.4*(1-v), wide=(core?.9:3)*(1-v)*(.4+grow);
+        const d=4+v*reach, side=(u*2-1)*wide+jag, cs=Math.cos(a), sn=Math.sin(a)*.8;
+        const heat=core*(p.held?1.5:.7)*hurt*(.7+.3*Math.sin(t*9+i));
+        m.point(.3+u*.02,.3+v*.2,cs*d-sn*side,24+sn*d+cs*side,33+core,heat*1.6,heat*.5,heat*.07);
       });
-    } else {
-      const slab=()=>m.grid(p.info,frame,bridge ? 18:10,bridge ? 7:14,(u,v)=>surface(u,v,0));
-      if (broken) m.detach(k,hit>0 ? -1:1,p.id,slab);
-      else slab();
     }
   }
 }
@@ -174,24 +168,27 @@ function cover(r:Renderer,b:PaperBattle) {
 export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
   const h=b.head, t=b.w.t, reduced=b.w.brush.reducedMotion;
   const motion=reduced?.16:1;
-  const intro=b.releaseT, exit=b.burning>=0?t-b.burning:0;
+  const woke=b.woke, exit=b.burning>=0?t-b.burning:0;
   const defeated=h.data.bossResult==='broken';
   const first=!(h.data.startPhase>1);
-  const peel=first?smooth((intro-.145)/.156):1;
-  const fly=first ? smooth((intro-.184)*4.1)*smooth((.76-intro)*3.65):0;
+  const peel=first?smooth((woke-TEAR+.2)/.7):1;
+  const fly=first ? smooth((woke-TEAR)*2)*smooth((3.9-woke)*.8):0;
   const dive=b.plunge;
-  const zoom=reduced?1:1+1.14*fly;
+  const zoom=b.loom;
   const shock=b.landedAt ? Math.max(0,1-(t-b.landedAt)*3) : 0;
-  const print=first?1-peel+1-clamp((intro-.036)/.084,0,1):0;
-  const entrance=first?Math.min(1,.104*smooth(intro/.067)+Math.max(0,intro-.157)*1.51):intro*1.35;
+  // 画里只有一颗没点睛的龙头。颜色从点下去的那只眼睛漫开，漫过整张脸，画纸才裂。
+  const spread=woke<0?-200:1150*smooth(woke/1.25)**1.3-60;
+  const print=first && spread<1080?2-smooth(b.unroll):0;
+  const entrance=first?Math.min(1,.104*smooth(b.unroll)+(woke>TEAR?.045+(woke-TEAR)*.31:0)):1;
   const settle=defeated?smooth((exit-1.52)/1.15):0;
   // 等传招的画卷铺开，再悄悄接回晓山。泼墨尚未收势时也留在峡谷。
   const opacity=1-smooth((transfer-.24)/.51);
   if(opacity>0) r.gorgeView={t,x:h.x,y:h.y,entrance,
-    flame:b.phase===4?(defeated?1-settle:1-smooth(exit/1.86)):0,dive:motion*Math.max(fly,dive),
-    opacity,tremor:shock*motion};
+    flame:b.phase===4?(defeated?1-settle:1-smooth(exit/1.86)):b.phase===3?.3:0,dive:motion*Math.max(fly,dive),
+    opacity,tremor:shock*motion,travel:b.harbor.peaks.travelled};
   if(h.dead) return;
-  cover(r,b);
+  const seat=b.perch && b.perch.state!=='fall' ? b.perch.peak : undefined;
+  for(const p of b.harbor.peaks.list) if(p!==seat || !b.spine.p.length) island(r,b,p,first?smooth((woke-TEAR-.35)*1.6):1);
   if(!b.spine.p.length) return;
   const m=r.relief;
   if(b.cord?.cut===Infinity) {
@@ -202,16 +199,20 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
     });
   }
   rake(r,b,t,motion);
-  if(first && intro>.114 && intro<.324) dab(r,intro);
+  if(print) {
+    const face=r.atlas.get('pd-scroll-face').frames, e=EYES[b.dotted];
+    m.dye(e.x,e.y,spread,woke<0?0:smooth(woke*5)*smooth((1.25-woke)*3),face[3],face[1]);
+  }
   m.focus(h.x,h.y,zoom);
   const shade=r.atlas.get('pd-shade');
-  for (const p of [h,...b.bodies]) {
+  for(const p of [h,...b.bodies]) {
     if(p.dead||p.alpha<=0) continue;
     const x=h.x+(p.x-h.x)*zoom, y=h.y+(p.y-h.y)*zoom;
     const s=p===h?1.72:.66*p.scaleX;
     r.shadows.push(shade,x+22,y+24,p.angle,zoom*s,zoom*s*1.22,0,0,0,1,1,1,p.alpha*.52*peel);
   }
   m.volume(()=>{
+    if(seat) island(r,b,seat);
     paperSkin(r,b,t,motion*peel);
     talons(r,b,motion*peel);
     crown(r,b,t,motion*peel);
@@ -221,16 +222,13 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
     for(let i=0;i<b.bodies.length;i++) scatter(r,b,b.bodies[i],b.bodies.length-i);
     scatter(r,b,b.head,b.bodies.length+1);
   }
-  if(b.enabled && b.register?.raising) {
-    const q=b.register.raising, p=b.register.sealPoint;
-    m.illuminate(p.x,p.y,126,q*.82,1.3,.31,.095);
-    m.pose(p.x,p.y,h.angle,q*.76+.24,ivory,smooth(q*3),0);
-    reliefStamp(m,(1-q)*motion,0,t,motion);
-  }
   m.focus(0,0,1);
-  if(first && intro<.357) awaken(r,b);
+  for(const p of b.harbor.peaks.shots) island(r,b,p);
+  if(first) pupils(r,b);
   splitScroll(r,b);
   looseSeals(r,b);
-  twinFire(r,b);
+  kiln(r,b);
+  inferno(r,b);
+  pearl(r,b);
   if(defeated && exit>0) bequeath(r,t,exit,b.w.player,reduced);
 }

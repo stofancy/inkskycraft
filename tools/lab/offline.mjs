@@ -30,6 +30,9 @@ export async function offlineFiles() {
     files.add('art/results/' + image + '-waiting.webp');
   }
   for (const path of Object.values(EPILOGUE_ART)) files.add(path);
+  // 招式模块要有浏览器才能载入，只从源码里取编号。
+  const skills = readFileSync(join(root,'src/game/skills.ts'),'utf8').match(/SKILL_IDS = \[([^\]]+)\]/)[1];
+  for (const [, id] of skills.matchAll(/'(\w+)'/g)) files.add('art/icons/skills/' + id + '.png');
   for (const id of PASSIVE_IMG_IDS) files.add('art/icons/passives/' + id + '.png');
   for (const id of Object.values(portraits)) files.add('art/portraits/' + id + '/calm.webp');
   for (const id of Object.values(actorIds)) for (const e of Object.values(expressions))

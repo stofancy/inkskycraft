@@ -100,7 +100,7 @@ export interface BossOpts {
 /** 从失手处再练，只带入前一段已经做出的选择，当前招式从头打。 */
 export interface ChapterPath {
   bridgeCrew?: number;
-  paper?: { durability: number; tint: Enemy['tint']; clawHp: number[] };
+  paper?: { clawHp: number[] };
   cloudShip?: { armor: number; release: 'swift' | 'free' | 'delayed' };
   sparrowWingHp?: number[];
   lane?: 'shelter' | 'bounty' | 'open';

@@ -1,4 +1,5 @@
 // 暂停对白：预切分页字符、边沿脏检查免 60Hz DOM 覆写、降低回流并复用立绘节点。
+import { publicURL } from '../core/assets';
 import type { DialogueActor, InputState } from '../types';
 
 export function createDialogue(parent: HTMLElement, onAdvance: () => void, onPage: () => void) {
@@ -106,7 +107,7 @@ export function createDialogue(parent: HTMLElement, onAdvance: () => void, onPag
       lastPageLabel = ''; lastComplete = null; lastCheckedTyped = -1;
       layer.dataset.id = id; layer.classList.toggle('memory', memory);
       skipEl.textContent = '按住 Esc 跳过本段';
-      const url = actor.expressions?.[expression] ?? actor.portrait ?? '';
+      const path = actor.expressions?.[expression] ?? actor.portrait, url = path ? publicURL(path) : '';
       let face = portraits.find((p) => p.name === actor.name);
       if (!face) {
         const side = portraits.length === 1 ? 1 - portraits[0].side : 0;

@@ -426,9 +426,10 @@ export class Game implements UIEvents {
 
   toTitle(reply?: ReplyResult): void {
     this.world.journal.finish('left');
+    // 首次打开时场上还是空的，渲染器也可能没备齐，无需清场。
+    if (this.state !== 'loading') this.world.resetStage();
     this.state = 'title';
     this.restoreStage = this.loss = undefined;
-    this.world.resetStage();
     if (this.testRun) {
       this.testRun = null;
       this.drill = undefined;

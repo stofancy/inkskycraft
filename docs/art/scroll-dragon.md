@@ -2,11 +2,11 @@
 
 ![破卷后的第一眼](../showcase/ink-bridge/dragon-scroll.jpg)
 
-纸龙守在晓山的断桥上。额头盖着命令，身上画着它守的山河。出场时，它还在纸上，见了人就睁眼，整条龙把这张画撞开。落爪撕纸，执笔截绳，朱印碎裂会露出肚里的篾骨。最后，纸皮沿尾尖烧尽，留下一尾能替人挡命的小龙。
+纸龙守在晓山的断桥上。额头盖着掌门的印，身上画着它守的山河。出场时画上只有一颗水墨大龙头，眼睛是空的。玩家点上眼睛，颜色从眼睛漫到整颗头，它吼着把画撕开，身子一节节现形，随后飞进峡谷开战。它肚里养着一团火，火走到嘴边就烧遍整条江；半路打爆，龙身会破一个露出篾骨的洞，火凝成龙珠掉出来，两边一起抢。最后它认出小满，把珠子给她，纸皮沿尾尖烧尽，留下一尾能替人挡命的小龙。
 
 ## 在游戏中看
 
-- 从标题「演武」进入第一幕的纸龙，或给本地网址加 `?paper=1`。四段分别看长卷近景和落爪、钩船和回身、衔印和撕令、盘身和双焰。
+- 从标题「演武」进入第一幕的纸龙，或给本地网址加 `?paper=1`。四段分别看点睛和争珠、夺船和回身、盘柱、失控。
 - [脊柱](../../src/stages/paper-spine.ts)约束转弯半径，[纸面](../../src/art/dragon-skin.ts)沿着它扎出弧形横截面。破口用同一个坐标系露出竹圈、纵篾和纸背。[龙首](../../src/art/dragon-crown.ts)用三个方向的原画校准眉眼和角根，分区投影到起伏的网格。下颌沿铰链转动，长须、流苏会落后于急转。
 - [纸面与山峡](../../src/gl/painted-gorge.ts)随战斗时钟变化。龙首破卷、扑击、涌火和回到朱雀身边都由游戏实时绘制。玩家移动和运笔改变落点、火流与反击动作。音效的原始素材与剪辑见[拟音记录](../audio/foley.md)。
 - 效果看[实战](../boss-direction.md)。缩小画面也应能分出爪子、龙须和红绳。回身时内弯留空，背鳍压下，身前和身后的纸面须分出远近。
@@ -29,6 +29,20 @@ Transparent background. Single isolated premium cinematic video-game cutout asse
 
 ```text
 Use the provided dragon head as the precise character and materials reference. An alternate single view for a game character turnaround. Rotate the camera to show EXACTLY that same dragon charging the viewer almost STRAIGHT ON from just above, in foreshortened perspective, snout lowered towards the bottom of the image, eyes both blazing and looking straight towards us. Full expression of wrath. The dragon is roaring, wide WIDE OPEN crimson and ember amber cavernous jaws with gold-edged curling dragon lips, pitched forward, long curved ivory fangs, raised crested nostrils like gold scrolls, hanging goatee made from paper points. Keep the fierce yet regal expressive adult Chinese LOONG. Match the same branching antlers, golden flame-shaped brows, red seal painted on forehead, Chinese ink painted mountain landscape across the long broad arched snout. Swept mane of elegant slashed paper tongues in deep blue-green ink, ivory and a few vermilion folds curling and trailing upward behind the head. A very few thin gold whiskers. Light shines FROM within the translucent mulberry paper, see the bamboo armature. Even in front view the nose is an upturned gold scroll-ended broad dragon nose, NO black nose pad, NO dog or wolf face, no ears, no fur, no mechanical plating. Graphic negative space, cinematic real foreground presence, stark shadow. Head only, no body. One standalone masterpiece isolated on TRANSPARENT alpha background. No shadow on the backdrop or glowing mist or fire outside the silhouette. Frame contains antlers, mane, both whiskers and whole chin with a small transparent margin. No text. Square composition.
+```
+
+## 未点睛的龙首
+
+[bosses/ch1/long-scroll/asleep.webp](../../public/art/bosses/ch1/long-scroll/asleep.webp)　与龙首正面逐像素对位，点睛后颜色从眼睛漫开，就地换成正面原画。
+
+```text
+用 image_gen 对 front.png 做一次严格对位的重绘：把这个龙头改成还没有点睛的水墨画。scroll.png 是它所在的长卷，取它的纸色、墨色和皴法。
+必须不变：龙头的位置、大小、轮廓、每一片鬃毛、龙角、鼻子、牙齿、嘴、胡须都和 front.png 完全重合，两张图叠在一起要能对上。
+只改两件事：
+一、颜色。整个头改成纯水墨黑白：焦墨勾轮廓和鳞片边，淡墨晕染暗部，亮部留成干净的米白宣纸色。绿色鬃毛改浓墨，红色飘带和嘴里改中灰墨，金色改淡墨。额头的红印改成灰墨印。全图不出现红、金、绿。暗部像石头一样有皴擦的体积感。
+二、眼睛。两只眼睛都没有眼珠：眼眶用浓墨描一圈，里面是干净留白，完全空着，没有瞳孔、没有虹膜、没有高光。眼白略微放大一点，远看一眼就知道是空的。
+背景：保持纯色平涂的 #00FF00，绿色不要染到龙头上。
+尺寸 1024x1024。只要这一张，存成当前目录的 ink.png，不要做别的文件。
 ```
 
 ## 俯看龙首
@@ -77,13 +91,33 @@ Beautiful tactile luminous Chinese handmade xuan paper in overlapping rows of LA
 Create a single portrait environment painting, a richly atmospheric high-end video game vertical scrolling background, full bleed edge to edge, aspect 2:3 tall. Flight far ABOVE a fantastical ink-painted mountain river in ancient Jiangnan, a dramatic nearly overhead drone view looking about 70 degrees down into a bottomless gorge. This is the vast rush of air under a paper dragon boss (the dragon will be animated separately, do NOT paint any creature). Nightfall, deeply saturated blue-black ink, petrol teal, peacock turquoise, old gold and pinpricks of cinnabar. Composition is essential: a vertically flowing winding sea of dark blue turquoise cloud and shadow fills the CENTRAL 65% top to bottom, smooth, restrained, low contrast, soft uninterrupted negative space for action sprites. Huge dramatic layered distant sumi ink peaks, fine pagoda rooftops like a few jewel pinpoints, windbent pines and narrow silver waterfalls recede into cool mist ONLY at far left and right edges. A winding thread of warm amber human lanterns and fires on the buildings suggests a tiny lived-in town clinging to a cliff on the far left. Distant warm dawn rim light from the upper left grazes two cliff edges. Ancient Chinese ink and mineral green scroll landscape made epic and dimensional with painterly animation-film lighting, controlled traditional brush texture, vibrant yet moody, elegantly stylized. Sense of immense scale, stylized volumetric depth. Keep rich DARK ink-colored tranquil center. NO white sun or moon, no horizon, no foreground subjects. No dragon, no animals or people, no flying objects, no foreground leaves, no text, no calligraphy, no border, no interfaces, no controls, no frames.
 ```
 
-## 浮山
+## 石柱
 
-[bosses/ch1/long-scroll/karst.webp](../../public/art/bosses/ch1/long-scroll/karst.webp)　保留宣纸外轮廓和根部的深色，给龙身让出亮面。
+[bosses/ch1/long-scroll/pillar.webp](../../public/art/bosses/ch1/long-scroll/pillar.webp)　比背景亮一档，磨痕是龙盘过的地方，裂口说明它打得断。品红底去色后把柱脚云雾压成青灰。
 
 ```text
-Create production game art, a wide HORIZONTAL 2:1 image, fully transparent background. Handpainted cutouts of three DIFFERENT SMALL FLOATING MOUNTAIN ISLETS, entirely detached from any ground, in a Chinese mythological fantasy. Use the mountain painting I have provided for atmosphere, detail and texture but draw fresh cutouts only. Each a whole isolated vertical karst rock (vertical silhouette like a steep Chinese mountain at Zhangjiajie), BROAD at the very top and tapering to the bottom like a truncated inverted cone, hovering, snapped off from a cliff in mid air. Each is an object of high dimensionality, clearly recognizable chunky forms, rock striations in dark smoky indigo, jade blue and ink-black with warm ochre highlights and pale gold hand-painted edges, fringed by a few windblown Chinese pines, a scant curl of morning mist around the base, a few specks of warm torchlight, small soft glow of peach. Seen from slightly ABOVE at 30 degrees. The upper surface is visible, foreshortened. Dramatic raking side lighting. Skyward-facing surfaces catch the morning sun. Large shapes that read from a distance. Very fine Chinese landscape brush painting patina. SHARP and restrained. Each island occupies a separate equal third of the entire image width (1x3 sheet). Exact horizontal centers one sixth, one half, five sixths. Entirely separate, no overlap, transparent gutters. Each floating island is roughly 1.55 times as tall as wide. NO background, NO scenery, no floor shadow or flat base. No typography or game UI.
-Left island: two windswept pines and a sketched footpath with worn steps and a red hanging cloth. Center island: a tiny Chinese pavilion with jade tiled roofs and red columns sitting on top, warm light in the windows and one Chinese pine. Right island: a dramatic forked rock, with a small turquoise waterfall tapering into mist and an arch of pines. All three are DISTINCT. Show all three complete floating rocky fragments including their lower pointed tips.
+用 image_gen 生成一张游戏贴图：三根供巨龙盘绕、能被打断的石柱。
+参考图：gorge.png 是它们所在的峡谷背景（取它的石色、青绿冷光、云气和俯视角度）；karst.png 是现在用的浮岛（只取石头的笔法，造型作废，它像布景）；shot.png 是游戏实际画面，看龙有多大、怎么缠。
+画面：横排三根，各占画面宽度的三分之一，互不相碰，每根完整入画，中心对齐在 1/6、1/2、5/6 处。
+造型：张家界那种天然石柱，瘦高，高约为宽的 2.6 倍。柱头略宽而平，是一块干净的裸岩平台，能看见一点朝上的顶面（镜头从上往下约 35 度）；柱身是连续结实的一根，粗细均匀，没有尖底。柱脚往下渐渐没进青灰色云雾里，边缘柔和地化开，像从很深的江谷里立起来。
+让人一眼看出「龙在这里盘过、这东西打得断」：柱身绕着两圈斜斜的、被龙鳞磨得光亮发白的凹槽；凹槽边有几道又深又长的爪痕；柱腰有一道明显的主裂口，露出里面颜色更浅的新石面，裂口边缘有两三块松动的大石。
+三根区别：左边一根柱头微斜；中间一根最粗最直；右边一根柱腰有一个缺角。只在柱头边缘允许一小丛矮草，不要松树、亭子、台阶、瀑布、灯笼、红布、人物。
+光：左上方一道暖白轮廓光勾出柱子左缘和平台，其余是冷青灰暗部，明暗大块分明。石头本身比背景明显亮一档、偏暖灰，和深青色江面拉开。
+风格：中国水墨青绿山水的厚涂手绘，大形清楚，细节集中在裂口和磨痕，缩到 150 像素宽仍能看出是一根带裂口的石柱。不要密集小碎点、不要孔洞群、不要文字、不要外框。
+背景：纯色平涂的 #FF00FF，品红不要染到石头和云雾上；柱脚云雾用青灰色画，边缘化进品红。
+尺寸 1536x1024。只要这一张，存成当前目录的 pillar.png，不要做别的文件。
+```
+
+## 龙珠
+
+[bosses/ch1/long-scroll/pearl.webp](../../public/art/bosses/ch1/long-scroll/pearl.webp)　缩到九十像素仍要一眼看出是颗发光的珠子。绿底去色后裁成方图。
+
+```text
+用 image_gen 生成一张游戏贴图，参考图 纸龙戏珠概念图 里纸龙追逐的那颗珠子（取它的气质和笔触，不要画龙、不要画山水）。
+画面：正中一颗龙珠，正圆，占画面宽度约 46%。珠体像温润的琉璃包着一团活的金红色火，火在里面卷成一道回旋的龙形水墨笔势；左上有一小块干净的高光，右下边缘有一道青色反光。珠子外缘绕着三四缕短而有力的水墨与金色火焰，朝顺时针方向卷，长度不超过珠子半径。
+风格：未来科技感的中国风水墨，边缘锐利清楚，颜色亮，缩到 90 像素宽也能一眼认出是颗发光的珠子。大形少而清楚，不要碎点、不要密集小颗粒、不要文字、不要外框、不要地面投影。
+背景：纯色平涂的 #00FF00，绿色不要染到珠子和火焰上。
+尺寸 1024x1024。只要这一张，把结果存成当前目录的 pearl.png，不要做别的文件。
 ```
 
 ## 桥
@@ -128,7 +162,7 @@ Create one new production-ready cutout for the in-game conversation portrait of 
 
 ## 点睛洇墨
 
-[湿墨](../../public/art/bosses/ch1/long-scroll/blot.webp)压在龙首原印的背后。笔尖压入近眼，沾湿的纤维沿对角线洇开。龙抬头时，墨还留在原画上。[笔毫](../../public/art/vfx/ink-brush.webp)与玩家执笔时相同。
+[湿墨](../../public/art/bosses/ch1/long-scroll/blot.webp)压在龙首原印的背后。颜色从点中的眼睛漫开时，沾湿的纤维沿对角线洇开。龙抬头时，墨还留在原画上。[笔毫](../../public/art/vfx/ink-brush.webp)与玩家执笔时相同。
 
 ```text
 Create ONE high resolution real wet East Asian sumi-e ink feature cut out on an entirely transparent background for compositing. Square view straight down at one near-black indigo pine soot ink drop as its pigment bleeds into wet fibers on highly absorbent xuan paper. The dominant edge detail is fine feathering, dendritic soft capillary fringes with dark branching islands, cloudy blooms and cauliflower water lines. Deep rich ink at center, warm charcoal grey and cold dark teal watercolor diffusing in crowded little deltas towards the edge, visibly translucent fringes. One asymmetric splash with a dark rounded uneven puddle in the center taking up about 32 percent of the square's width, a few broad translucent washes and fine threadlike dark tendrils moving particularly along the diagonal bottom left to upper right like a wash shaken off the tip of a brush. Only a few groups of small distinctive satellite ink spatters and a few airborne ink dabs. Beautiful hand-made happy accidents of real water, dry paper fiber voids peeking through the caliginous pools of ink. Full splash and droplets INSIDE the canvas with at least 5 percent margin on all sides. No regular radial lines, no vector shapes, no procedural noise, no metallic reflections or lighting, no lettering, no background at all. Everything but the deposited pigment should be transparent alpha, including negative spaces and pale areas. No surface or horizon, no brush, no animals. Just one beautiful ink bloom, as if scanned at high dpi.

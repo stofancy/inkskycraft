@@ -197,7 +197,8 @@ export class Brush {
         if (ring) return [ring.x,ring.y-ring.radius,ring.radius,ring];
       }
       if (d.bloom!==undefined && d.charging) return [e.x,e.y-88,88];
-      if (d.cue === 'paper' && d.paperPen) return d.paperPen(left);
+      const pen = d.cue === 'paper' && (d.paperPen ?? d.pillarPen ?? d.perchPen);
+      if (pen) return pen(left);
       if (d.cue === 'firstArt') return firstArtOrigin(this.w, left);
       if (d.cue === 'convoy' && d.axle) return [left ? d.axle.right : d.axle.left, d.axle.y];
       if (d.cue === 'gate') {

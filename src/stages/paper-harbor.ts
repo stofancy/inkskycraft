@@ -1,21 +1,19 @@
-// 云梭随朱雀留出的航道飞行。浮岛和桥面挡住纸龙的弹，龙头、爪和甩尾可撞碎掩体。
+// 云梭自己会找地方躲，也会抛绳帮忙。它不掉血，只会被抓走；抓走了还能抢回来。
 import type { Enemy } from '../game/enemy';
 import type { G } from '../game/api';
 import type { World } from '../game/world';
-import type { Bullet } from '../game/bullets';
 import { clamp, approach, segDist2, segIntersect } from '../core/math';
 import type { PaperMotion } from './paper-motion';
+import { PaperPeaks } from './paper-peaks';
 
-interface Cover {
-  part:Enemy; x:number; y:number; rx:number; ry:number; at:number;
-  hitAt:number; brokenAt:number; hitX:number; hitY:number;
-}
 interface Chain {
   claw:Enemy;
   at:number;
   hooked:boolean;
   counter:boolean;
   cut:number;
+  /** 挨过一刀，还连着几股。 */
+  frayed:number;
   tow:number;
   tension:number;
   gripX:number;
@@ -56,12 +54,13 @@ export function crossesChain(points:readonly number[],line:readonly number[]) {
 
 export class PaperHarbor {
   readonly ship:Enemy;
-  covers:Cover[] = [];
+  readonly peaks:PaperPeaks;
   chain:Chain | null = null;
-  durability = 100;
-  blocked = 0;
-  private nextCover = Infinity;
-  private mirrored = false;
+  /** 抓着云梭的那只爪。船还在它手里，就帮不上忙。 */
+  captive: Enemy | null = null;
+  freedAt = -9;
+  /** 下一关按两面帆还是一面帆算。 */
+  get durability() { return this.captive ? 45 : 100; }
   private seen:readonly number[];
   nextHook = 0;
   private lastX = 260;
@@ -71,7 +70,7 @@ export class PaperHarbor {
     this.ship = this.prop('pd-ship',257,1220);
     this.ship.data.crew = cloudCrew(w);
     this.seen = w.brush.released;
-    this.terrain();
+    this.peaks = new PaperPeaks(w);
   }
 
   private prop(sprite:string,x:number,y:number,scale=1) {
@@ -82,67 +81,23 @@ export class PaperHarbor {
     return e;
   }
 
-  private terrain() {
-    const specs = [[152,497,1,67,82],[736,651,1.12,78,88],[207,900,.79,55,70],[606,401,.93,166,35]];
-    this.covers = specs.map(([cx,y,scale,rx,ry],i)=>{
-      const x = this.mirrored ? 900-cx : cx;
-      const part = this.prop(i===3?'pd-bridge':'pd-island',x,-135,scale);
-      part.def.ground = true;
-      part.mirror = i%2 === 1;
-      part.data.paperCover=true;
-      part.tint = i===3 ? [.89,.96,1] : [.93,1.06,1.08];
-      return {part,x,y,rx,ry,at:this.w.t+i*.12,hitAt:-Infinity,brokenAt:Infinity,hitX:x,hitY:y};
-    });
-    this.mirrored = !this.mirrored;
-    this.nextCover = Infinity;
-  }
+  coverOnLine(x:number,y:number,x1:number,y1:number) { return this.peaks.onLine(x,y,x1,y1); }
+  get block() { return this.peaks.block; }
+  crash(x:number,y:number,r:number) { return this.peaks.crash(x,y,r); }
 
-  coverOnLine(x:number,y:number,x1:number,y1:number) {
-    for (const c of this.covers) {
-      if (c.part.dead || c.part.y<c.y-1) continue;
-      if (segDist2(0,0,(x-c.x)/c.rx,(y-c.y)/c.ry,(x1-c.x)/c.rx,(y1-c.y)/c.ry)<1) return c;
-    }
-  }
-
-  // 敌弹移位后执行，按这帧实际走过的线段检查，不会从桥下漏过去。
-  block = (b:Bullet,dt:number) => {
-    const c=this.coverOnLine(b.x,b.y,b.x-b.vx*dt,b.y-b.vy*dt);
-    if(c) {
-      const w=this.w;
-      if (++this.blocked===1) {
-        w.ui.popup(c.x,Math.max(150,c.y-c.ry-22),c.part.def.sprite==='pd-bridge' ? '悬桥挡弹' : '浮岛挡弹','chain');
-      }
-      c.hitAt=w.t; c.hitX=b.x; c.hitY=b.y;
-      w.fx.burst(b.x,b.y,3,70,[.42,1.5,1.45],.25);
-      return false;
-    }
-  };
-
-  crash(x:number,y:number,r:number) {
-    const w = this.w;
-    for (const c of this.covers) {
-      if (c.part.dead || c.part.y < c.y-1 || ((x-c.x)/(c.rx+r))**2+((y-c.y)/(c.ry+r))**2 >= 1) continue;
-      // 这一帧就能从断口飞过。崩落残片只读最后一次接触点，不再拦弹。
-      c.brokenAt=w.t;
-      c.hitX=clamp(x,c.x-c.rx*.86,c.x+c.rx*.86);
-      c.hitY=clamp(y,c.y-c.ry,c.y+c.ry);
-      w.remove(c.part);
-      w.fx.burst(c.hitX,c.hitY,33,240,[.9,.85,.69]);
-      w.fx.shockwave(c.hitX,c.hitY,175,5,.47);
-      const bridge=c.part.def.sprite==='pd-bridge';
-      w.sfx(bridge?'explode_m':'explode_s',{pan:(c.hitX-450)/570});
-      if (this.covers.every(v=>v.part.dead)) this.nextCover = w.t+3;
-    }
-  }
-
-  tick() {
+  /** goal 是这会儿该去的地方：火来了躲山后，珠子掉了去珠子下面。 */
+  tick(goal?:{x:number;y:number}) {
     const {ship,w} = this;
-    if (w.t > this.nextCover) this.terrain();
-    for (const c of this.covers) {
-      const t = clamp((w.t-c.at)/2.65,0,1);
-      c.part.y = c.y-(135+c.y)*(1-t)**3;
-    }
+    this.peaks.tick();
     const c = this.chain;
+    const held = this.captive;
+    if (held && !held.parent) this.release();
+    if (this.captive) {
+      const k = 1-Math.exp(-w.dt*9), at = held!.local(0,58);
+      ship.x += (at.x-ship.x)*k; ship.y += (at.y-ship.y)*k;
+      ship.angle = Math.sin(w.t*7)*.16;
+      return;
+    }
     if (c && c.cut === Infinity && c.hooked) {
       const dx = c.claw.x-ship.x, dy = c.claw.y-ship.y;
       const len = Math.hypot(dx,dy)||1;
@@ -152,8 +107,8 @@ export class PaperHarbor {
       c.tow = Math.min(1,c.tow+w.dt/(6.6*w.difficulty.warn));
     } else {
       const {player:p} = w;
-      this.lastX = approach(this.lastX,clamp(p.x*.6-32,105,670),3.7,w.dt);
-      this.lastY = approach(this.lastY,clamp(p.y*.52+386,715,1060),3.7,w.dt);
+      this.lastX = approach(this.lastX,goal?.x ?? clamp(p.x*.6-32,105,670),3.7,w.dt);
+      this.lastY = approach(this.lastY,goal?.y ?? clamp(p.y*.52+386,715,1060),3.7,w.dt);
       ship.x = approach(ship.x,this.lastX,3.5,w.dt);
       ship.y = approach(ship.y,this.lastY,3.5,w.dt);
       if (c && w.t-c.cut>.6) this.chain = null;
@@ -161,28 +116,27 @@ export class PaperHarbor {
     ship.angle = Math.sin(w.t*2)*.04;
   }
 
-  hurt(amount:number) {
-    if (!this.durability) return;
-    const wings = cloudWings(this.durability);
-    this.durability = Math.max(0,this.durability-amount);
-    if (cloudWings(this.durability)<wings)
-      this.w.ui.popup(clamp(this.ship.x,172,728),this.ship.y-70,'船甲受损 · 剩一面帆','info');
-    this.ship.flash = amount>1 ? .8 : .27;
-    this.ship.tint = this.durability ? [1,.8,.76] : [.7,.58,.55];
-    this.w.fx.burst(this.ship.x,this.ship.y,amount>1 ? 22 : 5,155,[1.8,.58,.22]);
-    if (amount>1 || !this.durability) this.w.sfx('counter_fail');
+  private capture(claw:Enemy) {
+    const {w,ship} = this;
+    this.captive = claw;
+    ship.flash = .6;
+    w.journal.event('云梭被抓');
+    w.fx.burst(ship.x,ship.y,18,170,[1.8,.58,.22]);
+    w.sfx('boss:paper_grab');
   }
 
-  repair(amount:number, byStamp = false) {
-    const before = this.durability;
-    this.durability = Math.min(100,before+amount);
-    this.ship.tint = [1,1,1];
-    const restored = cloudWings(this.durability)>cloudWings(before);
-    if (restored || byStamp) {
-      const text = restored ? '补好船甲 · 两面青帆' : '圈印补甲 +' + (this.durability-before);
-      this.w.ui.popup(clamp(this.ship.x,172,728),this.ship.y-70,text,'chain');
-    }
-    this.w.fx.shockwave(this.ship.x,this.ship.y,115,5,.42);
+  /** 龙一吃痛就撒手，船掉头飞回来。 */
+  release() {
+    const {w,ship} = this;
+    if (!this.captive) return;
+    this.captive = null;
+    this.freedAt = w.t;
+    this.lastX = ship.x; this.lastY = ship.y;
+    ship.flash = .5;
+    w.journal.event('夺回云梭');
+    w.fx.burst(ship.x,ship.y,20,190,[.4,1.7,1.3]);
+    w.fx.shockwave(ship.x,ship.y,115,5,.42);
+    w.sfx('extend',{vol:.5});
   }
 
   cast(f:PaperMotion,claw:Enemy) {
@@ -191,7 +145,7 @@ export class PaperHarbor {
     claw.maxHp = 43;
     claw.hp = Math.min(claw.hp,claw.maxHp);
     this.seen = w.brush.released;
-    this.chain = {claw,at:w.t,hooked:false,counter:false,cut:Infinity,tow:0,tension:0,gripX:claw.x,line:[]};
+    this.chain = {claw,at:w.t,hooked:false,counter:false,cut:Infinity,frayed:0,tow:0,tension:0,gripX:claw.x,line:[]};
     w.player.ink = Math.max(.5,w.player.ink);
     f.hook(claw,ship);
     f.head.data.paperPen = (left:boolean) => {
@@ -221,10 +175,17 @@ export class PaperHarbor {
     const cut = stroke !== this.seen && crossesChain(stroke,c.line);
     this.seen = stroke;
     // 挂钩必须由真实交互解开。追着龙首开火、灼烧和连带伤害不再替玩家割断绳索。
-    if (cut || claw.hp<=0) this.cut(f,true);
+    if (cut && !c.frayed) {
+      // 一刀只断一半，它吃痛反而拽得更狠，要再补一刀。
+      c.frayed = w.t;
+      c.tow = Math.min(.8,c.tow+.1);
+      w.player.ink = Math.max(.42,w.player.ink);
+      w.fx.burst(c.line[12],c.line[13],16,150,[1.8,1.2,.4]);
+      w.sfx('boss:paper_cut',{vol:.6});
+    } else if (cut || claw.hp<=0) this.cut(f,true);
     else if (c.tow>=1) {
-      this.hurt(28);
       this.cut(f,false);
+      this.capture(claw);
     }
   }
 
@@ -234,19 +195,19 @@ export class PaperHarbor {
     const w = this.w;
     c.cut = w.t;
     f.head.data.paperPen = undefined;
-    this.nextHook = w.t+5.65;
-    w.journal.event(won ? c.claw.hp<=0 ? '破爪松钩' : '横断锁链' : '云梭受损');
+    this.nextHook = w.t+13;
+    w.journal.event(won ? c.claw.hp<=0 ? '破爪松钩' : '横断锁链' : '锁链收紧');
     if (won) {
       f.recoil();
       w.clearBullets(true);
       w.sfx('boss:paper_cut',{take:1});
       w.fx.burst(c.line[12],c.line[13],26,185,[1.8,1.4,.6]);
-      this.repair(10);
     }
     f.unhook();
   }
 
   dispose() {
-    for (const e of [this.ship,...this.covers.map(c=>c.part)]) this.w.remove(e);
+    this.peaks.dispose();
+    this.w.remove(this.ship);
   }
 }

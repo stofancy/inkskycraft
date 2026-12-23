@@ -6,7 +6,10 @@ interface Rig {
   spine: PaperSpine;
   bodies: Enemy[];
   tail: Enemy;
-  tailDrive(): { angle:number; lag:number; k:number } | null;
+  sway: number;
+  /** 盘在峰上时龙身缠住的那一圈从哪里起头。龙头俯仰转动都不牵动它。 */
+  readonly coiled: { x: number; y: number } | null;
+  tailDrive(): { base:number; angle:number; lag:number; k:number } | null;
 }
 
 const PI = Math.PI;
@@ -21,6 +24,9 @@ export interface PaperSpine {
   last: number;
   ang: number[];
   av: number[];
+  /** 游动波的相位与当前幅度。 */
+  beat: number;
+  amp: number;
 }
 /** 龙身只跟龙头：前四个关节钉在龙头走过的路上（龙头偏头时头两节跟着弯），往后越来越松、带惯性；甩尾时后半身脱开路，由尾段自己发力。
  * 路记的是龙头中心，龙头原地转向不会在路上画圈。 */
@@ -30,7 +36,7 @@ export function paperSpine(e: Enemy, r: Rig, dt: number, reset: boolean): void {
     b = r.bodies,
     n = b.length,
     neck = e.anchor('neck'),
-    lead = { x: e.x, y: e.y },
+    lead = r.coiled ?? { x: e.x, y: e.y },
     reach = Math.abs(e.info.anchors.neck[1]) * e.scaleY;
   if (reset || !s.len.length) {
     s.len = b.map((p) => {
@@ -38,26 +44,14 @@ export function paperSpine(e: Enemy, r: Rig, dt: number, reset: boolean): void {
         [bx, by] = p.info.anchors.jointOut;
       return Math.hypot(bx - ax, by - ay) * p.scaleY;
     });
-    // 初遇时原画上已有一道盘曲的脊线。重试中途阶段仍从画外飞入。
     const back = { x: Math.sin(e.angle), y: -Math.cos(e.angle) },
       total = reach + s.len.reduce((a, v) => a + v, 0) + 80;
     s.path = [];
-    if ((e.data.startPhase??1)===1) {
-      // 肩峰向右掀起，腰弓折向左下，尾锋向内回勾，给龙首留出一块空白。
-      const knots=[
-        [0,0,216,-143,96,-330,-134,-293],
-        [-134,-293,-353,-258,-496,-37,-339,123],
-        [-339,123,-218,248,-68,110,131,248],
-      ];
-      for(const [x0,y0,x1,y1,x2,y2,x3,y3] of knots) for(let j=0;j<108;j++) {
-        const v=j/108, u=1-v;
-        s.path.push({
-          x:lead.x+u**3*x0+3*u*u*v*x1+3*u*v*v*x2+v**3*x3,
-          y:lead.y+u**3*y0+3*u*u*v*y1+3*u*v*v*y2+v**3*y3,
-        });
-      }
-    } else {
-      for (let d=0;d<=total;d+=5) s.path.push({ x: lead.x + back.x * d, y: lead.y + back.y * d });
+    // 从画里醒来时，身子藏在头后面，带一点弯。重试中途阶段从画外飞入，是直的。
+    const curl = (e.data.startPhase ?? 1) === 1 ? 64 : 0;
+    for (let d = 0; d <= total; d += 5) {
+      const side = curl * Math.sin(d / 130) * Math.min(1, d / 240);
+      s.path.push({ x: lead.x + back.x * d - back.y * side, y: lead.y + back.y * d + back.x * side });
     }
     s.p = [];
     s.q = [];
@@ -65,7 +59,16 @@ export function paperSpine(e: Enemy, r: Rig, dt: number, reset: boolean): void {
     s.last = b[n - 1].angle;
   }
   const path = s.path;
-  if (Math.hypot(lead.x - path[1].x, lead.y - path[1].y) > 5) path.unshift(lead);
+  // 龙头后缩时把走过的路收回来，否则路上会叠出折返，龙身经过时来回抽动。
+  const gap = (a: Pt, c: Pt) => Math.hypot(a.x - c.x, a.y - c.y);
+  while (path.length > 4 && gap(lead, path[2]) < gap(path[1], path[2])) path.splice(1, 1);
+  // 悬停时左右摆头，路上会堆出小折线。绕了远的一小段直接抄近。
+  for (let j = 2, arc = gap(lead, path[1]); j < 20 && j < path.length - 2; j++) {
+    arc += gap(path[j - 1], path[j]);
+    if (arc > 64) break;
+    if (gap(lead, path[j]) < arc * .8) { path.splice(1, j - 1); break; }
+  }
+  if (gap(lead, path[1]) > 5) path.unshift(lead);
   else path[0] = lead;
   // 第 k 个关节在路上离龙头 reach+D[k]；0 号关节就是颈点本身。
   const D = [reach];
@@ -84,7 +87,24 @@ export function paperSpine(e: Enemy, r: Rig, dt: number, reset: boolean): void {
       t = (d - marks[i - 1]) / (marks[i] - marks[i - 1] || 1);
     return { x: a.x + (c.x - a.x) * t, y: a.y + (c.y - a.y) * t };
   };
+  const wrap = (v: number) => Math.atan2(Math.sin(v), Math.cos(v)),
+    swing = (a: Pt, c: Pt) => Math.atan2(c.x - a.x, c.y - a.y);
   const T = D.map((d, k) => (k ? at(d) : neck));
+  if (dt > 0 && !reset) {
+    // 横波从颈后往尾巴传，飞得越快摆得越急。悬停时靠它继续游，不会僵在原地。
+    const pace = s.p.length ? Math.hypot(s.p[1].x - s.q[1].x, s.p[1].y - s.q[1].y) / dt : 0;
+    s.beat += dt * (2.5 + Math.min(1000, pace) * .0042);
+    s.amp += (r.sway - s.amp) * (1 - Math.exp(-dt * 3.5));
+    const line = T.map((v) => ({ ...v }));
+    for (let k = 1; k <= n; k++) {
+      const a = line[k - 1], c = line[Math.min(n, k + 1)], l = gap(a, c) || 1;
+      // 已经弯得急的地方不再叠波，避免龙节折过头。
+      const b = line[k], turn = k < n ? Math.abs(wrap(swing(a, b) - swing(b, c))) : 0;
+      const w = s.amp * clamp(1.25 - turn * 1.5, .15, 1) * Math.min(1, k / 4) * (.8 + .5 * k / n) * Math.sin(s.beat - k * .92);
+      T[k].x -= ((c.y - a.y) / l) * w;
+      T[k].y += ((c.x - a.x) / l) * w;
+    }
+  }
   if (!s.p.length) {
     s.p = T.map((v) => ({ ...v }));
     s.q = T.map((v) => ({ ...v }));
@@ -95,8 +115,6 @@ export function paperSpine(e: Enemy, r: Rig, dt: number, reset: boolean): void {
     free = drive ? SPINE_PIN + 1 : n + 1;
   // 路径拉力：前段 1（严格跟路），尾端 0.5；甩尾段 0。
   const pull = (k: number) => (k >= free ? 0 : k <= SPINE_PIN ? 1 : 1 - (0.5 * (k - SPINE_PIN)) / (n - SPINE_PIN));
-  const wrap = (v: number) => Math.atan2(Math.sin(v), Math.cos(v)),
-    swing = (a: Pt, c: Pt) => Math.atan2(c.x - a.x, c.y - a.y);
   if (drive && !s.ang.length)
     for (let j = SPINE_PIN; j < n; j++) {
       const a = swing(P[j], P[j + 1]);
@@ -133,17 +151,20 @@ export function paperSpine(e: Enemy, r: Rig, dt: number, reset: boolean): void {
       // 尾段按摆角算：尾段自己出力（越靠尾尖越大），相邻节互相带，撒手后靠惯性甩完再被阻尼停住。
       const j0 = SPINE_PIN,
         root = swing(T[j0 - 1], T[j0]),
-        C = drive.k > 0 ? 4 : 3,
-        sub = 4,
+        whip = drive.k > 100,
+        // 抽出去的那一下放开转速上限，砸停以后阻尼加大，尾巴沉沉地落下来。
+        C = whip ? 16 : drive.k > 0 ? 4 : 5,
+        cap = drive.k > 0 && !whip ? 5 : 15,
+        sub = 6,
         h = dt / sub;
       for (let it = 0; it < sub; it++) {
         for (let j = j0; j < n; j++) {
           const u = (j - j0 + 1) / (n - j0),
-            aim = root + drive.angle - drive.lag * u * u;
+            aim = drive.base + drive.angle - drive.lag * u * u;
           let acc =
-            drive.k * u * wrap(aim - s.ang[j]) - C * s.av[j] + 25 * wrap((j > j0 ? s.ang[j - 1] : root) - s.ang[j]);
+            drive.k * (whip ? .35 + .65 * u : u) * wrap(aim - s.ang[j]) - C * s.av[j] + 25 * wrap((j > j0 ? s.ang[j - 1] : root) - s.ang[j]);
           if (j < n - 1) acc += 25 * wrap(s.ang[j + 1] - s.ang[j]);
-          s.av[j] = clamp(s.av[j] + acc * h, -5, 5);
+          s.av[j] = clamp(s.av[j] + acc * h, -cap, cap);
         }
         for (let j = j0; j < n; j++) s.ang[j] += s.av[j] * h;
       }
@@ -186,7 +207,7 @@ export function paperSpine(e: Enemy, r: Rig, dt: number, reset: boolean): void {
     let aim=Math.atan2(c.y-a.y,c.x-a.x);
     if(!drive && !reset && dt>0) {
       const prev=b[k-1].angle+PI/2;
-      const rate=dt*(10.4-.32*k);
+      const rate=dt*(7.6-.25*k);
       const turn=prev+clamp(wrap(aim-prev),-rate,rate);
       const bend=k===1?1.31:1.02-.023*k;
       aim=axis+clamp(wrap(turn-axis),-bend,bend);
