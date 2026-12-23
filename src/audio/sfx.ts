@@ -79,7 +79,6 @@ const cues: Record<Clip, Cue> = {
   cloud_tow: { gap: .71, gain: .76, foreground: true, focus: [.35, .55] },
   boat_free: { group: 'boss:boat_free', gap: .52, gain: .87, foreground: true, focus: [.54, .47] },
   light_street: { gap: .63, gain: .83, foreground: true, focus: [.6, .48] },
-  paper_deed: { gap: .48, gain: [.67, .68], foreground: true, focus: [.24, .66] },
   paper_stamp: { gap: .52, gain: .76, foreground: true, focus: [.37, .47] },
   // 焚身的纸声从尾烧到额印，留出小龙出印的扫弦。
   paper_burn: { gap: 2.8, gain: .79, foreground: true, focus: [2.23, .46] },

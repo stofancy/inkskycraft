@@ -4625,22 +4625,6 @@
       "signature": "7404806974e6822d764d0e67a298fefa480802796016c079c740a56e5de296b4",
       "generatedAt": "2026-10-02T16:52:00.864Z"
     },
-    "tongque-intro": {
-      "id": "tongque-intro",
-      "text": "桥没修好，谁都别走！",
-      "speaker": "铜雀",
-      "emotion": "alarmed",
-      "model": "tts-botcf01-央视配音",
-      "voice": "央视配音",
-      "tone": "普通话，傲慢正式，守关官腔",
-      "duration": 2.084,
-      "file": "public/audio/voice/tongque-intro.ogg",
-      "source": "studio/assets/voice-cast.json",
-      "kind": "combat",
-      "ttsInput": "桥没修好，谁都别走！",
-      "signature": "f7de43aa1565ebd95b80eb8a8766b208c49ad3d9c8fb9394d007ffb826e1496c",
-      "generatedAt": "2026-10-02T16:49:29.881Z"
-    },
     "xiaoman-assist": {
       "id": "xiaoman-assist",
       "text": "伙伴合击！",

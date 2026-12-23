@@ -42,7 +42,6 @@ export const VOICE_EVENTS: Record<string, string[]> = {
   'line:clear': ['xiaoman-clear'],
   'line:return': ['xiaoman-return'],
   'line:tow': ['worker-tow'],
-  'line:city': ['kun-city'],
   'move:guard': ['xiaoman-guard', 'xiaoman-guard-2'],
   'move:cut': ['xiaoman-cut', 'xiaoman-cut-2'],
   'move:dash': ['xiaoman-dash', 'xiaoman-dash-2'],
@@ -52,7 +51,6 @@ export const VOICE_EVENTS: Record<string, string[]> = {
   'companion:laodun': ['laodun-shield', 'laodun-block'],
   'companion:moyuan': ['moyuan-bind'],
   'companion:suanpan': ['suanpan-supply', 'suanpan-buff'],
-  'boss:tongque': ['tongque-intro'],
 };
 
 export const TAKES = {
@@ -66,7 +64,7 @@ export const TAKES = {
   join_wings: 1, return_names: 1, bind_sky: 1,
   mantra_start: 1, mantra_hit: 5, mantra_finale: 1, bomb_red: 1, bomb_blue: 1, bomb_purple: 1,
   paper_roar: 1, paper_stream: 1, paper_fold: 1, paper_gift: 1,
-  paper_wind: 1, paper_open: 2, paper_grab: 1, paper_hook: 1, paper_cut: 2, paper_stamp: 1, paper_burn: 1, paper_deed: 2,
+  paper_wind: 1, paper_open: 2, paper_grab: 1, paper_hook: 1, paper_cut: 2, paper_stamp: 1, paper_burn: 1,
   metamorph_dive: 1, metamorph_wings: 1, ending_oars: 1,
   water: 2, roar: 1, plank: 1, rush: 1, roll: 1, seal: 1, warning: 1, safe: 3, counter_success: 1,
   counter_fail: 1, bomb: 1, extend: 1, laser_charge: 2, laser_fire: 2, bullet_time: 1, medal: 3,
@@ -96,7 +94,7 @@ export const EFFECTS: Record<Effect, Clip> = {
   'boss:paper_fold': 'paper_fold', 'boss:paper_gift': 'paper_gift',
   'boss:paper_wind': 'paper_wind', 'boss:paper_open': 'paper_open', 'boss:paper_grab': 'paper_grab',
   'boss:paper_hook': 'paper_hook', 'boss:paper_cut': 'paper_cut', 'boss:paper_stamp': 'paper_stamp',
-  'boss:paper_burn': 'paper_burn', 'boss:paper_deed': 'paper_deed',
+  'boss:paper_burn': 'paper_burn',
   'boss:paper_swift': 'paper_swift', 'boss:cloud_tow': 'cloud_tow',
   'boss:boat_free': 'boat_free', 'boss:light_street': 'light_street',
   'boss:bridge_break': 'bridge_break', 'boss:bridge_splash': 'water',
