@@ -54,7 +54,7 @@ tools/shot.sh exe_check --exe='C:\...\墨空-Godot切片.exe' -- --scene=play --
 | `tools/` | 见下 |
 | `build/` | 导出结果，不进仓库 |
 
-`tools/` 里有：`godot.sh`（无窗口运行）、`shot.sh` 与 `win/deskrun.ps1`（隐藏桌面截图）、`sheet.py`（拼对照图）、`export.sh`（导出）、`api.py`（查接口）、`bake_assets.py`（从网页版和 `../skycraft-godot` 整理贴图，需要 numpy 和 Pillow）、`bake_ui.py`（生成菜单选中底和残机图标）、`licenses.gd`（导出引擎许可全文）、`reference/`（场景和资源文件的格式样例）。
+`tools/` 里有：`godot.sh`（无窗口运行）、`shot.sh` 与 `win/deskrun.ps1`（隐藏桌面截图）、`sheet.py`（拼对照图）、`export.sh`（导出）、`api.py`（查接口）、`bake_assets.py`（从网页版和 `../skycraft-godot` 整理贴图，需要 numpy 和 Pillow）、`bake_ui.py`（生成菜单选中底和残机图标）、`bake_shadows.py`（把机体轮廓模糊成影子图）、`mix.sh` 与 `mix_measure.py`（录一局的声音并量响度）、`licenses.gd`（导出引擎许可全文）、`reference/`（场景和资源文件的格式样例、自机整机剪影）。
 
 自动加载的顺序固定：`Clock`（时间、慢镜、顿帧）、`Game`（状态与分数；状态是 `title`、`play`、`gallery`、`clear`、`over`）、`Audio`、`Fx`（特效出口）、`Capture`（截图与演示，不带参数时什么都不做）。
 
@@ -85,6 +85,7 @@ tools/shot.sh <名字> [--res=1920x1080] [--timeout=60] [--real] [--full] [--sol
 | `--fx=<名字>` | 陈列室里先选中哪个特效 |
 | `--probe=res://某场景.tscn` | 把场景挂进战场层做试验 |
 | `--bench` | 统计帧时间，写 `perf.json` |
+| `--env=名:值,名:值` | 启动后改主场景环境的属性，做对比用，例 `--env=glow_enabled:false` |
 
 拼对照图：
 
@@ -116,6 +117,7 @@ static func get_demo(demo_name: String) -> Array:
 - 原样当线性值用：着色器里不带 `source_color` 的 uniform、MultiMesh 实例颜色、`INSTANCE_CUSTOM`、`CUSTOM0`。
 - 引擎会做 sRGB 到线性的转换（大于 1 的值会被放大，2.2 变成 6.2）：`modulate`、顶点色、`Line2D` 和 `draw_*` 的颜色、带 `source_color` 的 uniform。要给这些入口传线性 HDR 值时用 `Hdr.enc(r, g, b, a)`（`scripts/fx/hdr.gd`）。
 - 界面（画布层 1 及以上）不吃泛光，按普通 sRGB 颜色写。
+- 全屏泛光只取线性值超过 1 的部分往外晕（`scenes/main.tscn` 里环境的背景模式必须是「画布」，泛光才作用到二维画面）。该发光的东西给到 1 以上，不该晕的留在 1 以内；白芯给得太高会晕出一圈白，把本色冲淡。
 
 ## 查引擎接口
 
