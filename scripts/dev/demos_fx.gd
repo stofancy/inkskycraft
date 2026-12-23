@@ -12,6 +12,18 @@ static func get_demo(demo_name: String) -> Array:
 				_fx(1.0, "explode", [Vector2(720, 960), &"s", &"shot"]),
 				_fx(3.0, "explode", [Vector2(450, 800), &"l", &"shot"]),
 			]
+		"blots":
+			# 只放溅墨，三档各几滩，看墨落下、干掉、褪尽的全过程（爆炸里它大半被火和烟挡着）。
+			var probe := PartProbe.new()
+			probe.name = "FxPartProbe"
+			(Engine.get_main_loop() as SceneTree).root.add_child.call_deferred(probe)
+			var out: Array = []
+			for i: int in range(6):
+				var at := Vector2(200.0 + 250.0 * (i % 3), 250.0 + 260.0 * (i / 3))
+				out.append({"t": 1.0, "do": "call", "node": "/root/FxPartProbe", "method": "show_part", "args": [at, &"m", "ground", 0]})
+			for i: int in range(2):
+				out.append({"t": 1.0, "do": "call", "node": "/root/FxPartProbe", "method": "show_part", "args": [Vector2(230.0 + 430.0 * i, 900.0), &"l", "ground", 0]})
+			return out
 		"small":
 			var ev: Array = []
 			for i: int in range(12):
@@ -31,6 +43,13 @@ static func get_demo(demo_name: String) -> Array:
 		_:
 			push_warning("未知的特效演示：%s" % demo_name)
 			return []
+
+
+## 单独放出爆炸里的某一样零件。
+class PartProbe extends Node:
+	func show_part(pos: Vector2, size: StringName, layer: String, index: int) -> void:
+		var spec: Array = Fx._explosion_parts(size)[layer][index]
+		Fx._spawn(Fx._ground, pos, [spec], float(spec[1]) + 0.3)
 
 
 static func _fx(t: float, method: String, args: Array) -> Dictionary:

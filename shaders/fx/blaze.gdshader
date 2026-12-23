@@ -1,15 +1,17 @@
 shader_type canvas_item;
 render_mode blend_premul_alpha, unshaded;
-// 爆闪：炸开那一两帧的星形火芒。中间一点白热，向外是长短不一、带弯的尖芒，由黄转橙。
-// 有实色打底，所以在浅色山水上看得出芒刺的形状，不会糊成一个白球。
+// 爆闪：炸开那一两帧从火球背后射出的光针。长短不一、又细又直，根部白热、梢部橙红；
+// 画在火团的后面，中间留给火团自己，所以不会糊成一个没有结构的白球。
 #include "res://shaders/fx/fx_noise.gdshaderinc"
+
+const int NEEDLES = 15;
 
 instance uniform float seed = 0.0;
 uniform vec3 col_core = vec3(3.6, 3.0, 2.0);
-uniform vec3 col_mid = vec3(3.0, 1.25, 0.16);
-uniform vec3 col_tip = vec3(2.5, 0.42, 0.03);
-// 芒刺的疏密。
-uniform float spikes = 4.0;
+uniform vec3 col_mid = vec3(3.0, 0.72, 0.06);
+uniform vec3 col_tip = vec3(2.2, 0.17, 0.01);
+// 光针根部的半宽。
+uniform float width = 0.030;
 
 varying float v_life;
 
@@ -23,22 +25,33 @@ void fragment() {
 	if (r > 1.0) {
 		discard;
 	}
-	vec2 dir = p / max(r, 0.001);
-	// 越往外略微偏转，芒刺带一点弯。
-	float bend = (fx_noise(p * 1.4 + seed) - 0.5) * 0.7 * r;
-	dir = vec2(dir.x * cos(bend) - dir.y * sin(bend), dir.x * sin(bend) + dir.y * cos(bend));
-	// 长芒：少而长；短芒：多而短。沿圆周取样，绕一圈首尾相接。
-	float big = smoothstep(0.50, 0.95, fx_noise(dir * spikes + seed * 3.0));
-	float small = fx_noise(dir * spikes * 3.3 + seed * 7.0);
-	float reach = 0.13 + 0.80 * big * big + 0.16 * small * small;
-	// 放完即收：芒刺从根部被抽走。
-	float hollow = smoothstep(0.35, 1.0, v_life) * 0.6;
-	float k = 1.0 - r / reach;
-	float shape = smoothstep(0.0, 0.10, k) * smoothstep(hollow - 0.12, hollow + 0.02, r + 0.001);
-	float heat = clamp(k * 1.25 - 0.55 * v_life, 0.0, 1.0);
+	// 针从根部被抽走：放完即收，不是整片变淡。
+	float hollow = smoothstep(0.25, 1.0, v_life);
+	float shape = 0.0;
+	float heat = 0.0;
+	float aa = fwidth(p.x);
+	for (int i = 0; i < NEEDLES; i++) {
+		float fi = float(i);
+		float h1 = fx_hash1(fi + seed * 3.1);
+		float h2 = fx_hash1(fi * 1.7 + seed * 5.3 + 9.0);
+		float ang = (fi + 0.9 * h1) * 6.2832 / float(NEEDLES) + seed;
+		vec2 d = vec2(cos(ang), sin(ang));
+		float along = dot(p, d);
+		if (along <= 0.0) {
+			continue;
+		}
+		// 少数几根很长，多数很短。
+		float len = 0.26 + 0.70 * h2 * h2 * h2;
+		float k = along / len;
+		float half_w = width * (0.45 + 0.75 * h1) * (1.0 - k) * smoothstep(hollow - 0.25, hollow + 0.05, k + 0.001);
+		float s = (1.0 - smoothstep(half_w * 0.55, half_w + aa, abs(dot(p, vec2(-d.y, d.x))))) * step(k, 1.0) * step(0.0002, half_w);
+		shape = max(shape, s);
+		heat = max(heat, s * (1.0 - k));
+	}
 	vec3 col = mix(col_tip, col_mid, smoothstep(0.05, 0.45, heat));
-	col = mix(col, col_core, smoothstep(0.5, 0.9, heat));
-	float fade = 1.0 - smoothstep(0.55, 1.0, v_life);
-	float a = shape * fade * COLOR.a;
-	COLOR = vec4(col * a, a * 0.9);
+	col = mix(col, col_core, smoothstep(0.45, 0.85, heat));
+	// 针根处一小团暖光，把火球的边托起来。
+	float halo = exp(-r * r * 14.0) * 0.55 * (1.0 - v_life);
+	float a = shape * (1.0 - smoothstep(0.6, 1.0, v_life));
+	COLOR = vec4((col * a + col_mid * halo * (1.0 - a)) * COLOR.a, max(a * 0.92, halo * 0.6) * COLOR.a);
 }

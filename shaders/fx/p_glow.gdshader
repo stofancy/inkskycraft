@@ -17,6 +17,10 @@ uniform float streak = 0.0;
 uniform float fade_out = 0.4;
 // 闪烁幅度 0..1（余烬用）。
 uniform float flicker = 0.0;
+// 拉成一道时粗亮的头朝哪边：1 朝前进方向，-1 朝后。
+uniform float lead = -1.0;
+// 尾巴最细不低于几个屏幕像素（按比例变淡来补），免得细尾巴断成一节一节。0 表示不管。
+uniform float min_px = 0.0;
 
 varying float v_life;
 varying float v_rand;
@@ -29,10 +33,14 @@ void vertex() {
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	float d = length(p);
+	float thin = 1.0;
 	if (streak > 0.5) {
-		// 头重尾轻的一道：Y 负方向是前进方向。
-		float along = clamp(0.5 - p.y * 0.5, 0.0, 1.0);
+		// 头重尾轻的一道。贴图的 Y 正方向是前进方向。
+		float along = clamp(0.5 + lead * p.y * 0.5, 0.0, 1.0);
 		float w = mix(0.12, 1.0, along * along);
+		float least = min_px * length(vec2(dFdx(p.x), dFdy(p.x)));
+		thin = min(1.0, w / max(least, 0.0001));
+		w = max(w, least);
 		d = max(abs(p.x) / w, smoothstep(0.75, 1.0, abs(p.y)));
 	}
 	float soft = 1.0 - smoothstep(0.35, 1.0, d);
@@ -41,6 +49,6 @@ void fragment() {
 	col = mix(col, col_c, smoothstep(mid, 1.0, v_life));
 	float life_a = 1.0 - smoothstep(1.0 - fade_out, 1.0, v_life);
 	float tw = 1.0 - flicker * (0.5 + 0.5 * sin(TIME * (18.0 + 14.0 * v_rand) + v_rand * 40.0));
-	float k = life_a * tw * COLOR.a;
+	float k = life_a * tw * thin * COLOR.a;
 	COLOR = vec4(col * (soft * 0.55 + core * 1.5) * k, soft * body * k);
 }

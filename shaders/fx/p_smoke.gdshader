@@ -1,6 +1,6 @@
 shader_type canvas_item;
 render_mode blend_premul_alpha, unshaded;
-// 墨烟：火熄之后飘走的几缕淡墨。一丝一丝的，被风沿屏幕纵向扯长，越扯越细、越淡。
+// 墨烟：火熄之后飘走的几缕淡墨，像墨在水里化开，被风沿屏幕纵向扯长，越扯越薄、越淡。
 // 粒子不要给初始角度和自转：着色器里的 y 就是屏幕的下方。
 #include "res://shaders/fx/fx_noise.gdshaderinc"
 
@@ -30,18 +30,14 @@ void fragment() {
 	}
 	float t = clamp((v_life - appear) / (1.0 - appear), 0.0, 1.0);
 	vec2 o = v_rand * 53.0;
-	// 两次推歪取样位置，得到打卷的丝。
-	vec2 w = vec2(fx_noise(p * 1.6 + o + vec2(0.0, -t * 0.9)), fx_noise(p * 1.6 + o.yx + vec2(23.0, t * 0.7))) - 0.5;
-	vec2 q = p + w * (0.7 + 0.8 * t);
-	vec2 s = q * vec2(2.5, 1.15 - 0.3 * t) + o;
-	float n = fx_fbm(s);
-	float n2 = fx_noise(s * 3.1 + 5.0);
-	// 丝：噪声的「中线」附近是一缕，离开中线就淡下去；随寿命越来越细。
-	float strand = 1.0 - smoothstep(0.0, mix(0.26, 0.09, t), abs(n - 0.47 + 0.05 * (n2 - 0.5)));
-	float body = smoothstep(0.42 + 0.22 * t, 0.72 + 0.22 * t, n + 0.12 * n2);
-	float env = 1.0 - smoothstep(0.30, 0.95, r + 0.7 * (w.x + w.y));
-	env *= 1.0 - smoothstep(0.8, 1.0, r);
-	float m = env * max(body, strand * 0.62);
-	float a = m * opacity * smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.35, 1.0, t)) * COLOR.a;
-	COLOR = vec4(mix(pale, dark, smoothstep(0.1, 0.8, m)) * a, a);
+	// 分两次推歪取样位置，先大后小，烟就打卷。每次都推得不重：一次推狠了，花纹会折叠成一圈套一圈的环。
+	vec2 w = vec2(fx_gnoise(p * 1.5 + o + vec2(0.0, -t * 0.8)), fx_gnoise(p * 1.5 + o.yx + vec2(23.0, t * 0.6))) - 0.5;
+	vec2 q = p + w * (0.42 + 0.20 * t);
+	q += (vec2(fx_noise(q * 4.1 + o + vec2(3.0, -t * 1.4)), fx_noise(q * 4.1 + o.yx + vec2(31.0, t))) - 0.5) * (0.20 + 0.14 * t);
+	float n = fx_gfbm(q * vec2(3.3, 1.6 - 0.5 * t) + o);
+	float env = 1.0 - smoothstep(0.10, 0.95, length((p + w * 1.1) * vec2(1.3, 0.95)));
+	// 密度减去随寿命升高的门槛：薄的地方先散掉，剩下几缕。
+	float m = smoothstep(0.0, 0.80, env * 0.40 + (n - 0.5) * 2.0 - mix(0.06, 0.33, t)) * (1.0 - smoothstep(0.60, 1.0, r));
+	float a = m * opacity * smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.30, 1.0, t)) * COLOR.a;
+	COLOR = vec4(mix(pale, dark, smoothstep(0.1, 0.9, m)) * a, a);
 }

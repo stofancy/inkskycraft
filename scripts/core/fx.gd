@@ -15,9 +15,9 @@ const AT_VEL: int = GPUParticles2D.EMIT_FLAG_POSITION | GPUParticles2D.EMIT_FLAG
 ## 三档爆炸的规格。r 火球半径；life 火球寿命；后面是各类粒子的数量；wave / push 冲击波的半径与推开量；
 ## light 照亮机体的光的半径；shake 震屏量；stop 顿帧秒数。
 const SIZES: Dictionary = {
-	&"s": {"r": 33.0, "life": 0.62, "fire": 6, "sparks": 13, "embers": 14, "ink": 22, "debris": 9, "smoke": 3, "wave": 78.0, "push": 7.0, "light": 190.0, "shake": 0.16, "stop": 0.0},
-	&"m": {"r": 64.0, "life": 0.95, "fire": 10, "sparks": 26, "embers": 30, "ink": 46, "debris": 22, "smoke": 5, "wave": 150.0, "push": 12.0, "light": 300.0, "shake": 0.42, "stop": 0.045},
-	&"l": {"r": 121.0, "life": 1.4, "fire": 16, "sparks": 44, "embers": 54, "ink": 84, "debris": 40, "smoke": 8, "wave": 250.0, "push": 18.0, "light": 440.0, "shake": 0.9, "stop": 0.16},
+	&"s": {"r": 33.0, "life": 0.62, "fire": 6, "sparks": 13, "embers": 14, "ink": 10, "debris": 9, "smoke": 3, "wave": 78.0, "push": 7.0, "light": 190.0, "shake": 0.16, "stop": 0.0},
+	&"m": {"r": 64.0, "life": 0.95, "fire": 10, "sparks": 26, "embers": 30, "ink": 20, "debris": 22, "smoke": 5, "wave": 150.0, "push": 12.0, "light": 300.0, "shake": 0.42, "stop": 0.045},
+	&"l": {"r": 121.0, "life": 1.4, "fire": 16, "sparks": 44, "embers": 54, "ink": 34, "debris": 40, "smoke": 8, "wave": 250.0, "push": 18.0, "light": 440.0, "shake": 0.9, "stop": 0.16},
 }
 ## 贴地的墨痕往屏幕下方退的速度（像素每秒），与山水滚动的表观速度一致（实测约 60～75）。
 const GROUND_DRIFT: float = 66.0
@@ -300,7 +300,9 @@ func explode(pos: Vector2, size: StringName, _source: StringName = &"shot") -> v
 	_spawn(_ground, pos, parts["ground"], life * 2.0 + 0.3)
 	_spawn(_low, pos, parts["air"], life * 1.6 + 0.3)
 	wave(pos, float(s["wave"]), float(s["push"]), 0.3 + 0.25 * life)
-	light(pos, Color(1.0, 0.56, 0.22), float(s["light"]), 1.9, 0.28 + 0.3 * life)
+	# 冲击波从火球边上起步：从圆心起步的话，顿帧那一格圆心会被折射成一圈圈的靶子。
+	_waves.back()["t"] = 0.18 * float(_waves.back()["dur"])
+	light(pos, Color(1.0, 0.60, 0.28), float(s["light"]), 0.42, 0.22 + 0.26 * life)
 
 
 ## 敌机开火时枪口的一闪。color 是弹色。
@@ -442,36 +444,36 @@ func _explosion_parts(size: StringName) -> Dictionary:
 	var ground: Array = [
 		# 溅墨：泼在下面的一滩墨，跟着地面往后退。
 		[1, life * 2.0, FxKit.motion({"size": [r * 4.4, r * 4.4], "drift": [GROUND_DRIFT, GROUND_DRIFT]}),
-			FxKit.look(FxKit.BLOT, {}), sq],
-		# 墨滴：四散飞出，落定后被纸吸干。
-		[int(s["ink"]), life * 1.25, FxKit.motion({"vel": [110.0 * k, 560.0 * k], "damp": [420.0, 900.0], "size": [3.0, 10.0 * k],
-			"scale_curve": [[0.0, 1.0], [0.7, 0.9], [1.0, 0.35]], "radius": r * 0.3, "life_rand": 0.45, "align": true, "stretch": [520.0, 2.6],
+			FxKit.look(FxKit.BLOT, {"cells": 7.0 * k}), sq],
+		# 飞墨：几颗大滴拖着尾巴，其余是一闪就干的细点。大小由着色器定，这里给的是最大的那颗。
+		[int(s["ink"]), life * 1.05, FxKit.motion({"vel": [60.0 * k, 560.0 * k], "damp": [520.0, 1150.0], "size": [11.0 * k, 13.0 * k],
+			"scale_curve": [[0.0, 1.0], [0.5, 0.95], [1.0, 0.85]], "radius": r * 0.5, "life_rand": 0.3, "align": true, "stretch": [460.0 * k, 2.8],
 			"drift": [GROUND_DRIFT, GROUND_DRIFT]}),
-			FxKit.look(FxKit.P_INK, {}), sq],
+			FxKit.look(FxKit.P_DROP, {}), sq],
 	]
 	var air: Array = [
 		# 墨烟：火熄之后飘走的几缕淡墨。
 		[int(s["smoke"]), life * 1.6, FxKit.motion({"vel": [10.0 * k, 60.0 * k], "damp": [20.0, 60.0], "size": [r * 1.6, r * 2.6],
 			"scale_curve": [[0.0, 0.55], [0.3, 0.9], [1.0, 1.25]], "radius": r * 0.5, "life_rand": 0.3, "drift": [30.0, 52.0]}),
-			FxKit.look(FxKit.P_SMOKE, {"opacity": 0.5}), sq],
-		# 火：一簇火团向外翻开，白热 → 橙 → 从边上烧黑 → 墨烟。
+			FxKit.look(FxKit.P_SMOKE, {"opacity": 0.6}), sq],
+		# 冲击的一瞥：两三笔断开的飞白。
+		[1, 0.16 + 0.08 * life, FxKit.motion({"size": [r * 4.0, r * 4.0]}), FxKit.look(FxKit.GUST, {}), sq],
+		# 爆闪：一两帧的光针，从火球背后射出来。画在火的后面，火球自己的翻卷才看得见。
+		[1, 0.08 + 0.02 * k, FxKit.motion({"size": [r * 4.4, r * 4.4]}), FxKit.look(FxKit.BLAZE, {}), sq],
+		# 火：一簇火团向外翻开，黄芯橙红 → 从边上烧黑 → 墨烟。
 		[int(s["fire"]), life, FxKit.motion({"vel": [50.0 * k, 330.0 * k], "damp": [520.0, 980.0], "size": [r * 1.3, r * 2.15],
 			"scale_curve": [[0.0, 0.42], [0.14, 0.96], [1.0, 1.28]], "radius": r * 0.26, "life_rand": 0.3, "drift": [26.0, 46.0]}),
-			FxKit.look(FxKit.P_FIRE, {"cool": 1.0 / sqrt(k), "soot": 0.82}), sq],
+			FxKit.look(FxKit.P_FIRE, {"cool": 1.0 / sqrt(minf(k, 1.1)), "soot": 0.82, "extent": r, "detail": 2.1 * sqrt(k)}), sq],
 		# 余烬：飞散的火屑，被风带偏、往下飘，忽明忽暗，随火一起熄。
-		[int(s["embers"]), life * 1.15, FxKit.motion({"vel": [70.0 * k, 520.0 * k], "damp": [150.0, 420.0], "size": [3.0, 7.0],
+		[int(s["embers"]), life * 1.15, FxKit.motion({"vel": [150.0 * k, 480.0 * k], "damp": [60.0, 260.0], "size": [3.0, 7.0],
 			"scale_curve": [[0.0, 1.0], [0.6, 0.85], [1.0, 0.35]], "angle": [0.0, 360.0], "spin": [-300.0, 300.0], "radius": r * 0.4, "life_rand": 0.5,
-			"turbulence": [2.0, 3.0], "turb_influence": [0.05, 0.3], "drift": [30.0, 110.0]}),
+			"turbulence": [2.0, 3.0], "turb_influence": [0.01, 0.06], "drift": [30.0, 110.0]}),
 			FxKit.look(FxKit.P_EMBER, {}), sq],
 		# 火星：拖成一道、很快熄灭。
 		[int(s["sparks"]), 0.36 + 0.16 * k, FxKit.motion({"vel": [380.0 * k, 1250.0 * k], "damp": [900.0, 1900.0], "size": [2.4, 4.0 * k], "base": 4.0,
 			"scale_curve": [[0.0, 1.0], [0.5, 0.8], [1.0, 0.15]], "radius": r * 0.25, "life_rand": 0.4, "align": true, "stretch": [1100.0, 2.4]}),
-			FxKit.look(FxKit.P_GLOW, {"col_a": Vector3(3.6, 3.0, 2.0), "col_b": Vector3(3.0, 1.2, 0.2), "col_c": Vector3(1.2, 0.12, 0.02),
-				"mid": 0.45, "body": 0.8, "streak": 1.0, "fade_out": 0.5}), FxKit.streak()],
-		# 冲击的一瞥：几段断开的飞白。
-		[1, 0.16 + 0.08 * life, FxKit.motion({"size": [r * 4.0, r * 4.0]}), FxKit.look(FxKit.GUST, {}), sq],
-		# 爆闪：一两帧的星形火芒。
-		[1, 0.07 + 0.02 * k, FxKit.motion({"size": [r * 4.4, r * 4.4]}), FxKit.look(FxKit.BLAZE, {}), sq],
+			FxKit.look(FxKit.P_GLOW, {"col_a": Vector3(3.4, 1.0, 0.15), "col_b": Vector3(2.5, 0.30, 0.02), "col_c": Vector3(0.9, 0.05, 0.01),
+				"mid": 0.45, "body": 0.8, "streak": 1.0, "fade_out": 0.5, "lead": 1.0, "min_px": 1.7}), FxKit.streak()],
 		# 碎片：纸片和铜片，翻滚着落下去。画在火和爆闪之上，炸开那一格就看得出机体碎了。
 		[int(s["debris"]), life * 1.35, FxKit.motion({"vel": [120.0 * k, 600.0 * k], "damp": [260.0, 520.0], "size": [6.0, 14.0 * k],
 			"scale_curve": [[0.0, 1.0], [0.25, 0.95], [1.0, 0.3]], "angle": [0.0, 360.0], "spin": [-420.0, 420.0], "radius": r * 0.45, "life_rand": 0.4,

@@ -35,12 +35,16 @@ void fragment() {
 	float shape = 1.0 - smoothstep(-0.07, 0.01, d);
 	float r1 = fx_hash1(v_rand * 91.0 + 1.0);
 	vec3 base = mix(col_main, col_alt, step(0.55, r1));
-	base = mix(base, col_char, step(0.5, v_rand) * smoothstep(-0.2, 0.5, p.y + (fx_noise(p * 3.0 + v_rand * 9.0) - 0.5)));
+	base = mix(base, col_char, step(0.62, v_rand) * smoothstep(-0.2, 0.5, p.y + (fx_noise(p * 3.0 + v_rand * 9.0) - 0.5)));
 	// 背面更暗；越落越暗。
 	base *= mix(0.45, 1.0, step(0.0, v_flip)) * (1.0 - 0.55 * v_life);
-	// 刚炸开时边缘还烧着。
-	float hot = smoothstep(-0.34, -0.04, d) * (1.0 - smoothstep(0.0, 0.32, v_life));
-	base += vec3(2.2, 0.62, 0.06) * hot;
+	// 刚炸开时还烧着：火从一头往另一头退，退过的地方留一道焦痕。只烧一头，不描一圈边，否则像空心的线框。
+	float burn_dir = v_rand * 40.0;
+	float along = dot(p, vec2(cos(burn_dir), sin(burn_dir))) + 0.8 * (fx_noise(p * 2.2 + v_rand * 19.0) - 0.5);
+	float front = mix(-0.75, 1.35, smoothstep(0.0, 0.30, v_life * (0.7 + 0.9 * r1)));
+	float hot = smoothstep(front, front + 0.55, along);
+	base = mix(base, col_char, 0.55 * smoothstep(front - 0.60, front + 0.05, along));
+	base = mix(base, mix(vec3(1.5, 0.12, 0.01), vec3(2.9, 0.95, 0.10), hot), smoothstep(0.0, 0.35, hot));
 	float a = shape * (1.0 - smoothstep(0.75, 1.0, v_life)) * COLOR.a;
 	COLOR = vec4(base * a, a);
 }
