@@ -72,6 +72,12 @@ var _dart_flip: bool = false
 var _strokes_root: Node2D
 var _darts: MultiMeshInstance2D
 var _tip: Sprite2D
+## 悬停笔尖：没在画的时候跟着鼠标，标出这一笔会从哪里落下。
+var _hover: Sprite2D
+var _mark: Sprite2D
+var _hover_at := Vector2(450.0, 600.0)
+## 最近一次执笔相关的输入是不是鼠标。用键盘或手柄起笔后收起悬停笔尖，鼠标一动再放出来。
+var _mouse_used: bool = false
 
 
 func _ready() -> void:
@@ -97,13 +103,30 @@ func _ready() -> void:
 	_tip.scale = Vector2(0.5, 0.5)
 	_tip.offset = Vector2(0.0, -78.0)
 	_tip.visible = false
+	# 笔尖相当于鼠标指针，画在敌弹和特效之上。
+	_tip.z_index = 30
 	add_child(_tip)
+	_mark = Sprite2D.new()
+	_mark.texture = _make_mark()
+	_mark.z_index = 30
+	_mark.visible = false
+	add_child(_mark)
+	_hover = Sprite2D.new()
+	_hover.texture = TIP_TEXTURE
+	_hover.offset = Vector2(0.0, -78.0)
+	_hover.scale = Vector2(0.42, 0.42)
+	_hover.z_index = 30
+	_hover.visible = false
+	add_child(_hover)
+	Game.pause_changed.connect(_on_pause_changed)
+	Game.state_changed.connect(_on_state_changed)
 	# 鼠标移动事件逐个送达（不合并成每帧一个），快速画弧时笔迹更圆。
 	Input.use_accumulated_input = false
 
 
 func _exit_tree() -> void:
 	Input.use_accumulated_input = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if active:
 		_end_drawing()
 
@@ -114,6 +137,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return
 		var p: Vector2 = (make_input_local(mb) as InputEventMouseButton).position
+		_hover_at = p
+		_mouse_used = true
 		if mb.pressed:
 			_press_pending = true
 			_press_at = p
@@ -123,8 +148,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			if active and _by_pointer:
 				_samples.append(p)
 	elif event is InputEventMouseMotion:
+		var mp: Vector2 = (make_input_local(event) as InputEventMouseMotion).position
+		_hover_at = mp
+		_mouse_used = true
 		if active and _by_pointer and _pointer_down:
-			_samples.append((make_input_local(event) as InputEventMouseMotion).position)
+			_samples.append(mp)
 
 
 ## 每帧由战场调用。delta 是战场时间（墨墙和墨矢用），运笔本身按真实时间走。
@@ -138,6 +166,7 @@ func tick(delta: float) -> void:
 				if _press_pending:
 					_start(_press_at, true)
 				else:
+					_mouse_used = false
 					_start(stage.player.position, false)
 			elif Game.state == &"play":
 				Audio.play(&"menu_back", 0.5)
@@ -452,17 +481,68 @@ func _remove_dart(i: int) -> void:
 
 func _update_tip() -> void:
 	_tip.visible = active
+	# 悬停笔尖：没在画、鼠标在用、自机还在的时候显示；系统指针同时收起。
+	var hover: bool = not active and _mouse_used and Game.state == &"play" and stage != null and stage.player.alive
+	_hover.visible = hover
+	_mark.visible = hover
+	_sync_cursor()
+	if hover:
+		var hp: Vector2 = _clamp_field(_hover_at)
+		# 墨不够起笔时笔尖发灰，告诉玩家现在落不了笔。
+		var dry: bool = Game.ink < Game.MIN_INK
+		_mark.position = hp
+		_mark.modulate = Color(1.0, 1.0, 1.0, 0.45 if dry else 0.95)
+		# 笔悬在纸面上方一点，落笔时才压到接触点上。
+		_hover.position = hp + Vector2(5.0, -9.0)
+		_hover.rotation = _tilt_at(hp.x)
+		_hover.modulate = Color(0.6, 0.6, 0.6, 0.5) if dry else Color(1.0, 1.0, 1.0, 0.92)
 	if not active:
 		return
 	var n: int = _stroke.pts.size()
 	var p: Vector2 = _stroke.pts[n - 1]
 	var press: float = _stroke.pools[n - 1]
-	# 靠近右边缘时换腕；按停时笔肚压扁，毫尖仍指着接触点。
-	var tilt: float = 0.51 - 1.04 * clampf((p.x - Game.PLAY_W + 166.0) / 135.0, 0.0, 1.0)
+	# 按停时笔肚压扁，毫尖仍指着接触点。
 	var s: float = 0.9 if _by_pointer else 1.0
 	_tip.position = p
-	_tip.rotation = tilt * (1.0 + 0.2 * press)
+	_tip.rotation = _tilt_at(p.x) * (1.0 + 0.2 * press)
 	_tip.scale = Vector2(s * (1.0 + 0.13 * press), s * (1.0 - 0.055 * press)) * 0.5
+
+
+## 笔杆的倾角：靠近右边缘时换腕，笔杆倒向另一侧，免得伸出战场。
+func _tilt_at(x: float) -> float:
+	return 0.51 - 1.04 * clampf((x - Game.PLAY_W + 166.0) / 135.0, 0.0, 1.0)
+
+
+## 战斗中用笔尖代替系统鼠标指针；暂停、结算、离开战场时把系统指针放回来。
+func _sync_cursor() -> void:
+	var hide: bool = _mouse_used and Game.state == &"play" and not get_tree().paused
+	var mode: Input.MouseMode = Input.MOUSE_MODE_HIDDEN if hide else Input.MOUSE_MODE_VISIBLE
+	if Input.mouse_mode != mode:
+		Input.mouse_mode = mode
+
+
+func _on_pause_changed(_paused: bool) -> void:
+	_sync_cursor()
+
+
+func _on_state_changed(_state: StringName) -> void:
+	_sync_cursor()
+
+
+## 落笔点的小记号：一个墨点外加一圈细的浅色环，深浅背景上都看得见。
+func _make_mark() -> ImageTexture:
+	var size: int = 40
+	var img: Image = Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	var c: float = float(size) * 0.5 - 0.5
+	for y: int in range(size):
+		for x: int in range(size):
+			var d: float = Vector2(float(x) - c, float(y) - c).length()
+			var dot: float = 1.0 - smoothstep(2.4, 3.8, d)
+			var ring: float = (1.0 - smoothstep(0.7, 1.7, absf(d - 9.5))) * 0.85
+			var a: float = maxf(dot, ring)
+			var shade: float = 0.06 if dot > ring else 0.93
+			img.set_pixel(x, y, Color(shade, shade * 0.97, shade * 0.9, a))
+	return ImageTexture.create_from_image(img)
 
 
 ## 清场（重开、回标题时）。
