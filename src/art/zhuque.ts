@@ -28,13 +28,13 @@ const WRIST = 16;
 const SPAN = WRIST + QUILL.w;
 
 export const ZHUQUE_PARTS: SpriteDef[] = [
-  { id: 'player_hull', w: HULL.w, h: HULL.h, albedoScale: 1.5, image: skins('hull'),
+  { id: 'player_hull', w: HULL.w, h: HULL.h, image: skins('hull'),
     draw(c, f) { leaf(c, lacquer[f], 'M0 -32 L10 0 L0 32 L-10 0Z'); } },
-  { id: 'player_arm', w: ARM.w, h: ARM.h, albedoScale: 1.5, image: skins('arm'),
+  { id: 'player_arm', w: ARM.w, h: ARM.h, image: skins('arm'),
     draw(c, f) { leaf(c, lacquer[f], 'M-16 -10 L16 0 L8 10 L-16 6Z'); } },
-  { id: 'player_quill', w: QUILL.w, h: QUILL.h, albedoScale: 1.5, image: skins('quill'),
+  { id: 'player_quill', w: QUILL.w, h: QUILL.h, image: skins('quill'),
     draw(c, f) { leaf(c, lacquer[f], 'M-23 -9 L23 4 L-10 9Z'); } },
-  { id: 'player_ribbon', w: 16, h: 97, albedoScale: 1.5, image: skins('ribbon'),
+  { id: 'player_ribbon', w: 16, h: 97, image: skins('ribbon'),
     draw(c, f) { leaf(c, lacquer[f], 'M-4 -39 L6 -10 L0 39 L-6 -10Z'); } },
 ];
 
