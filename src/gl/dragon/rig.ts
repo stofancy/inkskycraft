@@ -390,7 +390,9 @@ export class DragonStage {
   /** 载入时就把所有着色程序和贴图准备好，第一眼见到龙时不卡。 */
   async warm() {
     this.three.resetState();
-    await this.three.compileAsync(this.scene, this.camera).catch(() => {});
+    // 显卡不支持并行编译时直接编译，省去 three 的轮询和提示。
+    if (this.three.extensions.has('KHR_parallel_shader_compile')) await this.three.compileAsync(this.scene, this.camera).catch(() => {});
+    else this.three.compile(this.scene, this.camera);
     this.restore();
   }
 }

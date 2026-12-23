@@ -43,7 +43,7 @@ function bake(mesh: THREE.Mesh, part: Part): Model {
 export function boulders(peak: Model) {
   const out: THREE.BufferGeometry[] = [], v = (i: number, k: number) => { const s = Math.sin(i * 127.1 + k * 311.7) * 43758.55; return s - Math.floor(s); };
   seedsOf(peak.box).forEach((s, i) => {
-    const g = new THREE.IcosahedronGeometry(1, 1).toNonIndexed(), p = g.getAttribute('position'), r = 13 + 24 * v(i, 5) ** 1.6;
+    const g = new THREE.IcosahedronGeometry(1, 1), p = g.getAttribute('position'), r = 13 + 24 * v(i, 5) ** 1.6;
     for (let j = 0; j < p.count; j++) {
       const x = p.getX(j), y = p.getY(j), z = p.getZ(j), k = r * (.72 + .5 * Math.abs(Math.sin(x * 3.1 + i) * Math.cos(y * 2.7 - i) + .4 * Math.sin(z * 4.3 + i * 2)));
       p.setXYZ(j, s[0] + x * k * (1 + .5 * v(i, 6)), s[1] + y * k * 1.25, s[2] + z * k);

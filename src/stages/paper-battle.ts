@@ -1012,7 +1012,7 @@ export class PaperBattle extends PaperMotion {
           else hailCloudShip(w,practice);
         }
         const broken = yield* w.phase(h,{
-          name:'纸龙 · '+PAPER_PHASES[n-1], hp:[1560,1690,1500,2080][n-1],time:[54,63,60,72][n-1],
+          name:'纸龙 · '+PAPER_PHASES[n-1], hp:[1560,1690,2450,2080][n-1],time:[54,63,60,72][n-1],
         },()=>this.phaseFight(n));
         h.data.phaseResults.push({phase:n,broken});
         if (n===3) w.chapterPath.cloudShip = { armor:this.harbor.durability, release:broken ? 'free' : 'delayed' };
