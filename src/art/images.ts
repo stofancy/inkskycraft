@@ -22,6 +22,8 @@ export async function loadSpriteImages(defs: SpriteDef[], onProgress?: (p: numbe
   await Promise.all([...paths].map(async path => {
     // 小于原帧一半时 ImageBitmap 的采样与 img 不同，会改变透明边缘的碰撞遮罩。
     const image = new Image();
+    // 浏览器默认只让十来张普通图片同时下，一百多张会排队好几秒。
+    image.fetchPriority = 'high';
     try {
       image.src = artURL(path);
       await image.decode();

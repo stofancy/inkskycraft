@@ -14,6 +14,7 @@ export function bootScreen(paper: boolean) {
   // 标题画先下。泼墨的贴图原来要等图集烘完才开始，现在一起下。
   const early = [paper ? 'art/opening/scroll-dragon.webp' : 'art/opening/dawn.webp', ...MANTRA_ART].map(path => {
     const image = new Image();
+    image.fetchPriority = 'high';
     image.src = publicURL(path);
     return image;
   });
