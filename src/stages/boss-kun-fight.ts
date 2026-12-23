@@ -5,7 +5,7 @@ import type { World } from '../game/world';
 import type { Renderer } from '../gl/renderer';
 import type { BulletStyle } from '../game/bullets';
 import { PK } from '../gl/particles';
-import { drawKun, drawKunFront } from '../art/bosses/kun';
+import { drawKun, drawKunFront } from './boss-kun-draw';
 import { Glide, PI, TAU, clamp01, mix, shareHealth, slam, smooth, turn, type BossActor } from './boss-kit';
 import { KunRig, SEA, project, sunk, type Pose } from './boss-kun-rig';
 import { Hooks, Nail, pin } from './boss-kun-chain';
