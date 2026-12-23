@@ -223,7 +223,7 @@ steel.phaseLock = true;
 const armorTest = w.audio;
 w.audio = new Proxy({sfx:(name,opts)=>sounds.push([name,opts.take])},{get:(obj,k)=>obj[k]??quiet});
 let factor=.31;
-steel.data.applyDamage = n => steel.hp -= factor*n;
+steel.data.applyDamage = n => { steel.hp -= factor*n; };
 for (const [mult, voice, material] of [[.31,'hit_armor',-1],[1.24,'hit_weak',6],[1,'hit_blue',2]]) {
   factor=mult;
   w.hitSfxT=0;

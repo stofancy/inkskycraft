@@ -144,9 +144,10 @@ export class PaperBattle extends PaperMotion {
   }
 
   // 泼墨、贯穿光束、赤燕冲击波各算共享部件中最重的一击。火羽的每颗弹仍各自结算。
-  private hurt(p:Enemy,amount:number,source:DamageSource,x:number,y:number) {
+  // 返回这一击自己扣的血。途中打爆珠子、压塌石柱另记作反制，不能再算到子弹头上。
+  private hurt(p:Enemy,amount:number,source:DamageSource,x:number,y:number):number {
     const {w,head:h} = this;
-    if (!this.enabled || this.shadow || h.hp<=0) return;
+    if (!this.enabled || this.shadow || h.hp<=0) return 0;
     if (this.hitFrame!==w.frameNo) {
       this.hitFrame = w.frameNo;
       this.high.ink = this.high.blue = this.high.companion = 0;
@@ -167,14 +168,17 @@ export class PaperBattle extends PaperMotion {
       this.high[source] = Math.max(high,amount);
       amount -= high;
     }
-    if (amount<=0) return;
+    if (amount<=0) return 0;
+    const before = h.hp;
     this.strikeDragon(amount);
+    const paid = before-h.hp;
     if (p!==h) p.hp = h.hp;
     if (source==='red' && w.t>=this.nextBurn) {
       this.nextBurn = w.t+.1;
       p.data.burnUntil = w.t+1.6;
       w.fx.burst(x,y,4,81,[1.9,.68,.18],.32);
     }
+    return paid;
   }
 
   private strikeDragon(amount:number, kind?:'counter'|'burn') {

@@ -805,17 +805,18 @@ export class World implements G {
     const owner = e.data.paperOwner;
     const pool = owner && !owner.data.combatTargets?.includes(e) ? owner : e;
     const before = pool.hp;
-    if (e.data.applyDamage) e.data.applyDamage(actual, source, x, y, kind);
-    else e.hp -= actual;
+    // 部件自己结算时可报回这一击的实扣，途中触发的机关伤害由它另行记账。
+    const own: number | undefined = e.data.applyDamage?.(actual, source, x, y, kind);
+    if (!e.data.applyDamage) e.hp -= actual;
+    const paid = own ?? Math.max(0, before - Math.max(0, pool.hp));
     if (pool === this.bossE) {
-      this.journal.hit(kind, before - Math.max(0,pool.hp));
+      this.journal.hit(kind, paid);
     } else if (this.bossE?.data.combatTargets || (e.parent && e.data.bodyPhase)) {
-      this.journal.hitPart(e, kind, before - Math.max(0, pool.hp));
+      this.journal.hitPart(e, kind, paid);
     }
     if (primary) this.lastWeaponTarget = e;
     e.lastDamageSource = source;
     // 同一束光穿过多节龙身时只在实扣的接触处喷出火星。
-    const paid = Math.max(0, before - Math.max(0, pool.hp));
     // 纸龙在部件内部才结算开合与露金。看实际倍率，不能把尾刀的溢伤误读成擦甲。
     const force = armor * weak * (e.data.applyDamage && pool.hp > 0 && actual > 0 ? paid/actual : 1);
     const contact = force < .59 ? 'glance' : force >= 1.2 ? 'weak' : 'hit';

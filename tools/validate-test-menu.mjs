@@ -96,7 +96,7 @@ try {
     assert.ok(await page.evaluate(() => !navigator.onLine &&
       document.getElementById('audio/music/paper.ogg')?.dataset.mime === 'audio/ogg'), '缺少离线版纸龙配乐');
   } else {
-    assert.ok(report.bundle.some(s => /\/assets\//.test(s)), '需验收正式构建');
+    assert.ok(report.bundle.some(s => /\/js\//.test(s)), '需验收正式构建');
   }
   await title('演 武');
   await routeShot('1440');
@@ -253,7 +253,7 @@ try {
     if (!phase) await change(id, true);
     else for (let i = 1; i < phase; i++) await change(id);
     if (id === 'SERPENT') {
-      const names = ['巡检', '钩船', '查封令', '失控'];
+      const names = ['守关', '夺船', '盘柱', '失控'];
       assert.equal(last, names.length, '纸龙四段都应在演武入口可选');
       assert.equal(await page.$eval(selector(id) + ' .ml', el => el.textContent),
         '纸龙 · ' + names[(phase ?? last) - 1], '演武入口应显示实际招式');
