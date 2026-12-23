@@ -2,8 +2,9 @@
 import type { Renderer } from '../gl/renderer';
 import type { ArenaLamp } from '../gl/arena';
 import { RS } from '../gl/ribbons';
-import { PLUME } from '../art/bosses/sparrow';
+import { FACE, PLUME } from '../art/bosses/sparrow';
 import { PI, clamp01, mix, smooth } from './boss-kit';
+import type { SparrowRig } from './boss-sparrow-rig';
 
 export interface Pt { x: number; y: number }
 /** 立在地上的一面镜子。th 是镜面在地上的走向，0 是横着，正数往右下斜。 */
@@ -100,11 +101,47 @@ export function rayLamps(ray: Ray, power: number, out: ArenaLamp[]) {
   }
 }
 
+/**
+ * 镜子里的东西：铜雀的倒影和一道斜高光，都裁在椭圆镜面里。镜子转，倒影往一头滑，高光往另一头滑。
+ * put 把镜面坐标（横竖都是 -1～1）放到屏幕上，rx、ry 是镜面半宽半高，lit 是有没有光照着。
+ */
+export function mirrorFace(r: Renderer, rig: SparrowRig, m: Pt & { th: number }, rx: number, ry: number, put: (a: number, b: number) => readonly [number, number, number], lit: number, alpha: number) {
+  if (alpha <= 0) return;
+  const info = r.atlas.get('boss-sparrow-reflection'), k = r.relief, both = rig.wings[0].on && rig.wings[1].on;
+  // 镜像左右是反的，所以右翼没了，镜子里就只剩右翼。
+  const flip = both || rig.wings[0].on ? 1 : -1, wide = Math.min(rx, ry * 1.5) * 1.55 * Math.min(1.25, rig.loom), tall = wide * .7;
+  // 镜面斜着，里面的倒影还是正的，所以先把镜面自己的歪斜抵掉。
+  const lean = ry > rx ? Math.sin(m.th) : 0, thin = ry > rx ? Math.cos(m.th) : 1;
+  const sx = -.5 * Math.sin(m.th) * rx * thin + clampOne((rig.x - m.x) / 520) * rx * .2, sy = clampOne((rig.y - 385) / 500) * ry * .4 - ry * .05;
+  const tilt = -rig.angle.x * .8, c = Math.cos(tilt), s = Math.sin(tilt), gem = Math.min(1.4, rig.gem), warm = rig.heat;
+  const oval = (u: number, v: number) => { const b = v * 2 - 1; return [(u * 2 - 1) * Math.sqrt(Math.max(0, 1 - b * b)) * .97, b * .97] as const; };
+  k.pose(0, 0, 0, 1, [.66 + lit * .5 + warm * .2, .6 + lit * .36, .5 + lit * .16], .86 * alpha, 0);
+  k.grid(info, both ? 0 : 1, 10, 12, (u, v) => {
+    const [a, b] = oval(u, v), x = a * rx * thin - sx, y = b * ry + a * rx * lean - sy, qx = (x * c + y * s) / wide * flip, qy = (y * c - x * s) / tall;
+    // 冠顶的宝珠亮了，镜子里那颗也跟着亮。
+    const g = rig.gem > .2 ? gem * Math.exp(-(qx * qx * 26 + (qy + .42) ** 2 * 20)) : 0;
+    k.point(clamp01(.5 + qx * .5), clamp01(.5 + qy * .5), ...put(a, b), g * .8, g * .75, g * .4);
+  });
+  const slide = 1.05 * Math.sin(m.th) + .12 * Math.sin(rig.t * .7);
+  k.pose(0, 0, 0, 1, [1, .93, .78], (.34 + .5 * Math.min(1, lit)) * alpha, 0);
+  k.grid(info, 2, 10, 12, (u, v) => {
+    const [a, b] = oval(u, v);
+    k.point(clamp01(.5 + (a - slide * .6 + b * .42) * .42), .5, ...put(a, b));
+  });
+}
+const clampOne = (v: number) => Math.max(-1, Math.min(1, v));
+
+/** 影子那一层整体往右下挪了这么多，贴着地的东西要先减回来。 */
+export const CAST = [26, 40] as const;
+
+/** 镜面转的时候整片羽跟着歪一点，羽尖还扎在原地。 */
+const LEAN = .12;
+
 export type PlumeState = 'cast' | 'set' | 'pull' | 'fly' | 'melt' | 'gone';
 /** 一片大铜羽。x、y 是镜心，插着的时候羽尖在它下方。 */
 export class Plume implements Mirror {
   readonly r = 42;
-  readonly half = 46;
+  readonly half = 48;
   state: PlumeState = 'cast';
   at = 0;
   x: number; y: number;
@@ -133,26 +170,34 @@ export class Plume implements Mirror {
   }
   get planted() { return this.state === 'set'; }
   tip(k = 1): Pt {
-    const a = mix(PI / 2, this.dir, this.fly);
+    const a = mix(PI / 2 + this.th * LEAN, this.dir, this.fly);
     return { x: this.x + Math.cos(a) * PLUME.tip * k * this.size, y: this.y + Math.sin(a) * PLUME.tip * k * this.size };
   }
 
-  draw(r: Renderer, t: number, glint = 0) {
+  draw(r: Renderer, rig: SparrowRig, t: number) {
     if (this.state === 'gone') return;
     const info = r.atlas.get('boss-sparrow-plume'), m = r.relief, { w, h, pivot: [ox, oy] } = info, f = this.fly;
     const melt = this.state === 'melt' ? clamp01((t - this.at) / .8) : 0;
-    const a = mix(PI / 2 + this.th * .3, this.dir, f) + this.shake * .05 * Math.sin(t * 46), dx = Math.cos(a), dy = Math.sin(a);
+    const a = mix(PI / 2 + this.th * LEAN, this.dir, f) + this.shake * .05 * Math.sin(t * 46), dx = Math.cos(a), dy = Math.sin(a);
     // 羽面的横向：插着时顺着镜面走，飞着时绕羽轴转。
     const turn = Math.cos(this.spin), wx = mix(Math.cos(this.th), dy * turn, f), wy = mix(Math.sin(this.th), -dx * turn, f);
-    const hot = clamp01(this.hot) + melt, bright = this.shine + glint, lie = 1 - .62 * melt;
-    m.pose(this.x, this.y + 110 * melt, 0, this.size, [1 + hot * .2, 1 - hot * .5, 1 - hot * .72], 1 - smooth((melt - .55) / .45), bright * .16, 0, this.size, .5 + bright * 1.5);
-    m.grid(info, 0, 4, 12, (u, v) => {
+    const hot = clamp01(this.hot) + melt, bright = this.shine, lie = 1 - .62 * melt;
+    const place = (u: number, v: number): [number, number, number] => {
       const lx = ((u - .5) * w - ox) * 1.12, ly = ((v - .5) * h - oy) * lie;
       // 羽面中间微微鼓。烧软以后上半截歪下来。
       const droop = melt * 46 * Math.sin(v * 5 + u * 2) * (1 - v), z = 16 * Math.cos((u - .5) * PI) + lx * Math.sin(this.th) * (1 - f) * .5;
+      return [lx * wx + ly * dx + droop, lx * wy + ly * dy, z];
+    };
+    m.pose(this.x, this.y + 110 * melt, 0, this.size, [1 + hot * .2, 1 - hot * .5, 1 - hot * .72], 1 - smooth((melt - .55) / .45), bright * .12, 0, this.size, bright * 1.3);
+    m.grid(info, 0, 4, 12, (u, v) => {
       const q = hot * (.35 + .4 * (.5 + .5 * Math.sin(v * 9 + t * 5)));
-      m.point(u, v, lx * wx + ly * dx + droop, lx * wy + ly * dy, z, q * .9, q * .2, q * .02);
+      m.point(u, v, ...place(u, v), q * .9, q * .2, q * .02);
     });
+    // 飞着的时候镜面朝哪边都有，倒影只留一点。
+    mirrorFace(r, rig, this, 41, 57, (a, b) => {
+      const [x, y, z] = place(FACE.u + a * FACE.ru, FACE.v + b * FACE.rv);
+      return [this.x + x * this.size, this.y + 110 * melt + y * this.size, z + 2];
+    }, bright, (1 - clamp01(hot * .8)) * (1 - melt) * (1 - .6 * f));
   }
   shadow(r: Renderer) {
     if (this.state === 'gone' || this.state === 'melt') return;
@@ -160,11 +205,16 @@ export class Plume implements Mirror {
     if (this.state === 'cast') {
       // 影子先落在要扎的地方，越来越实。
       const k = this.size > 0 ? this.progress : 0;
-      r.shadows.push(info, this.goal.x - 26, this.goal.y + 100, .5, .5 + .5 * k, .5 * k + .2, 0, 0, 0, 1, 1, 1, .15 + .75 * k);
+      r.shadows.push(info, this.goal.x + 40, this.goal.y + PLUME.tip + 40, PI - .607, .5 + .4 * k, .3 * k + .2, 0, 0, 0, 1, 1, 1, .15 + .75 * k);
       return;
     }
-    const d = this.fly * 60;
-    r.shadows.push(info, this.x + 34 * (1 - this.fly) + d * .5, this.y + 26 * (1 - this.fly) + d, mix(.5, this.dir - PI / 2, this.fly), Math.max(.3, Math.abs(Math.cos(this.th))) * .9, .82, 0, 0, 0, 1, 1, 1, .7 - .35 * this.fly);
+    if (this.fly > .5) {
+      r.shadows.push(info, this.x + 42, this.y + 60, this.dir - PI / 2, Math.max(.3, Math.abs(Math.cos(this.spin))), .9, 0, 0, 0, 1, 1, 1, .4);
+      return;
+    }
+    // 日头在左上：影子从扎进地里的羽尖起，往右下拖出去。
+    const q = this.tip(.97), lay = PLUME.tip * .46 * this.size;
+    r.shadows.push(info, q.x + .57 * lay - CAST[0], q.y + .82 * lay - CAST[1], PI - .607, Math.max(.45, Math.abs(Math.cos(this.th + .6))), .55, 0, 0, 0, 1, 1, 1, .7 * (1 - this.fly * 2));
   }
   /** 掷出以后飞到几成。 */
   progress = 0;

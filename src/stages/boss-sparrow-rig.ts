@@ -70,6 +70,8 @@ export class SparrowRig {
   pearlHeat = 0;
   /** 羽眼亮了多少。 */
   mirrors = 0;
+  /** 每只羽眼单独亮多少，吐弹前挨个点起来。 */
+  readonly eyeLit = [0, 0, 0, 0, 0, 0, 0];
   flash = 0;
   tint: [number, number, number] = [1, 1, 1];
   alpha = 1;
@@ -95,6 +97,7 @@ export class SparrowRig {
     for (const w of this.wings) w.lag.want = -w.flap.v * .055 - vy * .0004;
     for (const s of [this.angle, this.roll, this.pitch, this.head, this.crest, this.fan, this.fanSize, this.fanSway]) s.step(dt);
     for (const [i, s] of this.swing.entries()) { s.want = clampSwing(-v * .0012 - this.wings[i].flap.v * .02); s.step(dt); }
+    for (const n of this.eyeLit.keys()) this.eyeLit[n] *= Math.exp(-dt * 2.6);
     for (const w of this.wings) for (const s of [w.flap, w.sweep, w.open, w.lag]) s.step(dt);
   }
 
@@ -158,18 +161,23 @@ export class SparrowRig {
   /** 画整只铜雀。shade 不为空时画成贴在门上的剪影。 */
   draw(r: Renderer, shade?: readonly [number, number, number]) {
     const m = r.relief, tint = shade ?? this.tint, solid = !shade, S = this.size, h = this.heat;
-    const lay = (info: SpriteInfo, nx: number, ny: number, glow: number, place: (lx: number, ly: number) => V3, hot = 1, side = 1) => {
+    const lay = (info: SpriteInfo, nx: number, ny: number, glow: number, place: (lx: number, ly: number) => V3, hot = 1, lamp?: (lx: number, ly: number) => number) => {
       m.pose(this.x, this.y, this.angle.x, S, tint, this.alpha, solid ? this.flash : 0, 0, S, solid ? glow : 0);
       const { w, h: hh, pivot: [ox, oy] } = info;
       m.grid(info, 0, nx, ny, (u, v) => {
         const lx = (u - .5) * w - ox, ly = (v - .5) * hh - oy, [x, y, z] = place(lx, ly);
         // 烧热从胸口往外传，羽尖最后红。
         const near = clamp01(1.15 - Math.hypot(x, y) / 260), q = solid ? h * hot * (.35 + .65 * near) * (.82 + .18 * Math.sin(this.t * 7 + lx * .05 + ly * .04)) : 0;
-        m.point(u, v, x * side, y, z, q * .5, q * .1, q * .012);
+        const e = lamp && solid ? lamp(lx, ly) : 0;
+        m.point(u, v, x, y, z, q * .5 + e * .75, q * .1 + e * 1.15, q * .012 + e * .45);
       });
     };
     const paint = () => {
-      lay(r.atlas.get('boss-sparrow-tail'), 20, 10, this.mirrors * 2.2, (x, y) => this.fanPoint(x, y), .8);
+      lay(r.atlas.get('boss-sparrow-tail'), 20, 10, this.mirrors * 2.2, (x, y) => this.fanPoint(x, y), .8, (x, y) => {
+        let e = 0;
+        for (const [n, [ex, ey]] of TAIL_EYES.entries()) if (this.eyeLit[n] > .02) e += this.eyeLit[n] * Math.exp(-((x - ex) ** 2 + (y - ey) ** 2) / 260);
+        return e;
+      });
       const wing = r.atlas.get('boss-sparrow-wing');
       for (const i of [0, 1]) {
         const w = this.wings[i];
