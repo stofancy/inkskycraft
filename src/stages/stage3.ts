@@ -8,7 +8,8 @@ import {
 } from './stage3_extra';
 import { waveCheckpoint } from './checkpoints';
 import { retreat } from './retreat';
-import { Kun,Peng } from './stage3_boss';
+import { Kun } from './stage3_boss';
+import { Peng } from './boss-peng';
 import { Leigong } from './stage3_leigong';
 import { stormEncounter, type Storm } from './stage3_storm';
 import { cloudWeb, type WebPass } from './stage3_web';
