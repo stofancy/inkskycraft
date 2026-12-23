@@ -4,6 +4,7 @@
 // 逗号分开的多段在同一个浏览器里并行拍，每段一张图。--js 导出 default 函数 (game, world, film, key)，每帧推进前执行，用来演示操作。
 // --play 不截图，从该段一路打到首领结束，只报每段的数值。
 // WSL 里的浏览器只有软件渲染，默认改用 Windows 端的无头 Chrome 走真显卡。FILM_LOCAL=1 用本机浏览器。
+// 几个工作区同时拍时各设一个 FILM_SLOT=1..9，避免抢同一个浏览器目录。
 import { readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
@@ -25,8 +26,8 @@ const common = ['--ignore-gpu-blocklist','--no-first-run','--autoplay-policy=no-
 async function open() {
   if (process.env.FILM_LOCAL || !existsSync(WIN)) return puppeteer.launch({executablePath:findChrome(), headless:true, pipe:true,
     protocolTimeout:600000, args:[...captureFlags(), ...common]});
-  const port = 9400 + process.pid%400;
-  spawn(WIN, ['--headless=new','--remote-debugging-port='+port,'--user-data-dir=C:\\Windows\\Temp\\inksky-film-'+port%8, ...common,'about:blank'],
+  const port = process.env.FILM_SLOT ? 9900 + Number(process.env.FILM_SLOT) : 9400 + process.pid%400;
+  spawn(WIN, ['--headless=new','--remote-debugging-port='+port,'--user-data-dir=C:\\Windows\\Temp\\inksky-film-'+(process.env.FILM_SLOT ? 's'+process.env.FILM_SLOT : port%8), ...common,'about:blank'],
     {stdio:'ignore'}).unref();
   for (let i=0; i<40; i++) {
     await new Promise(r => setTimeout(r,250));
