@@ -39,7 +39,7 @@ import { CompanionSystem } from './companion';
 import { ComboSystem } from './combos';
 import { ShopSystem } from './shop';
 import { Roll } from './roll';
-import { InkScore } from './ink-score';
+import { INK_NAMES, InkScore } from './ink-score';
 import { Skills } from './skills';
 import { MoveSystem } from './moves';
 import { fieldGoal } from './field-goal';
@@ -1689,7 +1689,17 @@ export class World implements G {
 
   private rewardBoss(e: Enemy) {
     // 主线每名首领只结一次墨谱。仅靠拖时间、重打演武或回援都不会重复养成。
-    if (e.data.brokePhase && !this.testOptions && !this.nine && !this.returnTrip) this.progression.grant('bomb', 12);
+    if (e.data.brokePhase && !this.testOptions && !this.nine && !this.returnTrip) {
+      this.progression.grant('bomb', 12);
+      const bossName = e.def.boss?.name ?? e.def.name ?? '';
+      if (this.inkScore.award(bossName)) {
+        const pick = ([this.player.weapon, 'red', 'blue', 'purple'] as const).find(c => this.inkScore.levels[c] < 3);
+        if (pick && this.inkScore.choose(pick)) {
+          this.ui.popup(e.x, Math.max(90, e.y - 60), `墨谱 · ${INK_NAMES[pick]}${this.inkScore.levels[pick]}阶`, 'extend');
+          this.onInkScore(bossName);
+        }
+      }
+    }
     const pts = Math.floor((e.def.score ?? 100000) * this.multiplier);
     this.addScore(pts);
     this.ui.popup(e.x, e.y, pts.toLocaleString(), 'score');
