@@ -115,6 +115,7 @@ async function boot(): Promise<void> {
   cover.fetchMantra();
   await r.init(p => cover.progress(p), extraSprites);
   loading = false;
+  sessionStorage.removeItem('inksky.retry');
   console.info('GPU:', r.gpuName());
   // 调试入口等泼墨贴图也到齐才开放，脚本拿到的始终是完整状态。
   const ready = game;

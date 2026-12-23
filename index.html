@@ -7,8 +7,14 @@
 <link rel="preload" href="./fonts/ui-text.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="./fonts/ui-numbers.woff2" as="font" type="font/woff2" crossorigin>
 <script>{ const l = document.createElement('link'); l.rel = 'preload'; l.as = 'image'; l.fetchPriority = 'high'; l.href = /[?&]paper=1\b/.test(location.search) ? './art/opening/scroll-dragon.webp' : './art/opening/dawn.webp'; document.head.append(l);
-  // 刚部署完的几秒里脚本可能还没同步到，自动重试，免得停在加载画面。
-  addEventListener('error', e => { if (e.target.tagName === 'SCRIPT') setTimeout(() => location.reload(), 2000); }, true); }</script>
+  // 刚部署完的几秒里脚本可能还没同步到，重试几次，免得停在加载画面。
+  // 只看游戏自己的脚本：Cloudflare 插入的统计脚本常被广告拦截，不能因此刷新。
+  addEventListener('error', e => {
+    const el = e.target, tries = Number(sessionStorage.getItem('inksky.retry') ?? 0);
+    if (el.tagName !== 'SCRIPT' || new URL(el.src, location.href).pathname.startsWith('/cdn-cgi/') || !el.src.startsWith(location.origin) || tries >= 3) return;
+    sessionStorage.setItem('inksky.retry', String(tries + 1));
+    setTimeout(() => location.reload(), 2000);
+  }, true); }</script>
 <link rel="preload" href="./art/ui/ink-brush-v2.png" as="image" fetchpriority="high" crossorigin>
 <style>
   html, body { margin: 0; height: 100%; background: #101e2c; overflow: hidden; }
