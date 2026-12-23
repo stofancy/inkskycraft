@@ -2,11 +2,11 @@
 
 ![破卷后的第一眼](../showcase/ink-bridge/dragon-scroll.jpg)
 
-纸龙守在晓山的断桥上。额头盖着命令，身上画着它守的山河。出场时，它还在纸上，见了人就睁眼，整条龙把这张画撞开。落爪撕纸，执笔截绳，朱印碎裂会露出肚里的篾骨。最后，纸皮沿尾尖烧尽，留下一尾能替人挡命的小龙。
+纸龙守在晓山的断桥上。额头盖着掌门的印，身上画着它守的山河。出场时它在画里睡着，眼睛是空的，由玩家亲手点上，整条龙就把这张画撞开。它肚里养着一团火，火走到嘴边就烧遍整条江；半路打爆，龙身会破一个露出篾骨的洞，火凝成龙珠掉出来，两边一起抢。最后它认出小满，把珠子给她，纸皮沿尾尖烧尽，留下一尾能替人挡命的小龙。
 
 ## 在游戏中看
 
-- 从标题「演武」进入第一幕的纸龙，或给本地网址加 `?paper=1`。四段分别看长卷近景和落爪、钩船和回身、衔印和撕令、盘身和双焰。
+- 从标题「演武」进入第一幕的纸龙，或给本地网址加 `?paper=1`。四段分别看点睛和争珠、夺船和回身、盘峰、失控。
 - [脊柱](../../src/stages/paper-spine.ts)约束转弯半径，[纸面](../../src/art/dragon-skin.ts)沿着它扎出弧形横截面。破口用同一个坐标系露出竹圈、纵篾和纸背。[龙首](../../src/art/dragon-crown.ts)用三个方向的原画校准眉眼和角根，分区投影到起伏的网格。下颌沿铰链转动，长须、流苏会落后于急转。
 - [纸面与山峡](../../src/gl/painted-gorge.ts)随战斗时钟变化。龙首破卷、扑击、涌火和回到朱雀身边都由游戏实时绘制。玩家移动和运笔改变落点、火流与反击动作。音效的原始素材与剪辑见[拟音记录](../audio/foley.md)。
 - 效果看[实战](../boss-direction.md)。缩小画面也应能分出爪子、龙须和红绳。回身时内弯留空，背鳍压下，身前和身后的纸面须分出远近。
@@ -84,6 +84,18 @@ Create a single portrait environment painting, a richly atmospheric high-end vid
 ```text
 Create production game art, a wide HORIZONTAL 2:1 image, fully transparent background. Handpainted cutouts of three DIFFERENT SMALL FLOATING MOUNTAIN ISLETS, entirely detached from any ground, in a Chinese mythological fantasy. Use the mountain painting I have provided for atmosphere, detail and texture but draw fresh cutouts only. Each a whole isolated vertical karst rock (vertical silhouette like a steep Chinese mountain at Zhangjiajie), BROAD at the very top and tapering to the bottom like a truncated inverted cone, hovering, snapped off from a cliff in mid air. Each is an object of high dimensionality, clearly recognizable chunky forms, rock striations in dark smoky indigo, jade blue and ink-black with warm ochre highlights and pale gold hand-painted edges, fringed by a few windblown Chinese pines, a scant curl of morning mist around the base, a few specks of warm torchlight, small soft glow of peach. Seen from slightly ABOVE at 30 degrees. The upper surface is visible, foreshortened. Dramatic raking side lighting. Skyward-facing surfaces catch the morning sun. Large shapes that read from a distance. Very fine Chinese landscape brush painting patina. SHARP and restrained. Each island occupies a separate equal third of the entire image width (1x3 sheet). Exact horizontal centers one sixth, one half, five sixths. Entirely separate, no overlap, transparent gutters. Each floating island is roughly 1.55 times as tall as wide. NO background, NO scenery, no floor shadow or flat base. No typography or game UI.
 Left island: two windswept pines and a sketched footpath with worn steps and a red hanging cloth. Center island: a tiny Chinese pavilion with jade tiled roofs and red columns sitting on top, warm light in the windows and one Chinese pine. Right island: a dramatic forked rock, with a small turquoise waterfall tapering into mist and an arch of pines. All three are DISTINCT. Show all three complete floating rocky fragments including their lower pointed tips.
+```
+
+## 龙珠
+
+[bosses/ch1/long-scroll/pearl.webp](../../public/art/bosses/ch1/long-scroll/pearl.webp)　缩到九十像素仍要一眼看出是颗发光的珠子。绿底去色后裁成方图。
+
+```text
+用 image_gen 生成一张游戏贴图，参考图 纸龙戏珠概念图 里纸龙追逐的那颗珠子（取它的气质和笔触，不要画龙、不要画山水）。
+画面：正中一颗龙珠，正圆，占画面宽度约 46%。珠体像温润的琉璃包着一团活的金红色火，火在里面卷成一道回旋的龙形水墨笔势；左上有一小块干净的高光，右下边缘有一道青色反光。珠子外缘绕着三四缕短而有力的水墨与金色火焰，朝顺时针方向卷，长度不超过珠子半径。
+风格：未来科技感的中国风水墨，边缘锐利清楚，颜色亮，缩到 90 像素宽也能一眼认出是颗发光的珠子。大形少而清楚，不要碎点、不要密集小颗粒、不要文字、不要外框、不要地面投影。
+背景：纯色平涂的 #00FF00，绿色不要染到珠子和火焰上。
+尺寸 1024x1024。只要这一张，把结果存成当前目录的 pearl.png，不要做别的文件。
 ```
 
 ## 桥
