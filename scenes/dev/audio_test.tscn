@@ -1,0 +1,130 @@
+[gd_scene format=3]
+
+[sub_resource type="GDScript" id="test"]
+script/source = "extends Node
+## 声音自查场景：依次放一遍每个音效、声像、运笔、配乐和慢镜，并在 Master 末端录下实际混出来的峰值。
+## 运行：tools/godot.sh --headless --audio-driver Dummy --quit-after 900 res://scenes/dev/audio_test.tscn
+
+const NAMES: Array[StringName] = [&'shot', &'hit', &'explode_s', &'explode_m', &'explode_l', &'brush_start',
+	&'brush_release', &'slash', &'ricochet', &'graze', &'menu_move', &'menu_select', &'menu_back',
+	&'warning', &'clear', &'player_hit']
+
+var _cap: AudioEffectCapture = AudioEffectCapture.new()
+var _peak: Vector2 = Vector2.ZERO
+var _speed: float = 0.0
+var _slow: float = 0.0
+var _feed_slow: bool = true
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	Engine.max_fps = 60
+	_cap.buffer_length = 1.0
+	AudioServer.add_bus_effect(0, _cap)
+	_run()
+
+
+func _process(_delta: float) -> void:
+	var n: int = _cap.get_frames_available()
+	if n > 0:
+		for v: Vector2 in _cap.get_buffer(n):
+			_peak = _peak.max(v.abs())
+	if _feed_slow and not get_tree().paused:
+		Audio.set_slowmo(_slow)
+	Audio.brush_loop(_speed)
+
+
+func _wait(frames: int) -> void:
+	for i: int in range(frames):
+		await get_tree().process_frame
+
+
+func _silence() -> void:
+	for c: Node in Audio.get_children():
+		(c as AudioStreamPlayer).stop()
+	await _wait(6)
+	_cap.clear_buffer()
+	_peak = Vector2.ZERO
+
+
+func _report(label: String) -> void:
+	print('[audio_test] %-16s 峰值 左 %6.1f dB  右 %6.1f dB' % [label, linear_to_db(_peak.x), linear_to_db(_peak.y)])
+
+
+func _playing() -> int:
+	var n: int = 0
+	for c: Node in Audio.get_children():
+		if (c as AudioStreamPlayer).playing:
+			n += 1
+	return n
+
+
+func _run() -> void:
+	await _wait(5)
+	for sfx: StringName in NAMES:
+		await _silence()
+		Audio.play(sfx)
+		await _wait(10)
+		_report(sfx)
+	for x: float in [0.0, 450.0, 900.0]:
+		await _silence()
+		Audio.play(&'hit', 1.0, x)
+		await _wait(10)
+		_report('hit x=%d' % int(x))
+	await _silence()
+	Audio.play(&'no_such_sound')
+	Audio.play(&'no_such_sound')
+	Audio.music(&'no_such_track')
+
+	# 同一帧连放很多次，应被间隔限制挡住。
+	for i: int in range(20):
+		Audio.play(&'explode_s')
+	await _wait(2)
+	print('[audio_test] 同帧 20 次 explode_s 后在放的声部 %d' % _playing())
+
+	await _silence()
+	_speed = 680.0
+	await _wait(20)
+	_report('brush 680')
+	_speed = 0.0
+	await _wait(30)
+	print('[audio_test] 停笔 0.5 秒后在放的声部 %d' % _playing())
+
+	await _silence()
+	Audio.music(&'stage1', 0.2)
+	await _wait(40)
+	_report('music')
+	var idx: int = AudioServer.get_bus_index(&'Music')
+	var lp: AudioEffectLowPassFilter = AudioServer.get_bus_effect(idx, 0)
+	_slow = 1.0
+	await _wait(30)
+	print('[audio_test] 慢镜 1：低通 %.0f Hz' % lp.cutoff_hz)
+	_slow = 0.0
+	await _wait(30)
+	print('[audio_test] 慢镜 0：低通 %.0f Hz' % lp.cutoff_hz)
+	# 慢镜中暂停应保持低通；解除暂停后没人再调用 set_slowmo（回标题）应自己恢复。
+	_slow = 1.0
+	await _wait(20)
+	get_tree().paused = true
+	await _wait(20)
+	print('[audio_test] 慢镜中暂停：低通 %.0f Hz' % lp.cutoff_hz)
+	_feed_slow = false
+	get_tree().paused = false
+	await _wait(36)
+	print('[audio_test] 停止调用 set_slowmo 后：低通 %.0f Hz' % lp.cutoff_hz)
+	get_tree().paused = true
+	await _wait(4)
+	_peak = Vector2.ZERO
+	Audio.play(&'menu_move')
+	await _wait(12)
+	_report('暂停中 menu_move')
+	get_tree().paused = false
+	Audio.stop_music(0.2)
+	await _wait(24)
+	print('[audio_test] stop_music 后在放的声部 %d' % _playing())
+	print('[audio_test] 完成')
+	get_tree().quit()
+"
+
+[node name="AudioTest" type="Node"]
+script = SubResource("test")
