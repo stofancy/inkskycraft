@@ -778,10 +778,10 @@ export class MirageBattle implements BossActor {
   private *clamp(n:number):Co {
     const {w,sea}=this;
     // 石柱和沉船从两侧壳唇的豁口里浮上来。那儿夹不到，得推到当中去。
-    const has=(k:Prop['kind'])=>sea.props.some(b=>b.kind===k && b.state!=='caged' && b.state!=='leave' && b.state!=='sink');
-    const l=n%2?72:828;
-    if(!has('coral')) sea.prop('coral',900-l,560);
-    if(!has('boat')) sea.prop('boat',l,650,{lit:0,size:.94});
+    const got=(k:Prop['kind'])=>sea.props.find(b=>b.kind===k && b.state!=='caged' && b.state!=='leave' && b.state!=='sink');
+    const c0=got('coral'), b0=got('boat'), l=c0 ? c0.x<450?828:72 : b0 ? b0.x<450?72:828 : n%2?72:828;
+    if(!c0) sea.prop('coral',900-l,560);
+    if(!b0) sea.prop('boat',l,650,{lit:0,size:.94});
     if(this.y>330) yield* this.home(.9);
     if(sea.pearl && sea.pearl.state!=='held') yield* this.collect(); if(this.broken) return;
     yield* this.skip(); if(this.broken) return;
@@ -1055,7 +1055,7 @@ export class MirageBattle implements BossActor {
     for(;;) {
       const t=w.t-t1, k=smooth(t/1.15);
       this.show=smooth(t*3);
-      this.phi=t<1.25?mix(AWAY,.52,smooth(t/1.25)**1.5):mix(.52,AJAR,smooth((t-1.4)/1.3));
+      this.phi=t<1.25?mix(AWAY,.75,smooth(t/1.25)**1.5):mix(.75,AJAR,smooth((t-1.4)/1.3));
       this.strain=t<1.3?.5:0;
       this.haze=mix(.5,.2,smooth(t/2)); this.dusk=mix(.12,0,smooth(t/2));
       if(p.state!=='held') this.goal=[mix(sx,p.x,k),mix(900,p.y-74,k)];

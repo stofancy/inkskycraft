@@ -332,8 +332,8 @@ function shells(r:Renderer,b:MirageBattle,over:boolean) {
       const path:number[]=[], wide:number[]=[], twig:number[]=[], fine:number[]=[];
       let u=u0;
       for(let j=0;j<=11;j++) {
-        const v=1-j*(.034+.03*h(2))*grow, [x,y]=onShell(u,v,phi,side);
-        path.push(x+shake,y); wide.push(1-j/11.5);
+        const v=.99-j*(.034+.03*h(2))*grow, [x,y]=onShell(u,v,phi,side);
+        path.push(x+shake,y); wide.push((1-j/11.5)*Math.min(1,.15+j*.5));
         if(j===4 || j>4 && j<9 && twig.length) { const [tx,ty]=onShell(u+(h(3)>.5?1:-1)*(j-4)*.017,v+.008*(j-4)*(h(j)-.2),phi,side); twig.push(tx+shake,ty); fine.push(.5*(1-(j-4)/4.6)); }
         u+=(h(j+5)-.5)*.034;
       }
