@@ -57,7 +57,9 @@ void fragment() {
 		// 又亮又鲜艳的东西（敌弹、墨墙的石青、火）也留着本色：正要瞄着敌弹落笔，它不能跟着背景一起变灰。
 		float top = max(col.r, max(col.g, col.b));
 		float chroma = (top - min(col.r, min(col.g, col.b))) / max(top, 0.001);
-		float vivid = smoothstep(0.5, 0.8, chroma) * smoothstep(0.45, 0.9, top);
+		// 山水偏黄褐，蓝总是最低的一路；敌弹的青和品红蓝都高，亮度门槛放低，连外圈的辉光一起留住。
+		float cool = smoothstep(0.1, 0.4, (col.b - min(col.r, col.g)) / max(top, 0.001));
+		float vivid = smoothstep(0.5, 0.8, chroma) * max(smoothstep(0.45, 0.9, top), cool * smoothstep(0.12, 0.35, top));
 		vec3 tone = mix(vec3(0.02, 0.018, 0.016), vec3(0.93, 0.88, 0.78), smoothstep(0.0, 1.0, pow(max(lum, 0.0), 0.8)));
 		vec3 keep = mix(tone, col, max(smoothstep(0.35, 0.8, redness), vivid));
 		col = mix(col, keep, ink_mode * 0.88);

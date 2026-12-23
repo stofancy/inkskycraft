@@ -12,6 +12,10 @@ const RICE_BOX := Vector3(-5.0, 26.5, 19.5)
 const PETAL_BOX := Vector3(-1.5, 25.5, 22.0)
 ## 判定圆半径。
 const HIT_RADIUS: float = 4.2
+## 每颗弹分几层画：墨晕、色身、白芯。
+const LAYERS: int = 3
+## 前后次序：盖过机身（最高 32）、尾焰（36）、特效（40）和笔杆（55），只让自机的判定点（57）在它上面。
+const DRAW_Z: int = 56
 const CYAN := Color(0.2, 1.0, 1.25)
 const MAGENTA := Color(1.35, 0.18, 0.95)
 const AMBER := Color(1.45, 0.62, 0.1)
@@ -47,11 +51,12 @@ func _ready() -> void:
 	mm.use_colors = true
 	mm.use_custom_data = true
 	mm.mesh = quad
-	# 每颗弹两个实例：前一半全是墨晕，后一半全是弹体。同一次绘制里按先后叠，
-	# 密集时一颗弹的墨晕就不会压暗旁边那颗的亮芯。
-	mm.instance_count = MAX_BULLETS * 2
+	# 每颗弹三个实例：先是全部墨晕，再是全部色身，最后全部白芯。同一次绘制里按先后叠，
+	# 密集时一颗弹的墨晕和色身就不会盖住旁边那颗的亮芯。
+	mm.instance_count = MAX_BULLETS * LAYERS
 	mm.visible_instance_count = 0
 	multimesh = mm
+	z_index = DRAW_Z
 	var mat := material as ShaderMaterial
 	mat.set_shader_parameter(&"rice_box", RICE_BOX)
 	mat.set_shader_parameter(&"petal_box", PETAL_BOX)
@@ -106,13 +111,13 @@ func _remove(i: int) -> void:
 
 func _draw_all() -> void:
 	var mm: MultiMesh = multimesh
-	mm.visible_instance_count = count * 2
+	mm.visible_instance_count = count * LAYERS
 	for i: int in range(count):
 		var a: float = age[i]
-		# 出膛时略大、略淡，随后收实；快到寿命时淡出。
+		# 出膛时略大、略淡，随后收实；寿命到头才很快淡掉，还有判定的弹不能看着像已经没了。
 		var born: float = minf(a / 0.14, 1.0)
 		var grow: float = lerpf(1.5, 1.0, born * born)
-		var alpha: float = lerpf(0.35, 1.0, born) * clampf((life[i] - a) / 0.35, 0.0, 1.0)
+		var alpha: float = lerpf(0.35, 1.0, born) * clampf((life[i] - a) / 0.12, 0.0, 1.0)
 		var box: Vector3 = RICE_BOX if kind[i] == RICE else PETAL_BOX
 		var angle: float = vel[i].angle()
 		var at: Vector2 = pos[i] + Vector2.from_angle(angle) * (box.x * grow)
@@ -121,13 +126,12 @@ func _draw_all() -> void:
 		c.a = alpha
 		var ph: float = seeds[i] * TAU + a * 11.0
 		var data := Color(cos(ph), sin(ph), float(kind[i]), 0.0)
-		mm.set_instance_transform_2d(i, xf)
-		mm.set_instance_color(i, c)
-		mm.set_instance_custom_data(i, data)
-		data.a = 1.0
-		mm.set_instance_transform_2d(count + i, xf)
-		mm.set_instance_color(count + i, c)
-		mm.set_instance_custom_data(count + i, data)
+		for layer: int in range(LAYERS):
+			var at_index: int = count * layer + i
+			data.a = float(layer)
+			mm.set_instance_transform_2d(at_index, xf)
+			mm.set_instance_color(at_index, c)
+			mm.set_instance_custom_data(at_index, data)
 
 
 ## 有没有子弹碰到以 center 为圆心、r 为半径的圆。碰到的那颗会被移除。
