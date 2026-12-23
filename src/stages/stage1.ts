@@ -334,7 +334,7 @@ export const STAGE1: StageDef = {
     }
     if (g.checkpoint('SPARROW')) {
       g.scrollSpeed(30, 3);
-      yield* g.boss(Sparrow, 450, -230, { subtitle: '守晨 · 解甲返光', startPhase: g.testBossPhase('SPARROW') });
+      yield* g.boss(Sparrow, 450, -230, { warning: false, music: false, startPhase: g.testBossPhase('SPARROW') });
     }
     g.scrollSpeed(60, .72);
     yield* g.wait(.72);
