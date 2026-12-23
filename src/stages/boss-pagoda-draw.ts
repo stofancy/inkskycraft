@@ -39,6 +39,8 @@ function horn(r:Renderer,f:Frame,a:number,radius:number,h:number,lift:number) {
     put(m,.1+.066*u,.456+.176*v,ringPoint(f,a,outer*(1.15-.24*u),h+lift+radius*.3*(1-v)-8)));
 }
 
+/** 一面墙的网格线：窗洞的四边各压一条，提亮时不溢到柱子上。 */
+const PANE_U=[0,.2,.27,.73,.8,1], PANE_V=[0,.2,.3,.74,.82,1];
 type Tint=[number,number,number];
 function storey(r:Renderer,b:PagodaBattle,s:Storey,night:Tint,t:number) {
   const m=r.relief, f=s.frame, wall=r.atlas.get('boss-pagoda-wall'), hurt=s.part.flash*.5, blind=s.blind>0;
@@ -50,19 +52,23 @@ function storey(r:Renderer,b:PagodaBattle,s:Storey,night:Tint,t:number) {
     // 拉弓的窗先亮，被晃瞎的窗整层灭掉。
     const open=face>.3 ? s.draw : 0, lit=blind ? .04 : s.bright*(.75+.12*Math.sin(t*5+j*2.1+s.r))+open*1.6;
     const dim=blind ? .42 : .62+.4*Math.min(1,lit);
-    m.pose(0,0,0,1,[night[0]*dim*1.5,night[1]*dim*1.42,night[2]*dim*1.35],alpha,hurt,0,1,lit*1.25+.001+burst*2);
+    m.pose(0,0,0,1,[night[0]*dim*1.5,night[1]*dim*1.42,night[2]*dim*1.35],alpha,hurt);
+    const pane=lit*1.5+burst*2.5;
     const c0=Math.cos(a-SIDE/2)*wr, s0=Math.sin(a-SIDE/2)*wr, c1=Math.cos(a+SIDE/2)*wr, s1=Math.sin(a+SIDE/2)*wr;
-    m.grid(wall,0,3,4,(u,v)=>{
+    // 墙面和窗洞是同一张网。窗洞里的顶点提亮，纸窗本身的颜色就烧起来，柱子和额枋不动。
+    m.grid(wall,0,5,5,(i,k)=>{
+      const u=PANE_U[Math.round(i*5)], v=PANE_V[Math.round(k*5)], on=i>.1 && i<.9 && k>.1 && k<.9 ? 1 : 0, hot=on*pane;
       const c=mix(c0,c1,u), q=mix(s0,s1,u), h=s.h*(1-v);
-      put(m,(j+1-u)/8,v,{x:f.o.x+f.e1.x*c+f.e2.x*q+f.u.x*h,y:f.o.y+f.e1.y*c+f.e2.y*q+f.u.y*h,z:f.o.z+f.e1.z*c+f.e2.z*q+f.u.z*h});
+      put(m,(j+1-u)/8,v,{x:f.o.x+f.e1.x*c+f.e2.x*q+f.u.x*h,y:f.o.y+f.e1.y*c+f.e2.y*q+f.u.y*h,z:f.o.z+f.e1.z*c+f.e2.z*q+f.u.z*h},hot*.17,hot*.065,hot*.008,1+hot*1.15);
     });
   }
   // 楼板。层与层拉开时露出里面烧着的灯火。
   const gap=clamp01(b.tower.stretch*1.4+s.out), core=.05+gap*(1.1+.3*Math.sin(t*17+s.r));
   for(const h of [2,s.h-1]) {
-    m.pose(0,0,0,1,[night[0]*1.05,night[1]*.98,night[2]*.92],alpha,0,0,1,(blind?.08:.36)+core*1.3);
+    m.pose(0,0,0,1,[night[0]*1.05,night[1]*.98,night[2]*.92],alpha,0);
+    const ember=(blind?.05:.3)+core*.9;
     m.grid(r.atlas.get('boss-pagoda-floor'),0,8,3,(u,v)=>{
-      const a=u*PI*2, heat=(1-v)**2*gap;
+      const a=u*PI*2, heat=(1-v)**2*gap+(v<.5?ember:0);
       put(m,.5+.49*v*Math.cos(a),.5+.49*v*Math.sin(a),ringPoint(f,s.yaw+SIDE/2+a,wr*v,h),heat*.9,heat*.4,heat*.1);
     });
   }
@@ -97,13 +103,15 @@ function lampHead(r:Renderer,b:PagodaBattle,night:Tint) {
   const p=b.beam*(1-.5*b.scorch*Math.abs(Math.sin(b.w.t*21)));
   const alpha=1-smooth((b.w.t-b.lampGone)/.7);
   if(alpha<=0) return;
-  m.pose(0,0,0,1,[night[0]*1.7+b.scorch*.3,night[1]*1.65,night[2]*1.5],alpha,b.lampPart.flash*.5,0,1,.15+p*1.9);
+  m.pose(0,0,0,1,[night[0]*1.7+b.scorch*.3,night[1]*1.65,night[2]*1.5],alpha,b.lampPart.flash*.5);
+  const core=.12+p*1.5;
   m.grid(r.atlas.get('boss-pagoda-lamp'),0,14,14,(u,v)=>{
     // 底座落在塔尖上，灯心在图的 53% 高处。
     const x=(u-.5)*156*size, y=(.9-v)*149*size, rr=((u-.5)/.205)**2+((v-.532)/.215)**2;
     const z=rr<1 ? 22*Math.sqrt(1-rr) : v>.7 ? 26*Math.max(0,1-((u-.5)/.24)**2) : 0;
     const sx=x*cq+z*sq*1.5, sz=z*cq-x*sq*.7;
-    put(m,u,v,{x:h.x-up.y*sx+up.x*y,y:h.y+up.x*sx+up.y*y,z:h.z+34+sz});
+    const hot=core*Math.max(0,1-rr)**.7;
+    put(m,u,v,{x:h.x-up.y*sx+up.x*y,y:h.y+up.x*sx+up.y*y,z:h.z+34+sz},hot*1.7,hot*1.02,hot*.38);
   });
 }
 
@@ -151,34 +159,49 @@ function bows(r:Renderer,b:PagodaBattle) {
   }
 }
 
-/** 漂在水上的半截塔檐：三面瓦，随水晃，挨过的箭把它一面面削掉。 */
-const raft=frame();
+/** 挨过箭以后还剩哪一截：左右边界取自整张图。断口歪歪扭扭，不是一刀切齐。 */
+const LEFT=[0,.23,0,0], RIGHT=[1,.77,.76,1];
+/** 漂在水上的整截塔檐：正脊朝上，檐口朝着玩家，下沿泡在水里。 */
 function eave(r:Renderer,b:PagodaBattle,e:Eave,night:Tint) {
-  const m=r.relief, t=b.w.t, bob=e.state==='float' ? 1 : 0, dip=e.sunk;
-  const f=raft, s=e.size*(1-.12*dip);
-  orient(f,PI/2-.5+.09*bob*Math.sin(t*1.7+e.seed)+e.tilt,0);
-  // 面朝灯的一侧高，背后贴着水。
-  const c=Math.cos(e.angle), n=Math.sin(e.angle), r0=.05*bob*Math.sin(t*1.3+e.seed*2)+e.roll;
-  const spin=(v:V3)=>{ const x=v.x*c-v.y*n, y=v.x*n+v.y*c; v.x=x; v.y=y; v.z+=r0*x; };
-  spin(f.e1); spin(f.e2); spin(f.u);
-  const back=s*1.02;
-  f.o.x=e.x-f.e2.x*back; f.o.y=e.y-f.e2.y*back; f.o.z=e.z+8-26*dip-f.e2.z*back;
-  const lit=1+.55*e.lit;
-  m.pose(0,0,0,1,[night[0]*1.45*lit+.16*e.lit,night[1]*1.4*lit+.08*e.lit,night[2]*1.4],(1-smooth(dip))*b.curtain,e.flash*.2);
-  const sides=e.hp>=3 ? [-1,0,1] : e.hp===2 ? (e.seed%2<1?[-1,0]:[0,1]) : [0];
-  // 削掉一面以后，剩下的往中间靠，遮的还是正中这一块。
-  const shift=e.hp===2 ? (sides[0]<0 ? .5 : -.5) : 0;
-  for(const k of sides) roofSide(r,f,PI/2+(k+shift)*SIDE,s,0,s*.14,e.state==='shot'?.12:0,.42);
-  for(let k=sides[0];k<=sides[sides.length-1]+1;k++) horn(r,f,PI/2+(k+shift-.5)*SIDE,s,0,s*.14);
+  const m=r.relief, t=b.w.t, bob=e.state==='float' ? 1 : .3, dip=smooth(e.sunk), c=Math.cos(e.angle), n=Math.sin(e.angle);
+  const hp=Math.max(1,e.hp), w=e.size*3.35, h=e.size*1.56, a=LEFT[hp], z=RIGHT[hp], mid=(a+z)/2, lit=1+.5*e.lit;
+  // 飞在半空时翻着个儿，落水后只剩轻轻的俯仰。
+  const nod=Math.cos(e.tilt*1.3)*(1+.035*bob*Math.sin(t*1.7+e.seed)), heel=e.roll*.5+.035*bob*Math.sin(t*1.3+e.seed*2);
+  m.pose(0,0,0,1,[night[0]*1.6*lit+.14*e.lit,night[1]*1.5*lit+.07*e.lit,night[2]*1.42],(1-dip)*b.curtain,e.flash*.2);
+  m.grid(r.atlas.get('boss-pagoda-eave'),0,12,6,(u,v)=>{
+    const jag=.022*Math.sin(v*23+e.seed)+.012*Math.sin(v*51);
+    const p=mix(a+(a?jag:0),z+(z<1?jag:0),u), swell=bob*(2.6*Math.sin(t*2+p*6+e.seed)+1.4*Math.sin(t*3.1-p*9));
+    const x=(p-mid)*w, y=(v-.52)*h*nod+swell+x*heel, high=16+22*Math.sin(Math.min(1,v*1.25)*PI);
+    // 泡在水里的那一道发暗，沉下去时水线往上漫。
+    const wet=e.state==='float'||e.state==='sink' ? smooth((v-(.86-.9*dip))/.12) : 0;
+    put(m,p,v,{x:e.x+x*c-y*n,y:e.y+x*n+y*c,z:e.z+high-30*dip},0,0,0,1-.62*wet);
+  });
+}
+/** 檐口的浪花，跟着檐一起晃。推出去时尾巴上也拖着水。 */
+function foam(r:Renderer,b:PagodaBattle,e:Eave) {
+  if(e.state==='fly' || e.sunk>.9) return;
+  const t=b.w.t, c=Math.cos(e.angle), n=Math.sin(e.angle), half=e.size*(e.hp>=3?1.52:e.hp===2?1.16:.84), N=41, a=(1-e.sunk)*b.curtain, stir=Math.min(1,Math.hypot(e.vx,e.vy)/260);
+  for(const k of [0,1]) {
+    const pts=new Float32Array(N*2), w=new Float32Array(N);
+    for(let i=0;i<N;i++) {
+      const u=i/(N-1)*2-1, x=u*(half+4+k*9), lap=2.6*Math.sin(t*2.6+u*7+e.seed)+1.3*Math.sin(t*4.3-u*13+k*2);
+      // 浪沿着檐口走，到两头往上包住翘角。
+      const y=e.size*(.68-.4*Math.abs(u)**3.4)+k*(8+3*Math.sin(t*1.9+e.seed))+lap;
+      pts[i*2]=e.x+x*c-y*n; pts[i*2+1]=e.y+x*n+y*c;
+      w[i]=(k?5:11)*(.62+.38*Math.sin(u*17+t*1.8+k*3))*(1-.5*Math.abs(u)**3)*(1+stir);
+    }
+    r.ribbonMid.strip(pts,w,RS.Surf,.4,.6,.66,(k?.35:.7)*a,N);
+  }
 }
 
 function boat(r:Renderer,b:PagodaBattle,o:Boat,night:Tint) {
   const m=r.relief, t=b.w.t, h=172*o.scale, w=44*o.scale, c=Math.cos(o.angle), n=Math.sin(o.angle), sway=.12*Math.sin(t*2.1+o.seed)+o.jolt*.4*Math.sin(t*23);
   const warm=o.lamp;
-  m.pose(0,0,0,1,[night[0]*1.6+warm*.25,night[1]*1.6+warm*.14,night[2]*1.6],o.alpha*b.curtain,0,0,1,.3+warm*2.2);
+  m.pose(0,0,0,1,[night[0]*1.6+warm*.25,night[1]*1.6+warm*.14,night[2]*1.6],o.alpha*b.curtain,0);
   m.grid(r.atlas.get('boss-pagoda-boat'),0,4,8,(u,v)=>{
     const x=(u-.5)*w, y=(v-.5)*h, z=10+7*Math.sin(u*PI)+x*sway+6*Math.sin(t*1.9+v*3+o.seed);
-    put(m,u,v,{x:o.x+x*c-y*n,y:o.y+x*n+y*c,z});
+    const hot=v>.8 && v<.95 && Math.abs(u-.5)<.3 ? (.2+warm)*1.3 : 0;
+    put(m,u,v,{x:o.x+x*c-y*n,y:o.y+x*n+y*c,z},hot*1.4,hot*.75,hot*.22);
   });
 }
 
@@ -228,26 +251,18 @@ export function drawPagoda(r:Renderer,b:PagodaBattle) {
   r.arena={image:PAGODA_RIVER,t,scroll:river.travelled,opacity:b.curtain,ambient:[.42+.5*b.flash,.34+.5*b.flash,.45+.55*b.flash],
     water:1,fog:.46,fogColor:[.46,.52,.62],windX:-26,windY:16,lamps:river.lamps,blockers:river.blockers,rings:river.rings};
   if(b.curtain<.05) return;
-  const shade=r.atlas.get('boss-pagoda-shade'), gleam=r.atlas.get('boss-pagoda-gleam');
+  const shade=r.atlas.get('boss-pagoda-shade');
   // 塔压在水面上的影子：跳起来时脱开，倒下来前先铺到玩家头上。
   const air=clamp01(tower.lift/300), sx=tower.bx+tower.lift*.12, sy=tower.by+10+tower.lift*.1;
   const stay=1-smooth((t-b.baseGone)/1.2);
   if(b.shown*stay>.02) r.ground.push(shade,sx,sy,0,2.9-.7*air,1.72-.4*air,0,0,0,1,1,1,b.shown*stay*(.75-.2*air));
   if(b.fall>0) {
-    // 影子也是一层层檐的样子，由近到远铺过去，越压越实。
-    const d=b.fallAngle, len=690*smooth(b.fall*1.15), k=smooth(b.fall*1.6), press=.66+.3*b.fall;
-    for(let i=0;i<6;i++) {
-      const q=len*(i+.5)/6, w=(i===5?.7:1.32-.1*i)*(1.3-.3*b.fall);
-      r.ground.push(shade,tower.bx-Math.sin(d)*q,tower.by+Math.cos(d)*q,d,w*2.24,1.6,0,0,0,1,1,1,k*press);
-    }
+    // 整座塔的影子从塔脚往前铺，越压越长、越压越实。塔真倒下以后就散掉。
+    const k=smooth(b.fall*1.9)*(b.fall>=1 || t-b.crash<5 ? 1-smooth((t-b.crash)/.5) : 1), grow=mix(.3,1,smooth(b.fall*1.2)), dx=(b.fallX-tower.bx)*grow, dy=(b.fallY+60-tower.by)*grow, len=Math.hypot(dx,dy);
+    r.ground.push(r.atlas.get('boss-pagoda-shadow'),tower.bx+dx*.5,tower.by+dy*.5,Math.atan2(dy,dx)+PI/2,3.3*(1.15-.15*b.fall),len/186,0,0,0,1,1,1,k*(.74+.24*b.fall));
   }
-  for(const e of river.eaves) if(e.z<200) r.ground.push(shade,e.x+10,e.y+14+e.z*.3,e.angle,1.24*e.size/70,.68*e.size/70,0,0,0,1,1,1,.7*(1-e.sunk));
+  for(const e of river.eaves) if(e.z<200) r.ground.push(shade,e.x+8,e.y+20+e.z*.3,e.angle,1.95*e.size/70*(e.hp>=3?1:.72),.95*e.size/70,0,0,0,1,1,1,.7*(1-e.sunk));
   for(const s of tower.storeys) if(s.out>.3) r.ground.push(shade,s.at.x+20,s.at.y+70,0,2.5,1.8,0,0,0,1,1,1,.6*s.out);
-  if(b.shown*stay>.3) {
-    const glow=(1-air)*(.25+.55*b.level*.33+.5*b.beam)*b.shown*stay;
-    for(const x of [-62,0,62]) r.ground.push(gleam,tower.bx+x+5*Math.sin(t*1.3+x),tower.by+190,0,1.24,2,0,0,glow*(x?.6:1),1,1,1,1);
-  }
-  for(const o of river.boats) if(o.lamp>.1) r.ground.push(gleam,o.x,o.y+o.scale*150,0,.7,1.1,0,0,o.lamp*.6*o.alpha,1,1,1,1);
   if(b.beam>.1) m.illuminate(tower.lens.x,tower.lens.y+150,420,.5*b.beam,1.2,.74,.3);
   m.volume(()=>{
     for(const o of river.boats) boat(r,b,o,night);
@@ -263,15 +278,33 @@ export function drawPagoda(r:Renderer,b:PagodaBattle) {
     }
     for(const k of river.chains) chain(r,b,k,night,k.alpha*stay*smooth(b.shown/.09));
   });
+  for(const e of river.eaves) foam(r,b,e);
+  if(t-b.crash<1.1) curtainOfWater(r,b,t-b.crash);
   const lantern=r.atlas.get('boss-pagoda-lantern');
   for(const l of b.lanterns) {
     const show=smooth((t-l.at)*2.5)*b.curtain;
-    r.air.push(lantern,l.x,l.y+3*Math.sin(t*2+l.seed),.14*Math.sin(t*1.6+l.seed*2),.62*show,.62*show,0,0,.8+.25*Math.sin(t*3+l.seed),1,1,1,show);
+    r.air.push(lantern,l.x,l.y+3*Math.sin(t*2+l.seed),.14*Math.sin(t*1.6+l.seed*2),.62*show,.62*show,0,0,0,1.5+.3*Math.sin(t*3+l.seed),1.35,1.1,show);
   }
   beams(r,b);
   // 箭拖着一道光，细长的一根，和雨里别的弹分得开。
   for(const q of b.w.bullets.list) if(!q.dead && q.data.volley!==undefined)
     r.ribbonTop.line(q.x-q.dx*66,q.y-q.dy*66,q.x,q.y,5,RS.Trail,1.7,.95,.3,.8);
+}
+
+/** 塔砸下来掀起的两道水墙，从塔身往外推，边推边碎。 */
+function curtainOfWater(r:Renderer,b:PagodaBattle,age:number) {
+  const line=b.crashLine, N=line.length, q=age/1.1, out=62+300*(1-(1-q)**2.4), a=(1-q)**1.3;
+  if(N<2) return;
+  const A=line[0], Z=line[N-1], l=Math.hypot(Z.x-A.x,Z.y-A.y)||1, nx=-(Z.y-A.y)/l, ny=(Z.x-A.x)/l, M=48;
+  for(const d of [-1,1]) for(const k of [0,1]) {
+    const pts=new Float32Array(M*2), w=new Float32Array(M);
+    for(let i=0;i<M;i++) {
+      const u=i/(M-1), s=mix(-.04,1.06,u), o=(out*(k?.66:1)+9*Math.sin(u*11+k*2+d)+4*Math.sin(u*27+age*5))*(.72+.28*Math.sin(u*PI));
+      pts[i*2]=A.x+(Z.x-A.x)*s+nx*d*o; pts[i*2+1]=A.y+(Z.y-A.y)*s+ny*d*o;
+      w[i]=(k?44:92)*(1-.55*q)*(.75+.25*Math.sin(u*14+age*6+k*2))*Math.sin(mix(.12,.88,u)*PI);
+    }
+    r.ribbonMid.strip(pts,w,RS.Surf,.36,.56,.62,a*(k?.45:.8),M);
+  }
 }
 
 /** 灯口到水面这一段，光从雨里穿过去。落到水上以后由战场渲染接着画。 */

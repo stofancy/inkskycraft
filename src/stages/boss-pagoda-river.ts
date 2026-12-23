@@ -56,7 +56,7 @@ export class River {
     this.chains=[-1,1].map(side=>({side,state:'rest',at:0,line:[],strain:0,open:0,size:.8,alpha:1,swing:0,vs:0,hits:0,from:{x:0,y:0,z:0}}));
   }
 
-  radius(e:Eave) { return e.size*(e.hp>=3 ? 1.22 : e.hp===2 ? 1 : .8); }
+  radius(e:Eave) { return e.size*(e.hp>=3 ? 1.5 : e.hp===2 ? 1.2 : .92); }
   /** 站得住、能挡东西的檐。 */
   get cover() { return this.eaves.filter(e=>e.state==='float' && e.y<1120); }
 
@@ -195,14 +195,14 @@ export class River {
     }
     e.roll*=Math.exp(-dt*2.5);
     e.x+=e.vx*dt; e.y+=e.vy*dt;
-    e.angle+=(e.vx*.0011-(e.angle%6.283)*.25)*dt*2;
-    if(e.x<105) { e.x=105; e.vx=Math.abs(e.vx)*.45; } else if(e.x>795) { e.x=795; e.vx=-Math.abs(e.vx)*.45; }
+    e.angle+=(e.vx*.0011-Math.atan2(Math.sin(e.angle),Math.cos(e.angle))*1.1)*dt*2;
+    if(e.x<118) { e.x=118; e.vx=Math.abs(e.vx)*.45; } else if(e.x>782) { e.x=782; e.vx=-Math.abs(e.vx)*.45; }
     // 塔底和别的檐都推得开它，不会叠在一起。
     const dx=e.x-tower.x, dy=(e.y-tower.y)*1.5, d=Math.hypot(dx,dy);
-    if(d<230) { e.vx+=dx/(d||1)*300*dt; e.vy+=dy/(d||1)*300*dt; }
+    if(d<255) { e.vx+=dx/(d||1)*300*dt; e.vy+=dy/(d||1)*300*dt; }
     for(const o of this.eaves) if(o!==e && o.state==='float') {
       const ox=e.x-o.x, oy=e.y-o.y, l=Math.hypot(ox,oy)||1;
-      if(l<165) { e.vx+=ox/l*(165-l)*4*dt; e.vy+=oy/l*(165-l)*4*dt; }
+      if(l<205) { e.vx+=ox/l*(205-l)*4*dt; e.vy+=oy/l*(205-l)*4*dt; }
     }
     if(Math.hypot(e.vx,e.vy)>190) { this.spray(e.x,e.y,1,170); this.onHit?.(e); }
     if(e.y>1290) this.eaves=this.eaves.filter(k=>k!==e);
@@ -272,12 +272,12 @@ export class River {
 
   private rain(dt:number) {
     const {w}=this, {fx,r}=w, rng=fx.rng;
-    this.drops+=dt*330*fx.density;
+    this.drops+=dt*560*fx.density;
     for(;this.drops>=1;this.drops--) {
       const x=rng.range(-40,1040), y=rng.range(-80,1100), v=rng.range(1150,1500), end=y+v*.17;
       // 雨丝穿过光柱时是金的，在影子里就暗下去。
-      const hot=this.lit(x-20,y+60), c=hot ? [1.15,.82,.42] : [.22,.31,.4];
-      r.partHigh.emitRaw(x,y,-v*.16,v,.2,0,0,2.6,2.6,0,0,c[0],c[1],c[2],hot?.7:.55,c[0],c[1],c[2],PK.Spark);
+      const hot=this.lit(x-20,y+60), c=hot ? [3.4,2.3,1.1] : [.4,.53,.64];
+      r.partHigh.emitRaw(x,y,-v*.16,v,.24,0,0,hot?4.6:3,hot?4.6:3,0,0,c[0],c[1],c[2],hot?.95:.6,c[0],c[1],c[2],PK.Spark);
       if(this.drops%3<1 && end<1200) r.partLow.emitRaw(x-30,end,0,0,.38,0,0,1.5,rng.range(7,13),0,0,c[0]*.6,c[1]*.75,c[2]*.9,.5,c[0]*.3,c[1]*.4,c[2]*.5,PK.Ring,.18);
     }
   }

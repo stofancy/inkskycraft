@@ -28,7 +28,9 @@ export function ringPoint(f:Frame,a:number,r:number,h:number):V3 {
 }
 
 export interface Storey {
-  r:number; h:number; part:Enemy; frame:Frame;
+  r:number; h:number; tall:number; part:Enemy; frame:Frame;
+  /** 折断以后从这一层起往旁边歪了多少弧度、错开多少。 */
+  kink:number; jog:number;
   yaw:number; spin:number; want:number;
   /** 收场时从这一刻起化成灯火散掉。 */
   gone:number;
@@ -54,6 +56,8 @@ export class Tower {
   readonly base=frame();
   readonly head=frame();
   /** 招式每帧改这些目标，身子自己跟上去。 */
+  /** 塔身拉长几倍。倒下来时离镜头近，看着比站着长。 */
+  tall=1;
   x=450; y=530; lift=0; pitch=REST_PITCH; roll=0; stretch=0;
   spin=.16;
   /** 灯头往哪边转，-1 到 1。 */
@@ -65,7 +69,7 @@ export class Tower {
   stiff=1;
 
   constructor(parts:readonly Enemy[]) {
-    this.storeys=SIZE.map(([r,h],i)=>({r,h,part:parts[i],gone:Infinity,frame:frame(),yaw:i*.2,spin:0,want:0,pitch:REST_PITCH,vp:0,roll:0,vr:0,
+    this.storeys=SIZE.map(([r,h],i)=>({r,h,tall:h,kink:0,jog:0,part:parts[i],gone:Infinity,frame:frame(),yaw:i*.2,spin:0,want:0,pitch:REST_PITCH,vp:0,roll:0,vr:0,
       tiles:Array(8).fill(true),draw:0,rest:0,blind:0,bright:.4,out:0,at:{x:0,y:0,z:0},tilt:1.2,x:450,y:300,k:1}));
     this.glide.place(this.x,this.y);
     this.pose(0);
@@ -97,9 +101,12 @@ export class Tower {
     base.o.x=g.x; base.o.y=g.y; base.o.z=this.lift; base.yaw=p0.yaw*.35;
     orient(base,mix(REST_PITCH,p0.pitch,.85),p0.roll*.8);
     let x=g.x+base.u.x*26, y=g.y+base.u.y*26, z=this.lift+base.u.z*26;
+    let lean=0;
     for(const [i,s] of storeys.entries()) {
+      s.h=s.tall*this.tall; lean+=s.kink;
       const f=s.frame, k=smooth(s.out), gap=this.stretch*(i===0?46:92);
-      orient(f,s.pitch,s.roll);
+      orient(f,s.pitch,s.roll+lean);
+      x+=f.e1.x*s.jog; y+=f.e1.y*s.jog;
       f.yaw=s.yaw;
       x+=f.u.x*gap; y+=f.u.y*gap; z+=f.u.z*gap;
       const ux=f.u.x, uy=f.u.y, uz=f.u.z, run=(s.h+14)*(1-.42*k);
@@ -110,7 +117,7 @@ export class Tower {
       s.x=c.x; s.y=c.y; s.k=c.k;
     }
     const top=storeys[3], h=this.head;
-    orient(h,top.pitch,top.roll); h.yaw=0;
+    orient(h,top.pitch,top.roll+lean); h.yaw=0;
     x+=h.u.x*this.stretch*60; y+=h.u.y*this.stretch*60; z+=h.u.z*this.stretch*60;
     h.o.x=x; h.o.y=y; h.o.z=z;
     // 灯头像挂在万向架上，塔怎么倒它都朝着外面，只有横竖跟着塔尖走。

@@ -14,8 +14,8 @@ import { PAGODA_RIVER } from '../art/bosses/pagoda';
 import { drawPagoda } from './boss-pagoda-draw';
 
 const WARM:[number,number,number]=[2,1.25,.4], HORN:readonly [number,number,number]=[.25,1.15,.95], ARROW:readonly [number,number,number]=[1.7,1.15,.42];
-/** 倒在河上时各层拉开多少，灯头正好落在玩家够得着的地方。 */
-const LAID=.7;
+/** 倒在河上时塔底停在哪、塔身拉长几倍。各层首尾相接，灯头正好落在玩家够得着的地方。 */
+const LAID_Y=520, LAID_TALL=1.45, LAID_LEN=500;
 const Part:EnemyDef={sprite:'boss-pagoda-hit',hp:1,score:0,noCollide:true};
 const ease={out:(k:number)=>1-(1-k)**3, in:(k:number)=>k*k*k, both:smooth};
 
@@ -30,7 +30,9 @@ export class PagodaBattle implements BossActor {
   readonly parts:Enemy[];
   phase=0;
   // 画面读的状态。
-  curtain=1; shown=1; beam=0; level=0; flash=0; scorch=0; toll=0; slips=1; fall=0; fallAngle=0;
+  curtain=1; shown=1; beam=0; level=0; flash=0; scorch=0; toll=0; slips=1; fall=0; fallAngle=0; fallX=450; fallY=1000;
+  /** 砸进河里的那一刻，以及当时塔身压着的那条线。水墙从这条线往两侧掀。 */
+  crash=-9; crashLine:{x:number;y:number}[]=[];
   aimX=450; aimY=900;
   private gaze=PI/2; private gazeWant=PI/2; private turnRate=.6; private twin=0; private spread=.17;
   private beamWant=0;
@@ -102,10 +104,10 @@ export class PagodaBattle implements BossActor {
     if(!this.busy) {
       // 没在出招时把身子放回来。
       const k=1-Math.exp(-dt*3);
-      tower.pitch+=(REST_PITCH-tower.pitch)*k; tower.roll+=-tower.roll*k; tower.stretch+=-tower.stretch*k;
+      tower.pitch+=(REST_PITCH-tower.pitch)*k; tower.roll+=-tower.roll*k; tower.stretch+=-tower.stretch*k; tower.tall+=(1-tower.tall)*k;
       tower.lift+=-tower.lift*Math.min(1,dt*6); tower.stiff+=(1-tower.stiff)*k;
       this.fall=Math.max(0,this.fall-dt*2); this.toll=Math.max(0,this.toll-dt);
-      for(const s of tower.storeys) { s.want*=1-k; s.out=Math.max(0,s.out-dt*1.6); }
+      for(const s of tower.storeys) { s.kink*=1-k; s.jog*=1-k; s.want*=1-k; s.out=Math.max(0,s.out-dt*1.6); }
     }
     this.beam+=(this.beamWant-this.beam)*Math.min(1,dt*5);
     this.flash=Math.max(0,this.flash-dt*2.6);
@@ -120,6 +122,7 @@ export class PagodaBattle implements BossActor {
     this.lanternTick(dt);
     this.supply();
     this.drip();
+    this.shimmer();
     this.storm(dt);
     this.press();
     body.x=tower.bx; body.y=tower.by-130;
@@ -208,6 +211,15 @@ export class PagodaBattle implements BossActor {
       const q=project(ringPoint(s.frame,a+d,s.r*1.5,s.h));
       this.shoot(q.x,q.y,Math.atan2(q.y-s.y+40,(q.x-s.x)*1.1),105+12*this.phase,{shape:'rice',color:HORN,size:9});
     }
+  }
+
+  /** 窗光和船灯落在水上，被波纹切成一片碎亮。 */
+  private shimmer() {
+    const {w,tower,river}=this, {rng}=w.fx;
+    const spot=(x:number,y:number,k:number)=>{ for(const d of [-1,0,1]) w.r.partLow.emitRaw(x+d*7,y+d*rng.range(-1,1),rng.range(-8,8),6,.32,0,0,d?6:9,3,0,0,1.5*k,.74*k,.2*k,.55,.8*k,.3*k,.06*k,PK.Dot); };
+    const glow=(1-clamp01(tower.lift/300))*(.3+.2*this.level+.4*this.beam)*this.shown*this.curtain;
+    if(glow>.1 && this.fall<=0 && this.baseGone===Infinity) for(let i=0;i<2;i++) { const q=rng.next(); spot(tower.bx+rng.range(-100,100)*(1-.4*q),tower.by+56+190*q,glow*(1-.7*q)); }
+    if(w.frameNo%3===0) for(const o of river.boats) if(o.lamp>.1) spot(o.x-Math.sin(o.angle)*96+rng.range(-14,14),o.y+Math.cos(o.angle)*96+rng.range(-4,34),o.lamp*o.alpha*.6*this.curtain);
   }
 
   private storm(dt:number) {
@@ -693,11 +705,12 @@ export class PagodaBattle implements BossActor {
     let head=sight();
     yield* this.over(1.45*w.difficulty.warn,k=>{
       const e=ease.out(k);
-      tower.pitch=mix(REST_PITCH,.06,e); tower.x=mix(x0,450,smooth(k)); tower.y=mix(y0,405,smooth(k)); tower.stretch=.1*k;
+      tower.pitch=mix(REST_PITCH,.06,e); tower.x=mix(x0,450,smooth(k)); tower.y=mix(y0,405,smooth(k)); tower.stretch=.04*k;
       tower.roll=head*.2*e+.03*Math.sin(k*46)*k;
       // 影子一路跟着人，最后三成时间不再动。
       if(k<.7) head+=(sight()-head)*Math.min(1,w.dt*5);
       this.fall=.85*smooth(k*1.25); this.fallAngle=-head;
+      this.fallX=450+Math.sin(head)*LAID_LEN; this.fallY=LAID_Y+Math.cos(head)*LAID_LEN;
       this.gazeWant=PI/2-head*.6; this.turnRate=.8;
       if(w.frameNo%5===0) w.fx.shake(.05+.1*k);
       if(w.frameNo%3===0) river.spray(tower.bx,tower.by+20,3,300);
@@ -706,36 +719,42 @@ export class PagodaBattle implements BossActor {
     tower.stiff=2.1; this.dark=true;
     yield* this.over(.72,k=>{
       const e=k**2.3;
-      tower.pitch=mix(.06,PI-.1,e); tower.roll=mix(head*.2,-head,smooth(k*1.4)); tower.stretch=mix(.1,LAID,smooth(k*1.15)); this.fall=.85+.13*k;
+      tower.pitch=mix(.06,PI-.1,e); tower.roll=mix(head*.2,-head,smooth(k*1.4)); tower.stretch=.04*(1-k); tower.tall=mix(1,LAID_TALL,smooth(k*1.2)); tower.y=mix(405,LAID_Y,smooth(k)); this.fall=.85+.13*k;
     });
     this.fall=1;
     // 砸实。
     const line=tower.spine(), dirX=Math.sin(head), dirY=Math.cos(head), reach=(x:number,y:number)=>{
       let d=1e9; for(let i=1;i<line.length;i++) { const a=line[i-1], b=line[i], ex=b.x-a.x, ey=b.y-a.y, u=clamp01(((x-a.x)*ex+(y-a.y)*ey)/(ex*ex+ey*ey||1)); d=Math.min(d,Math.hypot(x-a.x-ex*u,y-a.y-ey*u)); } return d; };
     const prop=river.cover.filter(e=>reach(e.x,e.y)<120 && e.y>tower.by+90).sort((a,b)=>b.y-a.y)[0];
-    slam(w,450+dirX*380,tower.by+dirY*420,1,{dirX,dirY,color:[.6,.9,1]});
+    slam(w,450+dirX*250,tower.by+dirY*250,1,{dirX,dirY,color:[.6,.9,1]});
     slam(w,line[line.length-1].x,line[line.length-1].y,.8,{dirX,dirY,color:WARM,sound:'explode_l'});
     this.flash=.7; w.moves.hitstop(.13); w.fx.shake(.9);
-    for(const q of [.25,.55,.85]) { const x=tower.bx+dirX*660*q, y=tower.by+dirY*660*q; river.wave(x,y,420,q===.55?360:0,1.4); river.spray(x,y,46,900); w.fx.push(x,y,0,0,160); }
+    for(const q of [.25,.55,.85]) { const x=tower.bx+dirX*LAID_LEN*q, y=tower.by+dirY*LAID_LEN*q; river.wave(x,y,420,q===.55?360:0,1.4); river.spray(x,y,46,900); w.fx.push(x,y,0,0,160); }
     if(p.alive && reach(p.x,p.y)<96) w.sweepHit(this.lampPart,p.x,p.y,60);
     // 水往两边炸开。塔身两侧各一排，近处慢、远处快。
     for(let i=0;i<9;i++) {
-      const q=.2+i*.1, x=tower.bx+dirX*660*q, y=tower.by+dirY*660*q;
+      const q=.2+i*.1, x=tower.bx+dirX*LAID_LEN*q, y=tower.by+dirY*LAID_LEN*q;
       for(const d of [-1,1]) for(const v of [0,1,2]) this.shoot(x+dirY*d*95,y-dirX*d*95,Math.atan2(-dirX*d,dirY*d)+(i-4)*.09*d,115+v*52+(i%2)*22,{shape:'orb',color:'cyan',size:9});
     }
-    let down=2.7;
+    this.crash=w.t; this.crashLine=line.map(q=>({...q})); this.flank(line);
+    let down=2.7, broken:Storey|undefined;
+    const snapTo=prop && prop.x<tower.bx+dirX*(prop.y-tower.by) ? -1 : 1;
     if(prop) {
       // 倒在檐上：塔从那一层折断，那层的弓窗从此哑了。
       this.tally.垫塔++;
       const s=[...tower.storeys].sort((a,b)=>Math.hypot(a.x-prop.x,a.y-prop.y)-Math.hypot(b.x-prop.x,b.y-prop.y))[0];
       river.smash(prop); slam(w,prop.x,prop.y,1,{color:WARM,sound:'boss:bridge_break'});
+      broken=s;
       s.blind=1e6; s.tiles.fill(false); s.vr+=6; s.vp-=6;
       this.strike(.15,'檐垫断塔');
       down=3.9;
     }
     this.expose(down); this.act('塔心裸露');
     yield* this.over(down,k=>{
-      tower.stretch=LAID-.05*Math.sin(k*30)*(1-k)**3; tower.pitch=PI-.1+.1*Math.sin(k*24)*(1-k)**4;
+      // 砸下时是完整的一条，过一会儿榫头才慢慢松开。垫着檐的那层当场折断，上半截歪到一边。
+      const loose=smooth((k*down-1)/(down-1));
+      tower.stretch=.17*loose; tower.pitch=PI-.1+.07*Math.sin(k*24)*(1-k)**4;
+      if(broken) { const q=ease.out(clamp01(k*down/.3)); broken.kink=snapTo*.5*q; broken.jog=-snapTo*52*q; }
       this.fall=1;
       if(w.frameNo%4===0) { const s=tower.storeys[w.frameNo%16>>2]; w.fx.burst(s.x,s.y,2,150,WARM,.5); }
     });
@@ -751,10 +770,25 @@ export class PagodaBattle implements BossActor {
         for(let i=0;i<Math.round(9*w.difficulty.count);i++) this.shoot(s.x+side*60,s.y,(side>0?0:PI)+(i-4)*.2,150+(i%3)*45,{shape:'orb',color:'cyan',size:9});
         w.sfx('enemy_shot',{vol:.5,pan:this.pan(s.x)}); river.spray(s.x,s.y,12,420);
       }
-      tower.pitch=mix(PI-.1,REST_PITCH,e); tower.roll=mix(r0,0,smooth(k*1.3-.3)); tower.stretch=LAID*(1-e); this.fall=1-clamp01(k*2.2); });
+      tower.pitch=mix(PI-.1,REST_PITCH,e); tower.roll=mix(r0,0,smooth(k*1.3-.3)); tower.stretch=.17*(1-e); tower.tall=mix(LAID_TALL,1,e); tower.y=mix(LAID_Y,530,e);
+      if(broken) { broken.kink=snapTo*mix(.5,.05,e); broken.jog=-snapTo*mix(52,7,e); }
+      this.fall=1-clamp01(k*2.2); });
     tower.stiff=1; this.fall=0; this.dark=false; this.hauling=true;
     this.gaze=PI/2;
     this.busy=false;
+  }
+
+  /** 塔身两侧各掀起一排水，离塔越远落得越慢。 */
+  private flank(line:{x:number;y:number}[]) {
+    const {w}=this, {rng}=w.fx;
+    for(let i=1;i<line.length;i++) {
+      const a=line[i-1], b=line[i], l=Math.hypot(b.x-a.x,b.y-a.y)||1, nx=-(b.y-a.y)/l, ny=(b.x-a.x)/l;
+      for(let n=0;n<Math.round(48*w.fx.density);n++) for(const d of [-1,1]) {
+        const u=rng.next(), v=rng.range(180,1050), up=rng.range(40,300), g=rng.range(.55,1);
+        w.r.partHigh.emitRaw(mix(a.x,b.x,u)+nx*d*70,mix(a.y,b.y,u)+ny*d*70,nx*d*v,ny*d*v-up,rng.range(.5,1.15),2,560,rng.range(4,14),1.5,0,0,.62*g,.86*g,.95*g,.85,.2,.36,.44,PK.Dot);
+      }
+      for(const d of [-1,1]) { w.fx.push((a.x+b.x)/2+nx*d*80,(a.y+b.y)/2+ny*d*80,nx*d*900,ny*d*900,120); }
+    }
   }
 
   // ================================================================ 分段
