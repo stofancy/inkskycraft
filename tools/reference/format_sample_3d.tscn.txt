@@ -1,0 +1,89 @@
+[gd_scene format=3]
+
+[sub_resource type="Environment" id="Environment_dbwbn"]
+background_mode = 1
+background_color = Color(0.77, 0.75, 0.62, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.37, 0.56, 0.6, 1)
+ambient_light_energy = 0.5
+glow_enabled = true
+glow_levels/3 = 1.0
+fog_enabled = true
+fog_light_color = Color(0.67, 0.71, 0.6, 1)
+fog_density = 0.0005
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.0
+volumetric_fog_albedo = Color(0.8, 0.8, 0.7, 1)
+volumetric_fog_length = 1800.0
+volumetric_fog_detail_spread = 1.0
+adjustment_enabled = true
+adjustment_saturation = 0.9
+
+[sub_resource type="Shader" id="Shader_4850p"]
+code = "shader_type spatial;
+uniform float scroll = 0.0;
+void vertex() { VERTEX.y += 0.0; }
+"
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_3exbx"]
+render_priority = 0
+shader = SubResource("Shader_4850p")
+shader_parameter/scroll = 12.0
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_6u5jf"]
+size = Vector2(1200, 1700)
+subdivide_width = 199
+subdivide_depth = 282
+
+[sub_resource type="FogMaterial" id="FogMaterial_1t1f4"]
+density = 0.02
+albedo = Color(0.8, 0.82, 0.74, 1)
+height_falloff = 0.5
+
+[sub_resource type="MultiMesh" id="MultiMesh_twxi8"]
+transform_format = 1
+use_custom_data = true
+instance_count = 2
+mesh = SubResource("PlaneMesh_6u5jf")
+
+[node name="FormatSample3D" type="Node3D" unique_id=1600751255]
+
+[node name="Env" type="WorldEnvironment" parent="." unique_id=341915238]
+environment = SubResource("Environment_dbwbn")
+
+[node name="Cam" type="Camera3D" parent="." unique_id=288971927]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, 450, 1600, 800)
+projection = 2
+size = 150.0
+frustum_offset = Vector2(0, 175)
+near = 200.0
+far = 3200.0
+
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=1202594318]
+light_color = Color(1.25, 1, 0.78, 1)
+shadow_enabled = true
+shadow_bias = 0.5
+shadow_normal_bias = 1.0
+shadow_blur = 2.0
+directional_shadow_mode = 0
+directional_shadow_max_distance = 3000.0
+
+[node name="Boom" type="OmniLight3D" parent="." unique_id=1381595207]
+light_color = Color(1, 0.5, 0.15, 1)
+light_energy = 8.0
+light_volumetric_fog_energy = 3.0
+omni_range = 300.0
+omni_attenuation = 1.5
+
+[node name="Terrain" type="MeshInstance3D" parent="." unique_id=1454298796]
+material_override = SubResource("ShaderMaterial_3exbx")
+extra_cull_margin = 600.0
+custom_aabb = AABB(-600, -50, -850, 1200, 800, 1700)
+mesh = SubResource("PlaneMesh_6u5jf")
+
+[node name="Mist" type="FogVolume" parent="." unique_id=1504523010]
+size = Vector3(1400, 260, 2000)
+material = SubResource("FogMaterial_1t1f4")
+
+[node name="Pines" type="MultiMeshInstance3D" parent="." unique_id=1783890888]
+multimesh = SubResource("MultiMesh_twxi8")

@@ -1,0 +1,5 @@
+.godot/
+build/
+tools/.apidoc/
+*.translation
+.godot.lock

@@ -1,0 +1,55 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/core/main.gd" id="1_main"]
+[ext_resource type="PackedScene" path="res://scenes/bg/stage1_bg.tscn" id="2_bg"]
+
+[sub_resource type="Environment" id="Environment_canvas"]
+background_mode = 4
+background_canvas_max_layer = 0
+tonemap_mode = 0
+glow_enabled = true
+glow_levels/1 = 0.35
+glow_levels/2 = 0.8
+glow_levels/3 = 0.9
+glow_levels/4 = 0.65
+glow_levels/5 = 0.35
+glow_levels/6 = 0.12
+glow_intensity = 0.42
+glow_strength = 1.0
+glow_bloom = 0.0
+glow_blend_mode = 1
+glow_hdr_threshold = 1.0
+glow_hdr_scale = 2.0
+glow_hdr_luminance_cap = 12.0
+
+[node name="Main" type="Node"]
+script = ExtResource("1_main")
+
+[node name="BgViewport" type="SubViewport" parent="."]
+own_world_3d = true
+use_hdr_2d = true
+size = Vector2i(964, 1264)
+render_target_update_mode = 4
+
+[node name="Stage1Bg" parent="BgViewport" instance=ExtResource("2_bg")]
+
+[node name="Env" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_canvas")
+
+[node name="World" type="Node2D" parent="."]
+
+[node name="Camera" type="Camera2D" parent="World"]
+position = Vector2(450, 600)
+process_callback = 1
+
+[node name="Backdrop" type="Sprite2D" parent="World"]
+z_index = -100
+centered = false
+
+[node name="StageSlot" type="Node2D" parent="World"]
+
+[node name="Frame" type="CanvasLayer" parent="."]
+layer = 1
+
+[node name="Screens" type="CanvasLayer" parent="."]
+layer = 2

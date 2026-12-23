@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# 在 Windows 的独立隐藏桌面上用显卡运行本工程并截图，不抢键盘焦点、不挡正在用的窗口。
+# 用法：tools/shot.sh <名字> [选项] -- <传给游戏的参数>
+#   选项：--res=1920x1080（窗口分辨率） --timeout=60（秒） --real（不锁定 60 帧步长，测性能用）
+#         --full（按工程设置全屏运行，测 6K 性能用；默认是指定分辨率的窗口）
+#         --exe=<Windows 路径>（改跑导出的 exe 而不是工程）
+# 例：  tools/shot.sh first -- --scene=play --shots=1,2 --quit=2.5
+# 输出：/mnt/c/Users/$WINUSER/AppData/Local/Temp/inksky-slice-cap/<名字>/ 下的 png 与 run.log
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+NAME="${1:?缺少名字}"; shift
+RES="1920x1080"; TIMEOUT=60; REAL=0; EXE=""; FULL=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --res=*) RES="${1#--res=}";;
+    --timeout=*) TIMEOUT="${1#--timeout=}";;
+    --real) REAL=1;;
+    --full) FULL=1;;
+    --exe=*) EXE="${1#--exe=}";;
+    --) shift; break;;
+    *) echo "未知选项 $1" >&2; exit 2;;
+  esac
+  shift
+done
+WINUSER="${WINUSER:-ztmdsbt}"
+CAP="/mnt/c/Users/$WINUSER/AppData/Local/Temp/inksky-slice-cap"
+OUT="$CAP/$NAME"
+rm -rf "$OUT"; mkdir -p "$OUT"
+cp "$ROOT/tools/win/deskrun.ps1" "$CAP/deskrun.ps1"
+GODOT_WIN="$(wslpath -w "${GODOT_WIN_BIN:-$HOME/.local/bin/godot4-win/Godot_v4.8-stable_win64.exe}")"
+OUT_WIN="$(wslpath -w "$OUT")"
+FIXED=""; [ "$REAL" = 1 ] || FIXED="--fixed-fps 60"
+WIN="--win=$RES"; [ "$FULL" = 0 ] || WIN=""
+if [ -n "$EXE" ]; then
+  CMD="\"$EXE\" --audio-driver Dummy $FIXED --log-file \"$OUT_WIN\\run.log\" -- --out=$OUT_WIN $WIN $*"
+else
+  CMD="\"$GODOT_WIN\" --path \"$(wslpath -w "$ROOT")\" --audio-driver Dummy $FIXED --log-file \"$OUT_WIN\\run.log\" -- --out=$OUT_WIN $WIN $*"
+fi
+cd /mnt/c
+flock "$ROOT/.godot.lock" /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass \
+  -File "$(wslpath -w "$CAP/deskrun.ps1")" -Cmd "$CMD" -TimeoutSec "$TIMEOUT" </dev/null | tr -d '\r' | grep -E '^(pid|exit)=' || true
+if [ -f "$OUT/run.log" ]; then
+  grep -E 'ERROR|WARNING|SCRIPT ERROR|\[capture\]|Parse Error|at: ' "$OUT/run.log" | grep -v -E 'leaked|ObjectDB' | head -${SHOT_LOG_LINES:-30} || true
+fi
+ls "$OUT" | tr '\n' ' '; echo
