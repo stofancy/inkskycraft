@@ -6,8 +6,10 @@ const MAX_BULLETS: int = 600
 ## 形状编号（与着色器一致）。
 const RICE: int = 1
 const PETAL: int = 5
-## 弹体绘制尺寸（逻辑单位）；着色器里的 1 个单位就是这么大。
-const DRAW_SIZE: float = 7.0
+## 每颗弹的方片范围（逻辑单位，局部 +x 是飞行方向）：中心沿 x 的偏移、半长、半宽。
+## 往后偏是给尾巴留地方；要装得下辉光和墨晕。着色器从材质参数拿同一份数。
+const RICE_BOX := Vector3(-5.0, 26.5, 19.5)
+const PETAL_BOX := Vector3(-1.5, 25.5, 22.0)
 ## 判定圆半径。
 const HIT_RADIUS: float = 4.2
 const CYAN := Color(0.2, 1.0, 1.25)
@@ -45,9 +47,15 @@ func _ready() -> void:
 	mm.use_colors = true
 	mm.use_custom_data = true
 	mm.mesh = quad
-	mm.instance_count = MAX_BULLETS
+	# 每颗弹两个实例：前一半全是墨晕，后一半全是弹体。同一次绘制里按先后叠，
+	# 密集时一颗弹的墨晕就不会压暗旁边那颗的亮芯。
+	mm.instance_count = MAX_BULLETS * 2
 	mm.visible_instance_count = 0
 	multimesh = mm
+	var mat := material as ShaderMaterial
+	mat.set_shader_parameter(&"rice_box", RICE_BOX)
+	mat.set_shader_parameter(&"petal_box", PETAL_BOX)
+	mat.set_shader_parameter(&"hit_radius", HIT_RADIUS)
 
 
 ## 发一颗子弹。angle 为飞行方向（弧度，0 朝右，PI/2 朝下）；spin 是方向每秒转多少弧度。
@@ -98,21 +106,28 @@ func _remove(i: int) -> void:
 
 func _draw_all() -> void:
 	var mm: MultiMesh = multimesh
-	mm.visible_instance_count = count
-	var extent: float = DRAW_SIZE * 2.4 * 2.0
-	var hit_ratio: float = HIT_RADIUS / DRAW_SIZE
+	mm.visible_instance_count = count * 2
 	for i: int in range(count):
 		var a: float = age[i]
 		# 出膛时略大、略淡，随后收实；快到寿命时淡出。
 		var born: float = minf(a / 0.14, 1.0)
 		var grow: float = lerpf(1.5, 1.0, born * born)
 		var alpha: float = lerpf(0.35, 1.0, born) * clampf((life[i] - a) / 0.35, 0.0, 1.0)
-		mm.set_instance_transform_2d(i, Transform2D(vel[i].angle(), Vector2(extent * grow, extent * grow), 0.0, pos[i]))
+		var box: Vector3 = RICE_BOX if kind[i] == RICE else PETAL_BOX
+		var angle: float = vel[i].angle()
+		var at: Vector2 = pos[i] + Vector2.from_angle(angle) * (box.x * grow)
+		var xf := Transform2D(angle, Vector2(box.y, box.z) * (2.0 * grow), 0.0, at)
 		var c: Color = tint[i]
 		c.a = alpha
+		var ph: float = seeds[i] * TAU + a * 11.0
+		var data := Color(cos(ph), sin(ph), float(kind[i]), 0.0)
+		mm.set_instance_transform_2d(i, xf)
 		mm.set_instance_color(i, c)
-		var ph: float = seeds[i] * TAU + a * 6.0
-		mm.set_instance_custom_data(i, Color(cos(ph), sin(ph), float(kind[i]), hit_ratio))
+		mm.set_instance_custom_data(i, data)
+		data.a = 1.0
+		mm.set_instance_transform_2d(count + i, xf)
+		mm.set_instance_color(count + i, c)
+		mm.set_instance_custom_data(count + i, data)
 
 
 ## 有没有子弹碰到以 center 为圆心、r 为半径的圆。碰到的那颗会被移除。
