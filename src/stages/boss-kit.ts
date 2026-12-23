@@ -14,6 +14,8 @@ import type { Co } from '../core/tasks';
 export interface BossActor {
   /** false 时玩家不会自动开火，开场与结尾用。 */
   ready:boolean;
+  /** true 时双方停火，泼墨和招式也收住，手里只留一支笔。终局演出用。 */
+  truce?:boolean;
   /**
    * 每个绘制帧调一次，在普通敌机之前。写 r.arena 指定战场，用 r.relief / r.ground / r.air 画身体和场景物件。
    * 只读战斗状态，不改；暂停时也会反复调用。

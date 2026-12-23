@@ -195,7 +195,7 @@ export class World implements G {
     const lock: Enemy | undefined = phase?.finalLock;
     return !!phase?.paperBurned || !!phase?.finalStroke || !!lock && (lock.dead || lock.hp <= 0);
   }
-  get transforming(): boolean { return !!this.bossE?.data.metamorph; }
+  get transforming(): boolean { return !!this.bossE?.data.metamorph || !!this.actor?.truce; }
   private bossPhases = 0;
   private bossPhaseT = 0;
   private bossPhaseLimit = 0;
