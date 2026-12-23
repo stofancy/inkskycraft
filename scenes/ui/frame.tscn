@@ -1,0 +1,835 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/frame.gd" id="script"]
+[ext_resource type="Theme" path="res://scenes/ui/ui_theme.tres" id="theme"]
+[ext_resource type="Script" path="res://scripts/ui/hairline.gd" id="line"]
+[ext_resource type="Texture2D" path="res://assets/ui/stage1_dawn.png" id="dawn"]
+[ext_resource type="PackedScene" path="res://scenes/ui/ink_gauge.tscn" id="gauge"]
+[ext_resource type="Texture2D" path="res://assets/ui/life.png" id="life"]
+
+[sub_resource type="Gradient" id="Gradient_shade"]
+offsets = PackedFloat32Array(0, 0.42, 0.72, 1)
+colors = PackedColorArray(0.00155, 0.0024, 0.00209, 0.97, 0.00155, 0.0024, 0.00209, 0.93, 0.00155, 0.0024, 0.00209, 0.62, 0.00155, 0.0024, 0.00209, 0.8)
+
+[sub_resource type="GradientTexture2D" id="Tex_shade"]
+gradient = SubResource("Gradient_shade")
+width = 4
+height = 256
+use_hdr = true
+fill_from = Vector2(0, 0)
+fill_to = Vector2(0, 1)
+
+[sub_resource type="Gradient" id="Gradient_edge_l"]
+offsets = PackedFloat32Array(0, 0.35, 1)
+colors = PackedColorArray(0.00155, 0.0024, 0.00209, 0, 0.00155, 0.0024, 0.00209, 0.55, 0.00155, 0.0024, 0.00209, 0.88)
+
+[sub_resource type="GradientTexture2D" id="Tex_edge_l"]
+gradient = SubResource("Gradient_edge_l")
+width = 256
+height = 4
+use_hdr = true
+fill_from = Vector2(0, 0)
+fill_to = Vector2(1, 0)
+
+[sub_resource type="Gradient" id="Gradient_edge_r"]
+offsets = PackedFloat32Array(0, 0.65, 1)
+colors = PackedColorArray(0.00155, 0.0024, 0.00209, 0.88, 0.00155, 0.0024, 0.00209, 0.55, 0.00155, 0.0024, 0.00209, 0)
+
+[sub_resource type="GradientTexture2D" id="Tex_edge_r"]
+gradient = SubResource("Gradient_edge_r")
+width = 256
+height = 4
+use_hdr = true
+fill_from = Vector2(0, 0)
+fill_to = Vector2(1, 0)
+
+[sub_resource type="Gradient" id="Gradient_banner"]
+offsets = PackedFloat32Array(0, 0.35, 0.7, 1)
+colors = PackedColorArray(0.00155, 0.0024, 0.00209, 0.92, 0.00155, 0.0024, 0.00209, 0.8, 0.00155, 0.0024, 0.00209, 0.3, 0.00155, 0.0024, 0.00209, 0)
+
+[sub_resource type="GradientTexture2D" id="Tex_banner"]
+gradient = SubResource("Gradient_banner")
+width = 256
+height = 256
+use_hdr = true
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[sub_resource type="Gradient" id="Gradient_hint"]
+offsets = PackedFloat32Array(0, 0.3, 0.65, 1)
+colors = PackedColorArray(0.00155, 0.0024, 0.00209, 0, 0.00155, 0.0024, 0.00209, 0.2, 0.00155, 0.0024, 0.00209, 0.5, 0.00155, 0.0024, 0.00209, 0.55)
+
+[sub_resource type="GradientTexture2D" id="Tex_hint"]
+gradient = SubResource("Gradient_hint")
+width = 4
+height = 256
+use_hdr = true
+fill_from = Vector2(0, 0)
+fill_to = Vector2(0, 1)
+
+[node name="Frame" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("theme")
+script = ExtResource("script")
+
+[node name="LeftSide" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = -450.0
+offset_bottom = 0.0
+clip_contents = true
+mouse_filter = 2
+
+[node name="Base" type="ColorRect" parent="LeftSide"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+mouse_filter = 2
+color = Color(0.02, 0.031, 0.027, 1)
+
+[node name="Painting" type="TextureRect" parent="LeftSide"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 0.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 1920.0
+offset_bottom = 0.0
+modulate = Color(0.62, 0.64, 0.6, 1)
+texture = ExtResource("dawn")
+stretch_mode = 6
+mouse_filter = 2
+expand_mode = 1
+
+[node name="Shade" type="TextureRect" parent="LeftSide"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+texture = SubResource("Tex_shade")
+mouse_filter = 2
+expand_mode = 1
+
+[node name="EdgeShade" type="TextureRect" parent="LeftSide"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 1.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -448.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+texture = SubResource("Tex_edge_l")
+mouse_filter = 2
+expand_mode = 1
+
+[node name="LineOuter" type="Control" parent="LeftSide"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 1.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -4.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+mouse_filter = 2
+script = ExtResource("line")
+vertical = true
+color = Color(0.788, 0.643, 0.361, 0.8)
+
+[node name="LineInner" type="Control" parent="LeftSide"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 1.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -10.0
+offset_top = 0.0
+offset_right = -8.0
+offset_bottom = 0.0
+mouse_filter = 2
+script = ExtResource("line")
+vertical = true
+color = Color(0.788, 0.643, 0.361, 0.4)
+
+[node name="Column" type="Control" parent="LeftSide"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 1.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -312.0
+offset_top = 64.0
+offset_right = -40.0
+offset_bottom = -64.0
+mouse_filter = 2
+
+[node name="Act" type="Label" parent="LeftSide/Column"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 272.0
+offset_bottom = 32.0
+theme_type_variation = &"LabelTag"
+text = "第一幕"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="Chapter" type="Label" parent="LeftSide/Column"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 0.0
+offset_top = 32.0
+offset_right = 272.0
+offset_bottom = 96.0
+theme_type_variation = &"LabelChapter"
+text = "晓山返笔"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="RuleChapter" type="Control" parent="LeftSide/Column"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 112.0
+offset_right = 272.0
+offset_bottom = 114.0
+mouse_filter = 2
+script = ExtResource("line")
+color = Color(0.788, 0.643, 0.361, 0.35)
+
+[node name="Battle" type="Control" parent="LeftSide/Column"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 0.0
+offset_top = 136.0
+offset_right = 272.0
+offset_bottom = 432.0
+mouse_filter = 2
+
+[node name="ScoreTag" type="Label" parent="LeftSide/Column/Battle"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 272.0
+offset_bottom = 32.0
+theme_type_variation = &"LabelTag"
+text = "分数"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="Score" type="Label" parent="LeftSide/Column/Battle"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 0.0
+offset_top = 32.0
+offset_right = 272.0
+offset_bottom = 96.0
+theme_type_variation = &"LabelScore"
+text = "0"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="RuleScore" type="Control" parent="LeftSide/Column/Battle"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 112.0
+offset_right = 272.0
+offset_bottom = 114.0
+mouse_filter = 2
+script = ExtResource("line")
+color = Color(0.788, 0.643, 0.361, 0.35)
+
+[node name="Combo" type="Control" parent="LeftSide/Column/Battle"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 0.0
+offset_top = 136.0
+offset_right = 272.0
+offset_bottom = 232.0
+mouse_filter = 2
+
+[node name="ComboTag" type="Label" parent="LeftSide/Column/Battle/Combo"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 136.0
+offset_bottom = 32.0
+theme_type_variation = &"LabelTag"
+text = "连击"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="MultTag" type="Label" parent="LeftSide/Column/Battle/Combo"]
+layout_mode = 0
+offset_left = 136.0
+offset_top = 0.0
+offset_right = 272.0
+offset_bottom = 32.0
+theme_type_variation = &"LabelTag"
+text = "倍率"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="ComboValue" type="Label" parent="LeftSide/Column/Battle/Combo"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 0.0
+offset_top = 32.0
+offset_right = 136.0
+offset_bottom = 80.0
+theme_type_variation = &"LabelNumber"
+text = "0"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="MultValue" type="Label" parent="LeftSide/Column/Battle/Combo"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 136.0
+offset_top = 32.0
+offset_right = 272.0
+offset_bottom = 80.0
+theme_type_variation = &"LabelNumber"
+text = "×1.0"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="RightSide" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 450.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+clip_contents = true
+mouse_filter = 2
+
+[node name="Base" type="ColorRect" parent="RightSide"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+mouse_filter = 2
+color = Color(0.02, 0.031, 0.027, 1)
+
+[node name="Painting" type="TextureRect" parent="RightSide"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 1.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -1920.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+modulate = Color(0.62, 0.64, 0.6, 1)
+texture = ExtResource("dawn")
+stretch_mode = 6
+mouse_filter = 2
+expand_mode = 1
+
+[node name="Shade" type="TextureRect" parent="RightSide"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+texture = SubResource("Tex_shade")
+mouse_filter = 2
+expand_mode = 1
+
+[node name="EdgeShade" type="TextureRect" parent="RightSide"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 0.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 448.0
+offset_bottom = 0.0
+texture = SubResource("Tex_edge_r")
+mouse_filter = 2
+expand_mode = 1
+
+[node name="LineOuter" type="Control" parent="RightSide"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 0.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 4.0
+offset_bottom = 0.0
+mouse_filter = 2
+script = ExtResource("line")
+vertical = true
+color = Color(0.788, 0.643, 0.361, 0.8)
+
+[node name="LineInner" type="Control" parent="RightSide"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 0.0
+anchor_bottom = 1.0
+offset_left = 8.0
+offset_top = 0.0
+offset_right = 10.0
+offset_bottom = 0.0
+mouse_filter = 2
+script = ExtResource("line")
+vertical = true
+color = Color(0.788, 0.643, 0.361, 0.4)
+
+[node name="Column" type="Control" parent="RightSide"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 0.0
+anchor_bottom = 1.0
+offset_left = 40.0
+offset_top = 64.0
+offset_right = 312.0
+offset_bottom = -64.0
+mouse_filter = 2
+
+[node name="Battle2" type="Control" parent="RightSide/Column"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 272.0
+offset_bottom = 344.0
+mouse_filter = 2
+
+[node name="InkGauge" parent="RightSide/Column/Battle2" instance=ExtResource("gauge")]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 272.0
+offset_bottom = 208.0
+
+[node name="RuleInk" type="Control" parent="RightSide/Column/Battle2"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 248.0
+offset_right = 272.0
+offset_bottom = 250.0
+mouse_filter = 2
+script = ExtResource("line")
+color = Color(0.788, 0.643, 0.361, 0.35)
+
+[node name="LivesTag" type="Label" parent="RightSide/Column/Battle2"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 264.0
+offset_right = 96.0
+offset_bottom = 312.0
+theme_type_variation = &"LabelTag"
+text = "残机"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="Lives" type="Control" parent="RightSide/Column/Battle2"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 152.0
+offset_top = 272.0
+offset_right = 272.0
+offset_bottom = 304.0
+mouse_filter = 2
+
+[node name="Life0" type="TextureRect" parent="RightSide/Column/Battle2/Lives"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 32.0
+offset_bottom = 32.0
+texture = ExtResource("life")
+stretch_mode = 5
+mouse_filter = 2
+expand_mode = 1
+
+[node name="Life1" type="TextureRect" parent="RightSide/Column/Battle2/Lives"]
+layout_mode = 0
+offset_left = 44.0
+offset_top = 0.0
+offset_right = 76.0
+offset_bottom = 32.0
+texture = ExtResource("life")
+stretch_mode = 5
+mouse_filter = 2
+expand_mode = 1
+
+[node name="Life2" type="TextureRect" parent="RightSide/Column/Battle2/Lives"]
+layout_mode = 0
+offset_left = 88.0
+offset_top = 0.0
+offset_right = 120.0
+offset_bottom = 32.0
+texture = ExtResource("life")
+stretch_mode = 5
+mouse_filter = 2
+expand_mode = 1
+
+[node name="LivesCount" type="Label" parent="RightSide/Column/Battle2"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 152.0
+offset_top = 264.0
+offset_right = 272.0
+offset_bottom = 312.0
+theme_type_variation = &"LabelNumber"
+text = "×4"
+horizontal_alignment = 2
+vertical_alignment = 1
+visible = false
+
+[node name="RuleLives" type="Control" parent="RightSide/Column/Battle2"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 328.0
+offset_right = 272.0
+offset_bottom = 330.0
+mouse_filter = 2
+script = ExtResource("line")
+color = Color(0.788, 0.643, 0.361, 0.35)
+
+[node name="Keys" type="Control" parent="RightSide/Column"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 0.0
+offset_top = 352.0
+offset_right = 272.0
+offset_bottom = 592.0
+mouse_filter = 2
+
+[node name="KeysTag" type="Label" parent="RightSide/Column/Keys"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 272.0
+offset_bottom = 32.0
+theme_type_variation = &"LabelTag"
+text = "操作"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="Action0" type="Label" parent="RightSide/Column/Keys"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 40.0
+offset_right = 64.0
+offset_bottom = 80.0
+theme_type_variation = &"LabelBody"
+text = "移动"
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.72, 0.72, 0.72, 1)
+
+[node name="Key0" type="Label" parent="RightSide/Column/Keys"]
+layout_mode = 0
+offset_left = 72.0
+offset_top = 40.0
+offset_right = 272.0
+offset_bottom = 80.0
+theme_type_variation = &"LabelBody"
+text = "WASD／方向键"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="Action1" type="Label" parent="RightSide/Column/Keys"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 80.0
+offset_right = 64.0
+offset_bottom = 120.0
+theme_type_variation = &"LabelBody"
+text = "低速"
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.72, 0.72, 0.72, 1)
+
+[node name="Key1" type="Label" parent="RightSide/Column/Keys"]
+layout_mode = 0
+offset_left = 72.0
+offset_top = 80.0
+offset_right = 272.0
+offset_bottom = 120.0
+theme_type_variation = &"LabelBody"
+text = "Shift"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="Action2" type="Label" parent="RightSide/Column/Keys"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 120.0
+offset_right = 64.0
+offset_bottom = 160.0
+theme_type_variation = &"LabelBody"
+text = "执笔"
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.72, 0.72, 0.72, 1)
+
+[node name="Key2" type="Label" parent="RightSide/Column/Keys"]
+layout_mode = 0
+offset_left = 72.0
+offset_top = 120.0
+offset_right = 272.0
+offset_bottom = 160.0
+theme_type_variation = &"LabelBody"
+text = "按住鼠标左键拖动"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="Action3" type="Label" parent="RightSide/Column/Keys"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 160.0
+offset_right = 64.0
+offset_bottom = 200.0
+theme_type_variation = &"LabelBody"
+text = "暂停"
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.72, 0.72, 0.72, 1)
+
+[node name="Key3" type="Label" parent="RightSide/Column/Keys"]
+layout_mode = 0
+offset_left = 72.0
+offset_top = 160.0
+offset_right = 272.0
+offset_bottom = 200.0
+theme_type_variation = &"LabelBody"
+text = "Esc"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="Action4" type="Label" parent="RightSide/Column/Keys"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 200.0
+offset_right = 64.0
+offset_bottom = 240.0
+theme_type_variation = &"LabelBody"
+text = "全屏"
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.72, 0.72, 0.72, 1)
+
+[node name="Key4" type="Label" parent="RightSide/Column/Keys"]
+layout_mode = 0
+offset_left = 72.0
+offset_top = 200.0
+offset_right = 272.0
+offset_bottom = 240.0
+theme_type_variation = &"LabelBody"
+text = "F11"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="Field" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -450.0
+offset_top = 0.0
+offset_right = 450.0
+offset_bottom = 0.0
+clip_contents = true
+mouse_filter = 2
+
+[node name="Banner" type="Control" parent="Field"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 0.0
+offset_left = 0.0
+offset_top = 272.0
+offset_right = 0.0
+offset_bottom = 560.0
+visible = false
+mouse_filter = 2
+
+[node name="Wash" type="TextureRect" parent="Field/Banner"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 40.0
+offset_top = -8.0
+offset_right = -40.0
+offset_bottom = 8.0
+texture = SubResource("Tex_banner")
+mouse_filter = 2
+expand_mode = 1
+
+[node name="BannerTitle" type="Label" parent="Field/Banner"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 0.0
+offset_left = 0.0
+offset_top = 80.0
+offset_right = 0.0
+offset_bottom = 168.0
+theme_type_variation = &"LabelHeading"
+text = "第一幕"
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_font_sizes/font_size = 72
+
+[node name="BannerRule" type="ColorRect" parent="Field/Banner"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 0.0
+offset_left = -120.0
+offset_top = 176.0
+offset_right = 120.0
+offset_bottom = 178.0
+mouse_filter = 2
+color = Color(0.788, 0.643, 0.361, 0.8)
+
+[node name="BannerSub" type="Label" parent="Field/Banner"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 0.0
+offset_left = 0.0
+offset_top = 184.0
+offset_right = 0.0
+offset_bottom = 232.0
+theme_type_variation = &"Label"
+text = "晓山返笔"
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_font_sizes/font_size = 28
+
+[node name="Hint" type="Control" parent="Field"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = -144.0
+offset_right = 0.0
+offset_bottom = 0.0
+modulate = Color(1, 1, 1, 0)
+visible = false
+mouse_filter = 2
+
+[node name="Band" type="TextureRect" parent="Field/Hint"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+texture = SubResource("Tex_hint")
+mouse_filter = 2
+expand_mode = 1
+
+[node name="HintText" type="Label" parent="Field/Hint"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 72.0
+offset_right = 0.0
+offset_bottom = -16.0
+theme_type_variation = &"Label"
+text = ""
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_font_sizes/font_size = 26
+theme_override_colors/font_outline_color = Color(0.02, 0.031, 0.027, 0.9)
+theme_override_constants/outline_size = 8

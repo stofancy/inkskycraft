@@ -1,0 +1,544 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/screens.gd" id="script"]
+[ext_resource type="Theme" path="res://scenes/ui/ui_theme.tres" id="theme"]
+[ext_resource type="Script" path="res://scripts/ui/hairline.gd" id="line"]
+[ext_resource type="PackedScene" path="res://scenes/ui/menu_item.tscn" id="item"]
+[ext_resource type="FontVariation" path="res://scenes/ui/font_on_paper.tres" id="bold"]
+
+[sub_resource type="Gradient" id="Gradient_mist"]
+offsets = PackedFloat32Array(0, 0.3, 0.6, 0.82, 1)
+colors = PackedColorArray(0.67386, 0.62092, 0.46965, 0.6, 0.67386, 0.62092, 0.46965, 0.5, 0.67386, 0.62092, 0.46965, 0.24, 0.67386, 0.62092, 0.46965, 0.06, 0.67386, 0.62092, 0.46965, 0)
+
+[sub_resource type="GradientTexture2D" id="Tex_mist"]
+gradient = SubResource("Gradient_mist")
+width = 256
+height = 256
+use_hdr = true
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[node name="Screens" type="Control"]
+process_mode = 3
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("theme")
+script = ExtResource("script")
+
+[node name="Title" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+visible = false
+mouse_filter = 0
+
+[node name="Field" type="Control" parent="Title"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -450.0
+offset_top = 0.0
+offset_right = 450.0
+offset_bottom = 0.0
+mouse_filter = 2
+
+[node name="Mist" type="TextureRect" parent="Title/Field"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 0.0
+offset_left = -440.0
+offset_top = 72.0
+offset_right = 440.0
+offset_bottom = 1016.0
+texture = SubResource("Tex_mist")
+mouse_filter = 2
+expand_mode = 1
+
+[node name="Name" type="Label" parent="Title/Field"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 0.0
+offset_left = 0.0
+offset_top = 216.0
+offset_right = 0.0
+offset_bottom = 440.0
+theme_type_variation = &"LabelHeading"
+text = "墨空"
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_colors/font_color = Color(0.039, 0.055, 0.051, 1)
+theme_override_font_sizes/font_size = 192
+
+[node name="Sub" type="Label" parent="Title/Field"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 0.0
+offset_left = 0.0
+offset_top = 456.0
+offset_right = 0.0
+offset_bottom = 496.0
+theme_type_variation = &"Label"
+text = "Godot 切片 · 第一幕开场"
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_colors/font_color = Color(0.1, 0.09, 0.07, 1)
+theme_override_fonts/font = ExtResource("bold")
+theme_override_font_sizes/font_size = 26
+
+[node name="Menu" type="VBoxContainer" parent="Title/Field"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 0.0
+offset_left = -176.0
+offset_top = 600.0
+offset_right = 176.0
+offset_bottom = 808.0
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="TitleStart" parent="Title/Field/Menu" instance=ExtResource("item")]
+unique_name_in_owner = true
+layout_mode = 2
+text = "开始"
+on_paper = true
+
+[node name="TitleGallery" parent="Title/Field/Menu" instance=ExtResource("item")]
+unique_name_in_owner = true
+layout_mode = 2
+text = "特效陈列室"
+on_paper = true
+
+[node name="TitleQuit" parent="Title/Field/Menu" instance=ExtResource("item")]
+unique_name_in_owner = true
+layout_mode = 2
+text = "退出"
+on_paper = true
+
+[node name="Pause" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+visible = false
+mouse_filter = 0
+
+[node name="Field" type="Control" parent="Pause"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -450.0
+offset_top = 0.0
+offset_right = 450.0
+offset_bottom = 0.0
+mouse_filter = 2
+
+[node name="Veil" type="ColorRect" parent="Pause/Field"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+mouse_filter = 2
+color = Color(0.02, 0.031, 0.027, 0.9)
+
+[node name="Heading" type="Label" parent="Pause/Field"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 0.0
+offset_left = 0.0
+offset_top = 336.0
+offset_right = 0.0
+offset_bottom = 424.0
+theme_type_variation = &"LabelHeading"
+text = "暂停"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Rule" type="Control" parent="Pause/Field"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 0.0
+offset_left = -176.0
+offset_top = 448.0
+offset_right = 176.0
+offset_bottom = 450.0
+mouse_filter = 2
+script = ExtResource("line")
+color = Color(0.788, 0.643, 0.361, 0.5)
+
+[node name="Menu" type="VBoxContainer" parent="Pause/Field"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 0.0
+offset_left = -176.0
+offset_top = 488.0
+offset_right = 176.0
+offset_bottom = 696.0
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="PauseResume" parent="Pause/Field/Menu" instance=ExtResource("item")]
+unique_name_in_owner = true
+layout_mode = 2
+text = "继续"
+on_paper = false
+
+[node name="PauseRestart" parent="Pause/Field/Menu" instance=ExtResource("item")]
+unique_name_in_owner = true
+layout_mode = 2
+text = "重新开始"
+on_paper = false
+
+[node name="PauseTitle" parent="Pause/Field/Menu" instance=ExtResource("item")]
+unique_name_in_owner = true
+layout_mode = 2
+text = "回到标题"
+on_paper = false
+
+[node name="Result" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+visible = false
+mouse_filter = 0
+
+[node name="Field" type="Control" parent="Result"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -450.0
+offset_top = 0.0
+offset_right = 450.0
+offset_bottom = 0.0
+mouse_filter = 2
+
+[node name="Veil" type="ColorRect" parent="Result/Field"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+mouse_filter = 2
+color = Color(0.02, 0.031, 0.027, 0.94)
+
+[node name="ResultHeading" type="Label" parent="Result/Field"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 0.0
+offset_left = 0.0
+offset_top = 184.0
+offset_right = 0.0
+offset_bottom = 272.0
+theme_type_variation = &"LabelHeading"
+text = "第一幕 开场 · 完"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Table" type="Control" parent="Result/Field"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 0.0
+offset_left = -176.0
+offset_top = 304.0
+offset_right = 176.0
+offset_bottom = 784.0
+mouse_filter = 2
+
+[node name="RuleTop" type="Control" parent="Result/Field/Table"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 352.0
+offset_bottom = 2.0
+mouse_filter = 2
+script = ExtResource("line")
+color = Color(0.788, 0.643, 0.361, 0.5)
+
+[node name="ScoreTag" type="Label" parent="Result/Field/Table"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 24.0
+offset_right = 96.0
+offset_bottom = 88.0
+theme_type_variation = &"LabelTag"
+text = "分数"
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="ResultScore" type="Label" parent="Result/Field/Table"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 96.0
+offset_top = 24.0
+offset_right = 352.0
+offset_bottom = 88.0
+theme_type_variation = &"LabelScore"
+text = "0"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="RuleScore" type="Control" parent="Result/Field/Table"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 112.0
+offset_right = 352.0
+offset_bottom = 114.0
+mouse_filter = 2
+script = ExtResource("line")
+color = Color(0.788, 0.643, 0.361, 0.35)
+
+[node name="Tag_kills" type="Label" parent="Result/Field/Table"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 128.0
+offset_right = 176.0
+offset_bottom = 176.0
+theme_type_variation = &"Label"
+text = "击破"
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.8, 0.8, 0.8, 1)
+
+[node name="Stat_kills" type="Label" parent="Result/Field/Table"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 176.0
+offset_top = 128.0
+offset_right = 352.0
+offset_bottom = 176.0
+theme_type_variation = &"LabelStat"
+text = "0"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="Tag_strokes" type="Label" parent="Result/Field/Table"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 176.0
+offset_right = 176.0
+offset_bottom = 224.0
+theme_type_variation = &"Label"
+text = "执笔次数"
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.8, 0.8, 0.8, 1)
+
+[node name="Stat_strokes" type="Label" parent="Result/Field/Table"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 176.0
+offset_top = 176.0
+offset_right = 352.0
+offset_bottom = 224.0
+theme_type_variation = &"LabelStat"
+text = "0"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="Tag_bullets_cut" type="Label" parent="Result/Field/Table"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 224.0
+offset_right = 176.0
+offset_bottom = 272.0
+theme_type_variation = &"Label"
+text = "断弹"
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.8, 0.8, 0.8, 1)
+
+[node name="Stat_bullets_cut" type="Label" parent="Result/Field/Table"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 176.0
+offset_top = 224.0
+offset_right = 352.0
+offset_bottom = 272.0
+theme_type_variation = &"LabelStat"
+text = "0"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="Tag_max_combo" type="Label" parent="Result/Field/Table"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 272.0
+offset_right = 176.0
+offset_bottom = 320.0
+theme_type_variation = &"Label"
+text = "最高连击"
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.8, 0.8, 0.8, 1)
+
+[node name="Stat_max_combo" type="Label" parent="Result/Field/Table"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 176.0
+offset_top = 272.0
+offset_right = 352.0
+offset_bottom = 320.0
+theme_type_variation = &"LabelStat"
+text = "0"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="Tag_deaths" type="Label" parent="Result/Field/Table"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 320.0
+offset_right = 176.0
+offset_bottom = 368.0
+theme_type_variation = &"Label"
+text = "坠机次数"
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.8, 0.8, 0.8, 1)
+
+[node name="Stat_deaths" type="Label" parent="Result/Field/Table"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 176.0
+offset_top = 320.0
+offset_right = 352.0
+offset_bottom = 368.0
+theme_type_variation = &"LabelStat"
+text = "0"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="Tag_time" type="Label" parent="Result/Field/Table"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 368.0
+offset_right = 176.0
+offset_bottom = 416.0
+theme_type_variation = &"Label"
+text = "用时"
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.8, 0.8, 0.8, 1)
+
+[node name="Stat_time" type="Label" parent="Result/Field/Table"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 176.0
+offset_top = 368.0
+offset_right = 352.0
+offset_bottom = 416.0
+theme_type_variation = &"LabelStat"
+text = "0"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="RuleBottom" type="Control" parent="Result/Field/Table"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 432.0
+offset_right = 352.0
+offset_bottom = 434.0
+mouse_filter = 2
+script = ExtResource("line")
+color = Color(0.788, 0.643, 0.361, 0.5)
+
+[node name="Menu" type="VBoxContainer" parent="Result/Field"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 0.0
+offset_left = -176.0
+offset_top = 776.0
+offset_right = 176.0
+offset_bottom = 912.0
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="ResultAgain" parent="Result/Field/Menu" instance=ExtResource("item")]
+unique_name_in_owner = true
+layout_mode = 2
+text = "再来一局"
+on_paper = false
+
+[node name="ResultTitle" parent="Result/Field/Menu" instance=ExtResource("item")]
+unique_name_in_owner = true
+layout_mode = 2
+text = "回到标题"
+on_paper = false

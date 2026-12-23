@@ -1,0 +1,62 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/ink_gauge.gd" id="1_gauge"]
+[ext_resource type="Shader" path="res://scenes/ui/ink_gauge.gdshader" id="2_shader"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_dish"]
+shader = ExtResource("2_shader")
+shader_parameter/level = 1.0
+shader_parameter/min_level = 0.238
+
+[node name="InkGauge" type="Control"]
+custom_minimum_size = Vector2(272, 208)
+layout_mode = 3
+anchors_preset = 0
+offset_right = 272.0
+offset_bottom = 208.0
+mouse_filter = 2
+script = ExtResource("1_gauge")
+
+[node name="Dish" type="ColorRect" parent="."]
+material = SubResource("ShaderMaterial_dish")
+layout_mode = 0
+offset_left = 40.0
+offset_top = 8.0
+offset_right = 232.0
+offset_bottom = 200.0
+mouse_filter = 2
+
+[node name="Tag" type="Label" parent="."]
+layout_mode = 0
+offset_left = 32.0
+offset_top = 40.0
+offset_right = 240.0
+offset_bottom = 72.0
+theme_type_variation = &"LabelTag"
+text = "墨"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Value" type="Label" parent="."]
+layout_mode = 0
+offset_left = 32.0
+offset_top = 72.0
+offset_right = 240.0
+offset_bottom = 136.0
+theme_type_variation = &"LabelScore"
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+text = "100%"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Gate" type="Label" parent="."]
+layout_mode = 0
+offset_left = 232.0
+offset_top = 131.0
+offset_right = 272.0
+offset_bottom = 163.0
+theme_type_variation = &"LabelSmall"
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+text = "起笔"
+horizontal_alignment = 2
+vertical_alignment = 1
