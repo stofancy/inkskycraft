@@ -267,8 +267,8 @@ func shot_hit(pos: Vector2, dir: Vector2, heavy: bool) -> void:
 	if not _active():
 		return
 	var back: Vector2 = -dir
-	for i: int in range(3 if heavy else 2):
-		_emit(&"hit", pos, back.rotated(randf_range(-1.1, 1.1)) * randf_range(180.0, 560.0))
+	for i: int in range(4 if heavy else 3):
+		_emit(&"hit", pos, back.rotated(randf_range(-1.15, 1.15)) * randf_range(220.0, 760.0))
 	_emit(&"hit_pop", pos + back * 4.0)
 
 
@@ -319,6 +319,7 @@ func graze(pos: Vector2) -> void:
 	var at: Vector2 = pos + Vector2.from_angle(a) * 14.0
 	_emit(&"graze", at, Vector2.from_angle(a + randf_range(-0.6, 0.6)) * randf_range(120.0, 260.0))
 	_emit(&"graze", at, Vector2.from_angle(a + randf_range(-0.9, 0.9)) * randf_range(60.0, 160.0))
+	_emit(&"graze", at, Vector2.from_angle(a + randf_range(-0.4, 0.4)) * randf_range(180.0, 320.0))
 
 
 ## 自机坠毁。
@@ -460,14 +461,15 @@ func _slash_parts() -> Dictionary:
 		return _parts[&"slash"]
 	var sq: Texture2D = FxKit.square()
 	var ground: Array = [
-		[1, 1.1, FxKit.motion({"size": [150.0, 150.0], "angle": [0.0, 360.0]}),
-			FxKit.look(FxKit.SPLAT, {"opacity": 0.7, "fingers": 12.0, "ink": Vector3(0.030, 0.012, 0.010), "wash": Vector3(0.30, 0.10, 0.07)}), sq],
+		# 斩口溅出的一小滩墨。
+		[1, 0.9, FxKit.motion({"size": [124.0, 124.0], "angle": [0.0, 360.0]}),
+			FxKit.look(FxKit.SPLAT, {"opacity": 0.62, "fingers": 13.0}), sq],
 	]
 	var air: Array = [
 		# 刀光：沿笔画走向的一道。
-		[1, 0.24, FxKit.motion({"size": [300.0, 300.0]}), FxKit.look(FxKit.SLASH, {}), sq],
-		[1, 0.12, FxKit.motion({"size": [210.0, 210.0], "angle": [0.0, 360.0]}),
-			FxKit.look(FxKit.FLASH, {"tint": Vector3(3.2, 1.6, 0.9), "rays": 4.0}), sq],
+		[1, 0.22, FxKit.motion({"size": [340.0, 340.0]}), FxKit.look(FxKit.SLASH, {}), sq],
+		[1, 0.11, FxKit.motion({"size": [150.0, 150.0], "angle": [0.0, 360.0]}),
+			FxKit.look(FxKit.FLASH, {"tint": Vector3(3.2, 1.7, 1.0), "rays": 4.0}), sq],
 	]
 	_parts[&"slash"] = {"ground": ground, "air": air}
 	return _parts[&"slash"]
@@ -478,24 +480,24 @@ func _build_pools() -> void:
 	var sq: Texture2D = FxKit.square()
 	var warm: Dictionary = {"col_a": Vector3(3.6, 3.0, 2.1), "col_b": Vector3(3.0, 1.3, 0.25), "col_c": Vector3(1.3, 0.15, 0.02), "mid": 0.4, "body": 0.8, "streak": 1.0, "fade_out": 0.5}
 	# 火羽命中的火星与一点白光。
-	_pool(_low, &"hit", 220, 0.26, {"damp": [900.0, 1700.0], "base": 4.0, "size": [1.4, 2.3], "scale_curve": [[0.0, 1.0], [1.0, 0.2]], "life_rand": 0.4, "align": true}, FxKit.P_GLOW, warm, FxKit.streak())
-	_pool(_low, &"hit_pop", 64, 0.09, {"size": [30.0, 44.0], "angle": [0.0, 360.0]}, FxKit.FLASH, {"tint": Vector3(2.6, 2.0, 1.2), "rays": 0.0}, sq)
+	_pool(_low, &"hit", 320, 0.28, {"damp": [900.0, 1700.0], "base": 4.0, "size": [2.2, 3.6], "scale_curve": [[0.0, 1.0], [1.0, 0.2]], "life_rand": 0.4, "align": true, "stretch": [700.0, 2.0]}, FxKit.P_GLOW, warm, FxKit.streak())
+	_pool(_low, &"hit_pop", 64, 0.09, {"size": [34.0, 50.0], "angle": [0.0, 360.0]}, FxKit.FLASH, {"tint": Vector3(2.6, 2.0, 1.2), "rays": 0.0}, sq)
 	# 一笔斩中的朱砂火星。
-	_pool(_top, &"slash_spark", 160, 0.42, {"damp": [700.0, 1500.0], "base": 4.0, "size": [1.8, 3.2], "scale_curve": [[0.0, 1.0], [1.0, 0.2]], "life_rand": 0.4, "align": true}, FxKit.P_GLOW,
+	_pool(_top, &"slash_spark", 160, 0.42, {"damp": [700.0, 1500.0], "base": 4.0, "size": [2.6, 4.4], "stretch": [700.0, 2.2], "scale_curve": [[0.0, 1.0], [1.0, 0.2]], "life_rand": 0.4, "align": true}, FxKit.P_GLOW,
 		{"col_a": Vector3(3.6, 2.6, 1.8), "col_b": Vector3(2.8, 0.42, 0.10), "col_c": Vector3(0.9, 0.05, 0.02), "mid": 0.3, "body": 0.9, "streak": 1.0, "fade_out": 0.5}, FxKit.streak())
 	# 敌机枪口的一闪：青、品红各一池。
 	_pool(_low, &"muzzle_c", 48, 0.16, {"size": [46.0, 58.0], "angle": [0.0, 360.0]}, FxKit.FLASH, {"tint": Vector3(0.5, 2.2, 2.7), "rays": 0.0}, sq)
 	_pool(_low, &"muzzle_m", 48, 0.16, {"size": [50.0, 64.0], "angle": [0.0, 360.0]}, FxKit.FLASH, {"tint": Vector3(2.7, 0.5, 1.9), "rays": 0.0}, sq)
 	# 敌弹被截断：金屑、小墨圈、一点墨。
-	_pool(_top, &"grain", 320, 0.6, {"damp": [220.0, 460.0], "size": [3.0, 6.0], "scale_curve": [[0.0, 1.0], [0.7, 0.8], [1.0, 0.2]], "life_rand": 0.45, "gravity": Vector2(0.0, 40.0)}, FxKit.P_GLOW,
+	_pool(_top, &"grain", 320, 0.6, {"damp": [220.0, 460.0], "size": [3.5, 7.0], "scale_curve": [[0.0, 1.0], [0.7, 0.8], [1.0, 0.2]], "life_rand": 0.45, "gravity": Vector2(0.0, 40.0)}, FxKit.P_GLOW,
 		{"col_a": Vector3(3.4, 2.7, 1.2), "col_b": Vector3(2.6, 1.6, 0.35), "col_c": Vector3(1.0, 0.5, 0.06), "mid": 0.35, "body": 0.9, "fade_out": 0.4, "flicker": 0.4}, sq)
-	_pool(_top, &"cancel_ring", 96, 0.26, {"size": [58.0, 70.0], "angle": [0.0, 360.0]}, FxKit.RING, {"width": 0.07, "ink_strength": 0.55, "hot_strength": 0.8, "hot": Vector3(2.6, 1.9, 0.6)}, sq)
+	_pool(_top, &"cancel_ring", 96, 0.24, {"size": [46.0, 58.0], "angle": [0.0, 360.0]}, FxKit.RING, {"width": 0.06, "ink_strength": 0.36, "hot_strength": 0.55, "hot": Vector3(2.6, 1.9, 0.6)}, sq)
 	_pool(_ground, &"ink_dot", 128, 0.7, {"size": [12.0, 22.0], "scale_curve": [[0.0, 0.5], [0.15, 1.0], [1.0, 1.1]], "angle": [0.0, 360.0], "life_rand": 0.3}, FxKit.P_INK, {"opacity": 0.6, "fade_out": 0.6}, sq)
 	# 擦弹的白金火星。
-	_pool(_top, &"graze", 64, 0.3, {"damp": [300.0, 700.0], "base": 4.0, "size": [1.3, 2.1], "scale_curve": [[0.0, 1.0], [1.0, 0.2]], "life_rand": 0.3, "align": true}, FxKit.P_GLOW,
+	_pool(_top, &"graze", 96, 0.3, {"damp": [300.0, 700.0], "base": 4.0, "size": [2.0, 3.2], "stretch": [300.0, 1.8], "scale_curve": [[0.0, 1.0], [1.0, 0.2]], "life_rand": 0.3, "align": true}, FxKit.P_GLOW,
 		{"col_a": Vector3(3.4, 3.2, 2.6), "col_b": Vector3(2.6, 2.0, 1.0), "col_c": Vector3(1.0, 0.6, 0.2), "mid": 0.4, "body": 0.7, "streak": 1.0, "fade_out": 0.5}, FxKit.streak())
 	# 墨矢命中：青色火星与一点青光。
-	_pool(_low, &"jade", 96, 0.3, {"damp": [500.0, 1100.0], "base": 4.0, "size": [1.4, 2.4], "scale_curve": [[0.0, 1.0], [1.0, 0.2]], "life_rand": 0.4, "align": true}, FxKit.P_GLOW,
+	_pool(_low, &"jade", 96, 0.3, {"damp": [500.0, 1100.0], "base": 4.0, "size": [2.2, 3.6], "stretch": [500.0, 2.0], "scale_curve": [[0.0, 1.0], [1.0, 0.2]], "life_rand": 0.4, "align": true}, FxKit.P_GLOW,
 		{"col_a": Vector3(2.6, 3.4, 2.8), "col_b": Vector3(0.4, 2.2, 1.6), "col_c": Vector3(0.05, 0.6, 0.45), "mid": 0.4, "body": 0.85, "streak": 1.0, "fade_out": 0.5}, FxKit.streak())
 	_pool(_low, &"jade_pop", 48, 0.12, {"size": [54.0, 70.0], "angle": [0.0, 360.0]}, FxKit.FLASH, {"tint": Vector3(0.7, 2.6, 2.0), "rays": 4.0}, sq)
 	# 运笔的散墨与起笔的墨圈。
