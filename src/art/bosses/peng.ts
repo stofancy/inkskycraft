@@ -8,18 +8,7 @@ export const PENG_ARENA=art('arena');
 /** 俯冲时要凑到镜头前，图集里按这个倍数存大一号。 */
 export const BODY_K=1.9;
 export const PENG_PARTS: SpriteDef[] = [
-  {
-    id:'boss-peng-body', w:BODY.w*BODY_K, h:BODY.h*BODY_K, radius:110, image:art('body'),
-    glow(c) {
-      c.scale(BODY_K,BODY_K);
-      // 只有眼睛自己发光。
-      for(const x of [-30,30]) {
-        const g=c.createRadialGradient(x,101,1,x,101,19);
-        g.addColorStop(0,'#fff0b0'); g.addColorStop(.35,'#ffb42e'); g.addColorStop(1,'#00000000');
-        c.fillStyle=g; c.fillRect(x-20,81,40,40);
-      }
-    },
-  },
+  { id:'boss-peng-body', w:BODY.w*BODY_K, h:BODY.h*BODY_K, radius:110, image:art('body') },
   { id:'boss-peng-wing', w:WING.w*1.5, h:WING.h*1.5, radius:50, image:art('wing') },
   { id:'boss-peng-tail', w:473, h:282, radius:50, image:art('tail') },
   { id:'boss-peng-talon', w:189, h:331, radius:40, image:art('talon') },

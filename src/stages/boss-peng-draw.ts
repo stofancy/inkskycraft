@@ -130,6 +130,16 @@ function body(r:Renderer,b:PengRig,o:PengLook,tint:Tint,rim:number,alpha:number,
     const red=o.heat*.3*Math.exp(-((x*x)/2200+(y-DECREE.y)**2/9000));
     m.point(u,v,at.x*k,at.y*k,at.z,rim*edge*.9+red,rim*edge*.56+red*.13,rim*edge*.17+red*.05);
   });
+  // 两只眼睛自己发光。
+  const halo=r.atlas.get('boss-peng-halo'), lit=1+.25*Math.sin(o.t*3);
+  for(const side of [-1,1]) {
+    m.pose(b.x,b.y,b.angle,b.loom,DARK,alpha*(.5+.4*(1-o.day)),0);
+    m.grid(halo,0,1,1,(u,v)=>{
+      face(b,side*30+(u-.5)*34,101+(v-.5)*26,72,at);
+      const k=lens(at.z);
+      m.point(u,v,at.x*k,at.y*k,at.z,2.3*lit,1.35*lit,.3*lit);
+    });
+  }
 }
 
 /** 裂纹从牌心往外爬，三道各走各的。坐标是牌面上的 -1～1。 */
