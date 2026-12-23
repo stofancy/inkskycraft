@@ -32,6 +32,8 @@ var alive: bool = true
 var hittable: bool = true
 ## 已被击破或飞出战场，等战场把它从名单里清掉。
 var gone: bool = false
+## 能不能自己飞离战场。陈列室里摆着的敌机关掉它：位置是外面摆的，它自己算的航线早就飞出去了。
+var can_leave: bool = true
 ## 所在战场，由战场生成时写入。
 var stage: Node2D = null
 ## 一笔斩过时记下笔画编号，保证同一笔只算一次伤害。
@@ -109,6 +111,8 @@ func die(source: StringName) -> void:
 
 ## 飞出战场，不算击破。
 func leave() -> void:
+	if not can_leave:
+		return
 	alive = false
 	gone = true
 	queue_free()

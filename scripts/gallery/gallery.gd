@@ -191,8 +191,9 @@ func add_enemy(scene: PackedScene, p: Vector2) -> Enemy:
 	e.stage = self
 	e.position = p
 	actors.add_child(e)
-	# 陈列用的敌机打不坏。
+	# 陈列用的敌机打不坏，也不会自己飞走。
 	e.hp = 1.0e9
+	e.can_leave = false
 	enemies.append(e)
 	_pinned[e] = p
 	return e
