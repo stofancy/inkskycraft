@@ -45,3 +45,14 @@ export const gape=(x:number,phi:number)=>lip(x,phi,-1)-lip(x,phi,1);
 
 /** 几处唇尖，珠子和水从这里滴下来。 */
 export const TEETH=[165,235,450,665,735];
+
+/** 原画上的六道放射棱：根在铰链下的位置、梢在壳唇上的位置和高度。头尾两条是扇面的边。 */
+const RIBS=[[.33,0,.5],[.431,.075,.64],[.4625,.2125,.785],[.481,.3875,.86],[.519,.6125,.86],[.5375,.7875,.785],[.569,.925,.64],[.67,1,.5]] as const;
+export const SECTORS=RIBS.length-1;
+/** 顺着棱走到 r 处。q 是第几道棱，两道棱之间取小数；r 从铰链 0 到壳唇 1。 */
+export function ray(q:number,r:number):[number,number] {
+  const i=Math.min(SECTORS-1,Math.max(0,Math.floor(q))), f=q-i, a=RIBS[i], b=RIBS[i+1];
+  const at=(k:typeof RIBS[number])=>k[0]+(k[1]-k[0])*Math.pow(r,.62);
+  const u=at(a)+(at(b)-at(a))*f, end=Math.max(.5,rim(Math.min(1,Math.max(0,a[1]+(b[1]-a[1])*f))));
+  return [u,.07+(end-.07)*r];
+}

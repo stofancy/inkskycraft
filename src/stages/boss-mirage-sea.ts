@@ -13,6 +13,8 @@ export interface Pearl {
   arc?:{x:number;y:number;tx:number;ty:number;sec:number;high:number;nest?:boolean;then?:()=>void};
   /** 蜃自己吐出来打人的，这时笔碰不到它。 */
   spat?:boolean;
+  /** 被爪子扣着，拨不动。 */
+  locked?:boolean;
   bounced:number;
   last:{x:number;y:number};
 }
@@ -156,7 +158,7 @@ export class Sea {
     };
     let best=1e9, hit:{pearl:Pearl}|{tower:Tower}|{prop:Prop}|undefined;
     const p=this.pearl;
-    if(p && !p.spat && (p.state==='nest' && (this.clam?.lid ?? 1)>.55 || p.state==='float')) { best=first(p.x,p.y-p.z,80); if(best<1e9) hit={pearl:p}; }
+    if(p && !p.spat && !p.locked && (p.state==='nest' && (this.clam?.lid ?? 1)>.55 || p.state==='float')) { best=first(p.x,p.y-p.z,80); if(best<1e9) hit={pearl:p}; }
     for(const t of this.towers) if(!t.shot && t.goneAt===Infinity && this.grown(t)>.8) {
       const i=Math.min(first(t.x,t.y+30,70),first(t.x,t.y-50,60));
       if(i<best) { best=i; hit={tower:t}; }

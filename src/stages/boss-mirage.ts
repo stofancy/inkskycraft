@@ -12,10 +12,11 @@ import { Glide, PI, Strokes, TAU, clamp01, mix, shareHealth, slam, smooth, sweep
 import { Eel, LINKS } from './boss-mirage-body';
 import { drawMirage, drawNear, type Pose } from './boss-mirage-draw';
 import { AJAR, AWAY, TEETH, gape as opening, lip } from './boss-mirage-shell';
+import { fly, shatter, type Shard } from './boss-mirage-shard';
 import { Sea, TALL, type Pearl, type Prop, type Struck, type Tower } from './boss-mirage-sea';
 
 export const MIRAGE_PHASES=['护珠','海市','合壳','醒梦'] as const;
-const HP=[2250,2500,2500,2800], TIME=[58,60,62,68];
+const HP=[1600,2850,1400,3100], TIME=[44,46,47,50];
 const bead=(radius:number):EnemyDef=>({sprite:'boss-mirage-soft',hp:1,radius,noCollide:true,score:0});
 /** 身上的命中点：第几节、多大。第一个是后颈。 */
 const BEADS=[[2,54],[6,50],[10,46],[14,40],[19,32]] as const;
@@ -42,17 +43,21 @@ export class MirageBattle implements BossActor {
   /** 盖住关卡背景的程度、雾、暗、龙显形的程度。 */
   veil=0; haze=.3; dusk=0; show=0;
   mood:[number,number,number]=[.9,.94,.97];
-  /** 天光灌进来几成，水面从壳里的青换成外头的霞。 */
+  /** 天光灌进来几成，水面从壳里的青换成外头的清晨。 */
   dawn=0; sky=0;
   /** 壳张多开、铰链绷多紧、裂了几处、裂缝里漏多少光。 */
   phi=AWAY; strain=0; crack=0; leak=0;
-  burstAt=1e9; burstPhi=.4;
+  burstAt=1e9; burstPhi=.4; shards:Shard[]=[];
   /** 嘴里和眼里的光。 */
   glare=0;
   /** 破绽还剩几秒；后颈露着几成。 */
   soft=0; nape=0;
   /** 身子缩在上壳里，头从壳缝里探出来。 */
   tucked=0; poke=false;
+  /** 两只前爪扣住珠子几成；笔划在爪子上时攥得更紧。 */
+  grip=0; squeeze=0;
+  /** 收场盖过来的水汽。 */
+  steam=0;
   jet?:Jet;
   ghosts:Phantom[]=[];
   /** 笔尖正碰着的那一件。 */
@@ -78,6 +83,10 @@ export class MirageBattle implements BossActor {
   private chasing=false;
   /** 这趟追珠从什么时候开始的，途中砸中过它没有。 */
   private chaseAt=-1; private hurtOnce=false;
+  /** 珠子连着被打飞了几回。吃够亏它就改用爪子护着，clutch 是扣到什么时候。 */
+  private knocks=0; private clutch=0;
+  /** 正在放第几招。每发弹都记着自己是哪一招放的，打断时只收那一招的弹。 */
+  private cast=0; private lashAt=0; private sprayAt=0; private dripAt=0; private drips=0;
   private springing=false;
   private opened=false;
   private trail:{pts:readonly number[];at:number}={pts:[],at:-9};
@@ -123,8 +132,10 @@ export class MirageBattle implements BossActor {
   private stagger(why:NonNullable<MirageBattle['broken']>,seconds:number) {
     this.broken=why; this.soft=Math.max(this.soft,seconds);
     this.biting=this.lunging=this.wrapping=false; this.danger='none'; this.jet=undefined;
-    this.w.clearBullets(true);
+    this.recall();
   }
+  /** 收掉正在放的这一招的弹，先前放出去的照飞。 */
+  private recall() { for(const b of this.w.bullets.list) if(!b.dead && b.data.cast===this.cast) this.w.bulletToGold(b); }
   /** 珠子撞在它身上。 */
   private struck(p:Pearl) {
     const {w}=this;
@@ -157,7 +168,7 @@ export class MirageBattle implements BossActor {
   /** 被打得张了嘴，珠子掉出来。 */
   private spill() {
     const {sea}=this, p=sea.pearl;
-    if(!p || p.state!=='held') return;
+    if(!p || p.state!=='held' || this.grip>.5) return;
     sea.toss(p,this.x<450?690:210,Math.min(800,this.y+300),.75,120);
   }
 
@@ -191,19 +202,38 @@ export class MirageBattle implements BossActor {
     pose.scale+=(this.scaleTo-pose.scale)*(1-Math.exp(-dt*9));
     pose.fright+=((this.soft>0||this.chasing?1.4:0)-pose.fright)*(1-Math.exp(-dt*5));
     pose.flash=Math.max(0,pose.flash-dt*2.6);
+    const held=sea.pearl?.state==='held', hold=w.t<this.clutch && !!sea.pearl && (held || sea.pearl.state==='nest');
+    this.grip+=((hold?1:0)-this.grip)*(1-Math.exp(-dt*(hold?9:5))); this.squeeze=Math.max(0,this.squeeze-dt*2.4);
+    if(sea.pearl) sea.pearl.locked=hold;
     this.glare+=(this.glareTo-this.glare)*(1-Math.exp(-dt*8));
     this.eel.sway+=((this.soft>0?.45:1)-this.eel.sway)*(1-Math.exp(-dt*3));
     this.eel.tick(pose.x,pose.y,pose.angle,pose.scale,pose.depth,w.t,dt);
     this.pin();
     this.shadows(dt);
+    this.litter();
+    this.drizzle();
     sea.tick(this.ready && pose.depth<.5 && this.show>.6 ? {x:pose.x,y:pose.y+10,r:88} : undefined);
-    if(sea.pearl?.state==='held') { const s=Math.sin(pose.angle), c=Math.cos(pose.angle); sea.pearl.x=pose.x-s*82*pose.scale; sea.pearl.y=pose.y+c*82*pose.scale; sea.pearl.z=0; }
+    if(sea.pearl?.state==='held') { const s=Math.sin(pose.angle), c=Math.cos(pose.angle); const far=(82+48*smooth(this.grip))*pose.scale; sea.pearl.x=pose.x-s*far; sea.pearl.y=pose.y+c*far; sea.pearl.z=0; }
     // 假楼一碰就散。
     if(w.player.alive) for(const k of sea.towers) if(!k.real && sea.grown(k)>.8 && Math.hypot(k.x-w.player.x,k.y-w.player.y)<74) sea.dispel(k);
     this.touching();
     this.swell();
     this.brushed();
     e.data.brushPace=[.25,.25,.36,.47,.58][this.phase];
+  }
+
+  /** 碎壳落回水面，大的砸起一片，小的点一下。 */
+  private litter() {
+    const {w,sea}=this, t=w.t-this.burstAt;
+    if(!this.shards.length) return;
+    for(const s of this.shards) if(!s.wet && t>=s.land) {
+      s.wet=true;
+      const {x,y}=fly(s,t);
+      if(x<-20||x>920||y<-20||y>1220) continue;
+      sea.splash(x,y,.35+.95*s.heft);
+      if(s.heft>.45) w.sfx('boss:bridge_splash',{vol:.3+.4*s.heft,pan:(x-450)/600});
+    }
+    if(t>4) this.shards=[];
   }
 
   /** 假龙自己游自己的。自机的弹打到身上直接穿过去，只搅得它身子晃。 */
@@ -282,6 +312,15 @@ export class MirageBattle implements BossActor {
     if(!taken) return;
     if(this.wrapping) for(let k=0;k<LINKS-2;k++) { const r=this.eel.at(k); if(near(r.x,r.y,r.wide*.5+10)) { this.parry('划开缠上来的身子'); return; } }
     for(const g of [...this.ghosts]) if(near(g.pose.x,g.pose.y,100)) { this.fade(g); w.journal.event('划散假龙'); return; }
+    const q=sea.pearl;
+    if(q?.locked && near(q.x,q.y-10,84)) {
+      // 爪子扣着，笔划上去只崩出火星。
+      this.squeeze=1;
+      w.sfx('boss:jaws',{vol:.8,pan:(q.x-450)/600}); w.sfx('slash',{vol:.5,pan:(q.x-450)/600});
+      w.fx.burst(q.x,q.y-10,22,330,[1.7,1.35,.6],.45); w.fx.shake(.12);
+      w.journal.event('爪子扣着珠子，没拨动');
+      return;
+    }
     const hit=sea.touch(pts);
     if(hit) this.push(hit);
   }
@@ -302,7 +341,7 @@ export class MirageBattle implements BossActor {
     const {w,sea}=this;
     if('pearl' in hit) {
       sea.launch(hit.pearl,hit.angle);
-      w.journal.event('打飞珠子');
+      w.journal.event('打飞珠子'); this.knocks++;
       if(this.phase===0) this.opened=true;
       if(this.ready) this.broken??='loose';
     } else if('tower' in hit) {
@@ -319,7 +358,7 @@ export class MirageBattle implements BossActor {
     const props=near(sea.props.filter(b=>b.state==='float'));
     if(this.phase===3 && props) return [props.x,props.y];
     const q=sea.pearl;
-    if(q && !q.spat && (q.state==='float' || q.state==='nest' && (sea.clam?.lid ?? 0)>.55)) return [q.x,q.y-10];
+    if(q && !q.spat && !q.locked && (q.state==='float' || q.state==='nest' && (sea.clam?.lid ?? 0)>.55)) return [q.x,q.y-10];
     const tower=near(sea.towers.filter(k=>k.real&&!k.shot&&k.goneAt===Infinity));
     if(tower) return [tower.x,tower.y+10];
     return this.phase===1 && props ? [props.x,props.y] : undefined;
@@ -331,7 +370,7 @@ export class MirageBattle implements BossActor {
     const {w}=this;
     if(x<12||x>888||y<30||y>1150||w.bulletCount()>=Math.round([70,72,88,96,112][this.phase]*w.difficulty.count)) return;
     if(!near && Math.hypot(w.player.x-x,w.player.y-y)<Math.max(110,speed*.55)) return;
-    w.shoot(x,y,a,speed,{life:7,color:'magenta',...style,update:this.screen});
+    w.shoot(x,y,a,speed,{life:7,color:'magenta',...style,update:this.screen}).data.cast=this.cast;
   }
   /** 真东西截得住弹；假楼让弹打几下就散了。 */
   private readonly screen=(b:Bullet,dt:number)=>{
@@ -353,6 +392,7 @@ export class MirageBattle implements BossActor {
   }
   /** 旋：张嘴吐出几条转着的水珠臂，臂与臂之间的空当跟着转，人顺着转就行。 */
   private *whirl(arms:number,sec:number,dir:number):Co {
+    this.cast++;
     const {w}=this;
     let a=w.rng.next()*TAU, beat=0;
     this.gapeTo=.7; this.glareTo=.6;
@@ -367,6 +407,16 @@ export class MirageBattle implements BossActor {
       return [450+120*Math.sin(t*1.1),225];
     });
     this.gapeTo=this.glareTo=0;
+  }
+  /** 从海市起，它游到哪儿鳍尖都在掉花瓣，跟正在放哪一招无关，打断了也照样往下落。 */
+  private drizzle() {
+    const {w,eel}=this, every=[0,0,.11,.24,.09][this.phase];
+    if(!every || !this.ready || this.busy || this.soft>0 || this.pose.depth>.5 || w.t<this.dripAt) return;
+    this.dripAt=w.t+every/w.difficulty.count;
+    const k=3+(this.drips++*7)%19, side=this.drips%2?1:-1, r=eel.at(k), cast=this.cast;
+    this.cast=-1;
+    this.shoot(r.x+side*r.nx*56,r.y+side*r.ny*56,PI/2-(r.x-450)*.0008+(w.rng.next()-.5)*.7,92+7*this.phase,{shape:'petal',color:'violet',size:12});
+    this.cast=cast;
   }
   /** 边游边从鳍尖上抖落的花瓣弹。 */
   private shed(every:number,speed:number) {
@@ -400,6 +450,7 @@ export class MirageBattle implements BossActor {
 
   /** 咬：脖子往后一缩，盯着人，忽然窜下来合嘴。 */
   private *bite(quick=1):Co {
+    this.cast++;
     const {w,sea}=this, from={x:this.x,y:this.y}, p=w.player;
     const wind=[0,.85,.76,.68,.78][this.phase]*quick*w.difficulty.warn;
     let tx=p.x, ty=p.y;
@@ -428,7 +479,7 @@ export class MirageBattle implements BossActor {
     w.sfx('boss:jaws',{pan:(ex-450)/600});
     slam(w,this.x,this.y+50,.7,{dirX:Math.cos(a),dirY:Math.sin(a),color:[.8,1.4,1.4],sound:'boss:surf'});
     sea.splash(this.x,this.y+50,1.7);
-    if(this.phase>=3) { const m=this.mouth(), n=this.phase*4; for(let i=0;i<n;i++) this.shoot(m.x,m.y,i*TAU/n+.16,132,{shape:'orb',color:'violet',size:11}); }
+    if(this.phase>=2) { const m=this.mouth(), n=this.phase*4; for(let i=0;i<n;i++) this.shoot(m.x,m.y,i*TAU/n+.16,132,{shape:'orb',color:'violet',size:11}); }
     yield* this.swim(.1,()=>undefined);
     this.danger='none'; this.biting=this.lunging=false; this.glareTo=.1; this.soft=Math.max(this.soft,[0,1.2,1.05,.95,.85][this.phase]);
     // 咬空了，头在水面上顿一下，才慢慢抬起来。
@@ -439,6 +490,7 @@ export class MirageBattle implements BossActor {
 
   /** 缠：长身绕着人游一圈半，越收越紧。头和尾之间总有个缺口。最后一段可以一笔划开。 */
   private *coil():Co {
+    this.cast++;
     const {w}=this, p=w.player, cx=Math.min(560,Math.max(340,p.x)), cy=Math.min(840,Math.max(640,p.y-20));
     const from=Math.atan2(this.y-cy,this.x-cx), dir=this.x<cx?-1:1, sx=this.x, sy=this.y, R0=350, R1=[0,235,215,205,185][this.phase];
     w.sfx('boss:surf',{vol:.8,pan:(sx-450)/600});
@@ -460,6 +512,7 @@ export class MirageBattle implements BossActor {
 
   /** 潜：整条沉进水里，水面上只剩它的影子追着人。影子停住、水鼓起来，再从底下顶出来。 */
   private *dive():Co {
+    this.cast++;
     const {w,sea}=this, p=w.player, sx=this.x, sy=this.y;
     this.gapeTo=.2; this.glareTo=.5;
     yield* this.swim(.5,k=>[sx,sy-46*Math.sin(k*PI*.7)]);
@@ -499,7 +552,8 @@ export class MirageBattle implements BossActor {
   }
 
   /** 大浪。先把水往嘴里吸，再一口吐出来推到底。贝、石柱、真楼、船后头才有静水。 */
-  private *tide(n:number):Co {
+  private *tide(n:number,fierce=false):Co {
+    this.cast++;
     const {w,sea}=this, sx=this.x, sy=this.y;
     this.gapeTo=1; this.glareTo=1.5;
     w.sfx('boss:inhale',{pan:(this.x-450)/600});
@@ -513,9 +567,10 @@ export class MirageBattle implements BossActor {
     for(let i=0;i<n && !this.broken;i++) {
       w.sfx('boss:surf',{vol:1}); w.sfx('boss:lion',{vol:.6});
       slam(w,450,this.y+90,.75,{color:[.7,1.4,1.4],sound:'boss:surf'});
-      sea.waves.push({y:this.y+70,speed:[0,350,380,400,430][this.phase],at:w.t,power:1});
+      sea.waves.push({y:this.y+70,speed:[0,350,380,400,430][this.phase]*(fierce?1.12:1),at:w.t,power:1});
       w.journal.event('掀大浪');
-      yield* this.swim(i+1<n?1.55:2.3,(k,t)=>{ if(this.phase>1) this.shed(.2-.025*this.phase,150); return [450+60*Math.sin(t*1.4),190+90*Math.sin(clamp01(k*3)*PI)]; });
+      if(fierce) this.scallop(5+this.phase,1.25,146,i%3-1);
+      yield* this.swim(i+1<n?1.5:fierce?1.7:2.1,(k,t)=>{ if(fierce || this.phase>1) this.shed(.2-.025*this.phase,150); return [450+60*Math.sin(t*1.4),190+90*Math.sin(clamp01(k*3)*PI)]; });
     }
     if(sea.clam) sea.clam.want=1;
     this.rest();
@@ -541,6 +596,7 @@ export class MirageBattle implements BossActor {
     w.sfx('boss:lion',{vol:.7,pan:(this.x-450)/600});
     this.gapeTo=.55; this.glide.cut(); this.chasing=true;
     const at=this.chaseAt;
+    this.cast++; this.lashAt=w.t+.35; this.sprayAt=w.t+.15;
     let x=this.x, y=this.y;
     for(;;) {
       const t=w.t-at, speed=[0,250,285,315,350][this.phase]*(.45+.75*clamp01(t/3)+.35*Math.max(0,t-5)), dx=p.x-x, dy=p.y-70-y, d=Math.hypot(dx,dy)||1, v=Math.min(d,speed*w.dt);
@@ -548,6 +604,7 @@ export class MirageBattle implements BossActor {
       this.goal=[x,y]; this.aimed=Math.atan2(p.y-this.y,p.x-this.x);
       // 急得一路掉鳞片。
       this.shed(.13-.012*this.phase,118+8*this.phase);
+      this.lash(); this.spray();
       if(p.state!=='fly' && p.state!=='toss' && Math.hypot(p.x-this.x,p.y-70-this.y)<54 || t>13) break;
       if(this.broken && this.broken!=='loose') return yield* this.fetch();
       this.broken=undefined;
@@ -562,11 +619,63 @@ export class MirageBattle implements BossActor {
     const c=sea.clam;
     yield* this.home(1.25,c?c.x:450,c?c.y-88:225);
     this.chasing=false; this.broken=undefined;
-    if(c) { sea.settleIn(p); yield* this.swim(.4,()=>undefined); c.want=0; w.sfx('boss:jaws',{vol:.5,pan:(c.x-450)/600}); yield* this.home(.7,450,200); }
+    const wary=this.knocks>=2;
+    if(c) {
+      sea.settleIn(p); yield* this.swim(.4,()=>undefined);
+      if(wary) yield* this.guardPearl(); else { c.want=0; w.sfx('boss:jaws',{vol:.5,pan:(c.x-450)/600}); }
+      yield* this.home(.6,450,200);
+    } else if(wary && this.phase===4) { this.clutch=w.t+7; this.knocks=0; w.journal.event('用爪护住珠子'); }
     this.rest();
-    if(this.phase===3) return;
+    if(this.phase===3) { yield* this.whirl(4,1.7,this.x<450?1:-1); return; }
     this.once('tide',[['老盾','它急了，浪要来了！找个结实的东西躲后头！',2.4]]);
-    yield* this.tide(this.phase===4?2:1);
+    yield* this.tide(this.phase===4?3:2,true);
+  }
+
+  /** 连着被打飞几回，它学乖了：两只前爪伸进贝里把珠子扣死，趴在上头朝四面吐水珠。松爪以前拨不动。 */
+  private *guardPearl():Co {
+    const {w,sea}=this, c=sea.clam!, sx=this.x, sy=this.y, sec=4.6+.4*this.phase;
+    this.knocks=0; this.clutch=w.t+sec; this.chasing=false; this.cast++;
+    c.want=1;
+    this.once('clutch',[['蜃','我拿爪子扣住了，看你还怎么拨！',2]]);
+    w.sfx('boss:jaws',{pan:(c.x-450)/600}); w.sfx('boss:lion',{vol:.6,pan:(c.x-450)/600});
+    w.journal.event('用爪护住珠子');
+    let a=w.rng.next()*TAU, beat=0, fan=w.t+1.3;
+    const dir=this.x<w.player.x?1:-1;
+    this.glareTo=.7;
+    yield* this.swim(sec,(k,t)=>{
+      const e=smooth(t/.7);
+      this.gapeTo=.45+.25*Math.sin(t*7);
+      if(t>.7 && w.t>=this.nextShot) {
+        this.nextShot=w.t+.2/w.difficulty.count; a+=dir*.23; beat++;
+        const m=this.mouth(), arms=2+Math.min(2,this.phase);
+        for(let i=0;i<arms;i++) this.shoot(m.x,m.y,a+i*TAU/arms,132,{shape:'orb',color:i%2?'magenta':'violet',size:11});
+      }
+      if(w.t>fan) { fan=w.t+1.5; this.scallop(5,1,150,beat%3-1); }
+      return [mix(sx,c.x+26*Math.sin(t*1.7),e),mix(sy,c.y-168+8*Math.sin(t*2.6),e)];
+    });
+    this.clutch=0; this.glareTo=this.gapeTo=0;
+    w.sfx('boss:pearl',{vol:.5,pan:(c.x-450)/600});
+  }
+  /** 甩：追着追着尾巴一抽，一把鳞片朝人甩过来。 */
+  private lash() {
+    const {w,eel}=this;
+    if(w.t<this.lashAt) return;
+    this.lashAt=w.t+(1.25-.13*this.phase)/w.difficulty.count;
+    const p=w.player, r=eel.at([15,19,11][this.shots++%3]), n=2+Math.ceil(this.phase/2), a=Math.atan2(p.y-r.y,p.x-r.x);
+    if(r.x<10||r.x>890||r.y<30) return;
+    for(let i=-n;i<=n;i++) this.shoot(r.x,r.y,a+i*.17,172-9*Math.abs(i),{shape:'needle',color:'magenta',size:13});
+    w.fx.burst(r.x,r.y,12,260,[1.4,1,1.5],.4);
+    w.sfx('boss:wingbeat',{vol:.45,pan:(r.x-450)/600});
+  }
+  /** 身子左右扫，朝外的那一侧泼起一排水花。 */
+  private spray() {
+    const {w,sea,eel}=this;
+    if(w.t<this.sprayAt) return;
+    this.sprayAt=w.t+(.5-.05*this.phase)/w.difficulty.count;
+    const k=[5,9,13,17][this.shots++%4], r=eel.at(k), side=Math.cos(eel.phase(k))>0?1:-1, a=Math.atan2(r.ny*side,r.nx*side);
+    const x=r.x+r.nx*side*r.wide*.5, y=r.y+r.ny*side*r.wide*.5;
+    for(let i=-1;i<=1;i++) this.shoot(x,y,a+i*.34,112+16*(i&1),{shape:'orb',color:'violet',size:11});
+    sea.splash(x,y,.7);
   }
 
   /** 走一轮招式，中途被打断就去追珠子，回来接下一轮。 */
@@ -598,6 +707,7 @@ export class MirageBattle implements BossActor {
     if(p.state!=='nest') { p.spat=false; sea.settleIn(p); }
   }
   private *guard(n:number):Co {
+    this.cast++;
     const {w}=this;
     // 绕着珠子转一圈，一路抖鳞片。
     const from=Math.atan2(this.y-400,this.x-450), dir=n%2?1:-1, sx=this.x, sy=this.y;
@@ -702,6 +812,7 @@ export class MirageBattle implements BossActor {
 
   /** 横穿天顶，鳞片一排排直落。真楼底下是干的，假楼几下就给打散了。 */
   private *rain(dir:number):Co {
+    this.cast++;
     const {w}=this, sx=this.x, sy=this.y;
     yield* this.swim(.8,k=>[mix(sx,450-dir*470,smooth(k)),mix(sy,150,smooth(k))]);
     if(this.broken) return;
@@ -724,6 +835,7 @@ export class MirageBattle implements BossActor {
 
   /** 水柱：嘴边先滴出一缕细水，再喷成一柱慢慢扫过去。撞上真楼就断，假楼一冲就散。 */
   private *spout(dir:number):Co {
+    this.cast++;
     const {w,sea}=this, sx=this.x, sy=this.y, p=w.player;
     this.gapeTo=1; this.glareTo=1.8;
     w.sfx('boss:inhale',{pan:(this.x-450)/600}); w.sfx('boss:paper_stream',{vol:.4});
@@ -788,7 +900,7 @@ export class MirageBattle implements BossActor {
     yield* this.bite(.95); if(this.broken) return;
     yield* this.home(.8); if(this.broken) return;
     // 开始合。铰链一声一声地响，壳唇从两头压过来。
-    this.busy=true;
+    this.busy=true; this.cast++;
     const T=5*w.difficulty.warn, sx=this.x, sy=this.y, from=this.phi;
     this.glareTo=.7;
     w.journal.event('开始合壳');
@@ -799,7 +911,7 @@ export class MirageBattle implements BossActor {
       this.goal=[mix(sx,450,smooth(k*2)),mix(sy,150,smooth(k*2))-140*smooth(k*1.6-.5)];
       if(k*7>creak) { creak++; w.sfx('boss:hinge',{vol:.55+.4*k,pan:creak%2?-.5:.5}); w.fx.shake(.08+.1*k); }
       if(w.t>=this.nextShot) {
-        this.nextShot=w.t+(.5-.1*k)/w.difficulty.count;
+        this.nextShot=w.t+(.34-.08*k)/w.difficulty.count;
         const x=TEETH[drip%5], side=drip++%2?1:-1, y=lip(x,this.phi,side);
         this.shoot(x,y+side*16,side*PI/2+(w.rng.next()-.5)*.5,104,{shape:'orb',color:'violet',size:12});
         this.shoot(900-x,y+side*16,side*PI/2+(w.rng.next()-.5)*.5,104,{shape:'orb',size:12});
@@ -862,7 +974,7 @@ export class MirageBattle implements BossActor {
     if(b) { b.state='prop'; b.at=w.t; b.vx=b.vy=0; } else { q.vx=q.vy=0; }
     const phi=this.phi, x=Math.min(700,Math.max(200,at0.x+(at0.x<450?1:-1)*270)), hold=b?4.8:3.2, from=this.crack;
     this.strain=1;
-    w.clearBullets(true);
+    this.recall();
     slam(w,at0.x,y0(),.85,{dirY:0,color:[1.5,1.2,.6],sound:'boss:hinge'});
     w.sfx(b?.kind==='boat'?'plank':'boss_part',{pan:(at0.x-450)/600});
     w.journal.event(b?b.kind==='coral'?'石柱卡住巨壳':'沉船卡住巨壳':'珠子卡住巨壳');
@@ -915,6 +1027,7 @@ export class MirageBattle implements BossActor {
 
   /** 气急了，把珠子朝人吐过来，打水漂似的跳两下，最后滚到边上的豁口里。 */
   private *skip():Co {
+    this.cast++;
     const {w,sea}=this, p=w.player, sx=this.x, sy=this.y, q=sea.pearl;
     if(!q || q.state!=='held') return;
     this.gapeTo=1; this.glareTo=1.5;
@@ -965,7 +1078,7 @@ export class MirageBattle implements BossActor {
       if(k*9>creak) { creak++; w.sfx('boss:hinge',{vol:.6+.4*k,pan:creak%2?-.4:.4}); w.fx.shake(.1+.25*k); w.fx.burst(150+600*w.fx.rng.next(),w.fx.rng.next()<.5?330:870,8,240,[1.6,1.35,.8],.5); }
       return false;
     });
-    this.burstPhi=this.phi; this.burstAt=w.t; this.phi=AWAY; this.strain=this.crack=this.leak=0;
+    this.burstAt=w.t; this.burstPhi=this.phi; this.shards=shatter(this.phi,()=>w.fx.rng.next()); this.phi=AWAY; this.strain=this.crack=this.leak=0;
     slam(w,450,600,1,{dirY:-1,color:[1.6,1.4,.9],sound:'explode_l'});
     w.sfx('boss_part'); w.sfx('boss:bronze',{vol:.8}); w.sfx('boss:light_street'); w.sfx('boss:surf');
     w.fx.flash(.5); w.fx.shockwave(450,600,950,22,1.3); w.moves.hitstop(.1); w.fx.shake(.7);
@@ -977,7 +1090,7 @@ export class MirageBattle implements BossActor {
     let up=0, back=false;
     for(;;) {
       const t=w.t-at;
-      this.dawn=smooth(t/.5); this.sky=smooth(t*2.2)*(1-.9*smooth((t-1.8)/2)); this.dusk=.85*(1-smooth(t/.9)); this.haze=mix(.3,.16,smooth(t));
+      this.dawn=smooth(t/.5); this.sky=smooth(t*2.2)*(1-.78*smooth((t-1.8)/2)); this.dusk=.85*(1-smooth(t/.9)); this.haze=mix(.3,.16,smooth(t));
       while(up<fleet.length && t>.55+up*.26) { const [x,y,size]=fleet[up++]; sea.prop('boat',x,y,{size,lit:0}); w.sfx('boss:boat_free',{vol:.5,pan:(x-450)/600}); }
       sea.props.forEach((b,i)=>{ if(b.kind==='boat' && b.state==='float') b.lit=Math.min(1,b.lit+w.dt*(1.1-.08*i)); });
       if(t>2.5 && !back) {
@@ -1005,7 +1118,7 @@ export class MirageBattle implements BossActor {
     this.scallop(8,1.3,168,n%3-1);
     yield* this.bite(); if(this.broken) return;
     yield* this.home(.75); if(this.broken) return;
-    yield* this.whirl(5,2.6,n%2?1:-1); if(this.broken) return;
+    yield* this.whirl(6,2.6,n%2?1:-1); if(this.broken) return;
     yield* this.coil(); if(this.broken) return;
     if(n%2) yield* this.dive(); else yield* this.spout(w.player.x<450?1:-1);
     if(this.broken) return;
@@ -1082,7 +1195,7 @@ export class MirageBattle implements BossActor {
   private *arrive(n:number):Co {
     const {w,sea}=this;
     this.veil=1; this.haze=.2; this.phi=n===4?AWAY:AJAR; this.show=1; this.opened=true; this.phase=n;
-    if(n===4) { this.dawn=1; this.sky=.1; for(const [x,y,size] of this.berths()) sea.prop('boat',x,y,{size,state:'float'}); }
+    if(n===4) { this.dawn=1; this.sky=.22; for(const [x,y,size] of this.berths()) sea.prop('boat',x,y,{size,state:'float'}); }
     else this.cage();
     this.pose.depth=this.depthTo=0;
     this.glide.place(180,-220); this.pose.x=180; this.pose.y=-220; this.eel.place(180,-220,0);
@@ -1094,7 +1207,7 @@ export class MirageBattle implements BossActor {
   /** 打掉一段：身子一软，往后翻开，水面跟着荡一圈。 */
   loosen() {
     const {w,sea}=this;
-    this.chaseAt=-1; this.hurtOnce=false;
+    this.chaseAt=-1; this.hurtOnce=false; this.knocks=0; this.clutch=0;
     this.quiet();
     this.soft=1.2; this.pose.flash=.8;
     w.sfx('boss:lion',{pan:(this.x-450)/600}); w.sfx('boss:surf',{vol:.7});
@@ -1113,7 +1226,7 @@ export class MirageBattle implements BossActor {
   }
   /** 换段时壳要是还合着，自己弹开；各段的光和雾慢慢换过去。 */
   private *easing():Co {
-    const look=[[.92,.96,.98,.2,0],[.92,.96,.98,.2,0],[.86,.92,.95,.5,.06],[.8,.84,.92,.2,.2],[1,.97,.95,.05,0]] as const;
+    const look=[[.92,.96,.98,.2,0],[.92,.96,.98,.2,0],[.86,.92,.95,.5,.06],[.8,.84,.92,.2,.2],[.98,1,.98,.14,0]] as const;
     for(;;) {
       const {dt}=this.w;
       if(this.springing) { this.phi=Math.min(AJAR,this.phi+dt*1.1); if(this.phi>=AJAR) this.springing=false; }
@@ -1185,7 +1298,7 @@ export class MirageBattle implements BossActor {
       this.pose.calm+=(smooth((t-(won?4.4:2))/1.6)-this.pose.calm)*.06;
       this.soft=this.pose.calm>.5?0:9; this.glareTo=0; this.eel.sway=.35;
       this.sky=mix(this.sky,.3,.02); this.dawn=Math.min(1,this.dawn+w.dt);
-      this.mood=[mix(this.mood[0],1,.03),mix(this.mood[1],.98,.03),mix(this.mood[2],.97,.03)]; this.haze+=(.06-this.haze)*.03; this.dusk*=.96;
+      this.mood=[mix(this.mood[0],.98,.03),mix(this.mood[1],1,.03),mix(this.mood[2],.98,.03)]; this.haze+=(.14-this.haze)*.03; this.dusk*=.96;
       boats.forEach((b,i)=>{ if(t>.6+i*.42) { if(b.lit<.3) w.sfx('boss:light_street',{vol:.3,pan:(b.x-450)/600}); b.lit=Math.min(1,b.lit+w.dt*1.5); } });
       if(won && !gift && !this.queue.length && w.t>this.talkUntil-2.4) {
         gift=true;
@@ -1201,16 +1314,19 @@ export class MirageBattle implements BossActor {
     w.sfx('boss:bridge_splash',{vol:.7}); w.sfx('ending_oars',{vol:.7});
     const x=this.x, y=this.y, t1=w.t;
     this.glide.cut();
-    while(w.t-t1<2.5) {
-      const t=w.t-t1, k=t/2.5;
+    while(w.t-t1<4.6) {
+      const t=w.t-t1, k=Math.min(1,t/2.5);
       boats.forEach((b,i)=>{ const go=Math.max(0,t-.1*i); b.state='caged'; b.y-=go*go*2.6; if(w.frameNo%14===i) sea.ripple(b.x,b.y+50,.7); });
       this.depthTo=smooth(t/1.3); this.goal=[x,y+30*k];
       this.show=1-smooth((t-.9)/.9);
-      this.veil=1-smooth((k-.62)/.38); this.sky*=.97;
+      // 晨雾从四面漫过来，把水面整个盖住，底下换回灯河，雾再慢慢散开。
+      this.steam=smooth((t-.7)/1.7)*(1-smooth((t-3)/1.5));
+      if(t>2.7) this.veil=0;
+      this.sky*=.97;
       this.tick();
       yield;
     }
-    this.veil=0;
+    this.veil=0; this.steam=0;
     w.r.pictures.free(LAGOON); w.r.pictures.free(HARBOR);
   }
 
