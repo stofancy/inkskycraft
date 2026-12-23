@@ -51,7 +51,7 @@ func _exit_tree() -> void:
 	if Game.stage == self:
 		Game.stage = null
 		Game.player = null
-		Fx.bind_stage(null, null, null)
+	Fx.unbind_stage(fx_low)
 
 
 func _process(delta: float) -> void:

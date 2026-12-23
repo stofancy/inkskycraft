@@ -18,6 +18,8 @@ var brush_factor: float = 1.0
 var slow_amount: float = 0.0
 ## 累计真实时间（秒）。
 var real_time: float = 0.0
+## 额外的整体倍率，1 为正常。特效陈列室的「慢放」用它，战斗里保持 1。
+var extra_scale: float = 1.0
 
 var _brush_on: bool = false
 var _stop_left: float = 0.0
@@ -48,7 +50,7 @@ func _process(delta: float) -> void:
 		_stop_left -= real_delta
 		stop = _stop_scale
 	control_delta = real_delta * stop
-	Engine.time_scale = maxf(0.01, brush_factor * stop)
+	Engine.time_scale = maxf(0.01, brush_factor * stop * extra_scale)
 
 
 ## 开关执笔慢镜。
@@ -69,4 +71,5 @@ func reset() -> void:
 	_stop_left = 0.0
 	brush_factor = 1.0
 	slow_amount = 0.0
+	extra_scale = 1.0
 	Engine.time_scale = 1.0

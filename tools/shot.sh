@@ -4,18 +4,20 @@
 #   选项：--res=1920x1080（窗口分辨率） --timeout=60（秒） --real（不锁定 60 帧步长，测性能用）
 #         --full（按工程设置全屏运行，测 6K 性能用；默认是指定分辨率的窗口）
 #         --exe=<Windows 路径>（改跑导出的 exe 而不是工程）
+#         --solo（独占运行：等别的截图跑完再跑，跑的时候别人排队。测性能时用，免得互相抢显卡）
 # 例：  tools/shot.sh first -- --scene=play --shots=1,2 --quit=2.5
 # 输出：/mnt/c/Users/$WINUSER/AppData/Local/Temp/inksky-slice-cap/<名字>/ 下的 png 与 run.log
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 NAME="${1:?缺少名字}"; shift
-RES="1920x1080"; TIMEOUT=60; REAL=0; EXE=""; FULL=0
+RES="1920x1080"; TIMEOUT=60; REAL=0; EXE=""; FULL=0; LOCK="-s"
 while [ $# -gt 0 ]; do
   case "$1" in
     --res=*) RES="${1#--res=}";;
     --timeout=*) TIMEOUT="${1#--timeout=}";;
     --real) REAL=1;;
     --full) FULL=1;;
+    --solo) LOCK="-x";;
     --exe=*) EXE="${1#--exe=}";;
     --) shift; break;;
     *) echo "未知选项 $1" >&2; exit 2;;
@@ -37,7 +39,7 @@ else
   CMD="\"$GODOT_WIN\" --path \"$(wslpath -w "$ROOT")\" --audio-driver Dummy $FIXED --log-file \"$OUT_WIN\\run.log\" -- --out=$OUT_WIN $WIN $*"
 fi
 cd /mnt/c
-flock -s "$ROOT/.godot.lock" /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass \
+flock $LOCK "$ROOT/.godot.lock" /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass \
   -File "$(wslpath -w "$CAP/deskrun.ps1")" -Cmd "$CMD" -TimeoutSec "$TIMEOUT" </dev/null | tr -d '\r' | grep -E '^(pid|exit)=' || true
 if [ -f "$OUT/run.log" ]; then
   grep -E 'ERROR|WARNING|SCRIPT ERROR|\[capture\]|Parse Error|at: ' "$OUT/run.log" | grep -v -E 'leaked|ObjectDB' | head -${SHOT_LOG_LINES:-30} || true

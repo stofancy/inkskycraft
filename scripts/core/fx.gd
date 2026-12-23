@@ -97,6 +97,13 @@ func bind_stage(ground: Node2D, low: Node2D, top: Node2D) -> void:
 		_prewarm()
 
 
+## 战场或陈列室退出时调用：只有当前登记的还是它自己的节点时才解除，
+## 这样「旧场景晚一帧退出」不会把新场景刚登记的节点清掉。
+func unbind_stage(low: Node2D) -> void:
+	if _low == low:
+		bind_stage(null, null, null)
+
+
 func bind_bg(bg: Node3D) -> void:
 	_bg = bg
 
