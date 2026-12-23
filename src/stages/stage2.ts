@@ -4,7 +4,8 @@ import type { StageDef } from './types';
 import { lanternRank, lockOn, STAGE2_ENEMIES } from './stage2_enemies';
 import { waveCheckpoint } from './checkpoints';
 import { retreat } from './retreat';
-import { Mirage, Pagoda } from './stage2_boss';
+import { Pagoda } from './boss-pagoda';
+import { Mirage } from './boss-mirage';
 import { intercept, lanternRun, rescue, spawnBoat, type Escort, type Mission } from './stage2_rescue';
 import { chase, chaseWave, type ChaseWave } from './stage2_chase';
 import { haul, type HaulWave } from './stage2_haul';
@@ -200,7 +201,7 @@ export const STAGE2:StageDef={
         yield* g.milestone('宝塔断链 · 取回原契');
       } else if(!g.seekingCheckpoint) yield* g.milestone(`灯河 · ${chapters[c]}回墨`);
     }
-    if(g.checkpoint('MIRAGE')) yield* g.boss(Mirage,450,-240,{subtitle:'藏灯 · 闭壳藏人',startPhase:g.testBossPhase('MIRAGE')});
+    if(g.checkpoint('MIRAGE')) yield* g.boss(Mirage,450,-240,{warning:false,music:false,startPhase:g.testBossPhase('MIRAGE')});
     g.bg(1,0,4);
     // 水面上只驶回亲手解缆的船，按救援数排成一列。
     const home=Array.from({length:g.rescued},(_,i)=>{

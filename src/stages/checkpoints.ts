@@ -1,6 +1,7 @@
 // 开发菜单只展示每场遭遇的首个入口。第二个旧 ID 保留给链接和回归测试。
 import { Serpent, Sparrow } from './stage1_boss';
-import { Pagoda, Mirage } from './stage2_boss';
+import { Pagoda } from './boss-pagoda';
+import { Mirage } from './boss-mirage';
 import { Leigong } from './boss-leigong';
 import { Kun } from './boss-kun';
 import { Peng } from './stage3_boss';
