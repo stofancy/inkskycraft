@@ -1040,9 +1040,11 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
           scr.classList.remove('study-open');
           scr.scrollTop = 0;
           const panel = ninePanel(scr, difficulty, data?.nine, seed);
+          for (const el of [panel.enter, panel.change, panel.back, panel.book]) bindMenuTap(el);
           onBack = data?.nine ? () => ev.onQuitToTitle() : () => show('title', screenData, true);
           const open = () => {
             const study = nineStudy(scr, difficulty, panel.seed, panel.study, motion.reduced);
+            for (const el of [...study.cells, study.enter, study.change, study.back]) bindMenuTap(el);
             onBack = () => arrange(panel.seed);
             const grid = study.cells.map((el, i) => ({
               el, preview: () => study.select(i), activate: () => { study.select(i); focus(9, false); },
