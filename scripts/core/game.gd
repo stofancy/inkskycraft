@@ -44,6 +44,8 @@ var scroll: float = 0.0
 var stage_time: float = 0.0
 ## 开发用：不会中弹。
 var god_mode: bool = false
+## 是否正在执笔（由笔画脚本通过 set_drawing 写入）。
+var drawing: bool = false
 
 ## 当前战场节点，由战场自己登记。
 var stage: Node2D = null
@@ -81,6 +83,7 @@ func start_run() -> void:
 	bullets_cut = 0
 	deaths = 0
 	stage_time = 0.0
+	drawing = false
 	score_changed.emit(score)
 	combo_changed.emit(combo)
 	lives_changed.emit(lives)
@@ -187,6 +190,12 @@ func add_ink(d: float) -> void:
 func set_lives(n: int) -> void:
 	lives = n
 	lives_changed.emit(lives)
+
+
+func set_drawing(on: bool) -> void:
+	if on != drawing:
+		drawing = on
+		brush_changed.emit(on)
 
 
 func set_hint(text: String) -> void:

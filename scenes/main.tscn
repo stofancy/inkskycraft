@@ -2,6 +2,8 @@
 
 [ext_resource type="Script" path="res://scripts/core/main.gd" id="1_main"]
 [ext_resource type="PackedScene" path="res://scenes/bg/stage1_bg.tscn" id="2_bg"]
+[ext_resource type="PackedScene" path="res://scenes/ui/frame.tscn" id="3_frame"]
+[ext_resource type="PackedScene" path="res://scenes/ui/screens.tscn" id="4_screens"]
 
 [sub_resource type="Environment" id="Environment_canvas"]
 background_mode = 4
@@ -48,8 +50,12 @@ centered = false
 
 [node name="StageSlot" type="Node2D" parent="World"]
 
-[node name="Frame" type="CanvasLayer" parent="."]
+[node name="FrameLayer" type="CanvasLayer" parent="."]
 layer = 1
 
-[node name="Screens" type="CanvasLayer" parent="."]
+[node name="Frame" parent="FrameLayer" instance=ExtResource("3_frame")]
+
+[node name="ScreensLayer" type="CanvasLayer" parent="."]
 layer = 2
+
+[node name="Screens" parent="ScreensLayer" instance=ExtResource("4_screens")]

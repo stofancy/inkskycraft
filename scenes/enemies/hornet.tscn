@@ -1,0 +1,26 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/enemies/hornet.gd" id="1_script"]
+[ext_resource type="Texture2D" path="res://assets/sprites/hornet.png" id="2_tex"]
+[ext_resource type="Texture2D" path="res://assets/sprites/hornet_n.png" id="3_nrm"]
+[ext_resource type="Shader" path="res://shaders/sprite_flash.gdshader" id="4_shader"]
+
+[sub_resource type="CanvasTexture" id="CanvasTexture_hornet"]
+diffuse_texture = ExtResource("2_tex")
+normal_texture = ExtResource("3_nrm")
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_hornet"]
+shader = ExtResource("4_shader")
+
+[node name="Hornet" type="Node2D"]
+script = ExtResource("1_script")
+max_hp = 12.0
+radius = 10.0
+score = 200
+blast = &"s"
+
+[node name="Sprite" type="Sprite2D" parent="."]
+material = SubResource("ShaderMaterial_hornet")
+scale = Vector2(0.5, 0.5)
+texture = SubResource("CanvasTexture_hornet")
+hframes = 16

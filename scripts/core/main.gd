@@ -37,6 +37,7 @@ func _ready() -> void:
 	get_window().size_changed.connect(_fit_bg_viewport)
 	_fit_bg_viewport()
 	Fx.bind_camera(camera)
+	Fx.bind_bg(bg)
 	Game.state_changed.connect(_on_state_changed)
 	if not Capture.take_over():
 		Game.to_title()

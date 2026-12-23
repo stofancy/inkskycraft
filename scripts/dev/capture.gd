@@ -3,7 +3,7 @@ extends Node
 ## 正常游玩（不带参数）时什么都不做。参数写在 Godot 命令行的 `--` 之后：
 ##   --out=<目录>         截图与日志的输出目录
 ##   --scene=<状态>       启动后直接进入 title / play / gallery（默认 title）
-##   --demo=<名字>        自动操作脚本，见 scripts/dev/demos.gd
+##   --demo=<名字>        自动操作脚本，见 scripts/dev/demos.gd；写成「前缀:名字」时去 scripts/dev/demos_<前缀>.gd 里找
 ##   --shots=1.0,2.5      进入后第几秒截图（真实秒）
 ##   --seq=4.0,6.0,10     从第 4 秒到第 6 秒每秒截 10 张（配合 --fixed-fps 使用）
 ##   --quit=<秒>          到点退出
@@ -56,7 +56,16 @@ func _ready() -> void:
 				_scene = StringName(val)
 				active = true
 			"demo":
-				_events = Demos.get_demo(val)
+				# 「brush:basic」这样带前缀的名字去 scripts/dev/demos_brush.gd 里找，方便各模块各管各的演示脚本。
+				if val.contains(":"):
+					var parts: PackedStringArray = val.split(":", true, 1)
+					var path: String = "res://scripts/dev/demos_%s.gd" % parts[0]
+					if ResourceLoader.exists(path):
+						_events = (load(path) as Script).call(&"get_demo", parts[1])
+					else:
+						push_warning("找不到演示脚本文件：%s" % path)
+				else:
+					_events = Demos.get_demo(val)
 				active = true
 			"shots":
 				for s: String in val.split(",", false):

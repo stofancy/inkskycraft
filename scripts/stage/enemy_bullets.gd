@@ -1,0 +1,185 @@
+class_name EnemyBullets
+extends MultiMeshInstance2D
+## 全部敌弹：数据放在几个数组里，一次批量画出（MultiMesh），画法见 shaders/enemy_bullet.gdshader。
+
+const MAX_BULLETS: int = 600
+## 形状编号（与着色器一致）。
+const RICE: int = 1
+const PETAL: int = 5
+## 弹体绘制尺寸（逻辑单位）；着色器里的 1 个单位就是这么大。
+const DRAW_SIZE: float = 7.0
+## 判定圆半径。
+const HIT_RADIUS: float = 4.2
+const CYAN := Color(0.2, 1.0, 1.25)
+const MAGENTA := Color(1.35, 0.18, 0.95)
+const AMBER := Color(1.45, 0.62, 0.1)
+## 出界多远后回收。
+const OUT_MARGIN: float = 48.0
+
+var count: int = 0
+var pos := PackedVector2Array()
+var vel := PackedVector2Array()
+var age := PackedFloat32Array()
+var life := PackedFloat32Array()
+var omega := PackedFloat32Array()
+var seeds := PackedFloat32Array()
+var kind := PackedInt32Array()
+var tint := PackedColorArray()
+var grazed := PackedByteArray()
+
+
+func _ready() -> void:
+	pos.resize(MAX_BULLETS)
+	vel.resize(MAX_BULLETS)
+	age.resize(MAX_BULLETS)
+	life.resize(MAX_BULLETS)
+	omega.resize(MAX_BULLETS)
+	seeds.resize(MAX_BULLETS)
+	kind.resize(MAX_BULLETS)
+	tint.resize(MAX_BULLETS)
+	grazed.resize(MAX_BULLETS)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_2D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = quad
+	mm.instance_count = MAX_BULLETS
+	mm.visible_instance_count = 0
+	multimesh = mm
+
+
+## 发一颗子弹。angle 为飞行方向（弧度，0 朝右，PI/2 朝下）；spin 是方向每秒转多少弧度。
+func fire(p: Vector2, angle: float, speed: float, shape: int, color: Color, spin: float = 0.0, lifetime: float = 12.0) -> void:
+	if count >= MAX_BULLETS:
+		return
+	var i: int = count
+	count += 1
+	pos[i] = p
+	vel[i] = Vector2.from_angle(angle) * speed
+	age[i] = 0.0
+	life[i] = lifetime
+	omega[i] = spin
+	seeds[i] = randf()
+	kind[i] = shape
+	tint[i] = color
+	grazed[i] = 0
+
+
+func tick(delta: float) -> void:
+	var i: int = 0
+	while i < count:
+		age[i] += delta
+		if omega[i] != 0.0:
+			vel[i] = vel[i].rotated(omega[i] * delta)
+		var p: Vector2 = pos[i] + vel[i] * delta
+		pos[i] = p
+		if age[i] > life[i] or p.x < -OUT_MARGIN or p.x > Game.PLAY_W + OUT_MARGIN or p.y < -OUT_MARGIN or p.y > Game.PLAY_H + OUT_MARGIN:
+			_remove(i)
+		else:
+			i += 1
+	_draw_all()
+
+
+func _remove(i: int) -> void:
+	count -= 1
+	if i != count:
+		pos[i] = pos[count]
+		vel[i] = vel[count]
+		age[i] = age[count]
+		life[i] = life[count]
+		omega[i] = omega[count]
+		seeds[i] = seeds[count]
+		kind[i] = kind[count]
+		tint[i] = tint[count]
+		grazed[i] = grazed[count]
+
+
+func _draw_all() -> void:
+	var mm: MultiMesh = multimesh
+	mm.visible_instance_count = count
+	var extent: float = DRAW_SIZE * 2.4 * 2.0
+	var hit_ratio: float = HIT_RADIUS / DRAW_SIZE
+	for i: int in range(count):
+		var a: float = age[i]
+		# 出膛时略大、略淡，随后收实；快到寿命时淡出。
+		var born: float = minf(a / 0.14, 1.0)
+		var grow: float = lerpf(1.5, 1.0, born * born)
+		var alpha: float = lerpf(0.35, 1.0, born) * clampf((life[i] - a) / 0.35, 0.0, 1.0)
+		mm.set_instance_transform_2d(i, Transform2D(vel[i].angle(), Vector2(extent * grow, extent * grow), 0.0, pos[i]))
+		var c: Color = tint[i]
+		c.a = alpha
+		mm.set_instance_color(i, c)
+		var ph: float = seeds[i] * TAU + a * 6.0
+		mm.set_instance_custom_data(i, Color(cos(ph), sin(ph), float(kind[i]), hit_ratio))
+
+
+## 有没有子弹碰到以 center 为圆心、r 为半径的圆。碰到的那颗会被移除。
+func hit_circle(center: Vector2, r: float) -> bool:
+	var rr: float = (r + HIT_RADIUS) * (r + HIT_RADIUS)
+	for i: int in range(count):
+		if pos[i].distance_squared_to(center) <= rr:
+			_remove(i)
+			return true
+	return false
+
+
+## 擦弹：返回这一帧新擦到的子弹数（每颗只算一次）。
+func graze_circle(center: Vector2, r: float) -> int:
+	var n: int = 0
+	var rr: float = (r + HIT_RADIUS) * (r + HIT_RADIUS)
+	for i: int in range(count):
+		if grazed[i] == 0 and pos[i].distance_squared_to(center) <= rr:
+			grazed[i] = 1
+			n += 1
+	return n
+
+
+## 消掉圆内的子弹，返回 [位置, 颜色, 位置, 颜色, ...] 供特效用。
+func cancel_circle(center: Vector2, r: float) -> Array:
+	var out: Array = []
+	var rr: float = (r + HIT_RADIUS) * (r + HIT_RADIUS)
+	var i: int = 0
+	while i < count:
+		if pos[i].distance_squared_to(center) <= rr:
+			out.append(pos[i])
+			out.append(tint[i])
+			_remove(i)
+		else:
+			i += 1
+	return out
+
+
+## 消掉离折线 points 不超过 r 的子弹（一笔斩过去、墨墙挡住）。返回格式同 cancel_circle。
+func cancel_polyline(points: PackedVector2Array, r: float) -> Array:
+	var out: Array = []
+	if points.size() < 2:
+		return out
+	var rr: float = (r + HIT_RADIUS) * (r + HIT_RADIUS)
+	var i: int = 0
+	while i < count:
+		var p: Vector2 = pos[i]
+		var hit: bool = false
+		for k: int in range(points.size() - 1):
+			var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, points[k], points[k + 1])
+			if q.distance_squared_to(p) <= rr:
+				hit = true
+				break
+		if hit:
+			out.append(p)
+			out.append(tint[i])
+			_remove(i)
+		else:
+			i += 1
+	return out
+
+
+func clear_all() -> Array:
+	var out: Array = []
+	for i: int in range(count):
+		out.append(pos[i])
+		out.append(tint[i])
+	count = 0
+	multimesh.visible_instance_count = 0
+	return out
