@@ -20,8 +20,8 @@ void fragment() {
 	float y = abs(p.y) / w;
 	float tail = smoothstep(-1.0, -0.2, p.x);
 	float body = (1.0 - smoothstep(0.75, 1.0, y)) * mix(0.35, 1.0, tail);
-	float core = exp(-y * y * 5.0) * smoothstep(-0.9, 0.3, p.x) * smoothstep(1.0, 0.7, p.x);
-	float halo = exp(-y * y * 0.55) * 0.22 * tail * smoothstep(1.0, 0.5, p.x);
+	float core = exp(-y * y * 11.0) * smoothstep(-0.9, 0.3, p.x) * smoothstep(1.0, 0.7, p.x);
+	float halo = exp(-y * y * 0.40) * 0.42 * tail * smoothstep(1.0, 0.5, p.x);
 	// 刚出膛的一瞬更亮，像火星弹出。
 	float birth = 1.0 + 1.2 * exp(-v_age * 40.0);
 	vec3 col = COLOR.rgb * body * 0.9 + vec3(3.4, 2.9, 2.2) * core * core * birth;

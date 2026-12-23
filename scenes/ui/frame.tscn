@@ -45,7 +45,7 @@ fill_to = Vector2(1, 0)
 
 [sub_resource type="Gradient" id="Gradient_banner"]
 offsets = PackedFloat32Array(0, 0.35, 0.7, 1)
-colors = PackedColorArray(0.00155, 0.0024, 0.00209, 0.92, 0.00155, 0.0024, 0.00209, 0.8, 0.00155, 0.0024, 0.00209, 0.3, 0.00155, 0.0024, 0.00209, 0)
+colors = PackedColorArray(0.82, 0.76, 0.64, 0.62, 0.82, 0.76, 0.64, 0.46, 0.82, 0.76, 0.64, 0.14, 0.82, 0.76, 0.64, 0)
 
 [sub_resource type="GradientTexture2D" id="Tex_banner"]
 gradient = SubResource("Gradient_banner")
@@ -894,6 +894,7 @@ text = "第一幕"
 horizontal_alignment = 1
 vertical_alignment = 1
 theme_override_font_sizes/font_size = 72
+theme_override_colors/font_color = Color(0.07, 0.065, 0.06, 1)
 
 [node name="BannerRule" type="ColorRect" parent="Field/Banner"]
 unique_name_in_owner = true
@@ -908,7 +909,7 @@ offset_top = 176.0
 offset_right = 120.0
 offset_bottom = 178.0
 mouse_filter = 2
-color = Color(0.788, 0.643, 0.361, 0.8)
+color = Color(0.7, 0.16, 0.09, 0.9)
 
 [node name="BannerSub" type="Label" parent="Field/Banner"]
 unique_name_in_owner = true
@@ -927,6 +928,7 @@ text = "晓山返笔"
 horizontal_alignment = 1
 vertical_alignment = 1
 theme_override_font_sizes/font_size = 28
+theme_override_colors/font_color = Color(0.16, 0.145, 0.13, 1)
 
 [node name="Hint" type="Control" parent="Field"]
 unique_name_in_owner = true

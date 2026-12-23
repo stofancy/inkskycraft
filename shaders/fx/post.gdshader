@@ -25,7 +25,7 @@ uniform float stain = 0.0;
 // 色散强度。
 uniform float aberration = 0.0;
 // 暗角强度。
-uniform float vignette = 0.2;
+uniform float vignette = 0.09;
 
 void fragment() {
 	vec2 uv = SCREEN_UV;
@@ -71,7 +71,7 @@ void fragment() {
 		col = mix(col, stain_color * (0.2 + 0.8 * l2), stain * (0.22 + 0.78 * edge));
 	}
 	col += flash_color * flash;
-	col *= 1.0 - (vignette + ink_mode * 0.22) * edge;
-	col += vec3(0.28, 0.03, 0.01) * edge * ink_mode * 0.35;
+	col *= 1.0 - (vignette + ink_mode * 0.14) * edge;
+	col *= mix(vec3(1.0), vec3(1.0, 0.93, 0.84), edge * ink_mode * 0.8);
 	COLOR = vec4(max(col, vec3(0.0)), 1.0);
 }
