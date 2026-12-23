@@ -156,6 +156,26 @@ class Rec:
 		key(code, true)
 		after(hold, "key", [code, false])
 
+	# —— 手柄：发真实的手柄事件（0 号手柄），走的是按键表到动作的同一条路 ——
+	func pad_btn(button: int, pressed: bool) -> void:
+		var ev := InputEventJoypadButton.new()
+		ev.device = 0
+		ev.button_index = button as JoyButton
+		ev.pressed = pressed
+		ev.pressure = 1.0 if pressed else 0.0
+		Input.parse_input_event(ev)
+
+	func pad_tap(button: int, hold: float = 0.08) -> void:
+		pad_btn(button, true)
+		after(hold, "pad_btn", [button, false])
+
+	func pad_axis(axis: int, value: float) -> void:
+		var ev := InputEventJoypadMotion.new()
+		ev.device = 0
+		ev.axis = axis as JoyAxis
+		ev.axis_value = value
+		Input.parse_input_event(ev)
+
 	# —— 鼠标：点某个按钮（先移上去再按下松开） ——
 	func click(node_name: String) -> void:
 		var c: Control = get_tree().root.find_child(node_name, true, false) as Control
@@ -356,6 +376,43 @@ static func get_demo(demo_name: String) -> Array:
 				{"t": 10.35, "do": "stroke", "dur": 1.6, "pts": [Vector2(100, 650), Vector2(800, 600), Vector2(100, 500)]},
 				_call(10.7, "shot", ["low_a"]), _call(11.0, "shot", ["low_b"]), _call(11.3, "shot", ["low_c"]), _call(11.7, "shot", ["low_d"]),
 				_call(12.2, "status", ["低墨长笔之后"]),
+			]
+		"pad":
+			# 只用手柄从标题页进战斗：十字键和摇杆选菜单、A 确认；摇杆移动、LB 低速；
+			# X / RT / RB 各执一笔（摇杆挪笔尖）；Start 暂停，菜单里十字键选、A 继续。
+			ev = [
+				_call(1.0, "status", ["标题"]),
+				_call(1.2, "pad_tap", [JOY_BUTTON_DPAD_DOWN]), _call(1.6, "status", ["十字下"]),
+				_call(1.8, "pad_tap", [JOY_BUTTON_DPAD_UP]), _call(2.2, "status", ["十字上"]),
+				_call(2.4, "pad_axis", [JOY_AXIS_LEFT_Y, 1.0]), _call(2.5, "pad_axis", [JOY_AXIS_LEFT_Y, 0.0]), _call(2.9, "status", ["摇杆下"]),
+				_call(3.0, "pad_axis", [JOY_AXIS_LEFT_Y, -1.0]), _call(3.1, "pad_axis", [JOY_AXIS_LEFT_Y, 0.0]), _call(3.4, "status", ["摇杆上"]),
+				_call(3.6, "pad_tap", [JOY_BUTTON_A]), _call(4.6, "status", ["A 之后"]),
+				_call(6.0, "status", ["移动前"]),
+				_call(6.0, "pad_axis", [JOY_AXIS_LEFT_X, 1.0]), _call(6.5, "status", ["摇杆右 0.5 秒"]), _call(6.5, "pad_axis", [JOY_AXIS_LEFT_X, 0.0]),
+				_call(6.6, "pad_btn", [JOY_BUTTON_LEFT_SHOULDER, true]), _call(6.6, "pad_axis", [JOY_AXIS_LEFT_X, -1.0]),
+				_call(7.1, "status", ["LB+摇杆左 0.5 秒"]), _call(7.1, "pad_axis", [JOY_AXIS_LEFT_X, 0.0]), _call(7.1, "pad_btn", [JOY_BUTTON_LEFT_SHOULDER, false]),
+				_call(7.2, "pad_axis", [JOY_AXIS_LEFT_X, 0.5]), _call(7.7, "status", ["摇杆半推右 0.5 秒"]), _call(7.7, "pad_axis", [JOY_AXIS_LEFT_X, 0.0]),
+				_call(7.9, "pad_btn", [JOY_BUTTON_X, true]), _call(7.95, "pad_axis", [JOY_AXIS_LEFT_Y, -1.0]),
+				_call(8.5, "status", ["X+摇杆上"]), _call(8.5, "shot", ["pad_x_up"]),
+				_call(8.6, "pad_axis", [JOY_AXIS_LEFT_Y, 0.0]), _call(8.6, "pad_axis", [JOY_AXIS_LEFT_X, 1.0]),
+				_call(9.1, "shot", ["pad_x_right"]), _call(9.1, "pad_axis", [JOY_AXIS_LEFT_X, 0.0]), _call(9.15, "pad_btn", [JOY_BUTTON_X, false]),
+				_call(9.5, "status", ["松 X 之后"]),
+				_call(10.4, "pad_axis", [JOY_AXIS_TRIGGER_RIGHT, 1.0]), _call(10.45, "pad_axis", [JOY_AXIS_LEFT_X, -1.0]),
+				_call(11.0, "status", ["RT+摇杆左"]), _call(11.0, "shot", ["pad_rt_left"]),
+				_call(11.1, "pad_axis", [JOY_AXIS_LEFT_X, 0.0]), _call(11.15, "pad_axis", [JOY_AXIS_TRIGGER_RIGHT, 0.0]),
+				_call(11.5, "status", ["松 RT 之后"]),
+				_call(12.4, "pad_btn", [JOY_BUTTON_RIGHT_SHOULDER, true]), _call(12.45, "pad_axis", [JOY_AXIS_LEFT_Y, -1.0]),
+				_call(13.0, "status", ["RB+摇杆上"]),
+				_call(13.1, "pad_axis", [JOY_AXIS_LEFT_Y, 0.0]), _call(13.15, "pad_btn", [JOY_BUTTON_RIGHT_SHOULDER, false]),
+				_call(13.5, "status", ["松 RB 之后"]),
+				_call(14.0, "pad_tap", [JOY_BUTTON_START]), _call(14.5, "status", ["Start 之后"]), _call(14.5, "shot", ["pad_pause"]),
+				_call(14.7, "pad_tap", [JOY_BUTTON_DPAD_DOWN]), _call(15.1, "status", ["暂停里十字下"]),
+				_call(15.3, "pad_tap", [JOY_BUTTON_DPAD_UP]), _call(15.7, "status", ["暂停里十字上"]),
+				_call(15.9, "pad_tap", [JOY_BUTTON_A]), _call(16.4, "status", ["A 继续之后"]),
+				_call(16.8, "pad_tap", [JOY_BUTTON_START]), _call(17.2, "status", ["再按 Start"]),
+				_call(17.4, "pad_tap", [JOY_BUTTON_START]), _call(17.8, "status", ["第三次 Start"]),
+				_call(18.0, "pad_btn", [JOY_BUTTON_DPAD_LEFT, true]), _call(18.5, "status", ["十字左 0.5 秒"]), _call(18.5, "pad_btn", [JOY_BUTTON_DPAD_LEFT, false]),
+				_call(19.0, "quit"),
 			]
 		"dry_key":
 			# 墨见底时按住 C 加方向键：飞机不该动；一直按着，墨回够了应当就地起笔。
