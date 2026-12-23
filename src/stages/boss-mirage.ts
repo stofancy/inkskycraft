@@ -308,7 +308,7 @@ export class MirageBattle implements BossActor {
     if(!pts) return;
     const near=(x:number,y:number,r:number)=>{ for(let i=0;i<pts.length;i+=2) if(Math.hypot(pts[i]-x,pts[i+1]-y)<r) return true; return false; };
     // 迎面拦一笔就行，它自己会撞上来，不必等松手。
-    if(this.biting && near(this.x,this.y+40,this.lunging?120:150)) { this.parry('截下嘴里的珠子'); return; }
+    if(this.biting && near(this.x,this.y+40,this.lunging?120:150)) { w.sign(pts); this.parry('截下嘴里的珠子'); return; }
     if(!taken) return;
     if(this.wrapping) for(let k=0;k<LINKS-2;k++) { const r=this.eel.at(k); if(near(r.x,r.y,r.wide*.5+10)) { this.parry('划开缠上来的身子'); return; } }
     for(const g of [...this.ghosts]) if(near(g.pose.x,g.pose.y,100)) { this.fade(g); w.journal.event('划散假龙'); return; }
@@ -322,7 +322,7 @@ export class MirageBattle implements BossActor {
       return;
     }
     const hit=sea.touch(pts);
-    if(hit) this.push(hit);
+    if(hit) { w.sign(pts); this.push(hit); }
   }
 
   private parry(what:string) {

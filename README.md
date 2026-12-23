@@ -210,7 +210,7 @@ npm test
 
 ## 素材与署名
 
-- 配乐选用 Musopen 的管弦乐录音，含 Czech National Symphony Orchestra 的演奏。古琴、琴箫和京剧锣鼓录音来自 RafaelCaro 与 xserra。原曲、剪辑说明及许可见[配乐与音效署名](public/audio/credits.html)，游戏尾声也可打开试听。
+- 十六段配乐选用 Musopen 的管弦乐录音，含 Czech National Symphony Orchestra 的演奏。古琴、琴箫和京剧锣鼓录音来自 RafaelCaro 与 xserra。原曲、剪辑说明及许可见[配乐与音效署名](public/audio/credits.html)，游戏尾声也可打开试听。另外十五段（多数首领曲、幕间与歇脚）使用 StepFun stepaudio-3-music-preview 生成。
 - 战场拟音取自 Freesound 和 Versilian Studios 的 Versilian Community Sample Library，详见[录音来源与用途](docs/audio/foley.md)。
 - 纸龙巡检用[《破卷》](public/audio/music/paper.ogg)，钩船时接回断桥的管弦乐。[《查封令》](public/audio/music/edict.ogg)以京剧锣鼓开场，琴箫接入。失控时转到[《逆鳞》](public/audio/music/ashes.ogg)。《破卷》和《逆鳞》取自德沃夏克《第九交响曲》末乐章的不同段落，与京剧锣鼓和实录打击乐剪混。
 - 小满和工头的 14 段中文配音使用 MiniMax Speech 2.8 HD 生成，还启用了项目已有的 7 段配音。可在设置里单独关闭[配音](docs/audio/dialogue.md)。
@@ -227,9 +227,9 @@ npm test
 
 [标题](docs/showcase/ink-bridge/title.jpg)来自 `codex/ink-bridge` 本地构建，使用 Chromium 以 1440 × 900 截取，默认设置。六张首领图来自 `claude/boss-overhaul` 本地开发版，用[拍片工具](tools/film.mjs)在普通难度演武中截取，开启无敌。
 
-[执笔与击破](tools/record-brush.mjs)在 `c22c6c7` 和 `2c60018` 两份离线版跑同一条轨迹，取 30 帧录像的 0032、0040、0306 帧。前两张为演武铜雀第一段，第三张为主线开场。
+执笔与击破在 `c22c6c7` 和 `2c60018` 两份离线版跑同一条轨迹，取 30 帧录像的 0032、0040、0306 帧。前两张为演武铜雀第一段，第三张为主线开场。
 
-[三色泼墨](tools/record-mantra.mjs)和[四段纸龙](tools/record-paper-dragon.mjs)从普通难度演武的 30 帧录像中截取战场区域。前者取 `3aa77fa` 的 0061、0246、0370 帧，后者取 `1e4a0fa` 的 0068、0244、0523、0782 帧。分段起练，使用脚本操作，无伙伴，关闭无敌。
+[三色泼墨](tools/record-mantra.mjs)和四段纸龙从普通难度演武的 30 帧录像中截取战场区域。前者取 `3aa77fa` 的 0061、0246、0370 帧，后者取 `1e4a0fa` 的 0068、0244、0523、0782 帧。分段起练，使用脚本操作，无伙伴，关闭无敌。
 
 [九阵选阵](tools/validate-nine.mjs)来自本地开发版的标题菜单，Chromium 以 1440 × 900 截取。使用独立存档，保留上次阵号 1745。
 

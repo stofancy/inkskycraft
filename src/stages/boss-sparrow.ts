@@ -156,6 +156,7 @@ export class SparrowBattle implements BossActor {
       if (q) { near = q.distance; hit = m; }
     }
     if (hit) {
+      w.sign(pts);
       hit.swatted = true; hit.state = 'fly'; hit.at = w.t; hit.from = { x: hit.x, y: hit.y }; hit.shine = 1;
       w.journal.event('打回飞羽');
       w.sfx('boss:bronze', { pan: this.pan(hit.x) });
@@ -176,6 +177,7 @@ export class SparrowBattle implements BossActor {
       dir = fold(Math.atan2(ay || q.dy, ax || q.dx));
     }
     if (!best) return;
+    w.sign(pts);
     best.notch = Math.abs(dir) < .4 ? 0 : dir > 0 ? 1 : -1;
     best.shine = 1; best.shake = .7;
     w.journal.event(['镜面左拨', '镜面放平', '镜面右拨'][best.notch + 1]);

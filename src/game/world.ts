@@ -325,6 +325,16 @@ export class World implements G {
     };
   }
 
+  /** 记下这一章最后起了作用的一笔，结局的画卷上会照着写出来。 */
+  sign(pts: readonly number[]) {
+    const n = pts.length / 2, count = Math.min(96, n), kept: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const j = 2 * Math.round(i * (n - 1) / Math.max(1, count - 1));
+      kept.push(Math.round(pts[j]), Math.round(pts[j + 1]));
+    }
+    this.signatures[clamp(this.stageIndex - 1, 0, 2)] = kept;
+  }
+
   restoreStageStart(data: ReturnType<World['captureStageStart']>) {
     this.signatures = data.signatures?.map(p => p.slice()) ?? [[], [], []];
     this.paperDecoy.bond = data.paperBond ? { ...data.paperBond } : undefined;

@@ -808,13 +808,9 @@ class PengBattle implements BossActor {
   }
 
   private *sever():Co {
-    const {w,rig,want}=this, a=this.answered!, b=rig.brow, n=a.pts.length/2, count=Math.min(96,n), signed:number[]=[];
+    const {w,rig,want}=this, a=this.answered!, b=rig.brow;
     // 这一笔要留到结局的画卷上。
-    for(let i=0;i<count;i++) {
-      const j=2*Math.round(i*(n-1)/Math.max(1,count-1));
-      signed.push(Math.round(a.pts[j]),Math.round(a.pts[j+1]));
-    }
-    w.signatures[inside(w.stageIndex-1,0,2)]=signed;
+    w.sign(a.pts);
     w.journal.event('断令');
     this.cut={pts:a.pts,at:w.real};
     this.split={age:0,angle:a.angle};
