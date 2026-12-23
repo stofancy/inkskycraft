@@ -12,6 +12,7 @@ extends Node
 ##   --fx=<名字>          陈列室里循环播放的特效
 ##   --win=1920x1080      改用指定大小的窗口运行（工程默认全屏）
 ##   --probe=res://x.tscn 开发实验：把这个场景挂进战场画布
+##   --env=名:值,名:值    开发实验：启动后改主场景环境（泛光等）的属性，例 --env=glow_intensity:0.8
 
 const Demos: Script = preload("res://scripts/dev/demos.gd")
 
@@ -40,6 +41,7 @@ var _mouse_down: bool = false
 var _shot_busy: int = 0
 var _warmup: int = 0
 var _probe: String = ""
+var _env: Dictionary = {}
 
 
 func _ready() -> void:
@@ -101,6 +103,11 @@ func _ready() -> void:
 			"probe":
 				_probe = val
 				active = true
+			"env":
+				for pair: String in val.split(",", false):
+					var nv: PackedStringArray = pair.split(":", true, 1)
+					if nv.size() == 2:
+						_env[nv[0]] = str_to_var(nv[1])
 	_shots.sort()
 	set_process(active)
 	if active and _out != "":
@@ -131,6 +138,11 @@ func _enter() -> void:
 		var world: Node = get_node_or_null(^"/root/Main/World")
 		if world != null and ResourceLoader.exists(_probe):
 			world.add_child((load(_probe) as PackedScene).instantiate())
+	if not _env.is_empty():
+		var we: WorldEnvironment = get_node_or_null(^"/root/Main/Env") as WorldEnvironment
+		if we != null:
+			for k: String in _env:
+				we.environment.set(k, _env[k])
 	_t = 0.0
 	_started = true
 	_last_usec = Time.get_ticks_usec()

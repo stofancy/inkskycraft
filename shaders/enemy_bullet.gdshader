@@ -89,7 +89,8 @@ void fragment() {
 			// 芯：从弹色一路烧成白，中间没有分界线。单独一层画在所有色身上面，两颗弹叠在一起时两个芯都露得出来。
 			float warm = smoothstep(0.0, 0.5, heat);
 			float white = smoothstep(0.4, 1.0, heat);
-			vec3 col = (tint * 1.4 + vec3(0.12)) * warm * (1.0 - white) + (vec3(3.0) + tint * 0.6) * white;
+			// 白芯只比 1 高一点：全屏泛光是按「超过 1 的部分」取光的，芯太亮会晕出一圈白，把弹色冲淡。
+			vec3 col = (tint * 1.4 + vec3(0.12)) * warm * (1.0 - white) + (vec3(1.5) + tint * 0.3) * white;
 			COLOR = vec4(col, 1.0 - (1.0 - warm) * (1.0 - white)) * body * COLOR.a;
 		}
 	}
