@@ -45,6 +45,9 @@ async function shoot(browser, {boss,phase}) {
     let seed = 1745;
     Math.random = () => ((seed = (1664525*seed + 1013904223) >>> 0) / 4294967296);
     window.savedRAF = requestAnimationFrame.bind(window);
+    // 停掉自动重绘后，截图可能晚于浏览器清空画布，拍出整张黑格；拍片时让画布保留上一帧。
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, o) { return getContext.call(this, kind, kind === 'webgl2' ? {...o, preserveDrawingBuffer: true} : o); };
     window.requestAnimationFrame = fn => window.__game && window.__ready ? 0 : window.savedRAF(fn);
   });
   await page.goto(opt.url ?? 'http://127.0.0.1:5190/', {timeout:60000});
