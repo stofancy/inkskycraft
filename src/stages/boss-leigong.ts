@@ -21,7 +21,7 @@ const ROUNDS:Act[][]=[[],
   [act('web'),act('smash',1),act('throw',0),act('web'),act('sweep',0),act('call'),act('smash',0),act('roll')],
   [act('rain'),act('call'),act('throw',1),act('web'),act('smash',0),act('rain'),act('sweep',1),act('call'),act('smash',1)],
 ];
-const HP=[0,2000,2150,2450,2500], TIME=[0,48,52,54,60], PACE=[0,.25,.36,.47,.57];
+const HP=[0,1600,1800,1950,1900], TIME=[0,48,52,54,60], PACE=[0,.25,.36,.47,.57];
 /** 鼓平时漂在哪。每段换一个阵形，都离他胸口远一点，要推一把才够得着。 */
 const FORM=[[],
   [[200,770],[700,725]],
@@ -217,7 +217,7 @@ export class LeigongBattle implements BossActor {
     if(busy) {
       if(!this.act) this.next();
       if(this.act?.next().done) this.act=undefined;
-      if(this.reeling) { this.drop(); this.act=this.reel(this.reeling); this.reeling=0; }
+      if(this.reeling) { const sec=this.reeling; this.drop(); this.act=this.reel(sec); }
       this.pressure();
     } else if(!posed && this.ready) for(const a of g.arms) a.busy=false;
     g.sync(w.t,dt);
@@ -260,8 +260,11 @@ export class LeigongBattle implements BossActor {
   private bump() {
     const {w,giant:g,drums}=this;
     if(g.depth>.4) return;
+    const p=w.player;
     for(const d of drums.list) {
-      if(d.held) continue;
+      // 打过来的鼓撞得死人。
+      if(d.foe && p.alive && Math.hypot(p.x-d.x,p.y-d.y)<66) { p.onFatalHit(); d.foe=false; }
+      if(d.held || w.t<d.freeUntil) continue;
       const dx=d.x-g.x, dy=(d.y-g.y+30)*1.05, l=Math.hypot(dx,dy)||1, gap=158-l;
       if(gap>0) {
         const nx=dx/l, ny=dy/l, v=d.vx*nx+d.vy*ny;
@@ -275,9 +278,6 @@ export class LeigongBattle implements BossActor {
           d.vx-=1.5*v*nx; d.vy-=1.5*v*ny; d.movedAt=w.t;
         }
       }
-      // 打过来的鼓撞得死人。
-      const p=w.player;
-      if(d.foe && p.alive && Math.hypot(p.x-d.x,p.y-d.y)<66) { p.onFatalHit(); d.foe=false; }
     }
   }
 
@@ -311,7 +311,7 @@ export class LeigongBattle implements BossActor {
   private bury(m:Hammer,_sec:number) {
     const {w}=this, h=m.head;
     m.mode='stuck'; m.roll=.55; m.heat=.3;
-    m.full=m.pool=this.e.maxHp*.062;
+    m.full=m.pool=this.e.maxHp*.05;
     slam(w,h.x,h.y,.7,{sound:'explode_l'});
     w.sfx('boss:surf',{vol:.8,pan:this.pan(h.x)});
     this.wave(h.x,h.y,1.2);
@@ -646,7 +646,7 @@ export class LeigongBattle implements BossActor {
     });
     d.held=false; d.foe=true;
     const p=w.player, a=Math.atan2(p.y-d.y,p.x-d.x), v=[0,900,1000,1120,1220][this.phase]*(.7+.3*w.difficulty.speed);
-    d.kick(Math.cos(a)*v,Math.sin(a)*v,w.t); this.handy=d;
+    d.kick(Math.cos(a)*v,Math.sin(a)*v,w.t); d.freeUntil=w.t+.4; this.handy=d;
     w.sfx('rush',{vol:.9,pan:this.pan(d.x)}); w.journal.event('出招 · 掷鼓');
     this.drums.ring(d,14,140,.45,0,LIGHT);
     if(this.phase>=3) this.drums.ring(d,14,120,.45+this.beat*.5,.5,GOLD);

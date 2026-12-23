@@ -21,6 +21,8 @@ export class Drum {
   /** 敌方打过来的鼓撞得死人，速度掉下来或被玩家拨开就不算。 */
   foe=false;
   held=false;
+  /** 刚脱手的鼓从他头顶飞出来，这会儿不和身体、云边相撞。 */
+  freeUntil=-9;
   pushedAt=-9; movedAt=0;
   /** 鼓面还在震，几圈弹按拍子依次散出去。 */
   readonly rings:{at:number;n:number;speed:number;turn:number;style:BulletStyle}[]=[];
@@ -90,7 +92,7 @@ export class DrumField {
       if(d.held) continue;
       d.z*=Math.exp(-dt*6);
       // 撞到场边弹回来，闷响一声。
-      const bx=d.x<92?92:d.x>808?808:d.x, by=d.y<floor?floor:d.y>1050?1050:d.y;
+      const bx=d.x<92?92:d.x>808?808:d.x, by=d.y<floor && w.t>d.freeUntil?floor:d.y>1050?1050:d.y;
       if(bx!==d.x) { if(Math.abs(d.vx)>150) this.clang(d,.5); d.x=bx; d.vx*=-.55; }
       if(by!==d.y) { if(Math.abs(d.vy)>150) this.clang(d,.5); d.y=by; d.vy*=-.55; }
       // 放着不管就慢慢漂回原处，不会一直堆在他胸口。
