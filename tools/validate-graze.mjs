@@ -87,14 +87,13 @@ async function checkWarnings() {
   globalThis.WebGL2RenderingContext = {};
   globalThis.matchMedia = () => ({matches:false});
   const entry = 'grazeWarnings';
-  const {module:{World,ALL_SPRITES,STAGE1,Pagoda,skyEncounter,STAGE3_ENCOUNTERS}} = await runnerImport(entry,{
+  const {module:{World,ALL_SPRITES,STAGE1,skyEncounter,STAGE3_ENCOUNTERS}} = await runnerImport(entry,{
     configFile:false, plugins:[{
       name:entry, resolveId:id=>id===entry ? entry : null,
       load:id=>id===entry ? `
         export {World} from '/src/game/world.ts';
         export {ALL_SPRITES} from '/src/art/index.ts';
         export {STAGE1} from '/src/stages/stage1.ts';
-        export {Pagoda} from '/src/stages/stage2_boss.ts';
         export {skyEncounter,STAGE3_ENCOUNTERS} from '/src/stages/stage3.ts';
       ` : null,
     }],
@@ -180,23 +179,6 @@ async function checkWarnings() {
   assert.equal(w.shop.state.wardCharges,1,'预警提前消耗了留白护符');
   step();
   assert.ok(p.alive && p.invuln>0 && threat.dead && !w.shop.state.wardCharges,'留白护符未及时拦下贴身实弹');
-
-  // 塔链光束亮起时，重叠的米弹仍在预警。贴住光束端点会被击中，稍往上可等米弹起飞再擦。
-  function tower(y) {
-    start(2,228,y);
-    w.root.run(w.boss(Pagoda,450,-180,{warning:false,startPhase:1,music:false}));
-    until(()=>w.bullets.list.length);
-    const fan=w.bullets.list[0];
-    assert.ok(fan.age<fan.delay && w.bullets.list.length>1);
-    return fan;
-  }
-  tower(393);
-  assert.equal(w.lastImpact?.kind,'laser','塔链实线光束与预警米弹的判定混淆');
-  const fan=tower(377);
-  until(()=>fan.age+1/60>fan.delay,30);
-  safe('塔链蓄势时误给金羽');
-  step();
-  assert.ok(fan.age>fan.delay && w.graze>0,'塔链米弹起飞后不能擦');
 
   // 穿过正在旋收的磁环后停在出射线上，只有起飞后的紫珠能命中。
   start(3,450,490);

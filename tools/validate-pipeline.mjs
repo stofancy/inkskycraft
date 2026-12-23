@@ -59,9 +59,9 @@ try {
   report.legacyJoint = await page.evaluate(() => {
     const w = window.__game.world;
     w.resetStage();
-    const parent = w.spawn({ sprite: 'b_sparrow_body', hp: 100 }, 450, 450);
+    const parent = w.spawn({ sprite: 'pd-body', hp: 100 }, 450, 450);
     parent.angle = .7; parent.scaleX = 1.3; parent.scaleY = .8; parent.mirror = true;
-    const child = w.attach(parent, { sprite: 'b_sparrow_wing', hp: 100 }, 'wingL', { mirror: true, rot: .35 });
+    const child = w.attach(parent, { sprite: 'pd-claw', hp: 100 }, 'clawL', { mirror: true, rot: .35 });
     child.scaleX = 1.7; child.scaleY = .9; child.syncToParent();
     const root = child.anchor('root'), joint = parent.local(child.offX, child.offY);
     const error = Math.hypot(root.x - joint.x, root.y - joint.y);

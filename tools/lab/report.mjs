@@ -41,7 +41,7 @@ export function collect(folder,step) {
     const j = read('assets.json');
     step.summary = Object.keys(j.files).length + ' 项运行资源和许可 · ' + (j.bytes/1048576).toFixed(1) + ' MiB' +
       (j.decodedImages == null ? ' · 未解码图片，需 Pillow 和 WebP 支持' : ' · 已解码 ' + j.decodedImages + ' 张图') +
-      (j.verifiedBuild ? ' · 与构建版逐字节一致' : '');
+      (j.verifiedBuild ? ' · 构建版文件齐全' : '');
   } else if (step.files.includes('journey.json')) {
     const j = read('journey.json');
     const dragon = step.files.includes('combat.json') ?

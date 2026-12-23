@@ -9,10 +9,9 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const mixer = fileURLToPath(new URL('../render-mix.mjs', import.meta.url));
 const titles = {
-  'record-brush': '运笔、集中与破阵', 'record-battle': '护桥初战', 'record-highlights': '灯河与云垣', 'record-routes': '分岔打法',
+  'record-battle': '护桥初战', 'record-routes': '分岔打法',
   'record-counterplay': '截灯火、返镜瓣、擦鼓星与挡磁环',
-  'record-inheritance': '纸龙传招与三幕落笔', 'record-cloud-escort': '云梭回援',
-  'record-bosses': '六场破招', 'record-paper-dragon': '纸龙四式', 'record-dragon-duel': '纸龙四段连战', 'record-lifeline': '断桥救人',
+  'record-lifeline': '断桥救人',
   'record-mantra': '火凤水龙八卦雷阵', 'record-race': '百灯竞渡', 'record-nine': '九阵试锋',
 };
 
@@ -108,25 +107,7 @@ export async function verifyClip(work, {width, height, frames, fps}) {
   return {samples: lengths[1], peakDBFS: peak};
 }
 
-// 影片有执笔慢放、决死和转场。用实拍标记定位，不能把战斗时钟累加当作影片秒数。
-async function duelChapters(work, marks, capture, frames) {
-  if (capture.script !== 'record-dragon-duel') return [];
-  const points = (marks ?? []).filter(([, name]) => name === '起段' || name === '离场');
-  assert.deepEqual(points.map(([, name, id]) => [name, id]),
-    [['起段',1],['起段',2],['起段',3],['起段',4],['离场','broken']], '纸龙分段标记缺失或错序');
-  const names = ['入场','巡检','钩船','查封令','失控','焚身'];
-  const starts = [0, ...points.map(([s]) => Math.round(s * capture.fps))];
-  assert.ok(starts.every((f, i) => f < capture.frames && (!i || f > starts[i-1])), '纸龙章节超出画面或重叠');
-  const time = frame => Math.round(frame * 1000 / capture.fps);
-  const chapters = names.map((name, i) => [
-    '[CHAPTER]','TIMEBASE=1/1000','START=' + time(starts[i]),'END=' + time(starts[i+1] ?? frames),'title=' + name,
-  ].join('\n'));
-  await writeFile(join(work,'duel.ffmeta'), [';FFMETADATA1',...chapters,''].join('\n'));
-  return ['-f','ffmetadata','-i','duel.ffmeta','-map_chapters','2',
-    '-force_key_frames',starts.map(f => f / capture.fps).join(',')];
-}
-
-export async function encodeClip(work, {capture, duration, marks}, mix, framesDir = '..') {
+export async function encodeClip(work, {capture, duration}, mix, framesDir = '..') {
   const {width, height, fps, script} = capture;
   assert.ok(mix.clipped === 0 && Number.isFinite(+mix.peakDBFS) && mix.channels === 2 && mix.rate === 48000,
     '混音削波、无声或格式错误');
@@ -142,8 +123,7 @@ export async function encodeClip(work, {capture, duration, marks}, mix, framesDi
   const audio = ['atrim=end_sample=' + frames * (48000 / fps), 'volume=' + gain + 'dB',
     'afade=t=out:st=' + (frames - fade) / fps + ':d=' + fade / fps];
   const sequence = join(framesDir.replaceAll('%','%%'),'%04d.jpg');
-  const chapters = await duelChapters(work, marks, capture, frames);
-  await ffmpeg(work, ['-framerate',String(fps),'-start_number','0','-i',sequence,'-i',mix.output,...chapters,
+  await ffmpeg(work, ['-framerate',String(fps),'-start_number','0','-i',sequence,'-i',mix.output,
     '-map','0:v:0','-map','1:a:0','-vf',video.join(','),'-af',audio.join(','),
     '-c:v','libx264','-threads:v','1','-preset','fast','-crf','16','-pix_fmt','yuv420p',
     '-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709',

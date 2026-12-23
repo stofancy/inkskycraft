@@ -2,7 +2,7 @@
 // 用法：node tools/film.mjs KUN:1,KUN:2,PENG:1 输出目录 [--at=2,4,6 | --from=2 --every=1.5 --n=12] [--cols=4] [--cell=360]
 //       [--bot=dodge|none] [--god=0] [--power=5] [--weapon=red] [--jobs=3] [--url=http://127.0.0.1:5190/] [--js=文件]
 // 逗号分开的多段在同一个浏览器里并行拍，每段一张图。--js 导出 default 函数 (game, world, film, key)，每帧推进前执行，用来演示操作。
-// --play 不截图，从该段一路打到首领结束，只报每段的数值。
+// --play 不截图，从该段一路打到首领结束，只报每段的数值。段数不齐、收不了场、飞机推不动或页面报错时返回非零。
 // WSL 里的浏览器只有软件渲染，默认改用 Windows 端的无头 Chrome 走真显卡。FILM_LOCAL=1 用本机浏览器。
 // 几个工作区同时拍时各设一个 FILM_SLOT=1..9，避免抢同一个浏览器目录。
 import { readFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -57,7 +57,11 @@ async function shoot(browser, {boss,phase}) {
   await page.evaluate(setup, {boss, chapter:CHAPTER[boss], phase:Number(phase), bot:opt.bot ?? 'dodge', god:(opt.god ?? (opt.play ? '0' : '1'))==='1',
     power:Number(opt.power ?? 5), weapon:opt.weapon ?? 'red', missile:Number(opt.missile ?? 2), diff:opt.diff ?? 'normal'});
   if (opt.js) await page.evaluate(`window.__film.act = (${readFileSync(opt.js,'utf8').replace(/^export default\s*/m,'').replace(/;\s*$/,'')})`);
-  if (opt.play) for (const r of await page.evaluate(() => window.__film.play())) log.push(tag+' '+JSON.stringify(r));
+  if (opt.play) {
+    const {rows, faults} = await page.evaluate(() => window.__film.play());
+    for (const r of rows) log.push(tag+' '+JSON.stringify(r));
+    errors.push(...faults);
+  }
   else {
     const shots = [];
     for (const [i,t] of at.entries()) {
@@ -72,7 +76,7 @@ async function shoot(browser, {boss,phase}) {
     await sharp({create:{width:cols*w, height:Math.ceil(shots.length/cols)*h, channels:3, background:'#000'}}).composite(tiles).png().toFile(file);
     log.push('saved '+file);
   }
-  if (errors.length) { log.push(tag+' 页面报错 '+[...new Set(errors)].slice(0,6).join(' | ')); process.exitCode = 1; }
+  if (errors.length) { log.push(tag+' 出错 '+[...new Set(errors)].slice(0,6).join(' | ')); process.exitCode = 1; }
   log.push(tag+' 共 '+(Date.now()-t0)+'ms');
   console.log(log.join('\n'));
   await page.close();
@@ -135,17 +139,32 @@ function setup(o) {
   },
   async play() {
     f.ready();
-    const rows = []; let row, last, clock = w.t, stuck = 0;
+    const rows = [], faults = [], fights = [];
+    let row, last, foe, clock = w.t, stopped = 0, pinned = 0, at = [p.x,p.y];
     while (w.bossE && frames<60*600) {
       f.step();
-      if (w.t===clock) { if (++stuck>900) { rows.push({停在:g.state, n:1, h0:hits}); break; } continue; }
-      clock = w.t; stuck = 0;
+      // 隔三秒画一帧，绘制里的报错和缺图也要露出来。
+      if (frames%180===0) { g.render(); await new Promise(r=>setTimeout(r,0)); }
+      if (w.t===clock) { if (++stopped>900) { faults.push('停在 '+g.state); break; } continue; }
+      clock = w.t; stopped = 0;
+      // 按着方向键却五秒没挪动，算飞机卡死。顶在场边不算。
+      const pushed = held.has('KeyA') && p.x>30 || held.has('KeyD') && p.x<870;
+      if (p.alive && pushed && p.x===at[0] && p.y===at[1]) { if (++pinned===300) faults.push('飞机推不动 '+[Math.round(p.x),Math.round(p.y),w.t.toFixed(1)]); }
+      else pinned = 0;
+      at = [p.x,p.y];
       const b = w.bossE, ph = w.fightingBoss ? b?.data.phase : undefined;
-      if (b && ph!==undefined && (ph!==last || !row)) { row = {首领:b.def.sprite, 段:ph, 秒:0, 弹均:0, 弹峰:0, 挨打:0, n:0, h0:hits}; rows.push(row); }
+      // 鲲打完直接化鹏，一局里可以连着两场。
+      if (b && b!==foe) { fights.push({name:b.def.boss?.name, want:b.def.boss?.phases ?? 0, from:foe ? 1 : o.phase, seen:[]}); foe = b; last = undefined; }
+      if (b && ph!==undefined && (ph!==last || !row)) { row = {首领:b.def.sprite, 段:ph, 秒:0, 弹均:0, 弹峰:0, 挨打:0, n:0, h0:hits}; rows.push(row); fights.at(-1).seen.push(ph); }
       last = ph;
       if (row && ph!==undefined) { const c = w.bulletCount(); row.n++; row.弹均 += c; row.弹峰 = Math.max(row.弹峰,c); row.挨打 = hits-row.h0; }
-      if (frames%600===0) await new Promise(r=>setTimeout(r,0));
     }
-    return rows.map(({n,h0,...r}) => r.停在 ? r : ({...r, 秒:Math.round(n/6)/10, 弹均:Math.round(r.弹均/n)}));
+    if (w.bossE && !faults.length) faults.push('十分钟没有收场');
+    if (!fights.length) faults.push('首领没有出场');
+    for (const {name,want,from,seen} of fights) {
+      const full = Array.from({length:want-from+1},(_,i)=>from+i).join();
+      if (!want || seen.join()!==full) faults.push(name+' 段数不齐，打到 '+seen+'，应为 '+full);
+    }
+    return {faults, rows:rows.map(({n,h0,...r}) => ({...r, 秒:Math.round(n/6)/10, 弹均:Math.round(r.弹均/n)}))};
   }};
 }

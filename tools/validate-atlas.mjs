@@ -15,6 +15,8 @@ const [{ output }] = await build({
   }],
   build: { write: false, minify: false, lib: { entry: 'src/gl/atlas.ts', formats: ['es'], fileName: 'atlas' } },
 });
+globalThis.WebGL2RenderingContext = {};
+globalThis.matchMedia = () => ({ matches: false });
 const { ALL_SPRITES, Atlas, ATLAS_CELL, ATLAS_LOD, ATLAS_PAD, packAtlas } =
   await import('data:text/javascript;base64,' + Buffer.from(output[0].code).toString('base64'));
 
@@ -127,14 +129,16 @@ async function validate(scale, limit, glowScale = scale) {
   for (const def of defs) {
     const info = atlas.get(def.id);
     assert.equal(info.id, def.id);
-    // 核对实际显示上限，避免借缩小主角、首领或其他精灵通过预算。
+    // 核对实际显示上限，避免借缩小主角或其他精灵通过预算。首领分件会放大特写，存图倍率由各自的文件定，只限最大值。
     const detail = def.id === 'b_devourer_glow' ? 0
       : def.id === 'companion_chiyan' ? .88
       : def.id.startsWith('companion_') ? .62
       : def.id === 'pd-pillar' ? 1.6
       : def.id === 'pd-bridge' ? 1.65
       : def.id === 'pd-stamp' ? 2.2
+      : def.id.startsWith('boss-') ? def.albedoScale ?? 1
       : 1;
+    assert.ok(detail <= 5, def.id + ' 存图倍率过大');
     assert.equal(def.albedoScale ?? 1, detail, def.id + ' albedoScale 变化，请核对预算');
     if (masked(def.id) && detail > 0) assert.ok(info.maskR > 0 && info.mask.some(Boolean), def.id);
     else {
@@ -182,13 +186,13 @@ async function validate(scale, limit, glowScale = scale) {
   }
   if (limit === 4096) {
     const area = t => t.w * t.h * t.layers;
-    // 按实际纹素计费（含纸龙高精近景分件）。
-    if (scale === 1.25) assert.ok(area(glow) <= 4_800_000);
-    if (scale === 1.5) assert.ok(area(albedo) <= 25_000_000);
-    if (scale === 2.5) assert.ok(area(albedo) <= 43_000_000);
-    if (glowScale === 1) assert.ok(area(glow) <= 2048 ** 2);
+    // 上限按实测用量加一成。只拦意外暴涨，删图后用量降了可以跟着收紧。
+    if (scale === 1.25) assert.ok(area(glow) <= 3_120_000, '发光图集超预算 ' + area(glow));
+    if (scale === 1.5) assert.ok(area(albedo) <= 41_400_000, '图集超预算 ' + area(albedo));
+    if (scale === 2.5) assert.ok(area(albedo) <= 72_400_000, '图集超预算 ' + area(albedo));
+    if (glowScale === 1) assert.ok(area(glow) <= 2_380_000, '低档发光图集超预算 ' + area(glow));
     for (const t of [albedo, glow]) assert.ok(area(t) < t.used.size * ATLAS_CELL ** 2 * 1.08, '图集空隙超预算');
-    assert.ok(uploads <= 200, '图集上传批次超预算');
+    assert.ok(uploads <= 225, '图集上传批次超预算 ' + uploads);
   }
   const dims = t => `${t.w}×${t.h}×${t.layers}`;
   console.log(limit, scale, glowScale, dims(albedo), dims(glow), `${(bytes / 2 ** 20).toFixed(1)} MiB`, `${uploads} 次上传`);

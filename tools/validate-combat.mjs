@@ -1,4 +1,4 @@
-// 固定 60 Hz 复测暂停返回、决死泼墨和第三幕卸甲。支持开发服务和构建预览。
+// 固定 60 Hz 复测暂停返回和决死泼墨。支持开发服务和构建预览。
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
 
@@ -80,49 +80,7 @@ try {
     { ...died, initialDrops: 2, bombs: 0 },
   ]);
 
-  const damage = await page.evaluate(() => {
-    const g = window.__game, w = g.world;
-    function mouthDamage(choice) {
-      g.toTitle();
-      g.onTestStart({ chapter: 3, checkpoint: 'KUN', bossPhase: 3, companions: ['moyuan', 'chiyan'], passives: [], god: true });
-      w.player.missile = 4;
-      w.player.autoFire = true;
-      const move = (code, arrived) => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { code }));
-        for (let i = 0; i < 160 && !arrived(); i++) tick();
-        window.dispatchEvent(new KeyboardEvent('keyup', { code }));
-      };
-      // 展印前就停在中印的位置，仍应等到超时，无印进入下一阶段。
-      if (choice == null) move('ArrowUp', () => w.player.y <= 625);
-      for (let i = 0; i < 720 && w.bossE?.children.length !== 3; i++) tick();
-      const boss = w.bossE;
-      if (!boss?.data.offer) throw Error('未进入鲲的三垣择一阶段');
-      if (choice == null && Math.abs(w.player.y - boss.children[1].y) > 20) throw Error('未提前停在中印');
-      for (const n of boss.children) w.damage(n, 500, n.x, n.y, true, 'purple');
-      for (let i = 0; i < 360; i++) tick();
-      if (boss.data.firstNode != null || boss.children.some(n => n.hp !== n.maxHp)) throw Error('流弹代选');
-      if (choice === 0) {
-        const left = boss.children[0];
-        move('ArrowLeft', () => w.player.x <= left.x);
-        move('ArrowUp', () => w.player.y <= left.y);
-      } else if (choice != null) {
-        const n = boss.children[choice];
-        if (!w.brush.pointerDown(1, n.x, n.y - 120)) throw Error('未能落笔');
-        w.brush.pointerMove(1, n.x, n.y + 120, true);
-      }
-      for (let i = 0; i < 3000 && boss.data.bodyPhase !== 'mouth'; i++) tick();
-      const seals = w.liveEnemies().filter(n => n.data.skySeal != null);
-      if (boss.data.bodyPhase !== 'mouth' || boss.data.firstNode !== choice ||
-          seals.length !== Number(choice != null) || seals[0]?.data.skySeal !== choice ||
-          boss.data.armorBroken !== (choice === 0) || boss.data.suppressed !== (choice === 2)) throw Error('夺印结果异常');
-      const hp = boss.hp;
-      w.damage(boss, 100, boss.x, boss.y, true, 'red');
-      return hp - boss.hp;
-    }
-    return [undefined, 0, 1, 2].map(mouthDamage);
-  });
-  assert.deepEqual(damage, [85, 100, 85, 85]);
-  console.log({ pause: ['KeyX', 'GamepadB'], deaths, damage });
+  console.log({ pause: ['KeyX', 'GamepadB'], deaths });
 } finally {
   await browser.close();
 }
