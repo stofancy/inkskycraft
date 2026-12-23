@@ -2,7 +2,7 @@
 // 它靠风打人：扇一下翅膀，云絮先动，接着整股风把人往后往旁边推，羽刃夹在风里。
 // 玩家往哪边画，那一笔就往哪边刮，近处的羽刃跟着飞，朝上画就送回去扎它自己。
 // 三段：振翅、遮日、断令。最后迎着俯冲把令牌划断，它自己飞走。
-// 骨架在 boss-peng-rig.ts，风在 boss-peng-wind.ts，画法在 art/bosses/peng.ts。
+// 骨架在 boss-peng-rig.ts，风在 boss-peng-wind.ts，画法在 boss-peng-draw.ts。
 import type { G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import type { World } from '../game/world';
@@ -10,7 +10,8 @@ import type { Renderer } from '../gl/renderer';
 import type { Co } from '../core/tasks';
 import { Clock } from '../core/tasks';
 import { RS } from '../gl/ribbons';
-import { PENG_ARENA, drawBlades, drawGale, drawGusts, drawLantern, drawLift, drawPeng, drawSun, drawTufts, drawWash, shadePeng } from '../art/bosses/peng';
+import { BODY_K, PENG_ARENA } from '../art/bosses/peng';
+import { drawBlades, drawGale, drawGusts, drawLantern, drawLift, drawPeng, drawSun, drawTufts, drawWash, shadePeng } from './boss-peng-draw';
 import { Glide, PI, Strokes, TAU, clamp01, mix, shareHealth, slam, smooth, sweep, turn, type BossActor } from './boss-kit';
 import { PengRig, QUILLS } from './boss-peng-rig';
 import { FLUFF, Winds, curve, type Blade } from './boss-peng-wind';
@@ -18,7 +19,7 @@ import { FLUFF, Winds, curve, type Blade } from './boss-peng-wind';
 type Side=-1|1;
 type Point={x:number;y:number};
 const SIDES:readonly Side[]=[-1,1];
-const HOVER=.8, PERCH=342;
+const HOVER=.8, PERCH=300;
 const toward=(v:number,to:number,rate:number,dt:number)=>v+(to-v)*(1-Math.exp(-rate*dt));
 const inside=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
 
@@ -130,11 +131,11 @@ class PengBattle implements BossActor {
   /** 本体和翼上的命中圈跟着骨架走。 */
   private place() {
     const {e,rig}=this;
-    e.x=rig.x; e.y=rig.y; e.angle=rig.angle; e.scaleX=e.scaleY=rig.loom;
+    e.x=rig.x; e.y=rig.y; e.angle=rig.angle; e.scaleX=e.scaleY=rig.loom/BODY_K;
     const c=Math.cos(rig.angle), s=Math.sin(rig.angle);
     for(const n of this.nodes) {
       const q=rig.along(n.side,n.at,36), dx=q.x-rig.x, dy=q.y-rig.y;
-      n.e.offX=(dx*c+dy*s)/rig.loom; n.e.offY=(-dx*s+dy*c)/rig.loom;
+      n.e.offX=(dx*c+dy*s)/e.scaleX; n.e.offY=(-dx*s+dy*c)/e.scaleY;
     }
   }
   private spine():Point[] { const r=this.rig; return [r.out({x:0,y:-60,z:0}),r.out({x:0,y:110,z:0}),r.out({x:0,y:196,z:0})]; }
