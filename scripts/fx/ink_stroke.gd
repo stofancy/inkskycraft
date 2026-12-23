@@ -47,6 +47,7 @@ var _wash: MeshInstance2D
 var _drops: MeshInstance2D
 var _body: MeshInstance2D
 var _look: Array[float] = [1.0, 0.0, 0.0, 0.0, 1.0]
+var _cut := Vector2(-100000.0, 0.0)
 
 
 static func _material(shader: Shader) -> ShaderMaterial:
@@ -135,6 +136,41 @@ func _apply_look() -> void:
 		n.set_instance_shader_parameter(&"total_len", total_len)
 	_body.set_instance_shader_parameter(&"wall", _look[2])
 	_body.set_instance_shader_parameter(&"flash", _look[3])
+	_body.set_instance_shader_parameter(&"cut", _cut)
+
+
+## 斩的刀光。head 是刀口走到的笔程（战场单位，0 在起笔端），glow 是强度 0..1，0 表示关掉。
+func set_cut(head: float, glow: float) -> void:
+	_cut = Vector2(head, glow)
+	_body.set_instance_shader_parameter(&"cut", _cut)
+
+
+## 第 i 个采样点往后 f（0..1）处的笔程。
+func arc_at(i: int, f: float) -> float:
+	var n: int = _arc.size()
+	if n == 0:
+		return 0.0
+	var a: int = clampi(i, 0, n - 1)
+	return lerpf(_arc[a], _arc[mini(a + 1, n - 1)], clampf(f, 0.0, 1.0))
+
+
+## 笔程 s 处的位置和走向。返回 [位置, 单位方向]。
+func point_at(s: float) -> Array:
+	var n: int = _arc.size()
+	if n < 2:
+		return [pts[0] if not pts.is_empty() else Vector2.ZERO, Vector2.RIGHT]
+	var lo: int = 0
+	var hi: int = n - 1
+	while hi - lo > 1:
+		var mid: int = (lo + hi) / 2
+		if _arc[mid] <= s:
+			lo = mid
+		else:
+			hi = mid
+	var seg: float = _arc[hi] - _arc[lo]
+	var d: Vector2 = _path[hi] - _path[lo]
+	var dir: Vector2 = d.normalized() if d != Vector2.ZERO else Vector2.RIGHT
+	return [_path[lo].lerp(_path[hi], clampf((s - _arc[lo]) / maxf(seg, 0.001), 0.0, 1.0)), dir]
 
 
 ## 把这一帧新增的点算进网格。没有变化时什么都不做。

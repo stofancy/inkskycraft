@@ -1,7 +1,7 @@
 class_name Brush
 extends Node2D
-## 执笔：按住画一笔，战场放慢到四分之一。松手时，笔迹扫过的敌机被斩，扫过的敌弹被截断并化成墨矢反击；
-## 够长的一笔留在原地成为墨墙，再挡 1.6 秒敌弹。
+## 执笔：按住画一笔，战场放慢到四分之一。松手时，笔迹扫过的敌弹被截断并化成墨矢反击；一道刀光从起笔端
+## 沿这一笔扫到收笔端，扫到哪架敌机，哪架被斩。够长的一笔留在原地成为墨墙，再挡 1.6 秒敌弹。
 ## 鼠标左键按住拖动即可画；也可以按住 C / L（手柄 X / RB / RT）起笔，用方向键推笔尖，此时自机停住。
 ## 规则与数值自网页版 src/game/brush.ts、riposte.ts 移植。切片里没有做「画圈封印」和连续截弹后的追击。
 
@@ -26,6 +26,16 @@ const GRACE_TIME: float = 0.3
 const GRACE_COOLDOWN: float = 0.9
 ## 一笔满力的伤害。力度按跨度算：原地涂抹只有一成，跨过 72 单位即满力。
 const SLASH_DAMAGE: float = 70.0
+## 斩的刀光沿笔路推进的速度（战场单位每真实秒），和扫完全程用时的上下限。
+const CUT_SPEED: float = 6500.0
+const CUT_MIN_TIME: float = 0.06
+const CUT_MAX_TIME: float = 0.12
+## 刀光扫完后余光熄掉的秒数（真实时间）。
+const CUT_GLOW_TIME: float = 0.26
+## 没有斩到敌机时刀光的强度（斩到时为 1）。
+const CUT_IDLE_POWER: float = 0.4
+## 「斩 ×N」飘字的颜色：朱红。
+const CUT_TEXT_COLOR := Color(1.0, 0.25, 0.1)
 ## 墨矢的伤害与寿命。
 const DART_DAMAGE: float = 13.0
 const DART_LIFE: float = 1.6
@@ -62,6 +72,9 @@ var _samples: PackedVector2Array = PackedVector2Array()
 var _spray_count: int = 0
 var _fading: Array[Dictionary] = []
 var _walls: Array[Dictionary] = []
+## 正在扫的刀光。每项：stroke 笔迹、t 已过的真实秒数、dur 扫完全程的秒数、hits 按笔程排好的敌机、
+## next 下一个要结算的序号、force 力度、count 已斩数、at 最后斩到的位置、power 刀光强度、done 是否已收尾。
+var _cuts: Array[Dictionary] = []
 var _dart_pos := PackedVector2Array()
 var _dart_angle := PackedFloat32Array()
 var _dart_age := PackedFloat32Array()
@@ -203,6 +216,7 @@ func tick(delta: float) -> void:
 			_release()
 	if active:
 		_stroke.refresh()
+	_update_cuts(rdt)
 	_update_fading(rdt)
 	_update_walls(delta)
 	_update_darts(delta)
@@ -302,27 +316,26 @@ func _resolve(stroke: InkStroke) -> void:
 	if player.alive and span >= GRACE_SPAN and _grace_cd <= 0.0:
 		_grace_cd = GRACE_COOLDOWN
 		player.invuln = maxf(player.invuln, GRACE_TIME)
-	# 斩：整段笔迹扫过的敌机各受一次伤害，力度按这一笔的跨度算。
+	# 斩：一道刀光从起笔端沿这一笔扫到收笔端，扫到哪架敌机，哪架才受伤（见 _update_cuts）。
+	# 这里先把笔迹够得着的敌机按笔程排好；力度按这一笔的跨度算。
 	var force: float = clampf((span - 24.0) / 48.0, 0.1, 1.0)
 	force *= force
-	var slashed: int = 0
+	var hits: Array[Dictionary] = []
 	var reach_box: Rect2 = box.grow(HALF_W + 40.0)
-	for e: Enemy in stage.enemies.duplicate():
+	for e: Enemy in stage.enemies:
 		if not e.alive or not e.hittable or not reach_box.has_point(e.position):
 			continue
-		var hit: Array = _closest_on(pts, e.position)
-		var at: Vector2 = hit[0]
-		if at.distance_to(e.position) > e.radius + HALF_W:
+		var hit: Dictionary = _closest_on(pts, e.position)
+		if (hit["at"] as Vector2).distance_to(e.position) > e.radius + HALF_W:
 			continue
-		Fx.slash_hit(e.position, hit[1], force)
-		e.hurt(SLASH_DAMAGE * force, at, &"slash")
-		if force >= 0.15:
-			slashed += 1
-	if slashed > 0:
-		Audio.play(&"slash", 1.0, pts[pts.size() - 1].x)
-		Clock.hit_stop(0.07, 0.05)
-		Fx.shake(0.3 + 0.08 * float(mini(slashed, 4)))
-		Fx.popup(pts[pts.size() - 1] + Vector2(0.0, -34.0), "斩 ×%d" % slashed)
+		hits.append({"s": stroke.arc_at(int(hit["i"]), float(hit["f"])), "enemy": e, "dir": hit["dir"]})
+	hits.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["s"]) < float(b["s"]))
+	var power: float = CUT_IDLE_POWER if hits.is_empty() else 1.0
+	_cuts.append({
+		"stroke": stroke, "t": 0.0, "dur": clampf(stroke.total_len / CUT_SPEED, CUT_MIN_TIME, CUT_MAX_TIME),
+		"hits": hits, "next": 0, "force": force, "count": 0, "at": pts[pts.size() - 1], "power": power, "done": false,
+	})
+	stroke.set_cut(0.0, power)
 	# 断：笔迹扫过的敌弹化成墨矢。
 	var cut: Array = stage.bullets.cancel_polyline(pts, HALF_W, box)
 	_catch(cut)
@@ -337,10 +350,11 @@ func _resolve(stroke: InkStroke) -> void:
 		_fading.append({"stroke": stroke, "t": 0.0, "wall": false})
 
 
-## 折线上离 p 最近的点，以及该处的走向。
-func _closest_on(pts: PackedVector2Array, p: Vector2) -> Array:
+## 折线上离 p 最近的点。返回 {at 该点, dir 该处走向, i 所在线段的起点序号, f 在线段上的位置 0..1}。
+func _closest_on(pts: PackedVector2Array, p: Vector2) -> Dictionary:
 	var best: Vector2 = pts[0]
 	var best_d: float = INF
+	var best_i: int = 0
 	var dir: Vector2 = Vector2.RIGHT
 	for i: int in range(pts.size() - 1):
 		var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1])
@@ -348,8 +362,76 @@ func _closest_on(pts: PackedVector2Array, p: Vector2) -> Array:
 		if d < best_d:
 			best_d = d
 			best = q
+			best_i = i
 			dir = pts[i + 1] - pts[i]
-	return [best, dir.normalized() if dir != Vector2.ZERO else Vector2.RIGHT]
+	var seg: float = dir.length()
+	var f: float = best.distance_to(pts[best_i]) / seg if seg > 0.0001 else 0.0
+	return {"at": best, "dir": dir / seg if seg > 0.0001 else Vector2.RIGHT, "i": best_i, "f": f}
+
+
+## 推进正在扫的刀光（真实时间，不受慢镜和顿帧影响）：刀口走到哪架敌机，哪架受伤；扫完后余光渐熄。
+func _update_cuts(rdt: float) -> void:
+	if _cuts.is_empty():
+		return
+	var keep: Array[Dictionary] = []
+	for c: Dictionary in _cuts:
+		var stroke: InkStroke = c["stroke"]
+		var hits: Array = c["hits"]
+		var alive_stroke: bool = is_instance_valid(stroke) and not stroke.is_queued_for_deletion()
+		var before: float = float(c["t"])
+		var t: float = before + rdt
+		var dur: float = float(c["dur"])
+		c["t"] = t
+		# 笔迹已经不在了（被顶掉或清场）：没扫到的敌机照样结算，不吞伤害。
+		var head: float = stroke.total_len * minf(t / dur, 1.0) if alive_stroke else INF
+		var i: int = int(c["next"])
+		while i < hits.size() and (t >= dur or float(hits[i]["s"]) <= head):
+			_cut_hit(c, hits[i])
+			i += 1
+		c["next"] = i
+		if alive_stroke and t < dur:
+			stroke.set_cut(head, float(c["power"]))
+			# 刀口沿途甩出的火星。
+			var from: float = stroke.total_len * minf(before / dur, 1.0)
+			for k: int in range(3):
+				var at: Array = stroke.point_at(lerpf(from, head, (float(k) + randf()) / 3.0))
+				Fx.slash_trail(at[0], at[1], float(c["power"]))
+			keep.append(c)
+			continue
+		if not bool(c["done"]):
+			c["done"] = true
+			if int(c["count"]) > 0:
+				# 飘字冒在最后斩到的那架敌机上方（收笔处有笔尖挡着）。
+				Fx.popup((c["at"] as Vector2) + Vector2(0.0, -52.0), "斩 ×%d" % int(c["count"]), CUT_TEXT_COLOR)
+		if not alive_stroke:
+			continue
+		var g: float = 1.0 - (t - dur) / CUT_GLOW_TIME
+		if g <= 0.0:
+			stroke.set_cut(-100000.0, 0.0)
+			continue
+		# 刀口冲出收笔端之后继续往前走，白热的那一截随之离开笔迹，只剩朱红的余光。
+		stroke.set_cut(stroke.total_len + (t - dur) * CUT_SPEED, float(c["power"]) * g * g)
+		keep.append(c)
+	_cuts = keep
+
+
+## 刀口扫到一架敌机。
+func _cut_hit(c: Dictionary, h: Dictionary) -> void:
+	var e: Enemy = h["enemy"]
+	if not is_instance_valid(e) or not e.alive:
+		return
+	var force: float = float(c["force"])
+	Fx.slash_hit(e.position, h["dir"], force)
+	e.hurt(SLASH_DAMAGE * force, e.position, &"slash")
+	if force < 0.15:
+		return
+	c["count"] = int(c["count"]) + 1
+	c["at"] = e.position
+	if int(c["count"]) == 1:
+		Audio.play(&"slash", 1.0, e.position.x)
+	# 每斩到一架顿一下：刀光是按真实时间扫的，所以顿帧里能看到它一架一架扫过去。
+	Clock.hit_stop(0.06, 0.05)
+	Fx.shake(0.24)
 
 
 ## 截下一批敌弹：每颗化成一支墨矢。cut 的格式是 [位置, 颜色, 位置, 颜色, ...]。
@@ -552,6 +634,7 @@ func clear_all() -> void:
 	for c: Node in _strokes_root.get_children():
 		c.queue_free()
 	_stroke = null
+	_cuts.clear()
 	_fading.clear()
 	_walls.clear()
 	_dart_pos.clear()

@@ -19,6 +19,8 @@ const SIZES: Dictionary = {
 	&"m": {"r": 64.0, "life": 0.95, "fire": 10, "sparks": 26, "embers": 30, "ink": 46, "debris": 22, "smoke": 5, "wave": 150.0, "push": 12.0, "light": 300.0, "shake": 0.42, "stop": 0.045},
 	&"l": {"r": 121.0, "life": 1.4, "fire": 16, "sparks": 44, "embers": 54, "ink": 84, "debris": 40, "smoke": 8, "wave": 250.0, "push": 18.0, "light": 440.0, "shake": 0.9, "stop": 0.16},
 }
+## 贴地的墨痕往屏幕下方退的速度（像素每秒），与山水滚动的表观速度一致（实测约 60～75）。
+const GROUND_DRIFT: float = 66.0
 
 var _camera: Camera2D = null
 var _world: Node2D = null
@@ -35,6 +37,8 @@ var _popups: Node2D = null
 var _waves: Array[Dictionary] = []
 var _flash: float = 0.0
 var _flash_color: Color = Color(1.0, 0.95, 0.85)
+var _stain: float = 0.0
+var _stain_color: Color = Color(1.0, 0.2, 0.1)
 var _aberration: float = 0.0
 var _lights: Array[PointLight2D] = []
 var _light_left: PackedFloat32Array = PackedFloat32Array()
@@ -112,6 +116,7 @@ func bind_bg(bg: Node3D) -> void:
 func clear() -> void:
 	_trauma = 0.0
 	_flash = 0.0
+	_stain = 0.0
 	_aberration = 0.0
 	_waves.clear()
 	if _camera != null:
@@ -143,6 +148,7 @@ func _process(delta: float) -> void:
 	var z: float = 1.0 + 0.028 * Clock.slow_amount
 	_camera.zoom = Vector2(z, z)
 	_flash = maxf(0.0, _flash - 3.2 * rdt)
+	_stain = maxf(0.0, _stain - 1.9 * rdt)
 	_aberration = maxf(0.0, _aberration - 2.5 * rdt)
 	# 冲击波按战场时间走，慢镜里一起变慢。
 	var i: int = 0
@@ -166,7 +172,7 @@ func _process(delta: float) -> void:
 func _update_post() -> void:
 	if _post == null:
 		return
-	var on: bool = _active() or Clock.slow_amount > 0.001 or not _waves.is_empty() or _flash > 0.001
+	var on: bool = _active() or Clock.slow_amount > 0.001 or not _waves.is_empty() or _flash > 0.001 or _stain > 0.001
 	_post.visible = on
 	if not on:
 		return
@@ -195,6 +201,8 @@ func _update_post() -> void:
 	_post_mat.set_shader_parameter(&"ink_mode", Clock.slow_amount)
 	_post_mat.set_shader_parameter(&"flash", _flash)
 	_post_mat.set_shader_parameter(&"flash_color", Vector3(_flash_color.r, _flash_color.g, _flash_color.b))
+	_post_mat.set_shader_parameter(&"stain", _stain)
+	_post_mat.set_shader_parameter(&"stain_color", Vector3(_stain_color.r, _stain_color.g, _stain_color.b))
 	_post_mat.set_shader_parameter(&"aberration", 0.0 if _aberration <= 0.0 else 0.0015 + _aberration * 0.012)
 
 
@@ -218,6 +226,12 @@ func screen_flash(amount: float, color: Color = Color(1.0, 0.95, 0.85)) -> void:
 	_flash_color = color
 
 
+## 整幅画面染一下色再褪掉（自机坠毁时染朱红）。按画面原来的明暗染，不是盖一层亮色。
+func screen_stain(amount: float, color: Color) -> void:
+	_stain = maxf(_stain, amount)
+	_stain_color = color
+
+
 ## 给附近的机体打一下光（二维点光源，吃法线贴图），同时给山水打一下光（三维点光源）。
 func light(pos: Vector2, color: Color, radius: float, energy: float, seconds: float) -> void:
 	var slot: int = 0
@@ -235,7 +249,7 @@ func light(pos: Vector2, color: Color, radius: float, energy: float, seconds: fl
 		_light_span[slot] = seconds
 		_light_peak[slot] = energy
 	if _bg != null and is_instance_valid(_bg):
-		_bg.call(&"flash_light", pos, color, radius * 1.5, energy * 4.0, seconds * 1.3)
+		_bg.call(&"flash_light", pos, color, radius * 1.5, energy * 2.2, seconds * 1.3)
 
 
 func _emit(pool_name: StringName, pos: Vector2, vel: Vector2 = Vector2.ZERO) -> void:
@@ -325,8 +339,8 @@ func graze(pos: Vector2) -> void:
 ## 自机坠毁。
 func player_death(pos: Vector2) -> void:
 	explode(pos, &"l", &"death")
-	screen_flash(0.42, Color(1.0, 0.24, 0.12))
-	_aberration = 1.0
+	screen_stain(0.7, Color(1.0, 0.2, 0.1))
+	_aberration = 0.4
 
 
 ## 起笔：笔尖落下的那一下。
@@ -353,13 +367,25 @@ func slash_hit(pos: Vector2, dir: Vector2, force: float) -> void:
 		return
 	var parts: Dictionary = _slash_parts()
 	_spawn(_ground, pos, parts["ground"], 1.4)
-	_spawn(_top, pos, parts["air"], 0.5, dir.angle())
+	_spawn(_top, pos, parts["air"], 0.3, dir.angle())
+	# 火星大多顺着刀的去向喷出去，少数向两侧崩开。
 	var side := Vector2(-dir.y, dir.x)
-	for i: int in range(int(round(4.0 + 8.0 * force))):
-		var sgn: float = -1.0 if i % 2 == 0 else 1.0
-		_emit(&"slash_spark", pos, (side * sgn).rotated(randf_range(-0.7, 0.7)) * randf_range(200.0, 620.0) + dir * randf_range(-120.0, 220.0))
+	for i: int in range(int(round(5.0 + 9.0 * force))):
+		if i % 3 == 0:
+			var sgn: float = -1.0 if (i / 3) % 2 == 0 else 1.0
+			_emit(&"slash_spark", pos, (side * sgn).rotated(randf_range(-0.5, 0.5)) * randf_range(180.0, 520.0))
+		else:
+			_emit(&"slash_spark", pos, dir.rotated(randf_range(-0.42, 0.42)) * randf_range(320.0, 980.0))
 	wave(pos, 90.0, 6.0 * force, 0.28)
 	light(pos, Color(1.0, 0.35, 0.18), 230.0, 1.2 + 1.0 * force, 0.3)
+
+
+## 斩的刀口沿笔路扫过时甩出的火星。dir 是刀口的去向，power 是刀光强度 0..1。
+func slash_trail(pos: Vector2, dir: Vector2, power: float) -> void:
+	if not _active() or randf() > power:
+		return
+	var side := Vector2(-dir.y, dir.x) * (1.0 if randf() < 0.5 else -1.0)
+	_emit(&"slash_spark", pos, side.rotated(randf_range(-0.5, 0.5)) * randf_range(90.0, 300.0) - dir * randf_range(0.0, 160.0))
 
 
 ## 反击墨矢命中敌机。
@@ -377,9 +403,9 @@ func popup(pos: Vector2, text: String, color: Color = Color(0.98, 0.80, 0.42)) -
 		return
 	if _popup_settings == null:
 		_popup_settings = LabelSettings.new()
-		_popup_settings.font_size = 34
-		_popup_settings.outline_size = 8
-		_popup_settings.outline_color = Color(0.05, 0.04, 0.035, 0.92)
+		_popup_settings.font_size = 36
+		_popup_settings.outline_size = 6
+		_popup_settings.outline_color = Color(0.05, 0.04, 0.035, 0.9)
 	var label := Label.new()
 	label.text = text
 	label.label_settings = _popup_settings
@@ -388,13 +414,14 @@ func popup(pos: Vector2, text: String, color: Color = Color(0.98, 0.80, 0.42)) -
 	label.size = Vector2(240.0, 48.0)
 	label.pivot_offset = Vector2(120.0, 24.0)
 	label.position = Vector2(clampf(pos.x, 110.0, Game.PLAY_W - 110.0), clampf(pos.y, 70.0, Game.PLAY_H - 70.0)) - Vector2(120.0, 24.0)
-	label.scale = Vector2(1.35, 1.35)
+	label.scale = Vector2(1.7, 1.7)
 	_popups.add_child(label)
+	# 砸出来、稍停、向上淡掉，一共半秒多，不在战场上久留。
 	var tw: Tween = label.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(label, ^"scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(label, ^"position:y", label.position.y - 34.0, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(label, ^"modulate:a", 0.0, 0.3).set_delay(0.6)
+	tw.tween_property(label, ^"scale", Vector2.ONE, 0.11).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(label, ^"position:y", label.position.y - 26.0, 0.56).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(label, ^"modulate:a", 0.0, 0.22).set_delay(0.34)
 	tw.chain().tween_callback(label.queue_free)
 
 
@@ -413,44 +440,43 @@ func _explosion_parts(size: StringName) -> Dictionary:
 	var k: float = sqrt(r / 64.0)
 	var sq: Texture2D = FxKit.square()
 	var ground: Array = [
-		# 泼墨：一滩墨连同甩出的墨指。
-		[1, life * 2.0, FxKit.motion({"size": [r * 4.6, r * 4.6], "angle": [0.0, 360.0]}),
-			FxKit.look(FxKit.SPLAT, {"opacity": 0.78, "fingers": 9.0 + 4.0 * k}), sq],
+		# 溅墨：泼在下面的一滩墨，跟着地面往后退。
+		[1, life * 2.0, FxKit.motion({"size": [r * 4.4, r * 4.4], "drift": [GROUND_DRIFT, GROUND_DRIFT]}),
+			FxKit.look(FxKit.BLOT, {}), sq],
 		# 墨滴：四散飞出，落定后被纸吸干。
 		[int(s["ink"]), life * 1.25, FxKit.motion({"vel": [110.0 * k, 560.0 * k], "damp": [420.0, 900.0], "size": [3.0, 10.0 * k],
-			"scale_curve": [[0.0, 1.0], [0.7, 0.9], [1.0, 0.35]], "radius": r * 0.3, "life_rand": 0.45, "align": true, "stretch": [520.0, 2.6]}),
+			"scale_curve": [[0.0, 1.0], [0.7, 0.9], [1.0, 0.35]], "radius": r * 0.3, "life_rand": 0.45, "align": true, "stretch": [520.0, 2.6],
+			"drift": [GROUND_DRIFT, GROUND_DRIFT]}),
 			FxKit.look(FxKit.P_INK, {}), sq],
 	]
 	var air: Array = [
-		# 墨烟：火散之后留在原地的一层淡墨。
-		[int(s["smoke"]), life * 1.7, FxKit.motion({"vel": [10.0 * k, 60.0 * k], "damp": [20.0, 60.0], "size": [r * 1.6, r * 2.6],
-			"scale_curve": [[0.0, 0.55], [0.3, 0.9], [1.0, 1.25]], "angle": [0.0, 360.0], "spin": [-40.0, 40.0], "radius": r * 0.4, "life_rand": 0.3}),
-			FxKit.look(FxKit.P_SMOKE, {"opacity": 0.26}), sq],
-		# 碎片：纸片和铜片，翻滚着落下去。
-		[int(s["debris"]), life * 1.35, FxKit.motion({"vel": [120.0 * k, 600.0 * k], "damp": [260.0, 520.0], "size": [6.0, 14.0 * k],
-			"scale_curve": [[0.0, 1.0], [0.25, 0.95], [1.0, 0.3]], "angle": [0.0, 360.0], "spin": [-420.0, 420.0], "radius": r * 0.35, "life_rand": 0.4,
-			"gravity": Vector2(0.0, 60.0)}),
-			FxKit.look(FxKit.P_DEBRIS, {}), sq],
-		# 火：一簇火团向外翻开，白热 → 橙红 → 暗红 → 墨烟。
+		# 墨烟：火熄之后飘走的几缕淡墨。
+		[int(s["smoke"]), life * 1.6, FxKit.motion({"vel": [10.0 * k, 60.0 * k], "damp": [20.0, 60.0], "size": [r * 1.6, r * 2.6],
+			"scale_curve": [[0.0, 0.55], [0.3, 0.9], [1.0, 1.25]], "radius": r * 0.5, "life_rand": 0.3, "drift": [30.0, 52.0]}),
+			FxKit.look(FxKit.P_SMOKE, {"opacity": 0.5}), sq],
+		# 火：一簇火团向外翻开，白热 → 橙 → 从边上烧黑 → 墨烟。
 		[int(s["fire"]), life, FxKit.motion({"vel": [50.0 * k, 330.0 * k], "damp": [520.0, 980.0], "size": [r * 1.3, r * 2.15],
-			"scale_curve": [[0.0, 0.42], [0.14, 0.96], [1.0, 1.28]], "angle": [0.0, 360.0], "spin": [-70.0, 70.0], "radius": r * 0.26, "life_rand": 0.3}),
+			"scale_curve": [[0.0, 0.42], [0.14, 0.96], [1.0, 1.28]], "radius": r * 0.26, "life_rand": 0.3, "drift": [26.0, 46.0]}),
 			FxKit.look(FxKit.P_FIRE, {"cool": 1.0 / sqrt(k), "soot": 0.82}), sq],
-		# 余烬：飞出去以后慢慢飘、明灭的小火点。
-		[int(s["embers"]), life * 1.5, FxKit.motion({"vel": [90.0 * k, 520.0 * k], "damp": [260.0, 520.0], "size": [3.0, 6.5],
-			"scale_curve": [[0.0, 1.0], [0.6, 0.8], [1.0, 0.2]], "radius": r * 0.4, "life_rand": 0.5, "gravity": Vector2(0.0, -26.0), "turbulence": [1.4, 5.0]}),
-			FxKit.look(FxKit.P_GLOW, {"col_a": Vector3(3.2, 1.9, 0.6), "col_b": Vector3(2.4, 0.62, 0.08), "col_c": Vector3(0.7, 0.05, 0.01),
-				"mid": 0.4, "body": 0.85, "fade_out": 0.45, "flicker": 0.55}), sq],
+		# 余烬：飞散的火屑，被风带偏、往下飘，忽明忽暗，随火一起熄。
+		[int(s["embers"]), life * 1.15, FxKit.motion({"vel": [70.0 * k, 520.0 * k], "damp": [150.0, 420.0], "size": [3.0, 7.0],
+			"scale_curve": [[0.0, 1.0], [0.6, 0.85], [1.0, 0.35]], "angle": [0.0, 360.0], "spin": [-300.0, 300.0], "radius": r * 0.4, "life_rand": 0.5,
+			"turbulence": [2.0, 3.0], "turb_influence": [0.05, 0.3], "drift": [30.0, 110.0]}),
+			FxKit.look(FxKit.P_EMBER, {}), sq],
 		# 火星：拖成一道、很快熄灭。
 		[int(s["sparks"]), 0.36 + 0.16 * k, FxKit.motion({"vel": [380.0 * k, 1250.0 * k], "damp": [900.0, 1900.0], "size": [2.4, 4.0 * k], "base": 4.0,
 			"scale_curve": [[0.0, 1.0], [0.5, 0.8], [1.0, 0.15]], "radius": r * 0.25, "life_rand": 0.4, "align": true, "stretch": [1100.0, 2.4]}),
 			FxKit.look(FxKit.P_GLOW, {"col_a": Vector3(3.6, 3.0, 2.0), "col_b": Vector3(3.0, 1.2, 0.2), "col_c": Vector3(1.2, 0.12, 0.02),
 				"mid": 0.45, "body": 0.8, "streak": 1.0, "fade_out": 0.5}), FxKit.streak()],
-		# 冲击环：一圈带飞白的细墨线。
-		[1, 0.30 + 0.22 * life, FxKit.motion({"size": [float(s["wave"]) * 2.0, float(s["wave"]) * 2.0], "angle": [0.0, 360.0]}),
-			FxKit.look(FxKit.RING, {"width": 0.026, "ink_strength": 0.5, "hot_strength": 0.9}), sq],
-		# 闪光。
-		[1, 0.13 + 0.05 * k, FxKit.motion({"size": [r * 5.2, r * 5.2], "angle": [0.0, 360.0]}),
-			FxKit.look(FxKit.FLASH, {"tint": Vector3(3.0, 2.3, 1.3), "rays": 6.0}), sq],
+		# 冲击的一瞥：几段断开的飞白。
+		[1, 0.16 + 0.08 * life, FxKit.motion({"size": [r * 4.0, r * 4.0]}), FxKit.look(FxKit.GUST, {}), sq],
+		# 爆闪：一两帧的星形火芒。
+		[1, 0.07 + 0.02 * k, FxKit.motion({"size": [r * 4.4, r * 4.4]}), FxKit.look(FxKit.BLAZE, {}), sq],
+		# 碎片：纸片和铜片，翻滚着落下去。画在火和爆闪之上，炸开那一格就看得出机体碎了。
+		[int(s["debris"]), life * 1.35, FxKit.motion({"vel": [120.0 * k, 600.0 * k], "damp": [260.0, 520.0], "size": [6.0, 14.0 * k],
+			"scale_curve": [[0.0, 1.0], [0.25, 0.95], [1.0, 0.3]], "angle": [0.0, 360.0], "spin": [-420.0, 420.0], "radius": r * 0.45, "life_rand": 0.4,
+			"drift": [40.0, 120.0]}),
+			FxKit.look(FxKit.P_DEBRIS, {}), sq],
 	]
 	_parts[key] = {"ground": ground, "air": air}
 	return _parts[key]
@@ -466,10 +492,10 @@ func _slash_parts() -> Dictionary:
 			FxKit.look(FxKit.SPLAT, {"opacity": 0.62, "fingers": 13.0}), sq],
 	]
 	var air: Array = [
-		# 刀光：沿笔画走向的一道。
-		[1, 0.22, FxKit.motion({"size": [340.0, 340.0]}), FxKit.look(FxKit.SLASH, {}), sq],
-		[1, 0.11, FxKit.motion({"size": [150.0, 150.0], "angle": [0.0, 360.0]}),
-			FxKit.look(FxKit.FLASH, {"tint": Vector3(3.2, 1.7, 1.0), "rays": 4.0}), sq],
+		# 斩口迸出的一道短亮线，顺着刀的去向。长的那道刀光画在笔迹本身上（见 stroke_body.gdshader）。
+		[1, 0.12, FxKit.motion({"size": [150.0, 150.0]}), FxKit.look(FxKit.SLASH, {"thick": 0.06}), sq],
+		[1, 0.09, FxKit.motion({"size": [96.0, 96.0], "angle": [0.0, 360.0]}),
+			FxKit.look(FxKit.FLASH, {"tint": Vector3(3.2, 1.5, 0.8), "rays": 4.0}), sq],
 	]
 	_parts[&"slash"] = {"ground": ground, "air": air}
 	return _parts[&"slash"]

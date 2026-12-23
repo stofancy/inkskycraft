@@ -3,7 +3,7 @@ render_mode unshaded, blend_disabled;
 // 战场整幅画面的后处理，画在战场所有内容之上、泛光之前：
 //   1. 冲击波：爆炸处一圈向外扩开的折射，把背景和敌机一起推歪再弹回。
 //   2. 执笔：画面褪成水墨（保留朱红），四周压暗并泛一点赭红。
-//   3. 全屏闪光、受创时的色散、四角暗角。
+//   3. 全屏闪光、受创时整幅染朱红和色散、四角暗角。
 // 读的是引擎提供的屏幕贴图（线性 HDR），输出仍是 HDR，后面的泛光照常生效。
 
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
@@ -19,6 +19,9 @@ uniform int wave_count = 0;
 uniform float ink_mode = 0.0;
 uniform vec3 flash_color = vec3(1.0, 0.95, 0.85);
 uniform float flash = 0.0;
+// 整幅染色（自机坠毁时染朱红）：按原来的明暗换成这个颜色的深浅。
+uniform vec3 stain_color = vec3(1.0, 0.2, 0.1);
+uniform float stain = 0.0;
 // 色散强度。
 uniform float aberration = 0.0;
 // 暗角强度。
@@ -54,6 +57,11 @@ void fragment() {
 		vec3 tone = mix(vec3(0.02, 0.018, 0.016), vec3(0.93, 0.88, 0.78), smoothstep(0.0, 1.0, pow(max(lum, 0.0), 0.8)));
 		vec3 keep = mix(tone, col, smoothstep(0.35, 0.8, redness));
 		col = mix(col, keep, ink_mode * 0.88);
+	}
+	if (stain > 0.0005) {
+		// 亮处成朱红，暗处成深赭；直接加一层红的话，淡底会发粉。
+		float l2 = dot(min(col, vec3(1.5)), vec3(0.2126, 0.7152, 0.0722));
+		col = mix(col, stain_color * (0.16 + 1.05 * l2), stain);
 	}
 	col += flash_color * flash;
 	col *= 1.0 - (vignette + ink_mode * 0.22) * edge;
