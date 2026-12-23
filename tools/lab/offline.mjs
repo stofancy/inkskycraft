@@ -13,6 +13,9 @@ const types = { '.png': 'image/png', '.webp': 'image/webp', '.ogg': 'audio/ogg',
 // 只读源码中登记的分镜、录音和固定素材。验包不构建游戏，也不执行待验 HTML。
 export async function offlineFiles() {
   const { runnerImport } = await import('vite');
+  // 首领分件会带进渲染模块，载入时要读 WebGL 常量。
+  globalThis.WebGL2RenderingContext ??= {};
+  globalThis.matchMedia ??= () => ({ matches: false });
   const load = async path => (await runnerImport(path, { root, configFile: false, mode: 'offline', logLevel: 'error' })).module;
   const { MANTRA_ART } = await load('/src/art/mantra.ts');
   const { ALL_SPRITES } = await load('/src/art/index.ts');
