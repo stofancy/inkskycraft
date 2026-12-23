@@ -61,7 +61,9 @@ class PengBattle implements BossActor {
   private answered?:{angle:number;pts:number[]};
   private lanterns:{x:number;y:number;to:number;at:number;size:number}[]=[];
   private hidden=false;
-  truce=false;
+  private quiet=false;
+  /** 最后一段的血打空就停火，不等演出开始。 */
+  get truce() { return this.quiet || this.stage>=3 && this.e.hp<=0; }
   /** 收场时驮上来的天城，和天光转暖到几分。 */
   private city?:{x:number;y:number;scale:number;lamps:number[]};
   private carrying=false;
@@ -739,7 +741,7 @@ class PengBattle implements BossActor {
     const {w,g,rig,want,sun,winds}=this, p=w.player;
     this.stage=3; this.armed(false);
     // 从这里起停火，泼墨和招式也收住，手里只留一支笔。
-    this.truce=true;
+    this.quiet=true;
     winds.clear(); w.clearBullets(true); this.reset(); this.biting=false; this.cracks=3;
     // 爬回太阳里去。
     w.music(null,1.1);
@@ -788,7 +790,7 @@ class PengBattle implements BossActor {
       if(q>.55 && !w.brush.active && (waited+=real)>6) {
         // 一直没动手，小满自己划下去。
         const b=rig.brow, pts:number[]=[];
-        for(let i=0;i<=14;i++) pts.push(b.x-210+30*i,b.y+58-8*i);
+        for(let i=0;i<=14;i++) pts.push(b.x-210+30*i,b.y+140-20*i);
         this.answer(pts);
       }
     }
@@ -855,7 +857,7 @@ class PengBattle implements BossActor {
         yield;
       }
     }.bind(this);
-    this.armed(false); w.stageSealed=true; this.truce=true;
+    this.armed(false); w.stageSealed=true; this.quiet=true;
     this.winds.clear(); this.reset(); this.biting=false; this.dusk=this.heat=this.stage=0; this.hidden=true;
     const {sun}=this, sx=sun.x, sy=sun.y;
     yield* step(this.over(.9));
