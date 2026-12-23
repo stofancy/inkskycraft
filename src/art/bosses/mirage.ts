@@ -7,10 +7,11 @@ export const LAGOON=art('arena'), HARBOR=art('under');
 
 export const MIRAGE_PARTS: SpriteDef[] = [
   { id:'boss-mirage-spirit', w:340, h:290, radius:74, image:art('spirit') },
-  { id:'boss-mirage-calm', w:340, h:290, image:art('calm') },
+  // 只在收场和鳍、盖子上用，占小一点。
+  { id:'boss-mirage-calm', w:204, h:174, image:art('calm') },
   { id:'boss-mirage-mane', w:128, h:256, image:art('mane') },
   { id:'boss-mirage-valve', w:700, h:468, image:art('valve') },
-  { id:'boss-mirage-back', w:700, h:469, image:art('shellback') },
+  { id:'boss-mirage-back', w:350, h:234.5, image:art('shellback') },
   { id:'boss-mirage-pearl', w:112, h:112, radius:50, image:art('pearl') },
   { id:'boss-mirage-tower', w:248, h:270, image:art('tower') },
   { id:'boss-mirage-boat', w:240, h:146, image:art('boat') },

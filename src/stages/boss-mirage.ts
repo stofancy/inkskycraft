@@ -954,7 +954,7 @@ export class MirageBattle implements BossActor {
   private *bursting():Co {
     const {w,sea}=this, from=this.phi;
     this.ready=false; this.arm(false); this.busy=true;
-    sea.sink('coral'); sea.waves.length=0; w.clearBullets(true);
+    sea.sink(); sea.waves.length=0; w.clearBullets(true);
     if(sea.pearl) { sea.pearl.state='held'; sea.pearl.arc=undefined; sea.pearl.spat=false; }
     const c0=this.crack, d0=this.dusk;
     let creak=0;
