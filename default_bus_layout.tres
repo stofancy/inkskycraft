@@ -1,7 +1,7 @@
 [gd_resource type="AudioBusLayout" format=3]
 
 [sub_resource type="AudioEffectHardLimiter" id="limiter"]
-ceiling_db = -1.0
+ceiling_db = -1.5
 
 [sub_resource type="AudioEffectLowPassFilter" id="music_lowpass"]
 cutoff_hz = 20000.0

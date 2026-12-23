@@ -3,36 +3,39 @@ extends Node
 ## 总线在 default_bus_layout.tres：Master（限幅器）、Music（低通）、SFX、
 ## SfxL2/L1/R1/R2（左右声像，送 SFX）、Brush（运笔低通，送 SFX）。
 ##
-## 响度表。用 ffmpeg 的 volumedetect 和 ebur128 量的源文件：峰值 dBFS，M 为瞬时响度最大值（LUFS，
-## 短于 400 毫秒的声音在 M 上会偏低，这类声音同时参照了平均音量 mean）。默认音量是播放时再加的分贝。
-## 名字          文件                    时长秒  峰值           M               默认音量 dB
-## (配乐 stage1) stage1                  149.95  -2.9           -11.8 (整曲 -17.6)  -6.5
-## shot          shot_red_1..4           0.14    -10.6..-5.3    -29.5..-22.9     -12   (mean -27..-20)
-## hit           hit_1..4                0.17    -4.7..-3.4     -20.9..-18.7     -9    (mean -17.5..-15.5)
-## explode_s     explode_s_1..4          0.54    -5.7..-4.9     -18.4..-17.4     -3
-## explode_m     explode_m_1..3          0.87    -4.9..-4.4     -16.4..-15.1      0
-## explode_l     explode_l_1..3          1.32    -5.6..-4.7     -16.2..-15.2     +2
-## player_hit    fracture_1..2           0.99    -4.4..-3.9     -14.5             0    (音高 0.92)
-##               + explode_l_1..3        1.32    -5.6..-4.7     -16.2..-15.2     -3    (音高 0.85)
-## brush_start   brush_start_1..2        0.34    -7.4           -20.9..-19.6     -1
-##               + bullet_time_1         0.63    -9.4           -22.4            -5
-## brush_release brush_release_1..2      0.39    -7.3..-6.9     -20.7..-20.2     -1
-## slash         slash_1..3              0.49    -7.0..-6.8     -22.6..-21.7     +3
-## ricochet      ricochet_1..4           0.34    -8.6..-7.2     -23.3..-22.1     -4
-## graze         graze_1..3              0.21    -11.5..-10.5   -30.2..-27.3     -2
-## menu_move     menu_move_1..2          0.15    -9.9..-9.7     -28.5..-27.8     +1
-## menu_select   menu_ok_1               0.82    -9.0           -26.0            +3
-## menu_back     menu_back_1             0.51    -11.7          -26.4            +2
-## warning       warning_1               1.96    -5.6           -18.1            +1
-## clear         extend_1（筝扫弦）      1.17    -8.1           -21.4            +4
-## (运笔循环)    brush_loop_1            1.67    -10.9          -23.2            线性 0.52*sqrt(p)
+## 响度表。12-23 用 tools/mix.sh 把整局实战逐帧录下来、用 tools/mix_measure.py 量的，改了音量要重录重量。
+## 「源」两列量的是素材本身（单声道素材在引擎里左右两边各放一份，按这个量）：峰值 dBFS、最响 100 毫秒的响度。
+## 「局内」是加上默认音量后在混音里的响度，「比配乐」是它比当时配乐高多少（中位数，两局实战的范围）。
+## 响度都过 K 计权，和 LUFS 同一把尺子。默认音量是播放时再加的分贝。
+## 名字          文件                    时长秒  源峰值         源响度         默认音量     局内响度  比配乐
+## (配乐 stage1) stage1                  149.95  -2.9           整曲 -17.6     -1.5         -21       —
+## shot          shot_red_1..4           0.14    -10.5..-5.2    -20.5..-13.9   -12          -25.4     -5.2..-2.6
+## hit           hit_1..4                0.17    -4.7..-3.4     -12.0..-9.7    -8           -17.7     +2.4..+5.2
+## explode_s     explode_s_1..4          0.54    -5.7..-5.0     -11.6..-10.7   -4.5         -15       +7.3..+8.9
+## explode_m     explode_m_1..3          0.87    -4.9..-4.4     -10.5..-10.2   -2           -12.5     +8.4..+9.5
+## explode_l     explode_l_1..3          1.32    -5.5..-4.7     -12.0..-11.1   -1           -12.7     +9.9
+## player_hit    fracture_1..2           0.99    -4.2..-3.9     -9.8..-9.3     -2           -10.9     +11.8  (音高 0.92)
+##               + explode_l_1..3        1.32    同上           同上           -7           （同上）          (音高 0.85)
+## brush_start   brush_start_1..2        0.34    -7.4..-6.8     -14.5..-13.8   -3           -16.7     +4.1..+8.7
+##               + bullet_time_1         0.63    -9.4           -18.1          -7           （同上）
+## brush_release brush_release_1..2      0.39    -7.2..-6.9     -13.8          -6           -19.5     +0.9..+4.7
+## slash         slash_1..3              0.49    -7.0..-6.8     -14.7..-13.8   +0.5         -13.5     +7.4..+9.3
+## ricochet      ricochet_1..4           0.34    -8.6..-7.2     -15.1..-14.2   -2.5         -17.5     +3.4..+3.6
+## graze         graze_1..3              0.21    -11.4..-10.6   -21.4..-18.7   +0.5         -18.6     +0.9..+4.6
+## menu_move     menu_move_1..2          0.15    -9.9..-9.6     -19.8..-18.8   +2           -17.4     +4.8
+## menu_select   menu_ok_1               0.82    -9.3           -19.0          +3           -16.0     +8.0
+## menu_back     menu_back_1             0.51    -11.8          -19.7          +5           -20.8     +7.5（墨不够起笔时以一半音量放）
+## warning       warning_1               1.96    -5.5           -13.3          -1.5         -14.8     +8.9（现在没有代码会放它）
+## clear         extend_1（筝扫弦）      1.17    -8.1           -17.1          +4           -13.1     +8.1
+## (运笔循环)    brush_loop_1            1.67    -10.3          -19.1          0.65*sqrt(p) -26.5     -2（慢镜里配乐已压低）
+## 整局：综合 -17.3..-18.2 LUFS，真峰值 -1.4 dBTP，限幅器只在一笔斩中（刀声、收笔、爆炸叠在一起）和坠毁时动，最多压 2.5 分贝。
 
 const SFX_DIR: String = "res://assets/audio/sfx/"
 const MUSIC_DIR: String = "res://assets/audio/music/"
 const FIELD_W: float = 900.0
 
 const MUSIC_TRACKS: Array[StringName] = [&"stage1"]
-const MUSIC_DB: float = -6.5
+const MUSIC_DB: float = -1.5
 
 const SLOW_CUTOFF_OPEN: float = 20000.0
 const SLOW_CUTOFF_CLOSED: float = 900.0
@@ -41,7 +44,7 @@ const SLOW_MUSIC_DB: float = -3.0
 const SLOW_HOLD: float = 0.2
 
 const BRUSH_FULL_SPEED: float = 680.0
-const BRUSH_GAIN: float = 0.52
+const BRUSH_GAIN: float = 0.65
 ## 停笔超过这么久开始淡出（秒）。
 const BRUSH_HOLD: float = 0.08
 
@@ -253,30 +256,30 @@ func _build_cues() -> void:
 	# 源录音第一、三段重，第二、四段轻，顺序播放保住这个起伏。
 	(shot.players[0].stream as AudioStreamRandomizer).playback_mode = AudioStreamRandomizer.PLAYBACK_SEQUENTIAL
 	_cue(&"shot", 0.06, [shot])
-	_cue(&"hit", 0.1, [_layer(_numbered("hit", 4), -9.0, 3, 1.5, 1.5)])
+	_cue(&"hit", 0.1, [_layer(_numbered("hit", 4), -8.0, 3, 1.5, 1.5)])
 
-	_cue(&"explode_s", 0.045, [_layer(_numbered("explode_s", 4), -3.0, 4, 1.2, 1.5)])
-	_cue(&"explode_m", 0.08, [_layer(_numbered("explode_m", 3), 0.0, 3, 1.0, 1.0)])
-	_cue(&"explode_l", 0.12, [_layer(_numbered("explode_l", 3), 2.0, 3, 0.7, 1.0)])
+	_cue(&"explode_s", 0.045, [_layer(_numbered("explode_s", 4), -4.5, 4, 1.2, 1.5)])
+	_cue(&"explode_m", 0.08, [_layer(_numbered("explode_m", 3), -2.0, 3, 1.0, 1.0)])
+	_cue(&"explode_l", 0.12, [_layer(_numbered("explode_l", 3), -1.0, 3, 0.7, 1.0)])
 	_cue(&"player_hit", 0.2, [
-		_layer(_numbered("fracture", 2), 0.0, 2, 0.3, 0.0, 0.92),
-		_layer(_numbered("explode_l", 3), -3.0, 2, 0.3, 0.0, 0.85),
+		_layer(_numbered("fracture", 2), -2.0, 2, 0.3, 0.0, 0.92),
+		_layer(_numbered("explode_l", 3), -7.0, 2, 0.3, 0.0, 0.85),
 	])
 
 	_cue(&"brush_start", 0.1, [
-		_layer(_numbered("brush_start", 2), -1.0, 2, 0.6, 0.5),
-		_layer(["bullet_time_1"], -5.0, 1, 0.0, 0.0),
+		_layer(_numbered("brush_start", 2), -3.0, 2, 0.6, 0.5),
+		_layer(["bullet_time_1"], -7.0, 1, 0.0, 0.0),
 	])
-	_cue(&"brush_release", 0.1, [_layer(_numbered("brush_release", 2), -1.0, 2, 0.6, 0.5)])
-	_cue(&"slash", 0.06, [_layer(_numbered("slash", 3), 3.0, 3, 1.0, 1.0)])
-	_cue(&"ricochet", 0.05, [_layer(_numbered("ricochet", 4), -4.0, 3, 1.5, 1.5)])
-	_cue(&"graze", 0.07, [_layer(_numbered("graze", 3), -2.0, 2, 1.0, 1.0)])
+	_cue(&"brush_release", 0.1, [_layer(_numbered("brush_release", 2), -6.0, 2, 0.6, 0.5)])
+	_cue(&"slash", 0.06, [_layer(_numbered("slash", 3), 0.5, 3, 1.0, 1.0)])
+	_cue(&"ricochet", 0.05, [_layer(_numbered("ricochet", 4), -2.5, 3, 1.5, 1.5)])
+	_cue(&"graze", 0.07, [_layer(_numbered("graze", 3), 0.5, 2, 1.0, 1.0)])
 
-	_cue(&"menu_move", 0.04, [_layer(_numbered("menu_move", 2), 1.0, 2, 0.3, 0.5)])
+	_cue(&"menu_move", 0.04, [_layer(_numbered("menu_move", 2), 2.0, 2, 0.3, 0.5)])
 	_cue(&"menu_select", 0.08, [_layer(["menu_ok_1"], 3.0, 2, 0.0, 0.0)])
-	_cue(&"menu_back", 0.08, [_layer(["menu_back_1"], 2.0, 2, 0.0, 0.0)])
+	_cue(&"menu_back", 0.08, [_layer(["menu_back_1"], 5.0, 2, 0.0, 0.0)])
 
-	_cue(&"warning", 0.5, [_layer(["warning_1"], 1.0, 1, 0.0, 0.0)])
+	_cue(&"warning", 0.5, [_layer(["warning_1"], -1.5, 1, 0.0, 0.0)])
 	_cue(&"clear", 1.0, [_layer(["extend_1"], 4.0, 1, 0.0, 0.0)])
 
 
