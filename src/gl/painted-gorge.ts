@@ -10,6 +10,8 @@ export interface GorgeView {
   dive:number;
   opacity:number;
   tremor:number;
+  /** 江面走过的路程，单位为战场像素。 */
+  travel:number;
 }
 
 const FS=`#version 300 es
@@ -20,7 +22,7 @@ uniform sampler2DArray sheets;
 uniform sampler2D sparks;
 uniform vec4 river, xuan, state;
 uniform vec3 dragon;
-uniform float page, sheet, lit, tremor;
+uniform float page, sheet, lit, tremor, travel;
 out vec4 color;
 float hash(vec2 p){
   vec3 a=fract(p.xyx*vec3(.1031,.103,.0973));
@@ -44,7 +46,7 @@ void main(){
   vec2 d=(uv-dragon.xy)*vec2(.75,1.);
   float dist=length(d);
   float front=max(0.,1.-dist/.45);
-  vec2 wind=vec2(.024*t,-.107*t);
+  vec2 wind=vec2(.024*t,-.107*t-travel*9.);
   vec2 p=(uv-.5)*vec2(4.,6.)+wind;
   float curl=cloud(p+vec2(0.,.031*t));
   float veil=cloud(p*1.7+vec2(-.32*t,curl*1.8)-d*front*rush*4.);
@@ -52,7 +54,11 @@ void main(){
   vec2 q=(uv-.5)*scale*vec2(1.,.889)+.5;
   q+=vec2(.012*sin(t*.33),.043*cos(t*.22))+.018*(dragon.xy-.5);
   q+=d*front*front*(.24*rush+.14*tremor);
-  vec3 col=texture(sheets,vec3(mix(river.xy,river.zw,clamp(q,.0,1.)),page)).rgb;
+  // 画心首尾相接往下卷。接口两侧各留一段叠画，山形在云里换过去。
+  float roll=fract(q.y-travel), join=smoothstep(.80,1.,roll);
+  float x=clamp(q.x,.004,.996);
+  vec3 col=texture(sheets,vec3(mix(river.xy,river.zw,vec2(x,clamp(roll*.80+.16,.004,.996))),page)).rgb;
+  if(join>0.) col=mix(col,texture(sheets,vec3(mix(river.xy,river.zw,vec2(x,clamp((roll-1.)*.80+.16,.004,.996))),page)).rgb,join);
   vec3 cool=vec3(.044,.18,.217);
   float mist=smoothstep(.32,.95,veil)*(.34+.66*curl);
   col=col*(.86-.33*veil)+cool*mist*.8+vec3(.009,.014,.021);
@@ -104,7 +110,7 @@ export class PaintedGorge {
       .set('xuan',stock.u0,stock.v0,stock.u1,stock.v1).set('sheet',stock.layer)
       .set('state',v.t,v.entrance,v.flame,v.dive)
       .set('dragon',v.x/900,v.y/1200,v.opacity)
-      .set('lit',sparks?strength:0).set('tremor',v.tremor);
+      .set('lit',sparks?strength:0).set('tremor',v.tremor).set('travel',v.travel/1200*.62);
     fullscreen(this.gl);
   }
 }

@@ -69,6 +69,11 @@ async function boot(): Promise<void> {
 
   const extraSprites = import.meta.env.MODE !== 'offline' && q.get('pipeline') === '1' ? (await import('./art/sprites_pipeline')).PIPELINE_SPRITES : undefined;
   await r.init(settings, (p) => ui.screen('loading', { progress: p }), extraSprites);
+  // ?dragon=2d 切回折面版纸龙，方便同场对照。加载失败时也自动用它。
+  if (q.get('dragon') !== '2d') {
+    const load = r.loadDragon().catch(e => console.warn('三维纸龙加载失败，改用折面版', e));
+    if (debug.stage !== undefined || q.has('paper')) await load;
+  }
   layout();
   console.info('GPU:', r.gpuName());
 

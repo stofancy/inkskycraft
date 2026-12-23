@@ -6,7 +6,7 @@ import type { PaperBattle } from '../stages/paper-battle';
 import { paperSkin, ease as smooth, ivory } from './dragon-skin';
 import { bequeath } from './dragon-ward';
 import { crown } from './dragon-crown';
-import { reliefStamp } from './boss-rig';
+import { poseDragon } from './dragon-mech';
 import { dab, awaken, splitScroll, twinFire, looseSeals } from './dragon-wind';
 
 function scatter(r:Renderer,b:PaperBattle,p:Enemy,at:number) {
@@ -118,56 +118,15 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
   }
 }
 
-// 掩体与纸龙共用光照，但不随压镜放大。只有被挡下的弹才能点亮石面。
-// 悬桥从实际撞点剖开，断面先坠，随后两端的桥亭才脱离。浮岛散成石块。
-function cover(r:Renderer,b:PaperBattle) {
-  const m=r.relief, reduced=b.w.brush.reducedMotion;
-  for (const [island,c] of b.harbor.covers.entries()) {
-    const p=c.part, age=b.w.t-c.brokenAt, broken=age>=0;
-    if (age>=.84 || p.dead && !broken || p.alpha<=0) continue;
-    const {w,h}=p.info, s=p.scaleX, bridge=p.def.sprite==='pd-bridge';
-    const t=broken ? age : 0, k=reduced ? t*.12 : t;
-    const light=b.w.t-c.hitAt;
-    // 从卷面穿入时，悬桥最后显形。
-    const mist=b.releaseT<1 && !(b.head.data.startPhase>1) ? smooth((b.releaseT-.77)/.23) : 1;
-    const alpha=p.alpha*mist*smooth((.84-t)/.51);
-    if(alpha<=0) continue;
-    const frame=bridge?0:island;
-    const hit=(c.hitX-p.x)/s, center=clamp(.5+hit/w,.11,.89);
-    const rise=(1-mist)*(reduced?0:52);
-    m.pose(p.x,p.y+rise,0,s,p.tint,alpha,broken ? Math.max(0,.54-t*3.9) : 0);
-    function surface(u:number,v:number,side:number) {
-      let x=(u-.5)*w, y=(v-.5)*h;
-      const ridge=bridge ? 1-4*(v-.5)**2 : Math.sin(u*Math.PI)*Math.sin(v*Math.PI);
-      // 主要起伏已经画在山石上，粗网格只负责映出受击时的弧光。
-      let z=bridge ? 6*ridge : 14*ridge+2*Math.sin(5*u+3*v);
-      let pulse=0, ember=0;
-      if (side) {
-        const span=w*(side<0 ? center : 1-center);
-        const hinge=x-side*w*.5;
-        const roll=-side*k*2.35, pitch=k*(side+2.4);
-        const up=y*Math.cos(pitch)-z*Math.sin(pitch);
-        z=y*Math.sin(pitch)+z*Math.cos(pitch);
-        x=side*(w*.5+93*k)+hinge*Math.cos(roll)-up*Math.sin(roll);
-        y=up*Math.cos(roll)+hinge*Math.sin(roll)+610*k*k-94*k;
-        ember=Math.max(0,1-t*3)*Math.max(0,Math.abs(hinge)/span-.86)*8;
-      } else if (!broken && light<.32) {
-        const wave=Math.hypot(x-hit,y-(c.hitY-p.y)/s)-light*296;
-        pulse=Math.max(0,1-Math.abs(wave)*.032)*(1-light/.32);
-      }
-      const cloud=bridge ? 0 : .042*smooth((v-.56)*2.8);
-      m.point(p.mirror?1-u:u,v,x,y,z,ember+.13*pulse,.55*ember+1.17*pulse+cloud,.12*ember+1.06*pulse+cloud);
-    }
-    if (broken && bridge) {
-      for (const side of [-1,1]) m.grid(p.info,0,10,12,(u,v)=>{
-        const seam=center+.018*Math.sin(v*18)+.009*Math.cos(v*42);
-        surface(side<0 ? u*seam : seam+u*(1-seam),v,side);
-      });
-    } else {
-      const slab=()=>m.grid(p.info,frame,bridge ? 18:10,bridge ? 7:14,(u,v)=>surface(u,v,0));
-      if (broken) m.detach(k,hit>0 ? -1:1,p.id,slab);
-      else slab();
-    }
+/** 折面版没有三维山峰，用原来的浮岛画片顶替。 */
+function islands(r:Renderer,b:PaperBattle) {
+  const m=r.relief;
+  for(const p of b.harbor.peaks.list) {
+    const age=b.w.t-p.brokenAt;
+    if(age>.4) continue;
+    m.pose(p.x,p.y,0,p.size,[.93,1.06,1.08],age>0?1-age/.4:1,Math.max(0,.3-(b.w.t-p.hitAt)));
+    const {w,h}=p.part.info;
+    m.grid(p.part.info,p.kind,4,4,(u,v)=>m.point(u,v,(u-.5)*w,(v-.5)*h,10*Math.sin(u*Math.PI),0,0,0));
   }
 }
 
@@ -189,9 +148,9 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
   const opacity=1-smooth((transfer-.24)/.51);
   if(opacity>0) r.gorgeView={t,x:h.x,y:h.y,entrance,
     flame:b.phase===4?(defeated?1-settle:1-smooth(exit/1.86)):0,dive:motion*Math.max(fly,dive),
-    opacity,tremor:shock*motion};
+    opacity,tremor:shock*motion,travel:b.harbor.peaks.travelled};
   if(h.dead) return;
-  cover(r,b);
+  if(!r.dragon) islands(r,b);
   if(!b.spine.p.length) return;
   const m=r.relief;
   if(b.cord?.cut===Infinity) {
@@ -205,13 +164,19 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
   if(first && intro>.114 && intro<.324) dab(r,intro);
   m.focus(h.x,h.y,zoom);
   const shade=r.atlas.get('pd-shade');
-  for (const p of [h,...b.bodies]) {
+  // 三维龙自带整条投影，折面版才需要垫圆影。
+  const solid=r.dragon;
+  if(!solid) for (const p of [h,...b.bodies]) {
     if(p.dead||p.alpha<=0) continue;
     const x=h.x+(p.x-h.x)*zoom, y=h.y+(p.y-h.y)*zoom;
     const s=p===h?1.72:.66*p.scaleX;
     r.shadows.push(shade,x+22,y+24,p.angle,zoom*s,zoom*s*1.22,0,0,0,1,1,1,p.alpha*.52*peel);
   }
-  m.volume(()=>{
+  if(solid) {
+    solid.begin(t,print,{x:h.x,y:h.y,k:zoom},h.data.curl>0 ? 1 : h.alpha,.62*peel);
+    poseDragon(solid,b,t,motion*peel);
+    m.insert(glare=>{ solid.light(glare); solid.draw(r.scene); });
+  } else m.volume(()=>{
     paperSkin(r,b,t,motion*peel);
     talons(r,b,motion*peel);
     crown(r,b,t,motion*peel);
@@ -220,12 +185,6 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
     scatter(r,b,b.tail,0);
     for(let i=0;i<b.bodies.length;i++) scatter(r,b,b.bodies[i],b.bodies.length-i);
     scatter(r,b,b.head,b.bodies.length+1);
-  }
-  if(b.enabled && b.register?.raising) {
-    const q=b.register.raising, p=b.register.sealPoint;
-    m.illuminate(p.x,p.y,126,q*.82,1.3,.31,.095);
-    m.pose(p.x,p.y,h.angle,q*.76+.24,ivory,smooth(q*3),0);
-    reliefStamp(m,(1-q)*motion,0,t,motion);
   }
   m.focus(0,0,1);
   if(first && intro<.357) awaken(r,b);

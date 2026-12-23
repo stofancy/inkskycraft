@@ -172,6 +172,7 @@ void main(){
 }`;
 
 const STRIDE=22;
+export interface Glare { x:number; y:number; z:number; radius:number; power:number; r:number; g:number; b:number }
 
 /** 在每个格点写入零件坐标、纸面高度和自发光。坐标原点与挂点一致。 */
 export class Relief {
@@ -199,6 +200,8 @@ export class Relief {
   private imprint=0;
   private first3d=0;
   private end3d=0;
+  // 真三维的首领在折面队列中占一个位置：掩体在它身后，画卷、火线在它身前。
+  private guest?:{at:number; draw:(glare:Glare[])=>void};
   constructor(private gl:GL, readonly atlas:Atlas, private depth:DepthTarget) {
     this.prog=new Program(gl,VS,FS);
     this.vao=gl.createVertexArray()!;
@@ -220,6 +223,17 @@ export class Relief {
     this.first3d=this.length;
     draw();
     this.end3d=this.length;
+  }
+
+  /** 在当前位置插入一次外部绘制。 */
+  insert(draw:(glare:Glare[])=>void) { this.guest={at:this.length,draw}; }
+
+  /** 本帧收集到的强光，按战场坐标给出。 */
+  private glare():Glare[] {
+    const p=this.spots, h=this.hues;
+    const out=[{x:this.lx,y:this.ly,z:150,radius:this.cast>0?1/Math.sqrt(this.fall):0,power:this.cast,r:this.lr,g:this.lg,b:this.lb}];
+    for(const i of [0,4]) if(h[i+3]>0) out.push({x:p[i],y:p[i+1],z:170,radius:1/Math.sqrt(p[i+2]),power:p[i+3],r:h[i],g:h[i+1],b:h[i+2]});
+    return out;
   }
 
   focus(x:number,y:number,zoom:number) {
@@ -341,21 +355,40 @@ export class Relief {
   }
 
   draw(scene:Target) {
-    if(!this.length) { this.douse(); return; }
+    const guest=this.guest, glare=guest ? this.glare() : [];
+    this.guest=undefined;
+    if(!this.length) { this.douse(); guest?.draw(glare); scene.bind(); return; }
     const gl=this.gl;
-    this.prog.use().set('size',PLAY_W,PLAY_H).tex('atlas',this.atlas.albedo,gl.TEXTURE_2D_ARRAY)
-      .tex('lights',this.atlas.glow,gl.TEXTURE_2D_ARRAY)
-      .set('source',this.lx,this.ly,this.fall,this.cast)
-      .set('bounce',this.lr,this.lg,this.lb,1)
-      .set('pointLight',this.spots).set('hue',this.hues);
+    const spots=this.spots.slice(), hues=this.hues.slice(), source=[this.lx,this.ly,this.fall,this.cast] as const;
+    const bind=()=>{
+      this.prog.use().set('size',PLAY_W,PLAY_H).tex('atlas',this.atlas.albedo,gl.TEXTURE_2D_ARRAY)
+        .tex('lights',this.atlas.glow,gl.TEXTURE_2D_ARRAY)
+        .set('source',...source)
+        .set('bounce',this.lr,this.lg,this.lb,1)
+        .set('pointLight',spots).set('hue',hues);
+      gl.bindVertexArray(this.vao);
+    };
+    bind();
     this.douse();
-    gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);
     gl.bufferData(gl.ARRAY_BUFFER,this.data,gl.STREAM_DRAW,0,this.count*STRIDE);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,this.indices,gl.STREAM_DRAW,0,this.length);
     const a=this.first3d, b=this.end3d;
+    // 有外部首领时它顶替折面龙身；两者不会同帧出现。
+    let from=0;
+    const flat=(to:number)=>{
+      if(to>from) gl.drawElements(gl.TRIANGLES,to-from,gl.UNSIGNED_SHORT,from*2);
+      from=Math.max(from,to);
+    };
+    if(guest) {
+      flat(guest.at);
+      gl.bindVertexArray(null);
+      guest.draw(glare);
+      scene.bind();
+      bind();
+    }
     if(b>a) {
-      if(a) gl.drawElements(gl.TRIANGLES,a,gl.UNSIGNED_SHORT,0);
+      flat(a);
       // 与碎片和雷电共用同尺寸深度缓冲。直接写当前 HDR 场景，省掉一次全屏拷贝。
       this.depth.ensure(scene.w,scene.h);
       scene.bind();
@@ -366,14 +399,14 @@ export class Relief {
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
       this.prog.set('volume',1).set('imprint',this.imprint);
-      gl.drawElements(gl.TRIANGLES,b-a,gl.UNSIGNED_SHORT,a*2);
+      flat(b);
       this.prog.set('volume',0);
       gl.disable(gl.DEPTH_TEST);
       gl.depthMask(false);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,null);
-      this.first3d=this.end3d=0;
     }
-    if(this.length>b) gl.drawElements(gl.TRIANGLES,this.length-b,gl.UNSIGNED_SHORT,b*2);
+    this.first3d=this.end3d=0;
+    flat(this.length);
     gl.bindVertexArray(null);
     this.length=this.count=0;
   }

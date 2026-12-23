@@ -92,17 +92,23 @@ export function splitScroll(r:Renderer,b:PaperBattle) {
 }
 
 export function twinFire(r:Renderer,b:PaperBattle) {
-  const f=b.breath;
+  const f=b.breath, air=b.breathing;
+  if(air && air.sweep<0 && air.inhale>.2) {
+    // 吸气时四周的墨气往口中收，喷口先亮，火会从这一侧扫起。
+    const m=b.head.anchor('mouth'), load=ease((air.inhale-.2)/.8), a=b.sweepAngle(0), t=b.w.t;
+    r.relief.illuminate(m.x,m.y,150+130*load,load*1.5,1.5,.5,.07);
+    r.ribbonInk.line(m.x,m.y,m.x+1250*Math.cos(a),m.y+1250*Math.sin(a),12+22*load,RS.DragonFire,t,1,-1,.30+.45*load);
+  }
   if(!f || f.stopped) return;
   const {head:h,w}=b, time=w.t, m=h.anchor('mouth');
   const load=ease((b.age-b.wind)/b.warn);
   if(f.feeding) {
-    const glow=(b.warning?.25+.67*load:1)*(.94+.06*Math.sin(time*23));
+    const glow=(b.warning && !b.perch?.25+.67*load:f.sweeping?1.25:1)*(.94+.06*Math.sin(time*23));
     r.relief.illuminate(m.x,m.y,213,glow*1.34,1.4,.42,.054);
   }
   for(const [i,jet] of f.jets.entries()) {
     const {path,angle}=jet, c=Math.cos(angle), s=Math.sin(angle), side=2*i-1;
-    if(f.feeding && b.warning) {
+    if(f.feeding && b.warning && !b.perch) {
       r.ribbonInk.line(m.x,m.y,m.x+1180*c,m.y+1180*s,27+12*load,RS.DragonFire,time,side,-1,.55+load*.45);
       continue;
     }
@@ -122,10 +128,10 @@ export function twinFire(r:Renderer,b:PaperBattle) {
         pts.push(m.x,m.y);
         widths.push(28);
       }
-      if(widths.length && Math.hypot(pts[pts.length-2]-p.x,pts[pts.length-1]-p.y)>50) flush();
+      if(widths.length && Math.hypot(pts[pts.length-2]-p.x,pts[pts.length-1]-p.y)>(f.sweeping?96:50)) flush();
       if(!widths.length) offset=Math.max(0,(p.x-b.launch.x)*c+(p.y-b.launch.y)*s-85);
       pts.push(p.x,p.y);
-      widths.push(p.size*(1.48+Math.min(1,p.age*2)*1.19));
+      widths.push(p.size*(1.48+Math.min(1,p.age*2)*1.19)*(f.sweeping?1.5:1));
     }
     flush();
   }

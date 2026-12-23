@@ -94,7 +94,7 @@ export function crown(r:Renderer,b:PaperBattle,t:number,motion:number) {
   const entry=b.releaseT;
   const roar=ease((entry-.23)*7)*ease((.62-entry)*8);
   const jaw=h.frame===2 ? ease(elapsed/.23)*ease((b.warn+b.strike+.06-elapsed)/.24) : 0;
-  const fire=Math.max(roar,jaw,b.exposed?.8:0,ash,b.register?.raising??0,b.register?.stagger??0);
+  const fire=Math.max(roar,jaw,b.exposed?.8:0,ash);
   const flare=ease((entry-.127)/.031)*ease((.29-entry)/.095);
   const relay=relayLight(h,t)+flare*1.36, turn=Math.sin(b.bodies[0].angle-h.angle);
   foldedHead(r,h,t,motion,turn,fire,relay,entry,ash,h.hitDirX*h.hitShake*.61);

@@ -46,7 +46,7 @@ export default defineConfig({
           groups: [
             { name: 'stages', test: /\/src\/stages\//, priority: 4 },
             { name: 'art', test: /\/src\/(art\/(index|playback)|gl\/atlas)\.ts$/, priority: 3 },
-            { name: 'render', test: /\/src\/(gl|bg)\//, priority: 2 },
+            { name: 'render', test: /\/src\/(gl(?!\/dragon)|bg)\//, priority: 2 },
             { name: 'ui', test: /\/src\/ui\//, priority: 1 },
           ],
         },
