@@ -416,8 +416,12 @@ export class SparrowBattle implements BossActor {
   }
   private pose(o: { flap?: number; sweep?: number; open?: number; fan?: number; size?: number; pitch?: number; head?: number; angle?: number; rate?: number; beat?: number }) {
     const { rig } = this;
-    for (const w of this.wings) if (w.locked) {
-      w.flap.want = o.flap ?? w.flap.want; w.sweep.want = o.sweep ?? w.sweep.want; w.open.want = o.open ?? w.open.want;
+    // 锁断了还挂着的那只翅膀没力气，跟着动一半，一直往下耷拉。
+    for (const w of this.wings) {
+      const k = w.locked ? 1 : .5, droop = w.locked ? 0 : 1;
+      if (o.flap !== undefined) w.flap.want = o.flap * k - .1 * droop;
+      if (o.sweep !== undefined) w.sweep.want = o.sweep * k - .4 * droop;
+      if (o.open !== undefined) w.open.want = o.open - .35 * droop;
     }
     rig.fan.want = o.fan ?? rig.fan.want; rig.fanSize.want = o.size ?? rig.fanSize.want;
     rig.pitch.want = o.pitch ?? rig.pitch.want; rig.head.want = o.head ?? rig.head.want; rig.angle.want = o.angle ?? rig.angle.want;
@@ -519,11 +523,12 @@ export class SparrowBattle implements BossActor {
   private *volley(beats: number): Co {
     const { w, rig } = this, p = w.player;
     yield* this.fly(clamp(mix(rig.x, p.x, .5), 260, 640), 375, .5);
+    const maimed = this.wings.some(k => !k.locked);
     for (let n = 0; n < beats; n++) {
-      this.pose({ flap: .85, sweep: .35, open: 1, pitch: -.12, beat: .04, fan: .6 });
+      this.pose({ flap: .85, sweep: .35, open: 1, pitch: -.12, beat: .04, fan: maimed ? .75 : .6, size: maimed ? 1.15 : .94 });
       w.sfx('boss:inhale', { vol: .35, pan: this.pan(rig.x) });
       yield* w.wait(.42 * w.difficulty.warn);
-      this.pose({ flap: -.7, sweep: -.15, pitch: .14 });
+      this.pose({ flap: -.7, sweep: -.15, pitch: .14, ...maimed && { fan: 1, size: 1.45 } });
       yield* w.wait(.09);
       w.sfx('boss:wingbeat', { pan: this.pan(rig.x) }); w.fx.impulse(0, 7);
       for (let j = 0; j < 4; j++) w.fx.push(rig.x + (j - 1.5) * 130, rig.y + 110, 0, 620, 90);
@@ -536,7 +541,7 @@ export class SparrowBattle implements BossActor {
         }
       }
       // 翅膀少了一边，就用尾屏上的羽眼补。
-      if (this.wings.some(k => !k.locked)) this.eyes(7, .04, n % 2 ? 1 : -1);
+      if (maimed) this.eyes(7, .04, n % 2 ? 1 : -1);
       yield* w.wait(this.phase > 2 ? .34 : .46);
     }
     this.rest();
@@ -561,6 +566,8 @@ export class SparrowBattle implements BossActor {
   private *plant(goals: Pt[]): Co {
     const { w } = this;
     if (!goals.length) return;
+    // 别和已经插着的叠在一起。
+    for (const g of goals) for (const m of this.mirrors()) if (Math.hypot(m.x - g.x, m.y - g.y) < 150) g.x = m.x + (m.x < 450 ? 165 : -165);
     this.pose({ flap: .9, sweep: .55, open: 1, pitch: -.2, beat: .03 });
     w.sfx('boss:inhale', { vol: .5 });
     yield* this.fly(450, 375, .45);
