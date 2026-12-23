@@ -58,8 +58,8 @@ export class Nail {
     // 紧链绷成一条直线，细细地颤；硬拽过一下颤得更凶。松链整条坠下来，左右晃荡。
     const age=this.twang, jolt=age<.6?Math.sin(age*95)*9*(1-age/.6):0, hum=(1-this.slack)*(1.7*Math.sin(this.clock*71+this.s*40)+jolt);
     const nx=-dy/len, ny=dx/len;
-    const out0=Math.sign(nx*(this.side||b.x-a.x))||1, sag=len*.3*this.slack, sway=this.slack*(this.swing*70+Math.sin(this.clock*4.6+this.s*9)*(12+len*.09));
-    const cx=(a.x+b.x)/2+nx*out0*sag+sway+nx*hum*2, cy=(a.y+b.y)/2+ny*out0*sag+this.slack*(105+len*.4)+ny*hum*2;
+    const out0=Math.sign(nx*(this.side||b.x-a.x))||1, sag=len*.3*this.slack, sway=this.slack*(this.swing*95+Math.sin(this.clock*4.2+this.s*9)*(26+len*.17));
+    const cx=(a.x+b.x)/2+nx*out0*sag+sway+nx*hum*2, cy=(a.y+b.y)/2+ny*out0*sag+this.slack*(165+len*.55)+ny*hum*2;
     const l1=tip?Math.hypot(tip.x-a.x,tip.y-a.y):0, l2=tip?Math.hypot(tip.x-b.x,tip.y-b.y):0, cut=tip?l1/(l1+l2||1):0;
     for(let i=0;i<=count;i++) {
       const u=i/count, p=out[i]??(out[i]={x:0,y:0,z:0});
@@ -108,8 +108,9 @@ export class Hooks {
     }
     if(pts!==this.pts) { this.pts=pts; this.seen=0; this.drop(); }
     const n=pts.length;
-    if(!this.hook) for(let i=Math.max(2,this.seen);i<n;i+=2) {
-      const h=this.touch(nails,pts[i-2],pts[i-1],pts[i],pts[i+1]);
+    if(!this.hook) for(let i=this.seen;i<n;i+=2) {
+      // 起笔就按在链子上也算，不用等它划出去。
+      const j=Math.max(0,i-2), h=this.touch(nails,pts[j],pts[j+1],pts[i],pts[i+1]);
       if(h) { this.hook={nail:h.nail,end:h.end,x:h.x,y:h.y,tip:{x:h.x,y:h.y},from:i,travel:0,dead:false}; this.on.caught(h.nail); break; }
     }
     this.seen=n;
@@ -148,7 +149,7 @@ export class Hooks {
           const c=cross(ax,ay,bx,by,p[i-1].x,p[i-1].y,p[i].x,p[i].y);
           if(c) return {nail,end,...c};
           // 触屏手指粗，擦着边也算挂上。
-          if(near(bx,by,p[i-1].x,p[i-1].y,p[i].x,p[i].y)<22) return {nail,end,x:bx,y:by};
+          if(near(bx,by,p[i-1].x,p[i-1].y,p[i].x,p[i].y)<22+12*nail.slack) return {nail,end,x:bx,y:by};
         }
       }
     }

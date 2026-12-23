@@ -52,6 +52,8 @@ export class KunFight implements BossActor {
   solid=false;
   /** 右侧往下沉记 1，左侧往下沉记 -1。沉下去的那一侧链子松。 */
   loosenSide=0;
+  /** 只松这一排的链子，-1 是不分排。贴着背飞时用，免得一次翻身垂下来好几条。 */
+  loosenRow=-1;
   /** 缓不过来的时候，城和钉子都更好打。 */
   openUntil=0;
   /** 身上的星纹亮不亮。拔掉一颗钉就亮一次。 */
@@ -72,6 +74,8 @@ export class KunFight implements BossActor {
   tether?:Nail; tetherPulled=false;
   show=1;
   /** 化鹏走到哪一步，-1 是还没开始。 */
+  /** 三块城从背上滑下去多少，1 是掉进云里看不见了。 */
+  readonly shed=[0,0,0];
   morph=-1; decreeAt=Infinity;
   /** 新翅膀扇下去多少，正数往下。 */
   wingBeat=0;
@@ -201,7 +205,11 @@ export class KunFight implements BossActor {
     const {rig,pose:p,w}=this, c=CITIES[i], left=this.nails[i*2], right=this.nails[i*2+1];
     const lean=(left.out?-1:0)+(right.out?1:0), both=left.out&&right.out?1:0;
     const k=p.size*c.k;
-    return rig.plate(c.s,(p.roll*10+lean*5)*k,(7+5*both+2.5*Math.abs(lean)*(1+Math.sin(w.t*2.3+i)))*k,lean*.07+both*.05*Math.sin(w.t*1.7+i));
+    const out=this.shed[i], way=i%2?1:-1, at=rig.plate(c.s,(p.roll*10+lean*5)*k,(7+5*both+2.5*Math.abs(lean)*(1+Math.sin(w.t*2.3+i)))*k,lean*.07+both*.05*Math.sin(w.t*1.7+i)+way*out*out*.9);
+    if(out<=0) return at;
+    // 先贴着背往一边滑，过了身侧再往云里掉。
+    const slide=way*(120*out+430*out*out)*p.size, drop=-1150*Math.max(0,out-.3)**1.6;
+    return (a:number,b:number,h:number)=>{ const q=at(a,b,h); return {...q,x:q.x+slide,y:q.y+90*out*out,z:q.z+drop}; };
   }
 
   /** 钉子、铁链、炮和受击点都按这一帧的脊柱重新落位。 */
@@ -272,7 +280,7 @@ export class KunFight implements BossActor {
     if(n.out) return false;
     if(n.cracked) return true;
     if(n.side===0) return this.crownLoose;
-    return this.loosenSide!==0 && n.side===this.loosenSide;
+    return this.loosenSide!==0 && n.side===this.loosenSide && (this.loosenRow<0 || n.station===this.loosenRow);
   }
   /** 最后那颗大钉，要等它撞懵了、两边链子都软下来才拔得动。 */
   crownLoose=false;
@@ -349,7 +357,7 @@ export class KunFight implements BossActor {
       w.fx.explosion(s.x,s.y,'l','fire');
       slam(w,s.x,s.y,.55,{color:[2,1,.35]});
       if(p.alive && Math.hypot(p.x-s.x,p.y-s.y)<82) w.sweepHit(this.body,p.x,p.y,82);
-      for(let j=0;j<12;j++) this.shoot(s.x,s.y,j*TAU/12+.2,125,{shape:'crystal',color:'amber'});
+      for(let j=0;j<12;j++) this.shoot(s.x,s.y,j*TAU/12+.2,125,{shape:'big',color:'red',size:11});
       let hit=false;
       for(const n of this.nails) if(!n.out && !n.cracked && n.side!==0 && Math.min(Math.hypot(n.a.x-s.x,n.a.y-s.y),Math.hypot(n.root.x-s.x,n.root.y-s.y))<128) {
         n.cracked=true; n.twang=0; n.loose=Math.max(n.loose,.5);
@@ -511,7 +519,7 @@ export class KunFight implements BossActor {
   front(r:Renderer) { drawKunFront(r,this); }
   loosen() {
     const {w,body}=this;
-    this.solid=false; this.suck=0; this.loosenSide=0;
+    this.solid=false; this.suck=0; this.loosenSide=0; this.loosenRow=-1;
     this.shells.length=0;
     this.pain=1.2;
     w.sfx('boss:lion',{pan:pan(body.x)});

@@ -15,10 +15,10 @@ const white=[1,1,1] as const;
 /** 城楼的高低：正殿三重檐，两边配殿，前面门楼。a、b 是贴图坐标。 */
 function roofs(u:number,v:number) {
   const block=(x0:number,x1:number,back:number,eave:number,base:number,h:number)=>{
-    const side=smooth((u-x0)*22)*smooth((x1-u)*22);
+    const side=smooth((u-x0)*12)*smooth((x1-u)*12);
     if(side<=0) return 0;
     const rise=v>eave?smooth((base-v)/(base-eave))*.72:mix(1,.72,clamp01((v-back)/(eave-back)));
-    return h*side*rise*smooth((v-back+.05)*20);
+    return h*.56*side*rise*smooth((v-back+.05)*20);
   };
   return Math.max(4,block(.24,.76,.05,.22,.41,58),block(.09,.91,.15,.3,.42,27),block(.07,.4,.48,.6,.69,34),block(.6,.93,.48,.6,.69,34),block(.23,.77,.72,.83,.95,32));
 }
@@ -27,24 +27,24 @@ function roofs(u:number,v:number) {
 const DEEP=[.2,.28,.36] as const;
 
 function hide(m:Relief,r:Renderer,b:KunFight,flash:number) {
-  if(b.morph>=.84) return;
-  const {rig,pose:p,nails,w}=b, t=w.t, deep=sunk(p.z);
+  if(b.morph>=PEEL) return;
+  const {rig,pose:p,nails,w}=b, t=w.t, deep=sunk(p.z), front=peelAt(b.morph);
   const live=nails.filter(n=>Math.abs(n.pull)>.02||n.outAt<Infinity);
-  const plates=[0,1,2].map(i=>({s:[.445,.615,.755][i],k:[1,.72,.46][i]}));
-  const burn=smooth((b.morph-.26)/.5);
-  m.pose(0,0,0,1,white,b.show*(1-deep)*(b.morph<0?1:1-smooth((b.morph-.7)/.14)),flash,burn*.96);
+  const plates=[0,1,2].map(i=>({s:[.445,.615,.755][i],k:[1,.72,.46][i],on:1-smooth(b.shed[i]*2.5)}));
+  const alpha=b.show*(1-deep);
+  m.pose(0,0,0,1,white,alpha,flash);
   const sheet=r.atlas.get('boss-kun-whole'), wide=Math.PI*(Math.abs(p.roll)>.05?.72:.56);
-  const jaw=smooth(p.jaw*1.6), ember=b.relief, dawn=smooth(b.morph/.3);
+  const jaw=smooth(p.jaw*1.6), ember=b.relief;
   m.grid(sheet,0,36,64,(u,v)=>{
     const s=1-v, j=rig.at(s), a=(u-.5)*2*wide, sn=Math.sin(a), cs=Math.cos(a), under=smooth((Math.abs(a)-1.5)*2.2);
     let x=j.x+j.nx*j.rx*sn+j.ux*j.rz*cs, y=j.y+j.ny*j.rx*sn+j.uy*j.rz*cs, z=j.z+j.nz*j.rx*sn+j.uz*j.rz*cs;
     // 嘴张开时下巴让到后面去，前面由张开的大口接上。
-    if(s<.26) z-=jaw*smooth((.26-s)*9)*170*p.size;
+    if(s<.26) z-=jaw*smooth((.26-s)*9)*250*p.size;
     let shade=1-.34*under;
     // 城压着的地方照不到光，皮肉也往下陷一截。
     for(const c of plates) {
       const du=Math.abs(sn*j.rx)/(p.size*c.k*92), dv=Math.abs(s-c.s)*753/(c.k*106);
-      const under=smooth((1.16-Math.max(du,dv))*3.4), sink=(c.k<1?1:0)*under*24*p.size*c.k*Math.max(0,cs);
+      const under=smooth((1.16-Math.max(du,dv))*3.4)*c.on, sink=(c.k<1?1:0)*under*24*p.size*c.k*Math.max(0,cs);
       shade*=1-.52*under;
       x-=j.ux*sink; y-=j.uy*sink; z-=j.uz*sink;
     }
@@ -60,11 +60,45 @@ function hide(m:Relief,r:Renderer,b:KunFight,flash:number) {
       }
     }
     const q=project({x,y,z}), low=sunk(z);
+    // 褪鳞从七个钉口往外烧。烧蚀的门槛逐点给，刚好抵掉材质自带的方向，只剩离钉口的远近和纤维边。
+    if(front>0) m.pose(0,0,0,1,white,alpha,flash,Math.max(0,Math.abs(u-.5)*.7+v*.38+front-holeOf(b,s,sn))/1.11);
     const fade=1-low, back=under*.1*fade;
-    const g1=(glow+ember*.03)*fade, h=dawn*(.18+.16*Math.sin(s*9-t*4));
+    const g1=(glow+ember*.03)*fade;
     m.point(clamp01(.5+halfAt(s)*.992*sn),v,q.x,q.y,z,
-      DEEP[0]*low+back+g1*.55+h*1.4,DEEP[1]*low+back*1.3+g1*1.05+h,DEEP[2]*low+back*1.6+g1*1.15+h*.4,0,0,shade*mix(1,.1,low));
+      DEEP[0]*low+back+g1*.55,DEEP[1]*low+back*1.3+g1*1.05,DEEP[2]*low+back*1.6+g1*1.15,0,0,shade*mix(1,.1,low));
   });
+}
+
+/** 褪鳞到这一步就褪完了。 */
+const PEEL=.56;
+const peelAt=(morph:number)=>morph<=0?0:morph/PEEL*1.62;
+/** 皮上一点离最近的钉口有多远。sn 是横过身子的位置，-1 到 1。 */
+function holeOf(b:KunFight,s:number,sn:number) {
+  let d=9;
+  for(const n of b.nails) d=Math.min(d,Math.hypot((s-n.s)*753,(sn*halfAt(s)-Math.sin(n.q*PI/2)*halfAt(n.s))*BODY_W)/235);
+  return d;
+}
+
+/** 掀起来的鳞。先翘起一边，再离身翻着飞走，正面是星纹蓝，背面是白的。 */
+function scales(m:Relief,r:Renderer,b:KunFight) {
+  if(b.morph<=0 || b.morph>.86) return;
+  const front=peelAt(b.morph), sheet=r.atlas.get('boss-kun-whole'), size=b.pose.size;
+  for(let i=0;i<230;i++) {
+    const s=.03+.93*((i*.75488)%1), q=-.86+1.72*((i*.56984+.13)%1), sn=Math.sin(q*PI/2);
+    // 比烧到的那条边早一点翘起来。
+    const age=(front-holeOf(b,s,sn)-.02)*1.86, seed=(i*.3247)%1;
+    if(age<0 || age>1.9) continue;
+    const v0=b.rig.skin(s,q,5*size), c=project(v0), free=Math.max(0,age-.22), e=free*free;
+    const dx=(c.x-450)*.9+(seed-.5)*150, dy=-120-150*seed;
+    const x=c.x+dx*(free*.5+e*.55), y=c.y+dy*(free*.35+e*.8)-10*smooth(age/.22);
+    const flip=1.15*smooth(age/.22)+free*(4+4*seed), cs=Math.cos(flip), k=size*(1+.35*free)*(1-smooth((age-1.3)/.6)), hot=Math.max(0,1-age*1.5);
+    const cu=.5+halfAt(s)*.99*sn, cv=1-s, face=cs>0;
+    m.pose(x,y,(q*.6)+free*(seed-.5)*5,k,face?white:[2.2,2.1,1.9],1,0);
+    m.grid(sheet,0,4,4,(a,d)=>{
+      const w=Math.sqrt(Math.max(.04,1-(d*2-1)**2)), h=(d-.5)*2;
+      m.point(clamp01(cu+(a-.5)*.08*w),clamp01(cv+h*.029),(a-.5)*36*w,h*23*cs,v0.z+30+120*free+Math.sin(flip)*h*26,hot*.5+.04,hot*.32+.05,hot*.08+.07);
+    });
+  }
 }
 
 /** 沉在云底时只有一片影子。叠三层，边上淡、中间浓，不露出身上的明暗。 */
@@ -91,20 +125,22 @@ const lens=(z:number)=>1/(1-Math.max(-600,Math.min(520,z))*.00085);
 const LOOM=.8, NEST={x:450,y:250};
 
 function fins(m:Relief,r:Renderer,b:KunFight,flash:number) {
-  const {rig,pose:p}=b, j=rig.at(.37), size=p.size, to=b.morph<0?0:smooth((b.morph-.32)/.42);
+  const {rig,pose:p}=b, j=rig.at(.37), size=p.size, to=b.morph<0?0:smooth((b.morph-.36)/.34), wipe=clamp01((b.morph-.26)/.32), shake=b.morph<0?0:smooth((b.morph-.1)/.1)*(1-smooth((b.morph-.4)/.14));
   const deep=sunk(p.z), beat1=rig.beat, wing=r.atlas.get('boss-kun-new-wing'), fin=r.atlas.get('boss-kun-fin');
   for(const side of [-1,1]) {
     m.pose(0,0,0,1,white,b.show*(1-deep),flash);
-    if(to>0) m.project(wing,0,to);
-    m.grid(to>=1?wing:fin,0,18,8,(u,v)=>{
+    m.grid(wipe>=1?wing:fin,0,18,8,(u,v)=>{
+      // 从肩到梢一路换成羽毛，换到哪里哪里亮一下。
+      const w0=wipe<=0||wipe>=1?0:smooth(wipe*1.9-u*.9);
+      if(wipe>0 && wipe<1) m.project(wing,0,w0);
       const a=Math.max(-.06,u-.05), beat=beat1-a*1.7;
-      const sweep=b.finLift+(.2+.34*p.flap*3)*Math.sin(beat)*a+.12, along=a*330*size, up=(.86-v)*219*size;
+      const sweep=b.finLift+(.2+.34*p.flap*3)*Math.sin(beat)*a+.12+shake*.5*a*Math.sin(b.w.t*21-u*3.4), along=a*330*size, up=(.86-v)*219*size;
       const c=Math.cos(sweep), d=Math.sin(sweep), edge=j.rx*.86;
       // 前缘厚、后缘薄，挥起来后缘慢半拍。
       const lag=(v-.86)*Math.sin(beat-.8)*42*size*a, ridge=Math.sin(clamp01(v)*PI)*13*size;
       const hx=side*(edge+along*c), hz=along*d+lag+ridge-j.rz*.12;
       const q={x:j.x+j.nx*hx+j.ux*hz-j.fx*up,y:j.y+j.ny*hx+j.uy*hz-j.fy*up,z:j.z+j.nz*hx+j.uz*hz-j.fz*up};
-      const s=project(q), low=sunk(q.z), h=to*(1-to)*2.4;
+      const s=project(q), low=sunk(q.z), h=w0*(1-w0)*2.2;
       let x=s.x, y=s.y, z=q.z;
       if(to>0) {
         // 伸开成翅膀：肩、肘、腕依次甩出去，扇那一下整片往下压。
@@ -119,16 +155,17 @@ function fins(m:Relief,r:Renderer,b:KunFight,flash:number) {
 
 /** 褪掉鱼身以后露出来的鹏。先画它，外面那层鱼皮烧到哪，哪里就露出来。 */
 function bird(m:Relief,r:Renderer,b:KunFight) {
-  if(b.morph<.24) return;
-  const show=smooth((b.morph-.24)/.12), grown=smooth((b.morph-.52)/.34), t=b.w.t, warm=1-smooth((b.morph-.6)/.35);
-  const place=()=>m.pose(NEST.x,NEST.y,0,LOOM,white,show,0,0,LOOM);
-  const back=b.morph<.84?-150:0;
+  if(b.morph<=0) return;
+  // 先是蒙在鱼身底下的一层白羽，鳞褪完再收成鸟身；头一直埋着，最后才抬起来。
+  const {rig}=b, form=smooth((b.morph-.5)/.22), grown=smooth((b.morph-.54)/.26), rise=clamp01((b.morph-.8)/.16), t=b.w.t, warm=.5*Math.sin(PI*form);
+  const head=smooth(rise)+.22*Math.sin(rise*PI)*rise, show=1;
+  const back=-150*(1-smooth((b.morph-.6)/.24));
   // 尾扇从鱼尾的位置收拢再抖开。
   if(grown>0) {
-    m.pose(NEST.x,NEST.y,0,LOOM,white,smooth(grown*2),0);
+    m.pose(NEST.x,NEST.y,0,LOOM,white,1,0);
     m.grid(r.atlas.get('boss-kun-new-tail'),0,18,8,(u,v)=>{
       const up=1-v, side=(u-.5)*2, a=.05*Math.sin(t*2.1+side*2.2-up*2)*up, fan=.7*grown*(1+.35*Math.sin(grown*PI));
-      const x=side*215*(.42+.58*fan), y=-up*256*(.86+.14*fan)*(.5+.5*grown), z=-60-46*up*up, k=lens(z);
+      const x=side*215*(.42+.58*fan), y=-up*256*(.86+.14*fan)*(.12+.88*grown), z=-60-46*up*up, k=lens(z);
       m.point(u,v,(x*Math.cos(a)-y*Math.sin(a))*k,(-118+x*Math.sin(a)+y*Math.cos(a))*k,z+back,warm*.5*up,warm*.3*up,0,0,0,.62+.38*up);
     });
     // 飞羽一根根弹出来，八根，越靠外越晚。
@@ -145,11 +182,31 @@ function bird(m:Relief,r:Renderer,b:KunFight) {
       });
     }
   }
-  place();
-  m.grid(r.atlas.get('boss-kun-new-body'),0,18,24,(u,v)=>{
-    const s=(u-.5)*2, e=s*s*(1-smooth((v-.7)*4)), z=86*Math.sqrt(Math.max(0,1-s*s))*smooth(v*2.6)*(1-.25*smooth((v-.55)*3))+58*Math.exp(-(s*s)*40)*smooth((v-.68)*4), k=lens(z);
-    m.point(u,v,(s*140.5+s*e*5*Math.sin(t*4.1+v*9+s*2))*k,(v-.5)*422*k,z+back,warm*.9,warm*.55,warm*.15);
+  m.pose(0,0,0,1,white,1,0);
+  m.grid(r.atlas.get('boss-kun-new-body'),0,20,30,(u,v)=>{
+    const s=(u-.5)*2, e=s*s*(1-smooth((v-.7)*4)), tuck=(1-head)*smooth((v-.52)*3);
+    const z=86*Math.sqrt(Math.max(0,1-s*s))*smooth(v*2.6)*(1-.25*smooth((v-.55)*3))+58*Math.exp(-(s*s)*40)*smooth((v-.68)*4)*(1-tuck)-70*tuck, k=lens(z)*LOOM;
+    // 埋着头的时候，脖子以下缩短一截，压在胸前的影子里。
+    const down=(v-.5)-Math.max(0,v-.56)*.5*(1-head);
+    let x=NEST.x+(s*140.5+s*e*5*Math.sin(t*4.1+v*9+s*2))*k, y=NEST.y+down*422*k, d=z*LOOM+back;
+    if(form<1) {
+      const at=.985*(1-v), j=rig.at(at), a=s*1.5, sn=Math.sin(a), cs=Math.cos(a), puff=.95+.03*Math.sin(v*40+t*3);
+      const q={x:j.x+j.nx*j.rx*sn*puff+j.ux*j.rz*cs*.93,y:j.y+j.ny*j.rx*sn*puff+j.uy*j.rz*cs*.93,z:j.z+j.nz*j.rx*sn+j.uz*j.rz*cs*.93-9}, c=project(q);
+      x=mix(c.x,x,form); y=mix(c.y,y,form); d=mix(q.z,d,form);
+    }
+    // 蒙在鱼身上时只取胸背那片密羽，收身时五官才跟着铺开。
+    m.point(mix(.5+(u-.5)*.56,u,form),mix(.16+v*.46,v,form),x,y,d,warm*.7,warm*.45,warm*.14,0,0,1-.3*tuck);
   });
+  // 鳞掀掉的地方，底下的羽毛一片片松开竖起来，收身的时候又伏下去。
+  const peel=peelAt(b.morph), body=b.pose.size, plume=r.atlas.get('boss-kun-new-feather');
+  if(b.morph<.56) for(let row=0;row<15;row++) for(let i=0;i<9;i++) {
+    const s=.018+.061*row, q=((i+(row%2)*.5)/8.5-.5)*1.7, sn=Math.sin(q*PI/2), age=(peel-holeOf(b,s,sn)-.12)*1.86;
+    if(age<=0) continue;
+    const o=rig.skin(s,q,-2*body), e=rig.skin(Math.min(.99,s+.09),q*.96,(4+16*Math.exp(-age*2.5)+2*Math.sin(t*5+row+i*2))*body), a=project(o), c=project(e);
+    const grow=smooth(age*2.4)*(1-smooth((b.morph-.47)/.09)), l=Math.hypot(c.x-a.x,c.y-a.y)*1.35*grow, w=36*body*(.4+.6*grow)*Math.max(.35,Math.cos(q*PI/2));
+    m.pose(a.x,a.y,Math.atan2(c.y-a.y,c.x-a.x)-PI/2,1,[1.12,1.1,1.05],1,0);
+    m.grid(plume,0,2,3,(u,v)=>m.point(u,v,(u-.5)*w,v*l,mix(o.z,e.z,v)+4*(1-(2*u-1)**2)+3,0,0,0,0,0,.72+.28*v));
+  }
   // 朱红的令牌从上头砸下来，钉在额头上。
   const d=b.w.t-b.decreeAt;
   if(d<0) return;
@@ -168,36 +225,66 @@ function maw(m:Relief,r:Renderer,b:KunFight) {
   const j=b.rig.at(.215), size=p.size, ca=Math.cos(p.yaw), sa=Math.sin(p.yaw);
   const c={x:j.x+j.ux*j.rz*.72+j.fx*20*size,y:j.y+j.uy*j.rz*.72+j.fy*20*size,z:j.z+j.uz*j.rz*.72+j.fz*20*size};
   const open=smooth(jaw*1.15), W=350*size*(1+.05*Math.sin(b.w.t*7)*Math.abs(b.suck)*open), H=202*size;
+  const down=(v:number)=>v<.34?(v-.34)*H*mix(.55,1.05,open):(v-.34)*H*mix(.16,1.18,open);
+  // 唇往前探，喉咙往里陷。
+  const well=(k:number,v:number)=>Math.exp(-(((v-.47)/.19)**2))*Math.exp(-((k/.66)**2));
+  const deepAt=(k:number,v:number)=>c.z+34*size*(1-k*k)-well(k,v)*140*size*open+(v>.7?40*size*open:0);
+  const put=(a:number,y:number,z:number)=>project({x:c.x+a*ca-y*sa,y:c.y+a*sa+y*ca,z});
+  const white0=b.suck<0?b.throat:0;
   m.pose(0,0,0,1,white,b.show*smooth(jaw*5),0);
-  m.grid(r.atlas.get('boss-kun-maw'),0,20,16,(u,v)=>{
-    const a=(u-.5)*W, k=(u-.5)*2;
-    const y=v<.34?(v-.34)*H*mix(.55,1.05,open):(v-.34)*H*mix(.16,1.18,open);
-    // 唇往前探，喉咙往里陷。
-    const inner=Math.exp(-(((v-.45)/.2)**2))*Math.exp(-((k/.62)**2));
-    const z=c.z+34*size*(1-k*k)-inner*150*size*open+(v>.7?40*size*open:0);
-    const q=project({x:c.x+a*ca-y*sa,y:c.y+a*sa+y*ca,z});
-    const hot=inner*b.throat;
-    m.point(u,v,q.x,q.y,z,hot*(b.suck<0?1.5:.12),hot*1.1,hot*1.25,0,0,mix(1,.82,inner));
+  m.grid(r.atlas.get('boss-kun-maw'),0,24,22,(u,v)=>{
+    const k=(u-.5)*2, inner=well(k,v)*open, z=deepAt(k,v), q=put((u-.5)*W,down(v),z), hot=inner*white0;
+    // 越往里越暗，最深处几乎是黑的。
+    m.point(u,v,q.x,q.y,z,hot*1.3,hot*1.1,hot*1.2,0,0,1-.93*smooth(inner*1.25));
+  });
+  // 水涡贴着喉咙壁往里卷，三股亮水，越近中心越快、越细，到底没进黑里。
+  const power=smooth(Math.abs(b.suck)*1.4)*open;
+  if(power<.03) return;
+  const dir=b.suck<0?-1:1, t=b.w.t;
+  m.pose(0,0,0,1,[.03,.09,.13],b.show*power,0);
+  m.grid(r.atlas.get('boss-kun-puff'),0,54,12,(u,v)=>{
+    const a=u*PI*2, rr=v**1.25, k=Math.cos(a)*rr*.72, w=.475+Math.sin(a)*rr*.27, z=deepAt(k,w)+7*size, q=put(k*W/2,down(w),z);
+    const arm=(.5+.5*Math.sin(3*a+8.5*Math.log(rr+.09)+dir*t*7))**3, fine=(.5+.5*Math.sin(7*a+15*Math.log(rr+.09)+dir*t*10))**4;
+    const lit=(arm*1.5+fine*.5)*smooth((rr-.13)*3.2);
+    m.point(.5+Math.cos(a)*rr*.42,.5+Math.sin(a)*rr*.42,q.x,q.y,z,lit*.42,lit*1.02,lit*1.12);
   });
 }
 
+/** 被吸进去的云丝和碎瓦，绕着弯卷向嘴里，越近越小。 */
+function drawnIn(m:Relief,r:Renderer,b:KunFight) {
+  const power=smooth(Math.max(0,b.suck)*1.3), t=b.w.t, o=b.mouth;
+  if(power<.03) return;
+  for(let i=0;i<34;i++) {
+    const chip=i>=16, seed=(i*.61803)%1, p=(t*(chip?.5:.36)*(.8+.4*seed)+(i*.7548)%1)%1, far=(1-p)**1.35;
+    const a=mix(.12,PI-.12,(i*.5698)%1)+(i%2?1:-1)*.9*p*p, d=o.r*.12+(chip?820:900)*far;
+    const x=o.x+Math.cos(a)*d, y=o.y+Math.sin(a)*d*.95, f=power*smooth(p*6)*smooth((1-p)*7), long=1+1.1*p*(1-p)*4;
+    if(chip) {
+      const k=(9+12*seed)*(.35+.65*far), cu=.2+.6*seed, cv=.2+.12*((i*7)%5);
+      m.pose(x,y,t*(3+4*seed)+i,1,[.9,.95,1],f*.9,0);
+      m.grid(r.atlas.get('boss-kun-city'),0,1,1,(u,v)=>m.point(cu+u*.06,cv+v*.05,(u-.5)*k*1.5+(v-.5)*k*.5,(v-.5)*k,300));
+    } else {
+      const k=(200+130*seed)*(.12+.88*far);
+      quad(m,r,i%3?'boss-kun-cloud':'boss-kun-puff',x,y,k*long*(i%2?1:-1),k*.5,a+(i%2?.5:-.5)*(1-p)*.8,[1.05,1.08,1.1],f*.75);
+    }
+  }
+}
+
 function city(m:Relief,r:Renderer,b:KunFight,i:number) {
-  const c=[1,.72,.46][i], k=b.pose.size*c, at=b.plateOf(i), [W,H]=PLATE.city, t=b.w.t;
-  const middle=at(0,0,0), low=sunk(middle.z), away=smooth(b.morph*1.6);
-  if(away>=1) return;
-  m.pose(0,0,0,1,white,b.show*mix(1,.5,low)*(1-away),b.body.flash*.35);
+  const c=[1,.72,.46][i], k=b.pose.size*c, at=b.plateOf(i), [W,H]=PLATE.city;
+  const middle=at(0,0,0), low=sunk(middle.z), gone=1-smooth((b.shed[i]-.82)*6);
+  if(gone<=0) return;
+  m.pose(0,0,0,1,white,b.show*mix(1,.5,low)*gone,b.body.flash*.3);
   m.grid(r.atlas.get('boss-kun-city'),0,20,24,(u,v)=>{
-    const h=roofs(u,v)+away*140;
+    const h=roofs(u,v);
     const q=at((u-.5)*W*k,(.5-v)*H*k,h*k), s=project(q);
-    // 窗里的灯一明一暗。
-    const lamp=.05+.035*Math.sin(t*2.3+u*9+i*2)*smooth((h-10)/20), f=sunk(q.z);
-    m.point(u,v,s.x,s.y,q.z,lamp*1.6+DEEP[0]*f,lamp*.8+DEEP[1]*f,lamp*.2+DEEP[2]*f,0,0,mix(1,.14,f));
+    const f=sunk(q.z);
+    m.point(u,v,s.x,s.y,q.z,DEEP[0]*f,DEEP[1]*f,DEEP[2]*f,0,0,mix(1,.14,f));
   });
 }
 
 const path:Point[]=[];
 /** 一节一节的链环，正面和侧面交替。拉紧时发亮，松了往下坠。 */
-function chain(m:Relief,r:Renderer,line:readonly Point[],size:number,strain:number,alpha=1) {
+function chain(m:Relief,r:Renderer,line:readonly Point[],size:number,strain:number,alpha=1,ready=0) {
   const link=r.atlas.get('boss-kun-link'), long=25*size;
   let total=0;
   for(let i=1;i<line.length;i++) total+=Math.hypot(line[i].x-line[i-1].x,line[i].y-line[i-1].y);
@@ -208,9 +295,9 @@ function chain(m:Relief,r:Renderer,line:readonly Point[],size:number,strain:numb
     while(d>passed+l && seg<line.length-1) { passed+=l; seg++; l=Math.hypot(line[seg].x-line[seg-1].x,line[seg].y-line[seg-1].y); }
     const a=line[seg-1], c=line[seg], u=clamp01((d-passed)/(l||1)), face=i%2===0;
     const heat=strain*(.5+.5*Math.sin(b0+i));
-    m.pose(mix(a.x,c.x,u),mix(a.y,c.y,u),Math.atan2(c.y-a.y,c.x-a.x)+PI/2,1,[1.25,1.2,1.15],alpha,0);
-    const wide=(face?15:6.5)*size, z=mix(a.z,c.z,u)+(face?0:3);
-    m.grid(link,0,2,1,(x,y)=>m.point(x,y,(x-.5)*wide,(y-.5)*(step*1.42),z+4*Math.sin(x*PI),heat*1.2,heat*.55,heat*.12));
+    m.pose(mix(a.x,c.x,u),mix(a.y,c.y,u),Math.atan2(c.y-a.y,c.x-a.x)+PI/2,1,[1.5+.5*ready,1.32+.38*ready,1.12+.2*ready],alpha,0);
+    const wide=(face?18:8)*size, z=mix(a.z,c.z,u)+(face?0:3);
+    m.grid(link,0,2,1,(x,y)=>m.point(x,y,(x-.5)*wide,(y-.5)*(step*1.42),z+4*Math.sin(x*PI),heat*1.2+ready*.16,heat*.55+ready*.1,heat*.12+ready*.03));
   }
 }
 let b0=0;
@@ -228,8 +315,8 @@ function nail(m:Relief,r:Renderer,b:KunFight,n:Nail) {
   // 平时只露出钉帽，松动一点多露一截钉身。
   const show=.6+.36*Math.max(n.loose*.45,pull), rise=b.riseOf(n)*size, angle=Math.atan2(n.axis.x,-n.axis.y);
   const shiver=n.twang<.5?Math.sin(n.twang*80)*3*(1-n.twang*2):0;
-  const warm=n.cracked?.35+.2*Math.sin(t*12):n.side===0?.06+.05*Math.sin(t*3):0, tall=75*size;
-  m.pose(n.root.x+shiver,n.root.y,angle,1,white,b.show*mix(1,.5,low),(n.part?.flash??0)*.5);
+  const warm=n.cracked?.35+.2*Math.sin(t*12):.11+(b.able(n)?.1+.07*Math.sin(t*7):0), tall=75*size;
+  m.pose(n.root.x+shiver,n.root.y,angle,1,[1.4,1.28,1.15],b.show*mix(1,.5,low),(n.part?.flash??0)*.5);
   m.grid(r.atlas.get('boss-kun-nail'),0,4,8,(u,v)=>{
     const k=v*show;
     m.point(u,k,(u-.5)*36*size,k*tall-rise-tall*.13,n.root.z+26*size+12*size*Math.sin(u*PI)-v*20*size,warm*1.6,warm*.5,warm*.1,0,0,mix(1,.14,low));
@@ -238,12 +325,12 @@ function nail(m:Relief,r:Renderer,b:KunFight,n:Nail) {
 
 function gun(m:Relief,r:Renderer,b:KunFight,q:Gun) {
   const low=sunk(q.z);
-  if(low>.7 || b.morph>.3) return;
+  if(low>.7 || b.shed[q.city]>.7) return;
   const dead=q.brokenAt<Infinity, k=q.k*(q.heavy?1:.62), t=b.w.t;
   const cx=Math.cos(q.angle), cy=Math.sin(q.angle), back=(q.kick*11+smooth((q.charge-.7)*3.4)*6)*k;
   // 平面正对镜头时会算出坏法线，炮身留一点斜度。
   const heat=q.charge*(.55+.2*Math.sin(t*30));
-  m.pose(q.x-cx*back,q.y-cy*back,q.angle-PI/2,1,dead?[.3,.29,.3]:white,b.show*(1-low),(q.part.flash??0)*.5);
+  m.pose(q.x-cx*back,q.y-cy*back,q.angle-PI/2,1,dead?[.26,.28,.32]:[.52,.59,.68],b.show*(1-low),(q.part.flash??0)*.5);
   m.grid(r.atlas.get('boss-kun-gun'),0,6,8,(u,v)=>{
     const tube=v>.36?Math.sqrt(Math.max(0,1-((u-.5)/.19)**2)):.4, sag=dead?smooth(v*1.4)*9*k:0;
     const mouth=smooth((v-.72)*4)*heat;
@@ -289,7 +376,7 @@ function gleam(m:Relief,r:Renderer,x0:number,y0:number,z0:number,x1:number,y1:nu
   m.grid(r.atlas.get('boss-kun-puff'),0,1,1,(u,v)=>m.point(u,v,(u-.5)*long,(v-.5)*w,mix(z0,z1,u)+v*.6,red,green,blue));
 }
 function stars(m:Relief,r:Renderer,b:KunFight) {
-  const power=Math.min(1,b.relief*.75+.12+(b.morph>0?Math.max(0,b.morph*2-b.morph*b.morph*4):0))*b.show, t=b.w.t, done=b.nails.filter(n=>n.out).length, size=b.pose.size;
+  const power=Math.min(1,b.relief*.75+.12)*b.show*(1-smooth(b.morph*7)), t=b.w.t, done=b.nails.filter(n=>n.out).length, size=b.pose.size;
   STARS.forEach((line,i)=>{
     if(line[0][0]<.25 && b.pose.jaw>.05) return;
     const a=power*(.45+.55*Math.sin(t*1.7-i*1.1)**2)*(i<done?1.25:.55);
@@ -320,7 +407,7 @@ function wounds(m:Relief,r:Renderer,b:KunFight) {
 /** 眼睛。疼的时候烧得发红，钉子越少越清亮。 */
 function eyes(m:Relief,r:Renderer,b:KunFight) {
   const done=b.nails.filter(n=>n.out).length/6, hurt=clamp01(b.pain);
-  if(b.morph>.5) return;
+  if(b.morph>.14) return;
   for(const q of [-.66,.66]) {
     const v=b.rig.skin(.232,q,7*b.pose.size), c=project(v), f=(1-sunk(v.z))*b.show*(v.nz>-.2?1:0);
     if(f<=.02) continue;
@@ -358,8 +445,9 @@ export function drawKun(r:Renderer,b:KunFight) {
   const deep=sunk(p.z);
   if(deep>0) shadow(m,r,b,deep);
   if(deep<1) m.volume(()=>{
-    if(b.morph>0) bird(m,r,b);
+    bird(m,r,b);
     hide(m,r,b,flash);
+    scales(m,r,b);
     fins(m,r,b,flash);
     if(b.morph<.7) {
       stars(m,r,b);
@@ -368,20 +456,34 @@ export function drawKun(r:Renderer,b:KunFight) {
       maw(m,r,b);
       for(let i=2;i>=0;i--) city(m,r,b,i);
       for(const q of b.guns) gun(m,r,b,q);
-      if(b.morph<.2) for(const n of b.nails) if(sunk(n.root.z)<.6) {
+      if(b.morph<0) for(const n of b.nails) if(sunk(n.root.z)<.6) {
         const size=p.size*(n.side===0?.9:[1,.86,.7][n.station]);
         if(n.side===0) crownChains(m,r,b,n,size);
-        else if(!n.out) chain(m,r,n.line(path,12,b.hooks.tipOf(n)),size,Math.max(0,n.pull)*.55+(b.able(n)?0:.05));
-        else if(!b.flails.some(f=>f.nail===n)) stub(m,r,n,size,t);
+        else if(!n.out) chain(m,r,n.line(path,12,b.hooks.tipOf(n)),size,Math.max(0,n.pull)*.55+(b.able(n)?0:.05),1,n.slack);
+        else if(b.shed[n.station]<.5 && !b.flails.some(f=>f.nail===n)) stub(m,r,n,size,t);
         nail(m,r,b,n);
       } else nail(m,r,b,n);
     }
   });
+  drawnIn(m,r,b);
   for(const f of b.flails) flail(m,r,b,f);
   for(const h of b.houses) house(m,r,b,h);
   // 机体和炮弹的影子落在它背上，看得出飞得多高。
-  if(b.onBack>0 && w.player.alive) shade(m,r,w.player.x+26,w.player.y+44,30,17,b.onBack);
-  for(const s of b.shells) { const k=clamp01((t-s.at)/s.sec); shade(m,r,s.x,s.y,mix(26,74,k),mix(17,50,k),.35+.65*k); }
+if(b.onBack>0 && w.player.alive) {
+    // 贴身一圈浓的把机身从城上托出来，斜下方一片淡的是落在屋顶上的影子。
+    shade(m,r,w.player.x,w.player.y+6,62,58,b.onBack*.95);
+    shade(m,r,w.player.x+8,w.player.y+18,54,50,b.onBack);
+    shade(m,r,w.player.x+30,w.player.y+58,46,34,b.onBack);
+  }
+  for(const s of b.shells) {
+    // 朱红的大火球，白芯，比小炮的弹大出好几圈。
+    const c=shellAt(s,t), k=1+.5*c.h;
+    for(const [size,red,green,blue] of [[120,1.05,.08,.01],[76,1.9,.2,.04],[44,2.6,2,1.5]] as const) {
+      m.pose(c.x,c.y,0,k,[.6,.2,.12],1,0);
+      m.grid(r.atlas.get('boss-kun-puff'),0,1,1,(u,v)=>m.point(u,v,(u-.5)*size,(v-.5)*size,440,red,green,blue));
+    }
+  }
+  for(const s of b.shells) { const k=clamp01((t-s.at)/s.sec); shade(m,r,s.x,s.y,mix(34,92,k),mix(24,64,k),.4+.6*k); }
 }
 
 const shellAt=(s:{x0:number;y0:number;x:number;y:number;at:number;sec:number},t:number)=>{
@@ -392,7 +494,7 @@ const shellAt=(s:{x0:number;y0:number;x:number;y:number;at:number;sec:number},t:
 /** 大钉两边各一条链，拴在前面那块城的两根铜桩上。 */
 function crownChains(m:Relief,r:Renderer,b:KunFight,n:Nail,size:number) {
   if(n.out) return;
-  for(const end of [n.b,n.twin!]) chain(m,r,n.line(path,11,b.hooks.tipOf(n,end),end),size,Math.max(0,n.pull)*.55);
+  for(const end of [n.b,n.twin!]) chain(m,r,n.line(path,11,b.hooks.tipOf(n,end),end),size,Math.max(0,n.pull)*.55,1,n.slack);
 }
 /** 拔掉钉子以后还挂在城角上的半截链子。 */
 function stub(m:Relief,r:Renderer,n:Nail,size:number,t:number) {
@@ -417,8 +519,8 @@ export function drawKunFront(r:Renderer,b:KunFight) {
   const {w}=b, t=w.t;
   for(const s of b.shells) {
     const c=shellAt(s,t), z=shellAt(s,t-.05), k=1+.5*c.h;
-    r.ribbonTop.line(z.x,z.y,c.x,c.y,13*k,RS.Trail,2.2,.9,.2,.9);
-    r.ribbonTop.line(c.x-13*k,c.y,c.x+13*k,c.y,13*k,RS.Glow,2.4,1.2,.35,1);
+    // 火球拖着的焰尾，球身在 drawKun 里。
+    r.ribbonTop.line(z.x,z.y,c.x,c.y,24*k,RS.Trail,2.4,.42,.16,.9);
   }
   const power=Math.abs(b.suck);
   if(power>.04) {

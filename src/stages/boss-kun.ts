@@ -260,7 +260,9 @@ function* second(f:KunFight):Co {
           const side=a.out?1:b.out?-1:(w.player.x<450?1:-1)*(done%2?-1:1);
           w.sfx('boss:lion',{vol:.5});
           const x=f.pose.x;
+          f.loosenRow=done;
           yield* rollOver(f,side,2.15,()=>{ y+=52*w.dt; f.aim({y,x:x-side*120}); });
+          f.loosenRow=-1;
         }
         done++;
       }
@@ -298,7 +300,7 @@ function* barrage(f:KunFight):Co {
       for(const q of small) if(live(q)) {
         q.kick=1;
         const n=j%2?4:3;
-        for(let k=0;k<n;k++) f.shoot(q.x+Math.cos(q.angle)*30,q.y+Math.sin(q.angle)*30,q.angle+(k-(n-1)/2)*.24,215,{shape:'rice',color:'amber',size:8});
+        for(let k=0;k<n;k++) f.shoot(q.x+Math.cos(q.angle)*30,q.y+Math.sin(q.angle)*30,q.angle+(k-(n-1)/2)*.24,215,{shape:'orb',color:[.75,1.3,1.4],size:9});
         w.fx.burst(q.x+Math.cos(q.angle)*30,q.y+Math.sin(q.angle)*30,5,160,[2,1,.3],.22);
         w.sfx('enemy_shot',{vol:.35,pan:pan(q.x)});
       }
@@ -346,10 +348,10 @@ function* inhale(f:KunFight,sec:number,count:number):Co {
     f.suck=Math.min(1,.35+t*1.2); f.throat=.9+.12*Math.sin(t*19);
     f.flow=-190*f.suck; f.billow=26;
     // 人也被往嘴里拖。离得越近拖得越狠，全力往下飞顶得住。
-    const dx=f.mouth.x-p.x, dy=f.mouth.y-p.y, d=Math.hypot(dx,dy)||1, pull=f.suck*mix(205,105,clamp01((d-200)/700));
+    const dx=f.mouth.x-p.x, dy=f.mouth.y-p.y, d=Math.hypot(dx,dy)||1, pull=f.suck*mix(170,84,clamp01((d-200)/700));
     if(p.alive) { p.x+=dx/d*pull*dt*.55; p.y+=dy/d*pull*dt; if(d<f.mouth.r*.75) w.sweepHit(f.body,p.x,p.y,60); }
     if(t<next) continue;
-    next=t+.3/w.difficulty.aggression; row++;
+    next=t+.37/w.difficulty.aggression; row++;
     // 瓦片从下面和两边被卷上来，一排一个口子，口子慢慢挪。
     const gap=.5+.33*Math.sin(row*.47);
     for(let i=0;i<8;i++) {
@@ -547,17 +549,21 @@ function* rebirth(f:KunFight,won:boolean):Co {
   g.caption('鲲',won?'都拔出来了……我好久没这么轻过。':'我自己来。最后这一颗，我自己挣断它。',3);
   // 松快下来，慢慢浮平。整条鱼头一回都在画面里。
   const y0=f.pose.y, p0=f.pose.pitch;
-  yield* over(f,2.6,k=>{ const q=smooth(k); f.relief=1.3; f.aim({x:450,y:mix(y0,450,q),z:0,pitch:mix(p0,.04,q),roll:.1*Math.sin(k*PI*2),curl:.12*Math.sin(k*PI),arch:-.1*Math.sin(k*PI),yaw:0,size:mix(BIG,.9,q),flap:.2,jaw:0}); f.finLift=.25*Math.sin(k*PI); });
+  let slid=0;
+  yield* over(f,2.9,k=>{ const q=smooth(k); f.relief=1.3;
+    // 没了钉子，三块城一块接一块从背上滑下去，掉进云里。
+    for(let i=0;i<3;i++) { const u=clamp01((k-.12-.13*i)/.58); f.shed[i]=u*u*.6+u*.4; if(u>0 && slid===i) { slid++; w.sfx('boss:surf',{vol:.6,pan:i%2?.5:-.5}); w.fx.shake(.12); } }
+    f.aim({x:450,y:mix(y0,450,q),z:0,pitch:mix(p0,.04,q),roll:.1*Math.sin(k*PI*2),curl:.12*Math.sin(k*PI),arch:-.1*Math.sin(k*PI),yaw:0,size:mix(BIG,.9,q),flap:.2,jaw:0}); f.finLift=.25*Math.sin(k*PI); });
   w.sfx('metamorph_wings');
   g.fork((function*():Co { yield* g.wait(1.7); g.caption('小满','它的鳍变成翅膀了！鲲，你要飞走了吗？',2.8); })());
   // 云海的卷动对齐到大鹏那边的算法，换人时底图不跳。
   const drift=((f.scroll-w.t*46)%1350+1350)%1350-1350;
   f.flow=0;
   let flapped=false;
-  yield* over(f,4.8,(k,t)=>{
+  yield* over(f,6,(k,t)=>{
     f.morph=k*.999; f.relief=1.3*(1-k); f.scroll=w.t*46+drift*(1-smooth(k));
     f.fog=mix(.25,.2,k); f.billow=mix(f.billow,15,.05);
-    f.aim({x:450,y:mix(450,250,smooth(k/.42)),z:0,pitch:.04,size:.9,roll:0,curl:0,arch:0,flap:.12});
+    f.aim({x:450,y:mix(450,250,smooth(k/.6)),z:0,pitch:.04,size:.9,roll:0,curl:0,arch:0,flap:.12});
     f.finLift=.2*Math.sin(t*2);
     // 翅膀先高高扬起，再狠狠扇一下。
     f.wingBeat=-.7*smooth((k-.5)/.2)*(1-smooth((k-.76)/.05))+.75*smooth((k-.76)/.05)*(1-smooth((k-.82)/.16));
@@ -568,10 +574,6 @@ function* rebirth(f:KunFight,won:boolean):Co {
       f.ring(450,300,1.3,620); f.ring(450,300,.9,420);
       w.fx.push(450,400,0,900,420);
       for(let i=0;i<70;i++) { const a=w.fx.rng.next()*TAU, v=w.fx.rng.range(140,620); w.r.partHigh.emitRaw(450+Math.cos(a)*150,260+Math.sin(a)*70,Math.cos(a)*v,Math.sin(a)*v*.8,w.fx.rng.range(1,2.1),1.3,60,w.fx.rng.range(7,13),4,a,w.fx.rng.range(-4,4),1.5,1.2,.6,1,1,.5,.1,PK.Leaf); }
-    }
-    if(Math.floor(t*24)!==Math.floor((t-w.dt)*24) && k>.12 && k<.78) for(let i=0;i<7;i++) {
-      const s=w.fx.rng.range(.05,.95), v=f.rig.skin(s,w.fx.rng.range(-.9,.9)), c=project(v), gold=w.fx.rng.next()<.6;
-      w.r.partHigh.emitRaw(c.x,c.y,(c.x-450)*.7+w.fx.rng.range(-60,60),-w.fx.rng.range(30,190),w.fx.rng.range(1,2),.7,-20,gold?6:9,1.5,w.fx.rng.next()*6,3,gold?1.7:.35,gold?1.2:.75,gold?.4:1.2,1,gold?1:.1,gold?.5:.3,gold?.1:.7,PK.Leaf);
     }
   });
   f.morph=1; f.wingBeat=0; f.relief=0; f.houses.length=0;
