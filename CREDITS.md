@@ -59,14 +59,24 @@ Versilian Studios LLC，[录音库固定版本](https://github.com/sgossner/VCSL
 
 ## 字体
 
-朱雀仿宋（`assets/fonts/ZhuqueFangsong-Regular.ttf`），Copyright (c) 2023, Zhejiang JadeFoci Techonology Co. LTD（授权文本原文拼写），SIL Open Font License 1.1。授权文本在 `assets/fonts/Zhuque-OFL.txt`。
+朱雀仿宋（`assets/fonts/ZhuqueFangsong-Regular.ttf`），Copyright (c) 2023, Zhejiang JadeFoci Techonology Co. LTD（授权文本原文拼写），SIL Open Font License 1.1。授权文本在 `assets/fonts/Zhuque-OFL.txt`，导出时复制到 exe 旁边。
 
 ## 美术
 
-| 切片内文件 | 来源（经 `tools/bake_assets.py` 整理） |
-| --- | --- |
-| `assets/sprites/` | 12-14 Godot 试验仓库里烘焙好的精灵条带；法线贴图 `*_n.png` 由脚本生成 |
-| `assets/ui/stage1_dawn.png` | 《墨空》网页版仓库 `public/art/panoramas/stage1-dawn.webp` |
-| `assets/textures/` | 脚本按公式生成 |
+精灵由 12-14 Godot 试验仓库的 `tools/godot/bake-assets.mjs` 从《墨空》网页版烘焙成条带，再经本工程 `tools/bake_assets.py` 整理。法线贴图 `*_n.png` 由 `bake_assets.py` 按轮廓和明暗生成。
 
-精灵和长卷的作者、生成工具和许可：未查到记录。
+| 切片内文件 | 原始来源 | 作者、生成工具和许可 |
+| --- | --- | --- |
+| `assets/sprites/player_hull.png`、`player_hull_n.png` | 网页版 `public/art/player/xiaoman/sheet.png` | 来源待补 |
+| `assets/sprites/hornet.png`、`hornet_n.png` | 网页版 `public/art/enemies/ch1/hornet/sheet.png` | 来源待补 |
+| `assets/sprites/kite.png`、`kite_n.png` | 网页版 `public/art/enemies/ch1/kite/sheet.png` | 来源待补 |
+| `assets/sprites/player_quill*.png`、`player_shoulder*.png`、`player_keel*.png`、`player_shadow.png` | 网页版 `src/art/zhuque.ts` 的代码绘图 | 项目自有代码 |
+| `assets/sprites/player_focus.png` | 网页版 `src/art/sprites_player.ts` 的代码绘图 | 项目自有代码 |
+| `assets/sprites/brush_tip.png` | 网页版 `public/art/vfx/ink-brush.webp`，外加代码画的细圈 | 网页版说明记为 OpenAI 图像生成工具为该项目创作 |
+| `assets/ui/stage1_dawn.png` | 网页版 `public/art/panoramas/stage1-dawn.webp` | 来源待补 |
+| `assets/ui/menu_stroke.png`、`life.png`、`life_lost.png` | 脚本按公式生成 | 项目自制；生成脚本未放进仓库 |
+| `assets/textures/` | `tools/bake_assets.py` 按公式生成 | 项目自制 |
+
+## 引擎
+
+Godot Engine 4.8，MIT 许可。导出的 exe 包含引擎本体，版权声明和第三方组件清单见 [godotengine.org/license](https://godotengine.org/license/)。对外发布前把声明全文随包附上（待补）。

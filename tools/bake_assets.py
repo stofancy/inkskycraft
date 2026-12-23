@@ -18,8 +18,8 @@ import numpy as np
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = '/home/ztmdsbt/workspaces/skycraft-godot/godot/assets/baked/sprites'
-WEB_ART = '/home/ztmdsbt/workspaces/skycraft/public/art'
+SRC = os.path.expanduser('~/workspaces/skycraft-godot/godot/assets/baked/sprites')
+WEB_ART = os.path.expanduser('~/workspaces/skycraft/public/art')
 OUT = os.path.join(ROOT, 'assets', 'sprites')
 OUT_UI = os.path.join(ROOT, 'assets', 'ui')
 OUT_TEX = os.path.join(ROOT, 'assets', 'textures')

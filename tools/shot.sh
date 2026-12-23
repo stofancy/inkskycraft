@@ -6,7 +6,7 @@
 #         --exe=<Windows 路径>（改跑导出的 exe 而不是工程）
 #         --solo（独占运行：等别的截图跑完再跑，跑的时候别人排队。测性能时用，免得互相抢显卡）
 # 例：  tools/shot.sh first -- --scene=play --shots=1,2 --quit=2.5
-# 输出：/mnt/c/Users/$WINUSER/AppData/Local/Temp/inksky-slice-cap/<名字>/ 下的 png 与 run.log
+# 输出：/mnt/c/Users/<Windows 用户名>/AppData/Local/Temp/inksky-slice-cap/<名字>/ 下的 png 与 run.log
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 NAME="${1:?缺少名字}"; shift
@@ -24,7 +24,9 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-WINUSER="${WINUSER:-ztmdsbt}"
+# Windows 用户名：没指定就问 Windows 自己。
+WINUSER="${WINUSER:-$(cd /mnt/c && /mnt/c/Windows/System32/cmd.exe /c 'echo %USERNAME%' 2>/dev/null | tr -d '\r\n')}"
+[ -n "$WINUSER" ] || { echo "取不到 Windows 用户名，请设置环境变量 WINUSER" >&2; exit 2; }
 CAP="/mnt/c/Users/$WINUSER/AppData/Local/Temp/inksky-slice-cap"
 OUT="$CAP/$NAME"
 rm -rf "$OUT"; mkdir -p "$OUT"
