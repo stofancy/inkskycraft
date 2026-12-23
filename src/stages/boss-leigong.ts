@@ -165,7 +165,7 @@ export class LeigongBattle implements BossActor {
     const {giant:g}=this, side=g.x<450?1:-1;
     yield* this.hold(sec,(k,t)=>{
       const fall=1-smooth((k-.62)/.38);
-      g.want.x=450-side*70; g.want.y=417-50*fall;
+      g.want.x=450-side*70; g.want.y=452-14*fall;
       g.want.lean=side*.2*fall+.05*Math.sin(t*9)*fall; g.want.pitch=-.5*fall; g.want.yaw=side*.3*fall;
       for(const a of g.arms) {
         const p=g.at(a.side*(300-40*fall),120*fall+20,70);
@@ -482,9 +482,11 @@ export class LeigongBattle implements BossActor {
       }
       const lift=smooth(t/.55), k2=clamp01((t-wind+fall)/fall);
       m.heat=Math.max(m.heat,.7*k);
-      g.want.x=clamp(aim.x-arm.side*(235-120*k2),230,670); g.want.y=mix(462,clamp(aim.y-385,400,520),.25+.75*k2);
+      g.want.x=clamp(aim.x-arm.side*(235-120*k2),325,575); g.want.y=mix(462,clamp(aim.y-385,400,520),.25+.75*k2);
       g.want.lean=arm.side*(.2*lift*(1-k2))-arm.side*.16*k2; g.want.yaw=arm.side*(.55*lift*(1-k2)-.6*k2); g.want.pitch=-.35*lift*(1-k2)+1.1*k2;
       g.swing(arm,k2,aim.x,aim.y); arm.rate=k2>0 ? 60 : 8;
+      // 越举越高，锁定以后攥得手都在抖。
+      if(!k2) { arm.goal.y-=34*smooth(k)+(locked ? 5*Math.sin(t*46) : 0); arm.goal.x+=arm.side*22*smooth(k); }
       // 举着的锤在云上投下影子，越落越实。
       this.shade={x:aim.x,y:aim.y,k:lift*(.45+.55*k2)};
     });
