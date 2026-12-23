@@ -29,7 +29,9 @@ export class FighterRig {
   private lastX = 0; private lastY = 0;
   private vx = 0; private vy = 0;
   private phase = 0;
-  private fold = 0; private brush = 0; private dash = 0; private dashYaw = 0; private dashBack = 0;
+  /** 双翼收拢的程度，集中时的尾焰跟着它收放。 */
+  fold = 0;
+  private brush = 0; private dash = 0; private dashYaw = 0; private dashBack = 0;
   private boost = 0; private charge = 0; private hurt = 0; private bomb = 0; private pool = 0; private entry = 0;
   private settle = true;
 
@@ -117,7 +119,7 @@ export class FighterRig {
       W.bend = amp * (1.55 * outer - .55 * inner) + stamp * .4 + side * lag + astern * .1 - ahead * .06
         + this.hurt * (.5 + .3 * Math.sin(time * 43 + side));
       W.curl = amp * 1.0 * tip + side * lag * .5 + .12 - this.fold * .1;
-      const closed = Math.max(this.fold * .82, tuck * 1.12, this.entry * 1.15, this.dash * (1 - this.dashBack) * 1.2);
+      const closed = Math.max(this.fold, tuck * 1.12, this.entry * 1.15, this.dash * (1 - this.dashBack) * 1.2);
       W.sweep = -.15 + ahead * .20 - astern * .14 + amp * fold * .30 + Math.max(0, low) * .10
         + closed * .60 - (flare + this.pool * .5 + this.bomb * .6) * .16 + this.brush * .12 + this.boost * -.06
         - this.charge * .78 + gun.kick * .85 - this.dash * this.dashBack * .5 + this.hurt * .35 + kick * .05;

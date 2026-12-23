@@ -443,7 +443,7 @@ export class Skills {
     if (this.mirrorLeft > 0) {
       const e = this.echoPos, fade = Math.min(1, this.mirrorLeft / 0.4, this.mirrorAge / 0.12);
       drawRipples(r, e.x, e.y, w.real, fade, this.mirrorFlash / 0.12);
-      drawFighter(r, pose, { color, x: e.x, y: e.y, mirror: true, water: 1, alpha: 0.92 * fade, flash: this.mirrorFlash * 3 });
+      drawFighter(r, { ...pose, fire: 0 }, { color, x: e.x, y: e.y, mirror: true, water: 1, alpha: 0.92 * fade, flash: this.mirrorFlash * 3 });
       const shot = clamp(1 - (w.real - this.echoShot) / 0.12, 0, 1);
       if (shot > 0) r.ribbonMid.line(e.x, e.y - 86, e.x, e.y - 30, 9 * shot, RS.Trail, 0.5, 1.3, 1.6, shot);
       for (let i = 0; i < this.pearls; i++) {

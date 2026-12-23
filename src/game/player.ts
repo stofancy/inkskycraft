@@ -1,7 +1,8 @@
 // 玩家「朱雀」：移动、倾斜、三色主武器、追踪墨矢、泼墨炸弹、决死回魂、死亡与重生。
 import { angleDiff, approach, clamp } from '../core/math';
 import { BEAM_LOCK, beamRadius, FOCUS_SPREAD, RED_ANGLES, RED_COUNT, THUNDER_N, WEAPON_CYCLE, WING_ANGLES } from './shot-pattern';
-import { drawGrazeEdges, drawWingSlipstream } from './focus';
+import { drawGrazeEdges } from './focus';
+import { drawGather } from '../art/zhuque-fx';
 import { FighterRig } from './fighter-rig';
 import { drawFighter, fighterPoint, wingTip } from '../art/zhuque';
 import { PK } from '../gl/particles';
@@ -774,6 +775,7 @@ export class Player {
     // 尾锥的短焰，藏在飘带根部。
     const [jx, jy] = fighterPoint(pose, 0, 34), [kx, ky] = fighterPoint(pose, 0, 56 - this.focusVis * 9 + 4 * Math.sin(time * 31));
     r.ribbonMid.line(kx, ky, jx, jy, 5, RS.Trail, c[0], c[1], c[2], .8);
+    if (this.rig.fold > .02 && !w.roll.active) drawGather(r, pose, this.weapon, this.rig.fold, reduced ? 0 : time);
     if (pulse > .02) {
       // 火光从喙尖接到原来的发射轴，不改弹道或伤害判定。
       const [bx, by] = fighterPoint(pose, 0, -32);
@@ -785,13 +787,6 @@ export class Player {
       color: this.weapon, alpha, flash: this.armorFlare * .2 + danger * .35,
       tint: danger ? [1.35, .62, .55] : undefined,
     });
-    if (this.focusVis > .02 && !reduced && !w.roll.active) {
-      for (const side of [-1, 1] as const) {
-        const [tx, ty] = wingTip(pose, side);
-        drawWingSlipstream(r, this.weapon, tx, ty, side, this.bank, time, this.focusVis, alpha * .8);
-      }
-    }
-
     // 无敌柔光护罩环
     if (protectedTime > 0) {
       const fade = Math.min(1, protectedTime * 2.5);

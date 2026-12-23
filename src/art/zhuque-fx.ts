@@ -45,6 +45,27 @@ export function drawBlaze(r: Renderer, pose: FighterPose, color: WeaponColor, k:
   }
 }
 
+const gather = new Float32Array(18), gatherW = [0, 1.4, 2.8, 4, 4.8, 5, 4.4, 3, 1];
+const JET: Record<WeaponColor, [number, number, number]> = { red: [1.5, .34, .04], blue: [.10, 1.1, 1.0], purple: [.85, .28, 1.9] };
+/** 集中飞行：双翼收拢，两侧翼尖的气流往尾后合成一束细焰。 */
+export function drawGather(r: Renderer, pose: FighterPose, color: WeaponColor, k: number, time: number): void {
+  const c = JET[color], [ex, ey] = fighterPoint(pose, 0, 84);
+  for (const side of [-1, 1] as const) {
+    const [x, y] = wingTip(pose, side);
+    for (let i = 0; i <= 8; i++) {
+      const v = i / 8, u = 1 - v, sway = Math.sin(time * 17 - i * 1.1 + side) * 2.2 * u * v;
+      // 从机尾正后方倒着画到翼尖，亮的一头在翼尖，尾后收细。
+      gather[i * 2] = v * v * x + 2 * u * v * (x - side * 3) + u * u * ex + sway;
+      gather[i * 2 + 1] = v * v * y + 2 * u * v * (y + 34) + u * u * ey;
+    }
+    r.ribbonMid.strip(gather, gatherW, RS.Trail, c[0], c[1], c[2], .75 * k);
+  }
+  const [sx, sy] = fighterPoint(pose, 0, 36), reach = 104 + 7 * Math.sin(time * 37);
+  const [tx, ty] = fighterPoint(pose, 0, reach);
+  r.ribbonMid.line(tx, ty, sx, sy, 10 * k, RS.Trail, c[0], c[1], c[2], .95 * k);
+  r.ribbonMid.line(sx + (tx - sx) * .6, sy + (ty - sy) * .6, sx, sy, 4 * k, RS.Trail, 2, 1.7, 1.2, k);
+}
+
 const ring = new Float32Array(66);
 function oval(x: number, y: number, rx: number, ry: number, wobble = 0, phase = 0) {
   for (let i = 0; i <= 32; i++) {
