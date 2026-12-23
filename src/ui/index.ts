@@ -899,6 +899,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
   let onBack: (() => void) | null = null;
   let onConfirm: (() => void) | null = null;
   let lockUntil = 0;
+  let opened = false;
   let timers: number[] = [];
   let raf = 0;
   let journal: ReturnType<typeof combatLogPanel> | undefined;
@@ -1029,7 +1030,9 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     else if (name === 'settings') base = 'none';
     show(name, data);
     cur = name;
-    lockUntil = performance.now() + 220;
+    // 换屏后短暂不收键，免得上一屏的确认带过来。刚打开网页时没有上一屏。
+    lockUntil = opened ? performance.now() + 220 : 0;
+    opened = true;
   }
 
   function show(name: ScreenName | 'howto', data?: ScreenData, noAnim = false) {
