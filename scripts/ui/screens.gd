@@ -43,6 +43,11 @@ func _bind_gamepad_accept() -> void:
 	a.device = -1
 	if not InputMap.action_has_event(&"ui_accept", a):
 		InputMap.action_add_event(&"ui_accept", a)
+	# 菜单也认 W/S/A/D：操作表上写着移动用 WASD，菜单里只认方向键会让人以为按键失灵。
+	for pair: Array in [[&"move_up", &"ui_up"], [&"move_down", &"ui_down"], [&"move_left", &"ui_left"], [&"move_right", &"ui_right"]]:
+		for ev: InputEvent in InputMap.action_get_events(pair[0]):
+			if ev is InputEventKey and not InputMap.action_has_event(pair[1], ev):
+				InputMap.action_add_event(pair[1], ev)
 
 
 func _on_state_changed(state: StringName) -> void:
@@ -118,7 +123,7 @@ func _kill_tween() -> void:
 			s.hide()
 
 
-## 菜单开始接受操作：首尾相连，焦点放在第一项。
+## 菜单开始接受操作：首尾相连，焦点放在第一项。左右键不动，免得焦点跑到菜单外面去。
 func _open_menu(screen: Control) -> void:
 	_set_operable(screen, true)
 	var items: Array[Button] = []
@@ -129,6 +134,10 @@ func _open_menu(screen: Control) -> void:
 		var b: Button = items[i]
 		b.focus_neighbor_top = b.get_path_to(items[(i - 1 + items.size()) % items.size()])
 		b.focus_neighbor_bottom = b.get_path_to(items[(i + 1) % items.size()])
+		b.focus_previous = b.focus_neighbor_top
+		b.focus_next = b.focus_neighbor_bottom
+		b.focus_neighbor_left = ^"."
+		b.focus_neighbor_right = ^"."
 	items[0].call(&"focus_silently")
 
 

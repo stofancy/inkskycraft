@@ -13,14 +13,19 @@ const KEYS_Y_BATTLE: float = 352.0
 const KEYS_Y_TITLE: float = 0.0
 const BANNER_FADE: float = 0.45
 const HINT_FADE: float = 0.2
-## 自机飞到这条线以下时，底部提示让开（变淡），免得盖住自机。
-const HINT_YIELD_Y: float = 1075.0
+## 执笔提示在战场顶部。自机飞到这条线以上时提示让开（变淡），免得盖住自机。
+const HINT_YIELD_Y: float = 200.0
 const HINT_YIELD_ALPHA: float = 0.3
+## 侧栏文字的栏宽、离战场边的正常间距、离窗口边至少留多少。
+const COLUMN_W: float = 272.0
+const COLUMN_INSET: float = 40.0
+const COLUMN_OUTER_MIN: float = 10.0
 const LIFE_TEX: Texture2D = preload("res://assets/ui/life.png")
 const LIFE_LOST_TEX: Texture2D = preload("res://assets/ui/life_lost.png")
 
-@onready var _act: Label = %Act
-@onready var _chapter: Label = %Chapter
+@onready var _left_side: Control = $LeftSide
+@onready var _left_column: Control = $LeftSide/Column
+@onready var _right_column: Control = $RightSide/Column
 @onready var _battle_left: Control = %Battle
 @onready var _battle_right: Control = %Battle2
 @onready var _keys: Control = %Keys
@@ -50,6 +55,8 @@ var _lives_shown: int = Game.START_LIVES
 
 func _ready() -> void:
 	_banner_y = _banner.position.y
+	resized.connect(_fit_columns)
+	_fit_columns()
 	Game.state_changed.connect(_on_state_changed)
 	Game.score_changed.connect(_on_score_changed)
 	Game.combo_changed.connect(_on_combo_changed)
@@ -79,7 +86,7 @@ func _process(_delta: float) -> void:
 
 ## 淡入淡出改的是整个提示节点的透明度，这里只动两个子节点，两者互不覆盖。
 func _yield_hint(dt: float) -> void:
-	var near: bool = Game.player != null and Game.player.position.y > HINT_YIELD_Y
+	var near: bool = Game.player != null and Game.player.position.y < HINT_YIELD_Y
 	var a: float = move_toward(_hint_text.modulate.a, HINT_YIELD_ALPHA if near else 1.0, dt * 5.0)
 	_hint_text.modulate.a = a
 	_hint_band.modulate.a = a
@@ -87,14 +94,23 @@ func _yield_hint(dt: float) -> void:
 
 func _on_state_changed(state: StringName) -> void:
 	var in_run: bool = state == &"play" or state == &"clear" or state == &"over"
-	var gallery: bool = state == &"gallery"
-	_act.text = "切片" if gallery else "第一幕"
-	_chapter.text = "特效陈列室" if gallery else "晓山返笔"
+	# 陈列室自己在两侧栏的位置放列表和说明，这里只留底色、画和边线。
+	_left_column.visible = state != &"gallery"
+	_right_column.visible = state != &"gallery"
 	_battle_left.visible = in_run
-	_battle_right.visible = in_run or gallery
-	_keys.position.y = KEYS_Y_BATTLE if _battle_right.visible else KEYS_Y_TITLE
+	_battle_right.visible = in_run
+	_keys.position.y = KEYS_Y_BATTLE if in_run else KEYS_Y_TITLE
 	_field.show()
 	_hide_banner()
+
+
+## 窗口比 4:3 更窄时侧栏放不下正常间距，文字往战场一侧靠，不让外侧被裁。
+func _fit_columns() -> void:
+	var inset: float = minf(COLUMN_INSET, _left_side.size.x - COLUMN_W - COLUMN_OUTER_MIN)
+	_left_column.offset_right = -inset
+	_left_column.offset_left = -inset - COLUMN_W
+	_right_column.offset_left = inset
+	_right_column.offset_right = inset + COLUMN_W
 
 
 ## 暂停时把战场上的字收起来，免得和暂停菜单叠在一起。

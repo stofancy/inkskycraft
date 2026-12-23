@@ -4,6 +4,8 @@
 [ext_resource type="PackedScene" path="res://scenes/bg/stage1_bg.tscn" id="2_bg"]
 [ext_resource type="PackedScene" path="res://scenes/ui/frame.tscn" id="3_frame"]
 [ext_resource type="PackedScene" path="res://scenes/ui/screens.tscn" id="4_screens"]
+[ext_resource type="Script" path="res://scripts/ui/curtain.gd" id="5_curtain"]
+[ext_resource type="Shader" path="res://shaders/ui/curtain.gdshader" id="6_curtain"]
 
 [sub_resource type="Environment" id="Environment_canvas"]
 background_mode = 4
@@ -24,6 +26,9 @@ glow_hdr_threshold = 1.0
 glow_hdr_scale = 2.0
 glow_hdr_luminance_cap = 12.0
 
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_curtain"]
+shader = ExtResource("6_curtain")
+
 [node name="Main" type="Node"]
 script = ExtResource("1_main")
 
@@ -39,6 +44,7 @@ render_target_update_mode = 4
 environment = SubResource("Environment_canvas")
 
 [node name="World" type="Node2D" parent="."]
+process_mode = 1
 
 [node name="Camera" type="Camera2D" parent="World"]
 position = Vector2(450, 600)
@@ -59,3 +65,16 @@ layer = 1
 layer = 2
 
 [node name="Screens" parent="ScreensLayer" instance=ExtResource("4_screens")]
+
+[node name="CurtainLayer" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="Curtain" type="ColorRect" parent="CurtainLayer"]
+material = SubResource("ShaderMaterial_curtain")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("5_curtain")

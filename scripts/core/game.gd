@@ -64,6 +64,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_paused(not get_tree().paused)
 
 
+## 战斗中切到别的窗口就打开暂停菜单，回来后由玩家自己选继续。截图工具运行时窗口本来就没有焦点，不管它。
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and state == &"play" and not Capture.active:
+		set_paused(true)
+
+
 func _set_state(s: StringName) -> void:
 	state = s
 	state_changed.emit(s)
