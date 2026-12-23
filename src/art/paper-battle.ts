@@ -58,67 +58,7 @@ function drawCord(c:Ctx,b:PaperBattle) {
     c.strokeStyle=ready?ivory:'#ffc16e'; c.lineWidth=2.2;
     c.setLineDash([10,5]); c.lineDashOffset=-w.t*d*34; c.stroke(); c.setLineDash([]);
   }
-  if(!torn&&b.taut&&b.plunge<.53) {
-    const x=line[12], y=line[13];
-    const l=clamp(x,118,782);
-    c.beginPath(); c.moveTo(l-96,y); c.lineTo(l+96,y);
-    c.setLineDash([7,6]); outline(c,ready?mint:ivory,2.2); c.setLineDash([]);
-    for (const d of [-1,1]) arrow(c,l+d*(104-14*pulse),y,-d,mint);
-    const side=l<450?1:-1;
-    message(c,ready?'松笔':'划断',l+side*78,y-27,ready?mint:ivory);
-  }
   c.restore();
-}
-
-function warning(c:Ctx,b:PaperBattle) {
-  const {move,head:h,w,age,wind,warn,target} = b;
-  if (b.tether) return;
-  const pct=clamp((age-wind)/warn,0,1);
-  drawCord(c,b);
-  if (move==='claw' && b.claw?.parent && (b.warning || b.gripAt && !b.reboundAt)) {
-    const {x,y}=target;
-    c.save(); c.translate(x,y);
-    if (b.warning) {
-      c.scale(1,.8);
-      // 落爪范围固定，金边按实际剩余时间收束。
-      c.beginPath(); c.arc(0,0,85,0,TAU);
-      c.fillStyle='#b4242326'; c.fill(); outline(c,danger,3);
-      c.beginPath(); c.arc(0,0,89+31*(1-pct),-TAU*.25,TAU*(pct-.25));
-      outline(c,amber,4);
-      arrow(c,-102,0,-1,ivory); arrow(c,102,0,1,ivory);
-    } else {
-      ring(c,0,0,64,danger,clamp(1-(w.t-b.gripAt)/1.6,0,1));
-      const k=85+12*Math.sin(w.t*13);
-      arrow(c,-k,0,-1,mint); arrow(c,k,0,1,mint);
-      message(c,'向外飞',0,y>1020?-118:97,mint);
-    }
-    c.restore();
-  } else if (move==='tail' && (b.warning||b.active)) {
-    const {o,root}=b.tailPivot();
-    c.beginPath(); c.arc(o.x,o.y,411,Math.PI/2-root-1.44,Math.PI/2-root+1.44);
-    c.lineWidth=214; c.strokeStyle=b.warning?'#f87e3838':'#f87e3820'; c.stroke();
-  } else if (b.warning && move==='wall' ||
-      (b.warning||b.active) && (move==='bite'||move==='cloud')) {
-    c.save();
-    c.beginPath();
-    if (move==='wall') {
-      c.moveTo(-130,230); c.lineTo(1030,850);
-    } else {
-      c.moveTo(h.x,h.y); c.lineTo(target.x,target.y);
-    }
-    c.lineWidth=101; c.strokeStyle='#ff733b39'; c.stroke();
-    c.setLineDash([19,16]); c.lineDashOffset=-pct*128;
-    outline(c,pct>.7?ivory:danger,4);
-    c.restore();
-    if (move==='bite'||move==='cloud') {
-      c.save(); c.translate(target.x,target.y);
-      c.rotate(Math.atan2(target.y-b.launch.y,target.x-b.launch.x)-Math.PI*.5);
-      const radius=51+(1-pct)*30;
-      ring(c,0,0,radius,danger);
-      if (b.warning) for (const d of [-1,1]) arrow(c,d*(radius+28),0,d,ivory);
-      c.restore();
-    }
-  }
 }
 
 function chain(c:Ctx,b:PaperBattle) {
@@ -145,21 +85,8 @@ function chain(c:Ctx,b:PaperBattle) {
   c.strokeStyle='#9e573e'; c.lineWidth=link.frayed?3:7; c.stroke();
   c.strokeStyle=color; c.lineWidth=7; c.setLineDash([10,10]); c.lineDashOffset=w.t*42; c.stroke();
   c.restore();
-  ring(c,claw.x,claw.y,59,color);
   meter(c,claw.x,claw.y-72,98,claw.hpFrac,danger);
   if (!link.hooked) return;
-  const x=line[12],y=line[13],age=w.t-link.at;
-  const k = clamp(((age-.65)%1.7)/1.03,0,1);
-  if (!w.brush.active) {
-    c.save(); c.globalAlpha=clamp(1-((age-.65)%1.7-1.03)*1.8,0,1);
-    c.setLineDash([7,9]);
-    c.beginPath(); c.moveTo(x-102,y); c.lineTo(x+102,y); outline(c,ivory,2);
-    c.setLineDash([]);
-    c.beginPath(); c.moveTo(x-102,y); c.lineTo(x-102+204*k,y); outline(c,mint,6);
-    arrow(c,x-102+204*k,y,1,mint);
-    c.restore();
-  }
-  message(c,cuttable?link.frayed?'松手断链':'松手，砍一刀':link.frayed?'再划一刀':'划断',clamp(x+139,60,831),y-29,cuttable?mint:ivory);
   ring(c,ship.x,ship.y,72,danger,link.tow);
 }
 
@@ -174,40 +101,19 @@ function perch(c:Ctx,b:PaperBattle) {
   c.restore();
 }
 
-/** 甩石柱：没落笔时在手边那根上示范一笔，落笔后画出它会砸到哪。 */
+/** 落笔以后才画：这一笔会把石柱甩到哪，或者能不能把飞来的劈回去。 */
 function toss(c:Ctx,b:PaperBattle) {
-  // 冲着自己来的先画：蓄势时标出是哪根、砸向哪；飞出来以后落点不再动。
-  const p=b.w.player, incoming=b.harbor.peaks.shots.filter(s=>s.shot!.foe);
-  for(const k of b.ammo ? [b.ammo,...incoming] : incoming) {
-    const to=k.shot?.foe??p, cutting=!!k.shot && b.w.brush.active && b.parried(b.w.brush.pts)===k, color=cutting?mint:danger;
-    c.save();
-    c.beginPath(); c.moveTo(k.x,k.y); c.lineTo(to.x,to.y);
-    c.lineWidth=74; c.strokeStyle='#ff733b26'; c.stroke();
-    c.setLineDash([19,16]); c.lineDashOffset=-b.w.t*120; outline(c,color,4); c.setLineDash([]);
-    ring(c,to.x,to.y,74,color);
-    if(cutting) message(c,'松手，劈回去',clamp(k.x,130,770),k.y,mint);
-    c.restore();
-  }
-  if(incoming.length) return;
-  const {w,handy:k}=b, hit=w.brush.active ? b.pick(w.brush.pts) : undefined;
-  if(hit) {
-    const {peak:p,target:t,angle:a}=hit, x=t?.x??p.x+Math.cos(a)*420, y=t?.y??p.y+Math.sin(a)*420;
-    c.save();
-    c.beginPath(); c.moveTo(p.x,p.y); c.lineTo(x,y);
-    c.setLineDash([18,14]); c.lineDashOffset=-w.t*160; outline(c,t?mint:ivory,5); c.setLineDash([]);
-    if(t) ring(c,x,y,74,mint);
-    message(c,t?'松手，砸它':'松手，甩出去',clamp(p.x,130,770),p.y+20,t?mint:ivory);
-    c.restore();
-    return;
-  }
-  if(!k || w.brush.active || b.ammo || b.move==='claw' || b.shadow || b.hurled>=2 || b.stunned || w.player.ink<.25) return;
-  const h=b.head, a=Math.atan2(h.y-k.y,h.x-k.x), q=clamp((w.t*.8%1)/.62,0,1), l=92;
-  const x=k.x-Math.cos(a)*l, y=k.y-Math.sin(a)*l;
+  const {brush}=b.w;
+  if(!brush.active) return;
+  const back=b.parried(brush.pts), hit=back ? undefined : b.pick(brush.pts);
+  if(back) ring(c,back.x,back.y,96,mint);
+  if(!hit) return;
+  const {peak:p,target:t,angle:a}=hit, x=t?.x??p.x+Math.cos(a)*420, y=t?.y??p.y+Math.sin(a)*420;
   c.save();
-  c.beginPath(); c.moveTo(x,y); c.lineTo(x+Math.cos(a)*2*l*q,y+Math.sin(a)*2*l*q); outline(c,mint,6);
-  c.translate(x+Math.cos(a)*2*l*q,y+Math.sin(a)*2*l*q); c.rotate(a); arrow(c,8,0,1,mint);
+  c.beginPath(); c.moveTo(p.x,p.y); c.lineTo(x,y);
+  c.setLineDash([18,14]); c.lineDashOffset=-b.w.t*160; outline(c,t?mint:ivory,5); c.setLineDash([]);
+  if(t) ring(c,x,y,74,mint);
   c.restore();
-  message(c,'朝龙划一笔',clamp(k.x,120,780),k.y+118,mint);
 }
 
 /** 肚里的火还差多少打爆。圈套在火团上，跟着它走。 */
@@ -256,11 +162,6 @@ function strings(c:Ctx,b:PaperBattle) {
     c.setLineDash([13,7]); c.lineDashOffset=b.w.t*46; outline(c,mint,3); c.setLineDash([]);
   }
   c.restore();
-  if(q.state!=='loose') return;
-  const near=clamp(1-(Math.hypot(b.w.player.x-q.x,b.w.player.y-q.y)-60)/420,.25,1);
-  c.save(); c.globalAlpha=near;
-  c.beginPath(); c.arc(q.x,q.y,82+6*Math.sin(b.w.t*6),0,TAU); outline(c,ivory,3);
-  c.restore();
 }
 
 /** 画里那双空着的眼。 */
@@ -295,7 +196,7 @@ function paperDragon(c:Ctx,w:World,b:PaperBattle) {
     }
     belly(c,b);
     strings(c,b);
-    warning(c,b);
+    if(!b.tether) drawCord(c,b);
     chain(c,b);
     perch(c,b);
     toss(c,b);

@@ -158,7 +158,7 @@ function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
   const m=r.relief, p=b.bodies[i], d=p.data;
   if(p.dead || p.alpha<=0) return;
   const ash=d.curl||0, fire=b.phase===4&&b.enabled ? .3+.2*Math.sin(t*3.1-i*.8) : 0;
-  const hot=d.danger&&b.enabled?1:0, relay=relayLight(p,t);
+  const hot=d.danger&&b.enabled&&b.move!=='tail'?1:0, relay=relayLight(p,t);
   const oven=furnace(b,i+.5,t), burning=b.inferno || b.cooling>0;
   // 外皮烤暗，鳞缝里的火才压得住。
   const char=oven.heat*.8, tint=burning ? p.tint.map((v,j)=>v*(1-char*[.72,.9,.94][j])) : p.tint;
@@ -214,7 +214,7 @@ function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
 function plume(r:Renderer,b:PaperBattle,t:number,motion:number) {
   const p=b.tail, m=r.relief, k=spine[b.bodies.length*STEPS];
   if(p.dead || p.alpha<=0) return;
-  const fire=b.move==='tail' && (b.warning||b.active)?1:0;
+  const fire=0;
   const size=152+37*fire;
   m.pose(k.x,k.y,p.angle,1,p.tint,p.alpha,p.flash*.46,p.data.curl||0);
   m.grid(r.atlas.get('pd-scroll-parts'),0,11,14,(u,v)=>{

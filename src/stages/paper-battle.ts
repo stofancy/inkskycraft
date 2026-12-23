@@ -44,7 +44,6 @@ export class PaperBattle extends PaperMotion {
   private nextSpiral = 0;
   private nextFan = 0;
   private nextNeedle = 0;
-  private nextEmber = 0;
   private spiralStep = 0;
   private attackRound = -1;
   private hitFrame = -1;
@@ -218,13 +217,82 @@ export class PaperBattle extends PaperMotion {
   }
 
   private shove = 0;
-  /** 甩尾打在山上，这一招就废了。 */
-  private spent = -1;
+  /** 尾梢这一下扫过的面，画挥痕用。x、y 是尾尖，ix、iy 是尾根。 */
+  readonly smear:{x:number;y:number;ix:number;iy:number;t:number}[] = [];
+  private trail?:{x:number;y:number}[];
+
+  /** 抽尾巴。一帧能走上百像素，按扫过的面逐段判，不会从石柱或机体上跳过去。 */
+  private lash() {
+    const {w,bodies,harbor:{peaks}} = this, p = w.player;
+    const parts = [this.tail,bodies[9],bodies[8],bodies[7],bodies[6],bodies[5],bodies[4]];
+    const now = parts.map((e,i)=>{ const q = e.local(0,i?0:34); return {x:q.x,y:q.y}; });
+    if (!this.trail) {
+      this.smear.length = 0;
+      w.sfx('boss:paper_swift',{pan:(this.tail.x-450)/620});
+      w.sfx('rush',{vol:.9,pan:(this.tail.x-450)/620});
+      w.fx.impulse(-this.dir*7,-3);
+    }
+    const was = this.trail ?? now, {o} = this.tailPivot(), cover = peaks.onLine(o.x,o.y,p.x,p.y);
+    this.trail = now;
+    this.smear.push({x:now[0].x,y:now[0].y,ix:now[4].x,iy:now[4].y,t:w.t});
+    const steps = Math.max(1,Math.ceil(Math.hypot(now[0].x-was[0].x,now[0].y-was[0].y)/30));
+    for (let n=1;n<=steps;n++) {
+      const at = now.map((q,i)=>({x:was[i].x+(q.x-was[i].x)*n/steps,y:was[i].y+(q.y-was[i].y)*n/steps}));
+      for (let i=0;i<3;i++) {
+        const peak = peaks.touch(at[i].x,at[i].y,i?36:60);
+        if (!peak) continue;
+        // 第三段起，它瞄好的那根会被整根抽飞，砸向玩家这一刻的位置。
+        if (peak!==cover && peak===this.ammo) {
+          this.ammo = undefined;
+          peaks.fling(peak,p.x,p.y);
+          w.journal.event('抽飞石柱');
+          w.moves.hitstop(.05);
+          w.fx.shake(.35);
+          w.sfx('boss_part',{vol:.8,pan:(peak.x-450)/620});
+          continue;
+        }
+        peaks.shatter(peak,at[i].x);
+        // 只有替玩家挡着的那根柱子拦得住尾巴，蹭到别的直接扫碎，尾巴继续往下抽。
+        if (peak!==cover) { w.fx.impulse(this.dir*9,3); w.fx.shake(.16); continue; }
+        for (let j=0;j<this.spine.av.length;j++) this.spine.av[j] *= -.3;
+        w.journal.event('甩尾撞柱');
+        this.slam(peak.x,peak.y,.75);
+        return;
+      }
+      for (let i=1;i<at.length;i++) if (p.alive && segDist2(p.x,p.y,at[i-1].x,at[i-1].y,at[i].x,at[i].y)<(i===1?34:27)**2) {
+        w.sweepHit(parts[i-1],p.x,p.y,24);
+        break;
+      }
+    }
+    if (!this.swept()) return;
+    for (let j=0;j<this.spine.av.length;j++) this.spine.av[j] *= .3;
+    this.slam(now[0].x,now[0].y,1);
+    // 失控以后，砸下去的地方溅出一圈火星。
+    if (this.phase===4) for (let i=0;i<14;i++)
+      this.shoot(clamp(now[0].x,40,860),clamp(now[0].y,60,1000),i*PI/7,i%2?70:112,{shape:'star',color:'amber',size:10});
+  }
+
+  /** 尾巴抽实了：全场顿一下，镜头顺着甩的方向猛偏，水雾炸开。 */
+  private slam(x:number, y:number, power:number) {
+    const {w} = this, pan = (x-450)/620;
+    x = clamp(x,30,870); y = clamp(y,40,1160);
+    this.limp = true;
+    w.moves.hitstop(.085*power);
+    w.fx.shake(.55*power);
+    w.fx.impulse(this.dir*24*power,9);
+    w.fx.shockwave(x,y,300*power,13,.5);
+    w.fx.push(x,y,this.dir*900,120,150);
+    w.fx.ink(x,y,120*power,.7);
+    w.fx.burst(x,y,46,620,[.82,.95,.92],.75);
+    w.fx.burst(x+this.dir*40,y,18,340,[1.5,.95,.4],.55);
+    w.sfx('explode_m',{vol:.9*power,pan});
+    w.sfx('boss_part',{vol:.8*power,pan});
+  }
 
   private exposure() {
     const {w,head:h,phase,bodies} = this;
     const jaw = this.active && (this.move==='bite'||this.move==='cloud');
-    const sweep = this.active && this.move==='tail' && this.spent!==this.round;
+    const sweep = this.active && this.move==='tail' && !this.limp;
     const wall = this.active && this.move==='wall';
     const armed = !this.shadow;
     enable(h,armed);
@@ -250,7 +318,7 @@ export class PaperBattle extends PaperMotion {
     } else if (armed && phase<=3 && h.frame!==2) h.tint = [.72,.86,1];
     // 横拦时整条身子都伤人，甩尾时只有后半截。没有哪一节会凭空变透明。
     bodies.forEach((b,i)=>{
-      const danger = armed && (wall || sweep && i>=6);
+      const danger = armed && (wall || sweep && i>=4);
       b.data.danger = danger;
       b.contact = sweep ? 'sweep' : 'scales';
       b.frame = 0;
@@ -261,28 +329,7 @@ export class PaperBattle extends PaperMotion {
     });
     enable(this.tail,armed);
     this.tail.def.noCollide = !sweep;
-    if (sweep) for (const b of [this.tail,bodies[9],bodies[8]]) {
-      const {o} = this.tailPivot(), cover = this.harbor.peaks.onLine(o.x,o.y,w.player.x,w.player.y);
-      const peak = this.harbor.peaks.touch(b.x,b.y,b===this.tail?65:36);
-      if (!peak) continue;
-      // 第三段起，它瞄好的那根会被整根抽飞，砸向玩家这一刻的位置。
-      if (peak!==cover && peak===this.ammo) {
-        this.ammo = undefined;
-        this.harbor.peaks.fling(peak,w.player.x,w.player.y);
-        w.journal.event('抽飞石柱');
-        w.fx.shake(.3);
-        continue;
-      }
-      this.harbor.peaks.shatter(peak,b.x);
-      // 只有替玩家挡着的那根柱子拦得住尾巴，蹭到别的直接扫碎，尾巴继续往下抽。
-      if (peak!==cover) { w.fx.impulse(this.dir*4,2); continue; }
-      this.spent = this.round;
-      for (let j=0;j<this.spine.av.length;j++) this.spine.av[j] *= -.45;
-      w.journal.event('甩尾撞柱');
-      w.fx.impulse(this.dir*6,3);
-      w.sfx('boss_part',{vol:.7,pan:(peak.x-450)/620});
-      break;
-    }
+    if (sweep) this.lash(); else this.trail = undefined;
     if (wall) this.harbor.crash(h.x,h.y,65);
     if (jaw && (this.pounce?.fly ?? 0)>.1) {
       const at = h.anchor('mouth');
@@ -400,7 +447,6 @@ export class PaperBattle extends PaperMotion {
       this.quaked = this.round;
       peaks.quake(this.launch.y+155,w.player.x,this.phase===4?1:2);
       w.sfx('boss:paper_roar',{pan:(this.head.x-450)/600});
-      sayLine(w,'PD-INFERNO');
     }
     // 炉膛越烧越旺，火星从鳞缝里往外迸。喷完以后嘴角和破洞冒烟。
     if (fire && w.frameNo%(fire.blast?2:3)===0) {
@@ -713,10 +759,6 @@ export class PaperBattle extends PaperMotion {
       if (b.y<800) for (const i of phase===4 ? [-1,0,1] : [0,1])
         this.shoot(b.x,b.y,w.aim(b.x,b.y)+i*.09,235+20*(phase-3),{shape:'needle',color:'red',size:12});
     }
-    if (phase===4 && this.active && move==='tail' && now>=this.nextEmber) {
-      this.nextEmber = now+.21/w.difficulty.aggression;
-      for (const s of [-1,0,1]) this.shoot(this.tail.x,this.tail.y,PI/2+s*.52,70,{shape:'star',color:'amber',size:10});
-    }
     // 云梭船身厚，碰上来的符纸都被它挡掉。
     if (!harbor.captive && w.frameNo%5===0)
       for (const b of w.bullets.list) if (!b.dead && !b.hard && Math.hypot(b.x-ship.x,b.y-ship.y)<46) b.dead = true;
@@ -788,7 +830,6 @@ export class PaperBattle extends PaperMotion {
       .sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y))[0];
     this.handy = this.pearl.state==='loose' || this.move==='roar' && !this.tired ? undefined : near;
     h.data.pillarPen = this.handy && (()=>[clamp(this.handy!.x,12,888),this.handy!.y]);
-    if (this.phase===1 && w.t-this.phaseAt>.8 && this.handy) sayLine(w,'PD-PILLAR');
   }
   /** 手边最近、能甩的那根。 */
   handy?:Peak;
@@ -884,6 +925,8 @@ export class PaperBattle extends PaperMotion {
   private aimed = -1;
   private load() {
     if (this.move!=='tail' || !this.warning && !this.active || this.harbor.peaks.list.every(k=>k!==this.ammo)) this.ammo = undefined;
+    // 要被抽走的那根先松动，根上不停掉渣。
+    if (this.ammo && this.w.frameNo%7===0) this.w.fx.burst(this.ammo.x,this.ammo.y+110,5,150,[.8,.72,.55],.5);
     if (this.phase<3 || this.move!=='tail' || !this.warning || this.aimed===this.round || this.age<this.wind+.12) return;
     this.aimed = this.round;
     const {w,harbor:{peaks}} = this, {o,root} = this.tailPivot(), pl = w.player;
@@ -895,7 +938,6 @@ export class PaperBattle extends PaperMotion {
       const side = pl.x>o.x ? -1 : 1, a = root+side*.55;
       this.ammo = peaks.sprout(clamp(o.x+Math.sin(a)*380,130,770),clamp(o.y+Math.cos(a)*380,470,820));
     }
-    sayLine(w,'PD-FLING');
   }
 
   /** 石柱砸在身上。肚里有火就把火砸散大半，正在出招就打断。 */
@@ -917,28 +959,6 @@ export class PaperBattle extends PaperMotion {
     else if (this.warning && (this.move==='bite'||this.move==='cloud'||this.move==='tail'||this.move==='wall')) this.force('reel',1.7);
   }
 
-  private guidance() {
-    const {head:h,move,harbor,pearl,drive} = this;
-    let hint:string|undefined;
-    if (pearl.state==='loose') hint = '珠子掉了，飞过去抢，或画一笔把它吹过来';
-    else if (pearl.state==='mine') hint = '抢到龙珠了';
-    else if (this.inferno || move==='roar' && this.age<this.wind) hint = '躲到石柱后面';
-    else if (this.stunned) hint = drive?.kind==='stuck' ? '它撞进石柱了，打龙头' : '趁它缓不过来，打龙头';
-    else if (harbor.chain?.cut===Infinity) hint = harbor.chain.frayed ? '还差一刀，再划一次' : '横划锁链两刀，或射爪救云梭';
-    else if (this.gripAt && !this.reboundAt && move==='claw') hint = '向外飞，挣开龙爪';
-    else if (pearl.state==='belly' && !((this.warning||this.active) && move!=='brew')) hint = this.handy ? '打肚里那团火，或甩石柱砸它' : '打它肚里那团火，别让它烧到嘴边';
-    else if (this.warning && move==='claw') hint = this.taut ? '绳子绷直了，现在划断' : '飞出爪印，或等绳子绷直再划断';
-    else if (harbor.peaks.shots.some(s=>s.shot!.foe)) hint = '躲开石柱，或迎着它划一笔劈回去';
-    else if (this.ammo) hint = '它要抽那根石柱砸你，先划断它或躲开';
-    else if ((this.warning||this.active) && move==='tail') hint = this.spent===this.round ? '尾巴撞上石柱了' : '离开尾巴扫过的地方，或躲到石柱后';
-    else if (this.shadow) hint = '纸龙潜到云下面了，离开原位';
-    else if ((this.warning||this.active) && (move==='cloud'||move==='bite')) hint = '飞出朱线，或引它撞石柱';
-    else if ((this.warning||this.active) && move==='wall') hint = '离开朱线';
-    else if (harbor.captive) hint = '云梭被抓走了，打疼它就会撒手';
-    else hint = this.handy ? '划过石柱，把它甩到龙身上' : '躲开它，等新的石柱顶上来';
-    h.data.hudHint = hint;
-  }
-
   private fight() {
     const {w} = this;
     const warning = this.warning, plunge=this.plunge;
@@ -952,20 +972,21 @@ export class PaperBattle extends PaperMotion {
     this.harbor.tick(this.berth());
     // 盘稳了，或者游开了，肚里的火就点着往嘴边走。
     if (this.perch?.state==='hold' || this.move==='brew' && this.active) {
-      if (this.pearl.state==='home') { this.pearl.kindle(); sayLine(w,'PD-BELLY'); }
+      if (this.pearl.state==='home') this.pearl.kindle();
     }
     this.pearl.tick();
     this.pursue();
     this.blaze();
     this.exposure();
     this.hands();
-    if (this.warning && !warning) w.sfx(this.move==='roar'?'boss:paper_stream':this.move==='cloud'?'boss:paper_wind':'warning',{vol:.48});
+    if (this.warning && !warning) w.sfx(this.move==='roar'?'boss:paper_stream':this.move==='bite'||this.move==='claw'?'boss:paper_open':'boss:paper_wind',{vol:.48});
     if ((this.active || this.perch) && this.attackRound!==this.round) {
       this.attackRound = this.round;
       if (this.move!=='tether') w.journal.event('出招 · '+this.head.data.action);
       if (this.move==='bite'||this.move==='cloud'||this.move==='wall') w.sfx('rush');
     }
-    this.guidance();
+    // 打法全靠动作、光和声音看出来，血条下不出提示。
+    this.head.data.hudHint = '';
     this.barrage();
   }
 

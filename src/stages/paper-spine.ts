@@ -9,7 +9,7 @@ interface Rig {
   sway: number;
   /** 盘在峰上时龙身缠住的那一圈从哪里起头。龙头俯仰转动都不牵动它。 */
   readonly coiled: { x: number; y: number } | null;
-  tailDrive(): { angle:number; lag:number; k:number } | null;
+  tailDrive(): { base:number; angle:number; lag:number; k:number } | null;
 }
 
 const PI = Math.PI;
@@ -151,17 +151,20 @@ export function paperSpine(e: Enemy, r: Rig, dt: number, reset: boolean): void {
       // 尾段按摆角算：尾段自己出力（越靠尾尖越大），相邻节互相带，撒手后靠惯性甩完再被阻尼停住。
       const j0 = SPINE_PIN,
         root = swing(T[j0 - 1], T[j0]),
-        C = drive.k > 0 ? 4 : 3,
-        sub = 4,
+        whip = drive.k > 100,
+        // 抽出去的那一下放开转速上限，砸停以后阻尼加大，尾巴沉沉地落下来。
+        C = whip ? 16 : drive.k > 0 ? 4 : 5,
+        cap = drive.k > 0 && !whip ? 5 : 15,
+        sub = 6,
         h = dt / sub;
       for (let it = 0; it < sub; it++) {
         for (let j = j0; j < n; j++) {
           const u = (j - j0 + 1) / (n - j0),
-            aim = root + drive.angle - drive.lag * u * u;
+            aim = drive.base + drive.angle - drive.lag * u * u;
           let acc =
-            drive.k * u * wrap(aim - s.ang[j]) - C * s.av[j] + 25 * wrap((j > j0 ? s.ang[j - 1] : root) - s.ang[j]);
+            drive.k * (whip ? .35 + .65 * u : u) * wrap(aim - s.ang[j]) - C * s.av[j] + 25 * wrap((j > j0 ? s.ang[j - 1] : root) - s.ang[j]);
           if (j < n - 1) acc += 25 * wrap(s.ang[j + 1] - s.ang[j]);
-          s.av[j] = clamp(s.av[j] + acc * h, -5, 5);
+          s.av[j] = clamp(s.av[j] + acc * h, -cap, cap);
         }
         for (let j = j0; j < n; j++) s.ang[j] += s.av[j] * h;
       }

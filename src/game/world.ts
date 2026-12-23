@@ -609,6 +609,13 @@ export class World implements G {
     return false;
   }
 
+  /** 挥得太快、一帧就跨过机体的部件，由招式自己算扫过的地方，再从这里结算。 */
+  sweepHit(e: Enemy, x: number, y: number, r: number): void {
+    this.impacts.mark('body', e.id, x, y, r);
+    this.impacts.contact = e.contact;
+    this.player.onFatalHit(this.impacts);
+  }
+
   /** 命中判定 = 碰撞圆 或 精灵遮罩。 */
   hitShape(e: Enemy, x: number, y: number, r: number): boolean {
     return this.hitCircles(e, x, y, r) || this.hitMask(e, x, y, r);

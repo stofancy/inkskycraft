@@ -50,6 +50,8 @@ const moves: Record<number, Move[]> = {
   // 失控了，不等肚里的火走到嘴边，张口就喷。
   4: ['roar', 'claw', 'claw', 'tail', 'brew', 'bite', 'cloud', 'claw', 'perch', 'wall', 'tail'],
 };
+/** 甩尾抽出去的那一下占出招时长的几成。余下的时间尾巴瘫着，靠惯性收回来。 */
+const WHIP = .28;
 const strikes = (m: Move) => m === 'bite' || m === 'tail' || m === 'cloud' || m === 'wall' || m === 'claw';
 /** 每段的动作快慢，和红线亮给玩家看的时长。 */
 const TEMPO = [1, .9, 1, 1.12, 1.26], NOTICE = [1, 1.22, 1.05, .9, .78];
@@ -86,6 +88,11 @@ export class PaperMotion {
   gap = 450;
   dir = 1;
   tailSet = false;
+  /** 这一下冲着哪个方向抽，从正下方量起。 */
+  private mark = 0;
+  private crossed = false;
+  /** 抽到底了，或者撞在石柱上，尾巴不再使劲。 */
+  protected limp = false;
   /** 这一招打完紧跟着还有一招。 */
   private chained = false;
   // 预告末尾才扑下。着地后可以抓住，也可能提前被笔锋截停。
@@ -217,7 +224,7 @@ export class PaperMotion {
     const peak = this.move === 'perch' ? this.findPeak() : undefined;
     if (this.move === 'perch' && !peak) this.move = 'brew';
     this.dir = this.round++ % 2 ? -1 : 1;
-    this.tailSet = false;
+    this.tailSet = this.limp = this.crossed = false;
     this.aborted=undefined;
     this.reboundAt=0;
     // 连招：上一招没收完就转身，下一招接着来。
@@ -237,7 +244,7 @@ export class PaperMotion {
         : this.move === 'wall'
           ? { x: -130, y: 230 }
           : this.move === 'tail'
-            ? { x: 450 - this.dir * 120, y: 385 }
+            ? { x: 450 - this.dir * 120, y: 500 }
             : this.move === 'brew'
               ? { x: 450, y: 345 }
               : this.move === 'roar'
@@ -251,7 +258,7 @@ export class PaperMotion {
       this.target = { x: this.launch.x, y: 1200 };
     }
     this.strike = this.move === 'wall' ? 2.72 : this.move === 'brew' ? this.phase >= 3 ? 1.5 : Infinity : this.move === 'roar' ? 1.8 :
-      this.move === 'tail' ? 1.87 : this.move === 'claw' ? 3.25 : 1.42;
+      this.move === 'tail' ? 1.35 : this.move === 'claw' ? 3.25 : 1.42;
     this.head.data.action = names[this.move];
     if (peak) this.climb(peak);
   }
@@ -363,16 +370,18 @@ export class PaperMotion {
       this.speed = 0;
     } else if (this.move === 'tail' && (this.warning || this.active)) {
       // 甩尾靠腰带动。蓄势时头往尾巴那侧拧，扫出时反向猛转，画出一小段弧线。
-      const q = this.warning ? 0 : clamp(p / .5), d = this.dir;
-      const lean = this.warning ? .52 * smooth((t - this.wind) / this.warn) : .52 - 1.5 * smooth(q);
-      const go = this.warning ? 62 : 62 + 290 * Math.sin(PI * q) ** 1.5;
-      this.speed += (go - this.speed) * (1 - Math.exp(-dt * 7));
-      this.heading += wrap(-PI / 2 + d * lean - this.heading) * (1 - Math.exp(-dt * 9));
+      const q = this.warning ? 0 : clamp(p / (WHIP * 1.2)), d = this.dir;
+      const lean = this.warning ? .72 * smooth((t - this.wind) / this.warn) : .72 - 1.75 * smooth(q);
+      // 起手先往上提一段，把身子拉直，再慢慢绷住。
+      const go = this.warning ? 20 + 250 * (1 - smooth((t - this.wind) / this.warn * 1.2)) : 40 + 430 * Math.sin(PI * q);
+      this.speed += (go - this.speed) * (1 - Math.exp(-dt * (this.warning ? 7 : 16)));
+      this.heading += wrap(-PI / 2 + d * lean - this.heading) * (1 - Math.exp(-dt * (this.warning ? 9 : 17)));
       h.x += Math.cos(this.heading) * this.speed * dt;
       h.y += Math.sin(this.heading) * this.speed * dt;
       // 头留在血条下面，别拧出画外。
       const hold = 1 - Math.exp(-dt * 3.2);
-      h.x += (clamp(h.x, 170, 730) - h.x) * hold; h.y += (Math.max(h.y, 300) - h.y) * hold;
+      // 尾巴往一侧拧，头就让到另一侧，整条尾巴都留在画面里。
+      h.x += (clamp(h.x, d > 0 ? 500 : 230, d > 0 ? 670 : 400) - h.x) * hold; h.y += (Math.max(h.y, 300) - h.y) * hold;
       this.lastGoal = { x: h.x, y: h.y };
     } else this.steer(pos, dt);
     const face = this.heading - PI / 2;
@@ -393,7 +402,7 @@ export class PaperMotion {
 
     h.frame = (this.move === 'bite' || this.move === 'cloud' || this.move === 'roar') &&
       (this.warning || this.active) ? 2 : this.warning || this.tether ? 1 : 0;
-    this.shadow = this.move === 'cloud' && t < this.wind + this.warn - .42;
+    this.shadow = this.move === 'cloud' && t < this.wind + this.warn - .62;
   }
   /** 喷火前先绕自己盘一圈，头从圈心探出来。身子整条都在画面里，看得见火从尾巴烧到喉咙。 */
   private wreathe(q: number, dt: number) {
@@ -652,8 +661,8 @@ export class PaperMotion {
     h.x += Math.cos(this.heading) * this.speed * dt;
     h.y += Math.sin(this.heading) * this.speed * dt;
   }
-  /** 龙尾横扫的发力：angle 是尾段相对支点处龙身延长线的摆角，lag 让越靠尾尖越落后，k 是尾段自己发力的刚度（越靠尾尖越大），0 表示撒手只剩惯性。 */
-  tailDrive(): { angle: number; lag: number; k: number } | null {
+  /** 龙尾横扫的发力：base 是抽击正对的方向，angle 是尾段相对它的摆角，lag 让越靠尾尖越落后，k 是尾段自己发力的刚度（越靠尾尖越大），0 表示撒手只剩惯性。 */
+  tailDrive(): { base: number; angle: number; lag: number; k: number } | null {
     if (
       !this.enabled ||
       this.move !== 'tail' ||
@@ -661,22 +670,31 @@ export class PaperMotion {
       this.age >= this.wind + this.warn + this.strike
     )
       return null;
-    // 尾巴在延长线哪一侧就往哪一侧收，出招时经延长线扫到另一侧。
-    if (!this.tailSet) {
-      const { o, root } = this.tailPivot(),
-        t = this.tail;
+    // 正对玩家抽。绷住之前一直跟着人转，绷住以后就不改了。尾巴已经在哪一侧，就往哪一侧拧。
+    const { o } = this.tailPivot(), p = this.w.player, t = this.tail, first = !this.tailSet;
+    if (first || this.warning && this.age - this.wind < this.warn * .72) this.mark = clamp(Math.atan2(p.x - o.x, p.y - o.y), -.85, .85);
+    if (first) {
       this.tailSet = true;
-      this.dir = wrap(Math.atan2(t.x - o.x, t.y - o.y) - root) < 0 ? 1 : -1;
+      this.dir = wrap(Math.atan2(t.x - o.x, t.y - o.y) - this.mark) < 0 ? 1 : -1;
     }
-    const d = this.dir;
+    const d = this.dir, base = this.mark;
+    if (this.limp) return { base, angle: 0, lag: 0, k: 0 };
     if (this.warning) {
-      const k = smooth((this.age - this.wind) / this.warn);
-      return { angle: -d * 1.4, lag: d * 0.4 * k, k: 8 + 22 * k };
+      // 越拧越慢，最后绷住不动，只剩尾巴发颤。
+      const q = (this.age - this.wind) / this.warn, k = smooth(q * 1.2);
+      const strain = q > .72 ? .03 * Math.sin(this.clock * 58) : 0;
+      return { base, angle: -d * (1 + .5 * k + strain), lag: d * .6 * k, k: 8 + 34 * k };
     }
-    const p = this.progress / 0.55;
-    return p < 1
-      ? { angle: d * (-1.4 + 2.8 * smooth(p)), lag: d * (0.4 + 0.2 * smooth(p * 2.5)), k: 90 }
-      : { angle: 0, lag: 0, k: 0 };
+    // 腰先走，尾尖拖在后面，快到底时才甩过去。
+    const q = clamp(this.progress / WHIP), snap = smooth((q - .5) / .5);
+    return { base, angle: d * (-1.5 + 2.8 * q ** 1.6), lag: d * (.95 - 1.3 * snap), k: 700 };
+  }
+  /** 尾梢已经从玩家那个方向抽过去一大截，该砸下去了。每帧问一次。 */
+  protected swept() {
+    const { o } = this.tailPivot(), t = this.tail, past = this.dir * wrap(Math.atan2(t.x - o.x, t.y - o.y) - this.mark);
+    // 翘过头时角度会绕回来，先等它真从正面经过。
+    this.crossed ||= Math.abs(past) < .6;
+    return this.progress > .55 || this.crossed && past > .9;
   }
   /** 甩尾支点：第 4 节龙身的入口关节；root 是支点处龙身往尾巴方向的延长线，从正下方量起。 */
   tailPivot() {
