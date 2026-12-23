@@ -1,0 +1,144 @@
+// 首领拍片：用演武入口直达某个首领的某一段，按固定时钟推进，截成拼图，并报出弹量、挨打次数和用时。
+// 用法：node tools/film.mjs KUN:1,KUN:2,PENG:1 输出目录 [--at=2,4,6 | --from=2 --every=1.5 --n=12] [--cols=4] [--cell=360]
+//       [--bot=dodge|none] [--god=0] [--power=5] [--weapon=red] [--jobs=3] [--url=http://127.0.0.1:5190/] [--js=文件]
+// 逗号分开的多段在同一个浏览器里并行拍，每段一张图。--js 导出 default 函数 (game, world, film, key)，每帧推进前执行，用来演示操作。
+// --play 不截图，从该段一路打到首领结束，只报每段的数值。
+// WSL 里的浏览器只有软件渲染，默认改用 Windows 端的无头 Chrome 走真显卡。FILM_LOCAL=1 用本机浏览器。
+import { readFileSync, mkdirSync, existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { join } from 'node:path';
+import puppeteer from 'puppeteer-core';
+import sharp from 'sharp';
+import { captureFlags, findChrome } from './lab/environment.mjs';
+
+const CHAPTER = {SERPENT:1,SPARROW:1,PAGODA:2,MIRAGE:2,LEIGONG:3,KUN:3,PENG:3};
+const args = process.argv.slice(2), opt = {};
+const [list, dir = '.shots/film'] = args.filter(a => !a.startsWith('--'));
+for (const a of args) if (a.startsWith('--')) { const [k,v = '1'] = a.slice(2).split('='); opt[k] = v; }
+const jobs = (list ?? '').split(',').map(s => { const [boss,phase = '1'] = s.split(':'); return {boss,phase}; });
+if (jobs.some(j => !CHAPTER[j.boss])) throw Error('首领只有 ' + Object.keys(CHAPTER).join(' '));
+const at = opt.at ? opt.at.split(',').map(Number)
+  : Array.from({length:Number(opt.n ?? 12)}, (_,i) => Number(opt.from ?? 2) + i*Number(opt.every ?? 1.5));
+const WIN = '/mnt/c/Program Files/Google/Chrome/Application/chrome.exe';
+const common = ['--ignore-gpu-blocklist','--no-first-run','--autoplay-policy=no-user-gesture-required','--mute-audio'];
+
+async function open() {
+  if (process.env.FILM_LOCAL || !existsSync(WIN)) return puppeteer.launch({executablePath:findChrome(), headless:true, pipe:true,
+    protocolTimeout:600000, args:[...captureFlags(), ...common]});
+  const port = 9400 + process.pid%400;
+  spawn(WIN, ['--headless=new','--remote-debugging-port='+port,'--user-data-dir=C:\\Windows\\Temp\\inksky-film-'+port%8, ...common,'about:blank'],
+    {stdio:'ignore'}).unref();
+  for (let i=0; i<40; i++) {
+    await new Promise(r => setTimeout(r,250));
+    try { return await puppeteer.connect({browserURL:'http://127.0.0.1:'+port, protocolTimeout:600000}); } catch { /* 还没起来 */ }
+  }
+  throw Error('Windows 端 Chrome 没有启动');
+}
+
+async function shoot(browser, {boss,phase}) {
+  const page = await browser.newPage(), errors = [], tag = boss+'-'+phase, log = [], t0 = Date.now();
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type()==='error' || /warn/.test(m.type()) && /缺少|INVALID/.test(m.text())) errors.push(m.text()); });
+  await page.setViewport({width:1200, height:1000});
+  await page.evaluateOnNewDocument(() => {
+    let seed = 1745;
+    Math.random = () => ((seed = (1664525*seed + 1013904223) >>> 0) / 4294967296);
+    window.savedRAF = requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = fn => window.__game && window.__ready ? 0 : window.savedRAF(fn);
+  });
+  await page.goto(opt.url ?? 'http://127.0.0.1:5190/', {timeout:60000});
+  await page.waitForFunction(() => window.__game?.state === 'title' && window.__game.r.ready, {polling:100, timeout:60000});
+  log.push(tag+' 载入 '+(Date.now()-t0)+'ms');
+  await page.evaluate(() => { window.__ready = true; });
+  await page.evaluate(setup, {boss, chapter:CHAPTER[boss], phase:Number(phase), bot:opt.bot ?? 'dodge', god:(opt.god ?? (opt.play ? '0' : '1'))==='1',
+    power:Number(opt.power ?? 5), weapon:opt.weapon ?? 'red', missile:Number(opt.missile ?? 2), diff:opt.diff ?? 'normal'});
+  if (opt.js) await page.evaluate(`window.__film.act = (${readFileSync(opt.js,'utf8').replace(/^export default\s*/m,'').replace(/;\s*$/,'')})`);
+  if (opt.play) for (const r of await page.evaluate(() => window.__film.play())) log.push(tag+' '+JSON.stringify(r));
+  else {
+    const shots = [];
+    for (const [i,t] of at.entries()) {
+      const s = await page.evaluate(t => window.__film.to(t), t);
+      shots.push(Buffer.from(await page.screenshot({clip:{x:s.r.x, y:s.r.y, width:s.r.w, height:s.r.h}})));
+      log.push(`${tag} #${i} t=${t} 段${s.phase} 血${s.hp}% 弹${s.bullets} 挨打${s.hits} ${s.action ?? ''}`);
+      if (s.over) break;
+    }
+    const w = Number(opt.cell ?? 360), h = Math.round(w*4/3), cols = Math.min(Number(opt.cols ?? 4), shots.length), file = join(dir, tag+'.png');
+    const tiles = await Promise.all(shots.map(async (b,i) => ({input:await sharp(b).resize(w,h,{fit:'fill'}).toBuffer(), left:i%cols*w, top:Math.floor(i/cols)*h})));
+    mkdirSync(dir, {recursive:true});
+    await sharp({create:{width:cols*w, height:Math.ceil(shots.length/cols)*h, channels:3, background:'#000'}}).composite(tiles).png().toFile(file);
+    log.push('saved '+file);
+  }
+  if (errors.length) { log.push(tag+' 页面报错 '+[...new Set(errors)].slice(0,6).join(' | ')); process.exitCode = 1; }
+  log.push(tag+' 共 '+(Date.now()-t0)+'ms');
+  console.log(log.join('\n'));
+  await page.close();
+}
+
+const browser = await open();
+try {
+  const queue = [...jobs];
+  await Promise.all(Array.from({length:Math.min(Number(opt.jobs ?? 3), jobs.length)}, async () => {
+    for (let j; (j = queue.shift());) await shoot(browser, j).catch(e => { console.log(j.boss, j.phase, '失败', e.message); process.exitCode = 1; });
+  }));
+} finally { await browser.close(); }
+
+function setup(o) {
+  window.requestAnimationFrame = window.savedRAF;
+  const g = window.__game, w = g.world, p = w.player, held = new Set();
+  g.r.setQuality?.('high'); g.r.setRenderScale?.(1);
+  w.setDifficulty(o.diff);
+  g.onDifficultyChange?.(o.diff);
+  g.onTestStart({chapter:o.chapter, checkpoint:o.boss, bossPhase:o.phase, god:o.god, fullInk:false, fullBombs:false,
+    weapon:o.weapon, power:o.power, missile:o.missile, brushPower:2, bombLevel:2, companions:[], passives:[]});
+  w.rng.s = 1745;
+  const key = (code, down) => {
+    if (held.has(code)===down) return;
+    down ? held.add(code) : held.delete(code);
+    window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup', {code, key:code, bubbles:true}));
+  };
+  let hits = 0, alive = true, frames = 0;
+  // 简单走位：远离近处的弹，同时往首领正下方靠，用来看画面和粗量难度，不代表真人水平。
+  function dodge() {
+    let fx = 0, fy = 0;
+    const b = w.bossE;
+    fx += ((b?.x ?? 450) - p.x)*.004; fy += (930 - p.y)*.006;
+    for (const s of w.bullets.list) if (!s.dead) {
+      const nx = s.x + (s.vx ?? 0)*.22, ny = s.y + (s.vy ?? 0)*.22, dx = p.x-nx, dy = p.y-ny, d = Math.hypot(dx,dy);
+      if (d<130) { fx += dx/d*(130-d)*.035; fy += dy/d*(130-d)*.03; }
+    }
+    if (p.x<90) fx += 1.2; if (p.x>810) fx -= 1.2; if (p.y>1130) fy -= 1; if (p.y<560) fy += 1;
+    key('KeyD',fx>.35); key('KeyA',fx<-.35); key('KeyS',fy>.35); key('KeyW',fy<-.35);
+  }
+  const f = window.__film = {act:null, step() {
+    key('KeyZ',true);
+    if (g.state==='continue') { key('Enter',frames%20<3); }
+    else if (o.bot==='dodge') dodge();
+    f.act?.(g,w,f,key);
+    g.input.poll(); g.update(1/60); frames++;
+    if (alive && !p.alive) hits++;
+    alive = p.alive;
+  }, start:undefined,
+  ready() { for (let i=0; i<1800 && !w.bossE; i++) f.step(); f.start = w.t; },
+  async to(t) {
+    if (f.start===undefined) f.ready();
+    let n = 0;
+    while (w.t-f.start < t && g.state!=='title' && w.bossE) { f.step(); if (++n%2===0 || t-(w.t-f.start)<.3) g.render(); if (n%20===0) await new Promise(r=>setTimeout(r,0)); }
+    g.render();
+    document.getAnimations().forEach(a=>{ try { a.finish(); } catch {} });
+    const b = w.bossE, r = g.r.playCss;
+    return {r, over:!b, phase:b?.data.phase, hp:b ? Math.round(b.hp/b.maxHp*100) : 0, bullets:w.bulletCount(), hits, action:b?.data.action ?? b?.data.bodyPhase};
+  },
+  async play() {
+    f.ready();
+    const rows = []; let row, last;
+    while (w.bossE && frames<60*600) {
+      f.step();
+      const b = w.bossE, ph = w.fightingBoss ? b?.data.phase : undefined;
+      if (b && ph!==undefined && (ph!==last || !row)) { row = {首领:b.def.sprite, 段:ph, 秒:0, 弹均:0, 弹峰:0, 挨打:0, n:0, h0:hits}; rows.push(row); }
+      last = ph;
+      if (row && ph!==undefined) { const c = w.bulletCount(); row.n++; row.弹均 += c; row.弹峰 = Math.max(row.弹峰,c); row.挨打 = hits-row.h0; }
+      if (frames%600===0) await new Promise(r=>setTimeout(r,0));
+    }
+    return rows.map(({n,h0,...r}) => ({...r, 秒:Math.round(n/6)/10, 弹均:Math.round(r.弹均/n)}));
+  }};
+}
