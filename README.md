@@ -231,6 +231,6 @@ npm test
 旧版发布曾将脱敏后的源码快照同步到 GitHub 和 Cloudflare Pages。[SOURCE.json](SOURCE.json) 记录的是旧版源提交。以下网址按历史记录列出，当前部署内容未经核验。
 
 - [旧版试玩](https://inkskycraft.pages.dev/) 曾对应 `v2` / GitHub `main`。
-- [Beta](https://beta.inkskycraft.pages.dev/?paper=1) 自 2026-12-23 起放纸龙试点，来自 `claude/dragon-3d` 分支，左下角显示提交号。提交后运行 `npm run beta`，会推送、构建、部署并核对线上版本。
+- [Beta](https://inksky-beta.ztmdsbt.site/?paper=1) 自 2026-12-23 起放纸龙试点，来自 `claude/dragon-3d` 分支，左下角显示提交号。提交后运行 `npm run beta`，会推送、构建、部署并核对线上版本。
 - [旧版三幕录像](docs/showcase/gameplay.mp4) · [旧站 MP4](https://inkskycraft.pages.dev/showcase/gameplay.mp4) · [录制记录](docs/showcase/recording.json)。该录像来自 `v2` 的 `5fa8b16`，使用自动操作和无敌模式。
 - 旧版截图保留在 [标题](docs/showcase/title.png)、[第一幕](docs/showcase/chapter1.png)、[第二幕](docs/showcase/chapter2.png)、[第三幕](docs/showcase/chapter3.png)。[旧录制工具](tools/showcase.mjs) 依赖 Chrome 和 FFmpeg，默认会覆盖该目录，重录时请另指定输出目录。
