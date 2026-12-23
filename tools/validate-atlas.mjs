@@ -131,7 +131,7 @@ async function validate(scale, limit, glowScale = scale) {
     const detail = def.id === 'b_devourer_glow' ? 0
       : def.id === 'companion_chiyan' ? .88
       : def.id.startsWith('companion_') ? .62
-      : def.id === 'pd-island' ? 1.6
+      : def.id === 'pd-pillar' ? 1.6
       : def.id === 'pd-bridge' ? 1.65
       : def.id === 'pd-stamp' ? 2.2
       : 1;

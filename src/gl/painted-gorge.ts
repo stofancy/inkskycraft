@@ -79,7 +79,7 @@ void main(){
     float f=wash(uv*vec2(147.,87.))+.55*wash(uv*vec2(611.,376.));
     float ripple=(cloud(uv*vec2(19.,9.))-.5)*.14+(f-.72)*.028;
     float cut=abs(uv.y-line+ripple)-smoothstep(.17,.51,intro)*1.16;
-    float along=abs(.66-uv.x);
+    float along=abs(.5-uv.x);
     float tip=max(-.35,intro-.151)*5.1;
     float edge=cut+.56*max(0.,along-tip);
     edge=max(edge,along-tip+.27*cut+ripple*.87);

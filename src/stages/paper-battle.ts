@@ -12,7 +12,7 @@ import { paperSpine, type PaperSpine } from './paper-spine';
 import { PaperHarbor, crossesChain } from './paper-harbor';
 import type { Peak } from './paper-peaks';
 
-export const PAPER_PHASES = ['守关', '夺船', '盘峰', '失控'] as const;
+export const PAPER_PHASES = ['守关', '夺船', '盘柱', '失控'] as const;
 const SCALE = 1.55;
 const PI = Math.PI;
 const smooth = (v:number) => { const t = clamp(v,0,1); return t*t*(3-2*t); };
@@ -29,8 +29,12 @@ function enable(e:Enemy, active:boolean) {
   e.def.noCollide = true;
 }
 
-/** 长卷上纸龙空着的那只眼。 */
-export const EYE = {x:593,y:431};
+/** 画里那颗巨大的龙头：位置、放大倍数，和它空着的两只眼。 */
+const ASLEEP = {x:450,y:560,zoom:3};
+export const EYES = [{x:361,y:541},{x:540,y:541}];
+/** 醒来后飞过的路，[秒, x, y]。先压到镜头前，再绕着玩家盘旋，远近从巨头一路收到战斗里的大小。 */
+const RISE = [[1.45,450,560],[2,452,640],[2.6,330,770],[3.2,150,640],[3.75,150,400],[4.4,370,240],[5.1,650,290],
+  [5.8,760,500],[6.4,600,660],[7,370,590],[7.6,220,400],[8.3,390,265],[9,640,300],[9.7,740,470],[10.4,590,590],[11.1,380,500],[11.8,300,330]];
 
 export class PaperBattle extends PaperMotion {
   readonly spine:PaperSpine = {path:[],p:[],q:[],len:[],fin:0,last:0,ang:[],av:[],beat:0,amp:0};
@@ -75,6 +79,12 @@ export class PaperBattle extends PaperMotion {
   unroll = 0;
   /** 等玩家点睛的时刻，负数是还没轮到。 */
   askAt = -1;
+  /** 点睛以后过了几秒，-1 是还在画里睡着。直达后面几段时它早就醒了。 */
+  woke = 99;
+  /** 点的是哪只眼。 */
+  dotted = 0;
+  /** 离镜头多近，1 是战斗里的大小。 */
+  loom = 1;
   /** 打完了，它认出了人。 */
   calm = false;
   burning = -1;
@@ -144,7 +154,8 @@ export class PaperBattle extends PaperMotion {
     // 盘在峰上时，打在龙身上的力也压进脚下的石头。
     const {perch}=this;
     if (perch && perch.state!=='fall' && this.harbor.peaks.wear(perch.peak,amount*.22,x)) this.topple(perch.peak);
-    if (p!==h) this.pearl.press(this.bodies.indexOf(p),amount,x);
+    // 火团绕到龙头背后时，对准了照样打得到。
+    this.pearl.press(p===h ? -9 : this.bodies.indexOf(p),amount,x);
     // 迎着珠子扑下来时，正面的火力能把它顶住。
     if (p===h && this.drive?.kind==='chase') this.shove = Math.min(1.5,this.shove+amount*.045);
     // 纸鳞处处能打，头上更疼。自己打出来的破洞一直是弱点，它缓不过来时全身都软。
@@ -255,7 +266,7 @@ export class PaperBattle extends PaperMotion {
       // 抽在山上弹回来，躲在山后就打不着。
       this.spent = this.round;
       for (let j=0;j<this.spine.av.length;j++) this.spine.av[j] *= -.45;
-      w.journal.event('甩尾撞山');
+      w.journal.event('甩尾撞柱');
       w.fx.impulse(this.dir*6,3);
       w.sfx('boss_part',{vol:.7,pan:(peak.x-450)/620});
       break;
@@ -278,7 +289,7 @@ export class PaperBattle extends PaperMotion {
     this.strikeDragon(120,'counter');
     this.harbor.release();
     h.flash = .7;
-    w.journal.event('扑空撞山');
+    w.journal.event('扑空撞柱');
     w.clearBullets(true);
     w.fx.impulse(0,16);
     w.fx.shake(.5);
@@ -354,7 +365,7 @@ export class PaperBattle extends PaperMotion {
     const {w,perch} = this;
     if (perch && perch.state!=='fall') this.leap(perch.peak);
     this.start('roar');
-    this.harbor.peaks.quake(this.launch.y+145,w.player.x);
+    this.harbor.peaks.quake(this.launch.y+155,w.player.x);
     w.sfx('boss:paper_roar',{pan:(this.head.x-450)/600});
     sayLine(w,'PD-INFERNO');
   }
@@ -365,9 +376,24 @@ export class PaperBattle extends PaperMotion {
     return {load:clamp((this.age-this.wind)/this.warn,0,1),blast:this.active};
   }
 
+  /** 喷完火以后身上的余热，1 到 0。 */
+  get cooling() {
+    return this.enabled && this.tired ? 1-smooth((this.age-this.wind-this.warn-this.strike)/1.9) : 0;
+  }
+
   private scorched = -1;
   private blaze() {
     const {w,harbor:{peaks}} = this, fire = this.inferno, m = this.head.anchor('mouth');
+    // 炉膛越烧越旺，火星从鳞缝里往外迸。喷完以后嘴角和破洞冒烟。
+    if (fire && w.frameNo%(fire.blast?2:3)===0) {
+      const i = Math.floor(w.rng.next()*10), p = this.bodies[i], lit = fire.blast || fire.load*13.5>10-i;
+      if (lit && p.y>30) w.fx.burst(p.x,p.y,fire.blast?4:3,fire.blast?260:150,[2.1,.85,.16],.55);
+      if (!fire.blast && w.frameNo%12===0) w.fx.shake(.05+.1*fire.load);
+    }
+    if (this.cooling>0 && w.frameNo%6===0) {
+      const holes = this.bodies.filter(b=>b.data.tearAt!==undefined), at = [m,...holes][Math.floor(w.rng.next()*(holes.length+1))];
+      w.fx.burst(at.x,at.y,3,70,[.16,.15,.17],1.1);
+    }
     if (fire?.blast) {
       if (this.scorched!==this.round) {
         this.scorched = this.round;
@@ -390,7 +416,7 @@ export class PaperBattle extends PaperMotion {
       }
       // 整条江都是火，只有山背后没有。
       const p = w.player;
-      if (p.alive && this.progress>.07 && p.y>m.y-60 && !peaks.onLine(m.x,m.y,p.x,p.y)) p.onFatalHit();
+      if (p.alive && this.progress>.07 && p.y>m.y-10 && !peaks.onLine(m.x,m.y,p.x,p.y)) p.onFatalHit();
     }
     peaks.want = this.move==='roar' || this.perch?.state==='hold' ? 14 : this.perch || this.pearl.state==='loose' ? 34 : 56;
   }
@@ -403,7 +429,7 @@ export class PaperBattle extends PaperMotion {
       const k = peaks.shelters(m.y).sort((a,b)=>Math.abs(a.x-ship.x)-Math.abs(b.x-ship.x))[0];
       if (!k) return;
       const d = Math.hypot(k.x-m.x,k.y-m.y)||1;
-      return {x:k.x+(k.x-m.x)/d*(k.rx+46),y:k.y+(k.y-m.y)/d*(k.ry+52)};
+      return {x:k.x+(k.x-m.x)/d*(k.rx+46),y:Math.min(1120,k.y+(k.y-m.y)/d*(k.ry+40))};
     }
     if (pearl.state==='loose') return {x:clamp(pearl.x,110,790),y:clamp(pearl.y+250,700,1080)};
   }
@@ -707,9 +733,22 @@ export class PaperBattle extends PaperMotion {
     this.harbor.peaks.hold(peak,105,(amount,x,y)=>{
       peak.hitAt=w.t; peak.hitX=x; peak.hitY=y;
       w.fx.burst(x,y,2,110,[1.1,.9,.5],.3);
+      // 正对着火团打，前面隔着柱子也透得过去。
+      this.pearl.press(-9,amount,x);
       if (this.harbor.peaks.wear(peak,amount,x)) this.topple(peak);
     });
     this.head.data.paperPen=(left:boolean)=>[clamp(peak.x+(left?-185:185),12,888),peak.y+48];
+  }
+
+  // 盘紧的一瞬石屑往下掉，柱子晃一下，裂口跟着张开。
+  protected override gripped(peak:Peak) {
+    const {w}=this;
+    peak.hitAt=w.t; peak.hitX=peak.x; peak.hitY=peak.y;
+    this.harbor.peaks.wear(peak,peak.maxHp*.12);
+    w.sfx('boss:paper_grab',{pan:(peak.x-450)/600});
+    w.fx.impulse(0,6);
+    for(const side of [-1,1]) for(let i=0;i<3;i++)
+      w.fx.burst(peak.x+side*peak.rx*.9,peak.y-60+i*70,6,130,[.95,.86,.7],.7);
   }
 
   private seenSlash:readonly number[]=[];
@@ -759,15 +798,15 @@ export class PaperBattle extends PaperMotion {
     let hint:string|undefined;
     if (pearl.state==='loose') hint = '珠子掉了，飞过去抢，或画一笔把它吹过来';
     else if (pearl.state==='mine') hint = '抢到龙珠了';
-    else if (this.inferno || move==='roar' && this.age<this.wind) hint = '躲到山峰后面';
-    else if (this.stunned) hint = drive?.kind==='stuck' ? '它撞山里了，打龙头' : '趁它缓不过来，打龙头';
+    else if (this.inferno || move==='roar' && this.age<this.wind) hint = '躲到石柱后面';
+    else if (this.stunned) hint = drive?.kind==='stuck' ? '它撞进石柱了，打龙头' : '趁它缓不过来，打龙头';
     else if (harbor.chain?.cut===Infinity) hint = '横划锁链，或射爪救云梭';
     else if (this.gripAt && !this.reboundAt && move==='claw') hint = '向外飞，挣开龙爪';
     else if (pearl.state==='belly') hint = '打它肚里那团火，别让它烧到嘴边';
     else if (this.warning && move==='claw') hint = '横划红绳，或飞出爪印';
-    else if ((this.warning||this.active) && move==='tail') hint = this.spent===this.round ? '尾巴撞山上了' : '离开尾巴扫过的地方，或躲到山后';
+    else if ((this.warning||this.active) && move==='tail') hint = this.spent===this.round ? '尾巴撞上石柱了' : '离开尾巴扫过的地方，或躲到石柱后';
     else if (this.shadow) hint = '纸龙潜到云下面了，离开原位';
-    else if ((this.warning||this.active) && (move==='cloud'||move==='bite')) hint = '飞出朱线，或引它撞山';
+    else if ((this.warning||this.active) && (move==='cloud'||move==='bite')) hint = '飞出朱线，或引它撞石柱';
     else if ((this.warning||this.active) && move==='wall') hint = '离开朱线';
     else if (harbor.captive) hint = '云梭被抓走了，打疼它就会撒手';
     else hint = '龙身的破洞最怕打';
@@ -841,81 +880,135 @@ export class PaperBattle extends PaperMotion {
     this.expose(1.64,'断钩 · 追龙首');
   }
 
-  /** 长卷摊开，纸龙睡在画里，眼睛是空的。说完来意，由玩家亲手点睛。 */
+  /** 长卷摊开，画里只有一颗巨大的龙头，一动不动，眼睛是空的。玩家点上眼睛它才活过来。 */
   private *dotEyes():Co {
     const {w,head:h,harbor} = this;
     h.data.action = '画中沉睡';
-    h.x = 607; h.y = 427; h.angle = -.75;
+    this.woke = -1;
     this.releaseT = .02;
+    this.loom = ASLEEP.zoom;
+    Object.assign(h,{x:ASLEEP.x,y:ASLEEP.y,angle:0});
     harbor.peaks.halted = true;
-    const pen = (left:boolean) => [EYE.x+(left?70:-70),EYE.y];
-    let seen = w.brush.released, line = 0, next = w.t+1.5;
+    w.music(null,.9);
+    // 笔尖一落下就在离得近的那只眼上。
+    h.data.paperPen = (left:boolean) => { const e = EYES[left?1:0]; return [e.x,e.y]; };
+    let seen = w.brush.released, line = 0, next = w.t+1.4;
     for (;;) {
       this.unroll = Math.min(1,this.unroll+w.dt/1.3);
-      // 听过一遍的不再等，直接轮到落笔。
-      while (line<5 && w.t>=next) {
+      while (line<3 && w.t>=next) {
         const id = 'PD-S'+ ++line;
-        if (sayLine(w,id)) next = w.t+lineSeconds(id)+.25;
+        if (sayLine(w,id)) next = w.t+lineSeconds(id)+.2;
       }
-      if (line>=5 && this.askAt<0 && w.t>=next-2.4) this.askAt = w.t;
-      h.data.paperPen = pen;
+      if (line>=3 && this.askAt<0) this.askAt = w.t;
       w.player.ink = Math.max(w.player.ink,.5);
-      this.pose(w.dt);
-      harbor.tick();
-      const stroke = w.brush.released;
-      if (stroke!==seen) {
-        seen = stroke;
-        let near = false;
-        for (let i=2;i<stroke.length;i+=2)
-          near ||= segDist2(EYE.x,EYE.y,stroke[i-2],stroke[i-1],stroke[i],stroke[i+1])<85**2;
-        if (near) break;
-      }
+      this.sleep();
+      harbor.tick({x:150,y:1085});
+      // 碰到眼睛就算点上，不必等松手，也不必划出一笔。
+      const fresh = w.brush.released!==seen;
+      seen = w.brush.released;
+      const eye = this.unroll<1 ? -1 : this.touched(w.brush.active ? w.brush.pts : fresh ? seen : []);
+      if (eye>=0) { this.dotted = eye; break; }
       // 一直没动手，就由小满自己落这一笔。
-      if (this.askAt>=0 && w.t-this.askAt>11) break;
+      if (this.askAt>=0 && w.t-this.askAt>12) break;
       yield;
     }
+    // 这一笔已经用在眼睛上，不再化成火墙或剑气。
+    w.brush.interrupt();
     h.data.paperPen = undefined;
     this.askAt = -1;
     this.unroll = 1;
-    harbor.peaks.halted = false;
+  }
+
+  private touched(pts:readonly number[]) {
+    return EYES.findIndex(e=>{
+      for (let i=0;i<pts.length;i+=2) {
+        const j = Math.max(0,i-2);
+        if (segDist2(e.x,e.y,pts[j],pts[j+1],pts[i],pts[i+1])<88**2) return true;
+      }
+      return false;
+    });
+  }
+
+  /** 画里只有头，身子还没有。 */
+  private sleep() {
+    this.pose(0);
+    for (const p of [...this.bodies,this.tail]) p.alpha = 0;
+  }
+
+  /** 眼睛亮了：颜色漫过整张脸，一声吼把画震裂，身子一节节从头后面生出来，边盘旋边收到战斗里的大小。 */
+  private *rouse():Co {
+    const {w,head:h,harbor} = this, begin = w.t, calm = w.brush.reducedMotion;
+    const lines = ['PD-WAKE','PD-SHOCK','PD-MASTER'];
+    const beat = (at:number) => { const t = w.t-begin; return t>=at && t-w.dt<at; };
+    let next = begin+1.5, line = 0;
+    h.data.action = '破卷而出';
+    w.sfx('seal',{vol:.8});
+    w.sfx('brush_start',{vol:.7});
+    w.fx.impulse(0,3);
+    for (;;) {
+      const t = this.woke = w.t-begin;
+      if (beat(.24)) w.sfx('seal',{vol:.5});
+      if (beat(.5)) w.sfx('boss:paper_open');
+      if (beat(1.12)) {
+        w.sfx('boss:paper_roar');
+        w.music('paper',.3);
+        w.fx.shake(calm?.2:.7);
+        w.fx.impulse(0,18);
+        w.fx.shockwave(450,620,620,16,.8);
+        harbor.peaks.halted = false;
+      }
+      if (beat(2.3)) w.sfx('rush',{pan:-.4});
+      // 先往后吸一口气，吼的时候猛地顶到镜头前，然后越飞越远。
+      const gulp = smooth((t-.62)*2.2)*smooth((1.3-t)*7), lunge = smooth((t-1.12)*7)*smooth((2-t)*1.6);
+      this.loom = 1+(ASLEEP.zoom-1)*(1-smooth((t-1.5)/2.7))**1.15+(calm?0:.3*lunge-.12*gulp);
+      if (t<RISE[0][0]) { h.x = ASLEEP.x; h.y = ASLEEP.y-(calm?0:26*gulp-34*lunge); h.angle = 0; }
+      else {
+        let i = 0;
+        while (i<RISE.length-2 && t>=RISE[i+1][0]) i++;
+        const a = RISE[Math.max(0,i-1)], b = RISE[i], c = RISE[i+1], d = RISE[Math.min(RISE.length-1,i+2)];
+        const q = clamp((t-b[0])/(c[0]-b[0]),0,1);
+        const run = (k:1|2) => .5*(2*b[k]+(c[k]-a[k])*q+(2*a[k]-5*b[k]+4*c[k]-d[k])*q*q+(3*b[k]-a[k]-3*c[k]+d[k])*q**3);
+        const go = (k:1|2) => .5*(c[k]-a[k]+2*(2*a[k]-5*b[k]+4*c[k]-d[k])*q+3*(3*b[k]-a[k]-3*c[k]+d[k])*q*q);
+        const settle = smooth((t-RISE[0][0])*2.5);
+        h.x = run(1); h.y = run(2)+(calm?0:34*lunge*(1-settle));
+        h.angle += angleDiff(h.angle,Math.atan2(go(2),go(1))-PI/2)*(1-Math.exp(-w.dt*9*settle));
+      }
+      this.pose(t<1.1?0:w.dt);
+      // 身子从颈后往尾巴一节节现形，先是墨影，再透出颜色。
+      for (const [i,p] of [...this.bodies,this.tail].entries()) {
+        const k = smooth((t-1.35-i*.15)/.5), tone = smooth((t-1.6-i*.15)/.55);
+        p.alpha = k;
+        p.tint = [.1+.9*tone,.13+.87*tone,.17+.83*tone];
+        if (k>0 && k<1 && w.frameNo%3===0) w.fx.burst(p.x,p.y,2,120,tone>.3?[1.8,.9,.25]:[.05,.06,.08],.5);
+      }
+      harbor.tick();
+      if (line<lines.length && w.t>=next) {
+        const id = lines[line++];
+        if (sayLine(w,id)) next = w.t+lineSeconds(id)+.15;
+      }
+      this.releaseT = clamp(t/4.9,0,1);
+      // 话说完才开打。听过一遍的，身子收好就开始。
+      if (t>4.9 && line===lines.length && w.t>=next || t>RISE.at(-1)![0]) break;
+      yield;
+    }
+    for (const p of [...this.bodies,this.tail]) { p.alpha = 1; p.tint = [1,1,1]; }
+    this.loom = this.releaseT = 1;
+    this.woke = 99;
   }
 
   private *enter(start:number):Co {
     const {w,head:h,harbor} = this;
     h.stop();
+    if (start===1) { yield* this.dotEyes(); yield* this.rouse(); return; }
     h.data.action = '破卷而出';
     w.sfx('boss:paper_wind');
-    if (start===1) yield* this.dotEyes();
-    else this.unroll = 1;
-    const begin=w.t, from=this.releaseT, duration=start===1?4.38:2.25;
-    let sound=0;
-    if (start===1) sayLine(w,'PD-WAKE');
+    this.unroll = 1;
+    const begin = w.t, from = this.releaseT;
     for (;;) {
-      // 在点睛处按笔，离纸后加速。总长和回到战场的最后一弯保持不变。
-      const time=clamp(from+(w.t-begin)/duration,0,1);
-      const hold=start===1 ? .094*smooth(time/.314)*smooth((.76-time)/.446) : 0;
-      const k=this.releaseT=time-hold;
-      if (start===1) {
-        // 点睛、破卷、擦镜、回旋。先让墨迹蓄住，抬首时实际关节逐节离开纸面。
-        const path=clamp((k-.177)/.823,0,1);
-        const [a,z,x0,y0,x1,y1,x2,y2,x3,y3]=path<.47
-          ? [0,.47,607,427,500,498,326,641,164,483]
-          : path<.72 ? [.47,.72,164,483,19,336,96,135,351,149]
-          : [.72,1,351,149,578,160,687,343,820,280];
-        const q=(path-a)/(z-a), p=1-q;
-        const cubic=(x:number,y:number,l:number,m:number)=>p*p*p*x+3*p*p*q*y+3*p*q*q*l+q*q*q*m;
-        const slope=(x:number,y:number,l:number,m:number)=>p*p*(y-x)+2*p*q*(l-y)+q*q*(m-l);
-        h.x=cubic(x0,x1,x2,x3); h.y=cubic(y0,y1,y2,y3);
-        h.angle=Math.atan2(slope(y0,y1,y2,y3),slope(x0,x1,x2,x3))-PI/2;
-        if(!sound && k>=.094) { sound++; w.sfx('brush_start',{pan:.29,vol:.82}); }
-        if(sound===1 && k>=.119) { sound++; w.sfx('seal',{vol:.56}); }
-        if(sound===2 && k>=.196) { sound++; w.sfx('boss:paper_roar',{pan:.12}); }
-      } else {
-        const a=k*PI;
-        h.x=-190+1010*k;
-        h.y=280+151*Math.sin(a);
-        h.angle=Math.atan2(151*PI*Math.cos(a),1010)-PI/2;
-      }
+      const k = this.releaseT = clamp(from+(w.t-begin)/2.25,0,1), a = k*PI;
+      h.x=-190+1010*k;
+      h.y=280+151*Math.sin(a);
+      h.angle=Math.atan2(151*PI*Math.cos(a),1010)-PI/2;
       this.pose(w.dt);
       harbor.tick();
       if (k>=1) break;
@@ -1116,8 +1209,6 @@ export class PaperBattle extends PaperMotion {
       yield* this.enter(start);
       h.run(this.settle());
       for (let n=start;n<=4;n++) {
-        if (n===1) sayLine(w,'PD-SHOCK');
-        if (n===2) sayLine(w,'PD-MASTER');
         const broken = yield* w.phase(h,{
           name:'纸龙 · '+PAPER_PHASES[n-1], hp:[1850,2050,2950,2600][n-1],time:[54,63,60,72][n-1],
         },()=>this.phaseFight(n));

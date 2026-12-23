@@ -2,7 +2,7 @@
 import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
 import { clamp, lerp, TAU } from '../core/math';
-import { EYE, type PaperBattle } from '../stages/paper-battle';
+import { EYES, type PaperBattle } from '../stages/paper-battle';
 import { crossesChain } from '../stages/paper-harbor';
 import { drawCloudShip } from './paper-escort';
 import { drawPaperWake } from './paper-wake';
@@ -170,7 +170,7 @@ function perch(c:Ctx,b:PaperBattle) {
   const {peak:k}=p, t=clamp((w.t-p.at)/.5,0,1);
   c.save();
   c.globalAlpha=t;
-  meter(c,k.x,k.y-114*k.size,122,k.hp/k.maxHp,amber);
+  meter(c,k.x,k.y+118*k.size,122,k.hp/k.maxHp,amber);
   c.restore();
 }
 
@@ -262,31 +262,26 @@ function strings(c:Ctx,b:PaperBattle) {
   c.restore();
 }
 
-/** 画里那只空着的眼。 */
-function socket(c:Ctx,b:PaperBattle) {
+/** 画里那双空着的眼。 */
+function sockets(c:Ctx,b:PaperBattle) {
   if(b.askAt<0) return;
-  const {w}=b, t=w.t-b.askAt, k=clamp(t*2,0,1), {x,y}=EYE;
-  c.save(); c.globalAlpha=k;
-  const r=46+7*Math.sin(w.t*4);
-  c.setLineDash([10,8]); c.lineDashOffset=-w.t*30;
-  c.beginPath(); c.arc(x,y,r,0,TAU); outline(c,amber,4); c.setLineDash([]);
-  if(!w.brush.active) {
-    const q=t%2/2, tip=x-92+184*clamp(q*1.9,0,1);
-    c.globalAlpha=k*clamp((1-q)*3,0,1);
-    c.beginPath(); c.moveTo(x-92,y); c.lineTo(tip,y); outline(c,mint,6);
-    arrow(c,tip,y,1,mint);
-    c.globalAlpha=k;
+  const {w}=b, t=w.t-b.askAt, k=clamp(t*2,0,1);
+  c.save(); c.globalAlpha=k; c.textAlign='center';
+  for(const [i,{x,y}] of EYES.entries()) {
+    const beat=w.brush.reducedMotion?.5:.5+.5*Math.sin(w.t*4+i*.6);
+    c.setLineDash([12,9]); c.lineDashOffset=(i?-1:1)*w.t*26;
+    c.beginPath(); c.ellipse(x,y,64+6*beat,50+5*beat,0,0,TAU); outline(c,amber,4); c.setLineDash([]);
   }
-  c.textAlign='center';
-  const how=w.input.device==='touch'?'手指从龙眼上划过':w.input.device==='gamepad'?'按住 RT，推左摇杆':'鼠标从龙眼上拖过，或按住 C 加方向键';
-  message(c,'给它点睛',x,y+104,ivory);
-  c.font='bold 21px InkskyFangsong,serif'; c.lineWidth=6; c.strokeStyle=ink; c.strokeText(how,clamp(x,230,670),y+136);
-  c.fillStyle=mint; c.fillText(how,clamp(x,230,670),y+136);
+  const {device}=w.input;
+  message(c,'点上眼睛',450,440,ivory);
+  c.font='bold 23px InkskyFangsong,serif'; c.lineWidth=6; c.strokeStyle=ink;
+  const how=device==='touch'?'用手指点它的眼睛':device==='gamepad'?'按 RT':'鼠标点它的眼睛，或按 C';
+  c.strokeText(how,450,474); c.fillStyle=mint; c.fillText(how,450,474);
   c.restore();
 }
 
 function paperDragon(c:Ctx,w:World,b:PaperBattle) {
-  socket(c,b);
+  sockets(c,b);
   shade(c,b);
   drawPaperWake(c,b);
   const {ship,durability}=b.harbor;

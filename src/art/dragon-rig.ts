@@ -2,12 +2,12 @@
 import { clamp } from '../core/math';
 import type { Renderer } from '../gl/renderer';
 import type { Enemy } from '../game/enemy';
-import type { PaperBattle } from '../stages/paper-battle';
+import { EYES, type PaperBattle } from '../stages/paper-battle';
 import type { Peak } from '../stages/paper-peaks';
 import { paperSkin, depthAt, ease as smooth, ivory } from './dragon-skin';
 import { bequeath } from './dragon-ward';
 import { crown } from './dragon-crown';
-import { dab, awaken, splitScroll, inferno, pearl, looseSeals } from './dragon-wind';
+import { TEAR, pupils, splitScroll, kiln, inferno, pearl, looseSeals } from './dragon-wind';
 
 function scatter(r:Renderer,b:PaperBattle,p:Enemy,at:number) {
   const t=b.w.t-b.burning-at*.176-.105;
@@ -123,8 +123,7 @@ function talons(r:Renderer,b:PaperBattle,motion:number) {
   }
 }
 
-/** 折面版没有三维山峰，用原来的浮岛画片顶替。 */
-/** 一座石峰。越打裂口越长，石心的火从缝里透出来；打断后沿裂口散成几大块。 */
+/** 一根石柱，脚下没在云里。越打裂口越长，石心的火从缝里透出来；打断后沿裂口散成几大块。 */
 function island(r:Renderer,b:PaperBattle,p:Peak,show=1) {
   const m=r.relief, t=b.w.t, age=t-p.brokenAt, {w,h}=p.part.info, flip=p.part.mirror?-1:1;
   const hurt=1-p.hp/p.maxHp, hit=Math.max(0,1-(t-p.hitAt)*7), shake=hit*(1+4*hurt)*Math.sin(t*71);
@@ -139,6 +138,13 @@ function island(r:Renderer,b:PaperBattle,p:Peak,show=1) {
   const up=b.harbor.peaks.grown(p), scorch=b.inferno?.blast?.3:0;
   m.pose(p.x+shake,p.y+(1-up)*h*.42*p.size,0,p.size,[.93+scorch,1.06,1.08-scorch],show*Math.min(1,up*3),.05*hit);
   m.grid(p.part.info,p.kind,8,8,(u,v)=>m.point(u,v,(u-.5)*w*flip*(.6+.4*up),(v-.5)*h*up,30*Math.sin(u*Math.PI)));
+  // 云从柱脚前面慢慢淌过去，柱子像从深谷里立起来。
+  const mist=r.atlas.get('pd-mist');
+  for(let i=0;i<3;i++) {
+    const drift=Math.sin(t*(.21+i*.07)+p.seed+i*2.1), wide=(250+46*i)*p.size/1.6;
+    m.pose(p.x+drift*34+(i-1)*42,p.y+(118+i*22)*p.size,0,1,[1,1,1],show*(.62-.1*i),0);
+    m.grid(mist,0,1,1,(u,v)=>m.point(u,v,(u-.5)*wide,(v-.5)*wide*.42,120));
+  }
   if(hurt<.08 || show<1) return;
   const stock=r.atlas.get('pd-xuan');
   for(let i=0;i<4;i++) {
@@ -161,16 +167,18 @@ function island(r:Renderer,b:PaperBattle,p:Peak,show=1) {
 export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
   const h=b.head, t=b.w.t, reduced=b.w.brush.reducedMotion;
   const motion=reduced?.16:1;
-  const intro=b.releaseT, exit=b.burning>=0?t-b.burning:0;
+  const woke=b.woke, exit=b.burning>=0?t-b.burning:0;
   const defeated=h.data.bossResult==='broken';
   const first=!(h.data.startPhase>1);
-  const peel=first?smooth((intro-.145)/.156):1;
-  const fly=first ? smooth((intro-.184)*4.1)*smooth((.76-intro)*3.65):0;
+  const peel=first?smooth((woke-TEAR+.2)/.7):1;
+  const fly=first ? smooth((woke-TEAR)*2)*smooth((3.9-woke)*.8):0;
   const dive=b.plunge;
-  const zoom=reduced?1:1+1.14*fly;
+  const zoom=b.loom;
   const shock=b.landedAt ? Math.max(0,1-(t-b.landedAt)*3) : 0;
-  const print=first?1-peel+1-b.unroll:0;
-  const entrance=first?Math.min(1,.104*smooth(b.unroll)+Math.max(0,intro-.157)*1.51):intro*1.35;
+  // 画里只有一颗没点睛的龙头。颜色从点下去的那只眼睛漫开，漫过整张脸，画纸才裂。
+  const spread=woke<0?-200:1150*smooth(woke/1.25)**1.3-60;
+  const print=first && spread<1080?2-smooth(b.unroll):0;
+  const entrance=first?Math.min(1,.104*smooth(b.unroll)+(woke>TEAR?.045+(woke-TEAR)*.31:0)):1;
   const settle=defeated?smooth((exit-1.52)/1.15):0;
   // 等传招的画卷铺开，再悄悄接回晓山。泼墨尚未收势时也留在峡谷。
   const opacity=1-smooth((transfer-.24)/.51);
@@ -179,7 +187,7 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
     opacity,tremor:shock*motion,travel:b.harbor.peaks.travelled};
   if(h.dead) return;
   const seat=b.perch && b.perch.state!=='fall' ? b.perch.peak : undefined;
-  for(const p of b.harbor.peaks.list) if(p!==seat || !b.spine.p.length) island(r,b,p,first?smooth((intro-.3)*4):1);
+  for(const p of b.harbor.peaks.list) if(p!==seat || !b.spine.p.length) island(r,b,p,first?smooth((woke-TEAR-.35)*1.6):1);
   if(!b.spine.p.length) return;
   const m=r.relief;
   if(b.cord?.cut===Infinity) {
@@ -190,7 +198,10 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
     });
   }
   rake(r,b,t,motion);
-  if(first && intro>.114 && intro<.324) dab(r,intro);
+  if(print) {
+    const face=r.atlas.get('pd-scroll-face').frames, e=EYES[b.dotted];
+    m.dye(e.x,e.y,spread,woke<0?0:smooth(woke*5)*smooth((1.25-woke)*3),face[3],face[1]);
+  }
   m.focus(h.x,h.y,zoom);
   const shade=r.atlas.get('pd-shade');
   for(const p of [h,...b.bodies]) {
@@ -211,9 +222,10 @@ export function drawDragonRig(r:Renderer,b:PaperBattle,transfer:number) {
     scatter(r,b,b.head,b.bodies.length+1);
   }
   m.focus(0,0,1);
-  if(first && intro<.357) awaken(r,b);
+  if(first) pupils(r,b);
   splitScroll(r,b);
   looseSeals(r,b);
+  kiln(r,b);
   inferno(r,b);
   pearl(r,b);
   if(defeated && exit>0) bequeath(r,t,exit,b.w.player,reduced);

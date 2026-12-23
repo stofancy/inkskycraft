@@ -42,7 +42,7 @@ export class PaperPearl {
     this.enter('belly');
     // 从看得见的最后一节点着，不在屏幕外面偷偷走。
     this.tailward = 8.7;
-    while (this.tailward>4.5) { const q = this.spot(this.tailward); if (q.y>225 && q.y<900 && q.x>50 && q.x<850) break; this.tailward -= .3; }
+    while (this.tailward>4.5) { const q = this.spot(this.tailward); if (q.y>225 && q.y<900 && q.x>50 && q.x<850 && Math.hypot(q.x-this.o.head.x,q.y-this.o.head.y)>125) break; this.tailward -= .3; }
     this.s = this.tailward;
     this.hp = this.maxHp = HP[this.o.phase];
   }

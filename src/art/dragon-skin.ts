@@ -9,6 +9,16 @@ export const ivory=[1,1,1];
 export const relayLight=(p:Enemy,t:number)=>Math.max(0,1-Math.abs(t-(p.data.relayAt??-1)-.06)/.118);
 
 const STEPS=12;
+/** 喷火时龙身是一座炉子。s 是龙身上的位置，0 在颈口。返回这一处有多烫，和此刻有没有一团火正从里面挤过去。 */
+export function furnace(b:PaperBattle,s:number,t:number) {
+  const f=b.inferno, cool=b.cooling;
+  if(!f) return {heat:cool*.8*(.6+.4*Math.sin(t*3-s)),gush:0};
+  // 吸气时火从尾巴往前烧，烧到哪亮到哪。喷的时候一团接一团往喉咙里送。
+  const front=f.blast?1:ease((f.load*13.5-(10-s))*.55);
+  const speed=f.blast?17:7+5*f.load;
+  const gush=Math.max(0,Math.sin(s*1.35+t*speed))**4*front;
+  return {heat:front*(f.blast?.75+.25*Math.sin(t*29+s*3):.35+.45*f.load),gush};
+}
 interface Ring {
   x:number; y:number; z:number;
   tx:number; ty:number; bank:number; radius:number; left:number; right:number;
@@ -18,12 +28,13 @@ function hermite(a:number,b:number,c:number,d:number,t:number) {
   return b+.5*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)));
 }
 
-// 盘峰时按山腰的斜面绕圈：下半圈压在山前，上半圈藏到山后，越往尾越低。
+// 盘柱时龙身是一条螺旋线：每一节只看它在自己那一圈的前半还是后半，前半压在柱前，后半藏到柱后。
 function around(b:PaperBattle,x:number,y:number,z:number,s:number,t:number) {
   const p=b.perch?.state==='fall'?undefined:b.perch?.peak;
   if(!p) return z;
-  const near=ease((255-Math.hypot(x-p.x,y-p.y))/90);
-  return z+((y-p.y)*1.15-7*s+52+6*Math.sin(s-t*1.7)-z)*near;
+  const near=ease((330-Math.hypot((x-p.x)*1.35,y-p.y))/80);
+  const axis=b.perch!.level+17.5*(s+.6);
+  return z+((y-p.y-axis)*1.5+34-3*s+5*Math.sin(s-t*1.7)-z)*near;
 }
 
 // 弯曲处共用横截面，节与节之间不会跳纹。首尾错开纵深，回身时前一弯从后一弯上面越过。
@@ -40,6 +51,7 @@ function bend(b:PaperBattle,t:number,motion:number) {
       k.radius=(40+4*Math.sin(.76*s)-24*Math.pow(s/n,1.8))*(1+.034*motion*Math.cos(s*2.2-t*3));
       // 火团把龙身撑鼓一截，跟着它往前拱。
       if(b.pearl.state==='belly') k.radius+=(36+5*Math.sin(t*11))*Math.exp(-(((s-b.pearl.s)/.62)**2))*ease(b.pearl.age*1.6);
+      if(b.inferno) k.radius*=1+.36*furnace(b,s,t).gush*(1-.5*s/n)+(b.inferno.blast?.03*Math.sin(t*41+s*5):0);
       k.bank=.18+.47*motion*Math.sin(s*.92-b.spine.beat);
     }
   }
@@ -147,8 +159,9 @@ function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
   if(p.dead || p.alpha<=0) return;
   const ash=d.curl||0, fire=b.phase===4&&b.enabled ? .3+.2*Math.sin(t*3.1-i*.8) : 0;
   const hot=d.danger&&b.enabled?1:0, relay=relayLight(p,t);
-  const air=b.inferno, load=air&&!air.blast?air.load:0;
-  const drawIn=load>0?1-ease(Math.abs(i-8.5+10*load)*.43):0;
+  const oven=furnace(b,i+.5,t), burning=b.inferno || b.cooling>0;
+  // 外皮烤暗，鳞缝里的火才压得住。
+  const char=oven.heat*.8, tint=burning ? p.tint.map((v,j)=>v*(1-char*[.72,.9,.94][j])) : p.tint;
   const lump=b.pearl.state==='belly'?ease(b.pearl.age*1.6)*(1+.9*Math.max(0,1-(t-b.pearl.hitAt)*9)):0;
   const alpha=p.alpha, stock=r.atlas.get('pd-vellum');
   const age=t-(d.tearAt??-100);
@@ -156,9 +169,9 @@ function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
   const cut=ripped?ease(age/.102)*(.74+.21*ease((.64-age)/.39)+.12*ash):0;
   if(cut>0) ribs(r,i,p,Math.max(fire,1-ease(age/.8),ash),age,motion);
   fins(r,b,i,t,motion);
-  m.pose(0,0,0,1,p.tint,alpha,p.flash*.49,ash,1,0,1+cut);
+  m.pose(0,0,0,1,tint,alpha,p.flash*.49,ash,1,0,1+cut);
   m.project(r.atlas.get('pd-xuan'),0,.74);
-  const wake=1-ease(Math.abs(i-15*(b.releaseT-.196))*.42);
+  const wake=1-ease(Math.abs(i-(b.woke-1.7)*4)*.42);
   m.grid(stock,0,24,STEPS,(u,v)=>{
     const k=spine[i*STEPS+Math.round(v*STEPS)], s=i+v;
     const a=(u-.5)*TAU+k.bank;
@@ -171,12 +184,13 @@ function section(r:Renderer,b:PaperBattle,i:number,t:number,motion:number) {
     const strip=Math.max(0,1-Math.abs(Math.hypot(.59*(v-.5),(u-.5)*1.83)-.19)*10);
     const lift=hot*rim*6+ash*v*33+cut*strip*(8+5*Math.cos(11*u+13*v-4*t));
     const x=(radius+lift)*sin, z=k.z+cos*radius+ash*lift;
-    const through=along*(.046+fire*.54+hot*.69+relay*1.37+drawIn*.98+wake*.34)+.75*hot*rim+ash*2
+    const through=along*(.046+fire*.54+hot*.69+relay*1.37+wake*.5)+.75*hot*rim+ash*2
+      +(burning?furnace(b,s,t).gush*1.05*along+oven.heat*(.03+.8*Math.max(0,1-3.2*Math.abs(Math.abs(Math.sin(a))-.72))*(.4+.6*Math.max(0,ring))):0)
       +(lump?lump*(.9+.2*Math.sin(t*13+s*5))*Math.exp(-(((s-b.pearl.s)/.55)**2)):0);
     const across=.5+.5*sin, shade=k.left+(k.right-k.left)*across;
     const mural=(i%4+v)/4;
     m.point(v,clamp(.5+(u-.5)*1.83,.01,.99),k.x-k.ty*x,k.y+k.tx*x,z,
-      through,through*(hot?.126:.43),through*.046,
+      through,through*(hot?.126:burning?.24:.43),through*.046,
       (i&4)?1-mural:mural,clamp(.5+(u-.5)*1.19,.01,.99),shade);
   });
   if(ripped && age<.64 && motion>.5) {

@@ -42,11 +42,12 @@ try {
       for (let i = 0; i < max && !test(); i++) step();
       check(test(), message);
     }
-    // 画里的眼睛由键盘点亮：按住 C，推方向键。
+    // 画里的眼睛由键盘点亮：按一下 C。
     function wake() {
       until(() => dragon()?.head.data.paperPen && p.entering <= 0, '开场没有等玩家点睛');
-      step(10);
-      hold(20, 'KeyC', 'ArrowRight');
+      until(() => dragon().unroll >= 1, '长卷没有摊开');
+      check(dragon().bodies.every(b => !b.alpha) && dragon().loom > 2.5, '点睛之前只该有一颗大龙头');
+      hold(3, 'KeyC');
       until(() => dragon().releaseT > .03, '键盘没有点上眼睛', 90);
     }
     function start(bossPhase, diff = 'normal', bombLevel = 1, kit = {}) {
@@ -56,7 +57,8 @@ try {
         brushPower: 1, bombLevel, companions: [], passives: [], ...kit});
       p.autoFire = false;
       if (bossPhase === 1) wake();
-      until(() => dragon()?.phase === bossPhase, '无法直达该段');
+      until(() => dragon()?.phase === bossPhase, '无法直达该段', 900);
+      if (bossPhase === 1) check(dragon().loom === 1 && dragon().bodies.every(b => b.alpha === 1), '开打时身子没有收好');
       return dragon();
     }
     function hold(frames, ...codes) {
@@ -256,7 +258,7 @@ try {
         }
         step(30);
       }
-      check(rams,'躲在山后没有引它撞山');
+      check(rams,'躲在石柱后没有引它撞上来');
     }
     // 打断脚下的峰，或两笔横贯山腰，它会摔下来把珠子呛出来。
     {

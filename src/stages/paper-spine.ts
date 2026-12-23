@@ -44,26 +44,14 @@ export function paperSpine(e: Enemy, r: Rig, dt: number, reset: boolean): void {
         [bx, by] = p.info.anchors.jointOut;
       return Math.hypot(bx - ax, by - ay) * p.scaleY;
     });
-    // 初遇时原画上已有一道盘曲的脊线。重试中途阶段仍从画外飞入。
     const back = { x: Math.sin(e.angle), y: -Math.cos(e.angle) },
       total = reach + s.len.reduce((a, v) => a + v, 0) + 80;
     s.path = [];
-    if ((e.data.startPhase??1)===1) {
-      // 肩峰向右掀起，腰弓折向左下，尾锋向内回勾，给龙首留出一块空白。
-      const knots=[
-        [0,0,216,-143,96,-330,-134,-293],
-        [-134,-293,-353,-258,-496,-37,-339,123],
-        [-339,123,-218,248,-68,110,131,248],
-      ];
-      for(const [x0,y0,x1,y1,x2,y2,x3,y3] of knots) for(let j=0;j<108;j++) {
-        const v=j/108, u=1-v;
-        s.path.push({
-          x:lead.x+u**3*x0+3*u*u*v*x1+3*u*v*v*x2+v**3*x3,
-          y:lead.y+u**3*y0+3*u*u*v*y1+3*u*v*v*y2+v**3*y3,
-        });
-      }
-    } else {
-      for (let d=0;d<=total;d+=5) s.path.push({ x: lead.x + back.x * d, y: lead.y + back.y * d });
+    // 从画里醒来时，身子藏在头后面，带一点弯。重试中途阶段从画外飞入，是直的。
+    const curl = (e.data.startPhase ?? 1) === 1 ? 64 : 0;
+    for (let d = 0; d <= total; d += 5) {
+      const side = curl * Math.sin(d / 130) * Math.min(1, d / 240);
+      s.path.push({ x: lead.x + back.x * d - back.y * side, y: lead.y + back.y * d + back.x * side });
     }
     s.p = [];
     s.q = [];

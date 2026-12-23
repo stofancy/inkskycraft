@@ -1,4 +1,4 @@
-// 峰林。石峰随江面往下走，能挡住纸龙的火和弹，也会被打裂、撞碎，新的不断从上方来。
+// 石柱林。纸龙平日盘在上面，柱身磨出了一圈圈鳞痕。石柱随江面往下走，能挡住纸龙的火和弹，也会被打裂、撞碎，新的不断从上方来。
 import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
 import { SHAPE_IDX, type Bullet } from '../game/bullets';
@@ -20,8 +20,8 @@ export interface Peak {
 export const PEAK_SPEED = 56;
 const GROW = .7;
 // 左右错开，中路不连着来，玩家总能找到一条直飞的路。
-const LANES = [205, 684, 452, 168, 640, 300, 742, 470];
-const GAP = 355;
+const LANES = [235, 660, 450, 225, 640, 300, 675, 480];
+const GAP = 430;
 
 export class PaperPeaks {
   list: Peak[] = [];
@@ -36,23 +36,23 @@ export class PaperPeaks {
   private born = 0;
 
   constructor(private readonly w: World) {
-    for (const y of [905, 560, 205, -150]) this.raise(y);
+    for (const y of [1010, 640, 320, -80]) this.raise(y);
   }
 
   private raise(y: number, at?: number) {
     const { w } = this, n = this.step++;
     const x = at ?? clamp(LANES[n % LANES.length] + (w.rng.next() - .5) * 70, 130, 770);
-    const size = 1.52 + .28 * w.rng.next();
-    const part = w.spawn({ sprite: 'pd-island', hp: 1, invulnerable: true, noCollide: true, ground: true, hits: [[0, 10, 72]] }, x, y);
+    const size = 1.5 + .2 * w.rng.next();
+    const part = w.spawn({ sprite: 'pd-pillar', hp: 1, invulnerable: true, noCollide: true, ground: true, hits: [[0, -52, 44], [0, 10, 44], [0, 70, 44]] }, x, y);
     part.data.decorative = true;
     part.data.contentRole = 'prop';
     part.data.paperCover = true;
     part.scaleX = part.scaleY = size;
     part.mirror = n % 2 === 1;
-    const p: Peak = { part, x, y, rx: 68 * size, ry: 84 * size, size, kind: n % 3, seed: w.rng.next() * 6.28,
+    const p: Peak = { part, x, y, rx: 52 * size, ry: 112 * size, size, kind: n % 3, seed: w.rng.next() * 6.28,
       hp: 30, maxHp: 30, held: false, hitAt: -Infinity, hitX: x, hitY: y, brokenAt: Infinity, push: 0, risenAt: at === undefined ? -Infinity : w.t };
     this.list.push(p);
-    if (at === undefined) this.born = this.travelled - (y + 190);
+    if (at === undefined) this.born = this.travelled - Math.max(0, y + 260);
     return p;
   }
 
@@ -62,14 +62,14 @@ export class PaperPeaks {
     this.travelled += dy;
     // 碎得多了就补得勤些，场上总有能躲的峰。
     const standing = this.list.filter(p => p.brokenAt === Infinity).length;
-    if (this.travelled - this.born > (standing < 3 ? GAP * .55 : GAP) && !this.halted) this.raise(-190);
+    if (this.travelled - this.born > (standing < 3 ? GAP * .55 : GAP) && !this.halted) this.raise(-260);
     for (const p of this.list) {
       p.y += dy;
       p.part.x = p.x; p.part.y = p.y;
       p.hitY += dy;
     }
     this.list = this.list.filter(p => {
-      const keep = p.y < 1420 && w.t - p.brokenAt < 1.6;
+      const keep = p.y < 1480 && w.t - p.brokenAt < 1.6;
       if (!keep && !p.part.dead) w.remove(p.part);
       return keep;
     });
@@ -77,13 +77,13 @@ export class PaperPeaks {
 
   /** 纸龙挑一座还在上半屏、站得住的峰。 */
   perchable(x: number): Peak | undefined {
-    return this.list.filter(p => p.brokenAt === Infinity && p.y > 90 && p.y < 390)
-      .sort((a, b) => Math.abs(a.y - 280) + .25 * Math.abs(a.x - x) - Math.abs(b.y - 280) - .25 * Math.abs(b.x - x))[0];
+    return this.list.filter(p => p.brokenAt === Infinity && p.y > 200 && p.y < 600)
+      .sort((a, b) => Math.abs(a.y - 430) + .25 * Math.abs(a.x - x) - Math.abs(b.y - 430) - .25 * Math.abs(b.x - x))[0];
   }
 
   /** 能躲火的峰：身后还留得出一架机身的位置。 */
   shelters(from: number) {
-    return this.list.filter(p => p.brokenAt === Infinity && !p.held && p.y > from + 165 && p.y < 860);
+    return this.list.filter(p => p.brokenAt === Infinity && !p.held && p.y > from + 150 && p.y < 880);
   }
 
   /** 龙吼把江底的石头震起来。场上不够躲时才补。 */
@@ -91,9 +91,12 @@ export class PaperPeaks {
     const have = this.shelters(from);
     for (let n = have.length; n < 2; n++) {
       const side = have.length ? (have[0].x < 450 ? 640 : 260) : near < 450 ? 250 : 650;
-      const p = this.raise(650 + 90 * n, clamp(side + (this.w.rng.next() - .5) * 60, 150, 750));
+      const x = clamp(side + (this.w.rng.next() - .5) * 60, 150, 750), y = 720 + 80 * n;
+      // 旁边已经立着一根的话往中间让，两根不叠在一起。
+      const packed = this.list.some(p => p.brokenAt === Infinity && Math.abs(p.x - x) < 160 && Math.abs(p.y - y) < 330);
+      const p = this.raise(y, packed ? 450 : x);
       have.push(p);
-      this.w.fx.burst(p.x, p.y + 90, 26, 260, [.72, .86, .84], .8);
+      this.w.fx.burst(p.x, p.y + 170, 26, 260, [.72, .86, .84], .8);
       this.w.sfx('explode_s', { vol: .6, pan: (p.x - 450) / 570 });
     }
   }

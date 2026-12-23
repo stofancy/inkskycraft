@@ -28,6 +28,8 @@ uniform sampler2DArray atlas;
 uniform sampler2DArray lights;
 uniform bool volume;
 uniform float imprint;
+uniform vec4 dye, sketch, plain;
+uniform float sketchPage, plainPage;
 uniform vec4 source;
 uniform vec4 bounce;
 uniform vec4 pointLight[2], hue[2];
@@ -122,11 +124,18 @@ void main(){
   if (volume && imprint>0.) {
     float val=dot(a.rgb,vec3(.24,.64,.12))/max(.067,a.a);
     float tone=smoothstep(.11,.91,val+.13*(grain(p.xy)-.43));
-    float stamp=smoothstep(.32,.61,(a.r-a.g)/max(.08,a.a));
-    vec3 print=mix(vec3(.018,.017,.021),vec3(.78,.598,.395),tone);
-    print=mix(print,vec3(.69,.06,.016),stamp);
-    vec3 bright=light.rgb*smoothstep(.18,.31,light.r);
-    lit=mix(lit,(print+bright)*a.a,clamp(imprint,0.,1.));
+    vec3 print=mix(vec3(.018,.017,.021),vec3(.70,.66,.57),tone);
+    // 正脸另有一张没点睛的墨稿，和彩稿同位。其余纸面直接去色。
+    vec2 at=(tex.xy-plain.xy)/(plain.zw-plain.xy);
+    if(plainPage>=0. && abs(tex.z-plainPage)<.5 && min(at.x,at.y)>=0. && max(at.x,at.y)<=1.) {
+      vec4 s=texture(atlas,vec3(mix(sketch.xy,sketch.zw,at),sketchPage));
+      print=mix(print,s.rgb/max(.05,s.a)*(.66+.34*sun),smoothstep(.2,.8,s.a));
+    }
+    // 颜料顺着纸纹往外洇，前沿有一圈湿亮的金。
+    float reach=dye.z-length(p.xy-dye.xy)+90.*(fibrous(p.xy*.021)-.5)+34.*(fibrous(p.xy*.09)-.5);
+    float wet=smoothstep(-6.,46.,reach);
+    lit=mix(print*a.a,lit,wet);
+    lit+=a.a*dye.w*vec3(1.5,.72,.16)*exp(-abs(reach-14.)*.045);
     if(imprint>1.) {
       // 卷中那一笔从左尾扎向右首。先显焦墨，再把淡处的纸纹晕出来。
       float front=(2.-imprint)*1.77-.31;
@@ -197,6 +206,8 @@ export class Relief {
   private r=1; private g=1; private b=1; private a=1; private flash=0;
 
   private imprint=0;
+  private stain=[0,0,0,0];
+  private sketch?:[SpriteInfo['frames'][number],SpriteInfo['frames'][number]];
   private first3d=0;
   private end3d=0;
   constructor(private gl:GL, readonly atlas:Atlas, private depth:DepthTarget) {
@@ -217,9 +228,15 @@ export class Relief {
   /** 一段共享深度的关节。其余纸面仍按画家顺序画，近身时远侧龙爪会被胸腹遮住。 */
   volume(draw:()=>void,imprint=0) {
     this.imprint=imprint;
+    if(!imprint) this.sketch=undefined;
     this.first3d=this.length;
     draw();
     this.end3d=this.length;
+  }
+
+  /** 墨稿从 (x,y) 开始上色，radius 以内已经着色。ink 与 paint 是同位的两张原画。 */
+  dye(x:number,y:number,radius:number,edge:number,ink:SpriteInfo['frames'][number],paint:SpriteInfo['frames'][number]) {
+    this.stain=[x,y,radius,edge]; this.sketch=[ink,paint];
   }
 
   focus(x:number,y:number,zoom:number) {
@@ -366,6 +383,11 @@ export class Relief {
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
       this.prog.set('volume',1).set('imprint',this.imprint);
+      if(this.imprint>0) {
+        const [s,p]=this.sketch??[];
+        this.prog.set('dye',this.stain[0],this.stain[1],this.stain[2],this.stain[3]).set('plainPage',p?.layer??-1);
+        if(s && p) this.prog.set('sketch',s.u0,s.v0,s.u1,s.v1).set('sketchPage',s.layer).set('plain',p.u0,p.v0,p.u1,p.v1);
+      }
       gl.drawElements(gl.TRIANGLES,b-a,gl.UNSIGNED_SHORT,a*2);
       this.prog.set('volume',0);
       gl.disable(gl.DEPTH_TEST);
