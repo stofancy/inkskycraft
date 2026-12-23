@@ -4,6 +4,7 @@
 [ext_resource type="Texture2D" path="res://assets/sprites/hornet.png" id="2_tex"]
 [ext_resource type="Texture2D" path="res://assets/sprites/hornet_n.png" id="3_nrm"]
 [ext_resource type="Shader" path="res://shaders/sprite_flash.gdshader" id="4_shader"]
+[ext_resource type="Texture2D" path="res://assets/sprites/hornet_shadow.png" id="5_shadow"]
 
 [sub_resource type="CanvasTexture" id="CanvasTexture_hornet"]
 diffuse_texture = ExtResource("2_tex")
@@ -14,6 +15,7 @@ shader = ExtResource("4_shader")
 
 [node name="Hornet" type="Node2D"]
 script = ExtResource("1_script")
+shadow_texture = ExtResource("5_shadow")
 max_hp = 12.0
 radius = 12.0
 score = 200

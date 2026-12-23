@@ -70,7 +70,8 @@ Versilian Studios LLC，[录音库固定版本](https://github.com/sgossner/VCSL
 | `assets/sprites/player_hull.png`、`player_hull_n.png` | 网页版 `public/art/player/xiaoman/sheet.png` | 见表下说明 |
 | `assets/sprites/hornet.png`、`hornet_n.png` | 网页版 `public/art/enemies/ch1/hornet/sheet.png` | 见表下说明 |
 | `assets/sprites/kite.png`、`kite_n.png` | 网页版 `public/art/enemies/ch1/kite/sheet.png` | 见表下说明 |
-| `assets/sprites/player_quill*.png`、`player_shoulder*.png`、`player_keel*.png`、`player_shadow.png` | 网页版 `src/art/zhuque.ts` 的代码绘图 | 项目自有代码 |
+| `assets/sprites/player_quill*.png`、`player_shoulder*.png`、`player_keel*.png` | 网页版 `src/art/zhuque.ts` 的代码绘图 | 项目自有代码 |
+| `assets/sprites/player_shadow.png`、`hornet_shadow.png`、`kite_shadow.png` | `tools/bake_shadows.py` 把机体剪影模糊成影子：自机取 `tools/reference/player_silhouette.png`（网页版 `src/art/zhuque.ts` 的代码绘图），敌机取上面两张序列帧的轮廓 | 同各自的来源图 |
 | `assets/sprites/player_focus.png` | 网页版 `src/art/sprites_player.ts` 的代码绘图 | 项目自有代码 |
 | `assets/sprites/brush_tip.png` | 网页版 `public/art/vfx/ink-brush.webp`，外加代码画的细圈 | 网页版说明记为 OpenAI 图像生成工具为该项目创作 |
 | `assets/ui/stage1_dawn.png` | 网页版 `public/art/panoramas/stage1-dawn.webp`（网页版提交 8370694，2026-12-13） | 见表下说明 |

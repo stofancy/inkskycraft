@@ -144,13 +144,16 @@ func _build_rig() -> void:
 		core.end_cap_mode = Line2D.LINE_CAP_ROUND
 		add_child(core)
 		_cores.append(core)
+	# 影子是一团落在纸面上的淡墨：贴图是模糊过的整机剪影（tools/bake_shadows.py），垫在所有机体和笔迹底下，不受灯光影响。
 	_shadow = Sprite2D.new()
 	_shadow.texture = TEX_SHADOW
 	_shadow.offset = Vector2(0.0, -34.0)
 	_shadow.scale = Vector2(0.5, 0.5)
-	_shadow.position = Vector2(16.0, 26.0)
-	_shadow.modulate = Color(0.02, 0.03, 0.04, 0.34)
-	_shadow.z_index = -1
+	_shadow.position = Enemy.SHADOW_OFFSET
+	_shadow.modulate = Enemy.SHADOW_INK
+	_shadow.z_as_relative = false
+	_shadow.z_index = Enemy.SHADOW_Z
+	_shadow.light_mask = 0
 	add_child(_shadow)
 	_rig = Node2D.new()
 	add_child(_rig)
