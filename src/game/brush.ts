@@ -21,7 +21,6 @@ const STEP = 7;
 const HALF_W = 18;
 
 interface Stroke { pts: number[]; spds: number[]; pools: number[]; t: number; dur: number }
-interface CounterCircle { x:number; y:number; radius:number; name:string; targets:Enemy[] }
 interface Stamp { x: number; y: number; scale: number; t: number; rot: number; reduced: boolean; brief: boolean }
 
 export class Brush {
@@ -42,7 +41,6 @@ export class Brush {
   private nibY = 0;
   private awaitingDirection = false;
   private guideRadius = 0;
-  private counter?: CounterCircle;
   private intercept?: [number,number,number];
   private startInk = 0;
   private quietIn = 0;
@@ -82,55 +80,6 @@ export class Brush {
     return inp.pressed('brush') || !!(inp.buffered?.('brush', 110) && inp.down('brush'));
   }
 
-  // 在聚光、掀浪、双扣合拢或已对准锁列时提供范本。起笔后墨圈不再追着目标跑。
-  private counterCircle(b:Enemy): CounterCircle | undefined {
-    const {latches, partType, parts} = b.data;
-    if (latches) {
-      const targets = (latches as Enemy[]).filter(n=>!n.dead);
-      if (targets.length && targets.every(n=>Math.abs(n.x-b.x)<75)) {
-        return {x:b.x,y:b.y+216,radius:100,name:targets.length===2?'双扣':'锁扣',targets};
-      }
-    } else if (b.data.cue === 'whaleGaze') {
-      const eye = b.shotWindows?.find(n => !n.dead && n.data.gazeBeam && !n.data.gazeBeam.dead);
-      if (eye) return {x:eye.x,y:eye.y,radius:73,name:'亮眼',targets:[eye]};
-    } else if (partType==='chain'||partType==='lock'||partType==='hinge') {
-      const target = (parts as Enemy[]).find(n=>n.def.sealBreak && this.w.targetable(n) && Math.abs(n.x-this.w.player.x)<97);
-      if (target) return {x:target.x,y:target.y,radius:78,name:target.data.weakLabel,targets:[target]};
-    } else {
-      const fin = b.children.find(n=>!n.dead && n.data.cue==='finWave');
-      if (fin) return {x:fin.x,y:fin.y,radius:92,name:'亮鳍',targets:[fin]};
-    }
-  }
-
-  counterHint(b:Enemy, hint?:string) {
-    if (this.tracing && this.counter) {
-      const {targets,name}=this.counter, pts=this.pts;
-      if (targets.every(n=>n.dead)) return '目标已破，松手收笔';
-      if (pts.length<30 || Math.hypot(pts[0]-pts[pts.length-2],pts[1]-pts[pts.length-1])>21)
-        return '继续按住，等墨圈合拢';
-      const caught=targets.filter(n=>this.w.targetable(n)&&pointInPoly(n.x,n.y,pts));
-      if (!caught.length) return '目标已离圈，松手再试';
-      const lock=caught[0].data;
-      if (lock.bodyPhase === 'eye' && !lock.gazeBeam) return '已错过截光，松手收笔';
-      if (lock.sealScale && !lock.charging && !lock.volley && this.w.fightingBoss)
-        return '锁未亮 · 现在松手只能磨损';
-      return '松手圈住'+(caught.length===1 && targets.length===2 ? '一扣' : name);
-    }
-    const {input}=this.w;
-    if (this.active || input.device==='touch' || input.axisX || input.axisY || !this.canStart()) return;
-    const ring=this.counterCircle(b);
-    if (!ring) return;
-    const key=input.device==='gamepad'?'RT':'C';
-    if (b.data.latches && hint?.startsWith('圈双扣')) return '按住 '+key+' '+hint;
-    if (ring.targets[0].data.cue==='finWave') return '按住 '+key+' 圈鳍，或去鳍下引雷';
-    if (b.data.partType==='lock' && b.data.parts[0].data.volley?.cross && ring.targets[0]===b.data.parts[1]) return;
-    const target=ring.targets[0].data;
-    if (target.gazeBeam) return '按住 '+key+' 圈亮眼，或横移避光';
-    if (target.sealScale && !target.charging && !target.volley && this.w.fightingBoss)
-      return '等亮起再按住 '+key+' 圈'+ring.name;
-    return '按住 '+key+' 圈'+ring.name;
-  }
-
   get interceptGuide() {
     return this.active && this.awaitingDirection && this.pointer===null ? this.intercept : undefined;
   }
@@ -152,8 +101,8 @@ export class Brush {
     return [Math.max(12,x-half),Math.min(888,x+half),y];
   }
 
-  // 终章的首笔与场上范本相同，反推摇杆可从另一端落笔。
-  private penOrigin(): [number, number, number?, CounterCircle?] {
+  // 首笔与场上范本相同，反推摇杆可从另一端落笔。
+  private penOrigin(): [number, number, number?] {
     const { trial, bridge, player, input, enemies } = this.w;
     const left = input.axisX < 0;
     if (this.active && this.intercept && Math.abs(input.axisX)>Math.abs(input.axisY)) {
@@ -170,10 +119,6 @@ export class Brush {
     if (trial?.kind === 'cut') {
       const len = Math.hypot(input.axisX, input.axisY);
       return len ? [trial.x - input.axisX * 175 / len, trial.y - input.axisY * 175 / len] : [trial.x, trial.y + 175];
-    }
-    if (trial?.linked) {
-      const end = trial.finale === 'wings' ? left : input.axisY < 0;
-      return [...trial.point(end ? 1 : 0), 1];
     }
     if (trial) return [trial.x, trial.y - 135, 135];
     const lamp = this.w.race?.penOrigin(left);
@@ -193,11 +138,6 @@ export class Brush {
         const target = d.tell?.kind==='lion' || d.tell?.kind==='coil' ? e : d.tell?.echo as Enemy | undefined;
         if (target && !target.dead) return [target.x,target.y-90,90];
       }
-      if (e.def.boss && !input.axisX && !input.axisY) {
-        const ring=this.counterCircle(e);
-        if (ring) return [ring.x,ring.y-ring.radius,ring.radius,ring];
-      }
-      if (d.bloom!==undefined && d.charging) return [e.x,e.y-88,88];
       const pen = d.cue === 'paper' && (d.paperPen ?? d.pillarPen ?? d.perchPen);
       if (pen) return pen(left);
       const own = (d.actor as BossActor | undefined)?.pen?.(left);
@@ -211,7 +151,6 @@ export class Brush {
       }
       if (d.cue === 'rope') return [(e.x + d.boatX) / 2, e.y + (input.axisY < 0 ? 135 : -135)];
       if (d.cue === 'riverSeal') return [e.x, e.y - 100, 100];
-      if (d.cue === 'sealDuel' && d.volley?.ally) return [e.x + (left ? 125 : -125), e.y];
       if (d.cue === 'pursuit' && !d.boarding) {
         // 两只追兵从左右向中间收网，先清掉一只也能从另一只外沿起笔。
         const live = (d.chasers as Enemy[]).filter(n => !n.dead);
@@ -260,9 +199,7 @@ export class Brush {
             this.pts[1] = this.nibY = y;
           }
         }
-        if (this.tracing && w.trial?.linked) {
-          [this.nibX, this.nibY] = w.trial.point(clamp((this.t - .16) / .97, 0, 1));
-        } else if (this.tracing) {
+        if (this.tracing) {
           // 按住不推方向才沿范本走笔。笔锋停在起点等松手，中途推方向可从当前笔尖续画。
           const radius = this.guideRadius;
           const a = clamp((this.t - .22) * 720 / radius, 0, TAU);
@@ -373,8 +310,7 @@ export class Brush {
     if (p.ink <= 0 || this.pts.length > 1200) this.release();
   }
 
-  private start(x: number, y: number, guideRadius = 0, counter?:CounterCircle): void {
-    this.counter=counter;
+  private start(x: number, y: number, guideRadius = 0): void {
     this.w.trial?.begin();
     this.w.bridge?.plan.begin();
     this.active = true;
@@ -396,7 +332,6 @@ export class Brush {
 
   cancel(): void {
     this.intercept=undefined;
-    this.counter=undefined;
     this.quietIn = 0;
     this.pointer = null;
     this.active = false;
@@ -412,7 +347,6 @@ export class Brush {
   private release(): void {
     if (!this.active) return;
     this.intercept=undefined;
-    this.counter=undefined;
     this.quietIn = 0;
     this.pointer = null;
     this.active = false;
@@ -449,7 +383,6 @@ export class Brush {
   /** 仍要追打的目标留在圈内。收笔即确定印位，避免印章跟着移动的弱点跳来跳去。 */
   private stampPlacement(cx: number, cy: number, size: number, box: ReturnType<typeof polyBounds>) {
     const { enemies, player, bullets } = this.w;
-    // 阵眼、金心在收笔时可能仍然无敌，要等下一帧才打开。
     const targets = enemies.filter(e => !e.dead && e.hp > 0 && (!e.data.decorative || e.data.weakLabel || e.data.cue));
     const gap = (x: number, y: number) => {
       let space = Math.max(Math.abs(x - player.x), Math.abs(y - player.y)) - 55;
@@ -548,19 +481,17 @@ export class Brush {
         if (e.x < lbb.minX || e.x > lbb.maxX || e.y < lbb.minY || e.y > lbb.maxY) continue;
         if (!w.targetable(e) || !pointInPoly(e.x, e.y, poly)) continue;
         hitSet.delete(e);
-        // 重圈仍可打断鱼鳍和鹏翼的新一轮蓄力。每个目标在本次封印期内只受一次重击、记一次分。
+        // 每个目标在本次封印期内只受一次重击、记一次分。
         e.data.lastSealedAt = w.t;
         const boss = e.phaseLock || !!e.def.boss;
-        if (!boss && !e.parent?.phaseLock && !e.data.sealScale) e.sealed = Math.max(e.sealed, sealDuration);
+        if (!boss && !e.parent?.phaseLock) e.sealed = Math.max(e.sealed, sealDuration);
         const phase=salvoTarget(e).data.phase;
         if (e.hp <= 0) continue;
-        // 整笔只圈中一把已亮的锁时允许立刻破锁，不让先前的擦伤吞掉这次反制。
-        const scale = e.data.sealScale?.(loops);
-        if ((scale ?? 0) < 1 && e.data.sealImpactUntil > w.t && e.data.sealPhase === phase) continue;
+        if (e.data.sealImpactUntil > w.t && e.data.sealPhase === phase) continue;
         e.data.sealImpactUntil = w.t + sealDuration;
         e.data.sealPhase = phase;
         sealedEnemies++;
-        w.damage(e, (boss ? 260 : 160) * w.progression.brushMods.damageScale * brushImpact(e,true) * (scale ?? 1), e.x, e.y, true, 'ink');
+        w.damage(e, (boss ? 260 : 160) * w.progression.brushMods.damageScale * brushImpact(e,true), e.x, e.y, true, 'ink');
       }
       for (let bi = 0; bi < bl.length; bi++) {
         const b = bl[bi];

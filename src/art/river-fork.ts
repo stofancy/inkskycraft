@@ -163,13 +163,12 @@ export function drawBounty(c: Ctx, n: Enemy, w: World) {
 
 type Point = { x:number; y:number };
 
-// 接印、抛印、纸鸢回击都沿战场中的起点与目标飞行，短尾迹让玩家看清飞行方向。
-function flight(c: Ctx, from: Point, to: Point, u: number, color: string, tower = false) {
-  // 抛印时从船舷向外抡半圈。若照搬纸鸢的高弧线，中途就会遮住正在换岸的塔心。
-  const bow = tower ? Math.sign(from.x-450)*66 : Math.sign(to.x-from.x)*34;
+// 接印、纸鸢回击都沿战场中的起点与目标飞行，短尾迹让玩家看清飞行方向。
+function flight(c: Ctx, from: Point, to: Point, u: number, color: string) {
+  const bow = Math.sign(to.x-from.x)*34;
   const at = (t:number) => ({
     x: lerp(from.x,to.x,t) + bow*Math.sin(Math.PI*t),
-    y: lerp(from.y,to.y,t) - (tower?22:94)*Math.sin(Math.PI*t),
+    y: lerp(from.y,to.y,t) - 94*Math.sin(Math.PI*t),
   });
   c.beginPath();
   for (let i=0;i<=8;i++) {
@@ -237,12 +236,10 @@ function ward(c: Ctx, run: Crossing, w: World, label: Marker, kite: Kite) {
 }
 
 function socket(boat: Enemy, i: number): Point {
-  // 迎潮时船尾是需要飞进去的判定圈，印匣移到靠河心的一舷。
-  if (boat.data.towerSeals) return {x:boat.x+(boat.x<450?136:-136), y:boat.y+(i?25:-25)};
   return { x:boat.x+(i?26:-26), y:boat.y+63 };
 }
 
-export function cargo(c: Ctx, boat: Enemy, held: number) {
+function cargo(c: Ctx, boat: Enemy, held: number) {
   for (let i=0;i<2;i++) {
     const { x, y } = socket(boat,i);
     if (i<held) seal(c,x,y,.75);
@@ -272,17 +269,5 @@ export function drawCrossing(c: Ctx, run: Crossing, w: World, label: Marker, kit
     else if (taken && w.t-taken.at<1.25) label(450,670,'夺印 '+(seals+1)+'/2 · 破塔心',gold);
     else if (!taken) label(450,670,'领队带印逃走了',ivory);
   }
-  c.restore();
-}
-
-export function drawTowerSeals(c: Ctx, heart: Enemy, w: World) {
-  const { boat, at, left } = heart.data.launch;
-  const u = clamp((w.t-at)/SEAL_FLIGHT,0,1);
-  drawBearer(c,boat,w);
-  cargo(c,boat,left-1);
-  const p = flight(c,socket(boat,left-1),heart,u,gold,true);
-  c.save();
-  c.globalAlpha *= Math.min(1,(1-u)*6);
-  seal(c,p.x,p.y,.75-.42*u+Math.sin(u*Math.PI)*.85,-.3*Math.sin(u*TAU));
   c.restore();
 }

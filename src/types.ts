@@ -68,13 +68,11 @@ export interface BossHud {
   name: string;
   /** 当前阶段剩余血量 0..1。 */
   hp: number;
-  /** 站稳金环、夺印时改为显示操作进度。 */
-  progress?: number;
   /** 剩余阶段数（含当前阶段）。 */
   phasesLeft: number;
-  /** 到时分别为变阵、停火后继续拆解、收走未夺取的印、退潮。 */
-  timerKind: 'survive' | 'objective' | 'offer' | 'tide';
-  /** 当前战斗倒计时。停火后尚未完成的目标没有时限。 */
+  /** 到时分别为变阵、收走未夺取的印。 */
+  timerKind: 'survive' | 'offer';
+  /** 当前战斗倒计时。 */
   timer?: number;
   hint?: string;
 }
@@ -82,8 +80,6 @@ export interface BossHud {
 export interface HudState {
   lane?: 'shelter' | 'bounty' | 'open';
   riverSeals?: number;
-  skySeal?: number;
-  brokenWings?: boolean[];
   deathbomb?: number;
   bombLocked?: boolean;
   paperDecoy?: 'ready' | 'spent' | 'active';
@@ -94,7 +90,7 @@ export interface HudState {
   reply?: import('./game/reply-drill').ReplyId;
   /** 场上当前可做的事。空串只展示战果，未提供时沿用救援面板。 */
   fieldGoal?: string;
-  arrival?: { id: 'SPARROW' | 'MIRAGE' | 'KUN' | 'PAPER'; progress: number };
+  arrival?: { id: 'PAPER'; progress: number };
   nine?: import('./game/nine-run').NineRun['hud'];
   race?: { group: number; lit: number; previous?: number };
   rescued?: number;
@@ -310,7 +306,7 @@ export type Sfx =
   | 'brush_start' | 'brush_release' | 'bullet_time' | 'slash' | 'seal'
   | 'roar' | 'ricochet' | 'rush' | 'roll' | 'plank' | 'safe' | 'lamp' | 'festival'
   | 'metamorph_dive' | 'metamorph_wings' | 'ending_oars'
-  | `line:${'bridge' | 'cross' | 'clear' | 'return' | 'tow' | 'city'}`
+  | `line:${'bridge' | 'cross' | 'clear' | 'return' | 'tow'}`
   | 'counter_success' | 'counter_fail' | 'skill_unlock'
   | 'player_die' | 'extend' | 'warning'
   | 'menu_move' | 'menu_ok' | 'menu_back'

@@ -297,5 +297,3 @@ export function* skyGuard(g:G,kind:GuardPass,count:number,leader:EnemyDef,
   // 双炮留出中路，天秤邀请横划。切入读线时清掉前一队的余弹，击落领队可收金。
   if(kind==='coil'||kind==='sunrise')g.clearBullets(head.hp<=0);
 }
-
-export { chargePillar, LightningPillar, stormSupport, strikePart } from './stage3_storm';
