@@ -103,9 +103,9 @@ try {
   await go(5.8); await shot('04-wall');
   assert.equal(await page.evaluate(()=>firingPaw.dead),true,'必须击破发射火球的那只爪');
   assert.equal((await state()).saved,0,'到岸以前不计分');
-  assert.match(await hint(),/等.*红线/,'断爪后不能催玩家圈即将被旧墙接住的紫弹');
+  assert.match(await hint(),/等.*火球/,'断爪后不能催玩家圈即将被旧墙接住的紫弹');
   await go(6.6);
-  assert.match(await hint(),/横划红线/,'第一球的旧墙来不及挡第二球');
+  assert.match(await hint(),/横划一笔/,'第一球的旧墙来不及挡第二球');
   await move(788,520); await page.mouse.down();
   await move(190,520);
   assert.match(await hint(),/松手/,'反向划过也能提示松手');
@@ -193,10 +193,10 @@ try {
   await move(x-24,y); await page.mouse.down(); await move(x+24,y);
   assert.match(await hint(),/再往前划/,'划得太短应提示继续运笔');
   await page.mouse.up();
-  assert.match(await hint(),/横划红线/,'短笔不成墙');
+  assert.match(await hint(),/横划一笔/,'短笔不成墙');
   await draw([[x-140,y],[x+140,y]]);
-  assert.match(await hint(),/已就位/,'简单难度按箭头位置提前留墙也应立即确认');
-  await go(7.15); assert.equal((await state()).lost,0,'按箭头位置提前留墙也能救人');
+  assert.match(await hint(),/已就位/,'简单难度按示范的位置提前留墙也应立即确认');
+  await go(7.15); assert.equal((await state()).lost,0,'按示范的位置提前留墙也能救人');
 
   // 单独圈住扇弹，确认金色追击直接打入口心。泼墨清火球只解围，不能凭空触发回敬。
   await page.evaluate(()=>{

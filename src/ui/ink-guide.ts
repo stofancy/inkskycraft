@@ -1,5 +1,4 @@
 // 演出层直接用战场坐标，示范、玩家笔迹和实际判定点始终对齐。
-import { deckHeight, drawBridgeAnchor, drawRescueBridge, porterX } from '../art/rescue-bridge';
 import { hitMark } from './impact-map';
 import { NearShots } from './near-shots';
 import { drawCommandSeal, drawNineGuide } from '../art/nine-guide';
@@ -13,7 +12,7 @@ import { drawRiverEncounter } from '../art/river-boss';
 import { drawInkLock } from '../art/ink-lock';
 import { drawStormCue } from '../art/storm';
 import { clamp, TAU } from '../core/math';
-import { BANKS, DECK, type InkTrial } from '../game/ink-trial';
+import type { InkTrial } from '../game/ink-trial';
 import type { Enemy } from '../game/enemy';
 import type { World } from '../game/world';
 
@@ -182,56 +181,7 @@ function heading(c: Ctx, s: InkTrial, w: World) {
   }
 }
 
-// 灯心是实际落笔点。顿笔、走笔、提锋，松开后留一拍给玩家看完整的墨线。
-function bridgeStroke(c: Ctx, s: InkTrial, w: World) {
-  const { active, reducedMotion } = w.brush;
-  const t = reducedMotion ? 1.35 : s.elapsed % 3.15;
-  const u = clamp((t - .33) / 1.63, 0, 1);
-  const lift = clamp((t - 2.13) / .37, 0, 1);
-  const [left, right] = BANKS, span = right - left;
-  // 同一条二次曲线的前 u 段，笔尖与墨痕在两头停留时也不会错位。
-  const x = left + span * u, y = DECK - 144 * u * (1 - u);
-  c.save();
-  if (!active) {
-    c.beginPath(); c.moveTo(left, DECK); c.quadraticCurveTo(left + span / 2, DECK - 72, right, DECK);
-    c.setLineDash([13,14]);
-    c.strokeStyle = ink; c.lineWidth = 9; c.stroke();
-    c.strokeStyle = white; c.lineWidth = 4; c.stroke();
-    c.setLineDash([]);
-    c.save();
-    c.globalAlpha = clamp((3.1 - t) * 2.6, 0, 1);
-    c.beginPath(); c.moveTo(left, DECK); c.quadraticCurveTo(left + span * u / 2, DECK - 72 * u, x, y);
-    c.strokeStyle = '#0e2827'; c.lineWidth = 19; c.stroke();
-    c.strokeStyle = '#36a993'; c.lineWidth = 11; c.stroke();
-    c.strokeStyle = jade; c.lineWidth = 3; c.stroke();
-    c.restore();
-    c.beginPath(); c.moveTo(443, DECK - 54); c.lineTo(466, DECK - 36); c.lineTo(443, DECK - 18);
-    c.strokeStyle = ink; c.lineWidth = 14; c.stroke();
-    c.strokeStyle = gold; c.lineWidth = 7; c.stroke();
-  }
-  BANKS.forEach((bx, i) => drawBridgeAnchor(c, bx, DECK, active && (s.ready || s.bank === i), reducedMotion ? 0 : s.elapsed));
-  if (!active && lift < 1) {
-    c.translate(x, y - lift * 55); c.rotate(.65);
-    c.globalAlpha = 1 - lift;
-    c.beginPath(); c.moveTo(0, -33); c.lineTo(0, -107);
-    c.strokeStyle = '#1b160e'; c.lineWidth = 19; c.stroke();
-    c.strokeStyle = '#c14c2d'; c.lineWidth = 12; c.stroke();
-    c.strokeStyle = gold; c.lineWidth = 4; c.stroke();
-    c.beginPath(); c.moveTo(-10,-37); c.lineTo(10,-37);
-    c.moveTo(-8,-99); c.lineTo(8,-99); c.stroke();
-    c.beginPath(); c.moveTo(0,0); c.quadraticCurveTo(-19,-12,-9,-33);
-    c.lineTo(9,-33); c.quadraticCurveTo(17,-21,0,0);
-    c.strokeStyle = '#17150e'; c.lineWidth = 6; c.stroke();
-    c.fillStyle = white; c.fill();
-    c.beginPath(); c.moveTo(0,0); c.quadraticCurveTo(-10,-6,-12,-20);
-    c.quadraticCurveTo(1,-15,10,-22); c.closePath(); c.fillStyle = '#142b28'; c.fill();
-    circle(c, 0, 0, 6, jade, 3);
-  }
-  c.restore();
-}
-
 function demonstration(c: Ctx, s: InkTrial, w: World) {
-  if (s.kind === 'bridge') return bridgeStroke(c, s, w);
   const { active, reducedMotion } = w.brush;
   const cut = s.kind === 'cut';
   const t = reducedMotion ? 1.35 : s.elapsed, u = Math.min(1, (t % 2.55) / 2);
@@ -360,7 +310,21 @@ function fieldCue(c: Ctx, e: Enemy, w: World) {
   }
 }
 
-// 红线指向火球落点，铺桥后的引导留出机体和弹道。
+// 一行小字压在淡墨上，两端化开。只比字宽一点，不横贯画面。
+function slip(c: Ctx, message: string, y: number, size: number, color: string) {
+  c.font = 'bold ' + size + 'px InkskyFangsong, serif';
+  const w = c.measureText(message).width / 2 + size * 3.4;
+  // 淡墨往四边洇开，没有方框的边。
+  c.save();
+  c.translate(450, y); c.scale(w, size * 1.3);
+  const shade = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+  for (const [at, a] of [[0, .64], [.5, .58], [.75, .28], [1, 0]]) shade.addColorStop(at, `rgba(12,24,22,${a})`);
+  c.fillStyle = shade; c.fillRect(-1, -1, 2, 2);
+  c.restore();
+  text(c, message, 450, y, size, color, true);
+}
+
+// 这一层只放字。示范笔迹、灯、火球和交点都在场景里由显卡画。
 function drawRaid(c: Ctx, w: World) {
   const raid = w.bridge!, s = raid.plan, e = raid.beast, a = raid.attack;
   // 上下各有 50px 状态栏和 18px 金边时，对话已在画幅外，血条可留在上沿。
@@ -375,93 +339,21 @@ function drawRaid(c: Ctx, w: World) {
     c.fillStyle = '#ff8861';
     c.fillRect(370, y - 5, 280 * e.hpFrac, 10);
   }
-  const path = raid.firePath;
+  const path = raid.firePath, active = w.brush.active;
   let covered = false, previewHint = '';
   if (a && path) {
-    const { x0, y0 } = path;
-    const dx = a.x - x0, dy = a.y - y0;
-    const k = clamp(a.elapsed / (a.windup + a.flight), 0, 1);
-    c.save();
-    // 运笔时镜头会推近，准星和横划引导跟随同一条弹道。
-    const post = w.r.post, zoom = post.zoom + post.inkMode * .028;
-    c.translate(450, 600); c.scale(zoom, zoom); c.translate(-450 - post.shake[0], -600 - post.shake[1]);
-    if (!a.track) {
-      // 收爪时的光晕牵到出手点。只有下方的红虚线可拦截。
-      c.beginPath(); c.moveTo(a.source.x, a.source.y + 86); c.lineTo(x0, y0);
-      c.lineWidth = 6; c.strokeStyle = '#ff6b3444'; c.stroke();
-      circle(c, x0, y0, 10 + 3 * Math.sin(raid.time * 12), '#ff743dcc');
-      circle(c, x0, y0, 5, '#ffecad');
+    const aim = raid.aim(path), { preview } = aim;
+    covered = aim.covered;
+    if (preview === 'short') previewHint = '再往前划一点';
+    else if (preview === 'loop') previewHint = '画圈不留墙，要横着划';
+    else if (typeof preview === 'object') {
+      previewHint = !preview.ready ? '先按住，等火球靠近' :
+        raid.canCatch(path, preview.u) ? '按住接球，松手留墙' : '划过了，松手留下墨墙';
     }
-    c.beginPath();
-    c.moveTo(x0, y0); c.lineTo(a.x, a.y);
-    c.setLineDash([17, 13]); c.lineDashOffset = -raid.time * 80;
-    c.lineWidth = 10; c.strokeStyle = '#521718be'; c.stroke();
-    c.lineWidth = 5; c.strokeStyle = '#ff7645'; c.stroke();
-    c.setLineDash([]);
-
-    let meet = w.riposte.wallCrossing(path);
-    covered = Number.isFinite(meet);
-    if (!covered && w.brush.active) {
-      const preview = w.riposte.previewWall(w.brush.pts, path);
-      if (preview === 'short') previewHint = '再往前划一点';
-      else if (preview === 'loop') previewHint = '画圈不留墙，横划红线';
-      else if (preview) {
-        meet = preview.u;
-        previewHint = !preview.ready ? '先按住，等火球靠近' :
-          raid.canCatch(path, meet) ? '按住接球，松手留墙' : '划过了，松手留下墨墙';
-      }
-    }
-    if (Number.isFinite(meet)) {
-      const x = x0 + dx * meet, y = y0 + dy * meet;
-      const r = 17 + Math.sin(w.real * 8) * 3;
-      circle(c, x, y, r, ink, 9);
-      circle(c, x, y, r, covered ? jade : gold, 5);
-    } else {
-      // 与 Brush.penOrigin 一样，始终在剩余红线的中点横切。虚线示范区别于已经成形的实线墨墙。
-      const x = x0 + dx / 2, y = y0 + dy / 2;
-      const dir = w.brush.active && w.brush.pts[0] > x ? -1 : 1;
-      const from = clamp(x - dir * 155, 20, 880), to = clamp(x + dir * 155, 20, 880);
-      c.save();
-      c.globalAlpha = w.brush.active ? .38 : 1;
-      c.beginPath(); c.moveTo(from, y); c.lineTo(to, y);
-      c.setLineDash([18, 13]); c.lineDashOffset = -w.real * 82;
-      c.strokeStyle = '#122f2b'; c.lineWidth = 11; c.stroke();
-      c.strokeStyle = jade; c.lineWidth = 5; c.stroke();
-      c.setLineDash([]);
-      c.beginPath(); c.moveTo(to - dir * 25, y - 16); c.lineTo(to, y); c.lineTo(to - dir * 25, y + 16);
-      c.strokeStyle = '#122f2b'; c.lineWidth = 13; c.stroke();
-      c.strokeStyle = jade; c.lineWidth = 6; c.stroke();
-      c.restore();
-    }
-    // 末段火球与落点会合，横划虚线给球体和朱灯留白。
-    c.globalCompositeOperation = 'destination-out';
-    for (const b of w.bullets.list) if (!b.dead) circle(c, b.x, b.y, b.size + 5, '#000');
-    for (let i = 0; i < 3; i++) if (!raid.retreat[i]) {
-      const x = porterX(i, raid.crossing);
-      circle(c, x + 7, deckHeight(s.stroke, x) - 42, 42, '#000');
-    }
-    circle(c, a.x, a.y, 53 - k * 22, '#000');
-    circle(c, w.player.x, w.player.y, 32, '#000');
-    c.globalCompositeOperation = 'source-over';
-    if (a.track) circle(c, x0, y0, 34, white, 3);
-    if (a.ward === 'caught' && a.pocket && w.brush.active) {
-      const left = clamp((a.pocket.until - raid.time) / a.pocket.duration, 0, 1);
-      circle(c, x0, y0, 43, ink, 10);
-      c.beginPath();
-      c.arc(x0, y0, 43, -TAU / 4, TAU * (left - .25));
-      c.lineWidth = 6; c.strokeStyle = left > .35 ? jade : gold; c.stroke();
-    }
-    circle(c, a.x, a.y, 53 - k * 22, '#61190e', 8);
-    circle(c, a.x, a.y, 53 - k * 22, '#ff7246', 4);
-    c.beginPath();
-    c.arc(a.x, a.y, 29, -TAU / 4, TAU * (k - .25));
-    c.lineWidth = 5; c.strokeStyle = '#ffdfad'; c.stroke();
-    c.restore();
   }
-  const built = s.resolved >= 0, active = w.brush.active;
+  const built = s.resolved >= 0;
   if (raid.openingStrike) { c.restore(); return; }
-  if (!built && !raid.ending) demonstration(c, s, w);
-  const guide = w.input.device === 'touch' ? '手指在战场向右画' : w.input.device === 'gamepad' ? '按住 RT 向右推摇杆' : '鼠标拖画或按住 C 向右画';
+  const guide = w.input.device === 'touch' ? '手指从灯画到灯' : w.input.device === 'gamepad' ? '按住 RT 推摇杆' : '鼠标拖画或按住 C 向右画';
   let hint = '';
   if (raid.ending) hint = !w.rescued ? '桥工退守左岸' :
     w.returnTrip ? '本趟 ' + w.rescued + ' 人上岸' : w.rescued + ' 人上岸 · 将回援铜雀战';
@@ -471,26 +363,23 @@ function drawRaid(c: Ctx, w: World) {
   else if (active && a?.ward === 'caught') hint = '接住了！松手反击';
   else if (covered) hint = '墨墙已就位，等火球撞上来';
   else if (previewHint) hint = previewHint;
-  else if (path) hint = active ? '划过红线，松开留下墨墙' : '横划红线，把火球打回去';
+  else if (path) hint = active ? '划过火球前面，松手留下墨墙' : '横划一笔，把火球打回去';
   else if (!built) hint = guide + '，一笔连两灯';
-  else if (raid.construction < 1) hint = '木板正在沿笔迹铺开';
+  else if (raid.construction < 1) hint = '';
   else if (s.resolved < 2.5) hint = '桥通了！护送桥工到右岸';
-  else if (raid.awaitingAttack) hint = '等下一条红线，再横划';
+  else if (raid.awaitingAttack) hint = '等下一颗火球，再横划';
   else if (raid.exposed) hint = '兽口已破甲，瞄准金环！';
   else if (raid.canSealFan) hint = '圈住紫弹，打破兽口护甲';
   else if (!e.dead) hint = '护送桥工到右岸';
-  // 泼墨时仍显示射向桥工的火球路径，暂时收起常驻血条和画笔提示。
+  // 泼墨时场景仍画着火球和它的去向，暂时收起常驻血条和画笔提示。
   if (hint && (!w.mantra.cast || raid.ending)) {
-    const base = raid.lifeline ? 926 : 866;
+    const base = raid.lifeline ? 936 : 880;
     const h = Math.abs(w.player.y - base) < 90 ? 1050 : base;
-    wash(c, h, 53, Math.min(880, hint.length * 34 + 168));
-    text(c, hint, 450, h, 32, covered ? jade : a ? white : gold, true);
+    slip(c, hint, h, 27, covered ? jade : a ? white : gold);
     if (!active && raid.canAssist) {
       const ask = callForHelp(w) + '搭桥';
       const time = raid.withdrawIn <= 7 ? ` · ${Math.ceil(raid.withdrawIn)} 秒后撤离` : ' · 不耗泼墨';
-      const msg = ask + time;
-      wash(c, h + 62, 48, 186 + msg.length * 30);
-      text(c, msg, 450, h + 62, 29, white);
+      slip(c, ask + time, h + 52, 24, white);
     }
     // 提示层在战场之上，始终露出穿过题签的敌弹。
     c.globalCompositeOperation = 'destination-out';
@@ -663,11 +552,9 @@ export class InkGuide {
     }
     c.fillStyle = '#fae6b51a';
     c.fillRect(0, 0, 900, 1200);
-    // 落笔后桥工走到前景。玩家即使停在桥面，也不会遮住被救的人。
-    if (s.kind === 'bridge' && s.resolved >= 0) drawRescueBridge(c, w.real, s.construction, s.crossing, s.stroke, s.reverse);
     if (s.kind === 'cut') drawInkLock(c, s.elapsed, s.resolved);
-    if (s.resolved < 0) demonstration(c, s, w);
+    if (s.resolved < 0 && s.kind !== 'bridge') demonstration(c, s, w);
     heading(c, s, w);
-    if (s.resolved < 0) cursor(c, w, s);
+    if (s.resolved < 0 && s.kind !== 'bridge') cursor(c, w, s);
   }
 }

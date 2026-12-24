@@ -127,7 +127,7 @@ export class Brush {
     if (line) return left ? [line.toX, line.toY] : [line.x, line.y];
     const path = bridge?.firePath;
     if (path) {
-      // 起笔跟随红线的剩余弹道，向左推时从右端落笔。
+      // 起笔跟随火球的剩余弹道，向左推时从右端落笔。
       const x = (path.x0 + path.x) / 2 + (left ? 155 : -155);
       return [clamp(x, 20, PLAY_W - 20), (path.y0 + path.y) / 2];
     }
@@ -628,8 +628,16 @@ export class Brush {
   draw(r: Renderer, time: number): void {
     const trial = this.w.trial;
     // 试炼的桥景与战斗共用背景层，避免前景画布遮住笔迹、笔杆和紫弹。
-    if (trial && (trial.kind === 'seal' || (trial.kind === 'bridge' && trial.resolved < 0))) {
-      r.drawRiver(time, 0, 0, trial.stroke, trial.reverse, [], 1);
+    if (trial && trial.kind !== 'cut') {
+      const waiting = trial.kind === 'bridge' && trial.resolved < 0, writing = waiting && this.active;
+      r.drawRiver({ time, progress: trial.kind === 'bridge' ? trial.construction : 0, crossing: trial.crossing,
+        stroke: trial.stroke, reverse: trial.reverse, retreat: [], alpha: 1,
+        ink: trial.kind === 'seal' ? undefined : {
+          real: time, reduced: this.reducedMotion, settled: Math.max(0, trial.resolved - 1.25),
+          lit: [writing && (trial.ready || trial.bank === 0), writing && (trial.ready || trial.bank === 1)],
+          pen: writing ? { pts: this.pts, ready: trial.ready } : undefined,
+          guide: waiting && !this.active ? { x0: BANKS[0], y0: DECK, x1: BANKS[1], y1: DECK, bow: 36, quick: false } : undefined,
+        } });
     }
     for (const s of this.strokes) {
       const u = s.t / s.dur;

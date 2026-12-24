@@ -57,7 +57,7 @@ export class Riposte {
   wall(pts: number[], box: Wall['box'], speeds: number[], pools?: number[]) {
     if (!longEnough(box)) return false;
     if (this.walls.length === 2) this.walls.shift();
-    // 预警出现时立刻横划，墨墙要能等到最慢难度的火球飞到红线中点。
+    // 预警出现时立刻横划，墨墙要能等到最慢难度的火球飞到弹道中点。
     const raid = this.w.bridge;
     // 搭桥这一笔还要等吞桥兽现身。让横跨桥面的墨墙接住第一排紫弹，在第一颗火球之前消退。
     const life = !raid ? 1.6 : raid.plan.resolved === 0 ? 3.65 : WALL_LIFE;
@@ -223,7 +223,8 @@ export class Riposte {
     for (const { pts, speeds, pools, left, life, sill } of this.walls) {
       let a = Math.min(1, left * (raid ? 1.25 : 3));
       if (sill) {
-        r.ribbonTop.strip(sill, 6, RS.Wall, .018, .49, .36, a * .8);
+        // 桥下的余墨还能挡弹，只留一线暗青，不盖住桥板。
+        r.ribbonTop.strip(sill, 2.4, RS.Glow, .03, .46, .34, a * .5);
         continue;
       }
       // 旧墨等不到下一球到达，预警时就淡成细痕。紫弹仍能触发余下的墨。

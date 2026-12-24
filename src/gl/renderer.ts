@@ -1,7 +1,6 @@
 // 渲染总调度：共享 DepthTarget、按需+后台预编译背景、修复边框 sRGB 与玩家三色火力动态光影联动。
 import { ALL_SPRITES } from '../art/index';
 import type { SpriteDef } from '../art/types';
-import { bridgeLandscape, type Retreats } from '../art/rescue-bridge';
 import { BG_HEADER, FRAME_HEADER, type BgDef, type Vec4 } from '../bg/header';
 import { BACKGROUNDS, FRAME_FRAG } from '../bg/index';
 import { publicURL } from '../core/assets';
@@ -257,7 +256,8 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     if (!p) {
       const def = BACKGROUNDS[id] ?? BACKGROUNDS.title;
       // 跟随第一关背景预绘山石，避免吞桥兽出场时同步生成整幅山水。
-      if (id === 'stage1') bridgeLandscape();
+      // 连同桥景的着色器一起编译好，入场那一帧只需画。
+      if (id === 'stage1') this.river ??= new River(this.gl, this);
       p = {
         def,
         bg: def.frag ? new Program(this.gl, FS_TRI_VS, BG_HEADER + def.frag) : null,
@@ -387,10 +387,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
   }
 
   /** 只在当前帧的背景上铺开峡谷，交给后续战斗层和镜头统一处理。 */
-  drawRiver(time: number, progress: number, crossing: number, stroke: readonly number[], reverse: boolean,
-    retreat: Retreats, alpha: number, warning?: RiverFrame['warning']): void {
-    this.riverFrame = { time, progress, crossing, stroke, reverse, retreat, alpha, warning };
-  }
+  drawRiver(frame: RiverFrame): void { this.riverFrame = frame; }
 
   render(time: number, real: number, scroll: number, beat: number, bgFlash: number): void {
     const gl = this.gl;
@@ -454,9 +451,8 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (this.riverFrame) {
-      this.river ??= new River(gl);
+      this.river ??= new River(gl, this);
       this.river.draw(this.riverFrame);
-      this.riverFrame = undefined;
     } else {
       this.river?.reset();
     }
@@ -481,6 +477,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.elemental.draw(this.scene, true);
     this.relief.draw(this.scene);
     S.draw(this.air);
+    if (this.riverFrame) this.river!.front();
     // 落笔在机甲表面，破裂的纸屑、火芯和来弹会盖过墨迹。仍在手里的笔留在最上层。
     this.ribbons.draw(this.ribbonInk, time);
     this.debris.draw(time, this.scene);
@@ -513,6 +510,8 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.leichi.draw();
     this.bullets.draw(time, this.post);
     this.ribbons.draw(this.ribbonTop, time);
+    if (this.riverFrame) this.river!.over();
+    this.riverFrame = undefined;
     if (this.fluidReal) this.spell.drawTop(real);
     S.draw(this.top);
     gl.disable(gl.BLEND);
