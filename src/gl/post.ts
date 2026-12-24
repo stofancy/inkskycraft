@@ -94,7 +94,9 @@ void main() {
     float redness = clamp((col.r - max(col.g, col.b)) / max(col.r, 1e-3), 0.0, 1.0);
     vec3 inkTone = mix(vec3(0.02, 0.018, 0.016), vec3(0.93, 0.88, 0.78), smoothstep(0.0, 1.0, pow(max(lum, 0.0), 0.8)));
     vec3 keep = mix(inkTone, col, smoothstep(0.35, 0.8, redness));
-    col = mix(col, keep, uInkMode * 0.88);
+    // 透明通道超过 1 的部分是留色：笔里的金、被点亮的灯，褪成水墨时仍是原来的颜色。
+    float held = smoothstep(0.02, 0.7, texture(uScene, uv).a - 1.0);
+    col = mix(col, keep, uInkMode * 0.88 * (1.0 - held));
   }
   col += uFlashCol * uFlash;
   vec2 vq = vUv - 0.5;

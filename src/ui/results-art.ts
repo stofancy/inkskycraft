@@ -12,7 +12,7 @@ interface ResultScene {
 export const RESULT_SCENES: Record<number, ResultScene> = {
   1: {
     image: 'bridge', lights: [[24, 76], [58, 80], [80, 86]],
-    waiting: '桥工退回了左岸', hint: '下次横划红线，弹回火球',
+    waiting: '桥工退回了左岸', hint: '下次横划一笔，弹回火球',
     partial: n => `${n}名桥工平安过桥`,
   },
   2: {

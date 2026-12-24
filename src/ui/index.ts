@@ -1719,7 +1719,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
 <div class="brush-lessons">
   <div><b>斩</b><span></span></div>
   <div><b>返</b><span>首领刚出招时远拦只化金。等弹飞近再圈，近身算两枚。接满 12 枚回墨追击 5 秒。擦弹后护身反弹返半墨。</span></div>
-  <div><b>渡</b><span>一笔连起两岸的灯，横划红线拦火球。护送一人过桥得一万分。</span></div>
+  <div><b>渡</b><span>一笔连起两岸的灯，横划一笔拦火球。护送一人过桥得一万分。</span></div>
   <div><b>泼</b><span><span class="spell-advice"></span>
     <span class="spell-names">${(['red', 'blue', 'purple'] as const).map(color =>
       '<span data-spell="' + color + '">' + spellTitle(color) + '</span>').join('')}</span></span></div>
