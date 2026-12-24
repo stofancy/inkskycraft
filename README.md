@@ -216,9 +216,9 @@ npm test
 
 ## 素材与署名
 
-- 十五段配乐选用 Musopen 的管弦乐录音，含 Czech National Symphony Orchestra 的演奏。古琴、琴箫和京剧锣鼓录音来自 RafaelCaro 与 xserra。原曲、剪辑说明及许可见[配乐与音效署名](public/audio/credits.html)，游戏尾声也可打开试听。另外十九段（标题、灯河、多数首领曲、幕间、歇脚与尾声）为本项目专门制作，版权归本项目所有。
+- 十一段配乐选用 Musopen 的管弦乐录音，含 Czech National Symphony Orchestra 的演奏。古琴、琴箫和京剧锣鼓录音来自 RafaelCaro 与 xserra。原曲、剪辑说明及许可见[配乐与音效署名](public/audio/credits.html)，游戏尾声也可打开试听。另外二十三段（标题、灯河、多数首领曲、幕间、歇脚与尾声）为本项目专门制作，版权归本项目所有。
 - 音效和环境声由 OpenAI Sound 看着游戏画面生成，少数锣鼓和钟声保留真实录音，详见[音效与环境声来源](docs/audio/foley.md)。
-- 纸龙点睛前循环[《画中沉睡》](public/audio/music/paper-sleep.ogg)的心跳。巡检用[《破卷》](public/audio/music/paper.ogg)，钩船时换[《锁江》](public/audio/music/paper-hook.ogg)，甩石柱时换[《折山》](public/audio/music/paper-pillar.ogg)。[《查封令》](public/audio/music/edict.ogg)以京剧锣鼓开场，琴箫接入。失控时转到[《逆鳞》](public/audio/music/ashes.ogg)。战斗的四段都取自德沃夏克《第九交响曲》末乐章同一次演奏的不同段落，与京剧锣鼓和实录打击乐剪混。
+- 纸龙点睛前循环[《画中沉睡》](public/audio/music/paper-sleep.ogg)的心跳。巡检用[《破卷》](public/audio/music/paper.ogg)，钩船时换[《锁江》](public/audio/music/paper-hook.ogg)，甩石柱时换[《折山》](public/audio/music/paper-pillar.ogg)。[《查封令》](public/audio/music/edict.ogg)以京剧锣鼓开场，琴箫接入。失控时转到[《逆鳞》](public/audio/music/ashes.ogg)。战斗的四段出自同一首曲子，铜管唱主题，男声合唱喊战号，为本项目专门制作。
 - 小满和工头的 14 段中文配音使用 MiniMax Speech 2.8 HD 生成，还启用了项目已有的 7 段配音。可在设置里单独关闭[配音](docs/audio/dialogue.md)。
 - 字体许可见[朱雀仿宋](assets/fonts/Zhuque-OFL.txt)和 [Noto Serif CJK](assets/fonts/Noto-OFL.txt)。
 - [执笔用的毛笔](public/art/vfx/ink-brush.webp)、[火凤](public/art/vfx/bomb/phoenix.webp)、[青龙](public/art/vfx/bomb/azure.webp)与[龙身分件](public/art/vfx/bomb/loong.webp)、[八卦铜环](public/art/vfx/bomb/drum.webp)由 OpenAI 图像生成工具为本项目创作。羽翼、龙脊、卦位和笔锋随动作实时绘制。
