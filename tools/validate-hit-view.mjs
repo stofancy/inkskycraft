@@ -67,7 +67,7 @@ try {
       assert.match(advice,{bullet:/按 X 泼墨自救.*复飞至少 3 发/,laser:/按 B 泼墨自救.*复飞补到 3 发/,
         hard:/点泼墨自救.*复飞保留 5 发/}[kind]);
       if(kind==='hard'){
-        await page.keyboard.press('Space');
+        await page.keyboard.press('Shift');
         await snap(kind+'-keyboard');
         assert.match(await page.$eval('.impact-tip',e=>e.textContent),/按 X 泼墨自救/,'减弱动效时也应跟随输入设备');
       }
