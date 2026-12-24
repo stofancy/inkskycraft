@@ -49,7 +49,10 @@ print(json.dumps([sizes, errors]))
 // 发布时图片会转成 AVIF，图片和字体的文件名带内容指纹。原名还在就逐字节比，改了名就核对指纹。
 function checkPublished(dist,path,data) {
   if (existsSync(join(dist,path))) {
-    if (!readFileSync(join(dist,path)).equals(data)) throw Error('与发布副本内容不一致');
+    let copy = readFileSync(join(dist,path));
+    // 署名页的试听链接在发布时加了指纹，去掉再比。
+    if (path === 'audio/credits.html') copy = Buffer.from(copy.toString().replace(/(href="music\/[\w-]+)\.[0-9a-f]{8}\.ogg"/g,'$1.ogg"'));
+    if (!copy.equals(data)) throw Error('与发布副本内容不一致');
     return;
   }
   const ext = extname(path), stem = basename(path,ext) + '.', dir = join(dist,dirname(path));

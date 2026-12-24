@@ -1,5 +1,5 @@
 import { buildRevision } from './tools/build-revision.mjs';
-import { cpSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { defineConfig, normalizePath } from 'vite';
 import { MANTRA_ART } from './src/art/mantra.ts';
@@ -22,10 +22,9 @@ function publish(path: string): boolean {
   return !/^art\/(companions|enemies|player)\/.+\/sheet\.json$/.test(path);
 }
 
-// 图片和字体的地址带指纹，脚本也是，浏览器存一年都不会过期。音频地址不变，存一天。其余文件照旧每次核对。
-const HEADERS = ['/js/*', '/art/*.avif', '/art/*.webp', '/art/*.png', '/fonts/*.woff2']
-  .map(path => path + '\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n').join('')
-  + '/audio/*.ogg\n  ! Cache-Control\n  Cache-Control: public, max-age=86400\n';
+// 图片、字体、音频的地址带指纹，脚本也是，浏览器存一年都不会过期。其余文件照旧每次核对。
+const HEADERS = ['/js/*', '/art/*.avif', '/art/*.webp', '/art/*.png', '/fonts/*.woff2', '/audio/*.ogg']
+  .map(path => path + '\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n').join('');
 
 export default defineConfig(async ({ command }) => {
   const packed = command === 'build' ? await packArt(join(import.meta.dirname, 'public'), publish) : undefined;
@@ -51,6 +50,10 @@ export default defineConfig(async ({ command }) => {
         },
       });
       packed!.write(dir);
+      // 署名页里的试听链接也换成带指纹的地址。
+      const credits = join(dir, 'audio/credits.html');
+      writeFileSync(credits, readFileSync(credits, 'utf8').replace(/href="(music\/[\w-]+\.ogg)"/g,
+        (all, path) => packed!.names['audio/' + path] ? `href="${packed!.names['audio/' + path].slice(6)}"` : all));
       writeFileSync(join(dir, '_headers'), HEADERS);
       // 没有这一页，Cloudflare 会拿首页顶替缺失的文件，再按上面的规则缓存一年。
       writeFileSync(join(dir, '404.html'), '<!doctype html><meta charset="utf-8"><title>404</title>没有这个文件');

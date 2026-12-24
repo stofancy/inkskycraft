@@ -1,6 +1,7 @@
 // 墨空 UI：纯 DOM + CSS。入口 createUI()。时序要求见 tools/ui-preview.ts 顶部与最终报告。
 import { DIFFS, DIFF_ORDER, type Difficulty } from '../core/difficulty';
 import { publicURL } from '../core/assets';
+import type { directEntry } from '../game/direct';
 import { actorIds, expressions, PASSIVE_IMG_IDS, portraits, EPILOGUE_ART } from './illustrations';
 import { DEFAULT_SETTINGS } from '../types';
 import type {
@@ -190,7 +191,7 @@ export interface PresentationUI {
   notice(text: string, duration?: number): void;
   stageCard(stage: number, title: string, subtitle: string, duration?: number): void;
 }
-export function createUI(paperEdition = false): GameUI & PresentationUI {
+export function createUI(paperEdition = false, direct?: ReturnType<typeof directEntry>): GameUI & PresentationUI {
   const motion = new Motion();
   let ev: UIEvents;
   let ik: HTMLElement;
@@ -1188,7 +1189,10 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       });
       enter.adjust = stage.adjust;
       rs.push(enter, stage);
-    } else rs.push(start);
+    } else {
+      if (direct) rs.push(item('直达 ' + direct.name, () => ev.onTestStart?.(direct.options())));
+      rs.push(start);
+    }
     rs.push(
       { el: dEl, activate: () => { if (!dStep(1)) { curDiff = DIFF_ORDER[0]; dPaint(); ev.onDifficultyChange(curDiff); } }, adjust: start.adjust },
       item('设 置', () => { base = 'title'; baseData = screenData; show('settings'); cur = 'settings'; lockUntil = performance.now() + 150; }),

@@ -1,4 +1,4 @@
-// 发布时把图片转成 AVIF，文件名带内容指纹。原图不动，开发服务器和单文件版照旧读原图。
+// 发布时把图片转成 AVIF，图片、字体、音频的文件名带内容指纹。原图不动，开发服务器和单文件版照旧读原图。
 // 指纹变了地址就变，所以网站可以放心让浏览器长期缓存。
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -11,8 +11,8 @@ const hash = data => createHash('sha256').update(data).digest('hex').slice(0, 8)
 
 /** 返回 { 原路径: 发布路径 } 和写出这些文件的函数。keep 决定哪些原图要发布。 */
 export async function packArt(publicDir, keep) {
-  const paths = ['art', 'fonts'].flatMap(dir => readdirSync(join(publicDir, dir), { recursive: true, withFileTypes: true })
-    .filter(f => f.isFile() && /\.(png|webp|woff2)$/.test(f.name))
+  const paths = ['art', 'fonts', 'audio'].flatMap(dir => readdirSync(join(publicDir, dir), { recursive: true, withFileTypes: true })
+    .filter(f => f.isFile() && /\.(png|webp|woff2|ogg)$/.test(f.name))
     .map(f => join(f.parentPath, f.name).slice(publicDir.length + 1).replaceAll('\\', '/')))
     .filter(path => path.split('/').every((_, i, all) => keep(all.slice(0, i + 1).join('/'))));
   const names = {}, files = new Map(), queue = paths.sort();
@@ -22,7 +22,7 @@ export async function packArt(publicDir, keep) {
     for (let path; (path = queue.pop());) {
       const source = readFileSync(join(publicDir, path)), ext = extname(path);
       let data = source, out = ext;
-      if (ext !== '.woff2') {
+      if (ext !== '.woff2' && ext !== '.ogg') {
         const saved = join(cache, `${hash(source)}-${QUALITY}-${EFFORT}.avif`);
         if (!existsSync(saved)) {
           sharp ??= (await import('sharp')).default;

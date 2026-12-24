@@ -68,7 +68,7 @@ async function verify(label, source, site = source) {
       if (code.some(text => text.includes(revision))) {
         const missing = await missingArt(site);
         if (missing.length) {
-          console.error(`${label} 一分钟后仍有 ${missing.length} 张图取不到：${missing.slice(0, 3).join('、')}`);
+          console.error(`${label} 一分钟后仍有 ${missing.length} 个文件取不到：${missing.slice(0, 3).join('、')}`);
           return false;
         }
         console.log(`${label} OK: ${revision}  ${site}`);

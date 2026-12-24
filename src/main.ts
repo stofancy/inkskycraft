@@ -1,11 +1,13 @@
 // 入口：创建渲染器、音频、UI、输入，烘焙精灵后进入主循环。
 // 调试参数：?stage=0|1|2|3 直接开始某关（0 为引擎测试关）  god=1 无敌  power=1..8
 //   weapon=red|blue|purple  autofire=1 自动射击  bot=1 自动移动  skip=秒 快进关卡脚本
+//   go=river 等在标题页给出直达按钮，名字见 game/direct.ts
 //   diff=easy|normal|hard 覆盖难度（默认读 localStorage，缺省为普通）
 import { bootScreen } from './ui/boot';
 import { createAudio } from './audio/index';
 import { Input } from './core/input';
 import { loadSettings } from './core/settings';
+import { directEntry } from './game/direct';
 import { Game, type DebugOpts } from './game/game';
 import { Renderer } from './gl/renderer';
 import { createUI } from './ui/index';
@@ -36,7 +38,7 @@ async function boot(): Promise<void> {
   const settings = loadSettings();
   const input = new Input();
   const audio = createAudio();
-  const ui = createUI(paper);
+  const ui = createUI(paper, directEntry(q.get('go')));
   // 上下文丢失（驱动重置、浏览器冷启动时 GPU 通道重建）后整页重载；5 秒内不重复，避免循环
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); console.warn('WebGL 上下文丢失'); });
   canvas.addEventListener('webglcontextrestored', () => {
