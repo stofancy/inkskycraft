@@ -1,4 +1,5 @@
 // 画卷纸龙。挂件共享龙头的阶段血量，纸爪、封条和大印可单独拆除。
+import { shout } from './shouts';
 import { clamp, angleDiff, segDist2 } from '../core/math';
 import type { DamageSource } from '../types';
 import type { Enemy, EnemyDef } from '../game/enemy';
@@ -385,7 +386,6 @@ export class PaperBattle extends PaperMotion {
     w.fx.shockwave(pearl.x,pearl.y,260,9,.5);
     w.fx.burst(pearl.x,pearl.y,34,300,[2.1,1.1,.25],.8);
     w.fx.shake(.4);
-    sayLine(w,'PD-PEARL');
   }
 
   /** 玩家抢到：珠子里的火替朱雀放一次大招，不耗泼墨。 */
@@ -467,6 +467,7 @@ export class PaperBattle extends PaperMotion {
         this.scorched = this.round;
         w.clearBullets(false);
         w.sfx('boss:fire_breath');
+        shout(w,'long-fire');
         w.fx.impulse(0,14);
         const cover = peaks.shelters(m.y);
         for (const k of peaks.list) if (k.brokenAt===Infinity) {
@@ -722,7 +723,6 @@ export class PaperBattle extends PaperMotion {
     }
     this.holdChain();
     harbor.tug(this);
-    if (harbor.chain?.hooked) sayLine(w,'PD-HOOK');
   }
 
   private shoot(x:number,y:number,a:number,speed:number,style:BulletStyle) {
@@ -987,6 +987,7 @@ export class PaperBattle extends PaperMotion {
       this.attackRound = this.round;
       if (this.move!=='tether') w.journal.event('出招 · '+this.head.data.action);
       if (this.move==='bite'||this.move==='cloud'||this.move==='wall') w.sfx('rush');
+      if (this.move==='bite') shout(w,'long-bite',40);
     }
     // 打法全靠动作、光和声音看出来，血条下不出提示。
     this.head.data.hudHint = '';
@@ -1039,14 +1040,13 @@ export class PaperBattle extends PaperMotion {
     w.music(null,.9);
     // 笔尖一落下就在离得近的那只眼上。
     h.data.paperPen = (left:boolean) => { const e = EYES[left?1:0]; return [e.x,e.y]; };
-    let seen = w.brush.released, line = 0, next = w.t+1.4;
+    let seen = w.brush.released, asked = false, next = w.t+1.4;
     for (;;) {
       this.unroll = Math.min(1,this.unroll+w.dt/1.3);
-      while (line<3 && w.t>=next) {
-        const id = 'PD-S'+ ++line;
-        if (sayLine(w,id)) next = w.t+lineSeconds(id)+.2;
+      if (this.askAt<0 && w.t>=next) {
+        if (asked) this.askAt = w.t;
+        else { asked = true; next = w.t+(sayLine(w,'PD-S1') ? lineSeconds('PD-S1')+.2 : 0); }
       }
-      if (line>=3 && this.askAt<0) this.askAt = w.t;
       w.player.ink = Math.max(w.player.ink,.5);
       this.sleep();
       harbor.tick({x:150,y:1085});
@@ -1085,9 +1085,7 @@ export class PaperBattle extends PaperMotion {
   /** 眼睛亮了：颜色漫过整张脸，一声吼把画震裂，身子一节节从头后面生出来，边盘旋边收到战斗里的大小。 */
   private *rouse():Co {
     const {w,head:h,harbor} = this, begin = w.t, calm = w.brush.reducedMotion;
-    const lines = ['PD-WAKE','PD-SHOCK','PD-MASTER'];
     const beat = (at:number) => { const t = w.t-begin; return t>=at && t-w.dt<at; };
-    let next = begin+1.5, line = 0;
     h.data.action = '破卷而出';
     w.sfx('seal',{vol:.8});
     w.sfx('brush_start',{vol:.7});
@@ -1105,6 +1103,8 @@ export class PaperBattle extends PaperMotion {
         harbor.peaks.halted = false;
       }
       if (beat(2.3)) w.sfx('rush',{pan:-.4});
+      if (beat(2)) shout(w,'long-1');
+      if (beat(4.3)) sayLine(w,'PD-SHOCK');
       // 先往后吸一口气，吼的时候猛地顶到镜头前，然后越飞越远。
       const gulp = smooth((t-.62)*2.2)*smooth((1.3-t)*7), lunge = smooth((t-1.12)*7)*smooth((2-t)*1.6);
       this.loom = 1+(ASLEEP.zoom-1)*(1-smooth((t-1.5)/2.7))**1.15+(calm?0:.3*lunge-.12*gulp);
@@ -1129,13 +1129,9 @@ export class PaperBattle extends PaperMotion {
         if (k>0 && k<1 && w.frameNo%3===0) w.fx.burst(p.x,p.y,2,120,tone>.3?[1.8,.9,.25]:[.05,.06,.08],.5);
       }
       harbor.tick();
-      if (line<lines.length && w.t>=next) {
-        const id = lines[line++];
-        if (sayLine(w,id)) next = w.t+lineSeconds(id)+.15;
-      }
       this.releaseT = clamp(t/4.9,0,1);
-      // 话说完才开打。听过一遍的，身子收好就开始。
-      if (t>4.9 && line===lines.length && w.t>=next || t>RISE.at(-1)![0]) break;
+      // 身子收好、话也说完了就开打。
+      if (t>6) break;
       yield;
     }
     for (const p of [...this.bodies,this.tail]) { p.alpha = 1; p.tint = [1,1,1]; }
@@ -1294,8 +1290,7 @@ export class PaperBattle extends PaperMotion {
     h.data.action = '认出来了';
     harbor.release();
     harbor.peaks.want = 40;
-    const ids = broken ? ['PD-WIN1','PD-WIN2','PD-WIN3'] : ['PD-OUT'];
-    let line = 0, next = w.t+.9, given = false;
+    let said = false, given = false;
     for (;;) {
       const t = w.t-begin, k = smooth(t/1.6);
       h.x = x+(450-x)*k+24*Math.sin(t*1.1)*k;
@@ -1304,12 +1299,9 @@ export class PaperBattle extends PaperMotion {
       this.pose(w.dt);
       harbor.tick();
       this.pearl.tick();
-      if (w.t>=next) {
-        if (line===ids.length) break;
-        const id = ids[line++];
-        next = w.t+(sayLine(w,id) ? lineSeconds(id)+.2 : 1);
-        if (line===ids.length && !given) { given = true; this.pearl.give(); }
-      }
+      if (t>.9 && !said) { said = true; shout(w,'long-end'); }
+      if (t>4 && !given) { given = true; sayLine(w,'PD-WIN'); this.pearl.give(); }
+      if (t>7) break;
       yield;
     }
   }

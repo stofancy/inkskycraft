@@ -480,6 +480,7 @@ export class Mantra {
     };
     this.inkAim = undefined;
     w.r.spell.theme = p.weapon === 'blue' ? 1 : p.weapon === 'purple' ? 2 : 0;
+    w.audio.sfx(`shout:ult-${p.weapon}`);
     if (p.weapon === 'blue') w.audio.sfx('mantra_swell');
     else w.audio.sfx('mantra_start', { vol: p.weapon === 'red' ? 1 : .72 });
     // 起手：身边一圈本色墨环

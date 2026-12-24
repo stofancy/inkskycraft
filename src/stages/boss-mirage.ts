@@ -1,6 +1,7 @@
 // 蜃 · 藏灯。一条守珠子的龙，住在一只会咬合的巨贝里，壳里关着船家的船。
 // 它关着船，是怕天城来抓人。珠子是它的命根子：一笔打飞，它丢下什么都要去追，后颈就露出来了。
 // 四段：护珠、海市（雾里的假龙没有倒影，弹也打不着）、合壳（推东西卡住壳口）、醒梦（壳碎，船浮上来）。
+import { shout } from './shouts';
 import type { DamageSource } from '../types';
 import type { Co } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
@@ -175,7 +176,6 @@ export class MirageBattle implements BossActor {
   // ================================================================ 说话
 
   private say(lines:[string,string,number][]) { for(const [who,text,sec] of lines) this.queue.push({who,text,sec}); }
-  private once(id:string,lines:[string,string,number][]) { if(!this.said.has(id)) { this.said.add(id); this.say(lines); } }
   private get talking() { return this.queue.length>0 || this.w.t<this.talkUntil; }
   private talk() {
     const {w}=this;
@@ -564,6 +564,7 @@ export class MirageBattle implements BossActor {
       return [mix(sx,450,smooth(k))+4*Math.sin(t*50)*k,mix(sy,190,smooth(k))-40*smooth(k*1.4-.4)];
     });
     this.gapeTo=.3;
+    if(fierce) shout(w,'shen-wave');
     for(let i=0;i<n && !this.broken;i++) {
       w.sfx('boss:wave',{vol:1}); w.sfx('boss:cry_shen',{vol:.6});
       slam(w,450,this.y+90,.75,{color:[.7,1.4,1.4],sound:'explode_m'});
@@ -592,7 +593,7 @@ export class MirageBattle implements BossActor {
     this.broken=undefined;
     const p=sea.pearl;
     if(!p || p.state==='nest' || p.state==='held') { this.chaseAt=-1; this.hurtOnce=false; return this.rest(); }
-    this.once('chase',[['蜃','我的珠子！还给我！',1.8]]);
+    shout(w,'shen-mine',18);
     w.sfx('boss:cry_shen',{vol:.7,pan:(this.x-450)/600});
     this.gapeTo=.55; this.glide.cut(); this.chasing=true;
     const at=this.chaseAt;
@@ -627,7 +628,6 @@ export class MirageBattle implements BossActor {
     } else if(wary && this.phase===4) { this.clutch=w.t+7; this.knocks=0; w.journal.event('用爪护住珠子'); }
     this.rest();
     if(this.phase===3) { yield* this.whirl(4,1.7,this.x<450?1:-1); return; }
-    this.once('tide',[['老盾','它急了，浪要来了！找个结实的东西躲后头！',2.4]]);
     yield* this.tide(this.phase===4?3:2,true);
   }
 
@@ -636,7 +636,6 @@ export class MirageBattle implements BossActor {
     const {w,sea}=this, c=sea.clam!, sx=this.x, sy=this.y, sec=4.6+.4*this.phase;
     this.knocks=0; this.clutch=w.t+sec; this.chasing=false; this.cast++;
     c.want=1;
-    this.once('clutch',[['蜃','我拿爪子扣住了，看你还怎么拨！',2]]);
     w.sfx('boss:jaws',{pan:(c.x-450)/600}); w.sfx('boss:cry_shen',{vol:.6,pan:(c.x-450)/600});
     w.journal.event('用爪护住珠子');
     let a=w.rng.next()*TAU, beat=0, fan=w.t+1.3;
@@ -694,7 +693,6 @@ export class MirageBattle implements BossActor {
     const {sea,w}=this;
     this.nest();
     sea.prop('coral',165,650); sea.prop('coral',735,690,{at:w.t+.15});
-    this.once('p1',[['墨鸢','它老往那颗珠子跟前凑，宝贝得很。',2.4]]);
     let n=0;
     for(;;) yield* this.act(this.guard(n++));
   }
@@ -734,7 +732,6 @@ export class MirageBattle implements BossActor {
     const {sea,w}=this;
     sea.sink('coral');
     this.nest();
-    this.once('p2',[['小满','怎么冒出来好几条龙？',1.9],['墨鸢','雾里变出来的，水里没有影子的都是假的。',2.8]]);
     // 先吐一大口雾，雾里走出别的龙。
     this.gapeTo=1; w.sfx('boss:inhale'); w.sfx('boss:wingbeat',{vol:.6});
     yield* this.swim(1.3,(k,t)=>{
@@ -883,7 +880,6 @@ export class MirageBattle implements BossActor {
     if(sea.clam && sea.clam.goneAt===Infinity) sea.clam.goneAt=w.t;
     const p=sea.pearl ?? sea.jewel(this.x,this.y,'held');
     p.state='held'; p.arc=undefined;
-    this.once('p3',[['蜃','我把壳关上，看你们谁进得来！',2.2],['老盾','壳要合拢了！壳口要是卡上块石头，它就关不严。',2.8]]);
     let n=0;
     for(;;) yield* this.act(this.clamp(n++));
   }
@@ -903,7 +899,7 @@ export class MirageBattle implements BossActor {
     this.busy=true; this.cast++;
     const T=5*w.difficulty.warn, sx=this.x, sy=this.y, from=this.phi;
     this.glareTo=.7;
-    w.journal.event('开始合壳');
+    w.journal.event('开始合壳'); shout(w,'shen-close');
     let creak=0, drip=0, prop:Prop|undefined, pearl=false;
     yield* this.press(T,k=>{
       const e=k*k*(.55+.45*k);
@@ -979,7 +975,6 @@ export class MirageBattle implements BossActor {
     w.sfx(b?.kind==='boat'?'plank':'boss_part',{pan:(at0.x-450)/600});
     w.journal.event(b?b.kind==='coral'?'石柱卡住巨壳':'沉船卡住巨壳':'珠子卡住巨壳');
     this.wound(230);
-    this.once('prop',[['小满','卡住了！壳都裂了，趁现在打它的头！',2.4]]);
     this.poke=true; this.tucked=1; this.aimed=undefined; this.depthTo=0;
     this.gapeTo=.8; this.soft=hold;
     this.glide.place(x,400); this.pose.x=x; this.pose.y=400; this.pose.angle=0;
@@ -1058,7 +1053,7 @@ export class MirageBattle implements BossActor {
     const {sea,w}=this;
     if(this.dawn<.5) yield* this.bursting();
     if(!sea.pearl) sea.jewel(this.x,this.y,'held');
-    this.once('p4',[['蜃','壳没了，他们要被抓走了！都怪你！',2.4],['小满','船都漂出来了，人都好着呢！你回头看一眼！',2.8]]);
+    shout(w,'shen-rage');
     let n=0;
     for(;;) yield* this.act(this.rage(n++));
   }
@@ -1140,9 +1135,7 @@ export class MirageBattle implements BossActor {
     this.cage();
     sea.clam={x:450,y:480,at:w.t-1,goneAt:Infinity,lid:1,want:1};
     const p=sea.jewel(450,476,'nest'), began=w.t;
-    this.say([['墨鸢','丢了的船都在这儿，停着一动不动，叫也没人应。',3],
-      ['老盾','中间那只贝里有颗珠子，我还没见过这么大的。',2.8],
-      ['小满','我拨它一下看看。',1.8]]);
+    this.say([['墨鸢','丢了的船都在这儿，叫也没人应。',2.6],['小满','贝里有颗珠子，我拨一下看看。',2.4]]);
     let ask=Infinity;
     for(;;) {
       const t=w.t-began;
@@ -1182,12 +1175,11 @@ export class MirageBattle implements BossActor {
       yield;
     }
     sea.settleIn(p); sea.clam.want=0;
-    this.say([['蜃','这是我的珠子，谁都不许碰！',2.2],
-      ['小满','那船呢？船上的人家里都等着，你把他们放了吧。',2.8],
-      ['蜃','放出去天城就来抓，抓走的一个都没回来过。关在我壳里才安全，我不放！',3.8]]);
+    this.talkUntil=w.t+shout(w,'shen-1')+.3;
+    this.say([['蜃','船放出去，天城就要来抓人！我不放！',2.8]]);
     this.glide.cut();
     const t2=w.t;
-    while(this.talking || w.t-t2<1) { const [x,y]=this.hover(w.t-t2+2.5); this.goal=[x,y]; this.gapeTo=this.queue.length!==1&&Math.sin(w.t*9)>0?.4:.1; yield; }
+    while(this.talking || w.t-t2<1) { const [x,y]=this.hover(w.t-t2+2.5); this.goal=[x,y]; this.gapeTo=Math.sin(w.t*9)>0?.4:.1; yield; }
     this.gapeTo=0;
   }
 
@@ -1278,14 +1270,12 @@ export class MirageBattle implements BossActor {
     boats.push(hug);
     for(const b of boats) b.lit=Math.min(b.lit,.25);
     this.say(won ? [
-      ['小满','你看，船都好好的，人也都在，灯全点上了。',3],
-      ['蜃','都没事？一个也没少？',2.4],
-      ['小满','一个也没少。天城那边我去说，往后不用你一个人守着。',3.6],
-      ['蜃','那你带他们走吧。这颗小珠子给你，路上黑，它能照个亮。',3.6],
+      ['小满','你看，人都好好的，一个也没少。',2.8],
+      ['蜃','那你带他们走吧，珠子也给你。',3],
     ] : [
-      ['蜃','我没力气拦你了……船你带走吧，路上千万别停。',3.2],
-      ['小满','我会看着他们到家的。你也歇一歇。',2.8],
+      ['蜃','我没力气了……船你带走吧。',3],
     ]);
+    this.talkUntil=w.t+(won ? shout(w,'shen-end')+.4 : 0);
     const t0=w.t;
     let gift=false;
     while(this.talking || w.t-t0<4) {

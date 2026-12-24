@@ -634,6 +634,7 @@ export class Player {
   private rescue(): void {
     this.endDeathbomb();
     this.bomb(true);
+    this.w.audio.sfx('shout:deathbomb');
     this.triggerFlare();
     this.w.ui.popup(this.x, this.y - 68, '决死泼墨！', 'seal');
   }

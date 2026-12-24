@@ -62,7 +62,7 @@ for (const fps of [20, 30]) test(fps + ' fps 实录留出余韵，验片发现�
   const clip = await encodeClip(work, data, mix);
   assert.ok(clip.duration >= .91 && clip.duration < .91 + 1/fps);
   assert.match(clip.comment, /NACTA-3.wav.*CC BY 4.0/);
-  assert.match(clip.comment, /小满配音/);
+  assert.match(clip.comment, /角色配音 MiniMax/);
   assert.ok(clip.peakDBFS < 0 && clip.peakDBFS > -60);
   await assert.rejects(verifyClip(work, {...clip, frames:clip.frames+1}), /视频解码帧数/);
   run('-i',join(work,'clip.mp4'),'-c:v','copy','-af','volume=0','-c:a','aac',

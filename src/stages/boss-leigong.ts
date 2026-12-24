@@ -1,5 +1,6 @@
 // 雷公：替天城打雷的巨人。他敲鼓，云里就落雷；雷只认最近的铜。
 // 玩家一笔推走铜鼓，雷就跟着走，推到他身边，雷会从鼓面跳进他胸口。抡锤砸空会卡在云里，打断一柄就永远少一柄。
+import { shout } from './shouts';
 import type { World } from '../game/world';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import type { ChapterPath, Co } from '../game/api';
@@ -377,7 +378,7 @@ export class LeigongBattle implements BossActor {
     slam(w,m.grip.x,m.grip.y,1,{color:[2,1.3,.5],sound:'explode_l'});
     w.sfx('counter_success'); w.sfx('boss:cry_leigong',{vol:.8});
     const left=g.arms.filter(k=>k.hammer.mode!=='broken').length;
-    w.caption('雷公',left ? '我的锤子！这一把跟了我三百年，你说断就断。' : '两把锤子都断了，那我就拿拳头砸，拿鼓扔。',3.2);
+    shout(w,left ? 'lei-my' : 'lei-2');
   }
 
   // ------------------------------------------------------------ 雷
@@ -971,7 +972,7 @@ export class LeigongBattle implements BossActor {
     this.handy=d;
     yield* this.hold(.7,k=>{ this.opacity=k; });
     this.opacity=1;
-    w.caption('小满','这云上怎么漂着一面大铜鼓？下城每次停电之前，响的就是这种鼓声。',4);
+    w.caption('小满','下城停电之前，响的就是这种鼓声。',2.8);
     let t=0, muttered=0;
     while(d.pushedAt<0 && t<6) {
       yield; t+=w.dt;
@@ -991,15 +992,9 @@ export class LeigongBattle implements BossActor {
     slam(w,g.x,g.y+150,.7,{sound:'boss:drum'});
     drums.list[0].hx=FORM[1][0][0]; drums.list[0].hy=FORM[1][0][1]; drums.list[0].movedAt=w.t-9;
     drums.add(FORM[1][1][0],FORM[1][1][1],w.t+.2);
-    for(const [who,text,sec] of [
-      ['雷公','谁在动我的鼓？我敲一下，下城就停一片电，这是天城派给我的差事。',3.7],
-      ['小满','下面三条街的人已经摸黑过了半个月，你知不知道？',3],
-      ['雷公','他们的原签都压在我胸口这面鼓里。你想拿，先问问我这两把锤子。',3.7],
-    ] as const) {
-      w.caption(who,text,sec);
-      const his=who==='雷公';
-      yield* this.hold(sec+.1,(_k,q)=>{ g.want.pitch=his ? .12*Math.sin(q*5)*Math.exp(-q*.4) : 0; g.want.lean=his ? .04*Math.sin(q*2.3) : 0; g.headYaw=his ? .12*Math.sin(q*1.9) : 0; });
-    }
+    yield* this.hold(shout(w,'lei-1')+.3,(_k,q)=>{ g.want.pitch=.12*Math.sin(q*5)*Math.exp(-q*.4); g.want.lean=.04*Math.sin(q*2.3); g.headYaw=.12*Math.sin(q*1.9); });
+    w.caption('小满','把下城的原签还回来！',2);
+    yield* this.hold(2,()=>{ g.want.pitch=g.want.lean=g.headYaw=0; });
     this.harmless=false;
   }
 
@@ -1059,9 +1054,7 @@ export class LeigongBattle implements BossActor {
     if(n===3) w.music('boss-leigong-2',.7);
     this.nextShot=w.t+1.6;
     this.stunUntil=-1;
-    const lines=[,,'你推我的鼓，倒把雷推到我身上来了。那我连锤子一起扔给你！','三面鼓都给我连起来！我看你还能从哪儿钻过去。','天城又来催了，今天雷打不够，我也交不了差！'];
-    if(n===2 && g.arms.every(a=>a.hammer.mode==='broken')) lines[2]='锤子没了也不要紧，这些鼓我一样扔得动。';
-    if(lines[n]) w.caption('雷公',lines[n]!,3.4);
+    if(n>1) shout(w,'lei-2',60);
     this.fighting=true;
     try { for(;;) yield; }
     finally {
@@ -1113,10 +1106,9 @@ export class LeigongBattle implements BossActor {
       g.crack=1; this.broken=w.t;
       for(const d of this.drums.list) { d.heat=.6; d.hx=d.x; d.hy=1010; d.kick((d.x-g.x)*.5,Math.max(120,1010-d.y)*2.2,w.t); }
       yield* this.live(this.hold(1.3,k=>{ g.want.pitch=-.3; g.want.y=BASE+16*k; g.heat=.4; this.bow(k); }));
+      yield* this.live(this.hold(shout(w,'lei-end')+.2,()=>this.bow(1)));
       for(const [who,text,sec] of [
-        ['小满','原签都在这儿了。我这就给下面各家送回去，今晚先把灯点上。',3.6],
-        ['雷公','拿走吧。敲了这么多年，我也早就不想再替天城敲了。',3.4],
-        ['雷公','再往上走，你会看见驮着天城的那条大鱼。它身上钉满了钉子，疼得直撞，你小心些。',4.2],
+        ['雷公','原签拿走吧！我也早就不想敲了。',2.8],
       ] as const) {
         w.caption(who,text,sec);
         yield* this.live(this.hold(sec+.1,()=>this.bow(1)));
@@ -1124,7 +1116,6 @@ export class LeigongBattle implements BossActor {
     } else {
       w.caption('雷公','今天的雷打够数了，我该回去交差了。',2.8);
       yield* this.live(this.hold(2.9,()=>{ g.want.x=450; g.want.pitch=.1; g.want.lean=0; g.want.yaw=0; }));
-      w.caption('小满','他带着原签走了。先往上闯，把发令的人找出来，这些签一样要得回来。',3.6);
     }
     w.sfx('boss:gale',{vol:.7});
     this.wave(g.x,g.y+130,1.2);

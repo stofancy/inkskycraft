@@ -288,12 +288,22 @@ export class SampleAudio {
     focusCue(this.G, 0, 1, 'voice');
   }
 
+  private voiceRank = 0;
+  private lastGrunt: Record<string, number> = {};
+
   private speak(id: string, variants: string[], level: number, pan: number) {
     const { ctx, heroBus } = this.G;
     const t = ctx.currentTime;
     const companion = id.startsWith('companion:');
-    const line = id.startsWith('line:');
-    if (companion) {
+    const line = id.startsWith('line:') || id.startsWith('shout:');
+    const grunt = id.startsWith('grunt:');
+    // 同一时刻只有一个人说话。自机大招压过首领，首领压过口令，语气声谁也不压。
+    const rank = /^shout:(ult|cannon|deathbomb)/.test(id) ? 4 : line ? 3 : companion ? 1 : grunt ? 0 : 2;
+    if (this.voice && this.voiceRank > rank) return;
+    if (grunt) {
+      if (this.voice || t < this.G.mixUntil || t - this.lastVoice < 2.5 || t - (this.lastGrunt[id.split('-')[0]] ?? -99) < 7) return;
+      this.lastGrunt[id.split('-')[0]] = t;
+    } else if (companion) {
       if (this.voice || t < this.G.mixUntil || t - this.lastCompanion < 10 || t - this.lastVoice < 4) return;
     } else if (!line && t - this.lastCompanion > .05 && (this.voice || t - this.lastVoice < 4)) return;
     // 一条口令暂时不可用时，仍可轮到同一动作的另一条。剧情对白不能拿别句补。
@@ -326,6 +336,7 @@ export class SampleAudio {
       gain.connect(side).connect(heroBus);
     } else gain.connect(heroBus);
     this.voice = src;
+    this.voiceRank = rank;
     this.voiceGain = gain;
     src.onended = () => {
       src.disconnect();
@@ -337,7 +348,7 @@ export class SampleAudio {
       }
     };
     src.start();
-    focusCue(this.G, Math.min(line ? 3 : 1.8, b.duration), line ? .27 : .38, 'voice');
+    if (!grunt) focusCue(this.G, Math.min(line ? 3 : 1.8, b.duration), line ? .27 : .38, 'voice');
     this.record(id, key);
   }
 

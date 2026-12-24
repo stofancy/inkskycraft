@@ -3,6 +3,7 @@
 // 玩家往哪边画，那一笔就往哪边刮，近处的羽刃跟着飞，朝上画就送回去扎它自己。
 // 三段：振翅、遮日、断令。最后迎着俯冲把令牌划断，它自己飞走。
 // 骨架在 boss-peng-rig.ts，风在 boss-peng-wind.ts，画法在 boss-peng-draw.ts。
+import { shout } from './shouts';
 import type { G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import type { World } from '../game/world';
@@ -466,7 +467,7 @@ class PengBattle implements BossActor {
 
   private *eclipse(o:{hold?:number;fall?:number}={}):Co {
     const {w,rig,want,sun}=this, p=w.player, hold=o.hold??1.55, fall=o.fall??.8;
-    this.act('遮日');
+    this.act('遮日'); shout(w,'peng-dark');
     this.idle=.2; want.x=sun.x; want.y=sun.y+6; want.loom=.86;
     for(const q of this.pose) { q.lift=-.16; q.reach=.12; }
     w.sfx('boss:wingbeat',{vol:.7}); w.sfx('boss:inhale',{vol:.7});
@@ -584,7 +585,7 @@ class PengBattle implements BossActor {
   /** 扶摇：绕着场子扇成一圈旋风，把人圈在里头，越收越小，羽刃在圈上转。 */
   private *whirl(n:number,v:number):Co {
     const {w,rig,want,winds}=this, p=w.player;
-    this.act('扶摇');
+    this.act('扶摇'); shout(w,'peng-rise');
     this.idle=0; want.y=PERCH-34;
     for(const q of this.pose) { q.lift=-.85; q.reach=.6; }
     w.sfx('boss:inhale',{vol:.9});
@@ -640,7 +641,6 @@ class PengBattle implements BossActor {
     let k=0;
     while(true) {
       yield* this.eclipse(k ? {hold:1.4,fall:.72} : {});
-      if(!k) this.g.caption('鹏','太阳让我挡住了，我也看不见你，你自己当心！',3);
       yield* this.over(.25);
       yield* this.beat(this.near,{n:6,speed:365,windup:.52,gap:.36});
       this.spit(5,.7,205);
@@ -687,7 +687,7 @@ class PengBattle implements BossActor {
     w.sfx('boss:wingbeat',{vol:.8});
     want.y=150;
     for(const q of this.pose) { q.lift=.5; q.reach=-.2; }
-    g.caption('鹏','翅膀是我自己的了，可头上这块令牌还不放我走。',3.2);
+    g.caption('鹏','头上这块令牌还不放我走！',2.4);
     yield* this.over(.7);
     // 令牌一紧，把它拽回来。
     this.heat=1.4; this.flash=.6;
@@ -698,7 +698,7 @@ class PengBattle implements BossActor {
     this.down(rig.x,rig.y,20);
     yield* this.over(1.7,u=>{ this.heat=Math.max(this.heat,.9); want.angle=.05*Math.sin(u*14)*(1-u); });
     for(const q of this.pose) q.lift=q.reach=0;
-    g.caption('小满','你低一低头，我帮你把它划下来。',2.8);
+    g.caption('小满','低一低头，我帮你划下来！',2.4);
     this.idle=.35; this.call=true; this.answered=undefined;
     want.y=350;
     const from=w.real;
@@ -715,9 +715,9 @@ class PengBattle implements BossActor {
     want.y=230; want.loom=HOVER;
     for(const q of this.pose) { q.lift=-.6; q.reach=.3; }
     for(const m of rig.wings) m.snap=2;
-    g.caption('衡天','令在我手里。你掉头，把那架小飞机打下来。',2.8);
+    shout(w,'heng-2');
     yield* this.over(2.5,u=>{ this.heat=1.5-.4*u; want.angle=.07*Math.sin(u*16)*(1-u); });
-    g.caption('鹏','我停不下来，你躲开我的翅膀！',2.6);
+    shout(w,'peng-1');
     w.sfx('boss:cry_peng',{vol:.7});
     yield* this.over(.7);
     this.relax();
@@ -747,7 +747,7 @@ class PengBattle implements BossActor {
     for(const q of this.pose) { q.lift=.5; q.reach=-.2; }
     want.loom=.86;
     w.sfx('boss:wingbeat',{vol:.9});
-    g.caption('衡天','冲下去，连人带飞机一起撞碎。',2.6);
+    shout(w,'heng-1');
     const sx=sun.x, sy=sun.y;
     yield* this.over(1.5,(u,dt)=>{
       const k=smooth(u);
@@ -758,7 +758,7 @@ class PengBattle implements BossActor {
     });
     w.sfx('boss:wingbeat',{vol:.7});
     for(const q of this.pose) { q.lift=-.45; q.reach=.25; }
-    g.caption('鹏','我收不住了，这块令牌你替我断了吧，别管我！',3);
+    shout(w,'peng-cut');
     yield* this.over(1.4,(_,dt)=>{ this.dusk=.9; this.lift=.8; this.heat=1.2; p.x=toward(p.x,450,3,dt); p.y=toward(p.y,1010,2,dt); });
     // 俯冲。越近越慢，声音也越来越远，最后只剩眼前这块令牌。
     w.sfx('metamorph_dive',{vol:1}); w.sfx('boss:cry_peng',{vol:.6});
@@ -856,7 +856,7 @@ class PengBattle implements BossActor {
     this.winds.clear(); this.reset(); this.biting=false; this.dusk=this.heat=this.stage=0; this.hidden=true;
     const {sun}=this, sx=sun.x, sy=sun.y;
     yield* step(this.over(.9));
-    g.caption('衡天','鹏走了，没有东西托着天城，它要掉下去了。',2.6);
+    g.caption('衡天','没有鹏托着，天城要掉下去了。',2.4);
     w.sfx('boss:bridge_break',{vol:.55});
     yield* step(this.over(2.3,u=>{ sun.x=mix(sx,450,smooth(u)); sun.y=mix(sy,226,smooth(u)); }));
     // 它从云底下绕回来，把整座城驮在背上托起来。
@@ -869,7 +869,7 @@ class PengBattle implements BossActor {
       for(const q of this.pose) { q.lift=.42*Math.sin(w.t*4.6); q.reach=.26*Math.cos(w.t*4.6); }
       if((beat-=dt)<=0) { beat=TAU/4.6; w.sfx('boss:wingbeat',{vol,pan:(rig.x-450)/500}); }
     };
-    g.caption('小满',n ? '没有掉，鹏把城驮上来了！你看，家家都在点灯。' : '没有掉，鹏把城驮上来了！',3.2);
+    g.caption('小满','没有掉，鹏把城驮上来了！',2.6);
     w.sfx('boss:cloud_tow',{vol:.7}); w.sfx('boss:join_wings',{vol:.6});
     yield* step(this.over(3,(u,dt)=>{
       want.y=mix(1660,740,1-(1-u)**3); flap(dt,.7);
@@ -877,10 +877,8 @@ class PengBattle implements BossActor {
     }));
     const hover=(sec:number)=>step(this.over(sec,(_,dt)=>{ want.y=740+10*Math.sin(w.t*1.6); flap(dt,.45); }));
     if(!n) {
-      g.caption('鹏','下城还黑着，我替你们托一会儿，你们回去点灯。',3.4);
+      g.caption('鹏','我替你们托着，回去点灯吧。',3);
       yield* hover(3.4);
-      g.caption('朱雀','风停了。我们回下城，挨家挨户点灯。',3);
-      yield* hover(3);
       this.ended=true;
       return;
     }
@@ -893,11 +891,11 @@ class PengBattle implements BossActor {
       yield* hover(.42);
     }
     w.sfx('boss:light_street',{vol:.8});
-    g.caption('掌门',n===5 ? '五条街的灯都亮着，天城自己浮得住了。' : `下城有${'零一两三四'[n]}条街点着灯，天城自己浮得住了。`,2.8);
+    g.caption('掌门','下城的灯亮了，天城自己浮得住了。',2.6);
     yield* hover(2.2);
     // 城浮住了，它从城底下滑出来，绕一圈往太阳里飞。这回是自己想往哪飞就往哪飞。
     this.carrying=false;
-    g.caption('鹏','那我飞走了，谢谢你！',2.4);
+    shout(w,'peng-end');
     const path=[450,740, 330,960, 110,860, 78,560, 215,330, 450,226], seg=path.length/2-1, last={x:rig.x,y:rig.y-1}, cy=city.y;
     path[1]=rig.y; this.glide.cut();
     yield* step(this.over(4,(u,dt)=>{
@@ -913,7 +911,7 @@ class PengBattle implements BossActor {
       city.scale=mix(.7,.94,smooth(u)); city.y=mix(cy,740,smooth(u))+5*Math.sin(w.t*1.3)*smooth(u*3);
     }));
     this.hidden=true;
-    g.caption('朱雀',n===5 ? '五道雷点亮了下城。看，家家都在亮灯。' : `${n} 道雷送到了下城。还有街巷在等天亮。`,3);
+    g.caption('朱雀',n===5 ? '看，家家都在亮灯。' : '还有街巷在等天亮。',2.6);
     yield* step(this.over(3,()=>{ city.y=740+5*Math.sin(w.t*1.3); }));
     this.ended=true;
   }
@@ -933,13 +931,11 @@ class PengBattle implements BossActor {
     if(start<=2) {
       this.stage=2; this.reset(); this.armed(true);
       e.data.brushPace=.4;
-      g.caption('衡天','飞到太阳前面去，让这个人什么都看不见。',3);
       yield* g.phase(e,{hp:2700,time:72,name:'鹏 · 遮日'},()=>this.phase2());
     }
     this.stage=3; this.reset(); this.armed(true);
     e.data.brushPace=.56;
     w.music('finalboss',.6);
-    g.caption('鹏','令牌越来越烫，我快听不见自己说话了。',3);
     yield* g.phase(e,{hp:2450,time:72,name:'鹏 · 断令'},()=>this.phase3());
     e.data.brushPace=.12;
     yield* this.finale();

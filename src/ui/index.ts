@@ -200,7 +200,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
   let dock: HTMLElement, noticeL: HTMLElement;
   let movesDock: HTMLElement, moveFeedbackEl: HTMLElement;
   let guardians: HTMLElement;
-  let fx: HTMLElement, cardL: HTMLElement, warnL: HTMLElement, capL: HTMLElement, bossEl: HTMLElement, scr: HTMLElement;
+  let fx: HTMLElement, shoutL: HTMLElement, cardL: HTMLElement, warnL: HTMLElement, capL: HTMLElement, bossEl: HTMLElement, scr: HTMLElement;
   let hint: HTMLElement | null = null;
   let settings: Settings = { ...DEFAULT_SETTINGS };
   let vp = { w: 900, h: 1200 };
@@ -775,6 +775,14 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     motion.letters(d.querySelector('.w-name')!, name);
     dismiss(warnL, 2.4, 'sweep');
   }
+  /** 喊话横幅：一笔墨刷过战场，大字一个个砸上来。只占上半场一条，不停战斗。 */
+  function shout(speaker: string, text: string, duration = 1.8) {
+    clearLayer(shoutL);
+    const d = h('div', 'shout', `<i class="ink-brush" aria-hidden="true"></i><span class="shout-who">${esc(speaker)}</span><b class="shout-text"></b>`, shoutL);
+    motion.brush(d.querySelector('.ink-brush')!);
+    motion.shout(d.querySelector('.shout-text')!, text);
+    dismiss(shoutL, duration, 'float');
+  }
   function notice(text: string, duration = 2.5) {
     const old = noticeL.querySelector('.battle-notice'); if (old) motion.remove(old);
     const d = h('div', 'battle-notice', esc(text), noticeL);
@@ -1005,7 +1013,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       clearInterval(typeTimer);
       clearLayer(capL);
       clearLayer(cardL);
-      clearLayer(warnL);
+      clearLayer(warnL); clearLayer(shoutL);
       ik.querySelectorAll('.speech-signal,.battle-notice').forEach(el => motion.remove(el));
       motion.clear(fx);
       mergedPopups.clear();
@@ -2259,6 +2267,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     ik = h('div', 'ik', DEFS, root);
     play = h('div', 'play', '', ik);
     fx = h('div', 'fx', '', play);
+    shoutL = h('div', 'shoutl', '', play);
     bossEl = h('div', 'boss', '', play);
     challengeEl = h('div', 'qte', '', play);
     dock = h('div', 'presentation-dock', '', ik);
@@ -2284,7 +2293,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
   function dialogueActive() { return storyDlg?.state().active ?? false; }
 
   return {
-    mount, layout, hud, screen, menuInput, popup, caption,
+    mount, layout, hud, screen, menuInput, popup, caption, shout,
     stageCard, warning, say, notice,
     dialogue, dialogueClose, dialogueTick, dialogueActive,
   };

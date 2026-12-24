@@ -1,5 +1,6 @@
 // 宝塔：天城立在河心收名字的塔。塔灯照到谁，全塔的弓窗就朝谁放箭；打落的塔檐漂在水上，背后是影子，躲得住也推得动。
 // 四段：探灯、钩船、转塔、倒塔。骨架在 boss-pagoda-tower.ts，河面在 boss-pagoda-river.ts，画法在 boss-pagoda-draw.ts。
+import { shout } from './shouts';
 import type { EnemyDef, Enemy } from '../game/enemy';
 import type { World } from '../game/world';
 import type { Co, G } from '../game/api';
@@ -100,7 +101,6 @@ export class PagodaBattle implements BossActor {
   }
   private expose(sec:number) { this.exposedTo=Math.max(this.exposedTo,this.w.t+sec); }
   private act(name:string) { this.body.data.action=name; this.w.journal.event('出招 · '+name); }
-  private once(id:string,who:string,text:string,sec:number) { if(!this.said.has(id)) { this.said.add(id); this.w.caption(who,text,sec); } }
   private pan(x:number) { return Math.max(-.8,Math.min(.8,(x-450)/620)); }
 
   // ================================================================ 每帧
@@ -420,7 +420,6 @@ export class PagodaBattle implements BossActor {
     if(k.state!=='rest' || b.state!=='drift') return;
     k.from={...k.line[k.line.length-1]}; k.boat=b; k.state='cast'; k.at=w.t;
     w.sfx('boss:chain_shoot',{pan:this.pan(b.x)});
-    this.once('hook','老盾','它又去钩船了！那条链子锈成这样，我看经不起一撞。',3.4);
   }
 
   /** 钩在岸上的链子：这一头跟着塔跑，离得远就绷直，靠近了就垂下来。 */
@@ -464,7 +463,6 @@ export class PagodaBattle implements BossActor {
     this.strike(.07,byWave ? '借浪断链' : '撞断锁链');
     this.expose(1.6); this.flicker(.8);
     w.player.ink=Math.min(1,w.player.ink+.2);
-    this.once('free','小满','船松开了！你们先靠边，把灯给我照着塔上的窗户！',3.2);
   }
 
   private swallow(k:Chain,o:Boat) {
@@ -479,7 +477,6 @@ export class PagodaBattle implements BossActor {
     this.flash=.35;
     slam(w,tower.bx,tower.by,.5,{dirY:-1,color:WARM,sound:'boss:jaws'});
     w.sfx('lamp',{vol:.9}); w.fx.charge(tower.lens.x,tower.lens.y,150,.7,WARM);
-    this.once('lost','小满','船被它吞进去了，灯又亮了一截！下一艘不能再丢了。',3);
   }
 
   // ================================================================ 帮忙的船
@@ -848,7 +845,7 @@ export class PagodaBattle implements BossActor {
   /** 荡塔扫灯：钩住两岸，整座塔像荡秋千一样横着荡过河，弓都拉满了，灯扫到谁就射谁。断一条链子就荡歪，断两条就一头撞在岸上。 */
   private *swing():Co {
     const {w,tower,river}=this, dir=w.player.x>450?-1:1, x0=tower.x, y0=tower.y, p0=tower.pitch, pair=river.chains.filter(k=>!k.spare);
-    this.begin('荡塔扫灯'); this.ult=1;
+    this.begin('荡塔扫灯'); this.ult=1; shout(this.w,'ta-sweep');
     this.drizzle=0; this.flow=0;
     if(river.cover.length<2) this.shake();
     w.sfx('boss:cloud_tow',{vol:.9});
@@ -932,7 +929,7 @@ export class PagodaBattle implements BossActor {
   /** 三钩抢船：三条链子一起甩出去抢三艘灯船。救下来的靠岸帮忙照窗户，被它吞掉的让灯更亮。三条全断，它自己往后一仰。 */
   private *threeHooks():Co {
     const {w,tower,river}=this, x0=tower.x, y0=tower.y, had=this.tally.救船;
-    this.begin('三钩抢船'); this.ult=2;
+    this.begin('三钩抢船'); this.ult=2; shout(this.w,'ta-hook');
     this.drizzle=0; this.hauling=false;
     const mid=river.spare();
     if(river.cover.length<2) this.shake();
@@ -992,7 +989,7 @@ export class PagodaBattle implements BossActor {
   /** 拆塔围人：上面三层拆下来漂在水上，围成一圈打着转往中间收，收到头狠狠一夹。划一笔就能把其中一层推开。 */
   private *encircle():Co {
     const {w,tower,river}=this, p=w.player, x0=tower.x, y0=tower.y;
-    this.begin('拆塔围人'); this.ult=3;
+    this.begin('拆塔围人'); this.ult=3; shout(this.w,'ta-ring');
     this.drizzle=0; this.hauling=false;
     w.sfx('boss:hinge',{vol:1}); w.sfx('boss:bridge_break',{vol:.6});
     const c={x:Math.max(300,Math.min(600,p.x)),y:Math.max(660,Math.min(880,p.y))};
@@ -1145,8 +1142,6 @@ export class PagodaBattle implements BossActor {
     w.player.ink=Math.max(w.player.ink,.45);
     const music:MusicId|undefined=n===1 || n===2 && body.data.startPhase===2 ? 'edict' : n===3 || body.data.startPhase===4 ? 'boss' : undefined;
     if(music) w.music(music,.8);
-    if(n===4) this.once('p4','小满','塔身都松了，它站不稳，小心往咱们这边倒！',2.8);
-    if(n===3) this.once('p3','老盾','它把塔一层层拆开转起来了，别跟它硬顶。',2.8);
     try {
       for(let i=0;;i++) for(const move of this.moves(n,i)) {
         if(this.due) { this.vented=true; yield* n===1 ? this.swing() : n===2 ? this.threeHooks() : this.encircle(); }
@@ -1192,7 +1187,6 @@ export class PagodaBattle implements BossActor {
   private asking?:Chain;
   private cutBy=false;
 
-  private *talk(lines:[string,string,number][]):Co { for(const [who,text,sec] of lines) { this.w.caption(who,text,sec); yield* this.w.wait(sec+.1); } }
 
   /** 雾里先看见一艘没人划的灯船被链子往河心拖。玩家一笔砍断，链子抽回去敲响了塔，灯才亮起来找人。 */
   private *enter():Co {
@@ -1204,10 +1198,10 @@ export class PagodaBattle implements BossActor {
     k.boat=b; k.state='tow'; k.at=w.t; b.state='tow';
     w.fork(this.over(1.3,q=>{ this.curtain=smooth(q); }));
     w.fork((function*(){ yield* w.wait(.5); w.sfx('boss:cloud_tow',{vol:.7,pan:.3}); })());
-    w.caption('老盾','小满你看那艘灯船，没人划桨，怎么自己往河心走？',2.9);
+    w.caption('老盾','那艘灯船没人划，怎么自己往河心走？',2.7);
     const hold=()=>{ if(b.y<700) b.slip=Math.max(b.slip,.02); };
     for(let t=0;t<3;t+=w.dt) { hold(); yield; }
-    w.caption('小满','船头勾着一条铁链，船上还有人呢！我去把链子砍断。',3.2);
+    w.caption('小满','船上还有人！我去砍断那条链子。',2.6);
     this.asking=k;
     for(let t=0;t<6 && !this.cutBy;t+=w.dt) { hold(); w.player.ink=Math.max(w.player.ink,.5); yield; }
     this.asking=undefined;
@@ -1232,11 +1226,8 @@ export class PagodaBattle implements BossActor {
     w.sfx('lamp',{vol:1}); w.sfx('laser_charge',{vol:.5}); w.music('edict',.6);
     // 灯先往两边找，最后落在人身上。
     w.fork(this.over(7.5,q=>{ this.turnRate=1.1; this.gazeWant=q<.5 ? PI/2+.62*Math.sin(q*12) : Math.atan2(w.player.y-tower.lens.y,w.player.x-tower.lens.x); this.toll=.4*(1-q); }));
-    yield* this.talk([
-      ['锁名塔','船上的人名字都登记了，人和船都归天城。谁让你们把链子砍断的？',3.6],
-      ['小满','你们拿人家的名字去点灯，还好意思问？我家掌门的名字也扣在你这儿吧！',3.8],
-      ['锁名塔','在我这儿。你叫小满是吧，我也给你记上。',2.8],
-    ]);
+    yield* w.wait(1);
+    yield* w.wait(shout(w,'ta-1')+.4);
   }
 
   // ================================================================ 收场
@@ -1289,25 +1280,21 @@ export class PagodaBattle implements BossActor {
         river.wave(tower.bx,tower.by,240,0,.8);
       }
       this.baseGone=w.t;
-      w.caption('小满','这些灯都是名字。大家别急，慢慢认，谁的就跟谁回家！',3.6);
+      shout(w,'ta-end');
       // 船家从下游划过来，灯自己往认得的船上靠。
       const fleet=[-1,1,-1,1].map((side,i)=>{ const b=river.launch(side); b.x=450+side*(i<2?130:290); b.y=1290+i*50; b.state='leave'; b.lamp=.5; return b; });
       for(const b of river.boats) if(!fleet.includes(b)) fleet.push(b);
       this.lanterns.forEach((l,i)=>{ if(i%3) l.home=fleet[i%fleet.length]; });
       yield* run(this.over(3.7,()=>{ for(const b of fleet) { if(b.state==='leave' && b.y<760+Math.abs(b.x-450)*.5) b.state='rest'; b.lamp=Math.min(1.5,b.lamp+w.dt*.3); } }));
-      w.caption('老盾','原契找着了，掌门那一页也在里头，是被人单独压在最底下的。',3.6);
-      yield* run(pause(3.7));
-      w.caption('小满','可是名册上的船，这儿连一半都没有。剩下那些人去哪了？',3.2);
-      yield* run(pause(3.3));
-      w.caption('老盾','都往下游躲了，那边起了大雾，就是蜃住的地方。咱们过去看看。',3.6);
+      w.caption('小满','名字都还给你们，回家吧！',2.4);
+      yield* run(pause(2.6));
+      w.caption('老盾','还差一半的船，都躲进下游的雾里了。',3);
       yield* run(pause(2.9));
     } else {
       yield* run(this.over(1.4,k=>{ this.shown=1-.75*k; tower.roll=.16*smooth(k); }));
       this.scatter(tower.lens.x,tower.lens.y+80,14);
-      w.caption('老盾','灯灭了，它自己缩回雾里去了。名册掉出来几页，先收着。',3.4);
+      w.caption('老盾','灯灭了，它缩回雾里去了。',2.6);
       yield* run(this.over(3.4,k=>{ this.shown=.25*(1-smooth(k)); tower.y=530-300*smooth(k); }));
-      w.caption('小满','剩下的名字我记着呢，等到了天城一块儿要回来。',3);
-      yield* run(pause(2.6));
     }
     yield* run(this.over(1,k=>{ this.curtain=1-smooth(k); }));
     river.dispose(); this.lanterns.length=0;

@@ -306,7 +306,6 @@ export class KunFight implements BossActor {
     this.pops++;
     this.hurtBody(n.side===0?1:[0,.23,.2,.16,.2][body.data.phase]??.2,'拔钉');
     body.data.phase>=2 && w.clearBullets(true);
-    if(n.side!==0) this.say(this.pops);
   }
 
   /** 钉子离开身体。伤口里的光漫开，它松一大口气。 */
@@ -330,12 +329,6 @@ export class KunFight implements BossActor {
     w.journal.hit('counter',amount);
     w.journal.event(label);
     body.hp=Math.max(0,body.hp-amount);
-  }
-
-  private say(n:number) {
-    const {g}=this;
-    if(n===1 && this.body.data.phase===1) g.caption('鲲','这一颗，扎了我一百多年。',3);
-    else if(n===3) g.caption('小满','又下来一颗！你再忍一忍，剩得不多了。',3);
   }
 
   private silence(q:Gun) {

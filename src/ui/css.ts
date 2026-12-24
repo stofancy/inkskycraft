@@ -204,6 +204,12 @@ const RAW = /* css */ `
 .play{position:absolute;overflow:hidden;container-type:size}
 .play>div{position:absolute}
 .fx,.cardl,.warnl,.capl,.boss{inset:0;pointer-events:none}
+.shoutl{position:absolute;inset:0;pointer-events:none;z-index:4;overflow:hidden}
+.shout{position:absolute;left:0;right:0;top:27%;display:flex;flex-direction:column;align-items:center;gap:2u;padding:14u 0 18u;isolation:isolate;color:#fff3da;text-shadow:0 2u 6u #000,0 0 2u #000}
+.shout .ink-brush{position:absolute;inset:-34u -2% -30u;background:url('art/ui/ink-brush-v2.png') center/100% 100% no-repeat;opacity:.86;z-index:-1}
+.shout-who{font-size:23u;letter-spacing:.3em;margin-right:-.3em;color:#f3cf8a}
+.shout-text{font-family:var(--font-title);font-size:66u;font-weight:900;letter-spacing:.06em;line-height:1.15;white-space:nowrap}
+.shout-text .motion-glyph{display:inline-block}
 .scr{inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:calc(var(--u)*1px)}
 .scr.on{pointer-events:auto;}
 .scr.dim{background:radial-gradient(ellipse at center,#100c0ae0 0%,#080505f2 100%)}

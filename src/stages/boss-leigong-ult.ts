@@ -1,5 +1,6 @@
 // 雷公的半血大招，每段一个。规矩和平时一样：雷劈铜，鼓在他身边雷就劈他；打过来的东西能一笔拨回去。
 // 应对得好，大招早早收场，他露出一大段破绽；硬躲过去也行，只是要躲满全程。
+import { shout } from './shouts';
 import type { Co } from '../game/api';
 import { clamp } from '../core/math';
 import { PI, TAU, clamp01, mix, slam, smooth, sweep } from './boss-kit';
@@ -15,6 +16,7 @@ export function *ultimate(b:LeigongBattle):Co {
   w.player.ink=Math.max(w.player.ink,.6);
   b.wantGloom=[0,.5,.35,.55,1][phase];
   w.journal.event('大招 · '+['','追雷','双锤','踢鼓','雷幕'][phase]);
+  shout(w,(['lei-chase','lei-hammer','lei-kick','lei-rain'] as const)[phase-1]);
   yield* phase===1 ? chase(b,u) : phase===2 ? twin(b,u) : phase===3 ? volley(b,u) : curtain(b,u);
   b.ult=undefined; b.web=undefined; b.shade=undefined; b.storm.clear();
   b.wantGloom=gloom; g.rage=0; g.wantPart=0;
@@ -50,7 +52,6 @@ function flinch(b:LeigongBattle,u:Ult) {
 function *chase(b:LeigongBattle,u:Ult):Co {
   const {w,giant:g,storm,beat}=b;
   w.sfx('boss:thunder_charge',{vol:.9,pan:b.pan(g.x)});
-  w.caption('雷公','你爱动我的鼓，那我就多敲几下，看看雷先找着谁。',3);
   yield* b.hold(b.onBeat(1.3*b.warn),(k,t)=>{
     const up=smooth(k*1.6);
     g.walk=0; g.rage=up; g.want.x=mix(g.want.x,450,.05); g.want.y=BASE-10*up; g.want.pitch=-.6*up; g.want.lean=.02*Math.sin(t*26)*k; g.want.yaw=0;
@@ -300,7 +301,6 @@ function *volley(b:LeigongBattle,u:Ult):Co {
 function *curtain(b:LeigongBattle,u:Ult):Co {
   const {w,giant:g,storm,drums}=b, STEP=62;
   w.sfx('boss:cry_leigong',{vol:.95}); w.sfx('boss:thunder_charge',{vol:.8});
-  w.caption('雷公','天上的雷我全叫下来了，这一排排扫过去，你躲得开算你本事。',3.2);
   for(let n=0;n<3 && u.hits<u.need;n++) {
     // 哪边的手举起来，那边的云先亮，雷就从那边过来。第三回两边一起往中间收。
     const both=n===2, s=n%2 ? 1 : -1, wind=b.onBeat((n ? 1.05 : 1.6)*b.warn);

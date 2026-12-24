@@ -120,6 +120,20 @@ export class Motion {
     });
   }
 
+  /** 喊话的字从大到小砸下来，标点不另占一拍。 */
+  shout(el: HTMLElement, text: string) {
+    el.replaceChildren();
+    if (this.reduced) { el.textContent = text; return; }
+    let beat = 0;
+    for (const ch of Array.from(text)) {
+      const span = document.createElement('span');
+      span.className = 'motion-glyph'; span.textContent = ch; el.appendChild(span);
+      this.play(span, [{ opacity: 0, transform: 'scale(2.1) rotate(-5deg)' }, { opacity: 1, transform: 'scale(.94)', offset: .7 }, { opacity: 1, transform: 'none' }],
+        { duration: 190, delay: beat, easing: EASING.cubic }, true);
+      beat += /[，。！？…、]/.test(ch) ? 110 : 62;
+    }
+  }
+
   glyph(el: Element, delay = 0) {
     if (this.reduced) return;
     return this.play(el, [{ opacity: 0, transform: 'translateY(-6px) rotate(-2deg)' }, { opacity: 1, transform: 'none' }],

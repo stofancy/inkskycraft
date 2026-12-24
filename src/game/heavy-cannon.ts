@@ -88,6 +88,7 @@ export class HeavyCannon {
         : [2.74, 3.26, 3.78][level - 1],
     };
     w.audio.sfx('laser_charge', { vol: 0.55 });
+    w.audio.sfx(`shout:cannon-${color}`);
   }
 
   private deal(c: Cast, e: Enemy, amount: number): void {

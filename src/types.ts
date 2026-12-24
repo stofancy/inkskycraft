@@ -283,6 +283,8 @@ export interface GameUI {
   popup(x: number, y: number, text: string, kind: PopupKind, mergeKey?:string): void;
   /** 弹出对话/剧情字幕，duration 秒。 */
   caption(speaker: string, text: string, duration: number): void;
+  /** 战场中央的喊话大字。 */
+  shout?(speaker: string, text: string, duration: number): void;
   /** 角色通讯，duration 秒；省略时为 4 秒。 */
   say(actor: string | DialogueActor, expression: string, text: string, duration?: number): void;
   /** 暂停式立绘剧情对白面板（dev 迁移）。 */
@@ -297,7 +299,7 @@ export interface GameUI {
 export type Sfx =
   | 'shot_red' | 'shot_blue' | 'shot_purple' | 'missile'
   | 'hit' | 'hit_armor' | 'hit_weak' | 'hit_red' | 'hit_blue' | 'hit_purple'
-  | `move:${string}` | `companion:${string}` | `boss:${string}`
+  | `move:${string}` | `companion:${string}` | `boss:${string}` | `shout:${string}` | `grunt:${string}`
   | 'explode_s' | 'explode_m' | 'explode_l' | 'explode_boss'
   | 'graze' | 'item' | 'item_bomb' | 'item_ink' | 'powerup' | 'weapon_change' | 'medal'
   | 'mantra_start' | 'mantra_hit' | 'mantra_finale'

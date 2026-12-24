@@ -1,5 +1,6 @@
 // 鲲。它是活的，被天城用铁链和铜钉压在云底下。打的是城和钉子，把钉子一颗颗拔出来，它就缓过来一点。
 // 四段：破云（跃出、压人、拍尾）、负城（飞过背上躲城炮）、吸海（把碎楼送进它嘴里）、化鹏（拔最后一颗大钉）。
+import { shout } from './shouts';
 import type { Co } from '../game/api';
 import type { EnemyDef } from '../game/enemy';
 import { PK } from '../gl/particles';
@@ -336,6 +337,7 @@ function* inhale(f:KunFight,sec:number,count:number):Co {
   const {w,g}=f, p=w.player, since=w.t;
   f.cut();
   w.sfx('boss:inhale',{vol:1});
+  shout(w,'kun-inhale');
   yield* over(f,.95*g.difficulty.warn,k=>{ gape(f,w.t,smooth(k)); f.suck=.35*k*k; f.throat=k*.8; f.finLift=.5*k; });
   w.sfx('boss:wave',{vol:.8});
   for(let i=0;i<count;i++) f.houses.push({x:i%2?760:140,y:1290+i*150,vx:0,vy:-190,angle:w.rng.range(-.5,.5),spin:(i%2?-1:1)*w.rng.range(.3,.6),size:1.05,seed:w.rng.next(),bornAt:w.t+i*.5,goneAt:Infinity});
@@ -511,7 +513,7 @@ function* opening(f:KunFight):Co {
   g.music(null,1.2);
   f.body.run((function*():Co { while(f.tether) { n.step(w.dt,Math.sin(w.t*3)*.4); f.aim({x:450+90*Math.sin(w.t*.35),yaw:.4+.3*Math.sin(w.t*.3)}); yield; } })());
   yield* over(f,1.3,k=>{ f.show=k; });
-  g.caption('小满','这条铁链从天城一直垂到云底下，绷得这么紧，下面拴着什么？',4);
+  g.caption('小满','这条铁链绷得这么紧，下面拴着什么？',3);
   // 等人自己去拉。六秒没动，它自己就醒了。
   yield* g.until(()=>f.tetherPulled,6);
   const pulled=f.tetherPulled;
@@ -528,10 +530,8 @@ function* opening(f:KunFight):Co {
   g.music('kun',.6);
   yield* breach(f,450,{wind:.6,calm:true});
   const talk=function*(who:string,text:string,sec:number):Co { g.caption(who,text,sec); yield* over(f,sec,()=>hover(f,w.t)); };
-  yield* talk('鲲','疼……别碰那条链子，钉子扎在我身上。',2.9);
-  yield* talk('小满','它是活的！天城这么重，原来一直压在它背上。',2.9);
-  yield* talk('老盾','都压了几百年了，它疼得认不出人，见谁撞谁。',2.8);
-  yield* talk('小满','鲲，我帮你把钉子拔掉。你一翻身，链子就松了，我趁那会儿一笔把它拔出来。',3.4);
+  yield* over(f,shout(w,'kun-1')+.2,()=>hover(f,w.t));
+  yield* talk('小满','天城的钉子，全扎在它身上！我给它拔掉！',3);
 }
 
 /** 大钉一离身，鱼身一片片化成光，两鳍伸开成了翅膀。最后停在大鹏开场的位置上。 */
@@ -546,7 +546,7 @@ function* rebirth(f:KunFight,won:boolean):Co {
   // 拖过了时限，它自己把最后一颗钉子挣断。
   if(!n.out) f.pull(n,w.player.x<450?-.6:.6,-.8);
   for(const q of f.nails) if(!q.out) f.pull(q,q.side,-.4);
-  g.caption('鲲',won?'都拔出来了……我好久没这么轻过。':'我自己来。最后这一颗，我自己挣断它。',3);
+  if(won) shout(w,'kun-end'); else g.caption('鲲','最后这一颗，我自己挣断它。',2.6);
   // 松快下来，慢慢浮平。整条鱼头一回都在画面里。
   const y0=f.pose.y, p0=f.pose.pitch;
   let slid=0;
@@ -555,7 +555,6 @@ function* rebirth(f:KunFight,won:boolean):Co {
     for(let i=0;i<3;i++) { const u=clamp01((k-.12-.13*i)/.58); f.shed[i]=u*u*.6+u*.4; if(u>0 && slid===i) { slid++; w.sfx('boss:wave',{vol:.6,pan:i%2?.5:-.5}); w.fx.shake(.12); } }
     f.aim({x:450,y:mix(y0,450,q),z:0,pitch:mix(p0,.04,q),roll:.1*Math.sin(k*PI*2),curl:.12*Math.sin(k*PI),arch:-.1*Math.sin(k*PI),yaw:0,size:mix(BIG,.9,q),flap:.2,jaw:0}); f.finLift=.25*Math.sin(k*PI); });
   w.sfx('metamorph_wings');
-  g.fork((function*():Co { yield* g.wait(1.7); g.caption('小满','它的鳍变成翅膀了！鲲，你要飞走了吗？',2.8); })());
   // 云海的卷动对齐到大鹏那边的算法，换人时底图不跳。
   const drift=((f.scroll-w.t*46)%1350+1350)%1350-1350;
   f.flow=0;
@@ -579,7 +578,7 @@ function* rebirth(f:KunFight,won:boolean):Co {
   f.morph=1; f.wingBeat=0; f.relief=0; f.houses.length=0;
   const still=(t:number)=>{ f.scroll=w.t*46; f.wingBeat=.02*Math.sin(t*2.7); };
   yield* over(f,.5,(_,t)=>still(t));
-  g.caption('衡天','想飞？你额头上还有我一道令。回去，把他们拦下来。',3);
+  shout(w,'heng-0');
   yield* over(f,.35,(_,t)=>still(t));
   f.decreeAt=w.t;
   yield* over(f,.2,(_,t)=>still(t));
@@ -608,7 +607,7 @@ export const Kun:EnemyDef={
     f.ready=true; f.solid=from!==2;
     if(from<=1) yield* g.phase(e,{hp:1050,time:60},()=>first(f));
     if(from<=2) {
-      if(from<2) { f.nails[1].out||f.pull(f.nails[1],.7,.5); g.caption('小满','城上的炮醒了。我贴着它的背飞过去，把后面的钉子也拔了。',3.4); }
+      if(from<2) { f.nails[1].out||f.pull(f.nails[1],.7,.5); }
       f.dusk=.25;
       yield* sink(f,.6);
       yield* g.phase(e,{hp:2100,time:72},()=>second(f));
@@ -618,12 +617,11 @@ export const Kun:EnemyDef={
     f.dusk=.6;
     if(from<=3) {
       if(from<3) { f.place({x:450,y:520,z:-900,yaw:0,pitch:.3,size:BIG,curl:0,roll:0}); yield* breach(f,450,{wind:.6}); }
-      if(from<=3) g.caption('老盾','它张着嘴，什么都往里吸，连塌下来的楼都敢吞，也不怕噎着。',4);
       yield* g.phase(e,{hp:1700,time:60},()=>third(f));
       for(const q of f.nails) if(!q.out && q.side) q.outAt=w0(f);
     }
     f.dusk=.35; f.suck=0; f.throat=0; f.flow=60;
-    g.caption('小满','就剩脑门上那颗大的了。鲲，你再忍最后这一下。',3.4);
+    g.caption('小满','就剩脑门上那颗大的了，再忍一下！',2.6);
     f.cut();
     yield* over(f,.6,()=>hover(f,f.w.t));
     f.solid=true;

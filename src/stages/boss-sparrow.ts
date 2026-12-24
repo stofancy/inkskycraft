@@ -1,5 +1,6 @@
 // 铜雀。它从关门上剥下来，把铜羽插进地里，每片羽都是一面亮铜镜，光照上去就弹开。
 // 玩家划一下羽，羽就跟着这一笔转过去。放平了，光原路弹回去，先烧断翅膀上的大铜锁，再烫它的胸口。
+import { shout } from './shouts';
 import type { Renderer } from '../gl/renderer';
 import type { ArenaLamp } from '../gl/arena';
 import type { Enemy, EnemyDef } from '../game/enemy';
@@ -627,6 +628,7 @@ export class SparrowBattle implements BossActor {
   private *ray(s: number): Co {
     const { w, beam, rig } = this, p = w.player, warn = w.difficulty.warn;
     this.pose({ flap: -.1, sweep: .3, open: 1, fan: 1, size: 1.55, rate: 2.2, beat: .12, pitch: -.08 });
+    shout(w, 'que-ray');
     w.sfx('boss:hinge', { vol: .7 });
     yield* this.fly(450 - s * 20, 405, .6);
     // 开屏带起一阵风，把那面镜子掀回它要的方向。
@@ -770,6 +772,7 @@ export class SparrowBattle implements BossActor {
   private *furnace(from: number, passes: number): Co {
     const { w, beam, rig } = this, warn = w.difficulty.warn, lo = .42, hi = PI - .42;
     this.pose({ flap: 0, sweep: .4, open: 1, fan: 1, size: 1.65, rate: 2, beat: .1, pitch: -.1 });
+    shout(w, 'que-furnace');
     w.sfx('boss:hinge', { vol: .7 });
     yield* this.fly(450, 415, .55);
     for (const m of this.mirrors()) { m.notch = undefined; m.shake = .5; }
@@ -821,7 +824,6 @@ export class SparrowBattle implements BossActor {
       if (k % 2) yield* this.act(this.recall()); else yield* this.act(this.volley(2));
     }
     if (n === 2) {
-      w.caption('铜雀', '锁叫我把尾巴也张开了，这光连石头都能烧穿！', 3.2);
       yield* this.act(this.recall());
       for (;;) {
         yield* this.act(this.plant(this.pair()));
@@ -836,7 +838,7 @@ export class SparrowBattle implements BossActor {
     }
     if (n === 3) {
       if (!this.slab.on) yield* this.act(this.tear(this.wings[0].locked ? 0 : 1));
-      w.caption('小满', '疼你就喊出来，我快一点。', 2.4);
+      shout(w, 'que-2');
       this.side = this.slab.i ? -1 : 1;
       for (let k = 0; ; k++) {
         yield* this.act(this.charge(k % 2 ? 1 : -1));
@@ -850,7 +852,6 @@ export class SparrowBattle implements BossActor {
     }
     w.music('boss-tongque-2', .6);
     w.sfx('boss:cry_sparrow'); w.fx.flash(.14, [1, .7, .35]);
-    w.caption('铜雀', '珠子太烫了，我全身都烧起来了！', 2.6);
     for (let k = 0; ; k++) {
       const spots = [{ x: 215, y: 800 }, { x: 450, y: 700 }, { x: 685, y: 800 }];
       yield* this.act(this.plant(spots.filter(q => !this.mirrors().some(m => Math.hypot(m.x - q.x, m.y - q.y) < 130))));

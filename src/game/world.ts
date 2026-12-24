@@ -1,4 +1,5 @@
 // 游戏世界：实现关卡接口 G，负责实体更新、碰撞、计分、Boss 阶段、绘制调度。
+import { murmur } from '../stages/shouts';
 import { DIFFS, type DiffCfg, type Difficulty } from '../core/difficulty';
 import type { Input } from '../core/input';
 import { Rng, angleTo, approach, clamp, segDist2 } from '../core/math';
@@ -1365,8 +1366,10 @@ export class World implements G {
   music(id: MusicId | null, fade?: number): void { this.audio.music(id, fade); }
   sfx(id: Sfx, opts?: SoundOptions): void { this.audio.sfx(id, opts); }
   card(title: string, subtitle: string): void { this.ui.stageCard(this.stageIndex, title, subtitle); }
-  caption(speaker: string, text: string, duration = 3.5): void { this.ui.caption(speaker, text, duration); }
-  say(actor: string | DialogueActor, expression: string, text: string, duration = 4): void { if (!this.reply) this.ui.say(actor, expression, text, duration); }
+  caption(speaker: string, text: string, duration = 3.5): void { this.ui.caption(speaker, text, duration); this.murmur(speaker, text); }
+  say(actor: string | DialogueActor, expression: string, text: string, duration = 4): void { if (!this.reply) { this.ui.say(actor, expression, text, duration); this.murmur(typeof actor === 'string' ? actor : actor.name, text); } }
+  /** 字幕出来时说话的人哼一声。 */
+  private murmur(speaker: string, text: string): void { const id = murmur(speaker, text); if (id) this.audio.sfx(id); }
 
   *growthChoice(slot: number): Co {
     if (!this.progression.claimChoice(this.stageIndex, slot)) return;

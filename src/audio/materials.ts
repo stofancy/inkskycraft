@@ -1,5 +1,6 @@
 // 长曲在切换时流式播放，短音和角色语音共用解码缓存。
 import type { MusicId, Sfx } from '../types';
+import { SHOUTS, type ShoutId } from '../stages/shouts';
 
 interface Track { name: string; bpm: number; loop: boolean; dawnInterlude?: boolean }
 export const MUSIC_MAP: Record<MusicId, Track> = {
@@ -42,15 +43,31 @@ export const VOICE_EVENTS: Record<string, string[]> = {
   'line:clear': ['xiaoman-clear'],
   'line:return': ['xiaoman-return'],
   'line:tow': ['worker-tow'],
-  'move:guard': ['xiaoman-guard', 'xiaoman-guard-2'],
-  'move:cut': ['xiaoman-cut', 'xiaoman-cut-2'],
-  'move:dash': ['xiaoman-dash', 'xiaoman-dash-2'],
+  'move:guard': ['xiaoman-guard', 'hey'],
+  'move:cut': ['xiaoman-cut', 'hey'],
+  'move:dash': ['xiaoman-dash', 'hey'],
   'move:assist': ['xiaoman-assist'],
-  'move:counter': ['xiaoman-counter', 'xiaoman-counter-2'],
+  'move:counter': ['xiaoman-counter', 'hey'],
   'companion:chiyan': ['chiyan-attack', 'chiyan-hit'],
   'companion:laodun': ['laodun-shield', 'laodun-block'],
   'companion:moyuan': ['moyuan-bind'],
   'companion:suanpan': ['suanpan-supply', 'suanpan-buff'],
+  // 三色大招先喊全名，下一次只喊两个字，轮着来。
+  'shout:ult-red': ['ult-red', 'ult-red-short'],
+  'shout:ult-blue': ['ult-blue', 'ult-blue-short'],
+  'shout:ult-purple': ['ult-purple', 'ult-purple-short'],
+  'shout:cannon-red': ['cannon-red'],
+  'shout:cannon-blue': ['cannon-blue'],
+  'shout:cannon-purple': ['cannon-purple'],
+  'shout:deathbomb': ['deathbomb'],
+  'grunt:xiaoman-hey': ['hey', 'laugh'], 'grunt:xiaoman-huh': ['huh'], 'grunt:xiaoman-hm': ['hm'],
+  'grunt:chiyan-hey': ['grunt-chiyan-hey'], 'grunt:chiyan-hm': ['grunt-chiyan-hm'],
+  'grunt:laodun-hey': ['grunt-laodun-hey'], 'grunt:laodun-huh': ['grunt-laodun-huh'], 'grunt:laodun-hm': ['grunt-laodun-hm'],
+  'grunt:moyuan-hey': ['grunt-moyuan-hey'], 'grunt:moyuan-huh': ['grunt-moyuan-huh'], 'grunt:moyuan-hm': ['grunt-moyuan-hm'],
+  'grunt:suanpan-hey': ['grunt-suanpan-hey'], 'grunt:suanpan-huh': ['grunt-suanpan-huh'],
+  'grunt:zhangmen-hey': ['grunt-zhangmen-hey'], 'grunt:zhangmen-hm': ['grunt-zhangmen-hm'],
+  'grunt:gongtou-hey': ['grunt-gongtou-hey'],
+  ...Object.fromEntries((Object.keys(SHOUTS) as ShoutId[]).map(id => [`shout:${id}`, [id]])),
 };
 
 export const TAKES = {
@@ -75,7 +92,7 @@ export const TAKES = {
 
 export type Clip = keyof typeof TAKES;
 // 同一个出招事件可以同时带动作声和配音。只给有独立拟音的事件登记实录。
-export type Effect = Exclude<Sfx, `move:${string}` | `companion:${string}` | `boss:${string}` | `line:${string}`>
+export type Effect = Exclude<Sfx, `move:${string}` | `companion:${string}` | `boss:${string}` | `line:${string}` | `shout:${string}` | `grunt:${string}`>
   | 'move:dash' | 'move:cut' | 'move:guard' | 'move:counter' | 'move:assist' | 'move:deathbomb' | 'move:paper_decoy'
   | 'boss:cloud_tow' | 'boss:boat_free' | 'boss:light_street' | 'boss:bridge_break' | 'boss:bridge_splash'
   | 'boss:join_wings' | 'boss:return_names' | 'boss:bind_sky'
@@ -131,5 +148,5 @@ export const TAKE_IDS = Object.fromEntries(Object.entries(TAKES).map(([key, coun
   [key, Array.from({ length: count }, (_, i) => `${key}_${i + 1}`)])) as Record<Clip, string[]>;
 export const SFX_MATERIALS = [
   ...Object.values(TAKE_IDS).flat().map(id => ({ id, url: `audio/sfx/organic/${id}.ogg`, bus: 'sfx' as const })),
-  ...Object.values(VOICE_EVENTS).flat().map(id => ({ id, url: `audio/voice/${id}.ogg`, bus: 'voice' as const })),
+  ...[...new Set(Object.values(VOICE_EVENTS).flat())].map(id => ({ id, url: `audio/voice/${id}.ogg`, bus: 'voice' as const })),
 ];

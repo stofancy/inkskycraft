@@ -1,4 +1,5 @@
 // 铜雀关的大门：两扇会往里开的铜门、门上的铜绿，以及铜雀从门上剥下来、最后把门推开这两场戏。
+import { shout } from './shouts';
 import type { Renderer } from '../gl/renderer';
 import type { Co } from '../game/api';
 import { RELIEF } from '../art/bosses/sparrow';
@@ -97,9 +98,8 @@ export function* awaken(b: SparrowBattle): Co {
   w.music(null, 1.2);
   w.sfx('boss:hinge', { vol: .4 });
   const lines: [string, string, number][] = [
-    ['小满', '铜雀关到了。门上这只铜鸟，胸口空着的洞跟龙珠一样大。', 3.3],
-    ['掌门', '小满，把珠子收好。这道门是我下令锁的，今天谁也不能过。', 3.4],
-    ['小满', '师父，后面还有好几船人等着过关呢，我得把门打开。', 3.1],
+    ['掌门', '小满，这道门是我锁的，谁也不能过。', 2.8],
+    ['小满', '师父，后面还有好几船人呢！', 2.2],
   ];
   let begin = w.t, line = 0, next = begin + 1.3, flown = 0;
   let seen = w.brush.released, hold = -1;
@@ -150,11 +150,6 @@ export function* awaken(b: SparrowBattle): Co {
   pearl.show = 0;
   slam(w, RELIEF.x, RELIEF.y, .42, { dirY: -1, sound: 'boss:bronze', color: [1.8, 1.3, .4] });
   w.sfx('boss:hinge');
-  const cry: [string, string, number][] = [
-    ['铜雀', '快躲开！我翅膀上还挂着掌门的两把锁，锁不开，我就停不下来！', 3.6],
-    ['小满', '你忍着点，我来把那两把锁弄断。', 2.6],
-  ];
-  line = 0; next = begin + 1.5;
   for (;;) {
     const t = w.t - begin, dt = w.dt, free = smooth((t - 3.35) / .5);
     if (t < 3.2) pinned(rig, gate.drop);
@@ -204,8 +199,8 @@ export function* awaken(b: SparrowBattle): Co {
     }
     if (beatAt(4.3, t, dt)) w.sfx('boss:wingbeat', { vol: .8 });
     rig.update(dt);
-    if (line < cry.length && w.t >= next) { const l = cry[line++]; w.caption(...l); next = w.t + l[2] + .1; }
-    if (t > 5.75 && line === cry.length && w.t >= next - .8) break;
+    if (beatAt(3.6, t, dt)) shout(w, 'que-1');
+    if (t > 5.75) break;
     yield;
   }
   gate.show = 0;
@@ -218,16 +213,11 @@ export function* openGate(b: SparrowBattle, won: boolean): Co {
   b.e.data.action = won ? '铜锁熔断' : '令火烧尽';
   const begin = w.t, from = { x: rig.x, y: rig.y };
   const lines: [string, string, number][] = won ? [
-    ['铜雀', '锁断了，我的翅膀又听我自己的了。小满，谢谢你。', 3],
-    ['小满', '疼不疼？等我回来，请赤燕给你修翅膀。', 2.6],
-    ['铜雀', '不急。门我来推，你叫后面的船都跟上。', 2.8],
-    ['铜雀', '这根羽毛你带着，往后的路黑，它能照着光。', 3],
+    ['铜雀', '门我来推。羽毛你带着，路上照亮。', 3],
   ] : [
-    ['铜雀', '珠子里的火烧完了，我也打不动了，你们趁现在过去吧。', 3.2],
-    ['小满', '那你怎么跟掌门交代？', 2],
-    ['铜雀', '我就说没拦住。这根羽毛你带着，路上黑，能照个亮。', 3.2],
+    ['铜雀', '火烧完了，你们过去吧。羽毛带着，路上照亮。', 3.4],
   ];
-  let line = 0, next = begin + .8;
+  let line = 0, next = begin + (won ? 3.4 : 1.2);
   for (const i of [0, 1]) {
     const k = rig.wings[i];
     if (!k.locked || !k.on) continue;
@@ -247,6 +237,7 @@ export function* openGate(b: SparrowBattle, won: boolean): Co {
   for (;;) {
     const t = w.t - begin, dt = w.dt, fall = smooth(t / .9), back = smooth((t - 1.6) / 1.6);
     b.calm = smooth(t / 1.4);
+    if (won && beatAt(.7, t, dt)) shout(w, 'que-end');
     rig.heat *= Math.exp(-dt * 1.6); rig.flash *= Math.exp(-dt * 5);
     rig.pearlHeat = .3 + .2 * Math.sin(t * 3); rig.tint = [1, 1, 1];
     // 先往下一沉，扇两下稳住；门从远处迎上来。
