@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>试听对比</title>
+<style>
+:root{color-scheme:dark;--bg:#15181a;--card:#1e2326;--line:#343b3f;--ink:#e8e6df;--dim:#9aa39f;--go:#4fb6a0;--no:#d0614c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:12px 20px;display:flex;gap:8px 18px;align-items:center;flex-wrap:wrap}
+h1{font-size:18px;margin:0}header .sp{flex:1}label{cursor:pointer;user-select:none}main{max-width:1080px;margin:0 auto;padding:18px 20px 80px}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:0 0 14px}
+section.on{border-color:var(--go)}section.done h2::after{content:" 已选";color:var(--go);font-size:13px;font-weight:400}
+h2{font-size:16px;margin:0}p{margin:2px 0 10px;color:var(--dim)}
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.it{border:1px solid var(--line);border-radius:6px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.it.play{border-color:var(--ink)}.it.yes{border-color:var(--go);background:#1d302c}.it.no{opacity:.5}
+.it img,.it video{width:100%;border-radius:4px;background:#000}
+button{font:inherit;color:inherit;background:#2a3134;border:1px solid var(--line);border-radius:5px;padding:6px 10px;cursor:pointer;min-height:36px}
+button:hover{border-color:var(--dim)}button:focus-visible{outline:2px solid var(--go)}
+.big{text-align:left;overflow-wrap:anywhere}.row{display:flex;gap:6px}.row button{flex:1}.yes .y{background:var(--go);color:#0c1a17}.no .n{background:var(--no);color:#fff}
+.tail{display:flex;gap:10px;margin-top:10px}.tail input{flex:1;min-width:0;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:6px 10px}
+.bar{height:3px;background:var(--line);border-radius:2px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--go)}
+</style></head><body>
+<header><h1 id="t"></h1><span id="n"></span><span class="sp"></span>
+<label><input type="checkbox" id="blind"> 盲听（藏名字、打乱顺序）</label><label>音量 <input type="range" id="vol" min="0" max="1" step=".05" value=".8"></label><span id="s"></span></header>
+<main id="m"></main>
+<script type="module">
+const $=i=>document.getElementById(i), {title,note,groups,saved}=await (await fetch('data')).json();
+const v=saved.groups??{}; document.title=$('t').textContent=title; $('blind').checked=!!saved.blind;
+const kind=f=>/\.(png|jpe?g|webp|gif|avif)$/i.test(f)?'img':/\.(mp4|webm|mov)$/i.test(f)?'video':'audio';
+let now,stop=()=>{},timer;
+const el=(tag,cls,text)=>{const e=document.createElement(tag); if(cls)e.className=cls; if(text!==undefined)e.textContent=text; return e;};
+function save(){
+  $('n').textContent=`已选 ${groups.filter(g=>Object.values(v[g.id]?.pick??{}).includes('yes')).length} / ${groups.length} 组`;
+  $('s').textContent='…'; clearTimeout(timer);
+  timer=setTimeout(async()=>{ try{ const r=await fetch('save',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({blind:$('blind').checked,groups:v})}); $('s').textContent=r.ok?'已保存':'没存上'; }catch{ $('s').textContent='没存上，服务停了'; } },250);
+}
+function draw(){
+  stop(); $('m').replaceChildren(); if(note) $('m').append(el('p','',note));
+  for(const g of groups){
+    const s=el('section'); s.dataset.id=g.id; s.append(el('h2','',g.title??g.id),el('p','',g.note??''));
+    const box=el('div','items'), r=v[g.id]??={pick:{},say:''};
+    // 盲听的次序按文件名算，刷新后不变。
+    const hash=x=>[...x].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261);
+    const list=$('blind').checked?[...g.items].sort((a,b)=>hash(a.file)-hash(b.file)):g.items;
+    const mark=()=>{ [...box.children].forEach((c,i)=>{const p=r.pick[list[i].file]; c.classList.toggle('yes',p==='yes'); c.classList.toggle('no',p==='no');}); s.classList.toggle('done',Object.values(r.pick).includes('yes')); };
+    list.forEach((it,i)=>{
+      const c=el('div','it'), k=kind(it.file), src='file/'+it.file.split('/').map(encodeURIComponent).join('/');
+      const name=`${i+1}　${$('blind').checked?'甲乙丙丁戊己庚辛壬癸'[i]??i+1:it.label??it.file}`;
+      if(k==='audio'){
+        const b=el('button','big','▶ '+name), bar=el('div','bar'), fill=el('i'); bar.append(fill);
+        b.onclick=()=>{ const same=now===b; stop(); if(same) return; const a=new Audio(src); a.volume=+$('vol').value; now=b; c.classList.add('play'); s.classList.add('on');
+          const tick=()=>{ if(now!==b) return; fill.style.width=100*a.currentTime/(a.duration||1)+'%'; requestAnimationFrame(tick); };
+          stop=()=>{ a.pause(); now=undefined; stop=()=>{}; c.classList.remove('play'); s.classList.remove('on'); fill.style.width=0; };
+          a.onended=()=>now===b&&stop(); a.onerror=()=>{ b.textContent='放不出来 '+it.file; }; a.play(); tick(); };
+        c.append(b,bar);
+      } else { const x=el(k); x.src=src; if(k==='video'){x.controls=true;x.loop=true;} else x.onclick=()=>open(src); c.append(x,el('div','',name)); }
+      const row=el('div','row');
+      for(const [w,t,cls] of [['yes','就用它','y'],['no','不行','n']]) { const b=el('button',cls,t); b.onclick=()=>{ if(r.pick[it.file]===w) delete r.pick[it.file]; else r.pick[it.file]=w; mark(); save(); }; row.append(b); }
+      c.append(row); box.append(c);
+    });
+    const tail=el('div','tail'), say=el('input'); say.placeholder='意见，比如：太闷、再凶一点'; say.value=r.say??''; say.oninput=()=>{ r.say=say.value; save(); }; tail.append(say);
+    s.append(box,tail); $('m').append(s); mark();
+  }
+}
+$('blind').onchange=()=>{ draw(); save(); };
+// 数字键播放鼠标所在的那一组。
+let over; $('m').onmouseover=e=>{ over=e.target.closest('section')??over; };
+onkeydown=e=>{ if(e.target.tagName==='INPUT'&&e.target.type==='text') return; if(e.key===' ') { e.preventDefault(); stop(); } const n=+e.key; if(n&&over) over.querySelectorAll('.big')[n-1]?.click(); };
+draw(); save();
+</script></body></html>
