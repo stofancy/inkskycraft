@@ -1182,7 +1182,7 @@ export class LeigongBattle implements BossActor {
       ?? pool.sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y))[0];
     if(!d) return;
     // 从鼓心偏后一点起笔，往哪推都先碰着它。
-    return [clamp(d.x+(left?40:-40)*Math.abs(Math.sign(w.input.axisX)),12,888),clamp(d.y-40*Math.sign(w.input.axisY),12,1188)];
+    return [clamp(d.x+(left?40:-40)*Math.abs(Math.sign(w.brush.aim.x)),12,888),clamp(d.y-40*Math.sign(w.brush.aim.y),12,1188)];
   }
 
   /** 笔正扫过的鼓，亮一圈告诉玩家推得动。 */

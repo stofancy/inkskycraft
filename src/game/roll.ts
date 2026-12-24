@@ -89,7 +89,8 @@ export class Roll {
       this.traveled = this.gained = this.trailClock = this.trailCount = 0;
       this.w.fx.emitHigh({ x: p.x, y: p.y, life: 0.1, size: 50, sizeEnd: 50, r: 1, g: 1, b: 1, a: 0.8, kind: PK.Ring });
       this.seen.clear();
-      const x = inp.axisX, y = inp.axisY, m = Math.hypot(x, y);
+      // 拖动飞行时手指可能刚停住，沿用最后拖动的方向。
+      const { x, y } = inp.heading ?? { x: inp.axisX, y: inp.axisY }, m = Math.hypot(x, y);
       this.dx = m ? x / m : 0;
       this.dy = m ? y / m : 0;
       this.turn = Math.sign(Math.abs(this.dx) > .1 ? this.dx : p.bank) || this.turn;

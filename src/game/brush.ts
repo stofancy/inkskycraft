@@ -61,9 +61,15 @@ export class Brush {
     this.paths = new BrushPaths(w);
   }
 
-  /** 玩家移动先于笔迹更新，按下的首帧也要把方向交给画笔。 */
+  /** 笔尖的方向。双摇杆手柄用右摇杆，其他情况借用飞行方向。 */
+  get aim(): { readonly x: number; readonly y: number } {
+    const inp = this.w.input;
+    return inp.pen ?? { x: inp.axisX, y: inp.axisY };
+  }
+
+  /** 玩家移动先于笔迹更新，按下的首帧也要把方向交给画笔。右摇杆和指针运笔时照常飞行。 */
   get steering(): boolean {
-    return this.pointer === null && (this.active || (this.requested() && this.canStart()));
+    return this.pointer === null && !this.w.input.pen && (this.active || (this.requested() && this.canStart()));
   }
 
   private get timeLeft() {
@@ -103,22 +109,22 @@ export class Brush {
 
   // 首笔与场上范本相同，反推摇杆可从另一端落笔。
   private penOrigin(): [number, number, number?] {
-    const { trial, bridge, player, input, enemies } = this.w;
-    const left = input.axisX < 0;
-    if (this.active && this.intercept && Math.abs(input.axisX)>Math.abs(input.axisY)) {
+    const { trial, bridge, player, enemies } = this.w, aim = this.aim;
+    const left = aim.x < 0;
+    if (this.active && this.intercept && Math.abs(aim.x)>Math.abs(aim.y)) {
       return [this.intercept[left?1:0],this.intercept[2]];
     }
     this.intercept=undefined;
     const lane=this.w.reply?.line;
     if (lane) return [lane[left?1:0],lane[2]];
     const order=this.w.nine?.order;
-    if (order && !input.axisX && !input.axisY) return [order.x, order.y-order.r, order.r];
+    if (order && !aim.x && !aim.y) return [order.x, order.y-order.r, order.r];
     if (trial?.kind === 'bridge' || (bridge && bridge.plan.resolved < 0)) {
       return [BANKS[left ? 1 : 0], DECK];
     }
     if (trial?.kind === 'cut') {
-      const len = Math.hypot(input.axisX, input.axisY);
-      return len ? [trial.x - input.axisX * 175 / len, trial.y - input.axisY * 175 / len] : [trial.x, trial.y + 175];
+      const len = Math.hypot(aim.x, aim.y);
+      return len ? [trial.x - aim.x * 175 / len, trial.y - aim.y * 175 / len] : [trial.x, trial.y + 175];
     }
     if (trial) return [trial.x, trial.y - 135, 135];
     const lamp = this.w.race?.penOrigin(left);
@@ -131,6 +137,7 @@ export class Brush {
       const x = (path.x0 + path.x) / 2 + (left ? 155 : -155);
       return [clamp(x, 20, PLAY_W - 20), (path.y0 + path.y) / 2];
     }
+    const ring = !!this.w.input.pen && !aim.x && !aim.y;
     for (const e of enemies) {
       if (e.dead) continue;
       const d = e.data;
@@ -141,7 +148,8 @@ export class Brush {
       const pen = d.cue === 'paper' && (d.paperPen ?? d.pillarPen ?? d.perchPen);
       if (pen) return pen(left);
       const own = (d.actor as BossActor | undefined)?.pen?.(left);
-      if (own) return own;
+      // 首领战里单按 RT，圈住自己身边的弹；推着右摇杆才去动机关。
+      if (own && (own.length > 2 || !ring)) return own;
       if (d.cue === 'firstArt') return firstArtOrigin(this.w, left);
       if (d.cue === 'convoy' && d.axle) return [left ? d.axle.right : d.axle.left, d.axle.y];
       if (d.cue === 'gate') {
@@ -149,7 +157,7 @@ export class Brush {
         const x = other && (left ? other.x > e.x : other.x < e.x) ? other.x : e.x;
         return [x + (left ? 72 : -72), e.y];
       }
-      if (d.cue === 'rope') return [(e.x + d.boatX) / 2, e.y + (input.axisY < 0 ? 135 : -135)];
+      if (d.cue === 'rope') return [(e.x + d.boatX) / 2, e.y + (aim.y < 0 ? 135 : -135)];
       if (d.cue === 'riverSeal') return [e.x, e.y - 100, 100];
       if (d.cue === 'pursuit' && !d.boarding) {
         // 两只追兵从左右向中间收网，先清掉一只也能从另一只外沿起笔。
@@ -161,12 +169,36 @@ export class Brush {
       if (d.storm === 'link') return [d.lines[left ? 1 : 0], e.y];
       if (d.storm === 'seal') return [e.x, e.y - 100, 100];
     }
-    if (!this.active && !input.axisX && !input.axisY && !this.w.fightingBoss &&
+    if (!this.active && !aim.x && !aim.y && !this.w.fightingBoss &&
         !this.w.reply && !this.w.race && !this.w.nine && !bridge) {
       this.intercept=this.incomingLine();
       if (this.intercept) return [this.intercept[0],this.intercept[2]];
     }
-    return [player.x, player.y];
+    return this.w.input.pen ? this.stickOrigin(ring) : [player.x, player.y];
+  }
+
+  /** 手柄没有光标。推摇杆时把笔放到目标背后，往哪推就从它身上划过去；单按 RT 则沿一圈走笔。 */
+  private stickOrigin(ring: boolean): [number, number, number?] {
+    const { player: p, enemies, bullets } = this.w, { x: dx, y: dy } = this.aim;
+    if (ring && this.w.fightingBoss) return [p.x, Math.max(20, p.y - 130), 130];
+    // 弹已经到跟前时横推，墨墙横在机头前面。
+    if (!ring && Math.abs(dx) > Math.abs(dy) * 1.5 && bullets.list.some(b => !b.dead && !b.hard && !b.warning &&
+        b.y < p.y && (b.x - p.x) ** 2 + (b.y - p.y) ** 2 < 210 ** 2)) {
+      return [clamp(p.x - Math.sign(dx) * 125, 12, PLAY_W - 12), Math.max(20, p.y - 85)];
+    }
+    let target: Enemy | undefined, best = Infinity;
+    for (const e of enemies) {
+      if (!this.w.targetable(e) || e.y < 20 || e.y > PLAY_H - 40 || e.x < 0 || e.x > PLAY_W) continue;
+      const d = dist2(e.x, e.y, p.x, p.y);
+      if (d < best) { best = d; target = e; }
+    }
+    if (!target) return [p.x, p.y];
+    if (ring) {
+      const r = clamp(target.radius + 60, 95, 150);
+      return [target.x, Math.max(20, target.y - r), r];
+    }
+    const m = Math.hypot(dx, dy), back = Math.min(120, target.radius + 60);
+    return [clamp(target.x - dx / m * back, 12, PLAY_W - 12), clamp(target.y - dy / m * back, 20, PLAY_H - 12)];
   }
 
   get tracing(): boolean {
@@ -181,7 +213,7 @@ export class Brush {
         if (this.canStart()) {
           inp.consume?.('brush');
           this.start(...this.penOrigin());
-          this.awaitingDirection = !inp.axisX && !inp.axisY;
+          this.awaitingDirection = !this.aim.x && !this.aim.y;
         } else if (p.alive && inp.pressed('brush')) {
           w.audio.sfx('menu_back', { vol: 0.5 });
         }
@@ -190,8 +222,9 @@ export class Brush {
     if (this.active) {
       this.t += realDt;
       if (this.pointer === null && inp.down('brush')) {
+        const aim = this.aim;
         // 先按住 C 或扳机时只预览默认端点。第一次推方向再定起点，不补一条跨屏笔迹。
-        if (this.awaitingDirection && (inp.axisX || inp.axisY)) {
+        if (this.awaitingDirection && (aim.x || aim.y)) {
           this.awaitingDirection = false;
           if (this.pts.length === 2) {
             const [x, y] = this.penOrigin();
@@ -206,9 +239,9 @@ export class Brush {
           this.nibX = this.pts[0] + Math.sin(a) * radius;
           this.nibY = this.pts[1] + (1 - Math.cos(a)) * radius;
         } else {
-          const step = (inp.down('focus') ? 260 : 700) * realDt;
-          this.nibX = clamp(this.nibX + inp.axisX * step, 8, PLAY_W - 8);
-          this.nibY = clamp(this.nibY + inp.axisY * step, 8, PLAY_H - 8);
+          const step = (inp.down('focus') ? 260 : inp.pen ? 900 : 700) * realDt;
+          this.nibX = clamp(this.nibX + aim.x * step, 8, PLAY_W - 8);
+          this.nibY = clamp(this.nibY + aim.y * step, 8, PLAY_H - 8);
         }
         this.append(this.nibX, this.nibY, realDt);
       }

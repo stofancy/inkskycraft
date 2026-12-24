@@ -112,7 +112,7 @@ export class MoveSystem {
       !w.trial && !w.inheriting && !w.awaitingSeal && !w.stageSealed && !w.transforming;
   }
 
-  private commandMove(): ActiveMove {
+  private commandMove(fallback: ActiveMove): ActiveMove {
     const move = SORTED_MOVES.find(m => this.buffer.matches(m, this.time));
     // 连推半圈是合击。向左躲弹、回中停顿后另起的 ↓↘→ 是破阵，不能多扣 13% 墨。
     if (move?.id === 'assist' && this.buffer.matches(CUT, this.time)) {
@@ -123,7 +123,7 @@ export class MoveSystem {
         break;
       }
     }
-    return move ?? GUARD;
+    return move ?? fallback;
   }
 
   update(realDt: number, dt = realDt): void {
@@ -218,7 +218,9 @@ export class MoveSystem {
     if (press && !input.pressed('guard')) {
       const key = input.movePick?.();
       const quick = quickMoveFor(key?.id ?? this.quickChoice, input.device);
-      move = quick ?? this.commandMove();
+      // 手柄和触屏的招式键兼管护身：弹到身边就反弹，否则出招。键盘仍由 E 单独护身。
+      const both = input.device === 'touch' ? !!quick : input.device === 'gamepad' && this.quickChoice === 'auto';
+      if (!both || !this.guardOpportunity) move = quick ?? this.commandMove(both ? CUT : GUARD);
       // 搓招 ↑ → 的末方向只用于识别指令，沿用向前冲。单键则跟随按键或摇杆。
       if (quick?.id === 'dash') aim = key && (key.axisX || key.axisY) ? key : input;
     }

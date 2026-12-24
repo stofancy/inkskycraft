@@ -264,7 +264,7 @@ export class Player {
       const sp = steering ? 0 : (this.focus ? 200 : 420) * (w.skills.boosted ? 1.2 : 1);
       this.x = clamp(this.x + inp.axisX * sp * realDt, 26, PLAY_W - 26);
       this.y = clamp(this.y + inp.axisY * sp * realDt, 50, PLAY_H - 36);
-      this.bank = approach(this.bank, steering ? 0 : inp.axisX, 11, realDt);
+      this.bank = approach(this.bank, steering ? 0 : clamp(inp.axisX, -1, 1), 11, realDt);
       // 选择友印和鲲鹏交接期间没有攻击目标。离场前按下的键也不留给下一段。
       if ((w.bombBlocked && !w.trial && !w.bridge) && inp.pressed('bomb')) inp.consume('bomb');
       if (!w.bombBlocked && !w.bombLocked && !w.r.mantraLoading && (inp.pressed('bomb') || (inp.buffered?.('bomb', 120) && this.bombT <= 0 && !w.brush.active))) {
@@ -323,7 +323,7 @@ export class Player {
     if (w.progression.has('B1') && this.weapon === 'blue' && this.focus) {
       // 留两三帧让轻点也能扫过邻道，然后自动回正，躲弹时不用松集中。
       if (Math.abs(w.input.axisX) > .1 && !w.brush.steering) {
-        this.beamTilt = w.input.axisX * .16;
+        this.beamTilt = clamp(w.input.axisX, -1, 1) * .16;
         this.steerHold = .08;
       } else if ((this.steerHold -= dt) <= 0) {
         this.beamTilt = approach(this.beamTilt, 0, 22, dt);

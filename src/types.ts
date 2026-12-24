@@ -13,7 +13,7 @@ export type MoveId = 'guard' | 'cut' | 'dash' | 'assist' | 'counter';
 export type Action =
   | 'up' | 'down' | 'left' | 'right'
   | 'shoot' | 'bomb' | 'brush' | 'focus' | 'weapon' | 'move' | 'guard' | 'roll'
-  | 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5'
+  | 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5' | 'skill'
   | 'pause' | 'confirm' | 'back';
 
 export interface InputState {
@@ -23,9 +23,13 @@ export interface InputState {
   pressed(a: Action): boolean;
   /** 可选：消费输入缓冲。 */
   consume?(a: Action): void;
-  /** 模拟摇杆或方向键合成的轴，-1..1。 */
+  /** 模拟摇杆或方向键合成的轴，-1..1。触屏拖动跟手时可以超过 1。 */
   readonly axisX: number;
   readonly axisY: number;
+  /** 双摇杆手柄的笔尖方向，由右摇杆给出。有它时左摇杆只管飞行；没有时执笔借用飞行方向。 */
+  readonly pen?: { readonly x: number; readonly y: number };
+  /** 触屏刚才往哪边拖。手指停住后短暂保留，供闪避和突进取方向。 */
+  readonly heading?: { readonly x: number; readonly y: number };
   /** 最近一次使用的设备，用于 UI 显示按键提示。 */
   readonly device: 'keyboard' | 'gamepad' | 'touch';
 }
@@ -153,6 +157,8 @@ export interface SkillSlot {
   cooldown: number;
   cooldownMax: number;
   ready: boolean;
+  /** 手柄和触屏的「绝技」键下一个放它。 */
+  next: boolean;
   visible: boolean;
   active: number;
   value?: string;

@@ -411,7 +411,7 @@ export class Game implements UIEvents {
 
   private moveCards() {
     return [
-      ...ACTIVE_MOVES.map((m) => ({ name: `主动 · ${m.name}`, input: `${m.input} + F / U（手柄 R3）`, effect: `${m.effect} · 冷却 ${m.cooldown} 秒`, window: m.window, cost: m.cost })),
+      ...ACTIVE_MOVES.map((m) => ({ name: `主动 · ${m.name}`, input: `${m.input} + F / U（手柄 X）`, effect: `${m.effect} · 冷却 ${m.cooldown} 秒`, window: m.window, cost: m.cost })),
       ...this.world.combos.moves.map((m) => ({
         name: `被动 · ${m.name}` + (m.talent && !this.world.progression.has(m.talent) ? ' · 天赋' : ''),
         input: m.description.split('：')[0],

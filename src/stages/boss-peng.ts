@@ -242,9 +242,9 @@ class PengBattle implements BossActor {
   }
 
   pen(left:boolean):[number,number]|undefined {
-    const {w,rig}=this, i=w.input;
+    const {w,rig}=this;
     // 起笔点落在目标背后，玩家往哪推，笔就从它身上穿过去。往哪推由玩家定。
-    let dx=i.axisX, dy=i.axisY;
+    let {x:dx,y:dy}=w.brush.aim;
     if(Math.hypot(dx,dy)<.1) { dx=left?-1:1; dy=-.4; }
     const l=Math.hypot(dx,dy), from=(x:number,y:number,back:number):[number,number]=>
       [inside(x-dx/l*back,20,880),inside(y-dy/l*back,40,1160)];

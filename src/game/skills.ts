@@ -23,6 +23,9 @@ export const SKILL_RULES = {
   bilei: { name: '雷池', key: 'B', action: 'skill5' as Action, cooldown: 14, duration: 3 },
 } as const;
 
+/** 手柄和触屏只有一个「绝技」键，按这个顺序放第一个就绪的。先攻后守，连按能全放出来。 */
+const ONE_KEY: readonly SkillId[] = ['zhongpao', 'chaifa', 'shenying', 'tishen', 'bilei'];
+
 export function filterSkills(value: unknown): SkillId[] {
   return Array.isArray(value) ? [...new Set(value.filter((id): id is SkillId => SKILL_IDS.includes(id)))] : [];
 }
@@ -80,7 +83,7 @@ export class Skills {
   private readiness = new Map<SkillId, boolean>();
   private readonly slotsCache: SkillSlot[] = SKILL_IDS.map(id => ({
     id, name: SKILL_RULES[id].name, key: SKILL_RULES[id].key, icon: publicURL(`art/icons/skills/${id}.png`),
-    cooldown: 0, cooldownMax: SKILL_RULES[id].cooldown, ready: false, visible: false, active: 0,
+    cooldown: 0, cooldownMax: SKILL_RULES[id].cooldown, ready: false, next: false, visible: false, active: 0,
   }));
 
   get mirrorPosition() {
@@ -175,6 +178,9 @@ export class Skills {
         const act = SKILL_RULES[id].action;
         const trig = inp.buffered ? inp.buffered(act) : inp.pressed(act);
         if (trig && this.use(id)) inp.consume?.(act);
+      }
+      if (inp.buffered ? inp.buffered('skill') : inp.pressed('skill')) {
+        if (ONE_KEY.some(id => this.use(id))) inp.consume?.('skill');
       }
     }
     for (const slot of this.slots()) {
@@ -421,7 +427,12 @@ export class Skills {
       slot.active = id === 'chaifa' ? this.boostLeft : id === 'shenying' ? this.mirrorLeft : id === 'bilei' ? this.shieldLeft : 0;
       slot.value = id === 'zhongpao' ? `${this.cannonCharges}/${this.cannonMaxCharges} 发` : undefined;
       slot.fill = id === 'zhongpao' ? 1 - this.cooldowns.zhongpao / SKILL_RULES.zhongpao.cooldown : undefined;
+      slot.next = false;
     }
+    // 都没好时标出最快转好的那个。
+    const wait = (id: SkillId) => { const s = out[SKILL_IDS.indexOf(id)]; return s.ready ? 0 : s.cooldown || .01; };
+    const next = ONE_KEY.filter(id => this.unlocked.has(id)).reduce<SkillId | undefined>((a, b) => a && wait(a) <= wait(b) ? a : b, undefined);
+    if (next) out[SKILL_IDS.indexOf(next)].next = true;
     return out;
   }
 
