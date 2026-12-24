@@ -211,6 +211,8 @@ export class Relief {
   private readonly inserts:{at:number; draw:()=>void}[]=[];
   private first3d=0;
   private end3d=0;
+  private below=0;
+  private sent=false;
   constructor(private gl:GL, readonly atlas:Atlas, private depth:DepthTarget) {
     this.prog=new Program(gl,VS,FS);
     this.vao=gl.createVertexArray()!;
@@ -237,6 +239,17 @@ export class Relief {
 
   /** 画到这里时换别的着色器画一样东西，前后遮挡照常。volume 里面不能插。 */
   insert(draw:()=>void) { this.inserts.push({at:this.length,draw}); }
+
+  /** 水里的倒影，要排在这一帧所有零件前面。它们画到水面的倒影图上，由水波打碎，不直接出现在画面里。 */
+  mirror(draw:()=>void) { if(!this.length) { draw(); this.below=this.length; } }
+
+  /** 把倒影画到已经绑好的目标上。 */
+  reflect() {
+    if(!this.below) return;
+    this.ready();
+    this.gl.drawElements(this.gl.TRIANGLES,this.below,this.gl.UNSIGNED_SHORT,0);
+    this.gl.bindVertexArray(null);
+  }
 
   /** 墨稿从 (x,y) 开始上色，radius 以内已经着色。ink 与 paint 是同位的两张原画。 */
   dye(x:number,y:number,radius:number,edge:number,ink:SpriteInfo['frames'][number],paint:SpriteInfo['frames'][number]) {
@@ -364,20 +377,12 @@ export class Relief {
   draw(scene:Target) {
     const {inserts}=this;
     if(!this.length) { this.douse(); for(const n of inserts) n.draw(); inserts.length=0; return; }
-    const gl=this.gl;
-    const begin=()=>{
-      this.prog.use().tex('atlas',this.atlas.albedo,gl.TEXTURE_2D_ARRAY).tex('lights',this.atlas.glow,gl.TEXTURE_2D_ARRAY);
-      gl.bindVertexArray(this.vao);
-    };
-    begin();
-    this.prog.set('size',PLAY_W,PLAY_H)
-      .set('source',this.lx,this.ly,this.fall,this.cast)
-      .set('bounce',this.lr,this.lg,this.lb,1)
-      .set('pointLight',this.spots).set('hue',this.hues);
+    // 开头的倒影只画进水面，正片从它后面开始。
+    const gl=this.gl, start=this.below;
+    this.below=0;
+    this.ready();
+    this.sent=false;
     this.douse();
-    gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);
-    gl.bufferData(gl.ARRAY_BUFFER,this.data,gl.STREAM_DRAW,0,this.count*STRIDE);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,this.indices,gl.STREAM_DRAW,0,this.length);
     let next=0;
     const run=(from:number,to:number)=>{
       while(next<inserts.length && inserts[next].at<=to) {
@@ -385,7 +390,8 @@ export class Relief {
         if(n.at>from) gl.drawElements(gl.TRIANGLES,n.at-from,gl.UNSIGNED_SHORT,from*2);
         from=Math.max(from,n.at);
         n.draw();
-        begin();
+        this.prog.use().tex('atlas',this.atlas.albedo,gl.TEXTURE_2D_ARRAY).tex('lights',this.atlas.glow,gl.TEXTURE_2D_ARRAY);
+        gl.bindVertexArray(this.vao);
       }
       if(to>from) gl.drawElements(gl.TRIANGLES,to-from,gl.UNSIGNED_SHORT,from*2);
     };
@@ -393,7 +399,7 @@ export class Relief {
     // 整段龙身烧光时这一段可以是空的，也要清掉，否则后面每帧都会少画开头这些面。
     this.first3d=this.end3d=0;
     if(b>a) {
-      run(0,a);
+      run(start,a);
       // 与碎片和雷电共用同尺寸深度缓冲。直接写当前 HDR 场景，省掉一次全屏拷贝。
       this.depth.ensure(scene.w,scene.h);
       scene.bind();
@@ -415,9 +421,25 @@ export class Relief {
       gl.depthMask(false);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,null);
     }
-    run(b>a ? b : 0,this.length);
+    run(Math.max(b,start),this.length);
     gl.bindVertexArray(null);
     this.length=this.count=inserts.length=0;
+  }
+
+  /** 选好着色器和贴图，这一帧的顶点只传一次。 */
+  private ready() {
+    const gl=this.gl;
+    this.prog.use().set('size',PLAY_W,PLAY_H).tex('atlas',this.atlas.albedo,gl.TEXTURE_2D_ARRAY)
+      .tex('lights',this.atlas.glow,gl.TEXTURE_2D_ARRAY)
+      .set('source',this.lx,this.ly,this.fall,this.cast)
+      .set('bounce',this.lr,this.lg,this.lb,1)
+      .set('pointLight',this.spots).set('hue',this.hues);
+    gl.bindVertexArray(this.vao);
+    if(this.sent) return;
+    this.sent=true;
+    gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo);
+    gl.bufferData(gl.ARRAY_BUFFER,this.data,gl.STREAM_DRAW,0,this.count*STRIDE);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,this.indices,gl.STREAM_DRAW,0,this.length);
   }
 
   private douse() {

@@ -1,6 +1,7 @@
 // 蜃的画面：水面、倒影、长身、巨壳。只读战斗状态，一笔不改。
 import type { Renderer } from '../gl/renderer';
 import type { ArenaLamp } from '../gl/arena';
+import type { SeaLook } from '../gl/water-sim';
 import { RS } from '../gl/ribbons';
 import { PLAY_H } from '../types';
 import { HARBOR, LAGOON } from '../art/bosses/mirage';
@@ -20,6 +21,9 @@ const lamps:ArenaLamp[]=[];
 
 // ---------------------------------------------------------------- 水面
 
+/** 泻湖：水清见底，光网铺在沙上，风从四面来。 */
+const WATER:SeaLook={speed:104,swell:.2,dense:1.1,spread:1,pace:.8,quiet:.3,flow:5,depth:32,caustic:.17,clear:.55,sky:[.34,.52,.54]};
+
 function arena(r:Renderer,b:MirageBattle) {
   const {sea,w}=b, t=w.t;
   lamps.length=0;
@@ -37,12 +41,44 @@ function arena(r:Renderer,b:MirageBattle) {
   }
   const rings=sea.ripples.map(p=>({x:p.x,y:p.y,r:16+150*(t-p.at),power:p.power*(1.15-.6*b.dawn)*(1-(t-p.at)/1.5)})).filter(p=>p.power>.04).slice(-8);
   const [a0,a1,a2]=b.mood, dim=1-b.dusk;
-  r.arena={image:LAGOON,next:HARBOR,mix:b.dawn,t,opacity:b.veil,ambient:[a0*(1-.42*b.dusk),a1*(1-.36*b.dusk),a2*(1-.2*b.dusk)],water:.9,billow:5,
+  r.arena={image:LAGOON,next:HARBOR,mix:b.dawn,t,opacity:b.veil,ambient:[a0*(1-.42*b.dusk),a1*(1-.36*b.dusk),a2*(1-.2*b.dusk)],water:.9,sea:WATER,billow:5,
     fog:b.haze,fogColor:[mix(.72,.86,b.dawn),mix(.88,.94,b.dawn),mix(.9,.86,b.dawn)],windX:9,windY:-5,lamps,rings,
     blockers:sea.solid.slice(0,12)};
   // 朱雀是真的，它也有倒影。整场都摆在玩家自己脚下。
   const p=w.player;
-  if(p.alive && dim>0) r.ground.push(p.sprite,p.x,p.y+92,0,.94,-.8,1,0,0,.55,.9,.95,.36*b.veil,{sway:9,speed:4.4,weight:[0,1]});
+  if(p.alive && dim>0) (r.water.enabled ? r.mirror : r.ground).push(p.sprite,p.x,p.y+92,0,.94,-.8,1,0,0,.55,.9,.95,.36*b.veil,{sway:9,speed:4.4,weight:[0,1]});
+}
+
+/** 立在水里的东西：挡着浪，水贴着根一涨一落，往外推出一圈圈细浪。 */
+function footing(r:Renderer,x:number,y:number,rx:number,ry:number,t:number,power:number,solid=true) {
+  const s=r.water;
+  if(power<=.02) return;
+  if(solid) s.stone(x,y,rx*.62,ry*.6);
+  s.press(x,y,rx*.95,ry*1.1,0,62*power*Math.sin(t*14+x*.02),1.9*power);
+}
+/** 显卡水面要知道的动静。 */
+function stir(r:Renderer,b:MirageBattle) {
+  const {sea,w}=b, t=w.t, s=r.water;
+  if(!s.live) return;
+  // 真楼把水推开，根下一圈白沫；假楼底下水面一点不动。
+  for(const k of sea.towers) if(k.real) { const up=sea.grown(k); footing(r,k.x,k.y+98,102,30,t,up); if(k.shot) s.hull(k,k.x,k.y+98,96,30,0,7,1.4); }
+  for(const p of sea.props) {
+    if(p.kind==='coral') footing(r,p.x,p.y+90,100,30,t,p.state==='rise'?smooth((t-p.at)/.95):p.state==='sink'?0:.8);
+    else if(p.state!=='sink') s.hull(p,p.x,p.y+66*p.size,104*p.size,24*p.size,0,p.state==='rise'?9:5,.5);
+  }
+  if(sea.clam) footing(r,sea.clam.x,sea.clam.y+58,112,32,t,.6*sea.grown(sea.clam));
+  const p=sea.pearl;
+  if(p && p.state!=='held' && p.state!=='nest') {
+    const y=p.y+34+p.z*.5;
+    s.hull(p,p.x,y,42,18,0,6,.4);
+    s.press(p.x,y,40,17,0,110*Math.sin(t*14),.3);
+  }
+  // 浪头的位置就是判定的位置，水在它前后真的隆起来。
+  for(const v of sea.waves) {
+    const rise=smooth((t-v.at)/.5)*v.power;
+    for(let i=0;i<19;i++) { const x=i*50, h=rise*sea.lee(v,x); if(h>.05) s.press(x,v.y+8,88,24,0,-34*h,1.3*h); }
+  }
+  if(b.placed && b.show>.3) for(let k=1;k<LINKS;k+=4) { const q=b.eel.at(k); if(q.depth<.6) s.press(q.x,q.y+30,q.wide*.5,q.wide*.4,0,16*(1-q.depth)*Math.sin(t*5-k)); }
 }
 
 /** 贴着水面的一圈细浪。 */
@@ -80,7 +116,7 @@ function mirror(r:Renderer,id:string,x:number,line:number,wide:number,full:numbe
 function pearlMirror(r:Renderer,b:MirageBattle,p:Pearl) {
   const t=b.w.t, fast=Math.min(1,Math.hypot(p.vx,p.vy)/500)+(p.arc?.5:0), line=p.y+30+p.z*.5, nest=p.state==='nest';
   // 真珠动，倒影就跟着动，水纹一圈圈荡开。
-  for(let i=0;i<3;i++) {
+  if(!r.water.enabled) for(let i=0;i<3;i++) {
     const k=(t*.55+i/3)%1;
     hoop(r,p.x,line+4,44+92*k,(44+92*k)*.36,9,.8*(1-k)*(.62+.5*fast)*(nest?.35:1));
   }
@@ -115,7 +151,7 @@ function boat(r:Renderer,b:MirageBattle,s:Prop) {
   }
   const down=s.state==='sink'?smooth(age/.9):0, y=s.y+bob+H*.44+40*down, press=s.state==='prop'?.88+.02*Math.sin(t*40):1, a=1-down;
   if(s.state!=='caged') { shade(r,s.x,y+2,W*1.2,H*.7,(.5+.2*b.dawn)*a); shade(r,s.x+14,y-H*.42,W*.95,H*1.2,(.2+.16*b.dawn)*a); }
-  hoop(r,s.x,y+4,(122+5*Math.sin(t*2))*s.size,26*s.size,10,.5*a);
+  if(!r.water.enabled) hoop(r,s.x,y+4,(122+5*Math.sin(t*2))*s.size,26*s.size,10,.5*a);
   mirror(r,'boss-mirage-boat',s.x,y+2,W,H,t,.62*a,{squash:.72,glow:.05*s.lit,mirrorX:flipX});
   const lit=b.eyed===s?.2:0;
   m.pose(s.x,s.y+bob+30*down,.03*Math.sin(t*1.3+s.seed)+.0004*s.vx,1,tone(down,s.lit>.5?[1.06+.16*b.dawn,1.02+.16*b.dawn,.98+.14*b.dawn]:[.72,.82,.86]),a,.05*lit);
@@ -140,8 +176,8 @@ function coral(r:Renderer,b:MirageBattle,s:Prop,below:boolean) {
   const press=s.state==='prop'?.94+.012*Math.sin(t*43):1, tilt=.012*Math.sin(t*1.2+s.seed)+.0005*s.vx, lit=b.eyed===s?.2:0, flip=s.seed>PI?-1:1;
   if(below) {
     shade(r,s.x,foot+6,260*k,92*k,.5);
-    hoop(r,s.x,foot+8,(104+5*Math.sin(t*1.9+s.seed))*k,30,10,.6);
-    hoop(r,s.x,foot+8,(134+8*Math.sin(t*1.6+s.seed+2))*k,42,8,.28);
+    if(!r.water.enabled) hoop(r,s.x,foot+8,(104+5*Math.sin(t*1.9+s.seed))*k,30,10,.6);
+    if(!r.water.enabled) hoop(r,s.x,foot+8,(134+8*Math.sin(t*1.6+s.seed+2))*k,42,8,.28);
   }
   const wob=(d:number)=>(Math.sin(d*.09-t*5)*4.4+Math.sin(d*.21+t*7)*2)*(.3+d/150);
   const twig=(x0:number,y0:number,dir:number,len:number,girth:(v:number)=>number,bend:number,level:number)=>{
@@ -177,8 +213,8 @@ function tower(r:Renderer,b:MirageBattle,k:Tower,below:boolean) {
   const gone=t>=k.goneAt, foot=k.y+92, quake=Math.max(0,1-(t-k.hitAt)*5);
   if(below) {
     if(!k.real) return;
-    hoop(r,k.x,foot+6,104+6*Math.sin(t*1.7+k.seed),30,11,.55*up);
-    hoop(r,k.x,foot+6,140+10*Math.sin(t*1.7+k.seed+2),44,9,.3*up);
+    if(!r.water.enabled) hoop(r,k.x,foot+6,104+6*Math.sin(t*1.7+k.seed),30,11,.55*up);
+    if(!r.water.enabled) hoop(r,k.x,foot+6,140+10*Math.sin(t*1.7+k.seed+2),44,9,.3*up);
     mirror(r,'boss-mirage-tower',k.x,foot-6,W,H,t,.72*up,{squash:.66*up,glow:.03,stir:quake+(k.shot?.8:0)});
     return;
   }
@@ -206,7 +242,7 @@ function clam(r:Renderer,b:MirageBattle,c:Clam) {
   if(up<=0) return;
   const y=c.y+52+(1-up)*60+2*Math.sin(t*1.5);
   shade(r,c.x,y+4,W*1.25,96,.4*up);
-  hoop(r,c.x,y+6,W*.54,32,9,.45*up);
+  if(!r.water.enabled) hoop(r,c.x,y+6,W*.54,32,9,.45*up);
   const half=(id:string,phi:number,lift:number)=>{
     m.pose(c.x,y,0,.8+.2*up,[1.02,1,1],up,0);
     m.grid(r.atlas.get(id),0,14,8,(u,v)=>{
@@ -515,20 +551,29 @@ function jet(r:Renderer,b:MirageBattle) {
 
 // ---------------------------------------------------------------- 总装
 
+/** 只在水里看得见的倒影。 */
+function below(r:Renderer,b:MirageBattle) {
+  const {sea}=b, t=b.w.t, p=sea.pearl;
+  if(b.placed) spiritMirror(r,b.eel,b.pose,t,.66*b.show*(1-b.tucked));
+  for(const k of sea.towers) tower(r,b,k,true);
+  for(const s of sea.props) if(s.kind==='coral') coral(r,b,s,true);
+  if(r.water.enabled && p && (p.state!=='held' || b.show>.6)) pearlMirror(r,b,p);
+}
+
 export function drawMirage(r:Renderer,b:MirageBattle) {
   if(b.veil<=0) return;
   const {sea,w}=b, t=w.t, m=r.relief;
   arena(r,b);
+  const wet=r.water.enabled;
+  if(wet) { stir(r,b); m.mirror(()=>below(r,b)); }
   // 水纹和倒影全在水里，压在一切实物底下。
-  for(const p of sea.ripples) {
+  else for(const p of sea.ripples) {
     const k=(t-p.at)/1.5;
     if(k<1) hoop(r,p.x,p.y,24+150*k*p.power,(24+150*k*p.power)*.4,12*(1-k)+3,.6*p.power*(1-k)*(1-k)*b.veil);
   }
-  if(b.placed) spiritMirror(r,b.eel,b.pose,t,.66*b.show*(1-b.tucked));
-  for(const k of sea.towers) tower(r,b,k,true);
-  for(const p of sea.props) if(p.kind==='coral') coral(r,b,p,true);
+  if(!wet) below(r,b);
   const lid=sea.clam && clam(r,b,sea.clam);
-  if(sea.pearl && (sea.pearl.state!=='held' || b.show>.6)) pearlMirror(r,b,sea.pearl);
+  if(!wet && sea.pearl && (sea.pearl.state!=='held' || b.show>.6)) pearlMirror(r,b,sea.pearl);
   for(const p of sea.props) if(p.state==='caged') boat(r,b,p);
   shells(r,b,false);
   waves(r,b);

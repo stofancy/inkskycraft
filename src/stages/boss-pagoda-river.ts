@@ -288,7 +288,11 @@ export class River {
       // 雨丝穿过光柱时是金的，在影子里就暗下去。
       const hot=this.lit(x-20,y+60), c=hot ? [3.4,2.3,1.1] : [.4,.53,.64];
       r.partHigh.emitRaw(x,y,-v*.16,v,.24,0,0,hot?4.6:3,hot?4.6:3,0,0,c[0],c[1],c[2],hot?.95:.6,c[0],c[1],c[2],PK.Spark);
-      if(this.drops%3<1 && end<1200) r.partLow.emitRaw(x-30,end,0,0,.38,0,0,1.5,rng.range(7,13),0,0,c[0]*.6,c[1]*.75,c[2]*.9,.5,c[0]*.3,c[1]*.4,c[2]*.5,PK.Ring,.18);
+      if(this.drops%3>=1 || end>=1200) continue;
+      const size=rng.range(7,13);
+      // 有显卡水面时雨点真的砸在水上，荡开的圈会互相穿过去。
+      if(r.water?.live) r.water.drop(x-30,end,size*.95,size*.2);
+      else r.partLow.emitRaw(x-30,end,0,0,.38,0,0,1.5,size,0,0,c[0]*.6,c[1]*.75,c[2]*.9,.5,c[0]*.3,c[1]*.4,c[2]*.5,PK.Ring,.18);
     }
   }
 
@@ -304,6 +308,27 @@ export class River {
     }
     for(const e of this.eaves) if((e.state==='float' || e.state==='shot') && this.blockers.length<10) this.blockers.push({x:e.x,y:e.y,r:this.radius(e)});
     this.blockers.push(...extra.slice(0,12-this.blockers.length));
+  }
+
+  /** 这一刻的动静推给显卡水面：水浪、漂檐、船、塔基。 */
+  stir(tower:{x:number;y:number},stand:number) {
+    const s=this.w.r.water;
+    if(!s.live) return;
+    // 推得动檐的那圈浪带着白沫，浪头走到哪，檐就在那时被推。
+    for(const r of this.rings) s.ring(r.x,r.y,r.r,r.push?15:12,(r.push?150:85)*Math.min(1.3,r.power),r.push?4.5*r.power:1.2*r.power);
+    for(const e of this.eaves) {
+      if(e.state==='fly') continue;
+      const w=this.radius(e), k=1-e.sunk;
+      s.hull(e,e.x,e.y+e.size*.24,w*1.02,e.size*.55,e.angle,7*k,.3);
+      if(e.state==='float') s.stone(e.x,e.y+e.size*.16,w*.86,e.size*.34,e.angle);
+      s.press(e.x,e.y+e.size*.42,w,e.size*.3,e.angle,70*Math.sin(this.w.t*11+e.seed)*k,.7*k);
+    }
+    for(const o of this.boats) s.hull(o,o.x,o.y,21*o.scale,80*o.scale,o.angle,6*o.alpha,.5);
+    if(stand>.5) {
+      const t=this.w.t;
+      s.stone(tower.x,tower.y+22,128,74);
+      s.press(tower.x,tower.y+26,156,96,0,17*Math.sin(t*9.5)+9*Math.sin(t*4.3),.7);
+    }
   }
 
   dispose() { this.eaves.length=this.boats.length=this.rings.length=0; }

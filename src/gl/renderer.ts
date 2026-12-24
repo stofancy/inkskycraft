@@ -24,6 +24,7 @@ import { PaintedGorge, type GorgeView } from './painted-gorge';
 import { Arena, Pictures, type ArenaView } from './arena';
 import { LightShaft } from './light-shaft';
 import { BronzeMirrors } from './bronze-mirror';
+import { Water, type SeaScene } from './water-sim';
 import { ThunderSystem } from './thunder';
 import { LeichiSystem } from './leichi';
 import { ElementalVfx } from './elemental-vfx';
@@ -67,6 +68,10 @@ export class Renderer {
   arena?: ArenaView;
   pictures!: Pictures;
   private arenas!: Arena;
+  /** 显卡水面，只在「极致」画质下开着。 */
+  water!: Water;
+  /** 只在水里看得见的倒影，跟着水波碎开。 */
+  mirror!: SpriteLayer;
   bullets!: BulletRenderer;
   ribbons!: RibbonRenderer;
   fluid!: Fluid;
@@ -195,6 +200,8 @@ export class Renderer {
     this.gorge = new PaintedGorge(gl, this.atlas);
     this.pictures = new Pictures(gl);
     this.arenas = new Arena(gl, this.pictures);
+    this.water = new Water(gl);
+    this.water.enabled = this.quality === 'ultra';
     this.bullets = new BulletRenderer(gl);
     this.ribbons = new RibbonRenderer(gl);
     const ultra = this.quality === 'ultra';
@@ -213,6 +220,7 @@ export class Renderer {
     this.fireballs.quality = ultra ? 1 : 0.75;
     this.fireballs.scale = 0.5;
     this.ground = this.sprites.layer();
+    this.mirror = this.sprites.layer(32);
     this.shadows = this.sprites.layer();
     this.air = this.sprites.layer();
     this.player = this.sprites.layer(64);
@@ -274,6 +282,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
       this.bgs.set(id, p);
       // 高档只预热其他幕着色器，等入场再分配大幅的颜色、法线与深度缓冲。
       if (this.quality === 'ultra' && this.playPx.w > 1) p.s3?.resize(this.playPx.w, this.playPx.h);
+      if (def.scene3d?.sea) this.water?.warm(def.scene3d.sea.bed);
     }
     return p;
   }
@@ -300,6 +309,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     }
     this.riverFrame = undefined;
     this.river?.reset();
+    this.water.reset();
     this.bgId = id;
     const sun = SUN[id] ?? SUN.stage1;
     this.shadowCfg = sun.shadow;
@@ -330,6 +340,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     if (q === this.quality) return;
     this.quality = q;
     if (!this.ready) return;
+    this.water.enabled = q === 'ultra';
     this.fluid.setQuality(q);
     this.partLow.setCapacity(PARTICLES[q]);
     this.partHigh.setCapacity(PARTICLES[q] * 2);
@@ -366,6 +377,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     if (!this.ready) { this.onResize?.(); return; }
     this.scene.resize(this.playPx.w, this.playPx.h);
     this.post.resize(this.playPx.w, this.playPx.h);
+    this.water?.resize(this.playPx.w, this.playPx.h);
     this.elemental?.resize(this.playPx.w, this.playPx.h);
     this.fireballs?.resize(this.playPx.w, this.playPx.h);
     this.resizeBg();
@@ -411,6 +423,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     // 世界时钟已包含慢放、顿帧和暂停。一次绘制可合并多步，录制跳帧时也限制单次平流距离。
     const fluidDt = this.fluidReal ? Math.min(real - this.lastFluidReal, 1 / 30) : Math.min(time - this.lastTime, 4 / 60);
     this.lastFluidReal = real;
+    const seaDt = time - this.lastTime;
     this.lastTime = time;
     if (fluidDt > 0 && this.bgId !== 'title') this.fluid.step(fluidDt);
 
@@ -425,10 +438,17 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     const beam = this.shaft.prepare();
     if (P.s3) {
       const lightTex = this.collectLights(time, real);
-      if (!valley) P.s3.render(this.scene, {
-        time, scroll, beat, flash: bgFlash, params: this.bgParams,
-        lightTex, lightK: this.lightBufK,
-      }, this.lights);
+      const bed = P.def.scene3d?.sea;
+      const wet: SeaScene | undefined = arena?.sea ? { look: arena.sea, id: arena.image, scroll: arena.scroll ?? 0 }
+        : bed && !valley ? { look: bed.look, id: this.bgId, scroll, river: { bed: bed.bed, p0: this.bgParams[0], p1: this.bgParams[1] } } : undefined;
+      const sea = this.water.advance(wet, seaDt, time);
+      if (!valley) {
+        const mirror = sea.on && bed ? this.water.mirror() : undefined;
+        P.s3.render(this.scene, {
+          time, scroll, beat, flash: bgFlash, params: this.bgParams,
+          lightTex, lightK: this.lightBufK, sea, mirror, reflect: this.reflect,
+        }, this.lights);
+      }
       if (paper) {
         this.scene.bind();
         if (!valley) {
@@ -438,10 +458,14 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
         this.gorge.draw(paper,lightTex,this.lightBufK);
       }
       if (arena) {
+        if (sea.on && arena.sea) {
+          this.water.mirror();
+          this.reflect();
+        }
         this.scene.bind();
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-        this.arenas.draw(arena,lightTex,this.lightBufK);
+        this.arenas.draw(arena,lightTex,this.lightBufK,sea);
       }
       this.lights.endFrame();
     } else {
@@ -544,6 +568,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.post.render(this.scene, real, pp.x, flipY, pp.w, pp.h);
 
     this.ground.clear();
+    this.mirror.clear();
     this.shadows.clear();
     this.air.clear();
     this.player.clear();
@@ -578,6 +603,15 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
   private readonly fireLight = (x: number, y: number, r: number, cr: number, cg: number, cb: number) => {
     this.lightBuf.blob(x, y, r * 1.6, cr * 0.25, cg * 0.25, cb * 0.25);
     this.relief.spill(x, y, 110 + r * 1.28, .72, cr, cg, cb);
+  };
+
+  /** 水里的倒影，画到当前绑定的倒影图上。 */
+  private readonly reflect = () => {
+    const gl = this.gl;
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    this.relief.reflect();
+    this.sprites.draw(this.mirror);
   };
 
   private collectLights(time: number, real: number): WebGLTexture | null {
