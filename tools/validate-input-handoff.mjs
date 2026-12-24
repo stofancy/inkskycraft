@@ -137,19 +137,19 @@ try {
     const w=__game.world;return [w.currentCheckpoint,w.player.weapon,w.player.power,w.player.missile];
   }),['W01','purple',2,0],'手柄换装必须重回同一段');
 
-  // 键盘刚按上，再用手柄向右 + R3，不能把两套输入拼成飞身追击。
+  // 键盘刚按上，再用手柄向右 + X，不能把两套输入拼成飞身追击。
   await practice();
   await page.keyboard.down('ArrowUp');
   await step(5);
   await page.keyboard.up('ArrowUp');
   await step(2);
   await step(4, [1, 0]);
-  assert.notEqual((await step(1, [1, 0, 11])).last, 'dash');
+  assert.notEqual((await step(1, [1, 0, 2])).last, 'dash');
   await practice();
   await step(5, [0, -1]);
   await step(2, neutral);
   await step(4, [1, 0]);
-  assert.equal((await step(1, [1, 0, 11])).last, 'dash', '同一手柄的方向指令仍应有效');
+  assert.equal((await step(1, [1, 0, 2])).last, 'dash', '同一手柄的方向指令仍应有效');
 
   // 跨入成长页时持续按住飞行方向。松开、重新按下后，菜单内长按仍然能连选。
   for (const gamepad of [false, true]) {

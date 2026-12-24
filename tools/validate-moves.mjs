@@ -105,7 +105,7 @@ try {
     count: moves.length,
     missing: moves.filter(move => !entries.some(e =>
       e.checkVisibility() && e.querySelector('strong').textContent.includes(move.name) &&
-      e.querySelector('span').textContent.includes(move.input) && /F \/ U.*R3/.test(e.textContent)
+      e.querySelector('span').textContent.includes(move.input) && /F \/ U.*X/.test(e.textContent)
     )).map(move => move.name),
     passive: entries.some(e => e.querySelector('strong').textContent.includes('被动')),
    };
@@ -140,7 +140,7 @@ try {
  await prepare();await guard();await page.evaluate(()=>{window.__game.world.challengeState={action:'focus',title:'验收窗口',hint:'集中',duration:5,remaining:5,result:null,elapsed:0};});await tap('KeyF');assert.equal((await state()).total,blurred.total);assert.match((await state()).feedback,/暂不可用/);await page.evaluate(()=>window.__game.world.challengeState=null);checks.push('Boss challenge blocks active move');
  // 模拟标准手柄；保持由 Input.poll 读取，避免直接喂给匹配器。
  await prepare();await page.evaluate(()=>{window.testPad={id:'P0-05 standard pad',index:0,connected:true,mapping:'standard',axes:[0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[window.testPad]});});
- const pad=async(x,y,key=false)=>{await page.evaluate(([x,y,key])=>{window.testPad.axes=[x,y];window.testPad.buttons[11]={pressed:key,value:key?1:0};},[x,y,key]);await held(65);};
+ const pad=async(x,y,key=false)=>{await page.evaluate(([x,y,key])=>{window.testPad.axes=[x,y];window.testPad.buttons[2]={pressed:key,value:key?1:0};},[x,y,key]);await held(65);};
  await incoming();await pad(0,0,true);
  const bare = await state();
  assert.equal(bare.id, 'guard'); assert.equal(bare.total, blurred.total+1);

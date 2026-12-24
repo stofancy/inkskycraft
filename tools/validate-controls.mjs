@@ -147,21 +147,22 @@ try {
   for (const gamepad of [false, true]) {
     const init = await begin();
     if (gamepad) await page.evaluate(() => {
-      window.pad = { connected: true, axes: [0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+      window.pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
       Object.defineProperty(navigator, 'getGamepads', { value: () => [pad], configurable: true });
+      tick(6); // 右摇杆先回中才认
     });
     const draw = async (frames, left) => {
       if (gamepad) {
-        await page.evaluate(left => { pad.buttons[7].value = .91; pad.axes[0] = left ? -1 : 1; }, left);
+        await page.evaluate(left => { pad.axes[2] = left ? -1 : 1; pad.axes[3] = .12; }, left);
       } else await keys(true, 'c', left ? 'ArrowLeft' : 'ArrowRight');
       const moving = await step(frames);
       assert.equal(moving.device, gamepad ? 'gamepad' : 'keyboard');
       assert.equal(moving.x, init.x);
       assert.equal(moving.y, init.y);
       assert.ok(moving.active);
-      if (gamepad) await page.evaluate(() => { pad.buttons[7].value = 0; pad.axes[0] = 0; });
+      if (gamepad) await page.evaluate(() => { pad.axes[2] = pad.axes[3] = 0; });
       else await keys(false, 'c', left ? 'ArrowLeft' : 'ArrowRight');
-      return step(2);
+      return step(gamepad ? 6 : 2);
     };
     s = await draw(37, gamepad);
     assert.ok(s.built && !s.assisted);
@@ -185,7 +186,36 @@ try {
     }
     console.log(s.device, { saved: s.rescued, lives: s.lives, interceptions });
     assert.deepEqual([s.rescued, s.lives], [3, init.lives]);
-    if (gamepad) await page.evaluate(() => { delete navigator.getGamepads; });
+    if (gamepad) {
+      // 弹一下右摇杆就斩断双炮，左摇杆照常飞行；单按 RT 描完整圈；X 平时出招、弹到身边改为护身。
+      const pad = await page.evaluate(() => {
+        const g = __game, w = g.world, p = w.player, set = (axes, ...on) => {
+          pad.axes = axes; pad.buttons.forEach((b, i) => { b.pressed = on.includes(i); b.value = +b.pressed; });
+        };
+        g.toTitle(); g.onStart(); set([0,0,0,0]); tick(98);
+        const pair = w.enemies.filter(e => e.data.cue === 'gate'), x = p.x;
+        set([-1,0,1,0]); tick(5); const live = w.brush.active;
+        set([-1,0,0,0]); tick(24);
+        const flick = { live, cut: pair.filter(e => e.dead).length, moved: x - p.x, still: w.brush.active };
+        g.toTitle(); g.onTestStart({ chapter: 2, checkpoint: 'PAGODA', bossPhase: 2, god: true, fullInk: true, fullBombs: false,
+          brushPower: 1, brushMethods: [], bombLevel: 1, companions: [], passives: [] });
+        set([0,0,0,0]); for (let i = 0; i < 1500 && !(w.fightingBoss && p.entering <= 0 && !g.ui.dialogueActive()); i++) tick();
+        tick(60); const from = p.x;
+        set([.8,0,0,0], 7); tick(95);
+        const pts = w.brush.pts, ring = { tracing: w.brush.tracing, gap: Math.hypot(pts[0] - pts.at(-2), pts[1] - pts.at(-1)), flew: p.x - from };
+        set([0,0,0,0]); tick(30);
+        p.ink = 1; w.bullets.list.length = 0; set([0,0,0,0], 2); tick(2); const cut = w.moves.lastId;
+        set([0,0,0,0]); tick(30); w.shoot(p.x, p.y - 86, 0, 0); set([0,0,0,0], 2); tick(2); const guard = w.moves.lastId;
+        const uses = () => Object.values(w.skills.stats.uses).reduce((a, b) => a + b, 0), used = uses();
+        set([0,0,0,0]); tick(30); set([0,0,0,0], 11); tick(2); set([0,0,0,0]); tick(2);
+        return { flick, ring, cut, guard, skill: uses() - used };
+      });
+      console.log(JSON.stringify(pad));
+      assert.ok(pad.flick.live && !pad.flick.still && pad.flick.moved > 60);
+      assert.ok(pad.ring.tracing && pad.ring.gap < 12 && pad.ring.flew > 60);
+      assert.deepEqual([pad.cut, pad.guard, pad.skill], ['cut', 'guard', 1]);
+      await page.evaluate(() => { delete navigator.getGamepads; });
+    }
   }
   await page.evaluate(() => {
     const g = window.__game;

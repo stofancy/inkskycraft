@@ -56,6 +56,7 @@ try {
   const [x, y] = await center('stick');
   const stick = await page.touchscreen.touchStart(x, y);
   await stick.move(x - 36, y);
+  await tick(12); // 战机先追上手指，再按拖过的方向突进
   const button = await page.touchscreen.touchStart(...await center('move'));
   await button.end(); await stick.end();
   const touch = await tick();
@@ -64,7 +65,7 @@ try {
 
   await reset({quickMove: 'dash'});
   await page.evaluate(() => {
-    window.pad = {connected: true, axes: [.5, 0], buttons: Array.from({length: 17}, (_, i) => ({pressed: i === 11}))};
+    window.pad = {connected: true, axes: [.5, 0], buttons: Array.from({length: 17}, (_, i) => ({pressed: i === 2}))};
     Object.defineProperty(navigator, 'getGamepads', {configurable: true, value: () => [window.pad]});
   });
   const pad = await tick();

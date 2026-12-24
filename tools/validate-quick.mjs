@@ -122,15 +122,15 @@ try {
   assert.equal((await state()).quick,'dash');
   await tap('Escape');
   assert.equal((await state()).scene,'playing');
-  // 通过标准手柄接口按 R3，墨不足时不能绕过扣费。
+  // 通过标准手柄接口按 X，墨不足时不能绕过扣费。
   await page.evaluate(()=>{
     const g=window.__game;
     g.world.player.ink=0;
     window.pad = {connected:true, mapping:'standard', axes:[0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
     Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[window.pad]});
     window.r3 = () => {
-      window.pad.buttons[11].pressed=true;window.tick(3);
-      window.pad.buttons[11].pressed=false;window.tick(3);
+      window.pad.buttons[2].pressed=true;window.tick(3);
+      window.pad.buttons[2].pressed=false;window.tick(3);
     };
     window.r3();
   });
@@ -174,5 +174,5 @@ try {
   await enter();
   assert.equal((await state()).selected,'dash','已有单键选择刷新后仍优先于触屏默认值');
   assert.deepEqual(errors,[]);
-  console.log('已验证新旧存档、触屏与键盘手柄切换、按键优先级、冷却、墨量、护身预判、暂停换招、标准手柄 R3、关闭后方向指令和三种宽度');
+  console.log('已验证新旧存档、触屏与键盘手柄切换、按键优先级、冷却、墨量、护身预判、暂停换招、标准手柄 X、关闭后方向指令和三种宽度');
 } finally { await browser.close(); }
