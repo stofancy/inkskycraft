@@ -64,7 +64,7 @@ const cues: Record<Clip, Cue> = {
   wave: { gap: .7, gain: .7, foreground: true },
   heavy_swing: { gap: .24, gain: .7, foreground: true },
   metal_slam: { gap: .3, gain: .8, foreground: true, focus: [.35, .58] },
-  suction: { gap: 1.18, gain: .62, foreground: true },
+  suction: { gap: .8, gain: .62, foreground: true },
   collapse: { gap: .6, gain: .74, foreground: true, focus: [.5, .56] },
   jaws: { gap: .8, gain: .74, foreground: true, focus: [.33, .57] },
   explode_s: { gap: .16, gain: .6 },
@@ -160,6 +160,9 @@ export const yieldTo: Partial<Record<Effect, Effect[]>> = {
   counter_success: ['seal', 'boss:boat_free'],
   laser_fire: ['thunder'],
 };
+
+/** 蓄力录音从开头到最响处的秒数。换录音要重量一遍。 */
+export const SWELL: Partial<Record<Clip, number>> = { suction: 1.02, laser_charge: .82, thunder_charge: 1.04 };
 
 export class SoundDirector {
   private heard = new Map<string, number>();

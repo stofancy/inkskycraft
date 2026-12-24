@@ -104,7 +104,7 @@ export class Sea {
     if(t.goneAt!==Infinity) return;
     const {w}=this;
     t.goneAt=w.t;
-    w.sfx('boss:bridge_splash',{vol:.6,pan:(t.x-450)/600});
+    w.sfx('boss:bridge_splash',{take:2,vol:.6,pan:(t.x-450)/600});
     this.mist(t.x,t.y-40,34,170); this.mist(t.x,t.y+40,20,120);
   }
   smash(t:Tower) {
@@ -191,7 +191,7 @@ export class Sea {
     const {w}=this;
     b.vx=Math.cos(angle)*860; b.vy=Math.sin(angle)*860;
     this.splash(b.x,b.y+50,1.2);
-    w.sfx('boss:wave',{vol:.8,pan:(b.x-450)/600}); w.sfx('plank',{vol:.6,pan:(b.x-450)/600});
+    w.sfx('boss:wave',{take:1,vol:.8,pan:(b.x-450)/600}); w.sfx('plank',{vol:.6,pan:(b.x-450)/600});
     w.fx.impulse(Math.cos(angle)*7,Math.sin(angle)*7);
   }
   /** 推一把真楼，它贴着水面滑出去，撞上蜃就碎。 */
@@ -199,7 +199,7 @@ export class Sea {
     const {w}=this;
     if(target) { const to=Math.atan2(target.y-t.y,target.x-t.x); if(Math.abs(turn(angle,to))<.8) angle=to; }
     t.shot={vx:Math.cos(angle)*330,vy:Math.sin(angle)*330,at:w.t};
-    w.sfx('boss:wave',{vol:.9,pan:(t.x-450)/600}); w.sfx('rush',{vol:.7,pan:(t.x-450)/600});
+    w.sfx('boss:wave',{take:1,vol:.9,pan:(t.x-450)/600}); w.sfx('rush',{vol:.7,pan:(t.x-450)/600});
     w.fx.impulse(Math.cos(angle)*7,Math.sin(angle)*7);
     this.splash(t.x,t.y+80,1.3);
   }
@@ -294,7 +294,7 @@ export class Sea {
     if(b.state==='rise' && age>.95) {
       b.state='float'; b.at=w.t;
       this.splash(b.x,b.y+50,1.5*b.size);
-      w.sfx('boss:bridge_splash',{pan:(b.x-450)/600});
+      w.sfx('boss:bridge_splash',{take:2,pan:(b.x-450)/600});
     }
     if(b.state==='float') {
       const drag=Math.exp(-dt*2.1), v=Math.hypot(b.vx,b.vy);

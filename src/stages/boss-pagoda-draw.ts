@@ -349,7 +349,7 @@ function beams(r:Renderer,b:PagodaBattle) {
       pts[i*2]=lens.x+Math.cos(l.angle!)*d; pts[i*2+1]=lens.y+Math.sin(l.angle!)*d;
       w[i]=16+d*l.spread!*.95;
     }
-    r.ribbonMid.strip(pts,w,RS.Trail,1.5,.95,.4,.34*b.beam);
+    r.ribbonMid.strip(pts,w,RS.Trail,1.5+1.1*b.alarm,.95-.6*b.alarm,.4-.3*b.alarm,(.34+.3*b.alarm)*b.beam);
   }
-  r.ribbonMid.line(lens.x-78,lens.y,lens.x+78,lens.y,7,RS.Glow,2,1.25,.5,.4*b.beam);
+  r.ribbonMid.line(lens.x-78,lens.y,lens.x+78,lens.y,7+6*b.alarm,RS.Glow,2+1.6*b.alarm,1.25-.6*b.alarm,.5-.3*b.alarm,(.4+.5*b.alarm)*b.beam);
 }

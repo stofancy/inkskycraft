@@ -1,6 +1,6 @@
 import { AMBIENCE, EFFECTS, MUSIC_MAP, MUSIC_MATERIALS, SFX_MATERIALS, TAKE_IDS, VOICE_EVENTS, type Effect, type Place } from './materials';
 import { focusCue, type Graph } from './engine';
-import { SoundDirector, yieldTo } from './sfx';
+import { SoundDirector, SWELL, yieldTo } from './sfx';
 import { DialogueVoice } from './dialogue-voice';
 import type { DialogueVoiceState, MusicId, Sfx, SoundOptions } from '../types';
 import { publicURL } from '../core/assets';
@@ -197,7 +197,8 @@ export class SampleAudio {
   }
 
   music(id: MusicId | null, fade: number) {
-    this.place = id ? AMBIENCE[id] : undefined;
+    // 首领登场前收掉配乐，人还在原地，风声水声接着响。
+    if (id) this.place = AMBIENCE[id];
     this.setAmbience(this.place);
     if (id === 'title') this.stopVoice();
     // 提前离开「循声寻舟」时收住水声，即使尾声配乐还没加载完。
@@ -423,6 +424,15 @@ export class SampleAudio {
       src.buffer = b;
       gain.gain.value = level * (typeof cue.gain === 'number' ? cue.gain : cue.gain[index]);
       if (cue.trim) gain.gain.setTargetAtTime(0, ctx.currentTime + cue.trim[1], TRIM_FADE);
+      // 蓄力声：时间短就从录音中段切入，时间长就晚些起，最响处总落在出手那一刻，随即收住。
+      const { lead } = opts, swell = SWELL[key], t0 = ctx.currentTime;
+      if (lead && swell) {
+        const peak = gain.gain.value, start = t0 + Math.max(0, lead - swell);
+        gain.gain.setValueAtTime(0, t0);
+        gain.gain.setValueAtTime(0, start);
+        gain.gain.linearRampToValueAtTime(peak, start + .06);
+        gain.gain.setTargetAtTime(0, Math.max(start + .06, t0 + lead), .05);
+      }
       src.connect(gain);
       // 决死倒计时不会等剧情台词说完，炸雷和凤鸣要接得住那一声喊，都绕过人声对动作声的衰减。
       const dest = cue.over ? this.G.heroBus : cue.foreground ? this.actionBus : this.G.combatFocus;
@@ -442,7 +452,10 @@ export class SampleAudio {
       if (cue.focus) focusCue(this.G, ...cue.focus);
       // 淡出六个时间常数后，提前结束已听不见的尾音。
       if (cue.trim) src.start(0, cue.trim[0], cue.trim[1] + 6 * TRIM_FADE);
-      else src.start();
+      else if (lead && swell) {
+        src.start(t0 + Math.max(0, lead - swell), Math.max(0, swell - lead));
+        src.stop(t0 + lead + .3);
+      } else src.start();
       this.record(id, take);
       break;
     }

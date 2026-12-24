@@ -92,7 +92,7 @@ export class HeavyCannon {
         : [2.74, 3.26, 3.78][level - 1],
       say: chant(w, `cannon-${color}`, FIRE[color]),
     };
-    w.audio.sfx('laser_charge', { vol: 0.55 });
+    w.audio.sfx('laser_charge', { vol: 0.55, lead: FIRE[color] });
     this.cast.say(0);
   }
 
@@ -202,7 +202,7 @@ export class HeavyCannon {
       if (crossed(0.6)) w.audio.sfx('seal', { vol: 0.55 });
       this.slash(c, old);
       if (crossed(0.94)) w.audio.sfx('slash', { vol: 0.7 });
-      if (crossed(1.1)) { this.impact(c, c.x, c.y, 180, 0.5); w.audio.sfx('slash', { vol: 0.8 }); }
+      if (crossed(1.1)) { this.impact(c, c.x, c.y, 180, 0.5); w.audio.sfx('mantra_metal', { vol: 1.3 }); }
       if (c.level === 3 && crossed(1.54)) { this.area(c, c.x, c.y, 85, 240); this.impact(c, c.x, c.y, 220, 0.65); w.audio.sfx('seal', { vol: 0.8 }); }
     } else {
       for (let i = 0; i < [5, 7, 9][l]; i++) {
@@ -213,7 +213,9 @@ export class HeavyCannon {
           if (!b) continue;
           this.area(c, b.x, b.y, b.final ? 120 : [50, 60, 70][l], b.final ? 200 : [55, 65, 70][l]);
           this.impact(c, b.x, b.y, b.final ? 220 : 80, b.final ? 0.7 : 0.25);
-          w.audio.sfx('thunder', { vol: b.final ? 0.85 : 0.45 });
+          // 雷声隔 0.46 秒才响第二回，中间那道用金石声接上，每道雷都听得见。
+          if (i % 2) w.audio.sfx('mantra_metal', { take: 1 + i % 3, vol: .9 });
+          else w.audio.sfx('thunder', { vol: b.final ? 0.85 : 0.45 });
         }
       }
     }

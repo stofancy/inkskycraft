@@ -335,6 +335,7 @@ export class KunFight implements BossActor {
     const {w}=this;
     q.brokenAt=w.t; q.charge=0;
     w.fx.explosion(q.x,q.y,'m','fire');
+    w.sfx('explode_m',{pan:pan(q.x)});
     w.sfx('boss_part',{pan:pan(q.x)});
     w.journal.event(q.heavy?'重炮打哑':'城炮打哑');
   }
@@ -427,6 +428,8 @@ export class KunFight implements BossActor {
     w.sfx('boss:jaws',{pan:pan(h.x)});
     this.choked=w.t;
   }
+  /** 上一次喊着吸气的时刻。 */
+  roared=-Infinity;
   /** 上一次噎住的时刻，吸海的招式看它收场。 */
   choked=-9;
 

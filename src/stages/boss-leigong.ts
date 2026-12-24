@@ -514,7 +514,7 @@ export class LeigongBattle implements BossActor {
       const dur=this.onBeat([0,2.5,1.9,1.65,1.4][this.phase]*this.warn);
       storm.shipCounts=this.phase===4;
       const h=storm.hunt(rx,dur,this.phase===4 && n===times-1 ? 1.3 : 1);
-      w.sfx('boss:thunder_charge',{vol:.5,pan:this.pan(g.x)});
+      w.sfx('boss:thunder_charge',{vol:.5,pan:this.pan(g.x),lead:dur});
       const near=g.arms[side>0?1:0], far=g.arms[side>0?0:1];
       let fanned=0;
       yield* this.hold(dur,(k,t)=>{
@@ -601,6 +601,8 @@ export class LeigongBattle implements BossActor {
     if(hit) {
       const dx=p.x-d.x, dy=p.y-d.y, a=clamp(Math.atan2(dy,dx),PI*.16,PI*.84), n=[0,18,20,22,24][this.phase];
       slam(w,d.x,d.y,armed?.9:.6,{sound:'boss:drum'});
+      // 背鼓的零星敲击会占住鼓声的间隔，砸中这一下另垫一声重击，不会哑掉。
+      w.sfx('boss:metal_slam',{vol:.6,pan:this.pan(d.x)});
       this.wave(d.x,d.y,1.3);
       d.heat=1; d.z=-24; d.foe=true; d.kick(Math.cos(a)*(armed?760:560),Math.sin(a)*(armed?760:560),w.t);
       this.drums.ring(d,n,185,0,0,LIGHT);
@@ -822,9 +824,10 @@ export class LeigongBattle implements BossActor {
   /** 大步压上来：先仰身吸一口气，两步蹚到场子中间，俯身砸或扫，再喘着退回去。退的时候胸口全敞着。 */
   private *press(arm:Arm):Co {
     const {w,giant:g}=this, p=w.player, sweepIt=this.phase===2;
-    w.sfx('boss:inhale',{vol:1,pan:this.pan(g.x)});
+    const draw=this.onBeat(1.1*this.warn);
+    w.sfx('boss:inhale',{vol:1,pan:this.pan(g.x),lead:draw});
     const spread=(k:number,y:number)=>{ for(const a of g.arms) { a.goal=g.at(a.side*(262+30*k),34+y*k,120); a.point=v3(a.side*(.42+.4*k),-.75+.3*k,.3); a.rate=6; a.busy=true; } };
-    yield* this.hold(this.onBeat(1.1*this.warn),(k,t)=>{
+    yield* this.hold(draw,(k,t)=>{
       const in_=smooth(k*1.4);
       g.walk=0; g.wantPart=-.6*in_; g.want.x=mix(g.want.x,450,.06); g.want.y=BASE-10*in_; g.want.pitch=-.85*in_; g.want.lean=.02*Math.sin(t*30)*k; g.want.yaw=0;
       g.rage=in_; g.heat=Math.max(g.heat,.5*in_);
@@ -847,7 +850,7 @@ export class LeigongBattle implements BossActor {
     if(sweepIt) yield* this.sweepArm(arm,true); else yield* this.smash(arm,true);
     if(this.phase===4 && w.t>this.stunUntil) yield* this.sweepArm(g.arms[arm.side>0 ? 0 : 1],true);
     this.openUntil=w.t+2;
-    w.sfx('boss:inhale',{vol:.45,pan:this.pan(g.x)});
+    w.sfx('boss:inhale',{vol:.45,pan:this.pan(g.x),lead:1.1});
     const y0=g.want.y, xa=g.want.x; let trod=0;
     yield* this.hold(1.7,(k,t)=>{
       const u=smooth(k), puff=Math.sin(t*7.5);
@@ -927,13 +930,15 @@ export class LeigongBattle implements BossActor {
   private *rain():Co {
     const {w,giant:g,storm}=this, waves=5;
     this.wantGloom=1;
-    w.sfx('boss:cry_leigong',{vol:.9}); w.sfx('boss:thunder_charge',{vol:.8});
+    w.sfx('boss:cry_leigong',{vol:.9});
     w.player.ink=Math.max(w.player.ink,.5);
     const roar=(k:number)=>{
       for(const a of g.arms) { a.goal=g.at(a.side*(265+10*k),34-66*k,160); a.point=v3(a.side*(.42+.26*k),-.68,.45); a.busy=true; a.hammer.heat=Math.max(a.hammer.heat,k*1.2); }
       g.want.x=450; g.want.y=BASE; g.want.pitch=-.42*k; g.rage=1.4*k; g.heat=Math.max(g.heat,.4*k);
     };
-    yield* this.hold(this.onBeat(1.3*this.warn),k=>roar(smooth(k*2)));
+    const wind=this.onBeat(1.3*this.warn);
+    w.sfx('boss:thunder_charge',{vol:.8,lead:wind+.85*this.warn});
+    yield* this.hold(wind,k=>roar(smooth(k*2)));
     w.journal.event('出招 · 万雷');
     for(let n=0;n<waves;n++) {
       const warn=.85*this.warn, p=w.player;

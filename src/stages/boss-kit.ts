@@ -97,7 +97,7 @@ export class Strokes {
 }
 
 /** 砸实了：顿帧、震屏、冲击波、墨和火星、两层声音。power 1 是整个身体砸下来，.4 是小件碰撞。 */
-export function slam(w:World,x:number,y:number,power:number,o:{dirX?:number;dirY?:number;color?:[number,number,number];sound?:Sfx}={}) {
+export function slam(w:World,x:number,y:number,power:number,o:{dirX?:number;dirY?:number;color?:[number,number,number];sound?:Sfx;take?:number}={}) {
   const pan=(x-450)/620, dx=o.dirX??0, dy=o.dirY??1;
   x=Math.min(870,Math.max(30,x)); y=Math.min(1160,Math.max(40,y));
   w.moves.hitstop(.085*power);
@@ -108,7 +108,7 @@ export function slam(w:World,x:number,y:number,power:number,o:{dirX?:number;dirY
   w.fx.ink(x,y,120*power,.7);
   w.fx.burst(x,y,Math.round(46*power),620,o.color??[.82,.95,.92],.75);
   w.fx.burst(x,y,Math.round(18*power),340,[1.5,.95,.4],.55);
-  w.sfx(o.sound??'explode_m',{vol:.9*power,pan});
+  w.sfx(o.sound??'explode_m',{vol:.9*power,pan,take:o.take});
   // 每次都叠零件碎裂，听多了就只剩这一声。只留给真正的重击。
   if(power>=.75) w.sfx('boss_part',{vol:.55*power,pan});
 }

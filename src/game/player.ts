@@ -98,6 +98,8 @@ export class Player {
   /** 机体姿势。翻滚、替身、蜃影画同一架机时也从这里取。 */
   readonly rig: FighterRig;
   focus = false;
+  /** 被远处的灯照住：k 是多亮，x、y 是灯在哪。机身染上灯色，背光那侧拖出长影。 */
+  readonly glare = { k: 0, x: 0, y: 0 };
   firing = false;
   autoFire = false;
   bombT = 0;
@@ -204,7 +206,7 @@ export class Player {
     this.shots.length = 0;
     this.thunderTargets.length = 0;
     this.resetAim();
-    this.focusVis = 0;
+    this.focusVis = this.glare.k = 0;
     this.armorFlare = 0;
     this.deathbombT = 0;
     this.pendingImpact = undefined;
@@ -780,10 +782,16 @@ export class Player {
       const axis = this.x + (this.weapon === 'blue' ? Math.tan(this.beamTilt) * 34 : 0);
       r.ribbonMid.line(axis, this.y - 62, bx, by, 6, RS.Trail, c[0], c[1], c[2], pulse);
     }
+    const { glare } = this;
+    if (glare.k > .03) {
+      const dx = this.x - glare.x, dy = this.y - glare.y, d = Math.hypot(dx, dy) || 1, len = 330;
+      r.ribbonMid.line(this.x + dx / d * 8, this.y + dy / d * 8, this.x + dx / d * len, this.y + dy / d * len, 40, RS.InkTrail, .03, .015, .02, .8 * glare.k);
+      r.partHigh.emitRaw(this.x - dx / d * 14, this.y - dy / d * 14, 0, 0, .04, 0, 0, 74, 74, 0, 0, 1.6, .5, .12, .5 * glare.k, 1.6, .5, .12, PK.Dot);
+    }
     const danger = this.deathbombT > 0 ? .5 + .5 * Math.sin(time * 40) : 0;
     drawFighter(r, pose, {
       color: this.weapon, alpha, flash: this.armorFlare * .2 + danger * .35,
-      tint: danger ? [1.35, .62, .55] : undefined,
+      tint: danger ? [1.35, .62, .55] : glare.k > .03 ? [1 + .7 * glare.k, 1 + .12 * glare.k, 1 - .3 * glare.k] : undefined,
     });
     // 无敌柔光护罩环
     if (protectedTime > 0) {

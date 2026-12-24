@@ -47,6 +47,7 @@ python3 tools/battle-foley.py 素材目录 public/audio/sfx/organic [只剪哪�
 - 响度按 150 Hz 以上、最响的四分之一秒对齐，小喇叭上也能分出轻重。
 - 一直在响的主炮、敌弹做短做轻，首领出招做重。节流间隔、音量和让位写在 [sfx.ts](../../src/audio/sfx.ts)。
 - 铜雀、蜃、雷公、鲲、鹏各有自己的叫声，锁名塔用钟、锁链和垮塌声。
+- 要和画面同拍的录音，开头不能留空。2026-12-24 剪掉了 `gale`、`suction`、`quake`、`heavy_swing`、`thunder_charge` 开头的静音；`explode_boss` 开头叠了一声 `explode_l`，原先要 0.25 秒才响起来，现在 15 毫秒。
 - `node tools/film.mjs 首领:段 目录 --heard=目录` 能记下一段战斗里的全部声音事件，`tools/render-mix.mjs` 再把它渲染成整场混音。
 
 | 录音 | 作者 | 用在 |

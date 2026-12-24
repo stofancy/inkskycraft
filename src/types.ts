@@ -340,6 +340,8 @@ export interface SoundOptions {
   pan?: number; vol?: number; take?: number;
   /** 喊话的一拍：从录音第 from 秒放到 to 秒，不写 to 就放到尾。said 是话音落下的时刻，别的声音让路到那时为止。 */
   clip?: { from: number; to?: number; said: number };
+  /** 蓄力声专用：几秒后出手。录音最响处会落在那一刻，随即收住。 */
+  lead?: number;
 }
 
 /** 由 src/audio 实现。 */

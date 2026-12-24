@@ -300,8 +300,9 @@ class PengBattle implements BossActor {
     w.sfx('boss:cloud_tow',{vol:.4,pan:side*.5});
     yield* this.over(windup);
     rig.wings[a].snap=3.4; p.lift=.6; p.reach=-.3; want.angle=-side*.09; want.y=PERCH+40;
-    yield* this.over(.13);
+    // 拍翅声起音要 0.1 秒左右，翅膀一动就放，正好落在拍到底的那一下。
     w.sfx('boss:wingbeat',{vol:.95,pan:side*.5});
+    yield* this.over(.13);
     w.fx.impulse(-side*7,13); w.fx.shake(.2);
     const q=rig.along(side,1.8,90);
     w.fx.push(q.x,q.y,-side*300,900,190);
@@ -344,8 +345,9 @@ class PengBattle implements BossActor {
     this.act('合风');
     this.idle=0; want.y=PERCH-46;
     for(const q of this.pose) { q.lift=-.9; q.reach=.55; }
-    w.sfx('boss:inhale',{vol:.8});
+    w.sfx('boss:inhale',{vol:.8,lead:.62});
     yield* this.over(.62);
+    w.sfx('boss:wingbeat',{vol:1});
     for(const g of rig.wings) g.snap=3.8;
     for(const q of this.pose) { q.lift=.72; q.reach=-.3; }
     want.y=PERCH+62;
@@ -406,7 +408,7 @@ class PengBattle implements BossActor {
       for(const q of this.pose) { q.lift=-.62*smooth(u*1.4); q.reach=.3*u; }
     });
     // 收住不追了，身子往上提一口气，这时候该走。
-    w.sfx('boss:inhale',{vol:.6});
+    w.sfx('boss:inhale',{vol:.6,lead:o.hold??.26});
     want.y=150;
     yield* this.over(o.hold??.26,u=>{ rig.grip=-.4*u; });
     const x=want.x, y0=rig.y, y1=inside(p.y-268,470,770);
@@ -470,7 +472,7 @@ class PengBattle implements BossActor {
     this.act('遮日'); shout(w,'peng-dark');
     this.idle=.2; want.x=sun.x; want.y=sun.y+6; want.loom=.86;
     for(const q of this.pose) { q.lift=-.16; q.reach=.12; }
-    w.sfx('boss:wingbeat',{vol:.7}); w.sfx('boss:inhale',{vol:.7});
+    w.sfx('boss:wingbeat',{vol:.7}); w.sfx('boss:inhale',{vol:.7,lead:.95});
     const more=this.stage>2;
     let drop=.2;
     // 掠向太阳的路上，翅尖一排一排往下洒羽弹。
@@ -588,7 +590,7 @@ class PengBattle implements BossActor {
     this.act('扶摇'); shout(w,'peng-rise');
     this.idle=0; want.y=PERCH-34;
     for(const q of this.pose) { q.lift=-.85; q.reach=.6; }
-    w.sfx('boss:inhale',{vol:.9});
+    w.sfx('boss:inhale',{vol:.9,lead:.6});
     yield* this.over(.6,u=>{ want.angle=.2*Math.sin(u*5); });
     for(const m of rig.wings) m.snap=3.6;
     this.pose[0].lift=.7; this.pose[1].lift=.2; want.angle=-.16;
@@ -864,18 +866,20 @@ class PengBattle implements BossActor {
     const city=this.city={x:450,y:1700,scale:.7,lamps:[0,0,0,0,0]};
     Object.assign(want,{x:450,y:1660,loom:1.16,angle:0,rate:3}); this.glide.place(450,1660); this.glide.cut(); rig.loom=1.16; rig.angle=0; this.place();
     this.idle=0;
-    let beat=0;
-    const flap=(dt:number,vol:number)=>{
+    let beat=-1;
+    const flap=(vol:number)=>{
       for(const q of this.pose) { q.lift=.42*Math.sin(w.t*4.6); q.reach=.26*Math.cos(w.t*4.6); }
-      if((beat-=dt)<=0) { beat=TAU/4.6; w.sfx('boss:wingbeat',{vol,pan:(rig.x-450)/500}); }
+      // 每次翅膀往下压时响一声。
+      const n=Math.floor(w.t*4.6/TAU);
+      if(n!==beat) { beat=n; w.sfx('boss:wingbeat',{vol,pan:(rig.x-450)/500}); }
     };
     g.caption('小满','没有掉，鹏把城驮上来了！',2.6);
     w.sfx('boss:cloud_tow',{vol:.7}); w.sfx('boss:join_wings',{vol:.6});
     yield* step(this.over(3,(u,dt)=>{
-      want.y=mix(1660,740,1-(1-u)**3); flap(dt,.7);
+      want.y=mix(1660,740,1-(1-u)**3); flap(.7);
       if(p.alive) p.y=toward(p.y,Math.max(p.y,1090),2.5,dt);
     }));
-    const hover=(sec:number)=>step(this.over(sec,(_,dt)=>{ want.y=740+10*Math.sin(w.t*1.6); flap(dt,.45); }));
+    const hover=(sec:number)=>step(this.over(sec,()=>{ want.y=740+10*Math.sin(w.t*1.6); flap(.45); }));
     if(!n) {
       g.caption('鹏','我替你们托着，回去点灯吧。',3);
       yield* hover(3.4);
@@ -903,7 +907,7 @@ class PengBattle implements BossActor {
       const at=(d:number)=>{ const j=(m:number)=>path[inside(m,0,seg)*2+d], a=j(i-1), b=j(i), c=j(i+1), q=j(i+2);
         return .5*(2*b+(c-a)*k+(2*a-5*b+4*c-q)*k*k+(3*b-a-3*c+q)*k*k*k); };
       want.x=at(0); want.y=at(1); want.loom=mix(1.16,.1,smooth(u*1.05)**.8);
-      flap(dt,.6*(1-u*.8));
+      flap(.6*(1-u*.8));
       // 头朝着飞的方向。
       const hx=at(0)-last.x, hy=at(1)-last.y;
       if(Math.hypot(hx,hy)>.4) { want.angle+=turn(want.angle,Math.atan2(hy,hx)-PI/2)*(1-Math.exp(-dt*6)); rig.angle=want.angle; }
@@ -935,7 +939,7 @@ class PengBattle implements BossActor {
     }
     this.stage=3; this.reset(); this.armed(true);
     e.data.brushPace=.56;
-    w.music('finalboss',.6);
+    w.music('boss-peng',.6);
     yield* g.phase(e,{hp:2450,time:72,name:'鹏 · 断令'},()=>this.phase3());
     e.data.brushPace=.12;
     yield* this.finale();

@@ -16,7 +16,7 @@ export const MUSIC_MAP: Record<MusicId, Track> = {
   stage3: { name: '云垣断律', bpm: 132, loop: true },
   stage4: { name: '天门航道', bpm: 108, loop: true },
   boss: { name: '守晨', bpm: 140, loop: true },
-  'boss-zhilong': { name: '纸龙巡检（原版）', bpm: 120, loop: true },
+  'boss-zhilong': { name: '锁名塔', bpm: 120, loop: true },
   'boss-tongque-2': { name: '铜雀急战', bpm: 138, loop: true },
   'boss-shen': { name: '蜃 · 幻境', bpm: 112, loop: true },
   'boss-shen-2': { name: '蜃 · 显形', bpm: 128, loop: true },
@@ -140,8 +140,8 @@ export const EFFECTS: Record<Effect, Clip> = {
 /** 战场上一直在的风和水。配乐一换就知道飞到了哪里，环境声跟着换。没写的场合不放。 */
 export type Place = 'amb_mountain' | 'amb_river' | 'amb_cloud';
 export const AMBIENCE: Partial<Record<MusicId, Place>> = {
-  stage1: 'amb_mountain', stage1b: 'amb_mountain', raid: 'amb_mountain', paper: 'amb_mountain', ashes: 'amb_mountain',
-  stage2: 'amb_river', race: 'amb_river', mirage: 'amb_river', 'boss-shen': 'amb_river', 'boss-shen-2': 'amb_river',
+  stage1: 'amb_mountain', stage1b: 'amb_mountain', raid: 'amb_mountain', paper: 'amb_mountain', ashes: 'amb_mountain', boss: 'amb_mountain', 'boss-tongque-2': 'amb_mountain',
+  stage2: 'amb_river', 'boss-zhilong': 'amb_river', race: 'amb_river', mirage: 'amb_river', 'boss-shen': 'amb_river', 'boss-shen-2': 'amb_river',
   stage3: 'amb_cloud', stage4: 'amb_cloud', 'boss-leigong': 'amb_cloud', 'boss-leigong-2': 'amb_cloud',
   kun: 'amb_cloud', 'boss-kun': 'amb_cloud', 'boss-peng': 'amb_cloud', finalboss: 'amb_cloud',
 };

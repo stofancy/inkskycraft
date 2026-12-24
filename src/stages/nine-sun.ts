@@ -17,7 +17,7 @@ function* sunrise(g: G, e: Enemy, side: number): Co {
   e.frame = 2;
   for (let i = 0; i < 3; i++) {
     e.data.downbeat = e.age;
-    g.sfx('boss:wingbeat', { vol: i === 1 ? .44 : .62 });
+    g.sfx('boss:wingbeat', { take: 1, vol: i === 1 ? .44 : .62 });
     for (const d of [-1, 1]) {
       g.fx.burst(e.x + d * 115, e.y + 43, 9, 105, [2, 1, .25]);
       for (const r of [60, 120, 180, 255, 340, 430, 525, 615]) {

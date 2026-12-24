@@ -66,7 +66,7 @@ function *chase(b:LeigongBattle,u:Ult):Co {
     g.walk=0; g.rage=1.2*up; g.want.x=mix(g.want.x,450,.05); g.want.y=BASE-14*up+8*breath; g.want.pitch=.18*breath-.75*up+.9*swing; g.want.lean=.02*Math.sin(t*26)*up; g.want.yaw=0;
     for(const a of g.arms) { a.goal=g.at(a.side*mix(mix(215,300,up),70,swing),mix(mix(10,-130,up),14,swing),190); a.point=v3(a.side*.7,-.7,.3); a.rate=swing>0 ? 40 : 16; a.busy=true; a.hammer.heat=Math.max(a.hammer.heat,b.pool); }
     if(!shaken && t>=shout) { shaken=true; b.rumble(1); }
-    if(!charged && t>=hush) { charged=true; w.sfx('boss:thunder_charge',{vol:1,pan:b.pan(g.x)}); }
+    if(!charged && t>=hush) { charged=true; w.sfx('boss:thunder_charge',{vol:1,pan:b.pan(g.x),lead:blast-t}); }
     b.pool=clamp01((t-hush)/(blast-hush));
     if(charged) for(const d of b.drums.list) d.heat=Math.max(d.heat,1.3*b.pool);
     if(!sent && t>=blast-warn) { sent=true; storm.drops.push({x:mix(p.x,450,.15),y:p.y,at:w.t,warn,node:{x:p.x,y:p.y},done:false,seed:w.rng.next()*99,kind:'chase',first:true}); }
@@ -106,7 +106,7 @@ function *twin(b:LeigongBattle,u:Ult):Co {
   // 「下」字喊出来，锤就甩出去。空手的时候先抡拳，对准第一拳砸到云上。
   const wind=b.onBeat(1.5*b.warn);
   b.hail('lei-hammer',armed.length ? wind : wind+PUNCH*Fist.FALL);
-  w.sfx('boss:inhale',{vol:.9,pan:b.pan(g.x)});
+  w.sfx('boss:inhale',{vol:.9,pan:b.pan(g.x),lead:wind});
   let whoosh=0;
   yield* b.hold(wind,(k,t)=>{
     // 越抡越快。
@@ -260,7 +260,8 @@ function *volley(b:LeigongBattle,u:Ult):Co {
     for(const d of drums.list) d.mute=false;
     // 两臂往怀里一收，鼓顺着云浪聚到他面前。
     const crowd=live(), time=b.onBeat((round ? 1.05 : 1.45)*b.warn);
-    w.sfx('boss:thunder_charge',{vol:.9,pan:b.pan(g.x)}); w.sfx('boss:gale',{vol:.7});
+    // 蓄电声在第一拳打出去时收住。
+    w.sfx('boss:thunder_charge',{vol:.9,pan:b.pan(g.x),lead:time+(round ? .62 : .8)*b.warn}); w.sfx('boss:gale',{vol:.7});
     b.web=undefined; loose.clear();
     const slot=new Map(crowd.sort((c,d)=>c.x-d.x).map((d,i)=>[d,SLOT[crowd.length===3 ? [0,2,1][i] : i]]));
     yield* b.hold(time,k=>{
@@ -322,12 +323,13 @@ function *volley(b:LeigongBattle,u:Ult):Co {
 /** 天上的云整片亮起来，雷一排排从一边扫到另一边。鼓在哪，那一带的雷就全劈到鼓上，鼓边空出一道缺口。 */
 function *curtain(b:LeigongBattle,u:Ult):Co {
   const {w,giant:g,storm,drums}=b, STEP=62;
-  w.sfx('boss:cry_leigong',{vol:.95}); w.sfx('boss:thunder_charge',{vol:.8});
+  w.sfx('boss:cry_leigong',{vol:.95});
   for(let n=0;n<3 && u.hits<u.need;n++) {
     // 哪边的手举起来，那边的云先亮，雷就从那边过来。第三回两边一起往中间收。
     const both=n===2, s=n%2 ? 1 : -1, warn=.95*b.warn, wind=b.onBeat((n ? 1.05 : 1.6)*b.warn);
     w.player.ink=Math.max(w.player.ink,.4);
     let blink=0;
+    if(!n) w.sfx('boss:thunder_charge',{vol:.8,lead:wind+warn});
     // 「听令」的令字一落，第一排雷就到
     if(!n) b.hail('lei-rain',wind+warn);
     yield* b.hold(wind,(k,t)=>{

@@ -1320,7 +1320,7 @@ export class World implements G {
     });
     l.o.warn *= this.diff.warn;
     this.lasers.push(l);
-    this.audio.sfx('laser_charge', { vol: 0.6, pan: clamp((x / PLAY_W) * 2 - 1, -0.7, 0.7) });
+    this.audio.sfx('laser_charge', { vol: 0.6, lead: l.o.warn, pan: clamp((x / PLAY_W) * 2 - 1, -0.7, 0.7) });
     return l;
   }
 

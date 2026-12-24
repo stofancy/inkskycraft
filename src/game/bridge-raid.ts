@@ -378,7 +378,7 @@ export class BridgeRaid {
     const y = deckHeight(this.plan.stroke, x) - 28;
     this.attack = { worker: i, source, windup, flight, elapsed: 0, launchX, launchY, x, y };
     w.fx.charge(launchX, launchY, 76, windup, [2.1, .2, .04]);
-    w.sfx('laser_charge', { vol: 1.06, pan: (source.x - 450) / 575 });
+    w.sfx('laser_charge', { vol: 1.06, lead: windup, pan: (source.x - 450) / 575 });
   }
 
   private stumble(a: Attack) {

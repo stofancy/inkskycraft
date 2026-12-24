@@ -299,7 +299,7 @@ export class River {
   /** 把这一刻的灯和遮挡物交给战场。 */
   light(lens:{x:number;y:number},angles:readonly number[],spread:number,beam:number,heat:number,extra:{x:number;y:number;r:number}[],base:{x:number;y:number;glow:number}) {
     this.cones.length=0; this.lamps.length=0; this.blockers.length=0;
-    if(beam>.35) for(const a of angles) this.cones.push({x:lens.x,y:lens.y,radius:1500,angle:a,spread,color:[2.9*beam,(1.05-.45*heat)*beam,(.16-.1*heat)*beam]});
+    if(beam>.35) for(const a of angles) this.cones.push({x:lens.x,y:lens.y,radius:1500,angle:a,spread,color:[(2.3+.9*heat)*beam,(1.6-1.2*heat)*beam,(.72-.67*heat)*beam]});
     this.lamps.push(...this.cones);
     if(base.glow>.02) this.lamps.push({x:base.x,y:base.y+30,radius:330,color:[1.5*base.glow,.6*base.glow,.12*base.glow]});
     for(const o of this.boats) if(o.lamp>.05 && this.lamps.length<8) {
