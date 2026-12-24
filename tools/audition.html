@@ -16,7 +16,8 @@ button{font:inherit;color:inherit;background:#2a3134;border:1px solid var(--line
 button:hover{border-color:var(--dim)}button:focus-visible{outline:2px solid var(--go)}
 .big{text-align:left;overflow-wrap:anywhere}.row{display:flex;gap:6px}.row button{flex:1}.yes .y{background:var(--go);color:#0c1a17}.no .n{background:var(--no);color:#fff}
 .tail{display:flex;gap:10px;margin-top:10px}.tail input{flex:1;min-width:0;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:6px 10px}
-.bar{height:3px;background:var(--line);border-radius:2px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--go)}
+.bar{width:100%;height:20px;margin:0;accent-color:var(--go);cursor:pointer}
+.seek{display:flex;gap:6px;align-items:center;justify-content:space-between;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}.seek button{padding:2px 8px;min-height:30px}
 </style></head><body>
 <header><h1 id="t"></h1><span id="n"></span><span class="sp"></span>
 <label><input type="checkbox" id="blind"> 盲听（藏名字、打乱顺序）</label><label>音量 <input type="range" id="vol" min="0" max="1" step=".05" value=".8"></label><span id="s"></span></header>
@@ -25,7 +26,8 @@ button:hover{border-color:var(--dim)}button:focus-visible{outline:2px solid var(
 const $=i=>document.getElementById(i), {title,note,groups,saved}=await (await fetch('data')).json();
 const v=saved.groups??{}; document.title=$('t').textContent=title; $('blind').checked=!!saved.blind;
 const kind=f=>/\.(png|jpe?g|webp|gif|avif)$/i.test(f)?'img':/\.(mp4|webm|mov)$/i.test(f)?'video':'audio';
-let now,stop=()=>{},timer;
+let now,timer;
+const stop=()=>now?.pause(), clock=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 const el=(tag,cls,text)=>{const e=document.createElement(tag); if(cls)e.className=cls; if(text!==undefined)e.textContent=text; return e;};
 function save(){
   $('n').textContent=`已选 ${groups.filter(g=>Object.values(v[g.id]?.pick??{}).includes('yes')).length} / ${groups.length} 组`;
@@ -45,12 +47,21 @@ function draw(){
       const c=el('div','it'), k=kind(it.file), src='file/'+it.file.split('/').map(encodeURIComponent).join('/');
       const name=`${i+1}　${$('blind').checked?'甲乙丙丁戊己庚辛壬癸'[i]??i+1:it.label??it.file}`;
       if(k==='audio'){
-        const b=el('button','big','▶ '+name), bar=el('div','bar'), fill=el('i'); bar.append(fill);
-        b.onclick=()=>{ const same=now===b; stop(); if(same) return; const a=new Audio(src); a.volume=+$('vol').value; now=b; c.classList.add('play'); s.classList.add('on');
-          const tick=()=>{ if(now!==b) return; fill.style.width=100*a.currentTime/(a.duration||1)+'%'; requestAnimationFrame(tick); };
-          stop=()=>{ a.pause(); now=undefined; stop=()=>{}; c.classList.remove('play'); s.classList.remove('on'); fill.style.width=0; };
-          a.onended=()=>now===b&&stop(); a.onerror=()=>{ b.textContent='放不出来 '+it.file; }; a.play(); tick(); };
-        c.append(b,bar);
+        // 点名字播放或暂停，长曲子接着上次的位置放；拖进度条就从那里开始放。
+        const b=el('button','big','▶ '+name), bar=el('input','bar'), row=el('div','seek'), at=el('span'), a=new Audio();
+        a.preload='metadata'; a.src=src; bar.type='range'; bar.min=0; bar.max=1; bar.step=.01; bar.value=0; bar.disabled=true; bar.setAttribute('aria-label','播放位置');
+        const long=()=>a.duration>15, show=()=>{ bar.value=a.currentTime; at.textContent=`${clock(a.currentTime)} / ${clock(a.duration||0)}`; };
+        const tick=()=>{ show(); if(now===a) requestAnimationFrame(tick); };
+        const rest=()=>{ if(now===a) now=undefined; c.classList.remove('play'); s.classList.remove('on'); b.textContent='▶ '+name; if(a.ended||!long()) a.currentTime=0; show(); };
+        const play=()=>{ if(now===a) return; stop(); now=a; a.volume=+$('vol').value; c.classList.add('play'); s.classList.add('on'); b.textContent='❚❚ '+name; a.play().catch(()=>{}); tick(); };
+        a.again=play; a.skip=d=>{ a.currentTime=Math.min(Math.max(0,a.currentTime+d),a.duration-.05); show(); };
+        a.onloadedmetadata=()=>{ bar.max=a.duration; bar.disabled=false; show(); for(const x of row.querySelectorAll('button')) x.hidden=!long(); };
+        // 换曲子时上一首的暂停事件会晚到，只收拾它自己。
+        a.onpause=rest; a.onended=rest; a.onerror=()=>{ b.textContent='放不出来 '+it.file; };
+        b.onclick=()=>now===a?a.pause():play();
+        bar.oninput=()=>{ a.currentTime=+bar.value; play(); };
+        const jump=(d,text)=>{ const x=el('button','',text); x.hidden=true; x.onclick=()=>{ a.skip(d); play(); }; return x; };
+        row.append(jump(-10,'退 10 秒'),at,jump(10,'进 10 秒')); c.append(b,bar,row);
       } else { const x=el(k); x.src=src; if(k==='video'){x.controls=true;x.loop=true;} else x.onclick=()=>open(src); c.append(x,el('div','',name)); }
       const row=el('div','row');
       for(const [w,t,cls] of [['yes','就用它','y'],['no','不行','n']]) { const b=el('button',cls,t); b.onclick=()=>{ if(r.pick[it.file]===w) delete r.pick[it.file]; else r.pick[it.file]=w; mark(); save(); }; row.append(b); }
@@ -61,8 +72,12 @@ function draw(){
   }
 }
 $('blind').onchange=()=>{ draw(); save(); };
-// 数字键播放鼠标所在的那一组。
-let over; $('m').onmouseover=e=>{ over=e.target.closest('section')??over; };
-onkeydown=e=>{ if(e.target.tagName==='INPUT'&&e.target.type==='text') return; if(e.key===' ') { e.preventDefault(); stop(); } const n=+e.key; if(n&&over) over.querySelectorAll('.big')[n-1]?.click(); };
+$('vol').oninput=()=>{ if(now) now.volume=+$('vol').value; };
+// 数字键播放鼠标所在的那一组，空格暂停和继续，左右方向键退进 5 秒。
+let over,last; $('m').onmouseover=e=>{ over=e.target.closest('section')??over; };
+onkeydown=e=>{ if(e.target.tagName==='INPUT'&&e.target.type==='text') return; if(now) last=now;
+  if(e.key===' ') { e.preventDefault(); if(now) stop(); else last?.again(); }
+  if(now&&e.target.id!=='vol'&&(e.key==='ArrowLeft'||e.key==='ArrowRight')) { e.preventDefault(); now.skip(e.key==='ArrowLeft'?-5:5); }
+  const n=+e.key; if(n&&over) over.querySelectorAll('.big')[n-1]?.click(); };
 draw(); save();
 </script></body></html>
