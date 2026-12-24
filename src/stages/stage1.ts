@@ -324,9 +324,9 @@ export const STAGE1: StageDef = {
         g.player.ink = Math.max(g.player.ink, .75);
       }
       if (chapter === 2 && g.checkpoint('SERPENT')) {
-        // 只在破卷时引入第一句。分段起练等钩船、查封或失控直接奏自己的乐段。
+        // 从头打时先响画中龙的心跳。分段起练等钩船、查封或失控直接奏自己的乐段。
         const startPhase = g.testBossPhase('SERPENT');
-        if ((startPhase ?? 1) === 1) g.music('paper', .46);
+        if ((startPhase ?? 1) === 1) g.music('paper-sleep', .46);
         yield* g.boss(Serpent, 450, -100, { warning: false, music: false, startPhase });
         g.music('stage1', 1.4);
       }

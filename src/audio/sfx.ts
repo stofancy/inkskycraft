@@ -108,6 +108,8 @@ const cues: Record<Clip, Cue> = {
   // 换段的滚鼓和一锣，抢珠时的急急风。它们接着配乐走，不压低乐队。
   paper_turn: { gap: 1.5, gain: .9, foreground: true },
   paper_chase: { gap: 3, gain: .74, foreground: true },
+  // 点上眼睛后的最后两声心跳，第二声就是龙吼。
+  paper_wake: { gap: 3, gain: .86, foreground: true },
   // 焚身的纸声从尾烧到额印，留出小龙出印的扫弦。
   paper_burn: { gap: 2.8, gain: .79, foreground: true, focus: [2.23, .46] },
   graze: { gap: .36, rest: .19, gain: .54 },

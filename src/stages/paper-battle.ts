@@ -1048,7 +1048,9 @@ export class PaperBattle extends PaperMotion {
     this.loom = ASLEEP.zoom;
     Object.assign(h,{x:ASLEEP.x,y:ASLEEP.y,angle:0});
     harbor.peaks.halted = true;
-    w.music(null,.9);
+    // 画里的龙还睡着，心跳一直响到有人点上眼睛。
+    w.music('paper-sleep',.6);
+    w.audio.prepareMusic?.('paper');
     // 笔尖一落下就在离得近的那只眼上。
     h.data.paperPen = (left:boolean) => { const e = EYES[left?1:0]; return [e.x,e.y]; };
     let seen = w.brush.released, asked = false, next = w.t+1.4;
@@ -1101,13 +1103,16 @@ export class PaperBattle extends PaperMotion {
     w.sfx('seal',{vol:.8});
     w.sfx('brush_start',{vol:.7});
     w.fx.impulse(0,3);
+    // 声音先收住，只剩两声心跳。曲子从这里起，第 1.48 秒的全奏正好落在龙冲出画卷那一刻。
+    w.music(null,.1);
+    w.music('paper',1.3);
+    w.sfx('boss:paper_wake');
     for (;;) {
       const t = this.woke = w.t-begin;
       if (beat(.24)) w.sfx('seal',{vol:.5});
       if (beat(.5)) w.sfx('boss:paper_open');
       if (beat(1.12)) {
         w.sfx('boss:paper_roar');
-        w.music('paper',.3);
         w.fx.shake(calm?.2:.7);
         w.fx.impulse(0,18);
         w.fx.shockwave(450,620,620,16,.8);
