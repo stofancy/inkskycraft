@@ -127,8 +127,6 @@ export class LeigongBattle implements BossActor {
 
   /** 机关打出来的血，按整段血量的比例扣。 */
   private counter(part:number,label:string) {
-    // 大招里应对得好，赚的是大招早早收场，血只掉一点。
-    if(this.ult) part=Math.min(part,.025);
     const {w,e}=this, amount=Math.min(e.hp,e.maxHp*part);
     if(e.dead || e.hp<=0 || !this.ready) return;
     w.journal.event(label);
