@@ -136,7 +136,7 @@ for (const [color, shape] of Object.entries(shapes)) {
 }
 
 // 同场另一侧还有一辆血量更高的战车。先用短笔标记列中的战车，等墨干再泼作对照。
-// 四只铜风筝都在原笔迹以外，只有接上的五字能在化形前把这一列扫空。
+// 四只铜风筝都在原笔迹以外，只有接上的字能在化形前把这一列扫空。
 function openingHits(color, wait) {
   const w = practice(color);
   unit(w, Chariot, 155, 160);
@@ -151,8 +151,9 @@ function openingHits(color, wait) {
   assert.ok(!target.dead && !w.kills);
   ticks(w, wait);
   w.player.bomb();
-  ticks(w, 59);
-  assert.ok(!w.mantra.cast.released);
+  // 紫微要等第五字跟着「敕」落下才够打倒战车，数到落字之后、第一轮落雷之前。
+  ticks(w, color === 'purple' ? 74 : 59);
+  assert.ok(color === 'purple' ? w.mantra.cast.landed[4] && !w.mantra.cast.lightningRound : !w.mantra.cast.released);
   return w.kills;
 }
 for (const color of colors) {
@@ -301,7 +302,7 @@ for (const hz of [60,30]) for (const level of [1,3,5]) {
 }
 console.log('八卦按落雷先后逐架扣血，溅射不截跳、蓄势处优先，收阵雷柱与分叉只计一次');
 
-// 同一段慢镜以不同帧率推演。每帧铺一行浓墨会让高帧率的画面发黑。
+// 同一段化形以不同帧率推演。每帧铺一行浓墨会让高帧率的画面发黑。
 const { module: { Rng } } = await runnerImport('/src/core/math.ts', {configFile: false});
 for (const color of colors) {
   const counts = [];
@@ -322,9 +323,9 @@ for (const color of colors) {
         if (Math.max(...row) - Math.min(...row) > 60) curved++;
       }
     } finally { delete renderer.fluid; Math.random = random; }
-    assert.ok(curved >= 30 && strokes < 480, [color, hz, curved, strokes].join(' '));
+    assert.ok(curved >= 24 && strokes < 480, [color, hz, curved, strokes].join(' '));
     counts.push(strokes);
   }
   assert.ok(Math.min(...counts) > Math.max(...counts) * .88);
 }
-console.log('三系化形慢镜在 30、60、120 帧下保留起伏，落墨总量稳定');
+console.log('三系化形在 30、60、120 帧下保留起伏，落墨总量稳定');

@@ -120,18 +120,11 @@ export class Motion {
     });
   }
 
-  /** 喊话的字从大到小砸下来，标点不另占一拍。 */
-  shout(el: HTMLElement, text: string) {
-    el.replaceChildren();
-    if (this.reduced) { el.textContent = text; return; }
-    let beat = 0;
-    for (const ch of Array.from(text)) {
-      const span = document.createElement('span');
-      span.className = 'motion-glyph'; span.textContent = ch; el.appendChild(span);
-      this.play(span, [{ opacity: 0, transform: 'scale(2.1) rotate(-5deg)' }, { opacity: 1, transform: 'scale(.94)', offset: .7 }, { opacity: 1, transform: 'none' }],
-        { duration: 190, delay: beat, easing: EASING.cubic }, true);
-      beat += /[，。！？…、]/.test(ch) ? 110 : 62;
-    }
+  /** 喊出来的一个词，整个从大到小砸下来。at 是等几秒再砸。 */
+  slam(el: Element, at = 0) {
+    this.play(el, this.reduced ? [{ opacity: 0 }, { opacity: 1 }]
+      : [{ opacity: 0, transform: 'scale(2.3) rotate(-5deg)' }, { opacity: 1, transform: 'scale(.92)', offset: .6 }, { opacity: 1, transform: 'none' }],
+      { duration: 170, delay: at * 1000, easing: EASING.cubic });
   }
 
   glyph(el: Element, delay = 0) {

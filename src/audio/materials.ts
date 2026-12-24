@@ -52,10 +52,8 @@ export const VOICE_EVENTS: Record<string, string[]> = {
   'companion:laodun': ['laodun-shield', 'laodun-block'],
   'companion:moyuan': ['moyuan-bind'],
   'companion:suanpan': ['suanpan-supply', 'suanpan-buff'],
-  // 三色大招先喊全名，下一次只喊两个字，轮着来。
-  'shout:ult-red': ['ult-red', 'ult-red-short'],
-  'shout:ult-blue': ['ult-blue', 'ult-blue-short'],
-  'shout:ult-purple': ['ult-purple', 'ult-purple-short'],
+  // 三色大招。最后一个「敕」是开火的口令，每次都要喊到，不能拿短的顶替。
+  'shout:ult-red': ['ult-red'], 'shout:ult-blue': ['ult-blue'], 'shout:ult-purple': ['ult-purple'],
   'shout:cannon-red': ['cannon-red'],
   'shout:cannon-blue': ['cannon-blue'],
   'shout:cannon-purple': ['cannon-purple'],
@@ -84,7 +82,7 @@ export const TAKES = {
   paper_wind: 1, paper_open: 2, paper_grab: 1, paper_hook: 1, paper_cut: 2, paper_stamp: 1, paper_burn: 1,
   metamorph_dive: 1, metamorph_wings: 1, ending_oars: 1,
   // 战斗实录，剪辑见 tools/battle-foley.py
-  thunder: 3, thunder_charge: 1, cannon: 2, fire_breath: 2, fire_burst: 2, cry_sparrow: 2, cry_shen: 2, cry_leigong: 2, cry_kun: 2,
+  thunder: 3, thunder_strike: 1, quake: 1, phoenix: 1, dragon: 1, thunder_charge: 1, cannon: 2, fire_breath: 2, fire_burst: 2, cry_sparrow: 2, cry_shen: 2, cry_leigong: 2, cry_kun: 2,
   cry_peng: 2, bell_toll: 1, chain_shoot: 2, arrows: 2, gale: 2, wave: 2, heavy_swing: 2, metal_slam: 2, suction: 1, collapse: 2,
   water: 2, roar: 1, plank: 1, rush: 1, roll: 1, seal: 1, warning: 1, safe: 3, counter_success: 1,
   counter_fail: 1, bomb: 1, extend: 1, laser_charge: 2, laser_fire: 2, bullet_time: 1, medal: 3,
@@ -97,7 +95,7 @@ export type Effect = Exclude<Sfx, `move:${string}` | `companion:${string}` | `bo
   | 'boss:cloud_tow' | 'boss:boat_free' | 'boss:light_street' | 'boss:bridge_break' | 'boss:bridge_splash'
   | 'boss:join_wings' | 'boss:return_names' | 'boss:bind_sky'
   | 'boss:bronze' | 'boss:hinge' | 'boss:pearl' | 'boss:surf'
-  | 'boss:thunder_charge' | 'boss:fire_breath' | 'boss:fire_burst' | 'boss:cry_sparrow' | 'boss:cry_shen' | 'boss:cry_leigong' | 'boss:cry_kun' | 'boss:cry_peng'
+  | 'boss:thunder_strike' | 'boss:quake' | 'boss:thunder_charge' | 'boss:fire_breath' | 'boss:fire_burst' | 'boss:cry_sparrow' | 'boss:cry_shen' | 'boss:cry_leigong' | 'boss:cry_kun' | 'boss:cry_peng'
   | 'boss:bell_toll' | 'boss:chain_shoot' | 'boss:arrows' | 'boss:gale' | 'boss:wave' | 'boss:heavy_swing' | 'boss:metal_slam' | 'boss:suction' | 'boss:collapse'
   | 'boss:lion' | 'boss:drum' | 'boss:wingbeat' | 'boss:inhale' | 'boss:jaws'
   | `boss:${Extract<Clip, `paper_${string}`>}`;
@@ -111,6 +109,7 @@ export const EFFECTS: Record<Effect, Clip> = {
   'move:guard': 'guard', 'move:counter': 'counter', 'move:assist': 'assist', 'move:paper_decoy': 'decoy',
   mantra_start: 'mantra_start', mantra_hit: 'mantra_hit', mantra_finale: 'mantra_finale',
   mantra_swell: 'metamorph_dive', mantra_drop: 'water', mantra_metal: 'ricochet', mantra_thunder: 'thunder',
+  mantra_phoenix: 'phoenix', mantra_dragon: 'dragon', mantra_storm: 'thunder_strike',
   bomb: 'bomb', bomb_red: 'bomb_red', bomb_blue: 'bomb_blue', bomb_purple: 'bomb_purple',
   'boss:paper_roar': 'paper_roar', 'boss:paper_stream': 'paper_stream',
   'boss:paper_fold': 'paper_fold', 'boss:paper_gift': 'paper_gift',
@@ -122,7 +121,7 @@ export const EFFECTS: Record<Effect, Clip> = {
   'boss:bridge_break': 'bridge_break', 'boss:bridge_splash': 'water',
   'boss:join_wings': 'join_wings', 'boss:return_names': 'return_names', 'boss:bind_sky': 'bind_sky',
   'boss:bronze': 'bronze', 'boss:hinge': 'hinge', 'boss:pearl': 'pearl', 'boss:surf': 'surf',
-  'boss:thunder_charge': 'thunder_charge', 'boss:fire_breath': 'fire_breath', 'boss:fire_burst': 'fire_burst', 'boss:cry_sparrow': 'cry_sparrow', 'boss:cry_shen': 'cry_shen', 'boss:cry_leigong': 'cry_leigong',
+  'boss:thunder_strike': 'thunder_strike', 'boss:quake': 'quake', 'boss:thunder_charge': 'thunder_charge', 'boss:fire_breath': 'fire_breath', 'boss:fire_burst': 'fire_burst', 'boss:cry_sparrow': 'cry_sparrow', 'boss:cry_shen': 'cry_shen', 'boss:cry_leigong': 'cry_leigong',
   'boss:cry_kun': 'cry_kun', 'boss:cry_peng': 'cry_peng', 'boss:bell_toll': 'bell_toll', 'boss:chain_shoot': 'chain_shoot', 'boss:arrows': 'arrows', 'boss:gale': 'gale',
   'boss:wave': 'wave', 'boss:heavy_swing': 'heavy_swing', 'boss:metal_slam': 'metal_slam', 'boss:suction': 'suction', 'boss:collapse': 'collapse',
   'boss:lion': 'lion', 'boss:drum': 'thunder_drum', 'boss:wingbeat': 'wingbeat', 'boss:inhale': 'suction', 'boss:jaws': 'jaws',

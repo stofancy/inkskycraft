@@ -283,8 +283,10 @@ export interface GameUI {
   popup(x: number, y: number, text: string, kind: PopupKind, mergeKey?:string): void;
   /** 弹出对话/剧情字幕，duration 秒。 */
   caption(speaker: string, text: string, duration: number): void;
-  /** 战场中央的喊话大字。 */
-  shout?(speaker: string, text: string, duration: number): void;
+  /** 战场中央的喊话大字，一拍一拍砸出来。at 是这一拍在第几秒，Infinity 是等 shoutBeat 叫它。 */
+  shout?(speaker: string, beats: readonly { text: string; at: number }[], duration: number): void;
+  /** 喊到第 n 拍了，把那几个字砸出来。 */
+  shoutBeat?(n: number): void;
   /** 角色通讯，duration 秒；省略时为 4 秒。 */
   say(actor: string | DialogueActor, expression: string, text: string, duration?: number): void;
   /** 暂停式立绘剧情对白面板（dev 迁移）。 */
@@ -304,6 +306,7 @@ export type Sfx =
   | 'graze' | 'item' | 'item_bomb' | 'item_ink' | 'powerup' | 'weapon_change' | 'medal'
   | 'mantra_start' | 'mantra_hit' | 'mantra_finale'
   | 'mantra_swell' | 'mantra_drop' | 'mantra_metal' | 'mantra_thunder'
+  | 'mantra_phoenix' | 'mantra_dragon' | 'mantra_storm'
   | 'bomb' | 'bomb_red' | 'bomb_blue' | 'bomb_purple'
   | 'brush_start' | 'brush_release' | 'bullet_time' | 'slash' | 'seal'
   | 'roar' | 'ricochet' | 'rush' | 'roll' | 'plank' | 'safe' | 'lamp' | 'festival'
@@ -333,7 +336,11 @@ export interface BeatInfo {
   bpm: number;
 }
 
-export interface SoundOptions { pan?: number; vol?: number; take?: number }
+export interface SoundOptions {
+  pan?: number; vol?: number; take?: number;
+  /** 喊话的一拍：从录音第 from 秒放到 to 秒，不写 to 就放到尾。said 是话音落下的时刻，别的声音让路到那时为止。 */
+  clip?: { from: number; to?: number; said: number };
+}
 
 /** 由 src/audio 实现。 */
 export interface GameAudio {

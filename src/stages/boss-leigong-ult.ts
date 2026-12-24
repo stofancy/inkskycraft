@@ -1,6 +1,6 @@
 // 雷公的半血大招，每段一个。规矩和平时一样：雷劈铜，鼓在他身边雷就劈他；打过来的东西能一笔拨回去。
 // 应对得好，大招早早收场，他露出一大段破绽；硬躲过去也行，只是要躲满全程。
-import { shout } from './shouts';
+import { score } from './shouts';
 import type { Co } from '../game/api';
 import { clamp } from '../core/math';
 import { PI, TAU, clamp01, mix, slam, smooth, sweep } from './boss-kit';
@@ -16,9 +16,8 @@ export function *ultimate(b:LeigongBattle):Co {
   w.player.ink=Math.max(w.player.ink,.6);
   b.wantGloom=[0,.5,.35,.55,1][phase];
   w.journal.event('大招 · '+['','追雷','双锤','踢鼓','雷幕'][phase]);
-  shout(w,(['lei-chase','lei-hammer','lei-kick','lei-rain'] as const)[phase-1]);
   yield* phase===1 ? chase(b,u) : phase===2 ? twin(b,u) : phase===3 ? volley(b,u) : curtain(b,u);
-  b.ult=undefined; b.web=undefined; b.shade=undefined; b.storm.clear();
+  b.ult=undefined; b.pool=0; b.web=undefined; b.shade=undefined; b.storm.clear();
   b.wantGloom=gloom; g.rage=0; g.wantPart=0;
   for(const d of b.drums.list) d.mute=false;
   if(u.hits>=u.need) {
@@ -48,15 +47,31 @@ function flinch(b:LeigongBattle,u:Ult) {
 
 // ------------------------------------------------------------ 一、追雷
 
-/** 擂胸鼓。擂一下，云里就落一记雷，追着玩家落；人在铜鼓边上，雷就改去劈鼓。擂得越来越急。 */
+/** 「来」字出口后隔这么久雷落地，刚好是嗓门最亮的那一下。 */
+const BLAST=.05;
+
+/** 大喊一声「雷！」，山川震动，电往云里聚；再喊「来！」，第一道雷应声劈下。然后擂胸鼓，擂一下，云里就落一记雷，追着玩家落；人在铜鼓边上，雷就改去劈鼓。擂得越来越急。 */
 function *chase(b:LeigongBattle,u:Ult):Co {
   const {w,giant:g,storm,beat}=b;
-  w.sfx('boss:thunder_charge',{vol:.9,pan:b.pan(g.x)});
-  yield* b.hold(b.onBeat(1.3*b.warn),(k,t)=>{
-    const up=smooth(k*1.6);
-    g.walk=0; g.rage=up; g.want.x=mix(g.want.x,450,.05); g.want.y=BASE-10*up; g.want.pitch=-.6*up; g.want.lean=.02*Math.sin(t*26)*k; g.want.yaw=0;
-    for(const a of g.arms) { a.goal=g.at(a.side*(200+80*up),-20-70*up,190); a.point=v3(a.side*.7,-.7,.3); a.rate=8; a.busy=true; }
+  // 雷在「来」字喊响的那一下落地，也正踩在鼓点上。预兆的时长和后面的雷一样，难度低、预兆长时喊得晚一点。
+  const {beats,accent}=score('lei-chase'), warn=1.05*b.warn, need=Math.max(accent+BLAST,warn);
+  let blast=b.onBeat(need);
+  if(blast<need) blast+=beat;
+  const shout=blast-BLAST-accent, hush=shout+beats[0].end;
+  b.hail('lei-chase',blast-BLAST);
+  let shaken=false, charged=false, sent=false;
+  yield* b.hold(blast,(_k,t)=>{
+    // 先吸一口气，喊出口就猛一仰头、两臂举开。
+    const up=smooth((t-shout)/.16), breath=smooth(t/.2)*(1-up), swing=smooth((t-blast+.13)/.13), p=w.player;
+    g.walk=0; g.rage=1.2*up; g.want.x=mix(g.want.x,450,.05); g.want.y=BASE-14*up+8*breath; g.want.pitch=.18*breath-.75*up+.9*swing; g.want.lean=.02*Math.sin(t*26)*up; g.want.yaw=0;
+    for(const a of g.arms) { a.goal=g.at(a.side*mix(mix(215,300,up),70,swing),mix(mix(10,-130,up),14,swing),190); a.point=v3(a.side*.7,-.7,.3); a.rate=swing>0 ? 40 : 16; a.busy=true; a.hammer.heat=Math.max(a.hammer.heat,b.pool); }
+    if(!shaken && t>=shout) { shaken=true; b.rumble(1); }
+    if(!charged && t>=hush) { charged=true; w.sfx('boss:thunder_charge',{vol:1,pan:b.pan(g.x)}); }
+    b.pool=clamp01((t-hush)/(blast-hush));
+    if(charged) for(const d of b.drums.list) d.heat=Math.max(d.heat,1.3*b.pool);
+    if(!sent && t>=blast-warn) { sent=true; storm.drops.push({x:mix(p.x,450,.15),y:p.y,at:w.t,warn,node:{x:p.x,y:p.y},done:false,seed:w.rng.next()*99,kind:'chase',first:true}); }
   });
+  b.pool=0;
   const start=w.t;
   for(let n=0;w.t-start<10.6 && u.hits<u.need;n++) {
     const p=w.player, a=g.arms[n%2], o=g.arms[1-n%2], late=n>=5, gap=beat*(late ? 1.5 : 2);
@@ -88,7 +103,9 @@ interface Orbit { arm:Arm; m:Hammer; from:{x:number;y:number}; angle:number; was
 function *twin(b:LeigongBattle,u:Ult):Co {
   const {w,giant:g,drums}=b, armed=g.arms.filter(a=>a.hammer.mode==='held'), bare=g.arms.filter(a=>a.hammer.mode==='broken');
   if(armed.length) u.need=armed.length;
+  // 「下」字喊出来，锤就甩出去。空手的时候先抡拳，对准第一拳砸到云上。
   const wind=b.onBeat(1.5*b.warn);
+  b.hail('lei-hammer',armed.length ? wind : wind+PUNCH*Fist.FALL);
   w.sfx('boss:inhale',{vol:.9,pan:b.pan(g.x)});
   let whoosh=0;
   yield* b.hold(wind,(k,t)=>{
@@ -103,7 +120,7 @@ function *twin(b:LeigongBattle,u:Ult):Co {
     if(t>whoosh) { whoosh=t+mix(.42,.16,k); w.sfx('boss:heavy_swing',{vol:.35+.35*k,pan:b.pan(g.x)}); }
   });
   if(!armed.length) { yield* fists(b,u); return; }
-  w.sfx('rush',{vol:1}); w.sfx('boss:cry_leigong',{vol:.6});
+  w.sfx('rush',{vol:1});
   const lap=2.75, laps=lap*2, home=1.5, total=laps+home;
   const orbits:Orbit[]=armed.map(arm=>({arm,m:arm.hammer,from:{x:arm.hammer.grip.x,y:arm.hammer.grip.y},angle:Math.atan2(arm.hammer.axis.y,arm.hammer.axis.x),
     was:[{...arm.hammer.grip},{...arm.hammer.head}],struck:new Map(),whirl:0,shed:0,down:false}));
@@ -185,11 +202,13 @@ function *twin(b:LeigongBattle,u:Ult):Co {
 
 /** 一只追着人砸云的拳头。先举起来跟人，最后半秒认准一处砸下去；砸到鼓，鼓就朝人飞过去。 */
 class Fist {
+  /** 一拳砸到底占整个来回的几成。 */
+  static readonly FALL=.72;
   private n=-1; private x=450; private y=800; private done=false;
   constructor(readonly arm:Arm,private readonly delay:number) {}
   tick(b:LeigongBattle,t:number,period:number) {
     const {w,giant:g}=b, {arm}=this, p=w.player, s=arm.side;
-    const q=(t-this.delay)/period, n=Math.floor(q), v=(q-n)*period, fall=period*.72;
+    const q=(t-this.delay)/period, n=Math.floor(q), v=(q-n)*period, fall=period*Fist.FALL;
     if(q<0) return;
     if(n!==this.n) { this.n=n; this.done=false; this.x=clamp(p.x,150,750); this.y=clamp(p.y,560,930); }
     if(v<fall-.42) { const k=1-Math.exp(-w.dt*5); this.x+=(p.x-this.x)*k; this.y+=(clamp(p.y,560,960)-this.y)*k; }
@@ -215,6 +234,8 @@ function punch(b:LeigongBattle,d:Drum,v:number) {
   w.sfx('rush',{vol:.7,pan:b.pan(d.x)});
 }
 
+/** 空手追着砸，一拳一个来回。 */
+const PUNCH=.92;
 /** 两把锤都没了：左一拳右一拳追着砸，隔两拳扔一面鼓。 */
 function *fists(b:LeigongBattle,u:Ult):Co {
   const {w,giant:g}=b, start=w.t;
@@ -222,7 +243,7 @@ function *fists(b:LeigongBattle,u:Ult):Co {
     const arm=g.arms[n%2];
     if(n%3===2) { yield* b.lob(arm); continue; }
     const f=new Fist(arm,0);
-    yield* b.hold(.92,(_k,t)=>{ g.walk=0; g.want.yaw=0; f.tick(b,Math.min(t,.91),.92); flinch(b,u); return u.hits>=u.need; });
+    yield* b.hold(PUNCH,(_k,t)=>{ g.walk=0; g.want.yaw=0; f.tick(b,Math.min(t,PUNCH-.01),PUNCH); flinch(b,u); return u.hits>=u.need; });
     b.shade=undefined;
   }
 }
@@ -252,7 +273,6 @@ function *volley(b:LeigongBattle,u:Ult):Co {
       }
       flinch(b,u);
     });
-    if(!round) w.sfx('boss:cry_leigong',{vol:.7});
     // 一拳一面。先抡开哪只手，打的就是哪一侧那面。
     const order=[...slot.keys()].sort((c,d)=>slot.get(c)![1]-slot.get(d)![1]);
     if(round) order.reverse();
@@ -260,6 +280,8 @@ function *volley(b:LeigongBattle,u:Ult):Co {
       if(over()) break;
       const arm=g.arms[d.x<430 ? 0 : d.x>470 ? 1 : i%2], s=arm.side, draw=b.onBeat((round ? .62 : .8)*b.warn);
       let hx=d.x, hy=d.y;
+      // 第一拳打在「好」字上
+      if(!round && !i) b.hail('lei-kick',draw);
       yield* b.hold(draw,(k,t)=>{
         const back=smooth(k*1.8), out=smooth((t-draw+.12)/.12), at=g.at(s*270,-60,210);
         hx=d.x; hy=d.y;
@@ -303,9 +325,11 @@ function *curtain(b:LeigongBattle,u:Ult):Co {
   w.sfx('boss:cry_leigong',{vol:.95}); w.sfx('boss:thunder_charge',{vol:.8});
   for(let n=0;n<3 && u.hits<u.need;n++) {
     // 哪边的手举起来，那边的云先亮，雷就从那边过来。第三回两边一起往中间收。
-    const both=n===2, s=n%2 ? 1 : -1, wind=b.onBeat((n ? 1.05 : 1.6)*b.warn);
+    const both=n===2, s=n%2 ? 1 : -1, warn=.95*b.warn, wind=b.onBeat((n ? 1.05 : 1.6)*b.warn);
     w.player.ink=Math.max(w.player.ink,.4);
     let blink=0;
+    // 「听令」的令字一落，第一排雷就到
+    if(!n) b.hail('lei-rain',wind+warn);
     yield* b.hold(wind,(k,t)=>{
       const up=smooth(k*1.8);
       g.walk=0; g.rage=1.4*up; g.heat=Math.max(g.heat,.5*up); g.want.x=both ? 450 : 450+s*70*up; g.want.y=BASE-8*up; g.want.pitch=-.45*up; g.want.lean=both ? 0 : s*.22*up; g.want.yaw=both ? 0 : s*.6*up;
@@ -313,7 +337,7 @@ function *curtain(b:LeigongBattle,u:Ult):Co {
       if(t>blink) { blink=t+.24; for(const e of both ? [-1,1] : [s]) { b.light(450+e*430,120,.5+.4*k); w.sfx('thunder',{vol:.14+.12*k,pan:e*.7}); } }
       flinch(b,u);
     });
-    const cols=both ? 7 : 14, gap=both ? .27 : .185, warn=.95*b.warn, hits=u.hits;
+    const cols=both ? 7 : 14, gap=both ? .27 : .185, hits=u.hits;
     let sent=0;
     yield* b.hold(cols*gap+warn+.15,(_k,t)=>{
       while(sent<cols && t>=sent*gap) {

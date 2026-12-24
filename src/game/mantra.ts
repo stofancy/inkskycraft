@@ -14,22 +14,27 @@ import { RS } from '../gl/ribbons';
 import { STROKE, type SpellLayer } from '../gl/spell';
 import { PLAY_H, PLAY_W, type WeaponColor } from '../types';
 import type { World } from './world';
+import { chant, score, type SpellId } from '../stages/shouts';
 import { salvoTarget, type Enemy } from './enemy';
 
-const LAND = [0.26, 0.44, 0.6, 0.74, 0.95]; // 字落定时刻
+// 前四字跟着喊声落，最晚不过这几个时刻。第五字「敕」是开火的口令，喊出口那一帧落下，神兽同时现身。
+const LAND = [0.26, 0.44, 0.6, 0.74];
+const VOWEL = .15; // 字头出口到喊响，笔也在这时砸实
 const LINK_WINDOW = .9; // 战斗实秒，含顿帧，暂停时保留
-// 接招的首字抢在墨浪前落下，第五字后多留一拍读完整题字。化形、收招与无敌时长不变。
-const LINK_LAND = [.14, .31, .46, .6, .86];
+// 接招的首字抢在墨浪前落下。化形、收招与无敌时长不变。
+const LINK_LAND = [.14, .31, .46, .6];
 const DROP = 0.11; // 字砸下用时
 const SHAKE = [3, 4, 5, 6, 12]; // 落定震屏（像素）
-// 给第五字留一拍完整题字，然后四字依次收进神兽，敕字最后融入。
-const FLY0 = [1.01, 1.03, 1.05, 1.07, 1.08];
+// 名号喊完停一拍，四字依次收拢蓄势。敕字砸在原地，等神兽冲出去才散，不挡它的身子。
+const FLY0 = [1.01, 1.03, 1.05, 1.07, 1.6];
 const FLY = [0.28, 0.28, 0.28, 0.28, 0.27];
 const CHARGE = 1.35,
   RELEASE = 1.45,
   WAVE0 = 0.15,
   TOTAL = 3.25;
-const BURST = 1.28; // 红、青：神兽从字里炸出的时刻
+const BURST = 1.4; // 神兽赶在开火前两三帧从光里展开，闪光一亮就看见全身
+/** 收招后至少护到按键后的这一秒（实秒）。喊得再短，护身也不缩水。 */
+const SAFE = { red: 4.05, blue: 4.52, purple: 3.7 };
 const STRIKE = 1.6; // 紫：首轮天雷
 const FINISH = 2.65; // 全屏收尾爆炸，最后一档随路线延后，最晚 3.2
 const PILLAR_AT = 2.55; // 紫 3 级：第五轮雷柱
@@ -38,6 +43,9 @@ const SPIRAL_RATE = [120, 200, 300, 420, 560, 760]; // 每秒螺旋粒子数，�
 const AURA = [50, 70, 90, 110, 130, 170];
 const GLYPH = 150,
   GLYPH_LAST = 230;
+/** 口令喊响之后隔这么久神兽才叫，凤鸣和人声各听各的。 */
+const CRY = .22;
+const CRIES = { red: 'mantra_phoenix', blue: 'mantra_dragon', purple: 'mantra_storm' } as const;
 /** 神兽的一段命中：飞过这一段时，轮廓首次碰到的目标各吃一次 40 点。 */
 interface Attack {
   start: number;
@@ -161,7 +169,15 @@ const rr = (a: number, b: number) => a + (b - a) * Math.random();
 
 export interface Cast {
   color: WeaponColor;
+  /** 演出时刻，动作都按它走；real 是按键后的实秒，喊声按它走。两者的换算见 ageAt。 */
   age: number;
+  real: number;
+  /** 名号喊完、「敕」出口、神兽叫出声，都是实秒。 */
+  named: number;
+  strike: number;
+  cryAt: number;
+  cried: boolean;
+  say: (t: number) => void;
   grade: number;
   power: number;
   landed: boolean[];
@@ -192,7 +208,6 @@ export interface Cast {
   contactBeat: number;
   lightningRound: number;
   finished: boolean;
-  burst: boolean;
   inkDrops: boolean;
   released: boolean;
   releasedAt: number;
@@ -439,9 +454,16 @@ export class Mantra {
     const aim = this.activeAim();
     const guided = aim?.color === p.weapon ? aim.target : undefined;
     p.bombT = TOTAL;
+    const spell: SpellId = `ult-${p.weapon}`, { beats, letters: said } = score(spell);
     this.cast = {
       color: p.weapon,
       age: 0,
+      real: 0,
+      named: beats[0].end,
+      strike: beats[1].at,
+      cryAt: beats[1].at + CRY,
+      cried: false,
+      say: chant(w, spell),
       grade: w.progression.bombMods.grade,
       power: w.progression.bombMods.damageScale,
       landed: [false, false, false, false, false],
@@ -451,7 +473,7 @@ export class Mantra {
       trail: [[], [], [], [], []],
       carry: { spiral: 0, spark: 0, flame: 0, wv: 0, tail: 0 },
       burning: new Map(),
-      glyphs: letters(w, guided ? LINK_LAND : LAND),
+      glyphs: letters(w, [...(guided ? LINK_LAND : LAND).map((t, i) => Math.min(t, said[i] + VOWEL)), RELEASE]),
       guided,
       arcHits: guided && p.weapon === 'purple' ? new Set() : undefined,
       attacks: [],
@@ -471,7 +493,6 @@ export class Mantra {
       contactBeat: 0,
       lightningRound: 0,
       finished: false,
-      burst: false,
       inkDrops: false,
       released: false,
       releasedAt: 0,
@@ -480,7 +501,7 @@ export class Mantra {
     };
     this.inkAim = undefined;
     w.r.spell.theme = p.weapon === 'blue' ? 1 : p.weapon === 'purple' ? 2 : 0;
-    w.audio.sfx(`shout:ult-${p.weapon}`);
+    this.cast!.say(0);
     if (p.weapon === 'blue') w.audio.sfx('mantra_swell');
     else w.audio.sfx('mantra_start', { vol: p.weapon === 'red' ? 1 : .72 });
     // 起手：身边一圈本色墨环
@@ -533,7 +554,7 @@ export class Mantra {
       eb = inBack(u);
     const s = T - RELEASE,
       tau = clamp(s / 0.45, 0, 1);
-    const build = smoothstep(1.12, 1.38, T);
+    const build = smoothstep(BURST, 1.56, T);
     const scale = this.bodyScale * .89;
     const q = c.route && s > 0 ? c.route.at(s) : null;
     const bank = q ? clamp((c.route!.at(s+.044).h-c.route!.at(s-.044).h)*.25,-.41,.41) : 0;
@@ -555,7 +576,7 @@ export class Mantra {
   private drawFallingFeathers(sp: SpellLayer['sprites'], pose: BirdPose): void {
     if (this.w.brush.reducedMotion) return;
     for (let i=0; i<17; i++) {
-      const t=1.36+i*.073, age=pose.time-t;
+      const t=RELEASE+i*.073, age=pose.time-t;
       if (age<0 || age>.65 || t>this.cast!.fade0) continue;
       const side=i%2 ? 1 : -1;
       const older=this.birdPose(t);
@@ -601,7 +622,7 @@ export class Mantra {
     return {
       cx: bx + (PLAY_W / 2 - bx) * smoothstep(0,1,tau),
       cy: by + (507-by) * smoothstep(0,1,tau),
-      R: 239 * this.bodyScale * smoothstep(.96,1.35,T) * (1-this.collapse(T)),
+      R: 239 * this.bodyScale * smoothstep(1.34,1.58,T) * (1-this.collapse(T)),
       pitch: this.w.brush.reducedMotion ? 0 : .21+.72*(1-smoothstep(.98,1.48,T))+
         .38*Math.sin(tau*Math.PI)+.63*this.collapse(T),
       T,
@@ -618,14 +639,13 @@ export class Mantra {
       return birdPoint(pose, BIRD_TARGETS[i][0], BIRD_TARGETS[i][1]);
     }
     const fp = this.formPose(T);
-    if (i === 4) return [fp.cx, fp.cy];
     return col === 'blue' ? [fp.cx, fp.cy] : guaPos(fp, [0, 2, 4, 6][i]);
   }
 
   /** 第 i 个字此刻的位置与速度方向（结印飞行中使用贝塞尔曲线）。 */
   private glyphNow(i: number, T: number): { x: number; y: number; dx: number; dy: number; fly: number } {
     const [gx, gy] = this.cast!.glyphs[i].origin;
-    if (T < FLY0[i]) return { x: gx, y: gy, dx: 0, dy: -1, fly: 0 };
+    if (T < FLY0[i] || i === 4) return { x: gx, y: gy, dx: 0, dy: -1, fly: 0 };
     const u = clamp((T - FLY0[i]) / FLY[i], 0, 1),
       e = Ease.inOutCubic(u);
     const [tx, ty] = this.target(i, T);
@@ -635,7 +655,7 @@ export class Mantra {
     const nx = -(ty - gy),
       ny = tx - gx,
       nl = Math.hypot(nx, ny) || 1;
-    const k = i === 4 ? 0 : 130 * side;
+    const k = 130 * side;
     const cx = mx + (nx / nl) * k,
       cy = my + (ny / nl) * k;
     const bez = (t: number, a: number, b: number, c: number) => (1 - t) * (1 - t) * a + 2 * (1 - t) * t * b + t * t * c;
@@ -668,14 +688,10 @@ export class Mantra {
       return;
     }
     const p = w.player;
-    // 红、青的化形阶段（1.0 到 1.45 秒）放慢，字炸散汇成轮廓的过程多出约 0.35 秒
-    c.age +=
-      dt *
-      (c.color === 'blue' && c.age >= BURST && c.age < RELEASE
-        ? 0.22
-        : c.color !== 'purple' && c.age >= 1.0 && c.age < RELEASE
-          ? 0.56
-          : 1);
+    const before = c.age;
+    c.real += dt;
+    c.age = this.ageAt(c);
+    c.say(c.real);
     const T = c.age;
     for (let i = 0; i < 5; i++)
       if (c.glyphs[i].aim === undefined && T >= c.glyphs[i].at - DROP) {
@@ -684,7 +700,7 @@ export class Mantra {
         c.glyphs[i].aim = target ? [target.x, target.y] : null;
       }
     p.bombT = Math.max(0, TOTAL - T);
-    this.wave(dt);
+    this.wave(T - before);
 
     // 字落定
     for (let i = 0; i < 5; i++)
@@ -694,7 +710,7 @@ export class Mantra {
         this.land(c, i);
       }
     // 结印：字尾拖火焰丝带的轨迹
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 4; i++) {
       if (T >= FLY0[i] && T < FLY0[i] + FLY[i] + 0.05) {
         const g = this.glyphNow(i, T),
           tr = c.trail[i];
@@ -703,11 +719,6 @@ export class Mantra {
       } else if (c.trail[i].length) c.trail[i].shift();
     }
     // 蓄力：顿帧与重震
-    // 神兽从字里炸出：闪光、震屏、顿帧，字的碎屑向外迸开
-    if (!c.burst && c.color !== 'purple' && T >= BURST) {
-      c.burst = true;
-      this.emerge(c);
-    }
     if (!c.charged && T >= CHARGE) {
       c.charged = true;
       w.moves.hitstop(0.08);
@@ -717,6 +728,8 @@ export class Mantra {
     if (!c.released && T >= RELEASE) {
       c.released = true;
       c.releasedAt = RELEASE;
+      // 神兽从敕字里炸出，字的碎屑向外迸开
+      if (c.color !== 'purple') this.emerge(c);
       this.release(c);
     } else if (c.released && T < RELEASE + 0.12) w.fx.flashAmt = Math.min(w.fx.flashAmt, 0.3); // 暖白只闪一帧
     if (!c.waveStarted && T >= WAVE0) {
@@ -727,6 +740,10 @@ export class Mantra {
       w.fx.shockwave(p.x, p.y, 900, 22, 1.1);
       w.clearBullets(true);
       this.screenHits('release');
+    }
+    if (!c.cried && c.real >= c.cryAt) {
+      c.cried = true;
+      w.audio.sfx(CRIES[c.color]);
     }
     if (c.released) this.advanceAttacks(c, T);
     if (c.thunder) {
@@ -761,9 +778,14 @@ export class Mantra {
     if (T >= TOTAL) {
       // 水龙的化形比火凤更长。所有颜色都在最后一帧之后留出脱身时间。
       w.clearBullets(true);
-      p.invuln = Math.max(p.invuln, .42);
+      p.invuln = Math.max(p.invuln, .42, SAFE[c.color] - c.real);
       this.clear();
     }
+  }
+
+  /** 演出走到哪了。名号照实秒走，停顿那一拍不管录音留多长都刚好蓄满，「敕」出口正是开火。 */
+  private ageAt({ real, named, strike }: Cast): number {
+    return real < named ? real : real < strike ? named + (RELEASE - named) * (real - named) / (strike - named) : RELEASE + real - strike;
   }
 
   /** 第 i 轮落雷的时刻；3 级第五轮留给雷柱。 */
@@ -952,8 +974,8 @@ export class Mantra {
       w.audio.sfx('mantra_hit', { take: i + 1, pan, vol });
     }
     if (i === 4) {
-      if (c.color === 'purple') w.audio.sfx('mantra_thunder', { take: 3 });
-      else w.audio.sfx('mantra_finale', { vol: c.color === 'blue' ? .43 : 1 });
+      // 震雷的炸响留给紫微现身那一声，不在口令上抢
+      if (c.color !== 'purple') w.audio.sfx('mantra_finale', { vol: c.color === 'blue' ? .43 : 1 });
     }
     // 字脚溅墨
     w.r.fluid.splat({ x: gx, y: gy + 28, r: 38 + i * 4, radial: true, vx: 280, ink: this.th.ink(0.8) });
@@ -1297,6 +1319,11 @@ export class Mantra {
         kind: PK.Dot,
       });
     }
+    // 停顿的一拍里，四字收拢成一团越来越亮的光，等那声「敕」
+    if (T >= FLY0[0] && T < RELEASE) {
+      const [x, y] = c.color === 'red' ? this.birdBase() : this.formCenter(), u = (T - FLY0[0]) / (RELEASE - FLY0[0]);
+      this.em({ x, y, life: .05, size: 40 + 90 * u, r: this.th.ring[0] * u, g: this.th.ring[1] * u, b: this.th.ring[2] * u, a: .2 + .3 * u, kind: PK.Dot });
+    }
     // 螺旋吸入
     if (T >= 0.08 && T < CHARGE) {
       c.carry.spiral += SPIRAL_RATE[c.level] * ambientDt;
@@ -1346,7 +1373,7 @@ export class Mantra {
       }
     }
     // 朱雀的火星
-    if (c.color === 'red' && T >= 1.2 && T < Math.min(c.fade0, c.finishAt)) {
+    if (c.color === 'red' && T >= BURST && T < Math.min(c.fade0, c.finishAt)) {
       const pose = this.birdPose(T);
       c.carry.flame += 412 * ambientDt;
       while (c.carry.flame >= 1) {
@@ -1389,7 +1416,7 @@ export class Mantra {
       }
     }
     // 朱雀尾：边缘冒火星，尾端散成黑烟
-    if (c.color === 'red' && T >= 1.3 && T < Math.min(c.fade0, c.finishAt)) {
+    if (c.color === 'red' && T >= BURST && T < Math.min(c.fade0, c.finishAt)) {
       const pose = this.birdPose(T);
       c.carry.tail += 260 * ambientDt;
       while (c.carry.tail >= 1) {
@@ -1729,7 +1756,7 @@ export class Mantra {
         if (i === 4) {
           size = base * (col === 'red' ? (pose.sx + pose.sy) / 2 : 0.9) * (1 - 0.15 * Math.sin(Math.PI * g.fly));
           // 敕字收在召唤中心，避免明亮的大字挡住新展开的凤胸或龙首。
-          const dissolve = col === 'purple' ? smoothstep(1.22, 1.4, T) : smoothstep(BURST, RELEASE, T);
+          const dissolve = smoothstep(FLY0[4], FLY0[4] + .24, T);
           size *= 1 - .68 * dissolve;
           alpha *= 1 - dissolve;
           flash = reduced ? 0 : Math.sin(Math.PI * dissolve) * .8;

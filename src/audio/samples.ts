@@ -286,16 +286,17 @@ export class SampleAudio {
     this.actionBus.gain.cancelScheduledValues(t);
     this.actionBus.gain.setTargetAtTime(1, t, .025);
     focusCue(this.G, 0, 1, 'voice');
+    focusCue(this.G, 0, 1, 'shout');
   }
 
   private voiceRank = 0;
   private lastGrunt: Record<string, number> = {};
 
-  private speak(id: string, variants: string[], level: number, pan: number) {
+  private speak(id: string, variants: string[], level: number, pan: number, clip?: SoundOptions['clip']) {
     const { ctx, heroBus } = this.G;
     const t = ctx.currentTime;
     const companion = id.startsWith('companion:');
-    const line = id.startsWith('line:') || id.startsWith('shout:');
+    const shout = id.startsWith('shout:'), line = shout || id.startsWith('line:');
     const grunt = id.startsWith('grunt:');
     // 同一时刻只有一个人说话。自机大招压过首领，首领压过口令，语气声谁也不压。
     const rank = /^shout:(ult|cannon|deathbomb)/.test(id) ? 4 : line ? 3 : companion ? 1 : grunt ? 0 : 2;
@@ -321,11 +322,15 @@ export class SampleAudio {
     const src = ctx.createBufferSource(), gain = ctx.createGain();
     src.buffer = b;
     gain.gain.value = level * (line ? 1 : .88);
+    const { from = 0, to = b.duration, said = b.duration - .2 } = clip ?? {};
+    if (from) { gain.gain.setValueAtTime(0, t); gain.gain.linearRampToValueAtTime(level, t + .008); }
+    // 下一拍会从这里接着喊。战场被执笔放慢时它来得晚，这一拍先收干净，别漏出下一个字头。
+    if (to < b.duration) gain.gain.setTargetAtTime(0, t + to - from, .008);
     // 口令与出招常在同帧，起音后让开第一个字。整句对白留到尾字再放开动作声。
     const p = this.actionBus.gain;
     p.cancelScheduledValues(t);
     p.setTargetAtTime(line ? .5 : .74, t, .038);
-    p.setTargetAtTime(1, t + Math.max(.1, b.duration - .2), .1);
+    p.setTargetAtTime(1, t + Math.max(.1, said - from), .1);
     src.connect(gain);
     // 伙伴从出手的一翼喊话。对白和主角口令留在中间，避免触屏横持时偏到单侧。
     const side = companion ? ctx.createStereoPanner() : null;
@@ -347,8 +352,10 @@ export class SampleAudio {
         this.voiceGain = undefined;
       }
     };
-    src.start();
-    if (!grunt) focusCue(this.G, Math.min(line ? 3 : 1.8, b.duration), line ? .27 : .38, 'voice');
+    src.start(0, from, to - from + .05);
+    // 两拍之间不放开配乐，免得一收一放地喘。
+    if (shout) focusCue(this.G, (to < b.duration ? to + .05 : said) - from, 1, 'shout');
+    else if (!grunt) focusCue(this.G, Math.min(line ? 3 : 1.8, b.duration), line ? .27 : .38, 'voice');
     this.record(id, key);
   }
 
@@ -356,7 +363,7 @@ export class SampleAudio {
     const level = clamp(opts.vol ?? 1, 0, 2);
     if (!Number.isFinite(level) || level <= 0) return;
     const voices = VOICE_EVENTS[id];
-    if (voiceEnabled && voices) this.speak(id, voices, level, opts.pan ?? 0);
+    if (voiceEnabled && voices) this.speak(id, voices, level, opts.pan ?? 0, opts.clip);
     const effect = id as Effect, at = this.G.ctx.currentTime;
     // 落印有时排在收笔之后。次要声音等本轮动作处理完，仍按触发时间判断，避免慢帧漏掉叠声。
     if (yieldTo[effect]) queueMicrotask(() => this.playEffect(effect, level, opts, at));
@@ -384,8 +391,8 @@ export class SampleAudio {
       gain.gain.value = level * (typeof cue.gain === 'number' ? cue.gain : cue.gain[index]);
       if (cue.trim) gain.gain.setTargetAtTime(0, ctx.currentTime + cue.trim[1], TRIM_FADE);
       src.connect(gain);
-      // 决死倒计时不会等剧情台词说完，短锣绕过对白对动作声的衰减。
-      const dest = id === 'move:deathbomb' ? this.G.heroBus : cue.foreground ? this.actionBus : this.G.combatFocus;
+      // 决死倒计时不会等剧情台词说完，炸雷和凤鸣要接得住那一声喊，都绕过人声对动作声的衰减。
+      const dest = cue.over ? this.G.heroBus : cue.foreground ? this.actionBus : this.G.combatFocus;
       // 明确传入中心位置也走等功率声像，避免目标掠过正中时突然响 3 dB。
       const pan = Number.isFinite(opts.pan) ? ctx.createStereoPanner() : null;
       if (pan) {

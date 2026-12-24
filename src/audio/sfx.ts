@@ -9,6 +9,8 @@ interface Cue {
   /** 多份录音响度不同的动作，按实际播到的 take 调整。 */
   gain: number | number[];
   foreground?: boolean;
+  /** 该盖过人声的一下：喊话时别的动作声都退后，它照原样响。 */
+  over?: boolean;
   focus?: [hold: number, depth: number, source?: 'spell'];
   trim?: [offset: number, hold: number];
 }
@@ -49,6 +51,10 @@ const cues: Record<Clip, Cue> = {
   fire_breath: { gap: 1.8, gain: .86, foreground: true, focus: [1.5, .46] },
   fire_burst: { gap: .6, gain: .7, foreground: true },
   thunder: { gap: .4, gain: .74, foreground: true },
+  thunder_strike: { gap: .8, gain: 1.25, foreground: true, over: true },
+  quake: { gap: 1.4, gain: .8, foreground: true, over: true },
+  phoenix: { gap: 1.2, gain: .9, foreground: true, over: true },
+  dragon: { gap: 1.2, gain: .9, foreground: true, over: true },
   thunder_charge: { gap: 1.2, gain: .66, foreground: true },
   cannon: { gap: .34, gain: .6, foreground: true },
   bell_toll: { gap: 2, gain: .8, foreground: true, focus: [.9, .5] },
@@ -139,7 +145,7 @@ const overrides: Partial<Record<Effect, Cue>> = {
   enemy_shot: { group: 'enemy', gap: .54, gain: .15 },
   'move:dash': { group: 'move:dash', gap: .23, gain: 1, foreground: true },
   // 决死最短只有 400 毫秒。越过预警的鼓点直接敲锣，收短余响给泼墨或坠机。
-  'move:deathbomb': { group: 'move:deathbomb', gap: .4, gain: .81, foreground: true, focus: [.32, .25], trim: [.155, .265] },
+  'move:deathbomb': { group: 'move:deathbomb', gap: .4, gain: .81, foreground: true, over: true, focus: [.32, .25], trim: [.155, .265] },
   player_die: { group: 'death', gap: .55, gain: .88, foreground: true, focus: [.73, .29] },
   thunder: { group: 'thunder', gap: .46, gain: .8, foreground: true },
 };

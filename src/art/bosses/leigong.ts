@@ -238,7 +238,7 @@ function lightning(r:Renderer,b:LeigongBattle,calm:boolean) {
     const a=pulse(t-s.at,calm);
     if(a<=0) continue;
     const seed=s.seed+(calm?0:Math.floor((t-s.at)*20))*4.1;
-    if(s.from) bolt(r,s.from.x,s.from.y,s.nodes[0].x,s.nodes[0].y-8,seed,7.5*s.power,a,{thick:true,forks:4});
+    if(s.from) bolt(r,s.from.x,s.from.y,s.nodes[0].x,s.nodes[0].y-8,seed,7.5*(s.glow??s.power),a,{thick:true,forks:4});
     else { const n=s.nodes[0]; bolt(r,n.x+(hash(s.seed)-.5)*90,n.y-430,n.x,n.y,seed,3.8,a,{forks:2,fade:true,soft:true}); }
     for(let i=1;i<s.nodes.length;i++) bolt(r,s.nodes[i-1].x,s.nodes[i-1].y-8,s.nodes[i].x,s.nodes[i].y-8,seed+i*9,6.2*s.power,a,{thick:true,forks:3});
   }
@@ -249,6 +249,12 @@ function lightning(r:Renderer,b:LeigongBattle,calm:boolean) {
     const x=mix(d.x,d.node.x,smooth(k*2)), y=mix(d.y,d.node.y,smooth(k*2)), top=(hash(d.seed)-.5)*90;
     bolt(r,d.x+top,y-250-90*(1-k),x,y,tick*.43+d.seed,1+1.5*k,(.25+.6*k)*(.5+.5*hash(tick+d.seed)),{fade:true,rough:1.1,soft:true});
     r.ground.push(r.atlas.get('boss-leigong-gleam'),x,y+6,0,.45+.45*k,.26+.24*k,0,0,.5*k,1,1,1,.25+.6*k);
+  }
+  // 停顿的一拍：电从天边和鼓面上往他头顶的云里爬，越聚越亮。
+  if(b.pool>.02) for(let i=0;i<8;i++) {
+    const d=drums.list[i], a=b.pool*(.35+.65*hash(tick*1.3+i*7)), top={x:g.x+(hash(i*5.1)-.5)*120,y:-6};
+    const from=d ? {x:d.x,y:d.y-20} : {x:i%2 ? 930 : -30,y:40+hash(i*3.3)*330}, k=smooth(b.pool*1.2);
+    bolt(r,from.x,from.y,mix(from.x,top.x,k),mix(from.y,top.y,k),tick*.5+i*13,1.2+2.6*b.pool,a*.85,{forks:2,rough:1.2});
   }
   const web=b.web;
   if(web) for(const [i,[p,q]] of web.links.entries()) {
@@ -358,13 +364,15 @@ export function drawLeigong(r:Renderer,b:LeigongBattle,calm:boolean) {
   const lamps:ArenaLamp[]=[], add=(x:number,y:number,radius:number,power:number,c:readonly [number,number,number])=>{ if(power>.02) lamps.push({x,y,radius,color:[c[0]*power,c[1]*power,c[2]*power]}); };
   const f=b.flash.power, soft=calm ? .5 : 1;
   add(b.flash.x,b.flash.y,900,f,[1.05,.95,1.75]);
-  for(const s of storm.strikes) { const n=s.nodes[s.nodes.length-1]; if(lamps.length<5) add(n.x,n.y,430,pulse(t-s.at,calm)*soft*.9*s.power,[1.3,1.1,2.3]); }
+  for(const s of storm.strikes) { const n=s.nodes[s.nodes.length-1]; if(lamps.length<5) add(n.x,n.y,430,pulse(t-s.at,calm)*soft*.9*(s.glow??s.power),[1.3,1.1,2.3]); }
   for(const h of storm.hunts) if(lamps.length<6) add(h.tx,h.ty,250,.25+.45*clamp01((t-h.at)/h.dur),[.7,.55,1.5]);
   for(const d of drums.list) if(lamps.length<7) add(d.x,d.y,240,Math.min(1,d.heat)*.75,[.75,.55,1.4]);
   if(g.depth<.5) add(g.x,g.y+30,420,.22+.4*Math.min(1.5,g.heat),[.6,.42,1.15]);
+  // 喊声震得远山和云一颤一颤，一秒出头才稳住。
+  const since=t-b.quake.at, tremor=b.quake.power*Math.exp(-since*2.6)*(calm ? 0 : 1);
   const dark=b.gloom, amb=mix(.86,.4,dark);
-  r.arena={image:SKY,t,opacity:smooth(b.opacity),scroll:t*26,shiftX:(g.x-450)*.05,shiftY:0,
-    ambient:[amb*.9,amb*.88,mix(.98,.6,dark)],billow:calm?10:26+34*Math.abs(g.part),fog:.34+.16*dark,fogColor:[.5,.47,.66],windX:14+30*dark,windY:18,
+  r.arena={image:SKY,t,opacity:smooth(b.opacity),scroll:t*26,shiftX:(g.x-450)*.05+17*tremor*Math.sin(since*47),shiftY:13*tremor*Math.sin(since*61+1),
+    ambient:[amb*.9,amb*.88,mix(.98,.6,dark)],billow:calm?10:26+34*Math.abs(g.part)+70*tremor,fog:.34+.16*dark,fogColor:[.5,.47,.66],windX:14+30*dark,windY:18,
     lamps,blockers:[...drums.list.filter(d=>!d.held).map(d=>({x:d.x,y:d.y,r:52})),...(g.depth<.4?[{x:g.x,y:g.y-20,r:150}]:[])],
     rings:b.waves.map(v=>({x:v.x,y:v.y,r:40+430*(t-v.at),power:v.power*(1-smooth((t-v.at)/1.4))}))};
 

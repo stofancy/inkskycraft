@@ -775,13 +775,21 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     motion.letters(d.querySelector('.w-name')!, name);
     dismiss(warnL, 2.4, 'sweep');
   }
-  /** 喊话横幅：一笔墨刷过战场，大字一个个砸上来。只占上半场一条，不停战斗。 */
-  function shout(speaker: string, text: string, duration = 1.8) {
+  /** 喊话横幅：一笔墨刷过战场，喊到哪个词，哪个词就整个砸上来。只占上半场一条，不停战斗。 */
+  let shouted: HTMLElement[] = [];
+  function shout(speaker: string, beats: readonly { text: string; at: number }[], duration = 1.8) {
     clearLayer(shoutL);
-    const d = h('div', 'shout', `<i class="ink-brush" aria-hidden="true"></i><span class="shout-who">${esc(speaker)}</span><b class="shout-text"></b>`, shoutL);
+    const d = h('div', 'shout', `<i class="ink-brush" aria-hidden="true"></i><span class="shout-who">${esc(speaker)}</span><b class="shout-text">${beats.map(b => `<span class="motion-glyph">${esc(b.text)}</span>`).join('')}</b>`, shoutL);
     motion.brush(d.querySelector('.ink-brush')!);
-    motion.shout(d.querySelector('.shout-text')!, text);
+    shouted = [...d.querySelectorAll<HTMLElement>('.motion-glyph')];
+    beats.forEach(({ at }, i) => { if (at < Infinity) motion.slam(shouted[i], at); else shouted[i].style.opacity = '0'; });
     dismiss(shoutL, duration, 'float');
+  }
+  function shoutBeat(n: number) {
+    const el = shouted[n];
+    if (!el) return;
+    el.style.opacity = '';
+    motion.slam(el);
   }
   function notice(text: string, duration = 2.5) {
     const old = noticeL.querySelector('.battle-notice'); if (old) motion.remove(old);
@@ -2293,7 +2301,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
   function dialogueActive() { return storyDlg?.state().active ?? false; }
 
   return {
-    mount, layout, hud, screen, menuInput, popup, caption, shout,
+    mount, layout, hud, screen, menuInput, popup, caption, shout, shoutBeat,
     stageCard, warning, say, notice,
     dialogue, dialogueClose, dialogueTick, dialogueActive,
   };

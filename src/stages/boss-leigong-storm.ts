@@ -171,12 +171,14 @@ export interface Hunt {
   aim?:Drum; ship:boolean; chain:Node[]; seed:number;
 }
 /** 劈实以后留下的雷，明灭几下再散。 */
-export interface Strike { nodes:Node[]; from?:{x:number;y:number}; at:number; power:number; seed:number; hurts:boolean }
+export interface Strike { nodes:Node[]; from?:{x:number;y:number}; at:number; power:number; seed:number; hurts:boolean; /** 看上去多粗，不管判定。 */ glow?:number }
 /** 从天上直落的一道。附近有鼓就被鼓引走。 */
 export interface Drop {
   x:number; y:number; at:number; warn:number; node:Node; done:boolean; seed:number;
   /** chase 是擂鼓叫来的重雷，跟着玩家找落点；wall 是一排排扫过来的雷。两种都会从鼓上跳进他胸口。 */
   kind?:'chase'|'wall';
+  /** 喊着「来！」劈下来的第一道。落点和躲法跟别的一样，只是声光大一号。 */
+  first?:boolean;
 }
 
 export class Storm {

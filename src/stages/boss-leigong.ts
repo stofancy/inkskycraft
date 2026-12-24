@@ -1,11 +1,12 @@
 // 雷公：替天城打雷的巨人。他敲鼓，云里就落雷；雷只认最近的铜。
 // 玩家一笔推走铜鼓，雷就跟着走，推到他身边，雷会从鼓面跳进他胸口。抡锤砸空会卡在云里，打断一柄就永远少一柄。
-import { shout } from './shouts';
+import { chant, score, shout, type ShoutId } from './shouts';
 import type { World } from '../game/world';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import type { ChapterPath, Co } from '../game/api';
 import type { Renderer } from '../gl/renderer';
 import type { BulletStyle } from '../game/bullets';
+import { PK } from '../gl/particles';
 import { clamp, segDist2 } from '../core/math';
 import { type BossActor, PI, Strokes, TAU, clamp01, mix, shareHealth, slam, smooth, sweep, touchStroke } from './boss-kit';
 import { type Arm, CHEST, Giant, HAFT, HALO, type Hammer, v3 } from './boss-leigong-body';
@@ -241,6 +242,31 @@ export class LeigongBattle implements BossActor {
     w.fx.flash(.05*power*k,[.75,.7,1.2]);
   }
 
+  /** 正喊着的一句：at 是开口的时刻，每帧按它走到的位置一拍一拍喊。 */
+  private line?:{at:number; say:(t:number)=>void};
+  /** 喊一句，让重音正好落在 sec 秒以后的那一下上。 */
+  hail(id:ShoutId,sec:number) { this.line={at:this.w.t+sec-score(id).accent,say:chant(this.w,id)}; }
+
+  /** 他一声大喊，山和云跟着抖。画面照 at 往后推着算。 */
+  quake={at:-9,power:0};
+  /** 喊声震开的那一下：镜头一晃，铜鼓嗡嗡响，两边山上往下掉石头渣和灰。 */
+  rumble(power:number) {
+    const {w}=this;
+    this.quake={at:w.t,power};
+    w.sfx('boss:quake',{vol:power}); w.sfx('boss:bronze',{vol:.5*power});
+    w.fx.shake(.42*power); this.wave(this.giant.x,this.giant.y,.9*power);
+    for(const d of this.drums.list) { d.heat=Math.max(d.heat,.9); d.vs+=3.5; w.fx.shockwave(d.x,d.y,150,5,.6); }
+    for(let i=0;i<(this.calm ? 14 : 44);i++) {
+      const stone=i%3>0, side=w.rng.next()<.5 ? -1 : 1, x=450+side*(450-240*w.rng.next()**2);
+      w.fx.emit({x,y:-20+420*w.rng.next(),vx:-side*30*w.rng.next(),vy:40+120*w.rng.next(),grav:stone ? 620 : 60,drag:stone ? .2 : 1.6,delay:.35*w.rng.next(),
+        life:stone ? 1.3 : 1.7,size:stone ? 4+7*w.rng.next() : 30,sizeEnd:stone ? 3 : 90,rot:6*w.rng.next(),spin:stone ? 6*side : .4*side,
+        r:.24,g:.21,b:.29,a:stone ? .95 : .3,kind:stone ? PK.Shard : PK.SmokeShape});
+    }
+  }
+
+  /** 停顿的那一拍里，云和鼓上的电往一处聚。1 是聚满了。 */
+  pool=0;
+
   private get pace() { return [1,1,.9,.84,.78][this.phase]; }
 
   // ------------------------------------------------------------ 每帧
@@ -261,6 +287,7 @@ export class LeigongBattle implements BossActor {
     this.swells=this.swells.filter(q=>w.t-q.at<1.3);
     drums.tick(480);
     this.bump();
+    this.line?.say(w.t-this.line.at);
     storm.tick(h=>this.strike(h),(d,chain)=>this.dropped(d,chain));
     this.weave();
     this.forge();
@@ -412,10 +439,14 @@ export class LeigongBattle implements BossActor {
   /** 大招叫来的雷落地。鼓在旁边就劈鼓，鼓又离他够近就再跳进他胸口。 */
   private dropped(d:Drop,chain:Node[]) {
     const {w,storm,drums}=this, first=chain[0], last=chain[chain.length-1], chase=d.kind==='chase', p=w.player;
-    storm.strikes.push({nodes:chain,from:chase ? {x:d.x,y:-24} : undefined,at:w.t,power:chase ? .8 : .6,seed:d.seed,hurts:chase || !!last.chest});
+    storm.strikes.push({nodes:chain,from:chase ? {x:d.x,y:-24} : undefined,at:w.t,power:chase ? .8 : .6,glow:d.first ? 1.6 : undefined,seed:d.seed,hurts:chase || !!last.chest});
     if(p.alive && Math.hypot(p.x-first.x,p.y-first.y)<(first.drum ? 98 : 48)) p.onFatalHit();
     w.fx.burst(first.x,first.y,chase ? 16 : 5,chase ? 320 : 200,[1.4,1.15,2.6],.4);
-    if(chase) { w.sfx('thunder',{vol:.62,pan:this.pan(first.x)}); this.light(first.x,first.y,.75); w.fx.shake(.12); this.wave(first.x,first.y,.6); }
+    if(d.first) {
+      // 喊来的第一道，天地一亮，炸雷、冲击波全在这一帧。
+      w.sfx('boss:thunder_strike'); this.light(first.x,first.y,1.6); w.fx.flash(.5,[.86,.82,1.3]); w.fx.shake(.55); w.fx.aberration(.5);
+      w.fx.shockwave(first.x,first.y,520,16,.6); this.wave(first.x,first.y,1.2); w.fx.burst(first.x,first.y,34,560,[1.6,1.35,3],.55);
+    } else if(chase) { w.sfx('thunder',{vol:.62,pan:this.pan(first.x)}); this.light(first.x,first.y,.75); w.fx.shake(.12); this.wave(first.x,first.y,.6); }
     for(const {drum:q} of chain) if(q) {
       const fresh=w.t-q.struckAt>.3;
       q.heat=chase ? 1.6 : Math.max(q.heat,1.1); q.struckAt=w.t; q.vs+=chase ? 4 : 1;

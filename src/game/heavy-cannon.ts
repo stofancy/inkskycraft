@@ -5,6 +5,7 @@ import { RS, type RibbonBatch } from '../gl/ribbons';
 import { PK } from '../gl/particles';
 import { EV } from '../gl/elemental-vfx';
 import { drawMuzzle } from '../art/zhuque-fx';
+import { chant } from '../stages/shouts';
 import type { World } from './world';
 import type { Enemy } from './enemy';
 
@@ -16,6 +17,8 @@ const COLORS: Record<WeaponColor, [number, number, number]> = {
 };
 const ease = (t: number) => 1 - (1 - clamp(t, 0, 1)) ** 3;
 
+/** 莲花炸开、第一剑、第一道雷各在哪一秒。喊到「斥」就是这一刻，招式不等人。 */
+const FIRE: Record<WeaponColor, number> = { red: .78, blue: .94, purple: 1 };
 const REST = { charge: 0, kick: 0 };
 
 interface Bolt { x: number; y: number; at: number; warn: number; final: boolean }
@@ -34,6 +37,7 @@ interface Cast {
   bolts: Bolt[];
   bossDealt: number;
   end: number;
+  say: (t: number) => void;
 }
 
 export class HeavyCannon {
@@ -86,9 +90,10 @@ export class HeavyCannon {
       end: color === 'red' ? [2.68, 3.08, 3.48][level - 1]
         : color === 'blue' ? (level === 3 ? 2.67 : 2.27)
         : [2.74, 3.26, 3.78][level - 1],
+      say: chant(w, `cannon-${color}`, FIRE[color]),
     };
     w.audio.sfx('laser_charge', { vol: 0.55 });
-    w.audio.sfx(`shout:cannon-${color}`);
+    this.cast.say(0);
   }
 
   private deal(c: Cast, e: Enemy, amount: number): void {
@@ -180,6 +185,7 @@ export class HeavyCannon {
     if (!c || dt <= 0) return;
     const old = c.t;
     c.t += dt;
+    c.say(c.t);
     const crossed = (at: number) => old + 1e-8 < at && c.t + 1e-8 >= at;
     const l = c.level - 1, w = this.w;
     if (crossed(0.24)) {

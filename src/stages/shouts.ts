@@ -1,7 +1,11 @@
 // 喊话。登场、放大招、换段、落败时喊一句短的，战场中央出大字，同时有配音。
-// 台词要一口气喊得完，夸张都放在口气里。换台词要同时换 public/audio/voice/ 里的录音。
+// 台词要一口气喊得完，夸张都放在口气里。
+// 每个字哪秒出口记在旁边的 shout-timing.json，字幕、动作、音效都从那里读。
+// 换录音只换 public/audio/voice/ 里的文件和表里同名的那一条。
+import timing from './shout-timing.json';
 import type { World } from '../game/world';
 
+/** 标点处自然断成两拍，一口气里还要再分一拍的地方写竖线。 */
 type Shout = [who: string, text: string, seconds: number];
 export const SHOUTS = {
   'long-1': ['纸龙', '想闯关？先打赢我！', 2.2],
@@ -26,8 +30,8 @@ export const SHOUTS = {
   'shen-rage': ['蜃', '都怪你！', 1.3],
   'shen-end': ['蜃', '天……亮了？', 2.4],
   'lei-1': ['雷公', '谁！动我的鼓！', 2],
-  'lei-chase': ['雷公', '雷，来！', 1.7],
-  'lei-hammer': ['雷公', '给我趴下！', 1.5],
+  'lei-chase': ['雷公', '雷！来！', 1.7],
+  'lei-hammer': ['雷公', '给我|趴下！', 1.5],
   'lei-kick': ['雷公', '接好了！', 1.4],
   'lei-rain': ['雷公', '万雷！听令！', 2],
   'lei-my': ['雷公', '我的锤子！', 1.5],
@@ -47,16 +51,86 @@ export const SHOUTS = {
 } satisfies Record<string, Shout>;
 export type ShoutId = keyof typeof SHOUTS;
 
+/** 小满的大招和重炮。先一口气报完名号，最后一个「斥」是下令开火（写在战场上的字是「敕」）。 */
+const SPELLS = {
+  'ult-red': '朱雀离火！斥！', 'ult-blue': '青龙坎水！斥！', 'ult-purple': '紫微震雷！斥！',
+  'cannon-red': '南明离火！斥！', 'cannon-blue': '诛仙剑阵！斥！', 'cannon-purple': '五雷正法！斥！',
+};
+export type SpellId = keyof typeof SPELLS;
+
+/** 重音落在哪个字上：锤砸下、雷劈下要对准的就是它出口那一刻。没写的算最后一拍的头一个字。 */
+const STRESS: Partial<Record<ShoutId | SpellId, string>> = { 'lei-hammer': '下', 'lei-kick': '好', 'lei-rain': '令' };
+
+/** 一拍：连着喊出来的几个字，从哪秒到哪秒。 */
+export interface Beat { text: string; at: number; end: number }
+interface Score { beats: Beat[]; letters: number[]; accent: number; end: number }
+/** 表里的一条。words 和配音工具给的 timing 同一格式；starts 是另外量过的每个字的开口时刻，没有就在词里匀着分。 */
+interface Timing { words: { word: string; start: number; end: number }[]; voiceEnd: number; starts?: number[] }
+
+const LETTER = /[^，。！？…、|\s]/;
+const scores = new Map<string, Score>();
+/** 一句喊话的拍点。没量过的录音按字数估一个，字幕不至于错得离谱。 */
+export function score(id: ShoutId | SpellId): Score {
+  const known = scores.get(id);
+  if (known) return known;
+  const text = id in SPELLS ? SPELLS[id as SpellId] : SHOUTS[id as ShoutId][1];
+  const said = (timing as Record<string, Timing>)[id];
+  let letters: number[] = [];
+  if (said) letters = said.starts ?? said.words.flatMap(({ word, start, end }) => [...word].map((_, i) => start + (end - start) * i / word.length));
+  else {
+    let t = .03;
+    for (const c of text) if (LETTER.test(c)) { letters.push(t); t += .19; } else if (c !== '|') t += .16;
+  }
+  const end = said?.voiceEnd ?? letters[letters.length - 1] + .35;
+  const beats: Beat[] = [];
+  let n = 0;
+  for (const part of text.match(/[^，。！？…、|]+[，。！？…、|]*/g)!) {
+    const at = letters[n];
+    n += [...part].filter(c => LETTER.test(c)).length;
+    const last = letters[n - 1], word = said?.words.find(w => w.start <= last && w.end > last);
+    beats.push({ text: part.replace('|', ''), at, end: Math.min(letters[n] ?? end, word?.end ?? last + .35) });
+  }
+  const stress = STRESS[id];
+  const accent = stress ? letters[[...text].filter(c => LETTER.test(c)).lastIndexOf(stress)] : beats[beats.length - 1].at;
+  const made = { beats, letters, accent, end };
+  scores.set(id, made);
+  return made;
+}
+
 const heard = new WeakMap<World, Map<ShoutId, number>>();
 /** 喊一句，返回这句话占多少秒。同一句隔 rest 秒才会再喊，反复放的招不会一直念。 */
 export function shout(w: World, id: ShoutId, rest = 24): number {
   const said = heard.get(w) ?? new Map<ShoutId, number>(), last = said.get(id) ?? -Infinity;
   if (w.t >= last && w.t - last < rest) return 0;
   heard.set(w, said.set(id, w.t));
-  const [who, text, seconds] = SHOUTS[id];
-  w.sfx(`shout:${id}`);
-  w.ui.shout?.(who, text, seconds);
-  return seconds;
+  const [who, , seconds] = SHOUTS[id], { beats, end } = score(id), full = Math.max(seconds, end + .3);
+  w.sfx(`shout:${id}`, { clip: { from: 0, said: end } });
+  w.ui.shout?.(who, beats, full);
+  return full;
+}
+
+/** 字头是爆破音，提前一点点切进去才不会咬掉。 */
+const LEAD = .02;
+/**
+ * 按拍喊：每帧把招式自己的时钟交给它，走到哪一拍就喊哪一拍，字幕同时砸出来。
+ * 执笔会把战场放慢，录音不会。整句一次放完的话，字和落雷就对不上了，所以每一拍都从录音里各自的位置接着放。
+ * last 让最后一拍提前到这一刻喊：招式本来就快的，停顿跟着它缩短。
+ */
+export function chant(w: World, id: ShoutId | SpellId, last?: number): (t: number) => void {
+  const { beats } = score(id), shown = id in SHOUTS ? SHOUTS[id as ShoutId] : undefined, end = beats.length - 1;
+  let n = 0;
+  return t => {
+    // 早半帧放声，录音里的字就不会比画面晚。
+    while (n <= end && t >= (n ? (n === end && last || beats[n].at) - LEAD : 0) - 1 / 120) {
+      const beat = beats[n], next = beats[n + 1];
+      w.sfx(`shout:${id}`, { clip: { from: n ? beat.at - LEAD : 0, to: next && next.at - LEAD, said: beat.end } });
+      if (shown) {
+        if (n) w.ui.shoutBeat?.(n);
+        else w.ui.shout?.(shown[0], beats.map((b, i) => ({ text: b.text, at: i ? Infinity : b.at })), Math.max(shown[2], beats[end].at + 1.1));
+      }
+      n++;
+    }
+  };
 }
 
 /** 普通字幕只出一声语气，内容留给文字。按句末标点挑口气。 */
