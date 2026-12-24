@@ -123,16 +123,16 @@ export const MUSIC_CUES = {
     "name": "鲲鹏守天门，鲲形态深沉巨大"
   },
   "boss-peng": {
-    "bpm": 155,
+    "bpm": 162,
     "loop": true,
-    "seconds": 61,
-    "name": "大鹏第一段，二胡和乐队亮出主题"
+    "seconds": 47,
+    "name": "大鹏第一段，乐团唱主题，二胡应答"
   },
   "boss-peng-2": {
-    "bpm": 155,
+    "bpm": 162,
     "loop": true,
     "seconds": 59,
-    "name": "大鹏第二段，铜管推进，中途二胡抒情"
+    "name": "大鹏第二段，低音和吉他压上来，二胡接主题"
   },
   "gameover": {
     "bpm": 60,
@@ -153,9 +153,9 @@ export const MUSIC_CUES = {
     "name": "章与章之间18秒转场，旅途继续，出镖的方向仍在前方"
   },
   "finalboss": {
-    "bpm": 163,
+    "bpm": 162,
     "loop": true,
-    "seconds": 56,
-    "name": "大鹏第三段，合唱冲顶"
+    "seconds": 59,
+    "name": "大鹏第三段，升调，全员冲顶"
   }
 } as const;
