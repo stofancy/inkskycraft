@@ -26,7 +26,10 @@ export interface Boat {
   at:number; side:number; slip:number; next:number;
 }
 export interface Chain {
-  side:number; state:'rest'|'cast'|'tow'|'snap'; at:number;
+  /** moor 是钩住了岸，hold 是钩在哪儿。 */
+  side:number; state:'rest'|'cast'|'tow'|'snap'|'moor'; at:number; hold?:V3;
+  /** 临时从塔肚子里放出来的那一条，收回去就不见了。 */
+  spare?:boolean;
   line:V3[]; strain:number; open:number; size:number; alpha:number; grip?:number;
   swing:number; vs:number; boat?:Boat; hits:number; from:V3;
 }
@@ -53,7 +56,14 @@ export class River {
   private drops=0;
 
   constructor(private readonly w:World) {
-    this.chains=[-1,1].map(side=>({side,state:'rest',at:0,line:[],strain:0,open:0,size:.8,alpha:1,swing:0,vs:0,hits:0,from:{x:0,y:0,z:0}}));
+    this.chains=[-1,1].map(side=>this.link(side));
+  }
+  private link(side:number):Chain { return {side,state:'rest',at:0,line:[],strain:0,open:0,size:.8,alpha:1,swing:0,vs:0,hits:0,from:{x:0,y:0,z:0}}; }
+  /** 塔门里再放一条链子出来。 */
+  spare() {
+    const k=this.chains.find(c=>c.spare) ?? {...this.link(0),spare:true,alpha:0};
+    if(!this.chains.includes(k)) this.chains.push(k);
+    return k;
   }
 
   radius(e:Eave) { return e.size*(e.hp>=3 ? 1.5 : e.hp===2 ? 1.2 : .92); }
