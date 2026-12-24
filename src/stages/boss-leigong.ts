@@ -8,22 +8,30 @@ import type { BulletStyle } from '../game/bullets';
 import { clamp, segDist2 } from '../core/math';
 import { type BossActor, PI, Strokes, TAU, clamp01, mix, shareHealth, slam, smooth, sweep, touchStroke } from './boss-kit';
 import { type Arm, CHEST, Giant, HAFT, HALO, type Hammer, v3 } from './boss-leigong-body';
-import { CHEST_LEAP, type Drum, DRUM_R, DrumField, type Hunt, type Node, Storm } from './boss-leigong-storm';
+import { CHEST_LEAP, type Drop, type Drum, DRUM_R, DrumField, type Hunt, type Node, Storm } from './boss-leigong-storm';
+import { type Ult, ultimate } from './boss-leigong-ult';
 import { drawLeigong, drawNearCloud } from '../art/bosses/leigong';
 
-type Move='press'|'call'|'smash'|'chime'|'throw'|'sweep'|'roll'|'web'|'rain';
+type Move='ult'|'press'|'call'|'smash'|'chime'|'throw'|'sweep'|'roll'|'web'|'rain';
 interface Act { name:Move; side:0|1 }
 const act=(name:Move,side:0|1=1):Act=>({name,side});
 /** 每段的招式轮着来，后一段都比前一段多一样新的。 */
 const ROUNDS:Act[][]=[[],
-  [act('call'),act('smash',1),act('chime'),act('call'),act('press',1)],
+  [act('call'),act('roll'),act('chime'),act('press',1),act('call'),act('smash',1)],
   [act('throw',0),act('call'),act('smash',1),act('press',0),act('throw',1),act('call'),act('smash',0),act('roll')],
   [act('web'),act('press',1),act('throw',0),act('web'),act('sweep',0),act('call'),act('smash',0),act('roll')],
   [act('rain'),act('call'),act('press',1),act('web'),act('throw',0),act('rain'),act('sweep',1),act('call'),act('smash',1)],
 ];
+/** 大招被破以后他急了，先发一通脾气，再接着轮。 */
+const AFTER:Act[][]=[[],
+  [act('chime'),act('smash',0)],
+  [act('roll'),act('press',0)],
+  [act('sweep',0),act('roll')],
+  [act('sweep',1),act('roll')],
+];
 /** 平时站多高，压上来时站多高。脸在胸口上方约 140。 */
-const BASE=396, NEAR=572;
-const HP=[0,1650,1950,2300,2000], TIME=[0,48,52,54,60], PACE=[0,.25,.36,.47,.57];
+export const BASE=396, NEAR=572;
+const HP=[0,1650,1950,2300,2000], TIME=[0,55,59,62,68], PACE=[0,.25,.36,.47,.57];
 /** 鼓平时漂在哪。每段换一个阵形，都离他胸口远一点，要推一把才够得着。 */
 const FORM=[[],
   [[200,770],[700,725]],
@@ -31,12 +39,14 @@ const FORM=[[],
   [[195,700],[705,700],[450,920]],
   [[160,750],[740,750],[450,830]],
 ];
-const GOLD:BulletStyle={shape:'rice',color:'gold',size:10};
-const LIGHT:BulletStyle={shape:'orb',color:'amber',size:9};
+export const GOLD:BulletStyle={shape:'rice',color:'gold',size:10};
+export const LIGHT:BulletStyle={shape:'orb',color:'amber',size:9};
 type Memory=ChapterPath & { leigongHammers?:boolean[] };
 
 /** 雷公敲过来的一面网。拍子一到才通电，形状就是鼓现在的位置。 */
-export interface Web { links:[Node,Node][]; at:number; beats:number; lit:number; count:number; shocked:boolean }
+export interface Web { links:[Node,Node][]; at:number; beats:number; lit:number; count:number; shocked:boolean;
+  /** 只连这几面，踢鼓时先踢出去的先连上。 */
+  only?:Set<Drum> }
 export interface Scrap { x:number; y:number; vx:number; vy:number; angle:number; spin:number; at:number; side:number }
 
 export class LeigongBattle implements BossActor {
@@ -52,7 +62,7 @@ export class LeigongBattle implements BossActor {
   openUntil=-1;
   opacity=0;
   /** 天色，0 平常，1 万雷压顶。 */
-  gloom=0; private wantGloom=0;
+  gloom=0; wantGloom=0;
   /** 云海里往外推的浪。 */
   waves:{x:number;y:number;at:number;power:number}[]=[];
   /** 雷光照亮整片云的余亮，和它从哪来。 */
@@ -66,9 +76,16 @@ export class LeigongBattle implements BossActor {
   private queue:Act[]=[];
   private strokes:Strokes;
   /** 这一招最该动的那面鼓，手柄起笔用。 */
-  private handy?:Drum;
+  handy?:Drum;
   private harmless=false;
-  private flying?:Hammer;
+  /** 离玩家最近的那柄飞锤。 */
+  get flying():Hammer|undefined {
+    const p=this.w.player, far=(m:Hammer)=>Math.hypot(m.head.x-p.x,m.head.y-p.y);
+    return this.giant.arms.map(a=>a.hammer).filter(m=>m.mode==='fly').sort((a,b)=>far(a)-far(b))[0];
+  }
+  /** 正在放的半血大招。每段只放一次，放过就记下。 */
+  ult?:Ult;
+  private ultDone=false; private phaseAt=0;
   private readonly calm:boolean;
 
   constructor(readonly w:World,readonly e:Enemy) {
@@ -139,7 +156,9 @@ export class LeigongBattle implements BossActor {
 
   /** 打断手上的招，往后仰。 */
   private stagger(sec:number) {
-    const {w,giant:g}=this;
+    const {w,giant:g,ult}=this;
+    // 大招里挨一下只踉跄半拍，挨够了才整个垮下来。
+    if(ult) { ult.hits++; ult.flinchAt=w.t; this.openUntil=Math.max(this.openUntil,w.t+.8); return; }
     this.stunUntil=Math.max(this.stunUntil,w.t+sec);
     // 断锤是在招式自己的协程里发生的，不能当场把它掐掉，等这一帧走完再换。
     this.reeling=sec;
@@ -157,13 +176,13 @@ export class LeigongBattle implements BossActor {
     this.web=undefined;
     this.handy=undefined;
     this.w.fx.clearCharges();
-    if(this.flying?.mode==='fly') this.flying.mode='held';
-    this.flying=undefined;
-    for(const a of this.giant.arms) if(a.hammer.mode==='stuck') a.hammer.mode='held';
-    for(const d of this.drums.list) d.held=false;
+    this.ult=undefined;
+    this.shade=undefined;
+    for(const a of this.giant.arms) if(a.hammer.mode==='stuck' || a.hammer.mode==='fly') a.hammer.mode='held';
+    for(const d of this.drums.list) d.held=d.mute=false;
   }
 
-  private *reel(sec:number):Co {
+  *reel(sec:number):Co {
     const {giant:g}=this, side=g.x<450?1:-1;
     yield* this.hold(sec,(k,t)=>{
       const fall=1-smooth((k-.62)/.38);
@@ -181,21 +200,21 @@ export class LeigongBattle implements BossActor {
   // ------------------------------------------------------------ 小工具
 
   /** each 返回 true 就提前结束。 */
-  private *hold(sec:number,each?:(k:number,t:number)=>void|boolean):Co {
+  *hold(sec:number,each?:(k:number,t:number)=>void|boolean):Co {
     let t=0;
     each?.(0,0);
     while(t<sec) { yield; t+=this.w.dt; if(each?.(clamp01(t/sec),t)===true) return; }
   }
 
   /** 把一段蓄力稍微拉长或收短，让落点踩在鼓点上。 */
-  private onBeat(sec:number) {
+  onBeat(sec:number) {
     const b=this.w.audio.beat(), len=60/(b.bpm||126);
     const over=(b.phase+sec/len)%1;
     return sec+(over<.5 ? -over : 1-over)*len;
   }
-  private get beat() { return 60/(this.w.audio.beat().bpm||126); }
-  private get warn() { return this.w.difficulty.warn/1.15; }
-  private pan(x:number) { return (x-450)/620; }
+  get beat() { return 60/(this.w.audio.beat().bpm||126); }
+  get warn() { return this.w.difficulty.warn/1.15; }
+  pan(x:number) { return (x-450)/620; }
   wave(x:number,y:number,power:number) {
     this.waves.push({x,y,at:this.w.t,power});
     if(this.waves.length>8) this.waves.shift();
@@ -214,7 +233,7 @@ export class LeigongBattle implements BossActor {
   }
 
   /** 落雷的光。越近越亮，从不整屏泛白。 */
-  private light(x:number,y:number,power:number) {
+  light(x:number,y:number,power:number) {
     const {w,flash}=this, k=this.calm?.5:1;
     if(power*k<flash.power) return;
     flash.x=x; flash.y=y; flash.power=power*k;
@@ -241,7 +260,7 @@ export class LeigongBattle implements BossActor {
     this.swells=this.swells.filter(q=>w.t-q.at<1.3);
     drums.tick(480);
     this.bump();
-    storm.tick(h=>this.strike(h));
+    storm.tick(h=>this.strike(h),(d,chain)=>this.dropped(d,chain));
     this.weave();
     this.forge();
     this.gloom=mix(this.gloom,this.wantGloom,1-Math.exp(-dt*1.3));
@@ -310,9 +329,10 @@ export class LeigongBattle implements BossActor {
   private stroke(pts:readonly number[]) {
     const {w}=this;
     if(!this.ready && this.opened) return;
-    const m=this.flying;
-    if(m?.mode==='fly' && [m.head,...m.trail].some(h=>touchStroke(pts,h.x,h.y,92))) this.parry(m,pts);
+    for(const {hammer:m} of this.giant.arms) if(m.mode==='fly' && [m.head,...m.trail].some(h=>touchStroke(pts,h.x,h.y,92))) this.parry(m,pts);
     for(const {drum,returned} of this.drums.stroke(pts)) {
+      // 连鼓时拨回去的那面就哑了，雷网少一头。
+      if(returned && this.ult && this.phase===3) { drum.mute=true; drum.heat=0; }
       if(returned) { w.journal.event('拨回飞鼓'); w.fx.shockwave(drum.x,drum.y,200,8,.4); }
       else w.journal.event('推鼓');
     }
@@ -334,7 +354,7 @@ export class LeigongBattle implements BossActor {
     this.bury(m,3.5);
   }
 
-  private bury(m:Hammer,_sec:number) {
+  bury(m:Hammer,_sec:number) {
     const {w}=this, h=m.head;
     m.mode='stuck'; m.roll=.55; m.heat=.3;
     m.full=m.pool=this.e.maxHp*.05;
@@ -345,7 +365,7 @@ export class LeigongBattle implements BossActor {
   }
 
   /** 打断一柄。锤头沉进云里，柄飞出去，这只手以后只剩拳头。 */
-  private snap(a:Arm) {
+  snap(a:Arm) {
     const {w,giant:g}=this, m=a.hammer;
     m.mode='broken'; m.brokenAt=w.t;
     (w.chapterPath as Memory).leigongHammers=g.arms.map(k=>k.hammer.mode==='broken');
@@ -388,12 +408,31 @@ export class LeigongBattle implements BossActor {
     if(last.chest) this.shocked(h.power);
   }
 
+  /** 大招叫来的雷落地。鼓在旁边就劈鼓，鼓又离他够近就再跳进他胸口。 */
+  private dropped(d:Drop,chain:Node[]) {
+    const {w,storm,drums}=this, first=chain[0], last=chain[chain.length-1], chase=d.kind==='chase', p=w.player;
+    storm.strikes.push({nodes:chain,from:chase ? {x:d.x,y:-24} : undefined,at:w.t,power:chase ? .8 : .6,seed:d.seed,hurts:chase || !!last.chest});
+    if(p.alive && Math.hypot(p.x-first.x,p.y-first.y)<(first.drum ? 98 : 48)) p.onFatalHit();
+    w.fx.burst(first.x,first.y,chase ? 16 : 5,chase ? 320 : 200,[1.4,1.15,2.6],.4);
+    if(chase) { w.sfx('thunder',{vol:.62,pan:this.pan(first.x)}); this.light(first.x,first.y,.75); w.fx.shake(.12); this.wave(first.x,first.y,.6); }
+    for(const {drum:q} of chain) if(q) {
+      const fresh=w.t-q.struckAt>.3;
+      q.heat=chase ? 1.6 : Math.max(q.heat,1.1); q.struckAt=w.t; q.vs+=chase ? 4 : 1;
+      if(!fresh) continue;
+      q.z=14; w.sfx('boss:drum',{vol:.5,pan:this.pan(q.x)}); w.fx.shockwave(q.x,q.y,180,6,.35);
+      // 劈在鼓上的雷从鼓面震出一圈，不能贴着鼓不动。
+      if(chase && !last.chest) drums.ring(q,10,135,.1,w.rng.next(),LIGHT);
+    }
+    // 一排雷同时跳过来也只算挨了一下。
+    if(last.chest && !(this.ult && w.t-this.ult.flinchAt<.9)) this.shocked(.8);
+  }
+
   /** 连鼓的网。通电的那半拍碰着就死，断电时可以穿过去。 */
   private weave() {
     const {w,web,giant:g,drums}=this;
     if(!web) return;
     web.links.length=0;
-    const live=drums.list.filter(d=>!d.held), chest:Node={x:g.x,y:g.y,chest:true};
+    const live=drums.list.filter(d=>!d.held && !d.mute && (!web.only || web.only.has(d))), chest:Node={x:g.x,y:g.y,chest:true};
     for(let i=0;i<live.length;i++) {
       const a:Node={x:live[i].x,y:live[i].y,drum:live[i]};
       for(let j=0;j<i;j++) if(Math.hypot(live[j].x-a.x,live[j].y-a.y)<620) web.links.push([a,{x:live[j].x,y:live[j].y,drum:live[j]}]);
@@ -409,12 +448,16 @@ export class LeigongBattle implements BossActor {
   // ------------------------------------------------------------ 招式
 
   private next() {
-    if(!this.queue.length) this.queue=[...ROUNDS[this.phase]];
-    const {name,side}=this.queue.shift()!;
+    const {w,e}=this;
+    // 血掉到一半上下（一个大反击能掉两成多，等到正好一半就晚了），或者这一段过了小一半，就轮到大招。
+    const due=!this.ultDone && (e.hp<e.maxHp*.58 || w.t-this.phaseAt>TIME[this.phase]*.42);
+    if(due) { this.ultDone=true; this.queue=[...AFTER[this.phase],...this.queue]; }
+    else if(!this.queue.length) this.queue=[...ROUNDS[this.phase]];
+    const {name,side}=due ? act('ult') : this.queue.shift()!;
     this.round++;
     this.e.data.action=name;
     const arm=this.giant.arms[side];
-    this.act=this.breathe(name==='call' ? this.call() : name==='press' ? this.press(arm) : name==='smash' ? this.smash(arm) : name==='chime' ? this.chime()
+    this.act=this.breathe(name==='ult' ? ultimate(this) : name==='call' ? this.call() : name==='press' ? this.press(arm) : name==='smash' ? this.smash(arm) : name==='chime' ? this.chime()
       : name==='throw' ? arm.hammer.mode==='held' ? this.hurl(arm) : this.lob(arm)
       : name==='sweep' ? this.sweepArm(arm) : name==='roll' ? this.roll() : name==='web' ? this.net() : this.rain());
   }
@@ -461,7 +504,7 @@ export class LeigongBattle implements BossActor {
   }
 
   /** 敲亮一面背鼓，朝玩家吐几颗。 */
-  private pluck(i:number,n:number) {
+  pluck(i:number,n:number) {
     const {w,giant:g}=this, o=g.at(HALO[i][0],HALO[i][1]);
     g.halo[i]=1.6;
     w.sfx('boss:drum',{vol:.34,pan:this.pan(o.x)});
@@ -554,14 +597,14 @@ export class LeigongBattle implements BossActor {
     m.grip.z=104; m.grip.x=aim.x-m.axis.x*HAFT; m.grip.y=aim.y-m.axis.y*HAFT;
     this.bury(m,3);
     this.openUntil=w.t+3.1;
-    yield* this.pull(arm,3.1);
+    yield* this.pull([arm],3.1);
     if(m.mode!=='stuck') return;
     this.free(m);
     yield* this.hold(.5,()=>{ g.want.pitch=-.4; });
   }
 
   /** 锤砸下来的地方，机体在里面就没了。 */
-  private crush(x:number,y:number,r:number) {
+  crush(x:number,y:number,r:number) {
     const p=this.w.player;
     if(p.alive && Math.hypot(p.x-x,p.y-y)<r) p.onFatalHit();
   }
@@ -569,22 +612,29 @@ export class LeigongBattle implements BossActor {
   shade?:{x:number;y:number;k:number};
 
   /** 一下一下往外拽。拽得动的时候柄会跟着翘。 */
-  private *pull(arm:Arm,sec:number):Co {
-    const {w,giant:g}=this, m=arm.hammer, base={...m.axis}, x=m.grip.x, y=m.grip.y;
+  *pull(arms:readonly Arm[],sec:number):Co {
+    const {w,giant:g}=this, set=arms.map(arm=>({arm,m:arm.hammer,base:{...arm.hammer.axis},x:arm.hammer.grip.x,y:arm.hammer.grip.y}));
     let tug=-1;
     yield* this.hold(sec,(_k,t)=>{
-      if(m.mode==='stuck' && m.pool<=0) { this.snap(arm); return; }
+      for(const {arm,m} of set) if(m.mode==='stuck' && m.pool<=0) this.snap(arm);
+      const left=set.filter(q=>q.m.mode==='stuck');
+      if(!left.length) return true;
       g.walk=0;
-      const n=Math.floor(t/.72), u=t/.72-n, heave=smooth(u*4)*(1-smooth((u-.3)*2.2));
-      if(n!==tug && u>.12) { tug=n; w.sfx('boss:hinge',{vol:.5,pan:this.pan(x)}); w.fx.burst(m.head.x,m.head.y,8,150,[.7,.7,.9],.5); w.fx.shake(.07); }
-      m.axis={x:base.x+arm.side*.05*heave,y:base.y,z:base.z+.12*heave};
-      m.grip.x=x-base.x*10*heave; m.grip.y=y-base.y*14*heave;
-      arm.goal={...m.grip}; arm.rate=t<.5 ? 9 : 30; arm.busy=true;
-      g.want.y=clamp(y-120,BASE,NEAR)-34*heave; g.want.x=clamp(x-arm.side*120,200,700); g.want.lean=-arm.side*(.05+.12*heave); g.want.pitch=.5-.8*heave; g.want.yaw=-arm.side*.4;
+      const n=Math.floor(t/.72), u=t/.72-n, heave=smooth(u*4)*(1-smooth((u-.3)*2.2)), beat=n!==tug && u>.12;
+      if(beat) tug=n;
+      let wx=0, wy=0, side=0;
+      for(const {arm,m,base,x,y} of left) {
+        if(beat) { w.sfx('boss:hinge',{vol:.5,pan:this.pan(x)}); w.fx.burst(m.head.x,m.head.y,8,150,[.7,.7,.9],.5); w.fx.shake(.07); }
+        m.axis={x:base.x+arm.side*.05*heave,y:base.y,z:base.z+.12*heave};
+        m.grip.x=x-base.x*10*heave; m.grip.y=y-base.y*14*heave;
+        arm.goal={...m.grip}; arm.rate=t<.5 ? 9 : 30; arm.busy=true;
+        wx+=(x-arm.side*120)/left.length; wy+=y/left.length; side+=arm.side/left.length;
+      }
+      g.want.y=clamp(wy-120,BASE,NEAR)-34*heave; g.want.x=clamp(wx,200,700); g.want.lean=-side*(.05+.12*heave); g.want.pitch=.5-.8*heave; g.want.yaw=-side*.4;
     });
   }
 
-  private free(m:Hammer) {
+  free(m:Hammer) {
     const {w}=this, h=m.head;
     m.mode='held';
     w.sfx('boss:surf',{vol:.6,pan:this.pan(h.x)});
@@ -607,7 +657,7 @@ export class LeigongBattle implements BossActor {
     const p=w.player, from={x:m.grip.x,y:m.grip.y}, a={x:p.x+s*170,y:clamp(p.y*1.22+60,900,1220)}, b={x:clamp(p.x-s*330,60,840),y:clamp(p.y*1.05,620,1020)};
     const time=[0,2.5,2.4,2.2,2][this.phase], spin=s*(this.phase>=3?13:11);
     let angle=Math.atan2(m.axis.y,m.axis.x), shed=0, whirl=0, was=[{x:m.grip.x,y:m.grip.y},{...m.head}];
-    m.mode='fly'; this.flying=m; m.roll=0;
+    m.mode='fly'; m.roll=0;
     w.journal.event('出招 · 掷锤');
     w.sfx('rush',{vol:.9,pan:this.pan(g.x)});
     const beaten=new Set<Drum>();
@@ -647,13 +697,12 @@ export class LeigongBattle implements BossActor {
     const {mode}=m as Hammer;
     if(mode==='stuck') {
       // 他赶过来抓住柄往外拔，和砸空卡住时一样。
-      this.flying=undefined;
       this.openUntil=w.t+3.2;
-      yield* this.pull(arm,3.2);
+      yield* this.pull([arm],3.2);
       if((m as Hammer).mode!=='stuck') return;
       this.free(m);
     }
-    m.mode='held'; this.flying=undefined;
+    m.mode='held';
     Object.assign(arm.hand,m.grip);
     w.sfx('boss:bronze',{vol:.8,pan:this.pan(arm.hand.x)});
     w.fx.burst(arm.hand.x,arm.hand.y,14,220,[2,1.3,.5],.4);
@@ -663,7 +712,7 @@ export class LeigongBattle implements BossActor {
   }
 
   /** 没锤的手就抓鼓来扔。飞过来的鼓可以一笔拨回他胸口。 */
-  private *lob(arm:Arm):Co {
+  *lob(arm:Arm):Co {
     const {w,giant:g}=this, s=arm.side;
     const d=this.drums.list.filter(q=>!q.held && q.y<900).sort((a,b)=>Math.hypot(a.x-arm.shoulder.x,a.y-arm.shoulder.y)-Math.hypot(b.x-arm.shoulder.x,b.y-arm.shoulder.y))[0];
     if(!d) return;
@@ -830,7 +879,7 @@ export class LeigongBattle implements BossActor {
   }
 
   /** 网慢慢收拢，三面鼓绕着玩家转。刚被推开的鼓不听使唤。 */
-  private gather(web:Web) {
+  gather(web:Web) {
     const {w,drums,giant:g}=this, p=w.player, n=drums.list.length, base=(w.t-web.at)*.22;
     this.handy=drums.list.slice().sort((a,b)=>a.y-b.y)[0];
     drums.list.forEach((d,i)=>{
@@ -878,10 +927,10 @@ export class LeigongBattle implements BossActor {
   }
 
   /** 空档里零星的几颗，免得站着不动。越往后越勤。 */
-  private nextShot=0;
+  nextShot=0;
   private pressure() {
     const {w,phase,giant:g}=this;
-    if(w.t<this.nextShot || w.t<this.stunUntil || this.storm.drops.length) return;
+    if(this.ult || w.t<this.nextShot || w.t<this.stunUntil || this.storm.drops.length) return;
     this.nextShot=w.t+[0,2.6,2,1.55,1.2][phase]/w.difficulty.aggression;
     if(w.bulletCount()>[0,40,52,64,78][phase]) return;
     this.pluck((this.round*2+Math.floor(w.t))%5,[0,2,2,3,5][phase]);
@@ -1001,7 +1050,7 @@ export class LeigongBattle implements BossActor {
   private *phaseFight(n:number):Co {
     const {w,e,giant:g}=this;
     this.phase=n;
-    this.queue=[]; this.round=n;
+    this.queue=[]; this.round=n; this.ultDone=false; this.phaseAt=w.t;
     e.data.phaseIndex=n;
     e.data.brushPace=PACE[n];
     g.depth=0; g.want.pitch=g.want.lean=g.want.yaw=0;

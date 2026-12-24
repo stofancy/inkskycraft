@@ -10,6 +10,8 @@ export const DRUM_R=80;
 export const LEAP=335;
 /** 雷要跳进他胸口，鼓得靠得更近。他踱过来也够不着，要人推。 */
 export const CHEST_LEAP=290;
+/** 鼓能把多远的雷吸过去：追人的重雷，和成排的雷。 */
+const CHASE_PULL=235, WALL_PULL=185;
 const DRAG=2.3;
 
 export class Drum {
@@ -28,6 +30,8 @@ export class Drum {
   /** 刚脱手的鼓从他头顶飞出来，这会儿不和身体、云边相撞。 */
   freeUntil=-9;
   pushedAt=-9; movedAt=0;
+  /** 踢过来又被拨回去的鼓，震哑了，这一轮不再接雷网。 */
+  mute=false;
   /** 鼓面还在震，几圈弹按拍子依次散出去。 */
   readonly rings:{at:number;n:number;speed:number;turn:number;style:BulletStyle}[]=[];
   constructor(public x:number,public y:number,public hx:number,public hy:number,readonly bornAt:number,readonly seed:number) {}
@@ -110,7 +114,7 @@ export class DrumField {
       }
     }
     for(let i=0;i<list.length;i++) for(let j=0;j<i;j++) {
-      const a=list[i], b=list[j]; if(a.held || b.held) continue;
+      const a=list[i], b=list[j]; if(a.held || b.held || a.mute && w.t<a.returnUntil || b.mute && w.t<b.returnUntil) continue;
       const dx=a.x-b.x, dy=a.y-b.y, l=Math.hypot(dx,dy)||1, gap=DRUM_R*2-l;
       if(gap<=0) continue;
       const nx=dx/l, ny=dy/l, v=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny;
@@ -169,7 +173,11 @@ export interface Hunt {
 /** 劈实以后留下的雷，明灭几下再散。 */
 export interface Strike { nodes:Node[]; from?:{x:number;y:number}; at:number; power:number; seed:number; hurts:boolean }
 /** 从天上直落的一道。附近有鼓就被鼓引走。 */
-export interface Drop { x:number; y:number; at:number; warn:number; node:Node; done:boolean; seed:number }
+export interface Drop {
+  x:number; y:number; at:number; warn:number; node:Node; done:boolean; seed:number;
+  /** chase 是擂鼓叫来的重雷，跟着玩家找落点；wall 是一排排扫过来的雷。两种都会从鼓上跳进他胸口。 */
+  kind?:'chase'|'wall';
+}
 
 export class Storm {
   hunts:Hunt[]=[];
@@ -210,7 +218,7 @@ export class Storm {
     return out;
   }
 
-  tick(onStrike:(h:Hunt)=>void) {
+  tick(onStrike:(h:Hunt)=>void,onDrop:(d:Drop,chain:Node[])=>void) {
     const {w}=this, p=w.player;
     for(const h of [...this.hunts]) {
       let to=this.nearest(h.rx,h.ry,[],Infinity,1.35);
@@ -241,11 +249,14 @@ export class Storm {
     }
     this.strikes=this.strikes.filter(s=>w.t-s.at<.6);
     for(const d of this.drops) {
-      if(d.done) continue;
-      const near=this.nearest(d.x,d.y,[],215);
+      if(d.done || w.t<d.at) continue;
+      // 重雷先跟着人走，最后半秒落点就定了。
+      if(d.kind==='chase' && p.alive && d.warn-(w.t-d.at)>.5) { const k=1-Math.exp(-w.dt*9); d.x+=(p.x-d.x)*k; d.y+=(p.y-d.y)*k; }
+      const near=this.nearest(d.x,d.y,[],d.kind==='wall' ? WALL_PULL : d.kind ? CHASE_PULL : 215);
       d.node=near ?? {x:d.x,y:d.y};
       if(w.t-d.at<d.warn) continue;
       d.done=true;
+      if(d.kind) { onDrop(d,near ? this.leap(near,1) : [d.node]); continue; }
       this.strikes.push({nodes:[{...d.node,drum:undefined}],from:undefined,at:w.t,power:.8,seed:d.seed,hurts:false});
       w.sfx('thunder',{vol:.34,pan:(d.node.x-450)/620});
       w.fx.burst(d.node.x,d.node.y,10,260,[1.3,1.1,2.4],.35);
