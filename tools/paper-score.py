@@ -173,7 +173,7 @@ def turn():
         gap = max(.062,gap*.93); t += gap; i += 1
     hits(a,'BDrumNew',[(1.2,-3.4)])
     hits(a,'gong',[(1.2,-5.2)])
-    write('paper_turn_1',a*level(-1.6))
+    write('paper_turn_1',np.tanh(a*1.15)*.74)
 
 # 抢珠：急急风，锣鼓从远到近一路催。
 def chase():
