@@ -142,7 +142,7 @@ export class LeigongBattle implements BossActor {
     this.stagger(2.5);
     w.clearBullets(true);
     slam(w,g.x,g.y,.85,{dirY:-1,color:[1.4,1.1,2.4],sound:'boss:drum'});
-    w.sfx('boss:lion',{vol:.8,pan:(g.x-450)/620});
+    w.sfx('boss:cry_leigong',{vol:.8,pan:(g.x-450)/620});
     this.wave(g.x,g.y+120,1.1);
     for(const d of this.drums.list) if(!d.held) {
       const dx=d.x-g.x, dy=d.y-g.y, l=Math.hypot(dx,dy)||1;
@@ -227,7 +227,7 @@ export class LeigongBattle implements BossActor {
     const {w}=this;
     this.wave(x,y,.5+.7*power);
     this.swells.push({x,y:y+16,dir,at:w.t,power});
-    w.sfx('boss:surf',{vol:.22+.4*power,pan:this.pan(x)});
+    w.sfx('boss:gale',{vol:.22+.4*power,pan:this.pan(x)});
     w.fx.burst(x,y+10,Math.round(6+12*power),170+130*power,[.8,.8,1],.6);
     if(power>.6) { w.fx.shake(.16*power); w.sfx('boss:drum',{vol:.5,pan:this.pan(x)}); }
   }
@@ -314,7 +314,7 @@ export class LeigongBattle implements BossActor {
             g.heat=1.4; g.jolt=.35;
             this.stagger(1.1);
             slam(w,d.x,d.y,.8,{dirX:-nx,dirY:-ny,color:[2,1.3,.5],sound:'boss:bronze'});
-            w.sfx('counter_success'); w.sfx('boss:lion',{vol:.6,pan:this.pan(g.x)});
+            w.sfx('counter_success'); w.sfx('boss:cry_leigong',{vol:.6,pan:this.pan(g.x)});
           } else if(v<-330 && w.t-d.pushedAt<1.2 && this.ready) {
             this.counter(.035,'推鼓撞身');
             g.want.pitch=-.3; g.heat=Math.max(g.heat,.8);
@@ -358,8 +358,8 @@ export class LeigongBattle implements BossActor {
     const {w}=this, h=m.head;
     m.mode='stuck'; m.roll=.55; m.heat=.3;
     m.full=m.pool=this.e.maxHp*.05;
-    slam(w,h.x,h.y,.7,{sound:'explode_l'});
-    w.sfx('boss:surf',{vol:.8,pan:this.pan(h.x)});
+    slam(w,h.x,h.y,.7,{sound:'boss:metal_slam'});
+    w.sfx('boss:gale',{vol:.8,pan:this.pan(h.x)});
     this.wave(h.x,h.y,1.2);
     w.r.fluid.splat({x:h.x,y:h.y,r:60,radial:true,vx:700,ink:[.03,.03,.05,.6]});
   }
@@ -375,7 +375,7 @@ export class LeigongBattle implements BossActor {
     this.stagger(2.3);
     w.clearBullets(true);
     slam(w,m.grip.x,m.grip.y,1,{color:[2,1.3,.5],sound:'explode_l'});
-    w.sfx('counter_success'); w.sfx('boss:lion',{vol:.8});
+    w.sfx('counter_success'); w.sfx('boss:cry_leigong',{vol:.8});
     const left=g.arms.filter(k=>k.hammer.mode!=='broken').length;
     w.caption('雷公',left ? '我的锤子！这一把跟了我三百年，你说断就断。' : '两把锤子都断了，那我就拿拳头砸，拿鼓扔。',3.2);
   }
@@ -482,7 +482,7 @@ export class LeigongBattle implements BossActor {
       const dur=this.onBeat([0,2.5,1.9,1.65,1.4][this.phase]*this.warn);
       storm.shipCounts=this.phase===4;
       const h=storm.hunt(rx,dur,this.phase===4 && n===times-1 ? 1.3 : 1);
-      w.sfx('boss:inhale',{vol:.5,pan:this.pan(g.x)});
+      w.sfx('boss:thunder_charge',{vol:.5,pan:this.pan(g.x)});
       const near=g.arms[side>0?1:0], far=g.arms[side>0?0:1];
       let fanned=0;
       yield* this.hold(dur,(k,t)=>{
@@ -586,7 +586,7 @@ export class LeigongBattle implements BossActor {
     }
     this.crush(aim.x,aim.y,armed?84:64);
     if(!armed) {
-      slam(w,aim.x,aim.y,.55,{sound:'explode_m'});
+      slam(w,aim.x,aim.y,.55,{sound:'boss:metal_slam'});
       this.wave(aim.x,aim.y,.9);
       this.openUntil=w.t+1.4;
       yield* this.hold(1.1,()=>{ arm.goal={x:aim.x,y:aim.y-20,z:70}; arm.point=v3(0,1,0); arm.busy=true; });
@@ -637,7 +637,7 @@ export class LeigongBattle implements BossActor {
   free(m:Hammer) {
     const {w}=this, h=m.head;
     m.mode='held';
-    w.sfx('boss:surf',{vol:.6,pan:this.pan(h.x)});
+    w.sfx('boss:gale',{vol:.6,pan:this.pan(h.x)});
     w.fx.burst(h.x,h.y,22,320,[.8,.8,1],.6);
     this.wave(h.x,h.y,.7);
   }
@@ -645,7 +645,7 @@ export class LeigongBattle implements BossActor {
   /** 掷锤。锤绕场一圈飞回手里，路上甩出碎金，撞到鼓就把鼓打响。 */
   private *hurl(arm:Arm):Co {
     const {w,giant:g}=this, m=arm.hammer, s=arm.side, wind=this.onBeat(1.15*this.warn*this.pace);
-    w.sfx('boss:wingbeat',{vol:.6,pan:this.pan(g.x)});
+    w.sfx('boss:heavy_swing',{vol:.6,pan:this.pan(g.x)});
     w.player.ink=Math.max(w.player.ink,.4);
     yield* this.hold(wind,(k,t)=>{
       const back=smooth(k*1.7), out=smooth((t-wind+.18)/.18);
@@ -673,7 +673,7 @@ export class LeigongBattle implements BossActor {
         sweep(w,m.part,was,now,30);
         was=now;
         whirl-=w.dt;
-        if(whirl<=0) { whirl=.27; w.sfx('boss:wingbeat',{vol:.42,pan:this.pan(cx)}); }
+        if(whirl<=0) { whirl=.27; w.sfx('boss:heavy_swing',{vol:.42,pan:this.pan(cx)}); }
         shed-=w.dt*w.difficulty.count;
         if(shed<=0 && k>.06 && k<.9) {
           shed=[0,.12,.1,.085,.07][this.phase];
@@ -742,7 +742,7 @@ export class LeigongBattle implements BossActor {
   private *sweepArm(arm:Arm,near=false):Co {
     const {w,giant:g}=this, s=arm.side, m=arm.hammer, armed=m.mode==='held', reach=(armed ? 318 : 400)-(near ? 72 : 0), stand=near ? NEAR : BASE+30;
     const passes=this.phase>=3 && !near ? 2 : 1;
-    w.sfx('boss:surf',{vol:.7,pan:s*.5});
+    w.sfx('boss:gale',{vol:.7,pan:s*.5});
     let from=1.18*s;
     for(let n=0;n<passes;n++) {
       const wind=this.onBeat((n ? .62 : 1.25)*this.warn*this.pace), to=-from*.9, struck=new Set<Drum>();
@@ -759,7 +759,7 @@ export class LeigongBattle implements BossActor {
       });
       const time=.62*mix(1,this.pace,.6);
       let was:{x:number;y:number}[]|undefined;
-      w.sfx('rush',{vol:1,pan:s*.4}); w.sfx('boss:wingbeat',{vol:.8}); w.journal.event('出招 · 横扫');
+      w.sfx('rush',{vol:1,pan:s*.4}); w.sfx('boss:heavy_swing',{vol:.8}); w.journal.event('出招 · 横扫');
       yield* this.hold(time,k=>{
         const u=k*k*(2.4-1.4*k), a=mix(from,to,u);
         pose(a); arm.rate=70; g.walk=0; if(near) g.wantPart=1;
@@ -799,7 +799,7 @@ export class LeigongBattle implements BossActor {
       spread(in_,-34);
     });
     w.journal.event('出招 · 压上来');
-    w.sfx('boss:lion',{vol:.85,pan:this.pan(g.x)});
+    w.sfx('boss:cry_leigong',{vol:.85,pan:this.pan(g.x)});
     const x0=g.want.x, x1=clamp(p.x,350,550);
     for(let n=0;n<2;n++) {
       const dir=n ? -arm.side : arm.side;
@@ -895,7 +895,7 @@ export class LeigongBattle implements BossActor {
   private *rain():Co {
     const {w,giant:g,storm}=this, waves=5;
     this.wantGloom=1;
-    w.sfx('boss:lion',{vol:.9}); w.sfx('boss:inhale',{vol:.8});
+    w.sfx('boss:cry_leigong',{vol:.9}); w.sfx('boss:thunder_charge',{vol:.8});
     w.player.ink=Math.max(w.player.ink,.5);
     const roar=(k:number)=>{
       for(const a of g.arms) { a.goal=g.at(a.side*(265+10*k),34-66*k,160); a.point=v3(a.side*(.42+.26*k),-.68,.45); a.busy=true; a.hammer.heat=Math.max(a.hammer.heat,k*1.2); }
@@ -940,7 +940,7 @@ export class LeigongBattle implements BossActor {
 
   private *rise(sec:number,from=1):Co {
     const {w,giant:g}=this;
-    w.sfx('boss:surf',{vol:.9}); w.sfx('boss:lion',{vol:.9});
+    w.sfx('boss:gale',{vol:.9}); w.sfx('boss:cry_leigong',{vol:.9});
     this.wave(g.x,g.y+120,1.6);
     yield* this.hold(sec,(k,t)=>{
       g.depth=from*(1-smooth(k));
@@ -1022,7 +1022,7 @@ export class LeigongBattle implements BossActor {
     const {w,giant:g}=this;
     this.drop();
     slam(w,g.x,g.y,1,{dirY:-1,color:[1.6,1.1,2.2],sound:'explode_l'});
-    w.sfx('boss:lion',{vol:.7});
+    w.sfx('boss:cry_leigong',{vol:.7});
     this.wave(g.x,g.y+130,1.5);
     g.jolt=.8; g.heat=1.6; g.crack=Math.min(1,g.crack+.14);
     this.stunUntil=w.t+1.1;
@@ -1126,7 +1126,7 @@ export class LeigongBattle implements BossActor {
       yield* this.live(this.hold(2.9,()=>{ g.want.x=450; g.want.pitch=.1; g.want.lean=0; g.want.yaw=0; }));
       w.caption('小满','他带着原签走了。先往上闯，把发令的人找出来，这些签一样要得回来。',3.6);
     }
-    w.sfx('boss:surf',{vol:.7});
+    w.sfx('boss:gale',{vol:.7});
     this.wave(g.x,g.y+130,1.2);
     yield* this.live(this.hold(2,k=>{
       g.depth=smooth(k); g.want.y=mix(BASE+16,500,k); if(won) this.bow(1);

@@ -22,7 +22,7 @@ export function *ultimate(b:LeigongBattle):Co {
   if(u.hits>=u.need) {
     // 撑不住了，整个人往后仰倒，胸口敞着。
     w.clearBullets(true);
-    w.sfx('boss:lion',{vol:.8,pan:b.pan(g.x)}); w.sfx('counter_success');
+    w.sfx('boss:cry_leigong',{vol:.8,pan:b.pan(g.x)}); w.sfx('counter_success');
     b.stunUntil=w.t+2.3;
     yield* b.reel(2.3);
   } else {
@@ -49,7 +49,7 @@ function flinch(b:LeigongBattle,u:Ult) {
 /** 擂胸鼓。擂一下，云里就落一记雷，追着玩家落；人在铜鼓边上，雷就改去劈鼓。擂得越来越急。 */
 function *chase(b:LeigongBattle,u:Ult):Co {
   const {w,giant:g,storm,beat}=b;
-  w.sfx('boss:inhale',{vol:.9,pan:b.pan(g.x)});
+  w.sfx('boss:thunder_charge',{vol:.9,pan:b.pan(g.x)});
   w.caption('雷公','你爱动我的鼓，那我就多敲几下，看看雷先找着谁。',3);
   yield* b.hold(b.onBeat(1.3*b.warn),(k,t)=>{
     const up=smooth(k*1.6);
@@ -99,10 +99,10 @@ function *twin(b:LeigongBattle,u:Ult):Co {
       a.point=v3(a.side*Math.cos(a0)*.95,Math.sin(a0)*.95,.3); a.hammer.heat=Math.max(a.hammer.heat,1.1*k);
     }
     for(const a of bare) { a.goal=g.at(a.side*(255+20*up),-70*up,200); a.rate=8; a.busy=true; }
-    if(t>whoosh) { whoosh=t+mix(.42,.16,k); w.sfx('boss:wingbeat',{vol:.35+.35*k,pan:b.pan(g.x)}); }
+    if(t>whoosh) { whoosh=t+mix(.42,.16,k); w.sfx('boss:heavy_swing',{vol:.35+.35*k,pan:b.pan(g.x)}); }
   });
   if(!armed.length) { yield* fists(b,u); return; }
-  w.sfx('rush',{vol:1}); w.sfx('boss:lion',{vol:.6});
+  w.sfx('rush',{vol:1}); w.sfx('boss:cry_leigong',{vol:.6});
   const lap=2.75, laps=lap*2, home=1.5, total=laps+home;
   const orbits:Orbit[]=armed.map(arm=>({arm,m:arm.hammer,from:{x:arm.hammer.grip.x,y:arm.hammer.grip.y},angle:Math.atan2(arm.hammer.axis.y,arm.hammer.axis.x),
     was:[{...arm.hammer.grip},{...arm.hammer.head}],struck:new Map(),whirl:0,shed:0,down:false}));
@@ -128,7 +128,7 @@ function *twin(b:LeigongBattle,u:Ult):Co {
         const h=m.head, now=[{x:m.grip.x,y:m.grip.y},{x:h.x,y:h.y}];
         sweep(w,m.part,o.was,now,28); o.was=now;
         last[i]={x,y};
-        if((o.whirl-=w.dt)<=0) { o.whirl=.27; w.sfx('boss:wingbeat',{vol:.36,pan:b.pan(x)}); }
+        if((o.whirl-=w.dt)<=0) { o.whirl=.27; w.sfx('boss:heavy_swing',{vol:.36,pan:b.pan(x)}); }
         if((o.shed-=w.dt*w.difficulty.count)<=0 && t>.4 && !back) { o.shed=.2; if(Math.hypot(p.x-h.x,p.y-h.y)>150) drums.shot(h.x,h.y,Math.atan2(y-800,x-eye.x),110,GOLD); }
         for(const d of drums.list) {
           if(d.held || Math.min(Math.hypot(d.x-h.x,d.y-h.y),Math.hypot(d.x-x,d.y-y))>112) continue;
@@ -199,7 +199,7 @@ class Fist {
     if(v<fall || this.done) return;
     this.done=true;
     b.crush(this.x,this.y,64); b.wave(this.x,this.y,1);
-    slam(w,this.x,this.y,.5,{sound:'explode_m'});
+    slam(w,this.x,this.y,.5,{sound:'boss:metal_slam'});
     const d=b.drums.list.find(d=>!d.held && Math.hypot(d.x-this.x,d.y-this.y)<98);
     if(d) punch(b,d,680);
     else for(let i=0;i<12;i++) { const a=(i+.5)/12*TAU; if(Math.hypot(p.x-this.x-Math.cos(a)*60,p.y-this.y-Math.sin(a)*60)>70) b.drums.shot(this.x+Math.cos(a)*50,this.y+Math.sin(a)*50,a,150,LIGHT); }
@@ -238,7 +238,7 @@ function *volley(b:LeigongBattle,u:Ult):Co {
     for(const d of drums.list) d.mute=false;
     // 两臂往怀里一收，鼓顺着云浪聚到他面前。
     const crowd=live(), time=b.onBeat((round ? 1.05 : 1.45)*b.warn);
-    w.sfx('boss:inhale',{vol:.9,pan:b.pan(g.x)}); w.sfx('boss:surf',{vol:.7});
+    w.sfx('boss:thunder_charge',{vol:.9,pan:b.pan(g.x)}); w.sfx('boss:gale',{vol:.7});
     b.web=undefined; loose.clear();
     const slot=new Map(crowd.sort((c,d)=>c.x-d.x).map((d,i)=>[d,SLOT[crowd.length===3 ? [0,2,1][i] : i]]));
     yield* b.hold(time,k=>{
@@ -251,7 +251,7 @@ function *volley(b:LeigongBattle,u:Ult):Co {
       }
       flinch(b,u);
     });
-    if(!round) w.sfx('boss:lion',{vol:.7});
+    if(!round) w.sfx('boss:cry_leigong',{vol:.7});
     // 一拳一面。先抡开哪只手，打的就是哪一侧那面。
     const order=[...slot.keys()].sort((c,d)=>slot.get(c)![1]-slot.get(d)![1]);
     if(round) order.reverse();
@@ -299,7 +299,7 @@ function *volley(b:LeigongBattle,u:Ult):Co {
 /** 天上的云整片亮起来，雷一排排从一边扫到另一边。鼓在哪，那一带的雷就全劈到鼓上，鼓边空出一道缺口。 */
 function *curtain(b:LeigongBattle,u:Ult):Co {
   const {w,giant:g,storm,drums}=b, STEP=62;
-  w.sfx('boss:lion',{vol:.95}); w.sfx('boss:inhale',{vol:.8});
+  w.sfx('boss:cry_leigong',{vol:.95}); w.sfx('boss:thunder_charge',{vol:.8});
   w.caption('雷公','天上的雷我全叫下来了，这一排排扫过去，你躲得开算你本事。',3.2);
   for(let n=0;n<3 && u.hits<u.need;n++) {
     // 哪边的手举起来，那边的云先亮，雷就从那边过来。第三回两边一起往中间收。

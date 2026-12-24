@@ -190,7 +190,7 @@ export class Sea {
     const {w}=this;
     b.vx=Math.cos(angle)*860; b.vy=Math.sin(angle)*860;
     this.splash(b.x,b.y+50,1.2);
-    w.sfx('boss:surf',{vol:.8,pan:(b.x-450)/600}); w.sfx('plank',{vol:.6,pan:(b.x-450)/600});
+    w.sfx('boss:wave',{vol:.8,pan:(b.x-450)/600}); w.sfx('plank',{vol:.6,pan:(b.x-450)/600});
     w.fx.impulse(Math.cos(angle)*7,Math.sin(angle)*7);
   }
   /** 推一把真楼，它贴着水面滑出去，撞上蜃就碎。 */
@@ -198,7 +198,7 @@ export class Sea {
     const {w}=this;
     if(target) { const to=Math.atan2(target.y-t.y,target.x-t.x); if(Math.abs(turn(angle,to))<.8) angle=to; }
     t.shot={vx:Math.cos(angle)*330,vy:Math.sin(angle)*330,at:w.t};
-    w.sfx('boss:surf',{vol:.9,pan:(t.x-450)/600}); w.sfx('rush',{vol:.7,pan:(t.x-450)/600});
+    w.sfx('boss:wave',{vol:.9,pan:(t.x-450)/600}); w.sfx('rush',{vol:.7,pan:(t.x-450)/600});
     w.fx.impulse(Math.cos(angle)*7,Math.sin(angle)*7);
     this.splash(t.x,t.y+80,1.3);
   }

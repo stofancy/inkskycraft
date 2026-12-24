@@ -32,7 +32,7 @@ function* sink(f:KunFight,sec=.75):Co {
   const {w,pose:p}=f, x=p.x, y=p.y, z=p.z, a=p.pitch;
   f.solid=false; f.loosenSide=0;
   f.cut();
-  w.sfx('boss:surf',{vol:.8,pan:pan(x)});
+  w.sfx('boss:wave',{vol:.8,pan:pan(x)});
   f.ring(project({x,y,z:SEA}).x,project({x,y,z:SEA}).y,.8,300);
   yield* over(f,sec,k=>f.aim({x,y:y+30*k,z:mix(z,-1150,dive(k)),pitch:mix(a,.15,smooth(k)),roll:0,jaw:0,arch:.1}));
 }
@@ -48,7 +48,7 @@ function* breach(f:KunFight,x:number,o:{from?:number;wind?:number;y?:number;calm
     if(Math.floor(t*5)!==Math.floor((t-w.dt)*5)) { const c=project({x:f.pose.x,y:f.pose.y,z:SEA}); f.ring(c.x,c.y,.5,190); }
   });
   const c=project({x,y:y+130,z:SEA});
-  w.sfx('boss:surf',{vol:1,pan:pan(c.x)});
+  w.sfx('boss:wave',{vol:1,pan:pan(c.x)});
   yield* over(f,wind,(k,t)=>{
     f.aim({x,y:y+120-60*k,z:mix(-960,-700,k*k),pitch:mix(.05,1.05,k)});
     f.billow=9+26*k;
@@ -61,7 +61,7 @@ function* breach(f:KunFight,x:number,o:{from?:number;wind?:number;y?:number;calm
   });
   f.cut();
   f.solid=true;
-  w.sfx('boss:lion',{pan:pan(x)});
+  w.sfx('boss:cry_kun',{pan:pan(x)});
   let out=false;
   yield* over(f,.5,k=>{
     const q=burst(k);
@@ -70,7 +70,7 @@ function* breach(f:KunFight,x:number,o:{from?:number;wind?:number;y?:number;calm
     if(!out && f.pose.z>SEA+140) {
       out=true;
       f.splash(c.x,c.y,1.25);
-      slam(w,c.x,c.y,1,{dirY:-1,sound:'boss:surf'});
+      slam(w,c.x,c.y,1,{dirY:-1,sound:'boss:wave'});
       if(!o.calm) spray(f,c.x,c.y+60);
     }
   });
@@ -109,7 +109,7 @@ function* ram(f:KunFight,side:number,o:{wind?:number;rest?:number}={}):Co {
     f.finLift=.9-1.3*q;
   });
   const hit=project({x,y:950,z:0});
-  slam(w,hit.x,1010,1,{sound:'boss:surf'});
+  slam(w,hit.x,1010,1,{sound:'boss:wave'});
   f.splash(hit.x,1000,1.1);
   f.pain=.25;
   // 云浪从落点往两边推，往空着的那一侧留一条缝。
@@ -147,7 +147,7 @@ function* slap(f:KunFight,side:number):Co {
   const c=project({x,y:300,z:SEA});
   yield* over(f,.5,k=>{ f.aim({x,y:-520,z:mix(-1150,-820,k)}); if(k<.1) f.ring(c.x,c.y,.6,260); });
   f.cut();
-  w.sfx('boss:surf',{vol:.9,pan:pan(x)});
+  w.sfx('boss:wave',{vol:.9,pan:pan(x)});
   f.splash(c.x,c.y,.7);
   // 蓄：尾巴越抬越高，影子罩住半边天。
   yield* over(f,.95*g.difficulty.warn,k=>{
@@ -190,7 +190,7 @@ function* spout(f:KunFight,sec=2.6):Co {
   f.cut();
   w.sfx('boss:inhale',{vol:.7,pan:pan(f.pose.x)});
   yield* over(f,.45,k=>{ hover(f,w.t); f.aim({arch:.28+.35*k,pitch:REST_P-.1*k}); });
-  w.sfx('boss:surf',{vol:1,pan:pan(f.pose.x)});
+  w.sfx('boss:wave',{vol:1,pan:pan(f.pose.x)});
   let next=0, row=0;
   yield* over(f,sec,(k,t)=>{
     hover(f,w.t);
@@ -239,7 +239,7 @@ function* second(f:KunFight):Co {
     f.cut();
     let y=-590, done=0, tail=false;
     const goal=2650;
-    w.sfx('boss:lion',{vol:.8});
+    w.sfx('boss:cry_kun',{vol:.8});
     f.flow=230;
     let t=0;
     while(y<goal) {
@@ -258,7 +258,7 @@ function* second(f:KunFight):Co {
         const a=f.nails[done*2], b=f.nails[done*2+1];
         if(!a.out||!b.out) {
           const side=a.out?1:b.out?-1:(w.player.x<450?1:-1)*(done%2?-1:1);
-          w.sfx('boss:lion',{vol:.5});
+          w.sfx('boss:cry_kun',{vol:.5});
           const x=f.pose.x;
           f.loosenRow=done;
           yield* rollOver(f,side,2.15,()=>{ y+=52*w.dt; f.aim({y,x:x-side*120}); });
@@ -270,7 +270,7 @@ function* second(f:KunFight):Co {
       if(!tail && rowOf(f,.9)>40) {
         tail=true;
         const side=w.player.x<450?-1:1;
-        w.sfx('boss:surf',{pan:side*.6});
+        w.sfx('boss:wave',{pan:side*.6});
         yield* over(f,1.05*g.difficulty.warn,k=>{ y+=150*w.dt; f.aim({y,roll:-side*.62*smooth(k),arch:-.3*smooth(k)}); });
         f.solid=true;
         yield* over(f,.3,k=>{ y+=520*w.dt; f.aim({y,roll:-side*.62+side*.5*dive(k),arch:-.3+.5*dive(k)}); });
@@ -311,7 +311,7 @@ function* barrage(f:KunFight):Co {
 }
 function* mortar(f:KunFight,q:Gun):Co {
   const {w,g}=f, ok=()=>q.brokenAt===Infinity && !q.part.data.decorative;
-  w.sfx('laser_charge',{vol:.5,pan:pan(q.x)});
+  w.sfx('boss:hinge',{vol:.5,pan:pan(q.x)});
   // 炮口的光越聚越亮，跟着人转。最后半秒往回一缩，就不再动了。
   yield* over(f,1.15*g.difficulty.warn,k=>{ q.charge=ok()?k*.72:0; });
   if(!ok()) return;
@@ -337,7 +337,7 @@ function* inhale(f:KunFight,sec:number,count:number):Co {
   f.cut();
   w.sfx('boss:inhale',{vol:1});
   yield* over(f,.95*g.difficulty.warn,k=>{ gape(f,w.t,smooth(k)); f.suck=.35*k*k; f.throat=k*.8; f.finLift=.5*k; });
-  w.sfx('boss:surf',{vol:.8});
+  w.sfx('boss:wave',{vol:.8});
   for(let i=0;i<count;i++) f.houses.push({x:i%2?760:140,y:1290+i*150,vx:0,vy:-190,angle:w.rng.range(-.5,.5),spin:(i%2?-1:1)*w.rng.range(.3,.6),size:1.05,seed:w.rng.next(),bornAt:w.t+i*.5,goneAt:Infinity});
   let next=.2, row=0;
   f.solid=true;
@@ -388,7 +388,7 @@ function* choke(f:KunFight):Co {
   // 先合不上嘴，再咳两下。
   yield* over(f,1.1,(k,t)=>{ gape(f,w.t,.62+.1*Math.sin(t*26)*(1-k)); f.throat=.35; f.aim({arch:.7,roll:.12*Math.sin(t*17)*(1-k)}); });
   for(let i=0;i<2;i++) {
-    w.sfx('boss:lion',{vol:.6});
+    w.sfx('boss:cry_kun',{vol:.6});
     yield* over(f,.5,k=>{ gape(f,w.t,i?.5-.5*k:.4+.5*Math.sin(k*PI)); f.aim({z:90*Math.sin(k*PI),pitch:.74-.25*Math.sin(k*PI)}); });
     for(let j=0;j<20;j++) w.r.partHigh.emitRaw(m.x,m.y,w.fx.rng.range(-380,380),w.fx.rng.range(80,560),1.2,1,260,5,2,j,4,.9,.5,.2,1,.4,.15,.05,PK.Shard);
   }
@@ -403,8 +403,8 @@ function* spew(f:KunFight):Co {
   w.sfx('boss:inhale',{vol:.6});
   yield* over(f,.75*g.difficulty.warn,(k,t)=>{ gape(f,w.t,1-.75*smooth(k),390); f.aim({size:BIG+.12*k,arch:.3+.6*k}); f.suck=.4*(1-k); f.throat=1+1.2*k; w.fx.shake(.02*(t>0?1:0)); });
   f.cut();
-  w.sfx('boss:lion',{vol:1}); w.sfx('boss:surf',{vol:1});
-  slam(w,m.x,m.y+40,.8,{dirY:1,sound:'boss:lion'});
+  w.sfx('boss:cry_kun',{vol:1}); w.sfx('boss:wave',{vol:1});
+  slam(w,m.x,m.y+40,.8,{dirY:1,sound:'boss:wave'});
   let next=0, row=0;
   const aim=Math.atan2(w.player.y-m.y,w.player.x-m.x), lean=aim>PI/2?-1:1;
   for(const h of f.houses) if(h.sent===undefined && h.goneAt===Infinity) { h.spat=true; h.vy=360; h.vx=(h.x-450)*.5; }
@@ -483,7 +483,7 @@ function* dazed(f:KunFight):Co {
   f.solid=true;
   f.cut();
   yield* over(f,.34,k=>{ const q=dive(k); f.aim({x:450,y:mix(REST_Y-190,500,q),z:mix(-300,40,q),pitch:mix(REST_P+.45,.5,q),arch:mix(1.1,0,q)}); f.finLift=1.1-1.5*q; });
-  slam(w,450,900,1,{sound:'boss:surf'});
+  slam(w,450,900,1,{sound:'boss:wave'});
   f.splash(450,880,1.2);
   spray(f,450,880);
   yield* over(f,.2,()=>{});
@@ -519,7 +519,7 @@ function* opening(f:KunFight):Co {
   w.journal.event(pulled?'拉动铁链':'铁链自响');
   slam(w,450,690,.6,{dirY:-1,sound:'boss:bronze'});
   f.splash(450,690,.8);
-  w.sfx('boss:lion',{vol:.7});
+  w.sfx('boss:cry_kun',{vol:.7});
   f.pain=1;
   // 底下有东西把链子往回一拽，影子大起来了。
   yield* over(f,1.5,k=>{ place(-130*Math.sin(k*PI)*(1-k)+520*dive(k)); f.aim({z:mix(-1150,-860,k),y:760-240*k,yaw:.4*(1-k)}); f.billow=9+20*k; });
@@ -552,7 +552,7 @@ function* rebirth(f:KunFight,won:boolean):Co {
   let slid=0;
   yield* over(f,2.9,k=>{ const q=smooth(k); f.relief=1.3;
     // 没了钉子，三块城一块接一块从背上滑下去，掉进云里。
-    for(let i=0;i<3;i++) { const u=clamp01((k-.12-.13*i)/.58); f.shed[i]=u*u*.6+u*.4; if(u>0 && slid===i) { slid++; w.sfx('boss:surf',{vol:.6,pan:i%2?.5:-.5}); w.fx.shake(.12); } }
+    for(let i=0;i<3;i++) { const u=clamp01((k-.12-.13*i)/.58); f.shed[i]=u*u*.6+u*.4; if(u>0 && slid===i) { slid++; w.sfx('boss:wave',{vol:.6,pan:i%2?.5:-.5}); w.fx.shake(.12); } }
     f.aim({x:450,y:mix(y0,450,q),z:0,pitch:mix(p0,.04,q),roll:.1*Math.sin(k*PI*2),curl:.12*Math.sin(k*PI),arch:-.1*Math.sin(k*PI),yaw:0,size:mix(BIG,.9,q),flap:.2,jaw:0}); f.finLift=.25*Math.sin(k*PI); });
   w.sfx('metamorph_wings');
   g.fork((function*():Co { yield* g.wait(1.7); g.caption('小满','它的鳍变成翅膀了！鲲，你要飞走了吗？',2.8); })());

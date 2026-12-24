@@ -109,7 +109,8 @@ export function slam(w:World,x:number,y:number,power:number,o:{dirX?:number;dirY
   w.fx.burst(x,y,Math.round(46*power),620,o.color??[.82,.95,.92],.75);
   w.fx.burst(x,y,Math.round(18*power),340,[1.5,.95,.4],.55);
   w.sfx(o.sound??'explode_m',{vol:.9*power,pan});
-  w.sfx('boss_part',{vol:.8*power,pan});
+  // 每次都叠零件碎裂，听多了就只剩这一声。只留给真正的重击。
+  if(power>=.75) w.sfx('boss_part',{vol:.55*power,pan});
 }
 
 /** 扫过去的东西打不打得到玩家。上一帧和这一帧之间补足步子，挥得再快也不会穿过去。 */

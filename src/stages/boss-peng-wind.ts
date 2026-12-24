@@ -107,7 +107,7 @@ export class Winds {
     const g=new Gale(this.w.t,path,side);
     g.life=life;
     this.gales.push(g);
-    this.w.sfx('boss:paper_wind',{vol:.75,pan:side*.45});
+    this.w.sfx('boss:gale',{vol:.75,pan:side*.45});
     return g;
   }
   ride(gale:Gale,s:number,off:number,v:number,x:number,y:number,side:number) {

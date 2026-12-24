@@ -199,7 +199,7 @@ export function* awaken(b: SparrowBattle): Co {
     }
     if (beatAt(3.4, t, dt)) {
       slam(w, RELIEF.x, RELIEF.y + 80, 1, { sound: 'explode_m', color: [1.6, 1.2, .5] });
-      w.sfx('boss:wingbeat'); w.sfx('boss:lion', { vol: .35 });
+      w.sfx('boss:wingbeat'); w.sfx('boss:cry_sparrow', { vol: .35 });
       w.fx.push(450, 620, 0, 900, 260);
     }
     if (beatAt(4.3, t, dt)) w.sfx('boss:wingbeat', { vol: .8 });

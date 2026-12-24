@@ -298,7 +298,7 @@ export class KunFight implements BossActor {
       this.hurtBody(.3,'拔大钉');
       this.pain=1; this.relief=Math.max(this.relief,.7);
       slam(w,n.a.x,n.a.y,.6,{dirX:dx,dirY:dy,sound:'boss:bronze'});
-      w.sfx('boss:lion',{vol:.7,pan:pan(n.a.x)});
+      w.sfx('boss:cry_kun',{vol:.7,pan:pan(n.a.x)});
       this.openUntil=w.t+1.6;
       return;
     }
@@ -318,7 +318,7 @@ export class KunFight implements BossActor {
     this.openUntil=w.t+2.6;
     slam(w,n.root.x,n.root.y,.7,{dirX:dx,dirY:dy,color:[1.6,1.2,.5],sound:'boss:bronze'});
     w.sfx('boss:hinge',{pan:pan(n.root.x)});
-    w.sfx('boss:lion',{vol:.55,pan:pan(n.root.x)});
+    w.sfx('boss:cry_kun',{vol:.55,pan:pan(n.root.x)});
     for(let i=0;i<34;i++) {
       const a=i*2.399, v=60+i*7;
       w.r.partHigh.emitRaw(n.root.x,n.root.y,Math.cos(a)*v,Math.sin(a)*v-40,1.3,1.6,-30,5,1,0,0,.6,1.9,2,1,.2,.6,1.2,PK.Dot);
@@ -368,7 +368,7 @@ export class KunFight implements BossActor {
       }
       // 炮弹砸在它背上，它也疼。
       this.pain=Math.max(this.pain,hit?.9:.6);
-      w.sfx('boss:lion',{vol:.4,pan:pan(s.x)});
+      w.sfx('boss:cry_kun',{vol:.4,pan:pan(s.x)});
     }
   }
 
@@ -423,7 +423,7 @@ export class KunFight implements BossActor {
     if(l<36) return;
     const at=(dx*mx+dy*my)/(l*ml);
     best.vx=dx/l*760; best.vy=dy/l*760; best.spin*=3;
-    w.sfx('boss:surf',{vol:.7,pan:pan(best.x)});
+    w.sfx('boss:wave',{vol:.7,pan:pan(best.x)});
     w.journal.event('推楼');
     // 朝着嘴的大方向推就会被吸进去，推歪了就飞出去。
     if(at>.45) best.sent=w.t; else best.spat=true;
@@ -522,7 +522,7 @@ export class KunFight implements BossActor {
     this.solid=false; this.suck=0; this.loosenSide=0; this.loosenRow=-1;
     this.shells.length=0;
     this.pain=1.2;
-    w.sfx('boss:lion',{pan:pan(body.x)});
+    w.sfx('boss:cry_kun',{pan:pan(body.x)});
     w.fx.shake(.4);
     w.fx.shockwave(body.x,body.y,420,12,.7);
     this.cut();

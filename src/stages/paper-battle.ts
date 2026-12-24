@@ -466,8 +466,7 @@ export class PaperBattle extends PaperMotion {
       if (this.scorched!==this.round) {
         this.scorched = this.round;
         w.clearBullets(false);
-        w.sfx('boss:paper_burn');
-        w.sfx('boss:paper_stream');
+        w.sfx('boss:fire_breath');
         w.fx.impulse(0,14);
         const cover = peaks.shelters(m.y);
         for (const k of peaks.list) if (k.brokenAt===Infinity) {
@@ -983,7 +982,7 @@ export class PaperBattle extends PaperMotion {
     this.blaze();
     this.exposure();
     this.hands();
-    if (this.warning && !warning) w.sfx(this.move==='roar'?'boss:paper_stream':this.move==='bite'||this.move==='claw'?'boss:paper_open':'boss:paper_wind',{vol:.48});
+    if (this.warning && !warning) w.sfx(this.move==='roar'?'boss:fire_burst':this.move==='bite'||this.move==='claw'?'boss:paper_open':'boss:paper_wind',{vol:.48});
     if ((this.active || this.perch) && this.attackRound!==this.round) {
       this.attackRound = this.round;
       if (this.move!=='tether') w.journal.event('出招 · '+this.head.data.action);
@@ -1243,7 +1242,8 @@ export class PaperBattle extends PaperMotion {
     const {w,head:h,harbor} = this;
     h.data.action = '纸身烧尽';
     h.hp = 0;
-    w.sfx('boss:paper_burn');
+    w.sfx('boss:paper_burn',{vol:.7});
+    w.sfx('boss:fire_breath',{vol:.8});
     const begin = {x:h.x,y:h.y,angle:h.angle};
     const shipStart={x:harbor.ship.x,y:harbor.ship.y};
     const parts = [this.tail,...this.bodies.slice().reverse(),h];

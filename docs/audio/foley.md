@@ -1,10 +1,10 @@
 # 飞行与救援拟音来源
 
-[成品目录](../../public/audio/sfx/organic/)共有 83 组、152 个 Ogg Vorbis 文件。全部以现场拟音或真实乐器的录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
+[成品目录](../../public/audio/sfx/organic/)共有 102 组、186 个 Ogg Vorbis 文件，以现场拟音、真实乐器和 CC0 音效录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
 
 ## 剪辑和播放
 
-每段从下列录音中取材。剪辑时截取不同动作，清理话筒低频风噪，按需要调整速度、频段和力度，分层错开起音，加淡入淡出，最后编码为 OGG。没有用振荡器、生成噪声或 MIDI 音序填补声音。
+每段从下列录音中取材。剪辑时截取不同动作，清理话筒低频风噪，按需要调整速度、频段和力度，分层错开起音，加淡入淡出，最后编码为 OGG。没有用振荡器、生成噪声或 MIDI 音序填补声音。战斗与首领的声音 12-24 重做过，见[下一节](#战斗与首领的声音)，这张表里的攻击、追踪矢和爆炸条目以那一节为准。
 
 | 游戏动作 | 剪辑方式 |
 | --- | --- |
@@ -24,9 +24,104 @@
 | 循声寻舟 | 取河上划桨录音中的两次划水，略微加快，叠入船内录下的桨架声。削弱低频风噪与近处的水花高频，让第二桨在琴声中淡出。整段长 4.65 秒，只在寻舟结局播放一次。 |
 | 菜单和拾取 | 移动光标时翻动纸页，轻敲木块，确认时先听到纸页擦过木面，随后是越南筝较低的 B3 拨弦。道具和奖牌使用钱币落在木面和布上的录音，轻碰声中留有手铃余音。 |
 
+## 战斗与首领的声音
+
+激光、喷火、导弹、爆炸、雷、炮、箭、浪和各首领的叫声，共 30 组 67 段。除锁链里叠了一层已有的 `paper_hook`，其余都由 [Freesound](https://freesound.org/) 上的 CC0 录音剪成，2026-12-24 逐条打开录音页核对过许可。激光、光束和电弧类录音出自作者的科幻音效，本身带合成成分，其余为实录。
+
+把下表的录音下载成 `素材目录/<编号>.ogg` 后可以重剪，切点、频段、速度和电平都写在[剪辑脚本](../../tools/battle-foley.py)里：
+
+```bash
+python3 tools/battle-foley.py 素材目录 public/audio/sfx/organic [只剪哪几段…]
+```
+
+- 爆炸分四档。越小越短越亮，120 Hz 以下留给大爆炸和首领爆炸，几十架小飞机一起炸也不会糊成一片。
+- 响度按 150 Hz 以上、最响的四分之一秒对齐，小喇叭上也能分出轻重。
+- 一直在响的主炮、敌弹做短做轻，首领出招做重。节流间隔、音量和让位写在 [sfx.ts](../../src/audio/sfx.ts)。
+- 铜雀、蜃、雷公、鲲、鹏各有自己的叫声，锁名塔用钟、锁链和垮塌声。
+- `node tools/film.mjs 首领:段 目录 --heard=目录` 能记下一段战斗里的全部声音事件，`tools/render-mix.mjs` 再把它渲染成整场混音。
+
+| 录音 | 作者 | 用在 |
+| --- | --- | --- |
+| [Metal Door Slam_SoundSmith.wav](https://freesound.org/people/Lunardrive/sounds/48980/) | Lunardrive | `metal_slam` |
+| [Fire Breath.wav](https://freesound.org/people/bspiller5/sounds/157616/) | bspiller5 | `fire_breath`、`fire_burst` |
+| [AGM-114 Hellfire Rocket Missile Launch.flac](https://freesound.org/people/qubodup/sounds/162368/) | qubodup | `missile` |
+| [Flames 1](https://freesound.org/people/shastrocks/sounds/182120/) | shastrocks | `fire_breath`、`fire_burst`、`shot_red` |
+| [Cannon Shot](https://freesound.org/people/qubodup/sounds/187767/) | qubodup | `cannon` |
+| [Melee Weapon Swings](https://freesound.org/people/deleted_user_3656686/sounds/215160/) | deleted_user_3656686 | `chain_shoot`、`heavy_swing` |
+| [Thunderstorm lightning strike](https://freesound.org/people/foad/sounds/243614/) | foad | `thunder` |
+| [rpg launcher  three shots.wav](https://freesound.org/people/klangfabrik/sounds/249298/) | klangfabrik | `missile` |
+| [SFX Metal Shed Door - Hits, Clangs, Rattle](https://freesound.org/people/EpicWizard/sounds/264889/) | EpicWizard | `metal_slam` |
+| [Dino Hiss Dragon Roar](https://freesound.org/people/999999990/sounds/320345/) | 999999990 | `cry_shen` |
+| [Hammer and anvil](https://freesound.org/people/Duasun/sounds/321889/) | Duasun | `cry_sparrow` |
+| [06/10/2014 close lightning strike](https://freesound.org/people/supercell10/sounds/336314/) | supercell10 | `thunder_charge` |
+| [Whalesong.wav](https://freesound.org/people/taure/sounds/361423/) | taure | `cry_kun` |
+| [Crashing Waves into Rocks 3](https://freesound.org/people/amholma/sounds/376794/) | amholma | `wave`、`shot_blue` |
+| [Crashing Waves into Rocks 1](https://freesound.org/people/amholma/sounds/376799/) | amholma | `wave`、`suction`、`shot_blue` |
+| [Waves Crashing Against Wall/Break Water 2](https://freesound.org/people/Ali_6868/sounds/384360/) | Ali_6868 | `wave` |
+| [Longbow Release 1.wav](https://freesound.org/people/saturdaysoundguy/sounds/394178/) | saturdaysoundguy | `arrows` |
+| [Arrow Loose and Flyby](https://freesound.org/people/saturdaysoundguy/sounds/394180/) | saturdaysoundguy | `arrows` |
+| [Montbell (Bonshō) von Japan](https://freesound.org/people/Vurca/sounds/397352/) | Vurca | `bell_toll` |
+| [laser blast.wav](https://freesound.org/people/pointparkcinema/sounds/407251/) | pointparkcinema | `laser_fire`、`shot_blue` |
+| [Generic roar.wav](https://freesound.org/people/Tmd17/sounds/411755/) | Tmd17 | `cry_leigong` |
+| [Missile](https://freesound.org/people/Jacco18/sounds/428360/) | Jacco18 | `missile` |
+| [Very close lightning strike.](https://freesound.org/people/Simon%20Spiers/sounds/437243/) | Simon Spiers | `thunder` |
+| [chain thick rattle hooked onto metal1.wav](https://freesound.org/people/kyles/sounds/452576/) | kyles | `chain_shoot` |
+| [Dragon: Snarl, Roar + Attack](https://freesound.org/people/Breviceps/sounds/466830/) | Breviceps | `cry_peng` |
+| [Dragon: Several roars, growls and snarls](https://freesound.org/people/Breviceps/sounds/479380/) | Breviceps | `cry_leigong`、`cry_peng` |
+| [R09-01-Metal Door Slam.wav](https://freesound.org/people/craigsmith/sounds/483191/) | craigsmith | `metal_slam` |
+| [R29-04-Crashing Collapse of Wood Building.wav](https://freesound.org/people/craigsmith/sounds/487142/) | craigsmith | `collapse` |
+| [Flamethrower](https://freesound.org/people/SamsterBirdies/sounds/490166/) | SamsterBirdies | `fire_breath` |
+| [Flamethrower.wav](https://freesound.org/people/sidequesting/sounds/494085/) | sidequesting | `fire_breath` |
+| [Dragon Roar](https://freesound.org/people/Mateusz_Chenc/sounds/504747/) | Mateusz_Chenc | `cry_leigong` |
+| [Thunder, Close](https://freesound.org/people/Fission9/sounds/505113/) | Fission9 | `thunder` |
+| [Sci-Fi Weapon Charging 01.wav](https://freesound.org/people/Tim_Verberne/sounds/514082/) | Tim_Verberne | `laser_charge` |
+| [High Quality Monster Screech](https://freesound.org/people/NaturesTemper/sounds/518297/) | NaturesTemper | `cry_shen`、`cry_peng` |
+| [Rocket Launch](https://freesound.org/people/Jarusca/sounds/521377/) | Jarusca | `missile` |
+| [Fireball, Woosh, Pass, fast](https://freesound.org/people/julianmateo_/sounds/522705/) | julianmateo_ | `fire_breath`、`fire_burst`、`heavy_swing` |
+| [Electric Zap Loop](https://freesound.org/people/Resaural/sounds/531421/) | Resaural | `thunder_charge` |
+| [Thunderclap](https://freesound.org/people/Fission9/sounds/534023/) | Fission9 | `thunder` |
+| [Hit Swing Sword](https://freesound.org/people/CogFireStudios/sounds/547038/) | CogFireStudios | `heavy_swing` |
+| [Monster screech](https://freesound.org/people/Khrinx/sounds/565024/) | Khrinx | `cry_shen`、`cry_peng` |
+| [Heavy gusts of wind](https://freesound.org/people/SamsterBirdies/sounds/565140/) | SamsterBirdies | `gale`、`suction` |
+| [Bricks/Stones/Rocks/Gravel Falling](https://freesound.org/people/iwanPlays/sounds/567249/) | iwanPlays | `explode_m`、`explode_l`、`collapse` |
+| [Metal Door Slam Heavy Reverb 2](https://freesound.org/people/Sheyvan/sounds/570003/) | Sheyvan | `metal_slam` |
+| [Metal Door Slam Heavy Reverb 1](https://freesound.org/people/Sheyvan/sounds/570004/) | Sheyvan | `metal_slam` |
+| [Explosion large](https://freesound.org/people/SamsterBirdies/sounds/587886/) | SamsterBirdies | `explode_m`、`explode_boss` |
+| [Explosion in a can](https://freesound.org/people/SamsterBirdies/sounds/587887/) | SamsterBirdies | `explode_s` |
+| [Huge big explosion](https://freesound.org/people/SamsterBirdies/sounds/591999/) | SamsterBirdies | `explode_l` |
+| [Large explosion](https://freesound.org/people/SamsterBirdies/sounds/592000/) | SamsterBirdies | `explode_l`、`explode_boss` |
+| [Cannon explosion sound](https://freesound.org/people/SamsterBirdies/sounds/621000/) | SamsterBirdies | `explode_s` |
+| [Cannon explosion sound 2](https://freesound.org/people/SamsterBirdies/sounds/621001/) | SamsterBirdies | `cannon`、`explode_m`、`explode_l`、`explode_boss` |
+| [Cannon explosion sound 3](https://freesound.org/people/SamsterBirdies/sounds/621002/) | SamsterBirdies | `explode_s`、`explode_l` |
+| [Cannon explosion sound 4](https://freesound.org/people/SamsterBirdies/sounds/621003/) | SamsterBirdies | `explode_s`、`explode_m`、`explode_l` |
+| [Eagle Sound Effect.mp3](https://freesound.org/people/GreenW03/sounds/635419/) | GreenW03 | `cry_sparrow`、`cry_peng` |
+| [Large energy beam 3](https://freesound.org/people/LPHypeR/sounds/651108/) | LPHypeR | `laser_charge`、`laser_fire` |
+| [temple bell 001.wav](https://freesound.org/people/tec_studio/sounds/668646/) | tec_studio | `bell_toll` |
+| [Eagle s.mp3](https://freesound.org/people/GrayEpic/sounds/697363/) | GrayEpic | `cry_sparrow` |
+| [Big falling debris (crash)](https://freesound.org/people/xkeril/sounds/703247/) | xkeril | `explode_m`、`explode_l`、`explode_boss`、`collapse` |
+| [Lightning Thunder Crack](https://freesound.org/people/Infinita08/sounds/729539/) | Infinita08 | `thunder` |
+| [HUGE EXPLOSION](https://freesound.org/people/SamsterBirdies/sounds/733120/) | SamsterBirdies | `explode_boss` |
+| [Beefy Explosions](https://freesound.org/people/SamsterBirdies/sounds/745549/) | SamsterBirdies | `explode_m`、`explode_l` |
+| [Metal Plate Hit 6](https://freesound.org/people/loganzsound/sounds/784157/) | loganzsound | `bell_toll`、`chain_shoot`、`metal_slam` |
+| [Weapon Swings - Variations](https://freesound.org/people/SecureSubset/sounds/784302/) | SecureSubset | `heavy_swing` |
+| [Wood Collapse](https://freesound.org/people/modusmogulus/sounds/794522/) | modusmogulus | `collapse` |
+| [Sea Creature Roar](https://freesound.org/people/Bikkit99/sounds/837799/) | Bikkit99 | `cry_shen`、`cry_kun` |
+| [Laser Beam Continuous](https://freesound.org/people/Qvantor/sounds/881254/) | Qvantor | `laser_fire` |
+| [Blaster Shot](https://freesound.org/people/Qvantor/sounds/881256/) | Qvantor | `salvo` |
+| [Plasma Cannon Blast](https://freesound.org/people/Qvantor/sounds/881259/) | Qvantor | `laser_fire`、`shot_red`、`salvo` |
+| [Ion Cannon Blast](https://freesound.org/people/Qvantor/sounds/881260/) | Qvantor | `laser_fire` |
+| [Railgun Shot](https://freesound.org/people/Qvantor/sounds/881261/) | Qvantor | `laser_fire` |
+| [Weapon Charge Up](https://freesound.org/people/Qvantor/sounds/881263/) | Qvantor | `laser_charge` |
+| [Charge Up and Fire](https://freesound.org/people/Qvantor/sounds/881264/) | Qvantor | `laser_charge` |
+| [Electric Zap](https://freesound.org/people/Qvantor/sounds/881272/) | Qvantor | `thunder`、`shot_purple` |
+| [Electric Shock Buzz](https://freesound.org/people/Qvantor/sounds/881273/) | Qvantor | `shot_purple` |
+| [Electric Sparks](https://freesound.org/people/Qvantor/sounds/881276/) | Qvantor | `shot_purple` |
+| [Lightning Gun Shot](https://freesound.org/people/Qvantor/sounds/881279/) | Qvantor | `thunder`、`shot_purple` |
+| [Jacobs Ladder Climbing Arc](https://freesound.org/people/Qvantor/sounds/881280/) | Qvantor | `thunder_charge` |
+
 ## 五字泼墨与纸龙
 
-离火用鼓点和纸刷落字。坎水起手用 `metamorph_dive`，第一、三字用 `water`。震雷第一、三字用 `ricochet`，第五字接 `explode_l` 的雷声。四个调用各自计时，避免普通战斗音效抢掉落笔的节拍。
+离火用鼓点和纸刷落字。坎水起手用 `metamorph_dive`，第一、三字用 `water`。震雷第一、三字用 `ricochet`，第五字接 `thunder` 的雷声。四个调用各自计时，避免普通战斗音效抢掉落笔的节拍。
 
 以下 19 段是五字泼墨和纸龙的初版剪辑，沿用下方两张来源表中的 CC0 录音。右栏给出取材的成品组，可据此查到原作者、原录音和许可。新版沿用这些剪辑，重剪的片段见下一节。
 
@@ -120,7 +215,7 @@ done
 
 ## 听声辨招
 
-以下 13 组 28 段继续用下表的 CC0 录音。文件名对应 [声音表](../../src/audio/materials.ts)。表中短名指 `a99820a` 的已有录音。乐器直接从下方列出的 Versilian 原录音裁切。
+以下 13 组 27 段继续用下表的 CC0 录音。文件名对应 [声音表](../../src/audio/materials.ts)。表中短名指 `a99820a` 的已有录音。乐器直接从下方列出的 Versilian 原录音裁切。
 
 | 动作 | 成品 | 取材和同步 |
 | --- | --- | --- |
@@ -130,7 +225,7 @@ done
 | 宝塔落檐、蜃开瓣 | `hinge`、`pearl` 各两份 | 一侧木锁扣下有木板、链、手铃和水声，实珠出手用音条、手铃与水花。开瓣时打断便没有这一响。 |
 | 雷公落锤、鼓震 | `thunder_drum` 两份 | 框鼓、大鼓和绳索调音小鼓同拍，约 70 毫秒后引出雷阵、锣和大破的滚雷尾音。 |
 | 鲲拍鳍、蜃掀浪、真鲤回身 | `surf` 两份 | 木击接入水声与两道水花。照水鲤的紫影接实珠的铃音。 |
-| 鲲吞天 | `inhale`、`jaws` 各一份 | 兽吼叠倒放的水浪和扑翼，锁定后以断桥、木板、撞甲与落水收口。挣脱反噬的结果音随后接手。 |
+| 鲲吞天 | `jaws` 一份 | 兽吼叠倒放的水浪和扑翼，锁定后以断桥、木板、撞甲与落水收口。挣脱反噬的结果音随后接手。 |
 | 醒狮扑咬 | `lion` 两份 | 绳索调音小鼓、框鼓与对钹起跳，叠鸟翼和翻纸，手铃、第二声鼓和锣延后。圈住狮头会取消这一扑。 |
 | 鹏掠空、金乌抛羽 | `wingbeat` 两份 | 鸟翼、擦弹衣袖、开纸与撞甲。两翼齐拍合一声，单翼掠空跟出手侧左右移动。金乌三排青羽逐拍出声，中拍收轻。 |
 

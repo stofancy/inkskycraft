@@ -299,8 +299,8 @@ export class SparrowBattle implements BossActor {
     const { w, rig, beam } = this;
     beam.want = 0; this.struck = sec; this.open = Math.max(this.open, sec); this.trail = undefined; this.scalded = false;
     rig.flash = .6; rig.head.v += (w.rng.next() < .5 ? -1 : 1) * 9; rig.angle.v += (x < rig.x ? 1 : -1) * 3; rig.pitch.v -= 6;
-    slam(w, x, y, power, { dirY: -1, sound: 'boss:bronze', color: [2.2, 1.4, .4] });
-    w.sfx('boss:lion', { vol: .5, pan: this.pan(x) });
+    slam(w, x, y, power, { dirY: -1, sound: 'boss:metal_slam', color: [2.2, 1.4, .4] });
+    w.sfx('boss:cry_sparrow', { vol: .5, pan: this.pan(x) });
   }
 
   /** 铜锁烧断。先断的那只翅膀整个掉下来，后断的那只垂着，炮都哑了。 */
@@ -499,7 +499,7 @@ export class SparrowBattle implements BossActor {
     const reach = Math.max(160, Math.min(Math.hypot(goal.x - rig.x, goal.y - rig.y) + 20, (1090 - rig.y) / down)) - 150;
     const from = { x: this.glide.x, y: this.glide.y }, to = { x: from.x + Math.cos(a) * reach, y: from.y + Math.sin(a) * reach };
     this.pose({ flap: -.35, sweep: .95, open: .3, fan: .22, pitch: .15, angle: a - PI / 2 });
-    w.sfx('boss:wingbeat', { pan: this.pan(from.x) }); w.sfx('boss:lion', { vol: .5, pan: this.pan(from.x) });
+    w.sfx('boss:wingbeat', { pan: this.pan(from.x) }); w.sfx('boss:cry_sparrow', { vol: .5, pan: this.pan(from.x) });
     this.trail = this.body();
     this.glide.cut();
     for (let t = 0; t < .3;) {
@@ -687,7 +687,7 @@ export class SparrowBattle implements BossActor {
   private *tear(i: 0 | 1): Co {
     const { w, rig } = this, side = i ? 1 : -1;
     yield* this.fly(450, 400, .5);
-    w.sfx('boss:hinge'); w.sfx('boss:lion', { vol: .5 });
+    w.sfx('boss:hinge'); w.sfx('boss:cry_sparrow', { vol: .5 });
     for (let t = 0; t < 1.1; t += w.dt) {
       rig.lockHeat[i] = t / 1.1; rig.head.want = side * .55 * smooth(t * 2) + .06 * Math.sin(t * 40);
       rig.wing(.6 + .15 * Math.sin(t * 38), .5, 1, i);
@@ -696,7 +696,7 @@ export class SparrowBattle implements BossActor {
       yield;
     }
     const q = rig.lockAt(i);
-    slam(w, q.x, q.y, .8, { dirX: side, dirY: 0, sound: 'boss:bronze', color: [2.4, .7, .2] });
+    slam(w, q.x, q.y, .8, { dirX: side, dirY: 0, sound: 'boss:metal_slam', color: [2.4, .7, .2] });
     this.shedLock(i);
     this.drop(i);
     rig.angle.v += side * 5;
@@ -729,7 +729,7 @@ export class SparrowBattle implements BossActor {
     const start = this.tx, sec = .72 / Math.min(1.15, w.difficulty.speed);
     this.trail = this.body();
     this.pose({ flap: -.1, sweep: 1.15, open: .15 });
-    w.sfx('boss:lion', { pan: from * .7 }); w.sfx('rush', { vol: .7, pan: from * .7 });
+    w.sfx('boss:cry_sparrow', { pan: from * .7 }); w.sfx('rush', { vol: .7, pan: from * .7 });
     const trap = slab.on && slab.fall >= 1 && Math.abs(slab.y + 30 - y) < 95;
     let last = start;
     const marks = [-46, 46].map(k => this.yard.scratch(w, clamp(start, 118, 782), y + k, 58));
@@ -849,7 +849,7 @@ export class SparrowBattle implements BossActor {
       }
     }
     w.music('boss-tongque-2', .6);
-    w.sfx('boss:lion'); w.fx.flash(.14, [1, .7, .35]);
+    w.sfx('boss:cry_sparrow'); w.fx.flash(.14, [1, .7, .35]);
     w.caption('铜雀', '珠子太烫了，我全身都烧起来了！', 2.6);
     for (let k = 0; ; k++) {
       const spots = [{ x: 215, y: 800 }, { x: 450, y: 700 }, { x: 685, y: 800 }];
@@ -868,7 +868,7 @@ export class SparrowBattle implements BossActor {
     rig.flash = 1; rig.pitch.v -= 8; rig.head.v += 8; rig.angle.want = 0;
     this.pose({ flap: -.4, sweep: -.4, open: .8, fan: .3, pitch: .3, beat: .1 });
     this.glide.cut(); this.tx = clamp(this.glide.x, 250, 650); this.ty = clamp(this.glide.y + 40, 370, 500);
-    slam(w, rig.x, rig.y, .9, { dirY: -1, sound: 'boss:bronze', color: [1.9, 1.4, .5] });
+    slam(w, rig.x, rig.y, .9, { dirY: -1, sound: 'boss:metal_slam', color: [1.9, 1.4, .5] });
     w.sfx('boss_phase');
   }
 

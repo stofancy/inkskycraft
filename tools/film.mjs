@@ -2,10 +2,11 @@
 // 用法：node tools/film.mjs KUN:1,KUN:2,PENG:1 输出目录 [--at=2,4,6 | --from=2 --every=1.5 --n=12] [--cols=4] [--cell=360]
 //       [--bot=dodge|none] [--god=0] [--power=5] [--weapon=red] [--jobs=3] [--url=http://127.0.0.1:5190/] [--js=文件]
 // 逗号分开的多段在同一个浏览器里并行拍，每段一张图。--js 导出 default 函数 (game, world, film, key)，每帧推进前执行，用来演示操作。
+// --heard=目录 另存这段时间里游戏发出的全部声音事件，交给 tools/render-mix.mjs 渲染成能听的整场混音。
 // --play 不截图，从该段一路打到首领结束，只报每段的数值。段数不齐、收不了场、飞机推不动或页面报错时返回非零。
 // WSL 里的浏览器只有软件渲染，默认改用 Windows 端的无头 Chrome 走真显卡。FILM_LOCAL=1 用本机浏览器。
 // 几个工作区同时拍时各设一个 FILM_SLOT=1..9，避免抢同一个浏览器目录。
-import { readFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer-core';
@@ -75,6 +76,7 @@ async function shoot(browser, {boss,phase}) {
     mkdirSync(dir, {recursive:true});
     await sharp({create:{width:cols*w, height:Math.ceil(shots.length/cols)*h, channels:3, background:'#000'}}).composite(tiles).png().toFile(file);
     log.push('saved '+file);
+    if (opt.heard) { mkdirSync(opt.heard, {recursive:true}); writeFileSync(join(opt.heard, tag+'.json'), JSON.stringify(await page.evaluate(() => window.__film.heard()))); }
   }
   if (errors.length) { log.push(tag+' 出错 '+[...new Set(errors)].slice(0,6).join(' | ')); process.exitCode = 1; }
   log.push(tag+' 共 '+(Date.now()-t0)+'ms');
@@ -117,7 +119,17 @@ function setup(o) {
     if (p.x<90) fx += 1.2; if (p.x>810) fx -= 1.2; if (p.y>1130) fy -= 1; if (p.y<560) fy += 1;
     key('KeyD',fx>.35); key('KeyA',fx<-.35); key('KeyS',fy>.35); key('KeyW',fy<-.35);
   }
-  const f = window.__film = {act:null, step() {
+  // 声音按画面时间记，顿帧和慢动作也算在内。
+  const sounds = [], stamp = () => frames/60;
+  for (const [name,id] of [['sfx'],['music','@music']]) {
+    const real = w.audio[name].bind(w.audio);
+    w.audio[name] = (...a) => { sounds.push(id ? {t:stamp(), id, args:a} : {t:stamp(), id:a[0], opts:a[1]}); return real(...a); };
+  }
+  let from = 0;
+  const f = window.__film = {act:null, heard:() => {
+    const score = sounds.filter(e => e.id==='@music' && e.t<=from).at(-1);
+    return {duration:stamp()-from+1, events:[...score ? [{...score, t:0}] : [], ...sounds.filter(e => e.t>from).map(e => ({...e, t:e.t-from}))]};
+  }, step() {
     key('KeyZ',true);
     if (g.state==='continue') { key('Enter',frames%20<3); }
     else if (o.bot==='dodge') dodge();
@@ -127,7 +139,7 @@ function setup(o) {
     if (p.lives<3) p.lives = 3; // 量数值要打完全程，挨打次数另外记
     alive = p.alive;
   }, start:undefined,
-  ready() { for (let i=0; i<1800 && !w.bossE; i++) f.step(); f.start = w.t; },
+  ready() { for (let i=0; i<1800 && !w.bossE; i++) f.step(); f.start = w.t; from = frames/60; },
   async to(t) {
     if (f.start===undefined) f.ready();
     let n = 0;

@@ -269,7 +269,7 @@ class PengBattle implements BossActor {
     this.want.y=Math.min(420,rig.y+60);
     this.heat=1.4;
     slam(w,rig.brow.x,rig.brow.y,.8,{dirY:-1,color:[2,.6,.2],sound:'boss:bronze'});
-    w.sfx('roar',{vol:.7});
+    w.sfx('boss:cry_peng',{vol:.7});
     this.down(rig.x-120,rig.y,30); this.down(rig.x+120,rig.y,30);
   }
   /** 收掉招式里临时开着的东西，下一招从干净的状态起。 */
@@ -349,7 +349,7 @@ class PengBattle implements BossActor {
     for(const q of this.pose) { q.lift=.72; q.reach=-.3; }
     want.y=PERCH+62;
     yield* this.over(.13);
-    w.sfx('boss:wingbeat',{vol:1}); w.sfx('metamorph_wings',{vol:.55});
+    w.sfx('boss:gale',{vol:1}); w.sfx('metamorph_wings',{vol:.55});
     w.fx.shake(.4); w.fx.impulse(0,20);
     const x=inside(p.x,230,670), y=inside(p.y,760,980);
     for(const s of SIDES) {
@@ -372,7 +372,7 @@ class PengBattle implements BossActor {
     for(let k=0;k<waves;k++) {
       for(const m of rig.wings) m.snap=3;
       for(const p of this.pose) p.lift=k%2?-.24:.16;
-      w.sfx('boss:paper_swift',{vol:.65,pan:k%2?.3:-.3});
+      w.sfx('boss:arrows',{vol:.65,pan:k%2?.3:-.3});
       const skip=1+(k*3+Math.floor(w.t))%(QUILLS-2);
       for(const s of SIDES) for(let i=0;i<QUILLS;i++) {
         const q=rig.wings[s<0?0:1].quill[i];
@@ -391,7 +391,7 @@ class PengBattle implements BossActor {
   private spit(n:number,spread:number,v:number) {
     const q=this.rig.out({x:0,y:200,z:60});
     this.g.fan(q.x,q.y,this.g.aim(q.x,q.y),n,spread,v,{shape:'orb',color:'cyan',size:9});
-    this.w.sfx('enemy_shot_big',{vol:.45,pan:(q.x-450)/500});
+    this.w.sfx('boss:gale',{vol:.35,pan:(q.x-450)/500});
   }
 
   /** 掠爪：悬到人头顶，爪子张开，砸下来。第二段起落地后还要横着犁一道。 */
@@ -399,7 +399,7 @@ class PengBattle implements BossActor {
     const {w,rig,want}=this, p=w.player;
     this.act('掠爪');
     this.idle=.3; want.y=176; want.loom=.92;
-    w.sfx('roar',{vol:.5});
+    w.sfx('boss:cry_peng',{vol:.5});
     yield* this.over(o.track??.75,(u,dt)=>{
       rig.claw=smooth(u*1.5); want.x=toward(want.x,inside(p.x,130,770),7,dt);
       for(const q of this.pose) { q.lift=-.62*smooth(u*1.4); q.reach=.3*u; }
@@ -425,7 +425,7 @@ class PengBattle implements BossActor {
     if(o.drag) {
       const d=Math.sign(p.x-x)||1, n=4;
       yield* this.over(.16);
-      w.sfx('boss:paper_burn',{vol:.6,pan:d*.4}); w.sfx('rush',{vol:.8});
+      w.sfx('boss:heavy_swing',{vol:.9,pan:d*.4}); w.sfx('rush',{vol:.8});
       let laid=0;
       yield* this.over(.52,u=>{
         want.x=inside(x+d*o.drag!*smooth(u),120,780); want.angle=-d*.16;
@@ -461,7 +461,7 @@ class PengBattle implements BossActor {
       rig.wings[s<0?0:1].quill[i].lit=1;
       g.shoot(x,inside(tip.y,70,420),PI/2+s*.05,v+(i-from)*7,{shape:'needle',color:'gold',size:10});
     }
-    w.sfx('boss:paper_swift',{vol:.4});
+    w.sfx('boss:arrows',{vol:.4});
   }
 
   private *eclipse(o:{hold?:number;fall?:number}={}):Co {
@@ -490,7 +490,7 @@ class PengBattle implements BossActor {
     const x0=rig.x, y0=rig.y, y1=640;
     for(const q of this.pose) { q.lift=-.1; q.fold=.62; q.reach=.1; }
     for(const m of rig.wings) m.snap=2;
-    w.sfx('metamorph_dive',{vol:1}); w.sfx('roar',{vol:.75});
+    w.sfx('metamorph_dive',{vol:1}); w.sfx('boss:cry_peng',{vol:.75});
     this.idle=0; this.glide.cut(); want.rate=30;
     let caught=false;
     yield* this.over(fall,u=>{
@@ -562,13 +562,13 @@ class PengBattle implements BossActor {
     if(a) {
       this.cracks=Math.min(3,this.cracks+1); this.heat=1.5; this.flash=1;
       slam(w,b.x,b.y,1.1,{dirX:Math.cos(a.angle),dirY:Math.sin(a.angle),color:[2.4,.7,.2],sound:'boss:bronze'});
-      w.sfx('slash',{vol:.8}); w.sfx('boss:lion',{vol:.7});
+      w.sfx('slash',{vol:.8}); w.sfx('boss:cry_peng',{vol:.7});
       w.journal.event('划裂令牌');
       g.damage(e,e.maxHp*.115,b.x,b.y,true,'ink','counter');
       p.ink=Math.min(1,p.ink+.25);
       this.expose(2.2,1.75);
       this.down(rig.x,rig.y,40);
-    } else w.sfx('roar',{vol:.6});
+    } else w.sfx('boss:cry_peng',{vol:.6});
     for(const q of this.pose) { q.lift=a ? .55 : -.4; q.reach=-.35; }
     for(const m of rig.wings) m.snap=2.4;
     const sec=a ? 2 : .8;
@@ -591,7 +591,7 @@ class PengBattle implements BossActor {
     yield* this.over(.6,u=>{ want.angle=.2*Math.sin(u*5); });
     for(const m of rig.wings) m.snap=3.6;
     this.pose[0].lift=.7; this.pose[1].lift=.2; want.angle=-.16;
-    w.sfx('boss:wingbeat',{vol:1}); w.sfx('metamorph_wings',{vol:.6});
+    w.sfx('boss:gale',{vol:1}); w.sfx('metamorph_wings',{vol:.6});
     const cx=inside(p.x,330,570), cy=800, dir=p.x<450?-1:1;
     const ring=(r:number)=>{ const o:number[]=[]; for(let i=0;i<=48;i++) { const a=-PI/2+dir*i/48*TAU; o.push(cx+Math.cos(a)*r,cy+Math.sin(a)*r*.94); } return o; };
     const g=winds.blow(ring(330),dir,4.2);
@@ -718,7 +718,7 @@ class PengBattle implements BossActor {
     g.caption('衡天','令在我手里。你掉头，把那架小飞机打下来。',2.8);
     yield* this.over(2.5,u=>{ this.heat=1.5-.4*u; want.angle=.07*Math.sin(u*16)*(1-u); });
     g.caption('鹏','我停不下来，你躲开我的翅膀！',2.6);
-    w.sfx('roar',{vol:.7});
+    w.sfx('boss:cry_peng',{vol:.7});
     yield* this.over(.7);
     this.relax();
   }
@@ -761,7 +761,7 @@ class PengBattle implements BossActor {
     g.caption('鹏','我收不住了，这块令牌你替我断了吧，别管我！',3);
     yield* this.over(1.4,(_,dt)=>{ this.dusk=.9; this.lift=.8; this.heat=1.2; p.x=toward(p.x,450,3,dt); p.y=toward(p.y,1010,2,dt); });
     // 俯冲。越近越慢，声音也越来越远，最后只剩眼前这块令牌。
-    w.sfx('metamorph_dive',{vol:1}); w.sfx('roar',{vol:.6});
+    w.sfx('metamorph_dive',{vol:1}); w.sfx('boss:cry_peng',{vol:.6});
     for(const q of this.pose) { q.lift=-.1; q.fold=.5; q.reach=.1; }
     this.glide.cut(); this.idle=0; want.rate=40;
     this.answered=undefined;
