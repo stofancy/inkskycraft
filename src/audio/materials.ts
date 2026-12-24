@@ -12,7 +12,7 @@ export const MUSIC_MAP: Record<MusicId, Track> = {
   ashes: { name: '逆鳞 · 纸龙失控', bpm: 144, loop: true, dawnInterlude: true },
   raid: { name: '吞桥兽', bpm: 132, loop: true, dawnInterlude: true },
   race: { name: '百灯竞渡', bpm: 142, loop: false },
-  stage2: { name: '灯河还名', bpm: 96, loop: true },
+  stage2: { name: '灯河还名', bpm: 134, loop: true },
   stage3: { name: '云垣断律', bpm: 132, loop: true },
   stage4: { name: '天门航道', bpm: 108, loop: true },
   boss: { name: '守晨', bpm: 140, loop: true },
@@ -137,6 +137,15 @@ export const EFFECTS: Record<Effect, Clip> = {
   stage_clear: 'counter_success',
 };
 
+/** 战场上一直在的风和水。配乐一换就知道飞到了哪里，环境声跟着换。没写的场合不放。 */
+export type Place = 'amb_mountain' | 'amb_river' | 'amb_cloud';
+export const AMBIENCE: Partial<Record<MusicId, Place>> = {
+  stage1: 'amb_mountain', stage1b: 'amb_mountain', raid: 'amb_mountain', paper: 'amb_mountain', ashes: 'amb_mountain',
+  stage2: 'amb_river', race: 'amb_river', mirage: 'amb_river', 'boss-shen': 'amb_river', 'boss-shen-2': 'amb_river',
+  stage3: 'amb_cloud', stage4: 'amb_cloud', 'boss-leigong': 'amb_cloud', 'boss-leigong-2': 'amb_cloud',
+  kun: 'amb_cloud', 'boss-kun': 'amb_cloud', 'boss-peng': 'amb_cloud', finalboss: 'amb_cloud',
+};
+
 export const MUSIC_IDS = Object.keys(MUSIC_MAP) as MusicId[];
 export const SFX_IDS = Object.keys(EFFECTS) as Effect[];
 export const MUSIC_MATERIALS = MUSIC_IDS.map(id => ({
@@ -146,6 +155,6 @@ export const MUSIC_MATERIALS = MUSIC_IDS.map(id => ({
 export const TAKE_IDS = Object.fromEntries(Object.entries(TAKES).map(([key, count]) =>
   [key, Array.from({ length: count }, (_, i) => `${key}_${i + 1}`)])) as Record<Clip, string[]>;
 export const SFX_MATERIALS = [
-  ...Object.values(TAKE_IDS).flat().map(id => ({ id, url: `audio/sfx/organic/${id}.ogg`, bus: 'sfx' as const })),
+  ...[...Object.values(TAKE_IDS).flat(), ...new Set(Object.values(AMBIENCE))].map(id => ({ id, url: `audio/sfx/organic/${id}.ogg`, bus: 'sfx' as const })),
   ...[...new Set(Object.values(VOICE_EVENTS).flat())].map(id => ({ id, url: `audio/voice/${id}.ogg`, bus: 'voice' as const })),
 ];

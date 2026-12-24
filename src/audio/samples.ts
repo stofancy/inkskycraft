@@ -1,4 +1,4 @@
-import { EFFECTS, MUSIC_MAP, MUSIC_MATERIALS, SFX_MATERIALS, TAKE_IDS, VOICE_EVENTS, type Effect } from './materials';
+import { AMBIENCE, EFFECTS, MUSIC_MAP, MUSIC_MATERIALS, SFX_MATERIALS, TAKE_IDS, VOICE_EVENTS, type Effect, type Place } from './materials';
 import { focusCue, type Graph } from './engine';
 import { SoundDirector, yieldTo } from './sfx';
 import { DialogueVoice } from './dialogue-voice';
@@ -44,6 +44,8 @@ export class SampleAudio {
   private voiceGain?: GainNode;
   private dialogueVoice?: DialogueVoice;
   private brush?: { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; pressure: number };
+  private ambience?: { clip: Place; src: AudioBufferSourceNode; gain: GainNode };
+  private place?: Place;
   private oars?: { src: AudioBufferSourceNode; gain: GainNode };
   private sequence: Record<string, number> = {};
   private lastVoice = -10;
@@ -75,6 +77,8 @@ export class SampleAudio {
           if (!r.ok) throw Error(String(r.status));
           this.buffers.set(m.id, await this.G.ctx.decodeAudioData(await r.arrayBuffer()));
           this.status[m.id] = 'ready';
+          // 进关时风水声可能还没下载完，好了再接上。
+          if (this.place && m.id === this.place && this.track && !this.track.deck.el.paused) this.setAmbience(this.place);
         } catch {
           this.status[m.id] = 'failed';
         }
@@ -170,7 +174,31 @@ export class SampleAudio {
 
   get playing() { return this.track; }
 
+  /** 风声、水声循环垫在战斗底下，喊话时和战斗声一起让开。暂停时收住。 */
+  private setAmbience(clip: Place | undefined) {
+    if (this.ambience?.clip === clip) return;
+    const { ctx } = this.G, t = ctx.currentTime, old = this.ambience;
+    this.ambience = undefined;
+    if (old) {
+      old.gain.gain.setTargetAtTime(0, t, .4);
+      old.src.stop(t + 2.4);
+    }
+    const b = clip && this.buffers.get(clip);
+    if (!clip || !b) return;
+    const src = ctx.createBufferSource(), gain = ctx.createGain();
+    src.buffer = b;
+    src.loop = true;
+    gain.gain.value = 0;
+    gain.gain.setTargetAtTime(1, t, .6);
+    src.connect(gain).connect(this.G.combatFocus);
+    src.onended = () => { src.disconnect(); gain.disconnect(); };
+    src.start();
+    this.ambience = { clip, src, gain };
+  }
+
   music(id: MusicId | null, fade: number) {
+    this.place = id ? AMBIENCE[id] : undefined;
+    this.setAmbience(this.place);
     if (id === 'title') this.stopVoice();
     // 提前离开「循声寻舟」时收住水声，即使尾声配乐还没加载完。
     if (this.oars && id !== 'ending') {
@@ -225,11 +253,13 @@ export class SampleAudio {
   }
 
   pauseMusic() {
+    this.setAmbience(undefined);
     for (const { el } of this.decks.values()) el.pause();
   }
 
   resumeMusic() {
     if (document.hidden) return;
+    this.setAmbience(this.place);
     for (const song of [this.track, this.pending]) {
       const el = song?.deck.el;
       if (el?.paused && !el.ended && !el.error) void el.play().catch(() => { /* 首次交互后重试 */ });
