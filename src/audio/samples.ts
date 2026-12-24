@@ -322,7 +322,8 @@ export class SampleAudio {
     const src = ctx.createBufferSource(), gain = ctx.createGain();
     src.buffer = b;
     gain.gain.value = level * (line ? 1 : .88);
-    const { from = 0, to = b.duration, said = b.duration - .2 } = clip ?? {};
+    // 口令半秒就说完，后面是山谷回声，战斗声不用一直让着。
+    const { from = 0, to = b.duration, said = Math.min(line ? Infinity : .7, b.duration - .2) } = clip ?? {};
     if (from) { gain.gain.setValueAtTime(0, t); gain.gain.linearRampToValueAtTime(level, t + .008); }
     // 下一拍会从这里接着喊。战场被执笔放慢时它来得晚，这一拍先收干净，别漏出下一个字头。
     if (to < b.duration) gain.gain.setTargetAtTime(0, t + to - from, .008);
@@ -355,7 +356,7 @@ export class SampleAudio {
     src.start(0, from, to - from + .05);
     // 两拍之间不放开配乐，免得一收一放地喘。
     if (shout) focusCue(this.G, (to < b.duration ? to + .05 : said) - from, 1, 'shout');
-    else if (!grunt) focusCue(this.G, Math.min(line ? 3 : 1.8, b.duration), line ? .27 : .38, 'voice');
+    else if (!grunt) focusCue(this.G, line ? Math.min(3, b.duration) : said + .2, line ? .27 : .38, 'voice');
     this.record(id, key);
   }
 

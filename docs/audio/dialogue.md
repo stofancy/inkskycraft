@@ -34,31 +34,30 @@
 
 ## 音色
 
-都用 MiniMax Speech 2.8 HD 的普通话系统音色，没有克隆任何真人或别家角色。雷公的八句、小满的泼墨和重炮、铜雀的「此门，不开！」已换成重新配的录音，不在下表之列。
+嗓子全部凭文字描述在本机生成，没有参照任何真人、演员或别家角色。先用 [Qwen3-TTS VoiceDesign](https://github.com/QwenLM/Qwen3-TTS) 说一句定下是谁，再用 [VoxCPM2](https://github.com/OpenBMB/VoxCPM) 以这句为参考音说完其余台词，两者都是 Apache-2.0。鸣谢两个项目。
 
-| 角色 | 音色 | 语速、音高、情绪 |
-| --- | --- | --- |
-| 小满 | Crisp_Girl | 1.05、+1、angry |
-| 赤燕 | Stubborn_Friend | 1.1、0、angry |
-| 老盾 | Humorous_Elder | 1.05、-3、angry |
-| 墨鸢 | Wise_Women，「啊！」用 News_Anchor | 1.05、0、calm |
-| 算盘 | Cute_Spirit | 1.1、+1、happy |
-| 掌门 | Reliable_Executive | 0.95、-1、calm |
-| 工头 | Southern_Young_Man | 1.1、-2、happy |
-| 纸龙 | Male_Announcer | 0.95、-4、angry |
-| 铜雀 | Wise_Women | 0.95、+2、angry |
-| 锁名塔 | Reliable_Executive | 0.88、-6、angry |
-| 蜃 | Mature_Woman | 0.8、-3、sad |
-| 雷公 | Unrestrained_Young_Man | 1、-4、angry |
-| 鲲 | Humorous_Elder | 0.85、-6、sad |
-| 鹏 | Lyrical_Voice | 0.9、-6、angry |
-| 衡天 | News_Anchor | 0.9、-3、calm |
+| 角色 | 嗓子 |
+| --- | --- |
+| 小满 | 年轻女将，名号一口气报完，「敕」短而脆 |
+| 老盾 | 憨厚低沉的壮汉 |
+| 墨鸢 | 二十出头，清冷干脆 |
+| 纸龙 | 不喊，慢慢开口，山石随每个字震 |
+| 铜雀 | 干练的女将军 |
+| 锁名塔 | 冷酷的老年女判官 |
+| 蜃 | 低而冷的成熟女声 |
+| 雷公 | 慢而沉，胸腔共鸣，山谷里有回声 |
+| 鲲 | 苍老宽厚 |
+| 鹏 | 壮年，开阔洪亮 |
+| 衡天 | 清冷傲慢的权贵 |
+| 算盘、掌门、工头 | 各一个嗓子，只有语气声和极短的口令 |
 
-句中停顿写 `<#0.35#>`。系统音色名前面都有 `Chinese (Mandarin)_`。
+赤燕的四条和首版一样，仍是 MiniMax Speech 2.8 HD 的系统音色 Stubborn_Friend，等新嗓子选定后替换。
+
+选中的原声不再加工：选角时试过给定下来的嗓子加沧桑、加深水回声，都不如原来的。纸龙、锁名塔、鹏、鲲的人声底下垫了一层山石低震，已经混在录音里。
 
 ## 换一句
 
-1. `mmx speech synthesize` 出 44.1 kHz 的 WAV，文件名写成「编号__说明.wav」。
-2. `python3 tools/voice-cut.py 原声目录 输出目录` 掐头去尾、统一响度，首领按各自的身子加低声和回声。原声音高低于 -6 再叠低声，字就听不清了。
+1. 用这个角色的参考音说新台词。只喊两三个字容易有机器味，让它说一整句再剪。
+2. 伙伴和语气声不加回声，喊话的回声和同一角色已有的录音一致。
 3. 用 `mmx speech transcribe` 听写一遍，确认字没有念糊，再用 `npm run audition` 让人挑。
 4. 选定的放进 `public/audio/voice/`，再把 `shout-timing.json` 里同名的那条换成新录音的 `words` 和 `voiceEnd`。动作要对准词中间某个字时，用 `starts` 补上每个字的开口秒数。表里没有的句子按字数估拍子。新增的话在 `shouts.ts` 加一行就会登记，小满和伙伴的在 [`materials.ts`](../../src/audio/materials.ts) 的 `VOICE_EVENTS`。
