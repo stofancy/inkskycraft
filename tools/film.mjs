@@ -45,9 +45,6 @@ async function shoot(browser, {boss,phase}) {
   await page.evaluateOnNewDocument(() => {
     let seed = 1745;
     Math.random = () => ((seed = (1664525*seed + 1013904223) >>> 0) / 4294967296);
-    // 截图可能晚一拍才取画面。不留住画布内容，取到的就是一格黑，只剩血条。
-    const context = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function(kind, o) { return context.call(this, kind, kind === 'webgl2' ? {...o, preserveDrawingBuffer:true} : o); };
     window.savedRAF = requestAnimationFrame.bind(window);
     // 停掉自动重绘后，截图可能晚于浏览器清空画布，拍出整张黑格；拍片时让画布保留上一帧。
     const getContext = HTMLCanvasElement.prototype.getContext;
