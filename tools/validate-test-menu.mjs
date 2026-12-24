@@ -339,7 +339,7 @@ try {
       assert.equal(again.checkpoint, 'SPARROW');
       assert.equal(again.boss.start, 3);
       assert.deepEqual(again.options.passives, skills);
-      await page.evaluate(() => Object.assign(__game.world.player, {power:2, weapon:'red', missile:0}));
+      await page.evaluate(() => { Object.assign(__game.world.player, {power:2, weapon:'red', missile:0}); });
       await key('Escape');
       await delay(260);
       await page.click(screen + '[data-action="retry-practice"]');
