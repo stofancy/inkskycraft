@@ -1,23 +1,23 @@
 // 铜雀。它从关门上剥下来，把铜羽插进地里，每片羽都是一面亮铜镜，光照上去就弹开。
-// 玩家划一下羽，羽就跟着这一笔转过去。放平了，光原路弹回去，先烧断翅膀上的大铜锁，再烫它的胸口。
+// 光照到铜镜上时，划一下镜子，光就弹回去烧它自己：先烧断同侧翅膀上的大铜锁，锁断了烫胸口。
 import { shout } from './shouts';
 import type { Renderer } from '../gl/renderer';
 import type { ArenaLamp } from '../gl/arena';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import type { World } from '../game/world';
 import type { Co } from '../game/api';
-import { FACE, PLUME, WING } from '../art/bosses/sparrow';
-import { Glide, PI, Strokes, clamp01, mix, shareHealth, slam, smooth, sweep, touchStroke, turn, type BossActor } from './boss-kit';
+import { PK } from '../gl/particles';
+import { PLUME, WING } from '../art/bosses/sparrow';
+import { Glide, PI, clamp01, mix, shareHealth, slam, smooth, sweep, touchStroke, turn, type BossActor } from './boss-kit';
 import { Gate, awaken, openGate, pinned } from './boss-sparrow-gate';
-import { Plume, aimMirror, drawRay, fold, mirrorFace, rayDistance, rayLamps, trace, type Mirror, type Pt, type Ray, type Target } from './boss-sparrow-light';
+import { Glaze, Plume, aimMirror, drawMirror, fold, rayDistance, rayLamps, trace, type Mirror, type Pt, type Ray, type Target } from './boss-sparrow-light';
 import { SCALE, SparrowRig, wingPoint, type WingShape } from './boss-sparrow-rig';
 import { Yard } from './boss-sparrow-yard';
 
 const NAMES = ['守关', '开屏', '折翼', '熔炉'];
-const HP = [2000, 2800, 2900, 3400], TIME = [60, 75, 75, 85], PACE = [.25, .36, .48, .58];
+const HP = [2000, 2900, 3000, 3700], TIME = [60, 75, 75, 85], PACE = [.25, .36, .48, .58];
 const ARENA = 'art/bosses/ch1/tongque/arena.webp';
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-type Notch = -1 | 0 | 1;
 
 /** 折下来的翅膀，砸在地上就是一面大镜子，烧不化。 */
 class Slab implements Mirror {
@@ -26,7 +26,8 @@ class Slab implements Mirror {
   i = 0;
   x = 0; y = 790; th = 0; want = 0; turning = 0;
   readonly r = 62; readonly half = 118;
-  notch?: Notch;
+  readonly glaze = new Glaze();
+  flat = false; spent = false; loose = false;
   at = 0;
   fall = 1;
   shine = 0;
@@ -41,6 +42,8 @@ interface Beam {
   first?: Mirror;
   /** 镜子没被玩家动过时，光会弹向这里。开火以后镜面定住不再跟人。 */
   aim: Pt; held?: number;
+  /** 正照在自己身上哪一处。刚换地方的那一下它会疼得一缩。 */
+  touch?: string;
   /** 照在胸口和铜锁上的时间，need 是要照多久。 */
   chest: number; lock: number[]; need: number;
   ray?: Ray;
@@ -64,7 +67,6 @@ export class SparrowBattle implements BossActor {
   private readonly ghost = new SparrowRig();
   private readonly parts: Enemy[];
   private readonly glide = new Glide(9);
-  private readonly strokes: Strokes;
   private tx = 450; private ty = 385;
   /** 破绽剩多少秒。 */
   private open = 0;
@@ -76,12 +78,18 @@ export class SparrowBattle implements BossActor {
   /** 正在用身体撞的时候，上一帧的喙、心和两翼。 */
   private trail?: Pt[][];
   private readonly lamp: ArenaLamp[] = [];
+  private readonly threads: number[] = [];
+  /** 正在看的这一笔、看到第几个点、已经拨过哪些镜子。 */
+  private line: readonly number[]; private past?: readonly number[]; private read = 0; private drawn = 0;
+  private readonly swept = new Set<Mirror>();
+  /** 它有没有当着玩家的面被自己的光烫过一回。 */
+  private taught = false;
   private readonly scraps: Scrap[] = [];
   private heat = 0;
   private gatherAt = -1;
 
   constructor(readonly w: World, readonly e: Enemy) {
-    this.strokes = new Strokes(w);
+    this.line = this.past = w.brush.released;
     this.parts = [e, ...[0, 1].map(i => {
       const p = w.attach(e, { sprite: 'boss-sparrow-wing', hp: 1, score: 0, noCollide: true }, [0, 0], { followRot: false });
       p.mirror = !i;
@@ -147,54 +155,56 @@ export class SparrowBattle implements BossActor {
 
   // ---------- 落笔 ----------
 
+  /** 笔还没抬起来就开始认：划过哪面镜子，哪面当场转平。 */
   private stroke() {
-    const pts = this.strokes.take(), { w } = this;
-    if (!pts) return;
-    // 先看有没有抽到正在飞回的羽。
-    let hit: Plume | undefined, near = 80;
-    for (const m of this.plumes) if (!m.swatted && (m.state === 'fly' || m.state === 'pull' && w.t - m.at > .3)) {
-      const q = touchStroke(pts, m.x, m.y, near);
-      if (q) { near = q.distance; hit = m; }
-    }
-    if (hit) {
-      w.sign(pts);
-      hit.swatted = true; hit.state = 'fly'; hit.at = w.t; hit.from = { x: hit.x, y: hit.y }; hit.shine = 1;
+    const { w } = this, live = w.brush.active, pts = live ? w.brush.pts : w.brush.released;
+    // 中途取消的一笔不算，也别把上一笔再认一遍。
+    if (!live) { if (pts === this.past && pts !== this.line) return; this.past = pts; }
+    if (pts !== this.line) { this.line = pts; this.read = 0; this.drawn = 0; this.swept.clear(); }
+    if (pts.length < 4 || this.read >= pts.length) return;
+    const fresh = pts.slice(Math.max(0, this.read - 2));
+    this.read = pts.length;
+    for (let k = 2; k < fresh.length; k += 2) this.drawn += Math.hypot(fresh[k] - fresh[k - 2], fresh[k + 1] - fresh[k - 1]);
+    // 只点一下不算划。
+    if (this.drawn < 34) { this.read = Math.min(this.read, 2); this.drawn = 0; return; }
+    // 正在飞回去的羽，一笔抽回它身上。
+    for (const m of this.plumes) if (!m.swatted && (m.state === 'fly' || m.state === 'pull' && w.t - m.at > .3) && touchStroke(fresh, m.x, m.y, 80)) {
+      this.sign();
+      m.swatted = true; m.state = 'fly'; m.at = w.t; m.from = { x: m.x, y: m.y }; m.shine = 1;
       w.journal.event('打回飞羽');
-      w.sfx('boss:bronze', { pan: this.pan(hit.x) });
-      w.fx.burst(hit.x, hit.y, 18, 380, [1.7, 1.5, .6], .45);
-      return;
+      w.sfx('boss:bronze', { pan: this.pan(m.x) });
+      w.fx.burst(m.x, m.y, 18, 380, [1.7, 1.5, .6], .45);
     }
-    let best: Plume | Slab | undefined, bestD = 130, dir = 0;
     for (const m of this.mirrors()) {
-      const q = touchStroke(pts, m.x, m.y + 18, m === this.slab ? 130 : 110);
-      if (!q || q.distance >= bestD) continue;
-      best = m; bestD = q.distance;
-      // 用经过镜子前后一段的走向认方向，笔头笔尾的抖动不算。
-      let ax = 0, ay = 0;
-      for (let k = 2; k < pts.length; k += 2) if (Math.hypot(pts[k] - q.x, pts[k + 1] - q.y) < 110) {
-        const ex = pts[k] - pts[k - 2], ey = pts[k + 1] - pts[k - 1], s = ex * q.dx + ey * q.dy < 0 ? -1 : 1;
-        ax += ex * s; ay += ey * s;
-      }
-      dir = fold(Math.atan2(ay || q.dy, ax || q.dx));
+      if (this.swept.has(m)) continue;
+      const q = touchStroke(fresh, m.x, m.y + 8, m === this.slab ? 112 : 84);
+      if (!q) continue;
+      this.sign();
+      this.swept.add(m);
+      if (!m.flat) w.journal.event('划平镜子');
+      m.flat = true; m.spent = m.loose = false;
+      // 不管往哪边划都转平，只是起手那一下顺着笔走，转过头再晃回来。
+      m.turning += (q.dx * (q.y < m.y ? 1 : -1) + q.dy * (q.x > m.x ? 1 : -1)) * 3;
+      m.shine = 1; m.shake = .8;
+      w.sfx('boss:bronze', { vol: .8, pan: this.pan(m.x) }); w.sfx('boss:hinge', { vol: .45, pan: this.pan(m.x) });
+      w.fx.burst(m.x, m.y, 14, 300, [1.7, 1.3, .5], .4);
+      w.fx.push(m.x, m.y, q.dx * 500, q.dy * 500, 70);
     }
-    if (!best) return;
-    w.sign(pts);
-    best.notch = Math.abs(dir) < .4 ? 0 : dir > 0 ? 1 : -1;
-    best.shine = 1; best.shake = .7;
-    w.journal.event(['镜面左拨', '镜面放平', '镜面右拨'][best.notch + 1]);
-    w.sfx('boss:bronze', { vol: .75, pan: this.pan(best.x) }); w.sfx('boss:hinge', { vol: .45, pan: this.pan(best.x) });
-    w.fx.burst(best.x, best.y, 14, 260, [1.4, 1.5, .7], .4);
-    w.fx.push(best.x, best.y, Math.cos(dir) * 500, Math.sin(dir) * 500, 70);
   }
+  private sign() { if (!this.swept.size) this.w.sign(this.line); }
 
   pen(left: boolean): [number, number] | undefined {
     if (this.pen_) return this.pen_(left);
     if (!this.ready) return;
     const { x, y } = this.w.player, { beam } = this, near = (a: Pt, b: Pt) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y);
     let m: Pt | undefined = this.plumes.filter(n => !n.swatted && (n.state === 'fly' || n.state === 'pull')).sort(near)[0];
-    // 光正照着哪一面，就从哪一面起笔。
-    m ??= beam.want > 0 && beam.first && this.valid(beam.first) ? beam.first : this.mirrors().filter(n => n.notch !== 0).sort(near)[0];
-    return m && [clamp(m.x + (left ? 78 : -78), 12, 888), m.y + 18];
+    // 光正照着哪一面，就从哪一面起笔。熔炉的光是扫过来的，挑它下一面要扫到的。
+    if (!m && beam.want > 0) {
+      const lit = beam.first ?? beam.ray?.struck.find(n => !(n as Plume).flat);
+      if (lit && this.valid(lit)) m = lit;
+    }
+    m ??= this.mirrors().filter(n => !n.flat).sort(near)[0];
+    return m && [clamp(m.x + (left ? 96 : -96), 12, 888), m.y + 8];
   }
 
   // ---------- 镜子和光 ----------
@@ -213,25 +223,37 @@ export class SparrowBattle implements BossActor {
   }
 
   private settleMirrors(dt: number) {
-    const { rig, beam } = this, src = rig.gemAt();
+    const { w, rig, beam } = this, src = rig.mouthAt();
+    // 执笔时世界放慢，镜子照常速转，笔到哪儿镜子就跟到哪儿。
+    const quick = dt * (w.brush.active ? clamp(1 / w.timeScale, 1, 4) : 1);
     for (const m of this.mirrors()) {
       const mine = m === beam.first && beam.want > 0;
-      // 放平的那一档替玩家对准一点，光一定弹得回去；斜着的两档就是四十多度。
-      m.want = m.notch === 0 ? aimMirror(src, m, this.answer(m)) : m.notch ? m.notch * .85
-        : mine ? beam.held ?? this.toward(aimMirror(src, m, beam.aim)) : m.x < 450 ? -.85 : .85;
-      m.turning += (fold(m.want - m.th) * 210 - m.turning * 13) * dt;
-      m.th = fold(m.th + m.turning * dt);
+      // 放平的镜子对准它自己，它挪到哪儿光都弹得回去。
+      m.want = m.flat || m.loose ? aimMirror(src, m, this.answer(m))
+        : mine ? beam.held ?? this.toward(aimMirror(src, m, beam.aim)) : this.slant(m);
+      const force = m.loose ? 100 : 240, drag = m.loose ? 15 : 28;
+      for (let left = quick; left > 0; left -= 1 / 60) {
+        const h = Math.min(left, 1 / 60);
+        m.turning += (fold(m.want - m.th) * force - m.turning * drag) * h;
+        m.th = fold(m.th + m.turning * h);
+      }
       m.shine *= Math.exp(-dt * 3); m.shake *= Math.exp(-dt * 6);
     }
+    for (const m of [...this.plumes, this.slab]) m.glaze.step(dt);
   }
-  private toward(a: number) { return (a < 0 ? -1 : 1) * clamp(Math.abs(a), .5, 1.32); }
+  /** 没人动它时歪着的角度。平时朝场子里，熔炉那一段朝外，扫过来的光斜着弹走，不会自己弹回铜雀身上。 */
+  private slant(m: Mirror) {
+    if (this.phase < 4) return m.x < 450 ? .85 : -.85;
+    return Math.abs(m.x - 450) < 60 ? .5 : m.x < 450 ? -.85 : .85;
+  }
+  private toward(a: number) { return (a < 0 ? -1 : 1) * clamp(Math.abs(a), .5, 1.56); }
 
   private shine(dt: number) {
     const { w, rig, beam, e } = this, p = w.player;
-    beam.power += clamp(beam.want - beam.power, -dt * 5, dt * (beam.want > .4 ? 9 : 1.2));
-    for (const i of [0, 1]) rig.lockHeat[i] += (clamp01(beam.lock[i] / (beam.need + .15)) - rig.lockHeat[i]) * Math.min(1, dt * (beam.power > .9 ? 14 : 1.2));
-    if (beam.power <= .01) { beam.ray = undefined; rig.gem += (.15 - rig.gem) * Math.min(1, dt * 4); rig.mirrors *= Math.exp(-dt * 3); return; }
-    const src = rig.gemAt(), full = beam.power > .9;
+    beam.power += clamp(beam.want - beam.power, -dt * 5, dt * (beam.want > .7 ? 6 : beam.want > .4 ? 3 : 1.2));
+    for (const i of [0, 1]) rig.lockHeat[i] += (clamp01(beam.lock[i] / (beam.need + .15)) - rig.lockHeat[i]) * Math.min(1, dt * (beam.touch === 'lock' + i ? 14 : .8));
+    if (beam.power <= .01) { beam.ray = beam.touch = undefined; rig.gem += (.15 - rig.gem) * Math.min(1, dt * 4); rig.mirrors *= Math.exp(-dt * 3); return; }
+    const src = rig.mouthAt(), full = beam.power > .9;
     rig.gem = beam.power * 1.6; rig.mirrors = Math.max(rig.mirrors, beam.power);
     if (beam.first) {
       if (this.valid(beam.first)) beam.a = Math.atan2(beam.first.y - src.y, beam.first.x - src.x);
@@ -241,42 +263,73 @@ export class SparrowBattle implements BossActor {
     for (const i of [0, 1]) if (this.wings[i].on && this.wings[i].locked) targets.push({ id: 'lock' + i, ...rig.lockAt(i), r: 38 });
     targets.push({ id: 'chest', ...rig.at(0, 0), r: 56 });
     const ray = beam.ray = trace(src.x, src.y, beam.a, this.mirrors(), targets), { pts, end } = ray;
+    // 光斑落在每面镜子的哪里，烧红就从哪里开始。
+    for (const [n, m] of (ray.struck as (Plume | Slab)[]).entries()) {
+      m.glaze.want = full ? 2 : 1; m.glaze.x = pts[n * 2 + 2] - m.x; m.glaze.y = pts[n * 2 + 3] - m.y;
+    }
     if (end?.id === 'chest') rig.pearlHeat = Math.min(1.4, rig.pearlHeat + dt * (full ? 9 : 1.5));
+    const n = pts.length, ex = pts[n - 2], ey = pts[n - 1];
+    if (end && end.id !== beam.touch) this.wince(end.id, ex, ey, full);
+    beam.touch = end?.id;
+    if (end) this.sizzle(ex, ey, full ? 1 : .35);
     if (!full) return;
     for (const m of ray.struck as (Plume | Slab)[]) {
-      m.shine = Math.max(m.shine, .6);
+      if (m.flat) m.spent = true;
       if (m instanceof Plume) this.scorch(m, dt);
-      w.fx.burst(m.x, m.y, 2, 300, [2.2, 1.4, .5], .32);
+      else m.glaze.burn = Math.min(.5, m.glaze.burn + dt * .25);
+      w.fx.burst(m.x + m.glaze.x, m.y + m.glaze.y, 2, 300, [2.2, 1.4, .5], .32);
     }
-    const n = pts.length, ex = pts[n - 2], ey = pts[n - 1];
-    if (p.alive && rayDistance(pts, p.x, p.y) < 13 + p.hitR) w.sweepHit(e, p.x, p.y, 13);
+    // 镜子正被玩家拨开的那一下，扫过去的光不伤玩家自己。
+    const own = (ray.struck as (Plume | Slab)[]).some(m => m.flat && Math.abs(m.turning) > 1.2);
+    if (!own && p.alive && rayDistance(pts, p.x, p.y) < 13 + p.hitR) w.sweepHit(e, p.x, p.y, 13);
     // 光落在哪儿，哪儿就迸火星。
     w.fx.burst(ex, ey, end ? 3 : 2, end ? 440 : 280, [1.9, .8, .2], .42);
-    if (w.frameNo % 3 === 0) {
-      const k = 2 * Math.floor(w.rng.next() * (n / 2 - 1)), u = w.rng.next();
-      w.fx.burst(mix(pts[k], pts[k + 2], u), mix(pts[k + 1], pts[k + 3], u), 1, 120, [1.8, 1.2, .4], .4);
-    }
     if (!end) return;
-    rig.flash = Math.max(rig.flash, .1);
     if (end.id === 'chest') {
+      // 胸口烫得直抖，两翅乱扑。
+      rig.pitch.v -= dt * 14; rig.head.v += (w.rng.next() - .5) * 3;
+      for (const k of this.wings) k.flap.v += (w.rng.next() - .3) * 3.4;
       if ((beam.chest += dt) >= beam.need) { beam.chest = 0; this.backfire(ex, ey); }
     } else {
-      const i = Number(end.id[4]);
-      rig.swing[i].v += (w.rng.next() - .5) * 2;
+      const i = Number(end.id[4]), side = i ? 1 : -1;
+      rig.swing[i].v += (w.rng.next() - .5) * 2.6;
+      this.wings[i].flap.v += (w.rng.next() - .35) * 4.5; rig.angle.v += side * dt * 5; rig.head.v += (side * .3 + (w.rng.next() - .5)) * 1.6;
       if (w.frameNo % 8 === 0) w.sfx('hit_weak', { vol: .3, pan: this.pan(ex) });
       if ((beam.lock[i] += dt) >= beam.need + .15) this.unlock(i);
     }
   }
 
-  /** 一面镜子照一遍就发红，再照就化。 */
+  /** 自己的光刚燎到身上：一缩、一声叫。 */
+  private wince(id: string, x: number, y: number, full: boolean) {
+    const { w, rig } = this, side = x < rig.x ? -1 : 1, k = full ? 1 : .5;
+    rig.flash = Math.max(rig.flash, .05 * k); rig.angle.v -= side * 2.2 * k; rig.pitch.v -= 4 * k; rig.head.v -= side * 7 * k;
+    if (id !== 'chest') this.wings[side < 0 ? 0 : 1].flap.v += 9 * k;
+    w.sfx('boss:surf', { vol: .45 * k, pan: this.pan(x) });
+    if (!full) return;
+    w.sfx('boss:cry_sparrow', { vol: .4, pan: this.pan(x) });
+    w.moves.hitstop(.05); w.fx.shake(.18);
+    w.fx.burst(x, y, 22, 420, [2.4, 1, .25], .5);
+  }
+
+  /** 烧着的地方往下滴铜汁，冒青烟。 */
+  private sizzle(x: number, y: number, k: number) {
+    const { w } = this, r = w.rng;
+    if (r.next() < .75 * k) w.fx.emitHigh({ kind: PK.Ember, x: x + (r.next() - .5) * 26, y: y + 8, vx: (r.next() - .5) * 90, vy: 20 + 60 * r.next(), life: .75, grav: 620, size: 3.2 + 3 * r.next(), sizeEnd: 1, r: 2.8, g: 1.1, b: .2, r1: 1.3, g1: .16, b1: .02 });
+    if (r.next() < .8 * k) w.fx.emitHigh({ kind: PK.Spark, x, y, vx: (r.next() - .5) * 620, vy: -120 - 420 * r.next(), life: .5, drag: 1.4, grav: 900, size: 2.6, r: 3, g: 1.9, b: .6, r1: 1.6, g1: .3, b1: .04 });
+    if (w.frameNo % 7 === 0) w.fx.ink(x, y - 22, 20, .22 * k, [.3, .28, .27]);
+  }
+
+  /** 一面镜子照一遍就烧红一圈，再照就熔穿。 */
   private scorch(m: Plume, dt: number) {
     const { beam, w } = this;
     if (m.seen !== beam.id) { m.seen = beam.id; m.cap += .6; }
     m.hot = Math.min(m.cap, m.hot + dt * (this.phase === 4 ? 1.5 : .72));
+    m.glaze.burn = m.hot;
     if (m.hot < 1) return;
     m.state = 'melt'; m.at = w.t;
     w.sfx('boss:surf', { vol: .5, pan: this.pan(m.x) });
-    w.fx.burst(m.x, m.y + 60, 34, 300, [2.4, .8, .1], .9);
+    w.fx.burst(m.x, m.y, 40, 340, [2.4, .8, .1], .9);
+    for (let i = 0; i < 16; i++) this.sizzle(m.x + (w.rng.next() - .5) * 90, m.y + (w.rng.next() - .3) * 90, 1);
     w.fx.ink(m.x, m.y + 130, 60, .6);
   }
 
@@ -289,17 +342,17 @@ export class SparrowBattle implements BossActor {
 
   /** 光弹回胸口，它被烫得往后仰。 */
   private backfire(x: number, y: number) {
-    this.hurt(.13, '反光入心');
+    this.hurt(.11, '反光入心');
     this.stagger(2.8, x, y, 1);
     this.scalded = true;
-    this.rig.pitch.v -= 9;
+    this.rig.pitch.v -= 4;
     for (let i = 0; i < 5; i++) this.w.fx.ink(x + (i - 2) * 26, y - 30, 40, .4, [.3, .28, .26]);
   }
 
   private stagger(sec: number, x: number, y: number, power: number) {
     const { w, rig, beam } = this;
     beam.want = 0; this.struck = sec; this.open = Math.max(this.open, sec); this.trail = undefined; this.scalded = false;
-    rig.flash = .6; rig.head.v += (w.rng.next() < .5 ? -1 : 1) * 9; rig.angle.v += (x < rig.x ? 1 : -1) * 3; rig.pitch.v -= 6;
+    rig.flash = .12; rig.head.v += (w.rng.next() < .5 ? -1 : 1) * 9; rig.angle.v += (x < rig.x ? 1 : -1) * 3; rig.pitch.v -= 6;
     slam(w, x, y, power, { dirY: -1, sound: 'boss:metal_slam', color: [2.2, 1.4, .4] });
     w.sfx('boss:cry_sparrow', { vol: .5, pan: this.pan(x) });
   }
@@ -307,7 +360,7 @@ export class SparrowBattle implements BossActor {
   /** 铜锁烧断。先断的那只翅膀整个掉下来，后断的那只垂着，炮都哑了。 */
   private unlock(i: number) {
     const q = this.rig.lockAt(i), w = this.w;
-    this.hurt(.09, '烧断铜锁');
+    this.hurt(.08, '烧断铜锁');
     this.wings[i].locked = false;
     this.shedLock(i);
     w.fx.burst(q.x, q.y, 40, 460, [2.6, .7, .15], .9);
@@ -328,7 +381,7 @@ export class SparrowBattle implements BossActor {
 
   private drop(i: number, rest = false) {
     const s = this.slab, w = this.w;
-    s.on = true; s.i = i; s.at = w.t; s.fall = rest ? 1 : 0; s.x = i ? 650 : 250; s.y = 790; s.th = i ? .85 : -.85; s.notch = undefined;
+    s.on = true; s.i = i; s.at = w.t; s.fall = rest ? 1 : 0; s.x = i ? 650 : 250; s.y = 790; s.th = i ? -.85 : .85; s.flat = s.spent = false; Object.assign(s.glaze, { burn: 0, heat: 0 });
     this.wings[i].on = this.wings[i].locked = false;
     if (!rest) { w.sfx('boss:hinge', { pan: this.pan(s.x) }); w.moves.hitstop(.1); }
   }
@@ -353,7 +406,7 @@ export class SparrowBattle implements BossActor {
   private cast(goal: Pt, delay = 0) {
     const side = goal.x < 450 ? -1 : 1, i = this.wings[side < 0 ? 0 : 1].on ? (side < 0 ? 0 : 1) : side < 0 ? 1 : 0;
     const m = new Plume(this.rig.wingAt(i, 160, 40), goal, side, this.w.t + delay);
-    m.th = m.want = side * .85; m.wing = i;
+    m.th = m.want = -side * .85; m.wing = i;
     this.plumes.push(m);
   }
 
@@ -624,17 +677,73 @@ export class SparrowBattle implements BossActor {
     return [{ x: 262, y: 810 }, { x: 638, y: 810 }].filter(q => !this.mirrors().some(m => Math.abs(m.x - q.x) < 120));
   }
 
+  /** 扇一阵风，把镜子掀歪。 */
+  private tip(m: Plume | Slab, s: number) {
+    m.flat = m.spent = m.loose = false; m.shake = .7;
+    this.w.fx.push(m.x, m.y, s * 420, 200, 80);
+  }
+
+  /**
+   * 第一次开屏先拿弱光试一下。镜子没立稳，自己晃平了，光弹回来燎着它的铜锁，
+   * 它疼得一缩，一翅膀把镜子拨歪。玩家照样能动能打，这时候只有它自己挨烫。
+   */
+  private *tryout(m: Plume | Slab): Co {
+    const { w, beam, rig } = this, p = w.player, i = m.x < 450 ? 0 : 1, side = i ? 1 : -1;
+    this.taught = true;
+    Object.assign(beam, { first: m, id: beam.id + 1, chest: 0, lock: [0, 0], need: 9, aim: { x: p.x, y: p.y }, held: undefined, want: .34 });
+    w.sfx('boss:inhale', { vol: .7 }); w.sfx('laser_charge', { vol: .35 });
+    this.gatherAt = w.t;
+    yield* w.wait(.85);
+    // 羽尖底下的石板松了，镜子一歪。
+    m.shake = 1.3; w.sfx('boss:hinge', { vol: .8, pan: this.pan(m.x) });
+    this.yard.rubble(w, m.x, m.y + PLUME.tip * .9, 6, 170);
+    yield* w.wait(.16);
+    m.loose = true; m.turning -= side * 2;
+    const got = () => !!beam.ray?.end && Math.abs(m.turning) < 1.6;
+    yield* w.until(got, .9);
+    if (got()) {
+      beam.want = .62;
+      rig.eyes = 1.8;
+      for (let t = 0; t < .62; t += w.dt) {
+        // 锁眼见着红透。
+        if (this.wings[i].locked && this.wings[i].on) beam.lock[i] = 9 * smooth(t / .4);
+        const q = beam.ray?.end;
+        if (q) for (let k = 0; k < 2; k++) this.sizzle(q.x, q.y, 1);
+        this.wings[i].flap.v += (w.rng.next() - .3) * 5;
+        yield;
+      }
+    }
+    // 吃痛：光断了，身子往后一弹。
+    beam.want = 0; beam.power = Math.min(beam.power, .3); this.gatherAt = -1;
+    const q = this.answer(m);
+    rig.flash = .16; rig.pitch.v -= 8; rig.angle.v -= side * 3.5; rig.head.v -= side * 9;
+    w.sfx('boss:cry_sparrow', { vol: .55, pan: this.pan(q.x) }); w.fx.shake(.25); w.moves.hitstop(.06);
+    w.fx.burst(q.x, q.y, 34, 460, [2.5, .9, .2], .7);
+    this.pose({ pitch: -.45, flap: .8, sweep: .5, rate: 10, beat: .1 });
+    yield* this.fly(this.tx - side * 30, 335, .28);
+    // 一翅膀把镜子拨歪。
+    this.pose({ pitch: .1, flap: -.6, sweep: -.3 });
+    w.sfx('boss:wingbeat', { pan: this.pan(m.x) }); w.sfx('boss:bronze', { vol: .7, pan: this.pan(m.x) });
+    this.yard.gust(w, m.x, m.y - 40, 260, 300, side * .6);
+    this.tip(m, side); m.turning += side * 9; m.shake = 1.2;
+    yield* w.wait(.32);
+    beam.lock = [0, 0]; beam.first = undefined;
+    this.pose({ flap: -.1, sweep: .3, open: 1, fan: 1, size: 1.55, rate: 2.2, beat: .12, pitch: -.08 });
+    yield* this.fly(450 + side * 20, 385, .3);
+  }
+
   /** 尾屏展开，把光聚到冠顶，照向一面铜羽，再从镜面弹向玩家。 */
   private *ray(s: number): Co {
     const { w, beam, rig } = this, p = w.player, warn = w.difficulty.warn;
     this.pose({ flap: -.1, sweep: .3, open: 1, fan: 1, size: 1.55, rate: 2.2, beat: .12, pitch: -.08 });
-    shout(w, 'que-ray');
     w.sfx('boss:hinge', { vol: .7 });
-    yield* this.fly(450 - s * 20, 405, .6);
-    // 开屏带起一阵风，把那面镜子掀回它要的方向。
+    yield* this.fly(450 - s * 20, 385, .6);
     const first = this.mirrors().filter(m => (m.x - 450) * s < 0)[0] ?? this.mirrors()[0];
-    if (first) { first.notch = undefined; first.shake = .6; w.fx.push(first.x, first.y, s * 420, 200, 80); }
-    const g = rig.gemAt();
+    if (first && !this.taught) yield* this.tryout(first);
+    shout(w, 'que-ray');
+    // 上一轮已经弹过光的镜子，它拿风掀歪。玩家提前放平、还没用上的留着。
+    if (first && !(first.flat && !first.spent)) this.tip(first, s);
+    const g = rig.mouthAt();
     Object.assign(beam, { first, id: beam.id + 1, chest: 0, lock: [0, 0], need: .45, aim: { x: p.x, y: p.y }, held: undefined, want: .34 });
     if (!first) beam.a = w.aim(g.x, g.y);
     w.sfx('boss:inhale', { vol: .9 }); w.sfx('laser_charge', { vol: .5 });
@@ -655,7 +764,7 @@ export class SparrowBattle implements BossActor {
     w.fx.shake(.35); w.fx.impulse(0, -10); rig.pitch.v -= 4;
     // 镜子定住了，它就自己横着挪，弹出来的光跟着往玩家那边扫。
     const from = this.tx, out = first ? 2 * first.th - beam.a : beam.a, need = first ? turn(out, Math.atan2(p.y - first.y, p.x - first.x)) : 0;
-    const step = (need > 0 ? -1 : 1) * (125 + 20 * this.phase), hold = this.phase > 2 ? 3 : 2.8;
+    const step = (need > 0 ? -1 : 1) * (80 + 14 * this.phase), hold = this.phase > 2 ? 3 : 2.8;
     for (let t = 0, shot = .5; t < hold; t += w.dt) {
       this.tx = from + step * smooth(t / hold);
       if (t > shot && this.phase === 2) { shot += 1.35; this.bloom(shot > 2.5 ? s : -s, 4); }
@@ -774,8 +883,8 @@ export class SparrowBattle implements BossActor {
     this.pose({ flap: 0, sweep: .4, open: 1, fan: 1, size: 1.65, rate: 2, beat: .1, pitch: -.1 });
     shout(w, 'que-furnace');
     w.sfx('boss:hinge', { vol: .7 });
-    yield* this.fly(450, 415, .55);
-    for (const m of this.mirrors()) { m.notch = undefined; m.shake = .5; }
+    yield* this.fly(450, 350, .55);
+    for (const m of this.mirrors()) if (!m.flat || m.spent) this.tip(m, m.x < 450 ? -1 : 1);
     Object.assign(beam, { first: undefined, held: undefined, chest: 0, lock: [0, 0], need: .16, a: from < 0 ? lo : hi, want: .34 });
     this.gatherAt = w.t;
     w.sfx('boss:inhale'); w.sfx('laser_charge', { vol: .6 });
@@ -790,7 +899,9 @@ export class SparrowBattle implements BossActor {
       beam.id++; beam.want = 1;
       const s = n % 2 ? -from : from, a0 = s < 0 ? hi : lo, a1 = s < 0 ? lo : hi, sec = 3.3 / Math.min(1.12, w.difficulty.speed);
       w.sfx('laser_fire'); w.fx.shake(.3); rig.pitch.v -= 3;
-      for (let t = 0, shot = .5; t < sec; t += w.dt) {
+      for (let t = 0, shot = .5; t < sec;) {
+        // 扫到放平的镜子上，光被它兜住，挪得慢下来，看得清是怎么烧回去的。
+        t += w.dt * (beam.touch ? .3 : 1);
         beam.a = mix(a0, a1, t / sec); rig.angle.want = clamp((beam.a - PI / 2) * .22, -.3, .3);
         // 光扫过去以后，尾屏补一串火珠，逼人换掩体。
         if (t > shot) { shot += .78; this.eyes(6, .05, -s); }
@@ -853,7 +964,7 @@ export class SparrowBattle implements BossActor {
     w.music('boss-tongque-2', .6);
     w.sfx('boss:cry_sparrow'); w.fx.flash(.14, [1, .7, .35]);
     for (let k = 0; ; k++) {
-      const spots = [{ x: 215, y: 800 }, { x: 450, y: 700 }, { x: 685, y: 800 }];
+      const spots = [{ x: 215, y: 790 }, { x: 450, y: 830 }, { x: 685, y: 790 }];
       yield* this.act(this.plant(spots.filter(q => !this.mirrors().some(m => Math.hypot(m.x - q.x, m.y - q.y) < 130))));
       yield* this.act(this.furnace(k % 2 ? 1 : -1, 2));
       yield* this.act(this.recall(.22));
@@ -904,14 +1015,15 @@ export class SparrowBattle implements BossActor {
   // ---------- 画 ----------
 
   draw(r: Renderer) {
-    const { w, rig, gate, beam } = this, t = w.t, m = r.relief, power = beam.power, hot = rig.heat * (1 - this.calm);
+    const { w, rig, gate, beam } = this, t = w.t, m = r.relief, power = beam.power, hot = rig.heat * (1 - this.calm), dusk = clamp01(power * .8 + .2 * smooth(power * 3));
     this.lamp.length = 0;
     if (beam.ray) rayLamps(beam.ray, power, this.lamp);
     else if (hot > .3) this.lamp.push({ x: rig.x, y: rig.y, radius: 520, color: [.55 * hot, .22 * hot, .05 * hot] });
     if (this.floor > 0) r.arena = {
       image: ARENA, t, opacity: this.floor, billow: 7, fog: .1, fogColor: [.93, .95, 1], windX: 24, windY: 8, heat: .3 * hot,
-      ambient: [1 - .1 * power - .04 * hot, 1 - .15 * power - .13 * hot, 1 - .2 * power - .24 * hot],
-      lamps: this.lamp, blockers: this.mirrors().map(n => ({ x: n.x, y: n.y + 24, r: n === this.slab ? 58 : 30 })),
+      // 浅石板上光显不出来，放光时院子整个暗一档。
+      ambient: [1 - .42 * dusk - .04 * hot, 1 - .45 * dusk - .13 * hot, 1 - .42 * dusk - .24 * hot],
+      lamps: this.lamp, blockers: this.mirrors().map(n => ({ x: n.x, y: n.y + 24, r: n === this.slab ? 58 : 34 })),
     };
     gate.draw(r);
     if (gate.scar > 0 && gate.show > 0 && gate.open < .3) {
@@ -921,24 +1033,27 @@ export class SparrowBattle implements BossActor {
       g.draw(r, [.07, .13, .11]);
     }
     const end = beam.ray?.end;
-    if (end) m.illuminate(end.x, end.y, 150, .2 + .35 * power, 1.9, .7, .15);
+    if (end) m.illuminate(end.x, end.y, 130, .16 + .3 * power, 1.9, .6, .12);
     else if (this.open > 0) m.illuminate(rig.x, rig.y, 150, .5, 1.8, 1, .3);
     this.yard.draw(r, t, this.floor * (1 - .4 * power));
     for (const p of this.plumes) p.shadow(r);
     const seen = (gate.show <= 0 || gate.bare > 0) && rig.alpha > 0;
     if (seen && (gate.show <= 0 || rig.lift > 0)) rig.shadow(r);
-    for (const p of this.plumes) if (p.state === 'set' || p.state === 'melt') p.draw(r, rig, t);
+    for (const p of this.plumes) if (p.state === 'set' || p.state === 'melt') p.draw(r, t);
     this.drawSlab(r);
     if (seen) { rig.draw(r); if (rig.lift > 0) rig.silk(r); }
     gate.patina(r);
-    for (const p of this.plumes) if (p.state === 'pull' || p.state === 'fly' || p.state === 'cast' && p.progress > 0) p.draw(r, rig, t);
+    for (const p of this.plumes) if (p.state === 'pull' || p.state === 'fly' || p.state === 'cast' && p.progress > 0) p.draw(r, t);
     for (const s of this.scraps) {
       const info = r.atlas.get('boss-sparrow-lock'), hot = Math.max(0, 1 - (t - s.at) * .8);
       m.pose(s.x, s.y, s.a, rig.size * 1.12, [1.2, 1, .9], 1, 0);
       m.grid(info, s.frame, 1, 1, (u, v) => m.point(u, v, (u - .5) * info.w, (v - .5) * info.h, 300, hot * 1.5, hot * .3, 0));
     }
-    if (this.gatherAt >= 0) rig.gather(w, r, clamp01((t - this.gatherAt) / 1.6));
-    if (beam.ray) drawRay(r, beam.ray, power, t, hot);
+    this.threads.length = 0;
+    if (this.gatherAt >= 0) rig.gather(w, this.threads, clamp01((t - this.gatherAt) / 1.6));
+    if (beam.ray || this.threads.length) r.shaft.view = {
+      pts: beam.ray?.pts ?? [], bends: beam.ray?.struck.map(n => n.th) ?? [], power: beam.ray ? power : 0, t, heat: hot, burning: !!end, threads: this.threads,
+    };
     if (this.pearl.show > 0) {
       const q = this.pearl, size = 118 * q.size * q.show;
       m.illuminate(q.x, q.y, 260, .4 + q.heat, 1.6, 1.1, .4);
@@ -963,10 +1078,10 @@ export class SparrowBattle implements BossActor {
     if (s.fall >= 1) r.shadows.push(info, s.x + 14, s.y + 34, th - side * .3, side * 1.15, .8, 0, 0, 0, 1, 1, 1, .7 * (1 - gone));
     // along 沿镜面的走向，up 是立起来的方向。
     const put = (along: number, up: number): [number, number] => {
-      const bx = along * c, by = along * n + up;
+      const bx = along * Math.max(.42, c), by = along * n * .9 + up;
       return [s.x + bx * cs - by * ss, s.y + bx * ss + by * cs - 90 * Math.sin(k * PI) + 60 * gone];
     };
-    const shine = s.shine;
+    const shine = Math.max(s.shine, s.glaze.lit * .35);
     m.pose(0, 0, 0, 1, [1, 1, 1], 1 - gone, shine * .2 + (1 - k) * .2, 0, 1, .3);
     m.grid(info, 0, 14, 14, (u, v) => {
       const lx = (u - .5) * iw - ox, ly = (v - .5) * ih - oy, [px, py, pz] = wingPoint(lx, ly, lie);
@@ -977,19 +1092,9 @@ export class SparrowBattle implements BossActor {
     // 翻过来才看得见：翅膀背面是一整块磨亮的铜镜。
     const face = smooth((s.fall - .35) / .4);
     if (face <= 0) return;
-    const plate = r.atlas.get('boss-sparrow-plume');
-    // 镜子横躺着，长边顺着镜面的走向。
-    const on = (a: number, b: number): [number, number, number] => {
-      const [x, y] = put(a * 122, b * 54 * face);
-      return [mix(root.x, x, k), mix(root.y, y, k), 46 + 60 * (1 - k)];
-    };
-    m.pose(0, 0, 0, 1, [1, 1, 1], 1 - gone, shine * .12, 0, 1, shine * 1.2);
-    m.grid(plate, 0, 6, 18, (u, v) => {
-      // 只取镜面那一圈椭圆，连着细金边，边上的羽枝不要。
-      const b = v * 2 - 1, a = (u * 2 - 1) * Math.sqrt(Math.max(0, 1 - b * b));
-      m.point(FACE.u + a * FACE.ru * 1.03, FACE.v + b * FACE.rv * 1.03, ...on(b * -side, a), 0, 0, 0);
-    });
-    mirrorFace(r, rig, s, 122, 54 * face, on, shine, face * k * (1 - gone));
+    // 镜子横躺着，长边顺着镜面的走向，转到侧面时也留着宽度。
+    const cx = mix(root.x, s.x, k), cy = mix(root.y, s.y - 90 * Math.sin(k * PI) + 60 * gone, k), long = 124, tall = 62 * face;
+    drawMirror(r, { x: cx, y: cy, ux: long * c, uy: long * n, vx: -n * .75 * tall, vy: tall * (.55 + .45 * c) }, s.th, s.glaze, w.t, 3.3, 1 - gone);
   }
 }
 

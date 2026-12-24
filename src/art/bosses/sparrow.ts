@@ -23,8 +23,6 @@ export const WING = { lock: [27, -13], tips: [[202, -87], [197, -45], [187, -2],
 export const TAIL_EYES = [[-77, -17], [-66, -45], [-37, -65], [0, -84], [37, -65], [66, -45], [77, -17]] as const;
 /** 铜羽从镜心到羽尖有多长。 */
 export const PLUME = { tip: 218 } as const;
-/** 铜羽上那面镜子：镜心在图上的位置，和半宽、半高各占整张图多少。 */
-export const FACE = { u: .501, v: .3685, ru: .2505, rv: .1645 } as const;
 
 /** 门扇浮雕那一块，锁眼在 (450, 378)。烘成上下两片，锁眼都贴着顶边，铜绿就能从锁眼往外褪。 */
 export const RELIEF = { x: 450, y: 378, w: 852, up: 366, down: 258 } as const;
@@ -51,16 +49,6 @@ export const SPARROW_PARTS: SpriteDef[] = [
   {
     id: 'boss-sparrow-plume', w: 146.9, h: 345, radius: 30, image: piece('feather'), pivot: [.1, -45.4], albedoScale: 1.5,
     glow(c) { ember(c, 0, -45.4, 40, 62, '#fff6d8', '#e0a94a'); },
-  },
-  // 镜子里的铜雀：两翼齐全、只剩右翼，第三格是镜面上那道斜高光。
-  {
-    id: 'boss-sparrow-reflection', w: 135, h: 95, frames: 3, image: piece('reflection'), albedoScale: 1.6,
-    articulate(c, img, f) {
-      if (f < 2) { c.drawImage(img, 0, f * img.height / 2, img.width, img.height / 2, -67.5, -47.5, 135, 95); return; }
-      const g = c.createLinearGradient(-60, 0, 60, 0);
-      for (const [k, a] of [[.12, 0], [.3, .5], [.42, .85], [.47, .1], [.56, 0], [.64, .5], [.7, 0]]) g.addColorStop(k, `rgba(255,232,186,${a})`);
-      c.fillStyle = g; c.fillRect(-60, -47.5, 120, 95);
-    },
   },
   // 三格：整把锁、崩断后的锁身、飞出去的锁梁。
   {

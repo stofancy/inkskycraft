@@ -1,10 +1,8 @@
 // 铜羽镜和会反射的光。先用几何反射算出整条折线，画面、判定和地上的影子都用同一份结果。
 import type { Renderer } from '../gl/renderer';
 import type { ArenaLamp } from '../gl/arena';
-import { RS } from '../gl/ribbons';
-import { FACE, PLUME } from '../art/bosses/sparrow';
+import { PLUME } from '../art/bosses/sparrow';
 import { PI, clamp01, mix, smooth } from './boss-kit';
-import type { SparrowRig } from './boss-sparrow-rig';
 
 export interface Pt { x: number; y: number }
 /** 立在地上的一面镜子。th 是镜面在地上的走向，0 是横着，正数往右下斜。 */
@@ -71,27 +69,6 @@ export function rayDistance(pts: readonly number[], x: number, y: number) {
   return best;
 }
 
-/** 画一条光。power 0～1 是蓄光时那一缕，1 是真的烧人。 */
-export function drawRay(r: Renderer, ray: Ray, power: number, t: number, heat = 0) {
-  const { pts } = ray, full = smooth((power - .35) / .65), weak = clamp01(power / .35);
-  if (weak <= 0) return;
-  const g = .92 - .3 * heat, b = .32 - .22 * heat, beat = .92 + .08 * Math.sin(t * 47);
-  for (let i = 2; i < pts.length; i += 2) {
-    const ax = pts[i - 2], ay = pts[i - 1], bx = pts[i], by = pts[i + 1];
-    if (full > 0) {
-      r.ribbonMid.line(ax, ay, bx, by, 50 * full * beat, RS.Glow, 1.1, .45 * g, .08 * b, .28 * full);
-      r.ribbonTop.line(ax, ay, bx, by, 24 * full * beat, RS.Beam, 1.5, .8 * g, .3 * b, .85 * full);
-    } else {
-      r.ribbonMid.line(ax, ay, bx, by, 13, RS.Glow, .8, .62, .26, .2 * weak);
-      r.ribbonMid.line(ax, ay, bx, by, 3 + .7 * Math.sin(t * 19), RS.Beam, .8, .62, .22, .42 * weak);
-    }
-    // 每个拐点一朵光，看得出是在镜面上折的。
-    const s = full > 0 ? 26 * full : 11 * weak;
-    r.ribbonTop.line(bx - s, by, bx + s, by, s * .9, RS.Glow, 1.5, 1.05 * g, .5 * b, full > 0 ? .8 : .5);
-    r.ribbonTop.line(bx, by - s, bx, by + s, s * .5, RS.Glow, 1.5, 1.2 * g, .7 * b, full > 0 ? .6 : .4);
-  }
-}
-
 /** 光路上的灯：光源、每个拐点、终点。 */
 export function rayLamps(ray: Ray, power: number, out: ArenaLamp[]) {
   const { pts } = ray, full = smooth((power - .35) / .65);
@@ -101,35 +78,32 @@ export function rayLamps(ray: Ray, power: number, out: ArenaLamp[]) {
   }
 }
 
-/**
- * 镜子里的东西：铜雀的倒影和一道斜高光，都裁在椭圆镜面里。镜子转，倒影往一头滑，高光往另一头滑。
- * put 把镜面坐标（横竖都是 -1～1）放到屏幕上，rx、ry 是镜面半宽半高，lit 是有没有光照着。
- */
-export function mirrorFace(r: Renderer, rig: SparrowRig, m: Pt & { th: number }, rx: number, ry: number, put: (a: number, b: number) => readonly [number, number, number], lit: number, alpha: number) {
-  if (alpha <= 0) return;
-  const info = r.atlas.get('boss-sparrow-reflection'), k = r.relief, both = rig.wings[0].on && rig.wings[1].on;
-  // 镜像左右是反的，所以右翼没了，镜子里就只剩右翼。
-  const flip = both || rig.wings[0].on ? 1 : -1, wide = Math.min(rx, ry * 1.5) * 1.55 * Math.min(1.25, rig.loom), tall = wide * .7;
-  // 镜面斜着，里面的倒影还是正的，所以先把镜面自己的歪斜抵掉。
-  const lean = ry > rx ? Math.sin(m.th) : 0, thin = ry > rx ? Math.cos(m.th) : 1;
-  const sx = -.5 * Math.sin(m.th) * rx * thin + clampOne((rig.x - m.x) / 520) * rx * .2, sy = clampOne((rig.y - 385) / 500) * ry * .4 - ry * .05;
-  const tilt = -rig.angle.x * .8, c = Math.cos(tilt), s = Math.sin(tilt), gem = Math.min(1.4, rig.gem), warm = rig.heat;
-  const oval = (u: number, v: number) => { const b = v * 2 - 1; return [(u * 2 - 1) * Math.sqrt(Math.max(0, 1 - b * b)) * .97, b * .97] as const; };
-  k.pose(0, 0, 0, 1, [.66 + lit * .5 + warm * .2, .6 + lit * .36, .5 + lit * .16], .86 * alpha, 0);
-  k.grid(info, both ? 0 : 1, 10, 12, (u, v) => {
-    const [a, b] = oval(u, v), x = a * rx * thin - sx, y = b * ry + a * rx * lean - sy, qx = (x * c + y * s) / wide * flip, qy = (y * c - x * s) / tall;
-    // 冠顶的宝珠亮了，镜子里那颗也跟着亮。
-    const g = rig.gem > .2 ? gem * Math.exp(-(qx * qx * 26 + (qy + .42) ** 2 * 20)) : 0;
-    k.point(clamp01(.5 + qx * .5), clamp01(.5 + qy * .5), ...put(a, b), g * .8, g * .75, g * .4);
-  });
-  const slide = 1.05 * Math.sin(m.th) + .12 * Math.sin(rig.t * .7);
-  k.pose(0, 0, 0, 1, [1, .93, .78], (.34 + .5 * Math.min(1, lit)) * alpha, 0);
-  k.grid(info, 2, 10, 12, (u, v) => {
-    const [a, b] = oval(u, v);
-    k.point(clamp01(.5 + (a - slide * .6 + b * .42) * .42), .5, ...put(a, b));
-  });
+/** 镜面烧到什么样，光斑落在哪儿。铜羽和断翼的镜子共用。 */
+export class Glaze {
+  /** 有没有光照着，1 是弱光，到 2 是烧人的光。 */
+  lit = 0; want = 0;
+  /** 烧红的范围和现在的温度。凉下来以后范围还在，留一圈回火的颜色。 */
+  burn = 0; heat = 0;
+  /** 光斑离镜心多远（像素）。 */
+  x = 0; y = 0;
+  /** 每帧调一次。照着的时候由战斗写 want，没人写就暗下去。 */
+  step(dt: number) {
+    this.lit += (this.want - this.lit) * Math.min(1, dt * (this.want > this.lit ? 14 : 5));
+    this.heat += (Math.max(0, this.want - 1) - this.heat) * Math.min(1, dt * (this.want > 1 ? 5 : .75));
+    this.want = 0;
+  }
 }
-const clampOne = (v: number) => Math.max(-1, Math.min(1, v));
+
+/** 一面圆铜镜。th 是镜面在地上的走向；up 是立起来的那根半轴。 */
+export function drawMirror(r: Renderer, m: { x: number; y: number; ux: number; uy: number; vx: number; vy: number }, th: number, g: Glaze, t: number, seed: number, alpha: number, melt = 0) {
+  // 镜面两边都磨亮，看得见的是朝着场子里的那一面。
+  const det = m.ux * m.vy - m.uy * m.vx || 1, s = Math.sin(th) * (450 - m.x) + Math.cos(th) * 320 < 0 ? -1 : 1;
+  const view = {
+    ...m, nx: s * Math.sin(th), ny: -s * Math.cos(th), reach: 400, t, alpha, lit: g.lit, burn: g.burn, heat: Math.min(1.2, g.heat + melt), melt, seed,
+    spotX: (g.x * m.vy - g.y * m.vx) / det, spotY: (g.y * m.ux - g.x * m.uy) / det,
+  };
+  r.relief.insert(() => r.mirrors.draw(view));
+}
 
 /** 影子那一层整体往右下挪了这么多，贴着地的东西要先减回来。 */
 export const CAST = [26, 40] as const;
@@ -140,20 +114,22 @@ const LEAN = .12;
 export type PlumeState = 'cast' | 'set' | 'pull' | 'fly' | 'melt' | 'gone';
 /** 一片大铜羽。x、y 是镜心，插着的时候羽尖在它下方。 */
 export class Plume implements Mirror {
-  readonly r = 42;
-  readonly half = 48;
+  readonly r = 44;
+  readonly half = 56;
+  readonly glaze = new Glaze();
   state: PlumeState = 'cast';
   at = 0;
   x: number; y: number;
   th = 0; want = 0;
   /** 转动的速度。镜子有分量，转过去会过头再晃回来。 */
   turning = 0;
-  /** 玩家拨到哪一档，-1 右上斜、0 横、1 右下斜；没拨过是空。 */
-  notch?: -1 | 0 | 1;
+  /** 被玩家划平了，光照上来就弹回铜雀身上。照过一轮以后 spent，它下次开屏才能把镜子掀歪。 */
+  flat = false; spent = false;
+  /** 自己没立稳，晃平了。只在第一次试镜时用。 */
+  loose = false;
   /** 羽尖指向和绕羽轴的转角，飞的时候用。 */
   dir = PI / 2; spin = 0;
   fly = 1;
-  lit = 0;
   hot = 0;
   /** 被哪一束光照过、最多能热到多少、从哪只翅膀甩出来。 */
   seen = 0; cap = 0; wing = 0;
@@ -174,30 +150,35 @@ export class Plume implements Mirror {
     return { x: this.x + Math.cos(a) * PLUME.tip * k * this.size, y: this.y + Math.sin(a) * PLUME.tip * k * this.size };
   }
 
-  draw(r: Renderer, rig: SparrowRig, t: number) {
+  /** 镜面的横轴。立在地上斜着看，转到侧面也还剩一半宽，始终认得出是一面圆镜。 */
+  private across(): [number, number] {
+    const turn = Math.cos(this.spin), dx = Math.cos(this.dir), dy = Math.sin(this.dir);
+    const face = Math.max(.5, Math.cos(this.th)) + this.shake * .07 * Math.sin(this.th * 9);
+    return [mix(face, dy * turn, this.fly), mix(.32 * Math.sin(this.th * 2), -dx * turn, this.fly)];
+  }
+
+  draw(r: Renderer, t: number) {
     if (this.state === 'gone') return;
     const info = r.atlas.get('boss-sparrow-plume'), m = r.relief, { w, h, pivot: [ox, oy] } = info, f = this.fly;
     const melt = this.state === 'melt' ? clamp01((t - this.at) / .8) : 0;
     const a = mix(PI / 2 + this.th * LEAN, this.dir, f) + this.shake * .05 * Math.sin(t * 46), dx = Math.cos(a), dy = Math.sin(a);
-    // 羽面的横向：插着时顺着镜面走，飞着时绕羽轴转。
-    const turn = Math.cos(this.spin), wx = mix(Math.cos(this.th), dy * turn, f), wy = mix(Math.sin(this.th), -dx * turn, f);
-    const hot = clamp01(this.hot) + melt, bright = this.shine, lie = 1 - .62 * melt;
+    const [wx, wy] = this.across(), g = this.glaze, red = clamp01(g.burn * 1.5 - .5) * g.heat + melt, lie = 1 - .62 * melt;
     const place = (u: number, v: number): [number, number, number] => {
       const lx = ((u - .5) * w - ox) * 1.12, ly = ((v - .5) * h - oy) * lie;
       // 羽面中间微微鼓。烧软以后上半截歪下来。
       const droop = melt * 46 * Math.sin(v * 5 + u * 2) * (1 - v), z = 16 * Math.cos((u - .5) * PI) + lx * Math.sin(this.th) * (1 - f) * .5;
       return [lx * wx + ly * dx + droop, lx * wy + ly * dy, z];
     };
-    m.pose(this.x, this.y + 110 * melt, 0, this.size, [1 + hot * .2, 1 - hot * .5, 1 - hot * .72], 1 - smooth((melt - .55) / .45), bright * .12, 0, this.size, bright * 1.3);
-    m.grid(info, 0, 4, 12, (u, v) => {
-      const q = hot * (.35 + .4 * (.5 + .5 * Math.sin(v * 9 + t * 5)));
-      m.point(u, v, ...place(u, v), q * .9, q * .2, q * .02);
+    const y = this.y + 110 * melt, fade = 1 - smooth((melt - .55) / .45);
+    m.pose(this.x, y, 0, this.size, [1 + g.lit * .08, 1, 1 - g.lit * .04], fade, this.shine * .1);
+    m.grid(info, 0, 6, 16, (u, v) => {
+      const p = place(u, v);
+      // 只有挨着镜子的羽根被烤红，羽尖还是铜绿。
+      const q = red * clamp01(1.5 - Math.hypot(p[0], p[1]) / 105) * (.7 + .3 * Math.sin(v * 23 + u * 9 + t * 6)), warm = .1 * g.lit * clamp01(1.4 - Math.hypot(p[0], p[1]) / 120);
+      m.point(u, v, ...p, q * 1.1 + warm, q * .2 + warm * .6, q * .02 + warm * .15);
     });
-    // 飞着的时候镜面朝哪边都有，倒影只留一点。
-    mirrorFace(r, rig, this, 41, 57, (a, b) => {
-      const [x, y, z] = place(FACE.u + a * FACE.ru, FACE.v + b * FACE.rv);
-      return [this.x + x * this.size, this.y + 110 * melt + y * this.size, z + 2];
-    }, bright, (1 - clamp01(hot * .8)) * (1 - melt) * (1 - .6 * f));
+    const s = this.size;
+    drawMirror(r, { x: this.x, y, ux: 62 * wx * s, uy: 62 * wy * s, vx: dx * 68 * s * lie, vy: dy * 68 * s * lie }, mix(this.th, 0, f), g, t, this.goal.x * .013, fade, melt);
   }
   shadow(r: Renderer) {
     if (this.state === 'gone' || this.state === 'melt') return;

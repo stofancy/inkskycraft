@@ -96,6 +96,8 @@ export class SparrowRig {
     this.fanSway.want = -v * .0006;
     for (const w of this.wings) w.lag.want = -w.flap.v * .055 - vy * .0004;
     for (const s of [this.angle, this.roll, this.pitch, this.head, this.crest, this.fan, this.fanSize, this.fanSway]) s.step(dt);
+    // 仰得再厉害也看得见正脸，不会压成一条。
+    if (Math.abs(this.pitch.x) > .8) { this.pitch.x = .8 * Math.sign(this.pitch.x); this.pitch.v *= -.2; }
     for (const [i, s] of this.swing.entries()) { s.want = clampSwing(-v * .0012 - this.wings[i].flap.v * .02); s.step(dt); }
     for (const n of this.eyeLit.keys()) this.eyeLit[n] *= Math.exp(-dt * 2.6);
     for (const w of this.wings) for (const s of [w.flap, w.sweep, w.open, w.lag]) s.step(dt);
@@ -151,6 +153,8 @@ export class SparrowRig {
   }
   lockAt(i: number) { return this.wingAt(i, WING.lock[0], WING.lock[1]); }
   gemAt() { return this.at(BODY.gem[0], BODY.gem[1]); }
+  /** 光从喙里吐出来，不从自己身上压过去，弹回来烧到哪儿就看得清。 */
+  mouthAt() { return this.at(BODY.beak[0], BODY.beak[1] - 8); }
 
   private fanPoint(px: number, py: number): V3 {
     const r = Math.hypot(px, py) * this.fanSize.x, R = r / 132, a = Math.atan2(px, -py) * this.fan.x + this.fanSway.x * R + this.alive * .02 * Math.sin(this.t * 2.1 + px * .03) * R;
@@ -205,12 +209,12 @@ export class SparrowRig {
   /** 翼根上挂的大铜锁。锁梁穿过翅膀，跟着身子晃。 */
   private padlock(r: Renderer, i: number) {
     const p = this.lockAt(i), h = this.lockHeat[i], k = this.size * 1.12, info = r.atlas.get('boss-sparrow-lock');
-    r.relief.pose(p.x, p.y, this.swing[i].x + .03 * Math.sin(this.t * 60) * h, k, [1 + h * .5, 1 - h * .25, 1 - h * .4], this.alpha, this.flash * .5);
+    r.relief.pose(p.x, p.y, this.swing[i].x + .03 * Math.sin(this.t * 60) * h, k, [1 + h * .9, 1 - h * .3, 1 - h * .88], this.alpha, this.flash * .5);
     r.relief.grid(info, 0, 5, 6, (u, v) => {
       const x = (u - .5) * info.w, y = (v - .5) * info.h;
       // 锁梁先红，再往锁身上烧。
       const q = clamp01(h * 1.7 - v * .7) * (.85 + .15 * Math.sin(this.t * 9 + y * .2));
-      r.relief.point(u, v, x, y, 92 + 14 * Math.cos((u - .5) * PI), q * 1.5, q * .3, q * .03);
+      r.relief.point(u, v, x, y, 92 + 14 * Math.cos((u - .5) * PI), q * .42 + q * q * q * .3, q * .1 + q * q * q * .24, 0);
     });
   }
 
@@ -243,16 +247,13 @@ export class SparrowRig {
     }
   }
 
-  /** 七只铜镜把光汇到冠顶宝珠上。 */
-  gather(w: World, r: Renderer, k: number) {
+  /** 七只羽眼各牵一缕光，汇到胸口的龙珠上，再从喙里吐出去。 */
+  gather(w: World, out: number[], k: number) {
     if (k <= 0) return;
-    const g = this.gemAt();
+    const g = this.at(0, 0);
     for (let n = 0; n < 7; n++) {
       const p = this.eyeAt(n), q = clamp01(k * 1.7 - Math.abs(n - 3) * .12);
-      if (q <= 0) continue;
-      const u = smooth(q);
-      r.ribbonMid.line(p.x, p.y, mix(p.x, g.x, u), mix(p.y, g.y, u), 5 + 5 * k, RS.Glow, .85, .72, .3, .5 * q);
-      r.ribbonMid.line(p.x, p.y, mix(p.x, g.x, u), mix(p.y, g.y, u), 2.4, RS.Beam, .7, .55, .2, .5 * q);
+      if (q > 0) out.push(p.x, p.y, mix(p.x, g.x, smooth(q)), mix(p.y, g.y, smooth(q)), .75 * q);
     }
     if (w.frameNo % 3 === 0) w.fx.burst(g.x, g.y, 1 + Math.round(k * 2), 90 + 90 * k, [1.8, 1.4, .5], .3);
   }
