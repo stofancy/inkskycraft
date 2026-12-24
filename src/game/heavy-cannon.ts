@@ -17,7 +17,7 @@ const COLORS: Record<WeaponColor, [number, number, number]> = {
 };
 const ease = (t: number) => 1 - (1 - clamp(t, 0, 1)) ** 3;
 
-/** 莲花炸开、第一剑、第一道雷各在哪一秒。喊到「斥」就是这一刻，招式不等人。 */
+/** 莲花炸开、第一剑、第一道雷各在哪一秒。喊到「敕」就是这一刻，招式不等人。 */
 const FIRE: Record<WeaponColor, number> = { red: .78, blue: .94, purple: 1 };
 const REST = { charge: 0, kick: 0 };
 

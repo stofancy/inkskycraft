@@ -1,7 +1,7 @@
 {
-  "cannon-blue": {"words": [{"word": "诛仙剑阵", "start": 0.012, "end": 0.786}, {"word": "斥", "start": 1.249, "end": 1.674}], "voiceEnd": 1.674},
-  "cannon-purple": {"words": [{"word": "五雷正法", "start": 0.023, "end": 0.681}, {"word": "斥", "start": 1.133, "end": 1.558}], "voiceEnd": 1.558},
-  "cannon-red": {"words": [{"word": "南明离火", "start": 0.012, "end": 0.778}, {"word": "斥", "start": 1.248, "end": 1.673}], "voiceEnd": 1.673},
+  "cannon-blue": {"words": [{"word": "诛仙剑阵", "start": 0.012, "end": 0.786}, {"word": "敕", "start": 1.249, "end": 1.674}], "voiceEnd": 1.674},
+  "cannon-purple": {"words": [{"word": "五雷正法", "start": 0.023, "end": 0.681}, {"word": "敕", "start": 1.133, "end": 1.558}], "voiceEnd": 1.558},
+  "cannon-red": {"words": [{"word": "南明离火", "start": 0.012, "end": 0.778}, {"word": "敕", "start": 1.248, "end": 1.673}], "voiceEnd": 1.673},
   "lei-1": {"words": [{"word": "谁", "start": 0.022, "end": 0.383}, {"word": "动我的鼓", "start": 0.92, "end": 1.81}], "voiceEnd": 1.81},
   "lei-2": {"words": [{"word": "痛快", "start": 0.012, "end": 0.798}, {"word": "再来", "start": 1.271, "end": 1.913}], "voiceEnd": 1.913},
   "lei-chase": {"words": [{"word": "雷", "start": 0.02, "end": 0.397}, {"word": "来", "start": 1.412, "end": 1.92}], "voiceEnd": 1.92},
@@ -11,7 +11,7 @@
   "lei-my": {"words": [{"word": "我的锤子", "start": 0.025, "end": 1.205}], "voiceEnd": 1.205},
   "lei-rain": {"words": [{"word": "万雷", "start": 0.015, "end": 0.551}, {"word": "听令", "start": 1.17, "end": 1.852}], "voiceEnd": 1.852, "starts": [0.015, 0.25, 1.17, 1.47]},
   "que-1": {"words": [{"word": "此门", "start": 0.106, "end": 0.429}, {"word": "不开", "start": 0.893, "end": 1.275}], "voiceEnd": 1.275},
-  "ult-blue": {"words": [{"word": "青龙坎水", "start": 0.025, "end": 0.801}, {"word": "斥", "start": 1.282, "end": 1.707}], "voiceEnd": 1.707},
-  "ult-purple": {"words": [{"word": "紫微震雷", "start": 0.069, "end": 0.712}, {"word": "斥", "start": 1.165, "end": 1.59}], "voiceEnd": 1.59},
-  "ult-red": {"words": [{"word": "朱雀离火", "start": 0.015, "end": 0.664}, {"word": "斥", "start": 1.123, "end": 1.548}], "voiceEnd": 1.548, "starts": [0.015, 0.225, 0.365, 0.505, 1.123]}
+  "ult-blue": {"words": [{"word": "青龙坎水", "start": 0.025, "end": 0.801}, {"word": "敕", "start": 1.282, "end": 1.707}], "voiceEnd": 1.707},
+  "ult-purple": {"words": [{"word": "紫微震雷", "start": 0.069, "end": 0.712}, {"word": "敕", "start": 1.165, "end": 1.59}], "voiceEnd": 1.59},
+  "ult-red": {"words": [{"word": "朱雀离火", "start": 0.015, "end": 0.664}, {"word": "敕", "start": 1.123, "end": 1.548}], "voiceEnd": 1.548, "starts": [0.015, 0.225, 0.365, 0.505, 1.123]}
 }

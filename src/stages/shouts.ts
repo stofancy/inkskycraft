@@ -51,10 +51,10 @@ export const SHOUTS = {
 } satisfies Record<string, Shout>;
 export type ShoutId = keyof typeof SHOUTS;
 
-/** 小满的大招和重炮。先一口气报完名号，最后一个「斥」是下令开火（写在战场上的字是「敕」）。 */
+/** 小满的大招和重炮。先一口气报完名号，最后一个「敕」是下令开火，和战场上落下的第五个墨字是同一个字。 */
 const SPELLS = {
-  'ult-red': '朱雀离火！斥！', 'ult-blue': '青龙坎水！斥！', 'ult-purple': '紫微震雷！斥！',
-  'cannon-red': '南明离火！斥！', 'cannon-blue': '诛仙剑阵！斥！', 'cannon-purple': '五雷正法！斥！',
+  'ult-red': '朱雀离火！敕！', 'ult-blue': '青龙坎水！敕！', 'ult-purple': '紫微震雷！敕！',
+  'cannon-red': '南明离火！敕！', 'cannon-blue': '诛仙剑阵！敕！', 'cannon-purple': '五雷正法！敕！',
 };
 export type SpellId = keyof typeof SPELLS;
 
