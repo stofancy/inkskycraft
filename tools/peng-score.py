@@ -29,7 +29,7 @@ for k,(a,rate) in drums.items():
     drums[k] = a/np.abs(a).max()
 
 EDGE = .012
-def score(name, parts, loud, lift=(), burst=0):
+def score(name, parts, loud, lift=(), burst=0, gong=-13, tail=0):
     size = sum(tick(bar(b))-tick(bar(a)) for a,b in parts); loop = np.zeros((size,2)); at = 0
     def put(x, i):
         k = np.arange(i,i+len(x))%size; np.add.at(loop,k,x)
@@ -39,7 +39,10 @@ def score(name, parts, loud, lift=(), burst=0):
         x[:e] *= fade; x[-e:] *= fade[::-1]
         if lift: x *= level(np.interp((np.arange(len(x))-e)/R/(4*BEAT)+a,*zip(*lift)))[:,None]
         put(x,at-e); at += j-i
-    for k,db,length in (('BDrumNew',-6,2.4),('HDrumL',-9,1.2),('gong',-13,4),('cymbal',-14,2.6)):
+    if tail:   # 结尾的长音多留一会儿，盖过循环接口
+        j = tick(bar(parts[-1][1])); n = tick(tail); e = tick(EDGE); x = src[j-e:j+n].copy()
+        x[:e] *= np.sin(np.linspace(0,np.pi/2,e))[:,None]; x[e:] *= np.cos(np.linspace(0,np.pi/2,n))[:,None]; put(x*level(-2),-e)
+    for k,db,length in (('BDrumNew',-6,2.4),('HDrumL',-9,1.2),('gong',gong,4),('cymbal',-14,2.6)):
         x = drums[k][:tick(length)]*level(db+burst); h = len(x)//2; x[-h:] *= np.linspace(1,0,h)[:,None]
         put(x,-tick(.05) if k == 'gong' else 0)
     raw = out/(name+'.raw.wav'); sf.write(raw,loop*.5,R,subtype='FLOAT')
@@ -50,6 +53,6 @@ def score(name, parts, loud, lift=(), burst=0):
 
 score('boss-peng',[(0,32)],-15.2,burst=-2)
 # 第二段原曲开头轻了 6 分贝，抬起来接住爆点，到后半再还给它自己的起伏。
-score('boss-peng-2',[(32,72)],-15.2,lift=((32,4),(39,3.5),(55,2),(60,0)))
+score('boss-peng-2',[(32,72)],-15.2,lift=((32,4),(39,3.5),(55,2),(60,0)),gong=-17,tail=.8)
 # 从升调后的全员主题起，推进的八小节挪到后面，正好推回开头。
 score('finalboss',[(80,112),(72,80)],-14.6,burst=2)
