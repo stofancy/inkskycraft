@@ -104,9 +104,9 @@ export const MUSIC_CUES = {
     "name": "雷公第一段，师兄执法，压迫而正面的对决"
   },
   "boss-leigong-2": {
-    "bpm": 142,
+    "bpm": 156,
     "loop": true,
-    "seconds": 150,
+    "seconds": 120,
     "name": "雷公第二段，执法压力到顶，师兄与小满正面争执决胜"
   },
   "stage4": {
@@ -134,9 +134,9 @@ export const MUSIC_CUES = {
     "name": "游戏结束15秒循环，低沉、失落，出镖的路还没走完"
   },
   "ending": {
-    "bpm": 80,
+    "bpm": 93,
     "loop": false,
-    "seconds": 180,
+    "seconds": 160,
     "name": "片尾船队抵达高天，温暖，旅途结束"
   },
   "interlude": {

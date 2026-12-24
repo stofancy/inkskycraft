@@ -23,7 +23,7 @@ export const MUSIC_MAP: Record<MusicId, Track> = {
   'boss-shen': { name: '蜃 · 幻境', bpm: 112, loop: true },
   'boss-shen-2': { name: '蜃 · 显形', bpm: 128, loop: true },
   'boss-leigong': { name: '雷公执法', bpm: 131.35, loop: true },
-  'boss-leigong-2': { name: '雷公决胜', bpm: 142, loop: true },
+  'boss-leigong-2': { name: '雷公决胜', bpm: 156, loop: true },
   'boss-kun': { name: '鲲守天门', bpm: 116, loop: true },
   'boss-peng': { name: '鹏展巨翼', bpm: 144, loop: true },
   'boss-clear': { name: '首领告捷', bpm: 84, loop: false },
@@ -36,7 +36,7 @@ export const MUSIC_MAP: Record<MusicId, Track> = {
   warning: { name: '首领警报', bpm: 100, loop: false },
   clear: { name: '归舟', bpm: 100, loop: false },
   gameover: { name: '失约', bpm: 60, loop: false },
-  ending: { name: '山河旧约', bpm: 84, loop: true },
+  ending: { name: '山河旧约', bpm: 93, loop: true },
 };
 
 export const VOICE_EVENTS: Record<string, string[]> = {
