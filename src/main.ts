@@ -5,11 +5,13 @@
 //   diff=easy|normal|hard 覆盖难度（默认读 localStorage，缺省为普通）
 import { bootScreen } from './ui/boot';
 import { createAudio } from './audio/index';
+import { publicURL } from './core/assets';
 import { Input } from './core/input';
 import { loadSettings } from './core/settings';
 import { directEntry } from './game/direct';
 import { Game, type DebugOpts } from './game/game';
 import { Renderer } from './gl/renderer';
+import { STAGES } from './stages/index';
 import { createUI } from './ui/index';
 import { TouchControls } from './ui/touch';
 
@@ -38,7 +40,8 @@ async function boot(): Promise<void> {
   const settings = loadSettings();
   const input = new Input();
   const audio = createAudio();
-  const ui = createUI(paper, directEntry(q.get('go')));
+  const direct = directEntry(q.get('go'));
+  const ui = createUI(paper, direct);
   // 上下文丢失（驱动重置、浏览器冷启动时 GPU 通道重建）后整页重载；5 秒内不重复，避免循环
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); console.warn('WebGL 上下文丢失'); });
   canvas.addEventListener('webglcontextrestored', () => {
@@ -117,6 +120,11 @@ async function boot(): Promise<void> {
   cover.fetchMantra();
   await r.init(p => cover.progress(p), extraSprites);
   loading = false;
+  // 停在菜单时先把开局那首曲子下好，进关就能接上。
+  if (import.meta.env.MODE !== 'offline') {
+    const song = STAGES[(paper ? 1 : direct?.options().chapter ?? 1) - 1].music;
+    void fetch(publicURL(`audio/music/${song}.ogg`), { priority: 'low' }).then(r => r.blob()).catch(() => { /* 进关时再下 */ });
+  }
   sessionStorage.removeItem('inksky.retry');
   console.info('GPU:', r.gpuName());
   // 调试入口等泼墨贴图也到齐才开放，脚本拿到的始终是完整状态。

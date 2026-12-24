@@ -223,9 +223,11 @@ export class SampleAudio {
     deck.stopTimer = undefined;
     // 断桥护送或纸龙巡检结束后，接回晓山的乐句。
     if (!(id === 'stage1' && this.inDawnInterlude)) deck.el.currentTime = 0;
-    // 首次加载的曲目先静音起播。旧曲保持原音量，直到浏览器真正开始播放新曲。
+    // 首次加载的曲目先静音起播。关卡里旧曲保持原音量，直到浏览器真正开始播放新曲。
     // 离线渲染的录音已全数解码，直接在当前音频帧交接。
     if (this.status['music:' + id] === 'loading') {
+      // 从菜单进关不留菜单的曲子，免得让人以为放错了。
+      if (this.track?.id === 'title') this.crossfade(null, Math.min(fade, .5));
       this.pending = { deck, id, fade };
       this.resumeMusic();
     } else this.crossfade({ deck, id }, fade);

@@ -208,21 +208,21 @@ try {
   });
   assert.deepEqual(oars, [1, true]);
 
-  // 在下载完成前撤销一次切歌，随后将竞渡请求扣住，超过整个淡出时间。
+  // 在下载完成前撤销一次切歌，随后扣住竞渡请求。菜单的曲子不等新曲，自己先停。
   const held = await page.evaluate(async () => {
     const audio = window.audioPreview, samples = audio.diagnostics();
     audio.music('stage1', .05);
     const first = samples.decks.get('stage1').el;
     audio.music('title', .05);
+    const title = samples.decks.get('title');
     audio.music('race', .05);
     await new Promise(resolve => setTimeout(resolve, 250));
-    const title = samples.decks.get('title');
-    const result = [first.paused, samples.playing?.id, title.el.paused, title.gain.gain.value];
+    const result = [first.paused, samples.playing?.id ?? null, title.el.paused, samples.pending?.id];
     audio.setMusicPaused(true);
     return result;
   });
   releaseRace();
-  assert.deepEqual(held, [true, 'title', false, 1]);
+  assert.deepEqual(held, [true, null, true, 'race']);
   await page.waitForFunction(() => window.audioPreview.diagnostics().status['music:race'] === 'ready');
   assert.ok(await page.evaluate(() => [...window.audioPreview.diagnostics().decks.values()].every(d => d.el.paused)));
   await page.evaluate(() => window.audioPreview.setMusicPaused(false));
