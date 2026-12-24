@@ -4,6 +4,7 @@ export function bossMusicAtPhase(id: MusicId, phase: number): MusicId {
   if (id === 'boss' && phase >= 3) return 'boss-tongque-2';
   if (id === 'boss-shen' && phase >= 4) return 'boss-shen-2';
   if (id === 'boss-leigong' && phase >= 2) return 'boss-leigong-2';
+  if (id === 'boss-peng' && phase >= 2) return phase >= 3 ? 'finalboss' : 'boss-peng-2';
   return id;
 }
 export const MUSIC_CUES = {
@@ -122,10 +123,16 @@ export const MUSIC_CUES = {
     "name": "鲲鹏守天门，鲲形态深沉巨大"
   },
   "boss-peng": {
-    "bpm": 144,
+    "bpm": 155,
     "loop": true,
-    "seconds": 160,
-    "name": "鲲鹏展开巨翼，天门前的最后对决"
+    "seconds": 61,
+    "name": "大鹏第一段，二胡和乐队亮出主题"
+  },
+  "boss-peng-2": {
+    "bpm": 155,
+    "loop": true,
+    "seconds": 59,
+    "name": "大鹏第二段，铜管推进，中途二胡抒情"
   },
   "gameover": {
     "bpm": 60,
@@ -146,9 +153,9 @@ export const MUSIC_CUES = {
     "name": "章与章之间18秒转场，旅途继续，出镖的方向仍在前方"
   },
   "finalboss": {
-    "bpm": 144,
+    "bpm": 163,
     "loop": true,
-    "seconds": 160,
-    "name": "鹏形态旧入口"
+    "seconds": 56,
+    "name": "大鹏第三段，合唱冲顶"
   }
 } as const;

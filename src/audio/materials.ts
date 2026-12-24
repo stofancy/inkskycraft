@@ -25,11 +25,12 @@ export const MUSIC_MAP: Record<MusicId, Track> = {
   'boss-leigong': { name: '雷公执法', bpm: 131.35, loop: true },
   'boss-leigong-2': { name: '雷公决胜', bpm: 156, loop: true },
   'boss-kun': { name: '鲲守天门', bpm: 116, loop: true },
-  'boss-peng': { name: '鹏展巨翼', bpm: 144, loop: true },
+  'boss-peng': { name: '鹏展巨翼', bpm: 155, loop: true },
+  'boss-peng-2': { name: '鹏翼遮日', bpm: 155, loop: true },
   'boss-clear': { name: '首领告捷', bpm: 84, loop: false },
   mirage: { name: '蜃 · 藏灯', bpm: 116, loop: true },
   kun: { name: '衡天 · 鲲', bpm: 124, loop: true },
-  finalboss: { name: '鹏断律', bpm: 150, loop: true },
+  finalboss: { name: '鹏断律', bpm: 163, loop: true },
   interlude: { name: '幕间转场', bpm: 96, loop: false },
   rest: { name: '休整对白', bpm: 72, loop: true },
   fall: { name: '飞舟下坠', bpm: 72, loop: true },
@@ -149,7 +150,7 @@ export const AMBIENCE: Partial<Record<MusicId, Place>> = {
   mirage: 'amb_sea', 'boss-shen': 'amb_sea', 'boss-shen-2': 'amb_sea',
   stage3: 'amb_cloud', stage4: 'amb_cloud',
   'boss-leigong': 'amb_storm', 'boss-leigong-2': 'amb_storm',
-  kun: 'amb_heights', 'boss-kun': 'amb_heights', 'boss-peng': 'amb_heights', finalboss: 'amb_heights',
+  kun: 'amb_heights', 'boss-kun': 'amb_heights', 'boss-peng': 'amb_heights', 'boss-peng-2': 'amb_heights', finalboss: 'amb_heights',
 };
 
 export const MUSIC_IDS = Object.keys(MUSIC_MAP) as MusicId[];

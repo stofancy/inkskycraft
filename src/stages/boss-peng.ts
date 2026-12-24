@@ -7,6 +7,7 @@ import { shout } from './shouts';
 import type { G } from '../game/api';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import type { World } from '../game/world';
+import type { MusicId } from '../types';
 import type { Renderer } from '../gl/renderer';
 import type { Co } from '../core/tasks';
 import { Clock } from '../core/tasks';
@@ -63,6 +64,7 @@ class PengBattle implements BossActor {
   private lanterns:{x:number;y:number;to:number;at:number;size:number}[]=[];
   private hidden=false;
   private quiet=false;
+  private broke=false;
   /** 最后一段的血打空就停火，不等演出开始。 */
   get truce() { return this.quiet || this.stage>=3 && this.e.hp<=0; }
   /** 收场时驮上来的天城，和天光转暖到几分。 */
@@ -264,6 +266,8 @@ class PengBattle implements BossActor {
     const {w,rig}=this;
     this.winds.clear();
     this.reset();
+    // 打破这一段，配乐先断一口气，下一段正好从爆点起。
+    w.music(null,.3); this.broke=true;
     this.open=1.2; this.flash=1;
     for(const p of this.pose) { p.lift=.62; p.reach=-.3; p.fold=.12; }
     for(const g of rig.wings) g.snap=3;
@@ -273,6 +277,8 @@ class PengBattle implements BossActor {
     w.sfx('boss:cry_peng',{vol:.7});
     this.down(rig.x-120,rig.y,30); this.down(rig.x+120,rig.y,30);
   }
+  /** 换这一段的配乐：打破的从爆点直接起，拖到时间到的慢慢交叠。 */
+  private tune(id:MusicId) { this.w.music(id,this.broke ? .03 : .6); this.broke=false; }
   /** 收掉招式里临时开着的东西，下一招从干净的状态起。 */
   private reset() {
     this.glide.cut();
@@ -930,16 +936,19 @@ class PengBattle implements BossActor {
     this.armed(true);
     if(start<=1) {
       e.data.brushPace=.27;
+      w.audio.prepareMusic?.('boss-peng-2');
       yield* g.phase(e,{hp:1900,time:60,name:'鹏 · 振翅'},()=>this.phase1());
     }
     if(start<=2) {
       this.stage=2; this.reset(); this.armed(true);
+      this.tune('boss-peng-2');
       e.data.brushPace=.4;
+      w.audio.prepareMusic?.('finalboss');
       yield* g.phase(e,{hp:2700,time:72,name:'鹏 · 遮日'},()=>this.phase2());
     }
     this.stage=3; this.reset(); this.armed(true);
     e.data.brushPace=.56;
-    w.music('finalboss',.6);
+    this.tune('finalboss');
     yield* g.phase(e,{hp:2450,time:72,name:'鹏 · 断令'},()=>this.phase3());
     e.data.brushPace=.12;
     yield* this.finale();
