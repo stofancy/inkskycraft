@@ -3,17 +3,19 @@
 //       [--bot=dodge|none] [--god=0] [--power=5] [--weapon=red] [--jobs=3] [--url=http://127.0.0.1:5190/] [--js=文件]
 // 逗号分开的多段在同一个浏览器里并行拍，每段一张图。--js 导出 default 函数 (game, world, film, key)，每帧推进前执行，用来演示操作。
 // --heard=目录 另存这段时间里游戏发出的全部声音事件，交给 tools/render-mix.mjs 渲染成能听的整场混音。
+// --video=秒数 从 --from 起录一段 30 帧的无声画面（目录/首领-段.mp4），配 --heard 时声音事件也从这一刻算起，拿去给画面配声音。
 // --play 不截图，从该段一路打到首领结束，只报每段的数值。段数不齐、收不了场、飞机推不动或页面报错时返回非零。
 // WSL 里的浏览器只有软件渲染，默认改用 Windows 端的无头 Chrome 走真显卡。FILM_LOCAL=1 用本机浏览器。
 // 几个工作区同时拍时各设一个 FILM_SLOT=1..9，避免抢同一个浏览器目录。
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer-core';
 import sharp from 'sharp';
 import { captureFlags, findChrome } from './lab/environment.mjs';
 
-const CHAPTER = {SERPENT:1,SPARROW:1,PAGODA:2,MIRAGE:2,LEIGONG:3,KUN:3,PENG:3};
+const CHAPTER = {RAID:1,SERPENT:1,SPARROW:1,PAGODA:2,MIRAGE:2,LEIGONG:3,KUN:3,PENG:3};
 const args = process.argv.slice(2), opt = {};
 const [list, dir = '.shots/film'] = args.filter(a => !a.startsWith('--'));
 for (const a of args) if (a.startsWith('--')) { const [k,v = '1'] = a.slice(2).split('='); opt[k] = v; }
@@ -35,6 +37,12 @@ async function open() {
     try { return await puppeteer.connect({browserURL:'http://127.0.0.1:'+port, protocolTimeout:600000}); } catch { /* 还没起来 */ }
   }
   throw Error('Windows 端 Chrome 没有启动');
+}
+
+async function hear(page, tag) {
+  if (!opt.heard) return;
+  mkdirSync(opt.heard, {recursive:true});
+  writeFileSync(join(opt.heard, tag+'.json'), JSON.stringify(await page.evaluate(() => window.__film.heard())));
 }
 
 async function shoot(browser, {boss,phase}) {
@@ -63,6 +71,18 @@ async function shoot(browser, {boss,phase}) {
     for (const r of rows) log.push(tag+' '+JSON.stringify(r));
     errors.push(...faults);
   }
+  else if (opt.video) {
+    mkdirSync(dir, {recursive:true});
+    const file = join(dir, tag+'.mp4'), r = await page.evaluate(from => window.__film.begin(from), Number(opt.from ?? 0));
+    const ff = spawn('ffmpeg', ['-v','error','-y','-f','image2pipe','-c:v','mjpeg','-r','30','-i','-','-vf','scale=720:960','-c:v','libx264','-crf','23','-pix_fmt','yuv420p','-movflags','+faststart',file], {stdio:['pipe','inherit','inherit']});
+    for (let i=0; i<Number(opt.video)*30; i++) {
+      await page.evaluate(() => window.__film.frame());
+      if (!ff.stdin.write(Buffer.from(await page.screenshot({type:'jpeg', quality:90, optimizeForSpeed:true, clip:{x:r.x, y:r.y, width:r.w, height:r.h}})))) await once(ff.stdin,'drain');
+    }
+    ff.stdin.end(); await once(ff,'close');
+    log.push('saved '+file);
+    await hear(page, tag);
+  }
   else {
     const shots = [];
     for (const [i,t] of at.entries()) {
@@ -76,7 +96,7 @@ async function shoot(browser, {boss,phase}) {
     mkdirSync(dir, {recursive:true});
     await sharp({create:{width:cols*w, height:Math.ceil(shots.length/cols)*h, channels:3, background:'#000'}}).composite(tiles).png().toFile(file);
     log.push('saved '+file);
-    if (opt.heard) { mkdirSync(opt.heard, {recursive:true}); writeFileSync(join(opt.heard, tag+'.json'), JSON.stringify(await page.evaluate(() => window.__film.heard()))); }
+    await hear(page, tag);
   }
   if (errors.length) { log.push(tag+' 出错 '+[...new Set(errors)].slice(0,6).join(' | ')); process.exitCode = 1; }
   log.push(tag+' 共 '+(Date.now()-t0)+'ms');
@@ -139,7 +159,7 @@ function setup(o) {
     if (p.lives<3) p.lives = 3; // 量数值要打完全程，挨打次数另外记
     alive = p.alive;
   }, start:undefined,
-  ready() { for (let i=0; i<1800 && !w.bossE; i++) f.step(); f.start = w.t; from = frames/60; },
+  ready() { for (let i=0; i<1800 && !w.bossE && !w.bridge; i++) f.step(); f.start = w.t; from = frames/60; },
   async to(t) {
     if (f.start===undefined) f.ready();
     let n = 0;
@@ -149,6 +169,13 @@ function setup(o) {
     const b = w.bossE, r = g.r.playCss;
     return {r, over:!b, phase:b?.data.phase, hp:b ? Math.round(b.hp/b.maxHp*100) : 0, bullets:w.bulletCount(), hits, action:b?.data.action ?? b?.data.bodyPhase};
   },
+  async begin(t) {
+    f.ready();
+    for (let n=0; w.t-f.start < t && n<60*600; n++) { f.step(); if (n%6===0) { g.render(); await new Promise(r=>setTimeout(r,0)); } }
+    from = frames/60;
+    return g.r.playCss;
+  },
+  frame() { f.step(); f.step(); g.render(); },
   async play() {
     f.ready();
     const rows = [], faults = [], fights = [];
