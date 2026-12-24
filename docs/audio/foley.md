@@ -82,11 +82,11 @@ Versilian 录音取自 Versilian Studios LLC 的 [Versilian Community Sample Lib
 
 点睛前循环《画中沉睡》，每 2 秒一次心跳，不点眼睛就一直响。它和转场音 `paper_wake` 都用 [`tools/dragon-sleep.py`](../../tools/dragon-sleep.py) 从一首 Google Lyria 4 生成曲的开头剪出，2026-12-25 制作人选定，带 SynthID 水印。眼睛一点上，《破卷》就开始淡入，曲中 1.48 秒的全奏落在龙冲出画卷那一刻，要改动画时间得一起改。
 
-点睛到破卷的 1.48 秒对齐德沃夏克末乐章里定音鼓和铜管齐入的一拍。巡检用这段 66.34 秒的《破卷》，第二段钩船用《锁江》，弦乐三连音一路追着跑；第三段甩柱用《折山》，铜管主题一层层往上顶。两首都从同一次演奏里剪，提速 6%、音高不变，各走两遍，第二遍锣鼓更密，接口落在拍上由锣盖住。查封时先锣后琴，给落印和笔锋腾出声场。末段《逆鳞》用同一交响曲的另一段。
+点睛到破卷的 1.48 秒对齐德沃夏克末乐章里定音鼓和铜管齐入的一拍。巡检用这段 66.34 秒的《破卷》。第二段钩船用《锁江》，第三段甩柱用《折山》，剪自同一首 Google Lyria 4 生成曲的前后两半（2026-12-24 生成，带 SynthID 水印）：唢呐和圆号唱龙的主题，琵琶扫弦，大战鼓，男声齐喊。原速 140 拍，提到 160 拍，用 [`tools/dragon-loops.py`](../../tools/dragon-loops.py) 按小节剪成循环。查封时先锣后琴，给落印和笔锋腾出声场。末段《逆鳞》用同一交响曲的另一段。
 
 一段打破时旧曲 0.38 秒内收住，`paper_turn` 的鼓越滚越密，1.2 秒后一锣砸下，新一段从第一拍进来；这 1.2 秒就是换段的停顿，改停顿要一起改。打到时间到才换段的，两曲照常交叠。珠子掉出来时放 `paper_chase`，京剧锣鼓急急风催着两边去抢。下一首在上一段开打时就先下载。分段演武从对应段起乐，回到晓山时接着原先的乐句演奏。
 
-[配乐剪辑](../../tools/paper-score.py)只用实录，依赖 NumPy、SciPy 和 SoundFile。可在游戏目录运行以下命令试剪，不改动安装包。《查封令》要用旧的琴箫标题曲，先从提交 `24d4800` 取出 `public/audio/music/title.ogg`。把[署名页](../../public/audio/credits.html)《破卷》所列 Musopen 原录音存成 `allegro.ogg`，xserra 的 NACTA-3 录音解码成 `opera.wav`。命令末尾可以只写要剪的段名：`scroll`、`edict`、`hook`、`pillar`、`turn`、`chase`；提速用到 ffmpeg 的 rubberband。将 `BDrumNew_hit_v7_rr1_Sum.wav`、`HDrumL_Hit_v3_rr1_Sum.wav` 和 `gong_f.wav`（见文末 Versilian 录音库）放在同一目录。
+[配乐剪辑](../../tools/paper-score.py)只用实录，依赖 NumPy、SciPy 和 SoundFile。可在游戏目录运行以下命令试剪，不改动安装包。《查封令》要用旧的琴箫标题曲，先从提交 `24d4800` 取出 `public/audio/music/title.ogg`。把[署名页](../../public/audio/credits.html)《破卷》所列 Musopen 原录音存成 `allegro.ogg`，xserra 的 NACTA-3 录音解码成 `opera.wav`。命令末尾可以只写要剪的段名：`scroll`、`edict`、`turn`、`chase`。将 `BDrumNew_hit_v7_rr1_Sum.wav`、`HDrumL_Hit_v3_rr1_Sum.wav` 和 `gong_f.wav`（见文末 Versilian 录音库）放在同一目录。
 
 ```bash
 python3 tools/paper-score.py /tmp/recordings /tmp/instruments public/audio/music /tmp/inksky-score
