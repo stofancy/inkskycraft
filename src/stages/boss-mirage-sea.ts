@@ -84,6 +84,7 @@ export class Sea {
   ripple(x:number,y:number,power=1) {
     if(this.ripples.length>26) this.ripples.shift();
     this.ripples.push({x,y,at:this.w.t,power});
+    this.w.r.water?.drop(x,y,15+13*Math.min(2,power),4.2*Math.min(1.8,power),.18*power);
   }
 
   // ------------------------------------------------------------ 石柱、船、楼、贝

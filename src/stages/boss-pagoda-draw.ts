@@ -1,6 +1,7 @@
 // 宝塔的画法。塔身不是一张图：墙面卷成八角柱，檐瓦按每一面单独成形，位置全部来自 boss-pagoda-tower.ts 的骨架。
 import type { Renderer } from '../gl/renderer';
 import type { Relief } from '../gl/relief';
+import type { SeaLook } from '../gl/water-sim';
 import { RS } from '../gl/ribbons';
 import { PAGODA_RIVER } from '../art/bosses/pagoda';
 import { PI, clamp01, mix, smooth } from './boss-kit';
@@ -245,16 +246,21 @@ function slips(r:Renderer,b:PagodaBattle,night:Tint,t:number) {
   }
 }
 
+/** 雨夜的河：水急、浪碎，灯柱照得进去。 */
+const WATER:SeaLook={speed:78,swell:.31,dense:1.45,spread:.7,pace:1.1,quiet:.3,flow:0,depth:22,caustic:.14,clear:.9,sky:[.30,.36,.46],banks:[56,846]};
+
 export function drawPagoda(r:Renderer,b:PagodaBattle) {
   const {tower,river}=b, t=b.w.t, m=r.relief;
   const sky=.62+.9*b.flash, night:Tint=[.64*sky,.68*sky,.76*sky];
   r.arena={image:PAGODA_RIVER,t,scroll:river.travelled,opacity:b.curtain,ambient:[.42+.5*b.flash,.34+.5*b.flash,.45+.55*b.flash],
-    water:1,fog:.46,fogColor:[.46,.52,.62],windX:-26,windY:16,lamps:river.lamps,blockers:river.blockers,rings:river.rings};
+    water:1,sea:WATER,fog:.46,fogColor:[.46,.52,.62],windX:-26,windY:16,lamps:river.lamps,blockers:river.blockers,rings:river.rings};
   if(b.curtain<.05) return;
+  const stay=1-smooth((t-b.baseGone)/1.2);
+  river.stir({x:tower.bx,y:tower.by},b.shown*stay*(tower.lift>30?0:1));
+  if(r.water.enabled) m.mirror(()=>reflections(r,b,night));
   const shade=r.atlas.get('boss-pagoda-shade');
   // 塔压在水面上的影子：跳起来时脱开，倒下来前先铺到玩家头上。
   const air=clamp01(tower.lift/300), sx=tower.bx+tower.lift*.12, sy=tower.by+10+tower.lift*.1;
-  const stay=1-smooth((t-b.baseGone)/1.2);
   if(b.shown*stay>.02) r.ground.push(shade,sx,sy,0,2.9-.7*air,1.72-.4*air,0,0,0,1,1,1,b.shown*stay*(.75-.2*air));
   if(b.fall>0) {
     // 整座塔的影子从塔脚往前铺，越压越长、越压越实。塔真倒下以后就散掉。
@@ -278,7 +284,7 @@ export function drawPagoda(r:Renderer,b:PagodaBattle) {
     }
     for(const k of river.chains) chain(r,b,k,night,k.alpha*stay*smooth(b.shown/.09));
   });
-  for(const e of river.eaves) foam(r,b,e);
+  if(!r.water.enabled) for(const e of river.eaves) foam(r,b,e);
   if(t-b.crash<1.1) curtainOfWater(r,b,t-b.crash);
   const lantern=r.atlas.get('boss-pagoda-lantern');
   for(const l of b.lanterns) {
@@ -289,6 +295,31 @@ export function drawPagoda(r:Renderer,b:PagodaBattle) {
   // 箭拖着一道光，细长的一根，和雨里别的弹分得开。
   for(const q of b.w.bullets.list) if(!q.dead && q.data.volley!==undefined)
     r.ribbonTop.line(q.x-q.dx*66,q.y-q.dy*66,q.x,q.y,5,RS.Trail,1.7,.95,.3,.8);
+}
+
+/** 塔、漂檐和船在水里的倒影，从水线往下翻，由水波打碎。 */
+function reflections(r:Renderer,b:PagodaBattle,night:Tint) {
+  const m=r.relief, {tower,river}=b, t=b.w.t;
+  const stay=(1-smooth((t-b.baseGone)/1.2))*b.shown;
+  if(stay>.02 && b.fall<=0 && tower.lift<200) {
+    const wall=r.atlas.get('boss-pagoda-wall');
+    // 一层层墙往下排，窗里的灯在水里是一格格碎金。
+    let y=tower.by+76+tower.lift*.6;
+    for(const s of tower.storeys) {
+      if(s.gone<t || s.out>.3) continue;
+      const w=s.r*2.1, h=s.h*.7, lit=s.blind>0 ? .03 : s.bright*.16+s.draw*.3;
+      m.pose(tower.bx,y,0,1,[night[0]*.55,night[1]*.6,night[2]*.66],.62*stay,0);
+      m.grid(wall,0,6,3,(u,v)=>{ const pane=Math.sin(u*PI*4)**2*Math.sin(v*PI); m.point(u*.5+.06,1-v,(u-.5)*w,v*h,0,lit*pane,lit*.42*pane,lit*.08*pane); });
+      y+=h;
+    }
+    m.pose(tower.bx,y-14,0,1,[night[0]*.8,night[1]*.72,night[2]*.56],.36*stay,0);
+    m.grid(r.atlas.get('boss-pagoda-lamp'),0,1,1,(u,v)=>m.point(u,1-v,(u-.5)*130,v*110,0,.7*b.beam,.42*b.beam,.14*b.beam));
+  }
+  for(const e of river.eaves) if(e.state!=='fly') {
+    const hp=Math.max(1,e.hp), a=LEFT[hp], z=RIGHT[hp], w=e.size*3.35, h=e.size*1.1;
+    m.pose(e.x,e.y+e.size*.62,e.angle,1,[night[0]*.8,night[1]*.85,night[2]*.9],.6*(1-e.sunk)*b.curtain,0);
+    m.grid(r.atlas.get('boss-pagoda-eave'),0,1,1,(u,v)=>{ const p=mix(a,z,u); m.point(p,1-v,(p-(a+z)/2)*w,v*h,0); });
+  }
 }
 
 /** 塔砸下来掀起的两道水墙，从塔身往外推，边推边碎。 */
