@@ -1,6 +1,6 @@
 # 飞行与救援拟音来源
 
-[成品目录](../../public/audio/sfx/organic/)共有 102 组、186 个 Ogg Vorbis 文件，以现场拟音、真实乐器和 CC0 音效录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
+[成品目录](../../public/audio/sfx/organic/)共有 101 组、186 个 Ogg Vorbis 文件，以现场拟音、真实乐器和 CC0 音效录音为声源，使用 44.1 kHz 单声道，左右位置留给游戏控制。下表只涵盖这个目录，配乐另见[游戏署名页](../../public/audio/credits.html)。
 
 ## 剪辑和播放
 

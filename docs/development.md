@@ -97,6 +97,20 @@ npm run lab -- test mix audio
 - 只改音量、配乐或采样时，运行 `npm run lab -- remix "$RUN/record-lifeline"`，复用旧 JPEG 和事件序列，在新目录输出视频。动作、时点或事件变化后需要重新录制。
 - 透明分镜批量切帧可运行 `npm run lab -- slice ./原图 --grid 4x4 --size 256 --fps 12 --anchor bottom --keep-going`。也可列举多个 PNG 文件。仅读取指定目录第一层。可传 `--split grid`、`--count 12` 或 `--mode pingpong`。逐张检查输出目录的 `aligned/sheet.png`、`sheet.json`、独立帧、锚点抖动与首尾差异。原图、游戏素材都不会被覆盖。
 
+## 让人听、让人看、让人挑
+
+配音、音效、美术有几个版本要挑，或自己判断不准时，开一页本机验收网页。已经能在游戏里体验到的直接玩；一两句话说得清的直接说。
+
+```
+npm run audition -- 目录或清单.json [端口，默认 5230]
+```
+
+- 目录里的文件按「组名__版本」命名就会自动分组，音频、图片、视频都行。要写标题和说明，就放一份 `audition.json`，格式见 [`tools/audition.mjs`](../tools/audition.mjs) 开头。
+- 网页可以盲听、对比旧版、选「就用它」或「不行」、写意见，选择随手存进同目录的 `verdict.json`。只监听本机地址。
+- 最该先定的放最前面，并写明只看前几组够不够。
+
+首领战的整场声音这样取：`node tools/film.mjs KUN:3 输出目录 --heard=输出目录` 记下这段战斗发出的声音，再用 `node tools/render-mix.mjs` 渲染成能听的混音。
+
 ## 本地出包
 
 ```bash
