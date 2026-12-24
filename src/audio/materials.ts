@@ -1,5 +1,5 @@
 // 长曲在切换时流式播放，短音和角色语音共用解码缓存。
-import type { MusicId, Sfx } from '../types';
+import type { Mood, MusicId, Sfx } from '../types';
 import { SHOUTS, type ShoutId } from '../stages/shouts';
 
 interface Track { name: string; bpm: number; loop: boolean; dawnInterlude?: boolean }
@@ -151,6 +151,9 @@ export const AMBIENCE: Partial<Record<MusicId, Place>> = {
   'boss-leigong': 'amb_storm', 'boss-leigong-2': 'amb_storm',
   kun: 'amb_heights', 'boss-kun': 'amb_heights', 'boss-peng': 'amb_heights', finalboss: 'amb_heights',
 };
+
+/** 灯河两种局势下配乐和河水声的音量。平淡时配乐收 3.5 分贝、河水抬 6 分贝。 */
+export const MOODS: Record<Mood, { music: number; place: number }> = { calm: { music: .67, place: 2 }, full: { music: 1, place: 1 } };
 
 export const MUSIC_IDS = Object.keys(MUSIC_MAP) as MusicId[];
 export const SFX_IDS = Object.keys(EFFECTS) as Effect[];

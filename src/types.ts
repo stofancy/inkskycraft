@@ -334,6 +334,9 @@ export type MusicId =
   | 'interlude' | 'rest' | 'fall' | 'warning'
   | 'clear' | 'gameover' | 'ending';
 
+/** 配乐跟着局势走：平淡时收一点、让出河水，高点回满。 */
+export type Mood = 'calm' | 'full';
+
 export interface BeatInfo {
   /** 当前小节内的拍位置（整数拍 + 小数）。 */
   beat: number;
@@ -359,6 +362,8 @@ export interface GameAudio {
   music(id: MusicId | null, fadeSec?: number): void;
   /** 提前下载下一首，切过去时第一拍不迟到。 */
   prepareMusic?(id: MusicId): void;
+  /** 换局势。目前只有灯河的配乐会变。 */
+  mood?(mood: Mood): void;
   setMusicPaused(paused: boolean): void;
   /** 一笔（子弹时间）强度 0..1：收暗战场声，保留乐队和前景动作。 */
   setSlowmo(amount: number): void;

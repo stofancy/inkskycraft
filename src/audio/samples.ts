@@ -1,8 +1,8 @@
-import { AMBIENCE, EFFECTS, MUSIC_MAP, MUSIC_MATERIALS, SFX_MATERIALS, TAKE_IDS, VOICE_EVENTS, type Effect, type Place } from './materials';
+import { AMBIENCE, EFFECTS, MOODS, MUSIC_MAP, MUSIC_MATERIALS, SFX_MATERIALS, TAKE_IDS, VOICE_EVENTS, type Effect, type Place } from './materials';
 import { focusCue, type Graph } from './engine';
 import { SoundDirector, SWELL, yieldTo } from './sfx';
 import { DialogueVoice } from './dialogue-voice';
-import type { DialogueVoiceState, MusicId, Sfx, SoundOptions } from '../types';
+import type { DialogueVoiceState, Mood, MusicId, Sfx, SoundOptions } from '../types';
 import { publicURL } from '../core/assets';
 
 interface Deck {
@@ -20,12 +20,12 @@ const TRIM_FADE = .065;
 
 // 每四分之一段取一次正弦。两首曲子的总能量在交接时接近平稳，切歌中途再切也能接住当前音量。
 const FADE = [0, .382683, .707107, .92388, 1];
-function fadeDeck(gain: AudioParam, enter: boolean, t: number, duration: number) {
+function fadeDeck(gain: AudioParam, to: number, t: number, duration: number) {
   const from = gain.value;
   gain.cancelScheduledValues(t);
   gain.setValueAtTime(from, t);
   for (let step = 1; step <= 4; step++) {
-    const level = enter ? from + (1 - from) * FADE[step] : from * FADE[4 - step];
+    const level = to > from ? from + (to - from) * FADE[step] : to + (from - to) * FADE[4 - step];
     gain.linearRampToValueAtTime(level, t + duration * step / 4);
   }
 }
@@ -47,6 +47,7 @@ export class SampleAudio {
   private brush?: { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; pressure: number };
   private ambience?: { clip: Place; src: AudioBufferSourceNode; gain: GainNode };
   private place?: Place;
+  private tone: Mood = 'full';
   private oars?: { src: AudioBufferSourceNode; gain: GainNode };
   private sequence: Record<string, number> = {};
   private lastVoice = -10;
@@ -175,6 +176,20 @@ export class SampleAudio {
 
   get playing() { return this.track; }
 
+  private get level() { return MOODS[this.track?.id === 'stage2' ? this.tone : 'full']; }
+
+  mood(tone: Mood) {
+    if (tone === this.tone) return;
+    this.tone = tone;
+    if (this.track?.id !== 'stage2') return;
+    const { gain } = this.track.deck.gain, t = this.G.ctx.currentTime, { music, place } = this.level;
+    // 进得快，退得慢。刚进关时配乐还没起来，也按快的走。
+    const fade = music > gain.value ? 1.4 : 5;
+    fadeDeck(gain, music, t, fade);
+    this.ambience?.gain.gain.setTargetAtTime(place, t, fade / 3);
+    this.record('mood:' + tone, 'mood:' + tone);
+  }
+
   /** 风声、水声循环垫在战斗底下，喊话时和战斗声一起让开。暂停时收住。 */
   private setAmbience(clip: Place | undefined) {
     if (this.ambience?.clip === clip) return;
@@ -190,7 +205,7 @@ export class SampleAudio {
     src.buffer = b;
     src.loop = true;
     gain.gain.value = 0;
-    gain.gain.setTargetAtTime(1, t, .6);
+    gain.gain.setTargetAtTime(this.level.place, t, .6);
     src.connect(gain).connect(this.G.combatFocus);
     src.onended = () => { src.disconnect(); gain.disconnect(); };
     src.start();
@@ -208,7 +223,7 @@ export class SampleAudio {
     // 首领登场前收掉配乐，人还在原地，风声水声接着响。
     if (id) this.place = AMBIENCE[id];
     this.setAmbience(this.place);
-    if (id === 'title') this.stopVoice();
+    if (id === 'title') { this.stopVoice(); this.tone = 'full'; }
     // 提前离开「循声寻舟」时收住水声，即使尾声配乐还没加载完。
     if (this.oars && id !== 'ending') {
       const t = this.G.ctx.currentTime;
@@ -249,16 +264,18 @@ export class SampleAudio {
     this.pending = undefined;
     this.track = next;
     if (old && old !== next?.deck) {
-      fadeDeck(old.gain.gain, false, t, dur);
+      fadeDeck(old.gain.gain, 0, t, dur);
       old.stopTimer = window.setTimeout(() => {
         old.stopTimer = undefined;
         if (this.track?.deck !== old) old.el.pause();
         this.releaseIdleDecks();
       }, (dur + .1) * 1000);
     }
+    // 换曲时人还在河上，河水声不断，只回到这首曲子该有的音量。
+    this.ambience?.gain.gain.setTargetAtTime(this.level.place, t, dur / 3);
     if (!next) return;
     const { deck, id } = next;
-    fadeDeck(deck.gain.gain, true, t, dur);
+    fadeDeck(deck.gain.gain, this.level.music, t, dur);
     this.resumeMusic();
     this.record('music:' + id, 'music:' + id);
   }

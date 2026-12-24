@@ -141,7 +141,7 @@ function setup(o) {
   }
   // 声音按画面时间记，顿帧和慢动作也算在内。
   const sounds = [], stamp = () => frames/60;
-  for (const [name,id] of [['sfx'],['music','@music']]) {
+  for (const [name,id] of [['sfx'],['music','@music'],['mood','@mood']]) {
     const real = w.audio[name].bind(w.audio);
     w.audio[name] = (...a) => { sounds.push(id ? {t:stamp(), id, args:a} : {t:stamp(), id:a[0], opts:a[1]}); return real(...a); };
   }

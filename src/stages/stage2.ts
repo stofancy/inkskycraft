@@ -1,4 +1,5 @@
 import type { Co, G } from '../game/api';
+import type { Mood } from '../types';
 import type { Enemy } from '../game/enemy';
 import type { StageDef } from './types';
 import { lanternRank, lockOn, STAGE2_ENEMIES } from './stage2_enemies';
@@ -56,6 +57,9 @@ const river:Encounter[][]=[
   ],
 ];
 export const STAGE2_ENCOUNTERS=river.flatMap((waves,c)=>waves.map(w=>({...w,chapter:chapters[c]})));
+
+// 每场的配乐，# 是高点：领队带阵、救船、船工还击和第四章的潮头。其余场次收一点，听得见河水。
+const peaks=['--###---','--###---','--###---','---#--#-'];
 
 function entry(formation:Formation,i:number,count:number,side:number){
   const lane=450+side*160;
@@ -128,6 +132,8 @@ export const STAGE2:StageDef={
   content:{baselineBodies:380,normalBodies:STAGE2_ENCOUNTERS.reduce((sum,w)=>sum+w.bodies,0),
     baselineTypes:4,enemyTypes:Object.keys(STAGE2_ENEMIES),encounters:STAGE2_ENCOUNTERS.length,chapters},
   *script(g:G):Co {
+    let mood:Mood='calm';
+    g.mood(mood);
     if(!g.seekingCheckpoint){g.card(this.title,this.subtitle);yield* g.wait(2.3);}
     let index=0;
     const route:Passage={side:-1,path:g.chapterPath.lane??'open',start:0,time:0,hover:0,held:0,picked:0};
@@ -146,7 +152,9 @@ export const STAGE2:StageDef={
       let bank=c%2 ? 1 : -1;
       for(let i=0;i<river[c].length;i++,index++){
         if(!g.checkpoint(waveCheckpoint(index*2)) && !g.checkpoint(waveCheckpoint(index*2+1)))continue;
-        const w=river[c][i];
+        const w=river[c][i], next:Mood=peaks[c][i]==='#' ? 'full' : 'calm';
+        if(next==='full' && mood==='calm') g.sfx('warning',{vol:.5});
+        g.mood(mood=next);
         // 救援发生在本段第 4 场。练后面的波次时只重建仍在场的船，不重发奖励。
         const saved=g.chapterPath.escort;
         if(i>=4 && saved?.stretch===c){
@@ -185,12 +193,13 @@ export const STAGE2:StageDef={
         else if('chase' in w) yield* chase(g,w,escort);
         else yield* riverEncounter(g,w,i%2 ? -bank : bank,i===4 ? escort : undefined,i===5 ? openBank : undefined);
         if(i===5 && !('haul' in w)) escort=undefined;
-        if(i===4 && c<3) yield* g.growthChoice(c+1);
+        if(i===4 && c<3){g.mood(mood='calm');yield* g.growthChoice(c+1);}
         const behind=g.player.power<Math.min(8,c+6);
         if(i===1 || i===4 || i===6) g.drop(behind?'p':'medal',450+(i%3-1)*180,240);
         if(i===5) g.drop(behind?'weapon':g.player.ink<.5?'ink':'medal',450,260);
       }
       if(!g.seekingCheckpoint){
+        g.mood(mood='calm');
         if(c!==3) yield* g.waitClear(3);
         yield* retreat(g,.65);
       }

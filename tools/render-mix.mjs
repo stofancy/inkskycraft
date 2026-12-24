@@ -1,5 +1,5 @@
 // CHROME_PATH=... node tools/render-mix.mjs 事件.json 输出.wav http://127.0.0.1:15745/
-// 输入为 {duration,events:[{t,id,opts?}, ...]}，时间单位为秒。@music、@slow、@brush
+// 输入为 {duration,events:[{t,id,opts?}, ...]}，时间单位为秒。@music、@mood、@slow、@brush
 // 的 args 是对应游戏调用的参数。@music 可带 offset，指定这次切入录音的播放位置。
 // media.mjs 加 --tail 时预留最长录音「循声寻舟」及淡出的空间，按实际响起的片段裁切。
 import { readFile, writeFile } from 'node:fs/promises';
@@ -65,7 +65,7 @@ try {
   });
   const stats = await page.evaluate(async ({ frames, rate, events }) => {
     const { createAudio } = await import('/src/audio/index.ts');
-    const { MUSIC_MAP, MUSIC_MATERIALS, EFFECTS, VOICE_EVENTS } = await import('/src/audio/materials.ts');
+    const { MOODS, MUSIC_MAP, MUSIC_MATERIALS, EFFECTS, VOICE_EVENTS } = await import('/src/audio/materials.ts');
     const { publicURL } = await import('/src/core/assets.ts');
     const tracks = new Set();
     const requested = {}, heard = {};
@@ -79,6 +79,9 @@ try {
           if (args.length > 2 || (args[1] != null && !Number.isFinite(args[1]))) bad();
           if (e.offset != null && (!args[0] || !Number.isFinite(e.offset) || e.offset < 0)) bad();
           if (args[0]) tracks.add(args[0]);
+          break;
+        case '@mood':
+          if (!Object.hasOwn(MOODS, args[0]) || args.length > 1) bad();
           break;
         case '@slow':
           if (args.length !== 1 || !Number.isFinite(args[0])) bad();
@@ -189,6 +192,7 @@ try {
     function dispatch(e) {
       switch (e.id) {
         case '@music': return music(e);
+        case '@mood': return audio.mood(...e.args);
         case '@slow': return audio.setSlowmo(...e.args);
         case '@brush': return audio.setBrushLoop(...e.args);
         default: return audio.sfx(e.id, e.opts ?? undefined);

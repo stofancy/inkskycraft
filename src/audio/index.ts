@@ -1,4 +1,4 @@
-import type { GameAudio, MusicId } from '../types';
+import type { GameAudio, Mood, MusicId } from '../types';
 import { DEFAULT_SETTINGS } from '../types';
 import { buildGraph, updateFocus, type Graph } from './engine';
 import { MUSIC_MAP } from './materials';
@@ -10,6 +10,7 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
   let samples: SampleAudio | null = null;
   let loading: Promise<void> | undefined;
   let pending: { id: MusicId | null; fade: number } | null = null;
+  let mood: Mood = 'full';
   let musicPaused = false;
   let { masterVol, musicVol, sfxVol, voiceEnabled } = DEFAULT_SETTINGS;
   let slow = 0;
@@ -56,6 +57,7 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
       window.addEventListener('pageshow', resume);
       if (document.hidden) pause();
       else resume();
+      samples.mood(mood);
       if (pending) samples.music(pending.id, pending.fade);
       if (musicPaused) samples.pauseMusic();
       pending = null;
@@ -72,6 +74,10 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
       else samples.music(id, fade);
     },
     prepareMusic(id) { samples?.prepareMusic(id); },
+    mood(next) {
+      mood = next;
+      samples?.mood(next);
+    },
     setMusicPaused(paused) {
       // 暂停菜单可继续发声。切回标签页、再次解锁音频都要保留菜单的暂停状态。
       musicPaused = paused;

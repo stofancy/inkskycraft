@@ -13,7 +13,7 @@ import { workshopFrame } from '../art/workshop';
 import { RS } from '../gl/ribbons';
 import type { Renderer } from '../gl/renderer';
 import { SHEETED } from '../art/sprites_ch1_art';
-import { PLAY_H, PLAY_W, type DamageSource, type DialogueActor, type GameAudio, type GameUI, type HudState, type MusicId, type Sfx, type SoundOptions } from '../types';
+import { PLAY_H, PLAY_W, type DamageSource, type DialogueActor, type GameAudio, type GameUI, type HudState, type Mood, type MusicId, type Sfx, type SoundOptions } from '../types';
 import type { BossOpts, ChallengeOpts, ExplosionPalette, ForceOpts, G, Laser, LaserOpts, PhaseOpts } from './api';
 import { rescueTrial, type InkTrial, type Rescue } from './ink-trial';
 import { BridgeRaid } from './bridge-raid';
@@ -1366,6 +1366,7 @@ export class World implements G {
 
   bgFlash(amount: number): void { this.bgFlashAmt = Math.max(this.bgFlashAmt, amount); }
   music(id: MusicId | null, fade?: number): void { this.audio.music(id, fade); }
+  mood(mood: Mood): void { this.audio.mood?.(mood); }
   sfx(id: Sfx, opts?: SoundOptions): void { this.audio.sfx(id, opts); }
   card(title: string, subtitle: string): void { this.ui.stageCard(this.stageIndex, title, subtitle); }
   caption(speaker: string, text: string, duration = 3.5): void { this.ui.caption(speaker, text, duration); this.murmur(speaker, text); }
