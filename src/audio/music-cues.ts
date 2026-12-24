@@ -98,9 +98,9 @@ export const MUSIC_CUES = {
     "name": "第三章风暴云海、雷公执法，师兄在前，向雷暴飞行"
   },
   "boss-leigong": {
-    "bpm": 126,
+    "bpm": 131.35,
     "loop": true,
-    "seconds": 150,
+    "seconds": 152,
     "name": "雷公第一段，师兄执法，压迫而正面的对决"
   },
   "boss-leigong-2": {
