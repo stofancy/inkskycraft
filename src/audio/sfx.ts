@@ -165,7 +165,7 @@ export const yieldTo: Partial<Record<Effect, Effect[]>> = {
 };
 
 /** 蓄力录音从开头到最响处的秒数。换录音要重量一遍。 */
-export const SWELL: Partial<Record<Clip, number>> = { suction: 1.02, laser_charge: .82, thunder_charge: 1.04 };
+export const SWELL: Partial<Record<Clip, number>> = { suction: 1, laser_charge: .82, thunder_charge: 1 };
 
 export class SoundDirector {
   private heard = new Map<string, number>();

@@ -83,7 +83,7 @@ export const TAKES = {
   paper_roar: 1, paper_stream: 1, paper_fold: 1, paper_gift: 1,
   paper_wind: 1, paper_open: 2, paper_grab: 1, paper_hook: 1, paper_cut: 2, paper_stamp: 1, paper_burn: 1, paper_turn: 1, paper_chase: 1,
   metamorph_dive: 1, metamorph_wings: 1, ending_oars: 1,
-  // 战斗实录，剪辑见 tools/battle-foley.py
+  // 首领与战斗
   thunder: 3, thunder_strike: 1, quake: 1, phoenix: 1, dragon: 1, thunder_charge: 1, cannon: 2, fire_breath: 2, fire_burst: 2, cry_sparrow: 2, cry_shen: 2, cry_leigong: 2, cry_kun: 2,
   cry_peng: 2, bell_toll: 1, chain_shoot: 2, arrows: 2, gale: 2, wave: 2, heavy_swing: 2, metal_slam: 2, suction: 1, collapse: 2,
   water: 2, roar: 1, plank: 1, rush: 1, roll: 1, seal: 1, warning: 1, safe: 3, counter_success: 1,
@@ -140,12 +140,16 @@ export const EFFECTS: Record<Effect, Clip> = {
 };
 
 /** 战场上一直在的风和水。配乐一换就知道飞到了哪里，环境声跟着换。没写的场合不放。 */
-export type Place = 'amb_mountain' | 'amb_river' | 'amb_cloud';
+export type Place = 'amb_mountain' | 'amb_river' | 'amb_lantern' | 'amb_sea' | 'amb_storm' | 'amb_cloud' | 'amb_heights';
 export const AMBIENCE: Partial<Record<MusicId, Place>> = {
-  stage1: 'amb_mountain', stage1b: 'amb_mountain', raid: 'amb_mountain', paper: 'amb_mountain', 'paper-hook': 'amb_mountain', 'paper-pillar': 'amb_mountain', ashes: 'amb_mountain', boss: 'amb_mountain', 'boss-tongque-2': 'amb_mountain',
-  stage2: 'amb_river', 'boss-zhilong': 'amb_river', race: 'amb_river', mirage: 'amb_river', 'boss-shen': 'amb_river', 'boss-shen-2': 'amb_river',
-  stage3: 'amb_cloud', stage4: 'amb_cloud', 'boss-leigong': 'amb_cloud', 'boss-leigong-2': 'amb_cloud',
-  kun: 'amb_cloud', 'boss-kun': 'amb_cloud', 'boss-peng': 'amb_cloud', finalboss: 'amb_cloud',
+  title: 'amb_mountain', stage1: 'amb_mountain', stage1b: 'amb_mountain', raid: 'amb_mountain', paper: 'amb_mountain', 'paper-hook': 'amb_mountain', 'paper-pillar': 'amb_mountain', ashes: 'amb_mountain',
+  boss: 'amb_mountain', 'boss-tongque-2': 'amb_mountain', 'boss-clear': 'amb_mountain',
+  stage2: 'amb_river', 'boss-zhilong': 'amb_river', ending: 'amb_river',
+  race: 'amb_lantern',
+  mirage: 'amb_sea', 'boss-shen': 'amb_sea', 'boss-shen-2': 'amb_sea',
+  stage3: 'amb_cloud', stage4: 'amb_cloud',
+  'boss-leigong': 'amb_storm', 'boss-leigong-2': 'amb_storm',
+  kun: 'amb_heights', 'boss-kun': 'amb_heights', 'boss-peng': 'amb_heights', finalboss: 'amb_heights',
 };
 
 export const MUSIC_IDS = Object.keys(MUSIC_MAP) as MusicId[];
