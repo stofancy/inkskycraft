@@ -22,9 +22,10 @@ function publish(path: string): boolean {
   return !/^art\/(companions|enemies|player)\/.+\/sheet\.json$/.test(path);
 }
 
-// 图片和字体的地址带指纹，脚本也是，浏览器存一年都不会过期。其余文件照旧每次核对。
+// 图片和字体的地址带指纹，脚本也是，浏览器存一年都不会过期。音频地址不变，存一天。其余文件照旧每次核对。
 const HEADERS = ['/js/*', '/art/*.avif', '/art/*.webp', '/art/*.png', '/fonts/*.woff2']
-  .map(path => path + '\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n').join('');
+  .map(path => path + '\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n').join('')
+  + '/audio/*.ogg\n  ! Cache-Control\n  Cache-Control: public, max-age=86400\n';
 
 export default defineConfig(async ({ command }) => {
   const packed = command === 'build' ? await packArt(join(import.meta.dirname, 'public'), publish) : undefined;
