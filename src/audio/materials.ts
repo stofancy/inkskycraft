@@ -13,7 +13,7 @@ export const MUSIC_MAP: Record<MusicId, Track> = {
   edict: { name: '查封令', bpm: 90, loop: true, dawnInterlude: true },
   ashes: { name: '逆鳞 · 纸龙失控', bpm: 144, loop: true, dawnInterlude: true },
   raid: { name: '吞桥兽', bpm: 132, loop: true, dawnInterlude: true },
-  race: { name: '百灯竞渡', bpm: 167, loop: false },
+  race: { name: '百灯竞渡', bpm: 160, loop: false },
   stage2: { name: '灯河还名', bpm: 130, loop: true },
   stage3: { name: '云垣断律', bpm: 132, loop: true },
   stage4: { name: '天门航道', bpm: 108, loop: true },
