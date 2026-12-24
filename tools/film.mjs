@@ -70,6 +70,7 @@ async function shoot(browser, {boss,phase}) {
     const {rows, faults} = await page.evaluate(() => window.__film.play());
     for (const r of rows) log.push(tag+' '+JSON.stringify(r));
     errors.push(...faults);
+    await hear(page, tag);
   }
   else if (opt.video) {
     mkdirSync(dir, {recursive:true});

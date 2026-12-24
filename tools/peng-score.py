@@ -61,7 +61,7 @@ def burst(a, d, at, big):
         t, gap = at-1.3, .13
         while t < at-.05: hit(d,t,'HDrumL',-19+9*(t-at+1.3)/1.3,1); t += gap; gap = max(.07,gap*.93)
     n = min(len(a),tick(at+3.2)); k = tick(at)
-    a[k:n] *= np.interp(np.arange(n-k),[0,tick(1.2),n-k],[level(2.4),level(1.5),1])[:,None]
+    a[k:n] *= np.interp(np.arange(n-k),[0,tick(1.2),n-k],[level(2.4+max(0,big)*.7),level(1.5+max(0,big)*.4),1])[:,None]
     hit(d,at,'BDrumNew',-2.5+big,2.7); hit(d,at+.012,'HDrumL',-6+big,1.5); hit(d,at,'gong',-7+big,5); hit(d,at,'cymbal',-12+big,3)
 
 def score(name, parts, bursts, accents, tempo=1, drive=0):
@@ -101,4 +101,4 @@ if __name__ == '__main__':
     B = GRID
     score('boss-peng',[(B[0],B[160])],[(B[0],0),(B[88],0)],bars(16,88,8)+bars(96,160,8),drive=-2)
     score('boss-peng-2',[(B[88],B[240])],[(B[88],1),(B[165],0)],bars(92,160,4)+bars(180,236,8))
-    score('finalboss',[(B[240],B[324]),(B[88],B[160])],[(B[240],5),(B[280],1),(B[88],3)],bars(244,280,4)+bars(284,324,4)+bars(92,160,4),tempo=1.05,drive=1)
+    score('finalboss',[(B[240],B[324]),(B[88],B[160])],[(B[240],7),(B[280],2),(B[88],3)],bars(244,280,4)+bars(284,324,4)+bars(92,160,4),tempo=1.05,drive=1)
