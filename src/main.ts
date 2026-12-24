@@ -79,14 +79,19 @@ async function boot(): Promise<void> {
     onMenuSound: (k: 'move' | 'ok' | 'back') => game?.onMenuSound(k),
   };
   ui.mount(uiRoot, events);
-  const touch = navigator.maxTouchPoints > 0 ? new TouchControls(uiRoot.querySelector('.ik')!, input) : null;
+  const touch = navigator.maxTouchPoints > 0 ? new TouchControls(uiRoot.querySelector('.ik')!, input, q.get('stick') === '1') : null;
   if (touch) r.playInsets = (w, h) => touch.layout(w, h);
-  const layout = () => ui.layout(r.playCss, { w: window.innerWidth, h: window.innerHeight - (touch?.bottom ?? 0) });
+  const layout = () => {
+    ui.layout(r.playCss, { w: window.innerWidth, h: window.innerHeight - (touch?.bottom ?? 0) });
+    touch?.place(r.playCss, window.innerHeight);
+  };
   let redraw = true;
   r.onResize = () => { layout(); redraw = true; };
 
   const unlock = () => { audio.init().catch((e) => console.warn('音频初始化失败', e)); };
   input.onFirstGesture = unlock;
+  // 手机浏览器只在手指抬起时放行声音，按下那一刻解锁会被拒绝。
+  if (touch) window.addEventListener('touchend', unlock);
   if (q.has('stage')) unlock();
 
   const extraSprites = import.meta.env.MODE !== 'offline' && q.get('pipeline') === '1' ? (await import('./art/sprites_pipeline')).PIPELINE_SPRITES : undefined;
@@ -134,6 +139,7 @@ async function boot(): Promise<void> {
   // 指针直接落在画面上，键盘和手柄沿战机轨迹落笔。
   const brush = game.world.brush;
   canvas.style.touchAction = 'none';
+  canvas.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
   const point = (e: PointerEvent): [number, number] => {
     const { x, y, w, h } = r.playCss;
     return [(e.clientX - x) * 900 / w, (e.clientY - y) * 1200 / h];

@@ -147,11 +147,11 @@ function titleArt(paper: boolean): string {
 const KEYS: [string, string, string][] = [
   ['移动', 'WASD / 方向键', '左摇杆 / 十字键'],
   ['射击', 'Z / J', 'A（南）'],
-  ['泼墨', 'X / K', 'B（东）'],
-  ['一笔', 'C / L', 'X（西） / RT'],
-  ['护身', 'E', 'L3'],
+  ['泼墨', 'X / K', 'B（东） / RB'],
+  ['一笔', 'C / L', '右摇杆 / RT 描圈'],
+  ['护身', 'E', 'X（西） / L3'],
   ['闪避', 'Shift / R', 'LB'],
-  ['主动技', 'T Y G H B', '—'],
+  ['绝技', 'T Y G H B', 'R3 依次放'],
   ['集中', '按住空格', 'LT'],
   ['换色', 'V / Tab / 1-3', 'Y（北）'],
   ['暂停', 'Esc / P', 'Start'],
@@ -446,9 +446,9 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       R.wseal.setAttribute('aria-label', GRAZE_ART[s.weapon] + ' · 擦弹金羽 ' + feathers + ' / 3');
     }
     toggle('feather', R.switchKey, 'lit', !!s.grazeReady);
-    const brushHint = device === 'touch' ? '滑动左侧摇杆，在战场画墨' : device === 'gamepad' ? '按住 RT 用摇杆运笔' : '鼠标拖画或 C + 方向键';
+    const brushHint = device === 'touch' ? '左手滑动飞行，在战场画墨' : device === 'gamepad' ? '推右摇杆画墨，按住 RT 描圈' : '鼠标拖画或 C + 方向键';
     const guard = s.activeMoves?.moves.find(m => m.id === 'guard');
-    const guardKey = device === 'touch' ? '点按' : device === 'gamepad' ? 'L3' : 'E';
+    const guardKey = device === 'touch' ? '点按' : device === 'gamepad' ? 'X' : 'E';
     const hint = s.activeMoves?.guardPending ? '护身 · 等待普通弹' :
       s.guardInRange ? guardKey + (s.guardRefund ? ' 护身 · 反弹返墨' : ' 护身 · 反弹身边敌弹') :
       guard && guard.cooldown > 0 ? '护身冷却 ' + (Math.ceil(guard.cooldown * 10) / 10).toFixed(1) + ' 秒' :
@@ -545,6 +545,8 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
         }
         const isActive = sk.active > 0;
         const label = isActive ? `${Math.ceil(sk.active)}s` : sk.value ?? (sk.cooldown > 0 ? `${Math.ceil(sk.cooldown)}s` : '就绪');
+        const cap = device === 'keyboard' ? sk.key : device === 'gamepad' && sk.next ? 'R3' : '';
+        if (node.key !== cap) { node.key = cap; const kbd = node.el.firstElementChild as HTMLElement; kbd.textContent = cap; kbd.hidden = !cap; }
         if (node.name.textContent !== sk.name) node.name.textContent = sk.name;
         if (node.text !== label) { node.text = label; node.state.textContent = label; }
         if (node.ready !== sk.ready) { node.ready = sk.ready; node.el.classList.toggle('ready', sk.ready); }
@@ -558,7 +560,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     const directDash = !active?.quickId && device === 'keyboard' && !s.bombBlocked && !s.casting;
     const quick = active?.moves.find(m => m.id === (directDash ? 'dash' : active.quickId));
     if (device === 'touch') (touchMoves ??= bindTouchMoves(ik))?.(s, cue, quick, guard);
-    const key = device === 'gamepad' ? 'R3' : device === 'touch' ? '招' : directDash ? 'Q' : 'F';
+    const key = device === 'gamepad' ? 'X' : device === 'touch' ? '招' : directDash ? 'Q' : 'F';
     if (s.paperDecoy === 'active') {
       const shortcut = s.guardInRange ? guardKey : quick?.available && quick.id !== 'guard' ? key : '';
       setText('decoyLabel', device !== 'touch' && shortcut ? shortcut + ' 免墨' : compact ? '一招免墨' : '下一招免墨');
@@ -1458,12 +1460,12 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     const m = selectedMove();
     if (device === 'touch') return m
       ? `点「${m.name.slice(-2)}」，${m.effect}。耗墨 ${Math.round(m.cost * 100)}%，冷却 ${m.cooldown} 秒。点此换招。`
-      : '摇杆输入方向后点「招式」。点本行可改成单键出招。';
-    const key = device === 'gamepad' ? 'R3' : 'F / U';
+      : '左手依次划出方向后点「招式」。点本行可改成单键出招。';
+    const key = device === 'gamepad' ? 'X' : 'F / U';
     return m
       ? `${key} · ${m.effect} · ${Math.round(m.cost * 100)}% 墨 · ${m.cooldown} 秒`
       : device === 'keyboard' ? 'Q 或 5 沿方向追击，4 破阵，6 合击，7 反击。左右切换可将 F / U 固定为一招。'
-      : `方向指令后按 ${key}。左右切换可固定一招，移动时也能直接使出。`;
+      : `按 ${key} 出破阵，弹到身边时改为护身反弹。先输方向指令可出别的招。左右切换可固定一招。`;
   }
 
   // 暂停、设置、说明共用。切换输入设备时保留正在阅读的页和单键选择。
@@ -1495,17 +1497,18 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     if (how) {
       const fire = settings.autoFire ? '有敌人时自动射击' : '按住「射击」连续开火';
       const guide = [
-        ['飞行', '左下滑动，松手停下'], ['射击', fire], ['一笔', '右手在战场拖画，松手落笔'],
-        ['集中', '按住慢飞，满三羽时点按回击'], ['护身', '显示「可反击」时点，接到才耗墨'], ['换色', '主炮和泼墨一起切换'],
+        ['飞行', '左下滑动，战机跟着手指走'], ['闪避', '往刚才滑的方向冲，途中不会中弹'], ['射击', fire], ['一笔', '右手在战场拖画，松手落笔'],
+        ['集中', '按住慢飞，满三羽时点按回击'], ['护身', '弹到身边时「招式」键变成护身，接到才耗墨'], ['绝技', '每点一次放一个，键上写着下一个'], ['换色', '主炮和泼墨一起切换'],
         ['泼墨', '耗一发清弹，中弹即点自救'], [selectedMove()?.name.slice(-2) ?? '招式', selectedMove() ? '轻点出招，在暂停页换招' : '按方向指令后点按出招'],
       ];
       how.innerHTML = touch
         ? guide.map(([a, k]) => `<div class="a">${a}</div><div class="k">${k}</div>`).join('')
         : '<div class="hh">动作</div><div class="hh">键鼠</div><div class="hh">手柄</div>' +
-          KEYS.filter(([a]) => a !== '暂停').map(([a, k, g]) => `<div class="a">${a}</div><div class="k">${a === '一笔' ? '鼠标拖画 / C + 方向' : k}</div><div class="g">${a === '一笔' ? 'RT + 摇杆' : g}</div>`).join('') +
-          '<div class="a">招式</div><div class="k">Q 追击 / 4–7 / F 或 U</div><div class="g">R3（暂停可选招）</div>';
+          KEYS.filter(([a]) => a !== '暂停').map(([a, k, g]) => `<div class="a">${a}</div><div class="k">${a === '一笔' ? '鼠标拖画 / C + 方向' : k}</div><div class="g">${a === '一笔' ? '右摇杆 / RT 描圈' : g}</div>`).join('') +
+          '<div class="a">招式</div><div class="k">Q 追击 / 4–7 / F 或 U</div><div class="g">X（暂停可选招）</div>';
       p.querySelector('.brush-lessons span')!.textContent = touch
         ? '划过补给可收回，松手留墙拦弹。带斜线的硬弹不能反弹。'
+        : device === 'gamepad' ? '推右摇杆画，回中落笔。划过补给可收回，留下的墨墙能拦弹。带斜线的硬弹不能反弹。'
         : '按住执笔键，方向控笔。划过补给可收回，松手留墙拦弹。带斜线的硬弹不能反弹。';
       p.querySelector('.spell-advice')!.textContent = touch ? '击败首领或泼墨消弹，三色同升。'
         : '换色换大招。泼墨消弹伤敌，中弹立刻泼墨可自救。';
@@ -1753,11 +1756,11 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     const quick = selectedMove();
     if (device === 'touch') return (quick
       ? `点「${quick.name.slice(-2)}」使出${quick.name}。关闭单键出招后可用下方指令。`
-      : '用摇杆依次推向箭头方向，再点「招式」。连续同向先松手，也可在暂停页固定一招。') +
-      '「护身」可直接点按。被动满足条件时自动触发。';
-    return 'Q 或 5 沿方向追击。E / L3 随时护身。' + (quick
-      ? `F / U（手柄 R3）已固定为「${quick.name}」。关闭单键出招后可用下方指令。`
-      : '方向指令后按 F / U（手柄 R3）出招。连续同向需松开再按，也可在设置中固定一招。') + '被动按条件触发。';
+      : '左手依次划向箭头方向，再点「招式」。连续同向先松手，也可在暂停页固定一招。') +
+      '弹到身边时这个键变成「护身」。被动满足条件时自动触发。';
+    return 'Q 或 5 沿方向追击。E（手柄 L3）随时护身。' + (quick
+      ? `F / U（手柄 X）已固定为「${quick.name}」。关闭单键出招后可用下方指令。`
+      : '方向指令后按 F / U（手柄 X）出招。连续同向需松开再按，也可在设置中固定一招。') + '被动按条件触发。';
   }
 
   function moveToggle(parent: HTMLElement): Row {

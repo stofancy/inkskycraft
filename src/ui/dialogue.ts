@@ -7,7 +7,7 @@ export function createDialogue(parent: HTMLElement, onAdvance: () => void, onPag
   layer.className = 'story-dialogue';
   layer.hidden = true;
   parent.appendChild(layer);
-  layer.innerHTML = '<div class="story-shade"></div><div class="story-faces"></div><div class="story-box"><div class="story-speaker"></div><div class="story-text"></div><div class="story-footer"><span class="story-page"></span><span class="story-next"></span><span class="story-skip">按住 Esc 跳过本段</span></div></div>';
+  layer.innerHTML = '<div class="story-shade"></div><div class="story-faces"></div><div class="story-box"><div class="story-speaker"></div><div class="story-text"></div><div class="story-footer"><span class="story-page"></span><span class="story-next"></span><span class="story-skip"></span></div></div>';
   const faces = layer.querySelector<HTMLElement>('.story-faces')!;
   const speaker = layer.querySelector<HTMLElement>('.story-speaker')!;
   const textEl = layer.querySelector<HTMLElement>('.story-text')!;
@@ -21,6 +21,8 @@ export function createDialogue(parent: HTMLElement, onAdvance: () => void, onPag
   let lastPageLabel = '', lastComplete: boolean | null = null, lastCheckedTyped = -1;
   let portraits: { name: string; url: string; side: number; el?: HTMLElement; img?: HTMLImageElement }[] = [];
 
+  let device: InputState['device'] = 'keyboard';
+  const skipHint = () => device === 'touch' ? '跳过本段' : device === 'gamepad' ? '按住 Start 跳过本段' : '按住 Esc 跳过本段';
   const curChars = () => pageChars[page] ?? [];
   const state = () => ({ active: !layer.hidden, id, page, pages: pages.length, complete: typed >= curChars().length });
 
@@ -62,7 +64,7 @@ export function createDialogue(parent: HTMLElement, onAdvance: () => void, onPag
     }
     if (isComplete !== lastComplete) {
       lastComplete = isComplete;
-      nextEl.textContent = isComplete ? '▼ 点击 / 回车' : '点击补全文字';
+      nextEl.textContent = isComplete ? '▼ ' + (device === 'touch' ? '点一下继续' : device === 'gamepad' ? '按 A' : '点击 / 回车') : device === 'gamepad' ? 'A 补全文字' : '点击补全文字';
       layer.dataset.complete = String(isComplete);
     }
   }
@@ -86,6 +88,7 @@ export function createDialogue(parent: HTMLElement, onAdvance: () => void, onPag
   }
 
   layer.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); manualAdvance(); });
+  skipEl.addEventListener('pointerdown', (e) => { if (device !== 'touch') return; e.preventDefault(); e.stopPropagation(); skipSegment(); });
   layer.addEventListener('contextmenu', (e) => e.preventDefault());
 
   const makeFallback = (holder: HTMLElement) => {
@@ -106,7 +109,7 @@ export function createDialogue(parent: HTMLElement, onAdvance: () => void, onPag
       page = typed = elapsed = skipHeld = 0; wasSkipping = false;
       lastPageLabel = ''; lastComplete = null; lastCheckedTyped = -1;
       layer.dataset.id = id; layer.classList.toggle('memory', memory);
-      skipEl.textContent = '按住 Esc 跳过本段';
+      skipEl.textContent = skipHint();
       const path = actor.expressions?.[expression] ?? actor.portrait, url = path ? publicURL(path) : '';
       let face = portraits.find((p) => p.name === actor.name);
       if (!face) {
@@ -160,6 +163,7 @@ export function createDialogue(parent: HTMLElement, onAdvance: () => void, onPag
     },
     tick(dt: number, input: InputState) {
       if (layer.hidden) return;
+      if (input.device !== device) { device = input.device; skipEl.textContent = skipHint(); lastComplete = null; paint(); }
       if (input.down('pause')) {
         if (skipHeld === 0) onPage();
         skipHeld += dt; wasSkipping = true;
@@ -167,7 +171,7 @@ export function createDialogue(parent: HTMLElement, onAdvance: () => void, onPag
         if (skipHeld + 1e-8 >= 1) { skipSegment(); return; }
       } else if (wasSkipping) {
         skipHeld = 0; wasSkipping = false;
-        skipEl.textContent = '按住 Esc 跳过本段';
+        skipEl.textContent = skipHint();
       }
       if (input.pressed('confirm')) { input.consume?.('confirm'); manualAdvance(); return; }
       elapsed += dt;

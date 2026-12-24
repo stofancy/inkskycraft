@@ -113,7 +113,7 @@ function replyCue(c: Ctx, w: World) {
     }
     tip=active ? '横画到箭头，松手留墨墙'
       : touch ? '沿虚线横划，松手留墨墙'
-      : pad ? '按住 RT 向右推，画完松开'
+      : pad ? '右摇杆向右推，画完松开'
       : '鼠标横拖，或按住 C 向右画';
     replyLine(c,w,lane,ready,active);
   } else if (d.primed) {
@@ -168,8 +168,8 @@ function heading(c: Ctx, s: InkTrial, w: World) {
   const error = s.errorUntil > s.elapsed;
   const loop = s.kind === 'seal';
   const controls = w.input.device === 'touch' ? '在战场上拖画，松手落笔' :
-    loop ? (pad ? '松开摇杆，按住 RT 描圈，合拢后松手' : '鼠标画圈，或只按住 C，圈合拢再松手') :
-    pad ? '按住 RT，摇杆运笔，画完松开' : '鼠标拖画，或按住 C 用方向键运笔';
+    loop ? (pad ? '按住 RT 描圈，合拢后松手' : '鼠标画圈，或只按住 C，圈合拢再松手') :
+    pad ? '推右摇杆画墨，画完松开' : '鼠标拖画，或按住 C 用方向键运笔';
   const feedback = w.brush.tracing && !s.ready ? '继续按住，等圈合拢' : held || error ? s.hint : controls;
   const low = s.kind === 'cut' ? 962 : 937;
   wash(c, low, 62, 812);
@@ -272,7 +272,7 @@ function drawGate(c: Ctx, w: World, gate: Enemy) {
       c.stroke();
     }
   }
-  const how = input.device === 'touch' ? '手指横划' : input.device === 'gamepad' ? '按住 RT 推摇杆' : '鼠标拖画或按住 C + →';
+  const how = input.device === 'touch' ? '手指横划' : input.device === 'gamepad' ? '右摇杆横推' : '鼠标拖画或按住 C + →';
   const message = ready ? '松手，斩断炮台' : brush.active ? '划过金圈再松手' :
     w.player.ink < w.progression.brushMods.minInk ? '墨不足，避开炮火' : how + (other ? '，横斩双炮' : '，斩余炮');
   wash(c, y - 108, 58, Math.min(850, 212 + message.length * 30));
@@ -353,7 +353,7 @@ function drawRaid(c: Ctx, w: World) {
   }
   const built = s.resolved >= 0;
   if (raid.openingStrike) { c.restore(); return; }
-  const guide = w.input.device === 'touch' ? '手指从灯画到灯' : w.input.device === 'gamepad' ? '按住 RT 推摇杆' : '鼠标拖画或按住 C 向右画';
+  const guide = w.input.device === 'touch' ? '手指从灯画到灯' : w.input.device === 'gamepad' ? '右摇杆从灯推到灯' : '鼠标拖画或按住 C 向右画';
   let hint = '';
   if (raid.ending) hint = !w.rescued ? '桥工退守左岸' :
     w.returnTrip ? '本趟 ' + w.rescued + ' 人上岸' : w.rescued + ' 人上岸 · 将回援铜雀战';
