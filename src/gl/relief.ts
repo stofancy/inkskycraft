@@ -371,6 +371,8 @@ export class Relief {
     gl.bufferData(gl.ARRAY_BUFFER,this.data,gl.STREAM_DRAW,0,this.count*STRIDE);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,this.indices,gl.STREAM_DRAW,0,this.length);
     const a=this.first3d, b=this.end3d;
+    // 整段龙身烧光时这一段可以是空的，也要清掉，否则后面每帧都会少画开头这些面。
+    this.first3d=this.end3d=0;
     if(b>a) {
       if(a) gl.drawElements(gl.TRIANGLES,a,gl.UNSIGNED_SHORT,0);
       // 与碎片和雷电共用同尺寸深度缓冲。直接写当前 HDR 场景，省掉一次全屏拷贝。
@@ -393,7 +395,6 @@ export class Relief {
       gl.disable(gl.DEPTH_TEST);
       gl.depthMask(false);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,null);
-      this.first3d=this.end3d=0;
     }
     if(this.length>b) gl.drawElements(gl.TRIANGLES,this.length-b,gl.UNSIGNED_SHORT,b*2);
     gl.bindVertexArray(null);
