@@ -67,6 +67,8 @@ export class Tower {
   lens={x:450,y:120,k:1};
   /** 倒下时跟得更硬，不然塔尖会甩过头。 */
   stiff=1;
+  /** 楼层拆走以后，灯头往下落多少去补空。1 是直接坐到底层上。 */
+  settle=0;
 
   constructor(parts:readonly Enemy[]) {
     this.storeys=SIZE.map(([r,h],i)=>({r,h,tall:h,kink:0,jog:0,part:parts[i],gone:Infinity,frame:frame(),yaw:i*.2,spin:0,want:0,pitch:REST_PITCH,vp:0,roll:0,vr:0,
@@ -109,7 +111,7 @@ export class Tower {
       x+=f.e1.x*s.jog; y+=f.e1.y*s.jog;
       f.yaw=s.yaw;
       x+=f.u.x*gap; y+=f.u.y*gap; z+=f.u.z*gap;
-      const ux=f.u.x, uy=f.u.y, uz=f.u.z, run=(s.h+14)*(1-.42*k);
+      const ux=f.u.x, uy=f.u.y, uz=f.u.z, run=(s.h+14)*(1-mix(.42,1,this.settle)*k);
       f.o.x=mix(x,s.at.x,k); f.o.y=mix(y,s.at.y,k); f.o.z=mix(z,s.at.z,k);
       if(k>0) orient(f,mix(s.pitch,s.tilt,k),s.roll*(1-k));
       x+=ux*run; y+=uy*run; z+=uz*run;
