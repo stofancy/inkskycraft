@@ -3,6 +3,7 @@
 import { BG_LIB } from '../bg/lib';
 import { GLSL_COMMON } from '../bg/header';
 import { Program, Target, FS_TRI_VS, fullscreen, type GL } from './util';
+import { bindSea, type RiverBed, type SeaLook, type SeaView } from './water-sim';
 
 export const CAM_Z = 1600;
 const TAN_HALF = 600 / 1600;
@@ -34,6 +35,8 @@ export interface Bg3D {
   fogDiv?: number;
   /** 纯体积场景（如第三幕云海）：跳过高度图烘焙、地形光栅、MRT 与墨线双边滤波。 */
   volumetricOnly?: boolean;
+  /** 场景里有河，「极致」画质下由显卡水面来算。 */
+  sea?: { look: SeaLook; bed: RiverBed };
 }
 
 type Quality3D = 'high' | 'ultra';
@@ -729,6 +732,11 @@ interface SceneView {
   params: ArrayLike<number>[];
   lightTex?: WebGLTexture | null;
   lightK?: number;
+  /** 这一帧的水面和画倒影的图。画质降档时没有，走着色器里原来的河。 */
+  sea?: SeaView;
+  mirror?: Target;
+  /** 水上漂着的东西的倒影，画在楼阁倒影上面。 */
+  reflect?: () => void;
 }
 
 /** 同一渲染器每帧只绘制一幕。共享中间结果，着色器和模型实例仍由各幕持有。 */
@@ -925,6 +933,11 @@ export class Scene3D {
       .set('uHRect', HM_X0, this.hy, HM_W, HM_H)
       .tex('uCloudTex', this.cloudTex, this.gl.TEXTURE_3D);
     if (this.targets) p.tex('uHmap', this.targets.hmap.tex);
+    if (this.def.sea) {
+      if (v.sea) bindSea(p, v.sea);
+      // 没有水面时也别让采样单元留着正在写的图。
+      else p.set('uSeaOn', 0).tex('uSeaField', null).tex('uSeaCaustic', null).tex('uSeaMirror', null);
+    }
     if (withLights) {
       p.set('uLightP', this.lightP).set('uLightC', this.lightC).set('uLightN', n)
         .set('uLightBufK', v.lightTex ? (v.lightK ?? 1) : 0)
@@ -971,6 +984,22 @@ export class Scene3D {
     this.lastP1z = p1z;
     this.lastP1w = p1w;
     return full;
+  }
+
+  /** 水面倒影，画到当前绑定的目标上。 */
+  private reflect(v: SceneView): void {
+    const gl = this.gl;
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    for (let i = 0; i < this.models.length; i++) {
+      const md = this.models[i];
+      if (!md.progR) continue;
+      this.common(md.progR, v, 0, false);
+      md.progR.set('uGrid', md.lastGx, md.lastGy, md.m.cell, md.m.cols).tex('uInstA', md.instA).tex('uInstB', md.instB);
+      gl.bindVertexArray(md.vao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, md.verts, md.m.cols * md.m.rows);
+    }
+    gl.disable(gl.BLEND);
   }
 
   render(out: Target, v: SceneView, lights: Lights): void {
@@ -1024,6 +1053,15 @@ export class Scene3D {
       md.sparse?.update(gl, md, shift);
     }
 
+    // 1.8 有显卡水面时倒影先单独画好，画水的时候再按浪错开着取。
+    if (this.hasReflect && v.mirror) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, v.mirror.fbo);
+      gl.viewport(0, 0, v.mirror.w, v.mirror.h);
+      this.reflect(v);
+      v.reflect?.();
+      gl.disable(gl.BLEND);
+    }
+
     // 2. 光栅化（地形开启背面剔除）
     gl.bindFramebuffer(gl.FRAMEBUFFER, targets.fbo);
     gl.viewport(0, 0, this.w, this.h);
@@ -1043,21 +1081,10 @@ export class Scene3D {
     gl.drawElements(gl.TRIANGLES, targets.gridIdx, gl.UNSIGNED_INT, 0);
     gl.disable(gl.CULL_FACE);
 
-    // 水面倒影
-    if (this.hasReflect) {
+    if (this.hasReflect && !v.mirror) {
       gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
       gl.depthMask(false);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      for (let i = 0; i < this.models.length; i++) {
-        const md = this.models[i];
-        if (!md.progR) continue;
-        this.common(md.progR, v, 0, false);
-        md.progR.set('uGrid', md.lastGx, md.lastGy, md.m.cell, md.m.cols).tex('uInstA', md.instA).tex('uInstB', md.instB);
-        gl.bindVertexArray(md.vao);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, md.verts, md.m.cols * md.m.rows);
-      }
-      gl.disable(gl.BLEND);
+      this.reflect(v);
       gl.depthMask(true);
       gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     }

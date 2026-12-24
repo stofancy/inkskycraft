@@ -1,5 +1,6 @@
 import type { BgDef } from './header';
 import type { Bg3D } from '../gl/scene3d';
+import { SEA_GLSL, type RiverBed, type SeaLook } from '../gl/water-sim';
 
 /**
  * 第二幕 · 灯河夜（真 3D 场景：夜色长河、两岸实例化瓦顶/楼阁/宝塔、檐下灯笼、水面倒影、河灯、薄雾；
@@ -21,13 +22,8 @@ const LAMPC = 72;   // 河灯格距
 const LOT = 120;    // 地块格距
 const POST = 64;    // 岸灯间距
 
-const GLSL = `
-#define HAS_FOG_GLOW
-const float LOT = ${LOT}.0;
-const float LAMPC = ${LAMPC}.0;
-const float POSTD = ${POST}.0;
-vec3 gWarm = vec3(0.0);
-
+// 岸线、桥和漂着的莲灯。背景着色器和显卡水面用同一份，浪拍在哪、灯晃在哪都对得上。
+const RIVER_SHAPE = `const float LAMPC = ${LAMPC}.0;
 float riverC(float y) { return 450.0 + 34.0 * sin(y * 0.0022 + 0.5) + 14.0 * sin(y * 0.0060); }
 float riverW(float y) { return 303.0 + 18.0 * sin(y * 0.0043 + 1.0); }
 float aBank(vec2 w) { return abs(w.x - riverC(w.y)) - riverW(w.y); }   // <0 水面，>0 岸上
@@ -35,7 +31,35 @@ vec3 bridgeInfo(float y) {   // x: 距桥中心 dy, y: 是否有桥
   float k = floor((y - 2400.0) / 5000.0 + 0.5);
   return vec3(y - (2400.0 + 5000.0 * k), step(-0.5, k), k);
 }
-float litProb() { return 0.56 + 0.44 * uP0.z; }
+bool lampAt(vec2 cell, out vec2 pos, out float rnd, out float k) {
+  float sh = uTime * 14.0 * uP1.x / LAMPC;
+  float n = floor(sh), fr = sh - n;
+  vec2 id = vec2(cell.x, cell.y + n);
+  vec2 h = hash22(id * 1.7 + 3.0), h3 = hash22(id + 31.7);
+  rnd = h3.y;
+  pos = vec2(cell.x, cell.y - fr) * LAMPC + (h - 0.5) * 44.0;
+  pos.x += sin(uTime * 0.5 + h3.y * 30.0) * 5.0;
+  // 河灯沿两岸聚拢，正中的弹道留空。
+  float thr = (0.08 + 0.15 * uP0.z) * smoothstep(54.0, 168.0, abs(pos.x - riverC(pos.y)));
+  k = clamp((thr - h3.x) / 0.02, 0.0, 1.0);
+  if (k <= 0.0) return false;
+  if (aBank(pos) > -36.0) return false;
+  vec3 br = bridgeInfo(pos.y);
+  if (br.y > 0.5 && abs(br.x) < 44.0) return false;
+  return true;
+}
+`;
+const RIVER_BED: RiverBed = { glsl: RIVER_SHAPE, lampCell: LAMPC };
+/** 灯河夜的水：窄长的浪顺流而下，河心静，两岸碎。 */
+const RIVER_SEA: SeaLook = { speed: 66, swell: .4, dense: 1.6, spread: .55, pace: 1, quiet: .3, flow: 18, depth: 24, caustic: .5, clear: .3, sky: [.13, .24, .32] };
+
+const GLSL = SEA_GLSL + `
+#define HAS_FOG_GLOW
+const float LOT = ${LOT}.0;
+const float POSTD = ${POST}.0;
+vec3 gWarm = vec3(0.0);
+
+${RIVER_SHAPE}float litProb() { return 0.56 + 0.44 * uP0.z; }
 
 float bridgeMask(vec2 w) {
   vec3 b = bridgeInfo(w.y);
@@ -68,6 +92,7 @@ vec2 reflWarp(vec2 w, vec3 wp) {
   float a = abs(wp.x - c) - W;
   float newA = -(0.55 * max(a, 0.0) + max(wp.z - 14.0, 0.0) * 0.9 + 3.0);
   float nx = c + sgn * (W + newA);
+  if (uSeaOn > 0.5) return vec2(nx - w.x, 0.0);
   return vec2(nx - w.x + 2.2 * sin(w.y * 0.13 + uTime * 1.7) + 1.5 * sin(w.y * 0.31 - uTime * 2.3 + w.x * 0.05), 0.0);
 }
 
@@ -170,23 +195,6 @@ vec3 postGlow(vec3 p, float streak) {
 }
 
 // ---- 河灯 ----
-bool lampAt(vec2 cell, out vec2 pos, out float rnd, out float k) {
-  float sh = uTime * 14.0 * uP1.x / LAMPC;
-  float n = floor(sh), fr = sh - n;
-  vec2 id = vec2(cell.x, cell.y + n);
-  vec2 h = hash22(id * 1.7 + 3.0), h3 = hash22(id + 31.7);
-  rnd = h3.y;
-  pos = vec2(cell.x, cell.y - fr) * LAMPC + (h - 0.5) * 44.0;
-  pos.x += sin(uTime * 0.5 + h3.y * 30.0) * 5.0;
-  // 河灯沿两岸聚拢，正中的弹道留空。
-  float thr = (0.08 + 0.15 * uP0.z) * smoothstep(54.0, 168.0, abs(pos.x - riverC(pos.y)));
-  k = clamp((thr - h3.x) / 0.02, 0.0, 1.0);
-  if (k <= 0.0) return false;
-  if (aBank(pos) > -36.0) return false;
-  vec3 br = bridgeInfo(pos.y);
-  if (br.y > 0.5 && abs(br.x) < 44.0) return false;
-  return true;
-}
 vec3 lampGlow(vec3 p) {
   if (aBank(p.xy) > 14.0) return vec3(0.0);
   float sh = uTime * 14.0 * uP1.x / LAMPC;
@@ -211,6 +219,112 @@ vec3 lampGlow(vec3 p) {
   return acc * hexc(0xff9e43) * 0.67;
 }
 
+// ---- 显卡水面 ----
+// 岸上的灯在河里拖出来的碎光。视线当作从河心看过去，灯影就往河心伸。
+vec3 bankGlints(vec3 p, vec3 n) {
+  float a = aBank(p.xy);
+  if (a > 0.0 || a < -230.0) return vec3(0.0);
+  float side = p.x > riverC(p.y) ? 1.0 : -1.0, k0 = floor(p.y / POSTD), lp = litProb(), acc = 0.0;
+  vec3 eye = normalize(vec3(-side * 0.86, 0.22, 0.46));
+  for (int j = -1; j <= 1; j++) {
+    float k = k0 + float(j);
+    if (hash21(vec2(k, side)) > lp) continue;
+    vec2 pc = postPos(k, side);
+    vec3 br = bridgeInfo(pc.y);
+    if (br.y > 0.5 && abs(br.x) < 50.0) continue;
+    vec2 d = pc - p.xy;
+    float fl = 0.88 + 0.12 * sin(uTime * 2.6 + k * 1.7);
+    float g = seaGlint(n, eye, vec3(d.x, -d.y * 1.7, 26.0), 46.0);
+    acc += fl * smoothstep(0.34, 0.86, g) * (0.35 + 1.5 * exp(-abs(d.x) / 46.0)) * exp(-abs(d.x) / 150.0) * exp(-d.y * d.y / 760.0);
+  }
+  return hexc(0xffa04a) * acc;
+}
+// 屋里的灯火映在水上是一大片，跟着浪左右撕开。
+vec3 lotGlints(vec3 p, vec2 g) {
+  vec2 at = p.xy + vec2(g.x * 210.0, -g.y * 120.0);
+  float aB = aBank(at);
+  if (aB > -1.0 || aB < -190.0) return vec3(0.0);
+  float c = riverC(at.y), sgn = at.x < c ? -1.0 : 1.0;
+  vec2 q = vec2(c + sgn * (riverW(at.y) + max((-aB - 3.0) / 0.62, 0.0)), at.y), cb = floor(q / LOT - 0.5);
+  float lp = litProb(), acc = 0.0;
+  for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
+    vec2 cc; vec4 inf;
+    if (!lotAt(cb + vec2(float(i), float(j)), cc, inf) || inf.y > lp) continue;
+    vec2 d = (q - cc) * vec2(0.8, 1.5);
+    float sg = inf.w * 0.42;
+    acc += exp(-dot(d, d) / (2.0 * sg * sg));
+  }
+  return hexc(0xff9a42) * acc * exp(aB / 120.0);
+}
+vec3 lotusGlints(vec3 p, vec3 n, vec2 g) {
+  float sh = uTime * 14.0 * uP1.x / LAMPC;
+  vec2 cb = floor(vec2(p.x / LAMPC, p.y / LAMPC + fract(sh)));
+  vec3 acc = vec3(0.0);
+  for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
+    vec2 pos; float r, k;
+    if (!lampAt(cb + vec2(float(i), float(j)), pos, r, k)) continue;
+    vec2 d = pos - p.xy, far = d - vec2(g.x, -g.y) * 34.0;
+    float fl = k * (0.88 + 0.12 * sin(uTime * 4.0 + r * 40.0));
+    acc += fl * (0.42 * exp(-dot(far, far) / 420.0) + 0.95 * smoothstep(0.2, 0.9, seaGlint(n, SEA_EYE, vec3(d.x * 1.5, -d.y, 16.0), 26.0)) * exp(-dot(d, d) / 1900.0));
+  }
+  return hexc(0xff9e43) * acc;
+}
+vec3 seaRiver(vec3 p, vec3 dyn, float aB, vec3 br) {
+  float moon = uP0.w, u = (p.x - riverC(p.y)) / riverW(p.y);
+  vec2 s = vec2(p.x, PLAY_H - (p.y - uScroll));
+  vec4 w = seaAt(s);
+  vec2 g = w.xy;
+  vec3 n = seaNormal(g);
+  float F = seaFresnel(n, SEA_EYE), up = reflect(-SEA_EYE, n).z;
+  float tone = vnoise(vec2(s.x, s.y - uSeaDrift) * vec2(0.006, 0.0032));
+  // 水体：河心青、两边沉到墨色，深浅一大片一大片地化开。
+  vec3 col = mix(hexc(0x23616b), hexc(0x0d1c36), smoothstep(0.05, 1.0, abs(u) + 0.34 * (tone - 0.5)));
+  vec2 ink = seaInk(g, 1.35);
+  col *= 1.0 + 0.9 * ink.x;
+  // 近岸水浅，看得见水底晃动的光网。
+  float shoal = smoothstep(-96.0, -4.0, aB);
+  float net = seaCaustic(s + g * 30.0);
+  col += hexc(0x4d7c74) * shoal * (0.10 + 0.20 * max(0.0, net - 0.85)) * uSeaLook.x;
+  // 天光只亮在背着玩家的浪面上。
+  col = mix(col, uSeaSky * mix(1.5, 0.5, smoothstep(0.1, 0.95, up)), F);
+  // 楼阁和船的倒影按每个点的坡度错开，再被浪面吃掉一部分。
+  float bankside = smoothstep(-150.0, -90.0, aB);
+  vec2 off = g * mix(vec2(58.0, 44.0), vec2(20.0, 16.0), bankside);
+  vec2 mu = vec2(s.x + off.x, PLAY_H - s.y - off.y) / vec2(PLAY_W, PLAY_H);
+  // 岸边的倒影朝河心拖成一道道，不留线描。河里的船照原样。
+  vec4 m = texture(uSeaMirror, mu);
+  float smear = bankside * (u < 0.0 ? -1.0 : 1.0);
+  for (int i = 1; i < 6; i++) m += texture(uSeaMirror, mu + vec2(smear * (float(i) - 2.0) * 0.016, 0.0));
+  m /= 6.0;
+  float keep = clamp(0.80 - 1.1 * abs(g.y) + 0.5 * F, 0.25, 1.0) * (1.0 - 0.35 * bankside);
+  col = col * (1.0 - m.a * keep) + m.rgb * keep;
+  // 月影：圆的那一团被浪推得时圆时碎，下面拖一条碎银。
+  float moonY = mod(p.y + 300.0, 1660.0) - 830.0;
+  vec2 mp = vec2(p.x - 450.0 - 84.0 * sin((p.y - moonY) * 0.0028), moonY);
+  vec2 md = mp + vec2(g.x, -g.y) * 230.0;
+  float disc = 1.0 - smoothstep(50.0, 70.0, length(md));
+  float path = smoothstep(0.42, 0.9, seaGlint(n, SEA_EYE, vec3(-mp.x * 1.9, -(-mp.y - 260.0) - 217.0, 260.0), 70.0));
+  path *= exp(-mp.x * mp.x / 5200.0) * (1.0 - smoothstep(120.0, 520.0, abs(mp.y)));
+  col += vec3(0.80, 0.84, 0.76) * moon * (0.34 * disc + 0.30 * path);
+  // 浪脊上顺流的细碎亮线。
+  col += uSeaSky * ink.y * (0.2 + 0.6 * tone) * mix(0.55, 1.0, abs(u));
+  // 近岸压暗，岸边一线白沫。
+  col *= 1.0 - 0.45 * smoothstep(-40.0, 0.0, aB);
+  float shade = 1.0 - 0.5 * br.y * (1.0 - smoothstep(30.0, 48.0, abs(br.x)));
+  col *= shade;
+  vec3 gl2; float ao;
+  vec3 warm = vec3(0.0);
+  if (aB > -80.0) { lotEval(vec3(p.xy, 0.0), gl2, ao); warm += gl2 + postGlow(vec3(p.xy, 0.0), 0.0); }
+  col += warm * (0.06 + 0.10 * net * (1.0 + 1.6 * ink.x));
+  col += (0.26 * lotGlints(p, g) * (0.7 + 1.6 * max(ink.x, 0.0)) + 1.45 * bankGlints(p, n) + lotusGlints(p, n, g)) * mix(1.0, shade, 0.6);
+  float grain = vnoise(vec2(s.x, s.y - uSeaDrift) * vec2(0.16, 0.22)) * 0.6 + vnoise(vec2(s.x, s.y - uSeaDrift) * 0.43) * 0.4;
+  float foam = smoothstep(0.42, 0.95, w.z * (0.45 + 0.95 * grain));
+  col = mix(col, hexc(0xa9c9c6) * (0.55 + 0.5 * length(warm)), foam * 0.62);
+  // 子弹和爆炸的光落在水上，也是碎的。
+  col += dyn * (hexc(0x304860) * 1.25 + 0.22 * smoothstep(0.02, 0.22, g.y));
+  return col;
+}
+
 vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
   mat = 0.0;
   float t = uTime, rain = uP0.x, moon = uP0.w, flow = uP1.x;
@@ -221,6 +335,8 @@ vec3 shadeTerrain(vec3 p, vec3 n, float sunLit, vec3 dyn, out float mat) {
 
   if (p.z < 1.5 && aB < 0.5) {
     // ---------- 水面 ----------
+    mat = 1.0;
+    if (uSeaOn > 0.5) return seaRiver(p, dyn, aB, br);
     float vel = 18.0 * flow;
     vec2 wp = vec2(p.x, p.y + t * vel);
     float u = (p.x - riverC(p.y)) / riverW(p.y);
@@ -382,7 +498,8 @@ vec3 shadeModel(vec3 wp, vec3 n, float aux, float rnd, float sunLit, vec3 dyn) {
 vec4 shadeReflect(vec3 col, vec2 wpt, vec3 wp) {
   float k = exp(-max(wp.z - 14.0, 0.0) / 110.0) * smoothstep(-130.0, -4.0, aBank(wpt));
   float rip = smoothstep(0.15, 0.7, vnoise(vec2(wpt.x * 0.05, wpt.y * 0.28 + uTime * 0.8)));
-  float a = clamp(0.7 * k * (0.35 + 0.65 * rip), 0.0, 0.8);
+  // 显卡水面自己会把倒影打碎，这里只管浓淡。
+  float a = uSeaOn > 0.5 ? clamp(0.95 * k, 0.0, 0.9) : clamp(0.7 * k * (0.35 + 0.65 * rip), 0.0, 0.8);
   return vec4(col * vec3(0.6, 0.7, 0.9), a);
 }
 `;
@@ -682,6 +799,7 @@ const SCENE: Bg3D = {
   compHook: TIDE_FX,
   fogTop: 90,
   camS: 2400,
+  sea: { look: RIVER_SEA, bed: RIVER_BED },
   models: [
     { mesh: HOUSE, cell: LOT, cols: 11, rows: 16, place: lotPlace(0), shade: '', reflect: true },
     { mesh: TOWER, cell: LOT, cols: 11, rows: 16, place: lotPlace(1), shade: '', reflect: true },

@@ -1,4 +1,5 @@
 // 游戏世界：实现关卡接口 G，负责实体更新、碰撞、计分、Boss 阶段、绘制调度。
+import { feedWater } from './water-feed';
 import { murmur } from '../stages/shouts';
 import { DIFFS, type DiffCfg, type Difficulty } from '../core/difficulty';
 import type { Input } from '../core/input';
@@ -1142,6 +1143,7 @@ export class World implements G {
         r.ribbonMid.line(x, y, x + dx * 22, y + dy * 22, 2, RS.Glow, 0.12, 0.7, 0.65, 0.45);
       }
     }
+    feedWater(r, this.player, enemies, !this.bossE?.data.actor);
   }
 
   private bossHud(): HudState['boss'] {
