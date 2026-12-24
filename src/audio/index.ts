@@ -71,6 +71,7 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
       if (!samples) pending = { id, fade };
       else samples.music(id, fade);
     },
+    prepareMusic(id) { samples?.prepareMusic(id); },
     setMusicPaused(paused) {
       // 暂停菜单可继续发声。切回标签页、再次解锁音频都要保留菜单的暂停状态。
       musicPaused = paused;

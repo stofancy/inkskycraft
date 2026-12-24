@@ -386,6 +386,8 @@ export class PaperBattle extends PaperMotion {
     w.fx.shockwave(pearl.x,pearl.y,260,9,.5);
     w.fx.burst(pearl.x,pearl.y,34,300,[2.1,1.1,.25],.8);
     w.fx.shake(.4);
+    // 珠子一出来，锣鼓就催着两边去抢。
+    if (h.hp>0) w.sfx('boss:paper_chase',{pan:(pearl.x-450)/900});
   }
 
   /** 玩家抢到：珠子里的火替朱雀放一次大招，不耗泼墨。 */
@@ -1177,6 +1179,9 @@ export class PaperBattle extends PaperMotion {
     // 破令自带撕卷与接人声，换招时把这一声放轻。
     w.sfx('boss:paper_fold',{vol:1,pan:(h.x-450)/590});
     shout(w,'long-2');
+    // 这一段的配乐收住，滚鼓接过去，一锣落下正好是下一段的第一拍。
+    w.music(null,.38);
+    w.sfx('boss:paper_turn');
     w.fx.impulse(side*2,4);
     for(const [i,p] of [h,...this.bodies].entries()) p.data.relayAt=w.t+i*.065;
   }
@@ -1209,6 +1214,8 @@ export class PaperBattle extends PaperMotion {
     w.chapterPath.paper = {
       clawHp:this.claws.map(a=>a.fallen===Infinity ? a.part.hp : 0),
     };
+    // 上一段是打破的，鼓已经滚到这里，新曲直接起；拖到时间到的，两曲慢慢交叠。
+    const cut = this.shed ? .05 : .6;
     this.shed=undefined;
     this.begin(phase);
     this.attackRound = -1;
@@ -1221,19 +1228,20 @@ export class PaperBattle extends PaperMotion {
     // 越往后，落笔时场上慢得越少。
     h.data.brushPace = [0,.25,.36,.48,.6][phase];
     if (phase===2) {
-      // 钩船震响时接回断桥的管弦声，展卷后退到丝弦，留出听落印的空间。
-      w.music('raid', .62);
+      w.music('paper-hook', cut);
       // 第一帧就确定出击爪，避免上个动作收尾的雷先伤龙身又反噬一次。
       this.harbor.nextHook = w.t;
       for (const a of this.claws) a.part.data.paperOwner = h;
     }
     if (phase===3) {
-      w.music('raid', .8);
+      w.music('paper-pillar', cut);
     }
     if (phase===4) {
-      w.music('ashes', .48);
+      w.music('ashes', cut);
       w.sfx('boss:paper_open');
     }
+    const next = (['paper-hook','paper-pillar','ashes'] as const)[phase-1];
+    if (next) w.audio.prepareMusic?.(next);
     try {
       for (;;) {
         this.fight();

@@ -8,6 +8,8 @@ export const MUSIC_MAP: Record<MusicId, Track> = {
   stage1: { name: '晓山返笔', bpm: 116, loop: true },
   stage1b: { name: '晓山护航', bpm: 116, loop: true },
   paper: { name: '破卷 · 纸龙巡检', bpm: 132, loop: true, dawnInterlude: true },
+  'paper-hook': { name: '锁江 · 纸龙钩船', bpm: 153, loop: true, dawnInterlude: true },
+  'paper-pillar': { name: '折山 · 纸龙甩柱', bpm: 153, loop: true, dawnInterlude: true },
   edict: { name: '查封令', bpm: 90, loop: true, dawnInterlude: true },
   ashes: { name: '逆鳞 · 纸龙失控', bpm: 144, loop: true, dawnInterlude: true },
   raid: { name: '吞桥兽', bpm: 132, loop: true, dawnInterlude: true },
@@ -79,7 +81,7 @@ export const TAKES = {
   join_wings: 1, return_names: 1, bind_sky: 1,
   mantra_start: 1, mantra_hit: 5, mantra_finale: 1, bomb_red: 1, bomb_blue: 1, bomb_purple: 1,
   paper_roar: 1, paper_stream: 1, paper_fold: 1, paper_gift: 1,
-  paper_wind: 1, paper_open: 2, paper_grab: 1, paper_hook: 1, paper_cut: 2, paper_stamp: 1, paper_burn: 1,
+  paper_wind: 1, paper_open: 2, paper_grab: 1, paper_hook: 1, paper_cut: 2, paper_stamp: 1, paper_burn: 1, paper_turn: 1, paper_chase: 1,
   metamorph_dive: 1, metamorph_wings: 1, ending_oars: 1,
   // 战斗实录，剪辑见 tools/battle-foley.py
   thunder: 3, thunder_strike: 1, quake: 1, phoenix: 1, dragon: 1, thunder_charge: 1, cannon: 2, fire_breath: 2, fire_burst: 2, cry_sparrow: 2, cry_shen: 2, cry_leigong: 2, cry_kun: 2,
@@ -115,7 +117,7 @@ export const EFFECTS: Record<Effect, Clip> = {
   'boss:paper_fold': 'paper_fold', 'boss:paper_gift': 'paper_gift',
   'boss:paper_wind': 'paper_wind', 'boss:paper_open': 'paper_open', 'boss:paper_grab': 'paper_grab',
   'boss:paper_hook': 'paper_hook', 'boss:paper_cut': 'paper_cut', 'boss:paper_stamp': 'paper_stamp',
-  'boss:paper_burn': 'paper_burn',
+  'boss:paper_burn': 'paper_burn', 'boss:paper_turn': 'paper_turn', 'boss:paper_chase': 'paper_chase',
   'boss:paper_swift': 'paper_swift', 'boss:cloud_tow': 'cloud_tow',
   'boss:boat_free': 'boat_free', 'boss:light_street': 'light_street',
   'boss:bridge_break': 'bridge_break', 'boss:bridge_splash': 'water',
@@ -140,7 +142,7 @@ export const EFFECTS: Record<Effect, Clip> = {
 /** 战场上一直在的风和水。配乐一换就知道飞到了哪里，环境声跟着换。没写的场合不放。 */
 export type Place = 'amb_mountain' | 'amb_river' | 'amb_cloud';
 export const AMBIENCE: Partial<Record<MusicId, Place>> = {
-  stage1: 'amb_mountain', stage1b: 'amb_mountain', raid: 'amb_mountain', paper: 'amb_mountain', ashes: 'amb_mountain', boss: 'amb_mountain', 'boss-tongque-2': 'amb_mountain',
+  stage1: 'amb_mountain', stage1b: 'amb_mountain', raid: 'amb_mountain', paper: 'amb_mountain', 'paper-hook': 'amb_mountain', 'paper-pillar': 'amb_mountain', ashes: 'amb_mountain', boss: 'amb_mountain', 'boss-tongque-2': 'amb_mountain',
   stage2: 'amb_river', 'boss-zhilong': 'amb_river', race: 'amb_river', mirage: 'amb_river', 'boss-shen': 'amb_river', 'boss-shen-2': 'amb_river',
   stage3: 'amb_cloud', stage4: 'amb_cloud', 'boss-leigong': 'amb_cloud', 'boss-leigong-2': 'amb_cloud',
   kun: 'amb_cloud', 'boss-kun': 'amb_cloud', 'boss-peng': 'amb_cloud', finalboss: 'amb_cloud',

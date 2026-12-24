@@ -327,7 +327,7 @@ export type Sfx =
 
 export type MusicId =
   | 'title' | 'stage1' | 'stage1b' | 'stage2' | 'stage3' | 'stage4'
-  | 'raid' | 'paper' | 'edict' | 'ashes' | 'race'
+  | 'raid' | 'paper' | 'paper-hook' | 'paper-pillar' | 'edict' | 'ashes' | 'race'
   | 'boss' | 'boss-zhilong' | 'boss-tongque-2' | 'boss-shen' | 'boss-shen-2'
   | 'boss-leigong' | 'boss-leigong-2' | 'boss-kun' | 'boss-peng' | 'boss-clear'
   | 'mirage' | 'kun' | 'finalboss'
@@ -357,6 +357,8 @@ export interface GameAudio {
   sfx(id: Sfx, opts?: SoundOptions): void;
   /** 切换音乐，null 为停止。 */
   music(id: MusicId | null, fadeSec?: number): void;
+  /** 提前下载下一首，切过去时第一拍不迟到。 */
+  prepareMusic?(id: MusicId): void;
   setMusicPaused(paused: boolean): void;
   /** 一笔（子弹时间）强度 0..1：收暗战场声，保留乐队和前景动作。 */
   setSlowmo(amount: number): void;

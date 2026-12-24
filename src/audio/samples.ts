@@ -39,6 +39,7 @@ export class SampleAudio {
   private decks = new Map<MusicId, Deck>();
   private track: Track | null = null;
   private pending?: Track & { fade: number };
+  private prepared?: MusicId;
   private readonly actionBus: GainNode;
   private voice?: AudioBufferSourceNode;
   private voiceGain?: GainNode;
@@ -166,7 +167,7 @@ export class SampleAudio {
   private releaseIdleDecks() {
     // 断桥和纸龙战后回到原乐句。离线混音用的是预解码缓存，无媒体播放器可回收。
     for (const [id, deck] of this.decks) {
-      if (!deck.source || deck.stopTimer !== undefined || deck === this.track?.deck || deck === this.pending?.deck) continue;
+      if (!deck.source || deck.stopTimer !== undefined || deck === this.track?.deck || deck === this.pending?.deck || id === this.prepared) continue;
       if (id === 'stage1' && this.inDawnInterlude) continue;
       this.releaseDeck(id, deck);
     }
@@ -196,7 +197,14 @@ export class SampleAudio {
     this.ambience = { clip, src, gain };
   }
 
+  prepareMusic(id: MusicId) {
+    this.prepared = id;
+    this.deckFor(id);
+  }
+
   music(id: MusicId | null, fade: number) {
+    // 先收旧曲再起新曲时，预先下载的那首要留到真正起播。
+    if (id) this.prepared = undefined;
     // 首领登场前收掉配乐，人还在原地，风声水声接着响。
     if (id) this.place = AMBIENCE[id];
     this.setAmbience(this.place);
