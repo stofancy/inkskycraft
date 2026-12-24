@@ -146,13 +146,13 @@ function titleArt(paper: boolean): string {
 // 按键表：[动作, 键盘, 手柄]，暂停与操作说明共用
 const KEYS: [string, string, string][] = [
   ['移动', 'WASD / 方向键', '左摇杆 / 十字键'],
-  ['射击', 'Z / J / 空格', 'A（南）'],
+  ['射击', 'Z / J', 'A（南）'],
   ['泼墨', 'X / K', 'B（东）'],
   ['一笔', 'C / L', 'X（西） / RT'],
   ['护身', 'E', 'L3'],
-  ['翻滚', 'R', '—'],
+  ['闪避', 'Shift / R', 'LB'],
   ['主动技', 'T Y G H B', '—'],
-  ['集中', 'Shift', 'LT / LB'],
+  ['集中', '按住空格', 'LT'],
   ['换色', 'V / Tab / 1-3', 'Y（北）'],
   ['暂停', 'Esc / P', 'Start'],
 ];
@@ -436,7 +436,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       setText('flyKey', fly);
       setText('pauseKey', pause);
     }
-    const focusKey = device === 'touch' ? '集中' : device === 'gamepad' ? 'LT' : 'Shift';
+    const focusKey = device === 'touch' ? '集中' : device === 'gamepad' ? 'LT' : '空格';
     const cycleKey = device === 'touch' ? '' : device === 'gamepad' ? 'Y 换色' : 'V 换色';
     setText('switchKey', s.grazeReady ? (s.focusing ? '松开再按' : focusKey) + ' ' + GRAZE_ART[s.weapon] : cycleKey);
     const feathers = s.feathers ?? 0;
@@ -645,7 +645,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     }
     if (!c || !hudVis) return;
     const g = device === 'gamepad';
-    const key = c.action === 'focus' ? (g ? 'LT' : 'Shift') : (g ? 'B（东）' : 'X');
+    const key = c.action === 'focus' ? (g ? 'LT' : '空格') : (g ? 'B（东）' : 'X');
     const press = (pilotInput?.down(c.action) ? '松开再' : '') + (device === 'touch' ? '点' : '按');
     const action = press + (device === 'touch' ? '' : ` ${key} `) + (c.action === 'focus' ? '集中' : '反制');
     const note = c.action === 'bomb' ? '本次不耗泼墨' : '保持移动与射击';

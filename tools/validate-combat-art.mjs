@@ -183,7 +183,7 @@ async function checkView(page, mobile) {
       const p = window.__game.world.player;
       return p.shots.filter(s => s.kind === 1).length === 2 * p.missile;
     }), true, '追踪矢未齐射');
-    await keyboard.down('ShiftLeft');
+    await keyboard.down('Space');
     await page.evaluate(() => {
       const w = window.__game.world;
       for (let i = 0; i < 40 && !w.lastWeaponTarget; i++) step();
@@ -196,7 +196,7 @@ async function checkView(page, mobile) {
     const focused = await shot(weapon + '-focus');
     assert.ok(focused.focus && focused.firing && focused.fold > .98, '集中射击未收拢');
     await hold('ArrowRight', 10);
-    await keyboard.up('ShiftLeft');
+    await keyboard.up('Space');
     await hold('ArrowLeft', 6);
     const turn = await shot(weapon + '-release','player');
     assert.ok(!turn.focus && turn.fold > 0 && turn.fold < .5 && turn.bank < 0 && turn.x < focused.x, '急转松手后未展开');

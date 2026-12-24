@@ -5,13 +5,13 @@ const KEYMAP: Record<string, Action[]> = {
   ArrowDown: ['down'], KeyS: ['down'],
   ArrowLeft: ['left'], KeyA: ['left'],
   ArrowRight: ['right'], KeyD: ['right'],
-  KeyZ: ['shoot', 'confirm'], KeyJ: ['shoot', 'confirm'], Space: ['shoot', 'confirm'], Enter: ['confirm'],
+  KeyZ: ['shoot', 'confirm'], KeyJ: ['shoot', 'confirm'], Space: ['focus', 'confirm'], Enter: ['confirm'],
   KeyX: ['bomb', 'back'], KeyK: ['bomb'],
   KeyC: ['brush'], KeyL: ['brush'],
   KeyV: ['weapon'], Tab: ['weapon'],
   KeyE: ['guard'], KeyF: ['move'], KeyU: ['move'], KeyR: ['roll'],
   KeyT: ['skill1'], KeyY: ['skill2'], KeyG: ['skill3'], KeyH: ['skill4'], KeyB: ['skill5'],
-  ShiftLeft: ['focus'], ShiftRight: ['focus'],
+  ShiftLeft: ['roll'], ShiftRight: ['roll'],
   Escape: ['pause', 'back'], KeyP: ['pause'], Backspace: ['back'],
 };
 
@@ -33,7 +33,7 @@ const ACTIONS: Action[] = [
 /** 按标准手柄键位编号排列。 */
 const PAD_MAP: readonly (readonly Action[])[] = [
   ['shoot', 'confirm'], ['bomb', 'back'], ['brush'], ['weapon'],
-  ['focus'], ['brush'], ['focus'], ['brush'],
+  ['roll'], ['brush'], ['focus'], ['brush'],
   ['back'], ['pause'], ['guard'], ['move'],
   ['up'], ['down'], ['left'], ['right'],
 ];

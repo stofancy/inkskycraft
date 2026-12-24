@@ -18,7 +18,7 @@ export function playNine(seed=1745,learn=true) {
   function steer(x,focus){
     const d=x-p.x;
     press('ArrowLeft',d<(focus?-2:-4));press('ArrowRight',d>(focus?2:4));
-    press('ShiftLeft',focus);
+    press('Space',focus);
   }
   g.onNineStart(seed);
   const n=w.nine;

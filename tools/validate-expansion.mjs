@@ -52,7 +52,7 @@ try {
  });
  report.bundle=await page.evaluate(()=>[...document.scripts].map(s=>s.src).filter(Boolean));
  // 隔离反制：实际键盘按下，确认爆发反制不会扣炸弹库存。
- for(const [action,key] of [['bomb','x'],['focus','Shift']]) {
+ for(const [action,key] of [['bomb','x'],['focus','Space']]) {
   await page.evaluate(action=>{
    const g=window.__game,w=g.world;g.state='paused';w.resetStage();w.player.reset(false);w.player.entering=0;w.player.bombs=3;w.debugAuto=false;
    window.__qteResult=null;w.root.run((function*(){window.__qteResult=yield* w.challenge({action,title:'验收反制',hint:'新按应对',duration:2.4});})());w.tick(1/60);

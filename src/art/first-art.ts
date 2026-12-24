@@ -70,7 +70,7 @@ function stroke(c: Ctx, l: Lesson, w: World) {
 function aim(c: Ctx, l: Lesson, w: World) {
   const { id, row } = l, p = w.player;
   const touch = w.input.device === 'touch', pad = w.input.device === 'gamepad';
-  const focus = touch ? '集中' : pad ? 'LT' : 'Shift';
+  const focus = touch ? '集中' : pad ? 'LT' : '空格';
   const fire = p.autoFire ? '' : touch ? '射击 + ' : pad ? 'A + ' : 'Z + ';
   const car = row.reduce((a, b) => Math.abs(a.x - p.x) < Math.abs(b.x - p.x) ? a : b);
   const t = car.age % 1;

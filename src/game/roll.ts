@@ -1,9 +1,13 @@
 import { clamp, segDist2 } from '../core/math';
 import { drawFighter, freeze, type FighterPose } from '../art/zhuque';
 import { PK } from '../gl/particles';
+import { RS } from '../gl/ribbons';
 import type { World } from './world';
 
 const RIM = { red: [1, .22, .05], blue: [.1, .8, .62], purple: [.6, .2, 1] } as const;
+
+/** 闪避在巡航速度之外多冲出的距离。 */
+const TRAVEL = 170;
 
 /** 翻滚使用未缩放时钟，充能逐次恢复；普通擦弹与翻滚回墨分开记账（dev 迁移）。 */
 export class Roll {
@@ -93,7 +97,7 @@ export class Roll {
     if (!this.active) return;
     this.frameActive = true;
     const next = Math.max(0, this.left - dt);
-    const travel = 120 * (1 - (next / 0.35) ** 3);
+    const travel = TRAVEL * (1 - (next / 0.35) ** 3);
     const delta = travel - this.traveled;
     p.x = clamp(p.x + this.dx * delta, 26, 874);
     p.y = clamp(p.y + this.dy * delta, 50, 1164);
@@ -132,6 +136,14 @@ export class Roll {
     for (const t of this.trails) {
       const u = t.t / 0.25;
       drawFighter(r, t.pose, { color: p.weapon, ink: 1, tint: rim, torn: u * .42, alpha: t.alpha * (this.spot ? .55 : 1) * (1 - u * u) });
+    }
+    // 用掉的次数在机尾画成短横，一边恢复一边补满，全满就收起。
+    const max = this.maxCharges;
+    if (this.charges < max) for (let i = 0; i < max; i++) {
+      const x = p.x + (i - (max - 1) / 2) * 26 - 10, y = p.y + 70;
+      const k = i < this.charges ? 1 : i === this.charges ? 1 - this.recharge / 1.5 : 0;
+      r.ribbonTop.line(x - 2, y, x + 22, y, 5, RS.Calligraphy, .04, .04, .05, .85);
+      if (k > 0) r.ribbonTop.line(x, y, x + 20 * k, y, 3.2, RS.Beam, rim[0] + .3, rim[1] + .3, rim[2] + .3, k === 1 ? 1 : .55);
     }
     // 还在无敌时机身两侧各留一层淡墨，翻完也看得出保护没断。
     if (this.protectionRemaining > 0 && !this.active) {

@@ -97,11 +97,11 @@ try {
   await step(2);
   await page.evaluate(() => window.__game.onResume());
   assert.equal((await step(2)).active, false);
-  await keys(true, 'c', 'ArrowRight', 'Shift');
+  await keys(true, 'c', 'ArrowRight', 'Space');
   s = await step(20);
   assert.ok(s.pen[0] > 305 && s.pen[0] < 330, '按住集中可细画');
   await page.evaluate(() => dispatchEvent(new Event('blur')));
-  await keys(false, 'Shift', 'ArrowRight', 'c');
+  await keys(false, 'Space', 'ArrowRight', 'c');
   s = await step(2);
   assert.ok(!s.active && !s.released && !s.built && s.ink === initial.ink, '失焦不提交');
   const r = await page.evaluate(() => window.__game.r.playCss);

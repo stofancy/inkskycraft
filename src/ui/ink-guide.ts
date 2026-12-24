@@ -118,7 +118,7 @@ function replyCue(c: Ctx, w: World) {
     replyLine(c,w,lane,ready,active);
   } else if (d.primed) {
     headline='三羽已齐';
-    tip=(p.focus ? '松开，再按' : '点一下')+(touch?'集中':pad?' LT':' Shift')+' 回击';
+    tip=(p.focus ? '松开，再按' : '点一下')+(touch?'集中':pad?' LT':'空格')+' 回击';
   } else {
     const x=476, y=617;
     const near=Math.abs(p.y-y)<58, beside=Math.abs(p.x-450)>15 && Math.abs(p.x-450)<38;

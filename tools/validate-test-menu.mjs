@@ -455,7 +455,7 @@ try {
   await holdKey('ArrowRight',4);
   await shot('reply-drum');
   await ticks(30);
-  await key('ShiftLeft');
+  await key('Space');
   await ticks(85);
   await replyResult(3,'coil');
   await page.$eval(reply('coil'),el=>el.click());

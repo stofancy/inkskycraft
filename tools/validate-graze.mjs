@@ -15,7 +15,7 @@ try {
     const g = window.__game, w = g.world, p = w.player, art = w.grazeBurst;
     const {tick,key} = window.recorder;
     const step = n=>{for(let i=0;i<n;i++) tick();};
-    const focus = down=>{ key('ShiftLeft',down); tick(); };
+    const focus = down=>{ key('Space',down); tick(); };
     const check = (ok,label)=>{ if(!ok) throw Error(label+' '+[g.state,w.graze,art.feathers,p.focus,w.t]); };
     g.onTestStart({chapter:1,checkpoint:'W07',bossPhase:1,god:false,fullInk:false,fullBombs:false,
       brushPower:1,bombLevel:1,companions:[],passives:[]});

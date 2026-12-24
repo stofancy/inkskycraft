@@ -17,7 +17,7 @@ function stationary({seed,gun}) {
   const n=w.nine;
   let panel=0;
   key('Digit'+gun,true);
-  key('ShiftLeft',true);
+  key('Space',true);
   for(let frame=0; frame<60*175 && g.state!=='results'; frame++){
     if(frame===2)key('Digit'+gun,false);
     if(g.state==='growth'){
@@ -26,7 +26,7 @@ function stationary({seed,gun}) {
     tick();
   }
   key('Enter',false);
-  key('ShiftLeft',false);
+  key('Space',false);
   return {route:n.seed,weapon:w.player.weapon,finished:g.state==='results',
     stamps:n.marks,gold:n.gold,cleared:n.done};
 }
