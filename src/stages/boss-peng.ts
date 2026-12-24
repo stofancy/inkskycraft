@@ -939,7 +939,7 @@ class PengBattle implements BossActor {
     }
     this.stage=3; this.reset(); this.armed(true);
     e.data.brushPace=.56;
-    w.music('boss-peng',.6);
+    w.music('finalboss',.6);
     yield* g.phase(e,{hp:2450,time:72,name:'鹏 · 断令'},()=>this.phase3());
     e.data.brushPace=.12;
     yield* this.finale();

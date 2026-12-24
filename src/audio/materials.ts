@@ -4,7 +4,7 @@ import { SHOUTS, type ShoutId } from '../stages/shouts';
 
 interface Track { name: string; bpm: number; loop: boolean; dawnInterlude?: boolean }
 export const MUSIC_MAP: Record<MusicId, Track> = {
-  title: { name: '墨空', bpm: 72, loop: true },
+  title: { name: '墨空', bpm: 84, loop: true },
   stage1: { name: '晓山返笔', bpm: 116, loop: true },
   stage1b: { name: '晓山护航', bpm: 116, loop: true },
   paper: { name: '破卷 · 纸龙巡检', bpm: 132, loop: true, dawnInterlude: true },
@@ -20,7 +20,7 @@ export const MUSIC_MAP: Record<MusicId, Track> = {
   'boss-tongque-2': { name: '铜雀急战', bpm: 138, loop: true },
   'boss-shen': { name: '蜃 · 幻境', bpm: 112, loop: true },
   'boss-shen-2': { name: '蜃 · 显形', bpm: 128, loop: true },
-  'boss-leigong': { name: '雷公执法', bpm: 126, loop: true },
+  'boss-leigong': { name: '雷公执法', bpm: 131.35, loop: true },
   'boss-leigong-2': { name: '雷公决胜', bpm: 142, loop: true },
   'boss-kun': { name: '鲲守天门', bpm: 116, loop: true },
   'boss-peng': { name: '鹏展巨翼', bpm: 144, loop: true },
