@@ -31,6 +31,7 @@
 - `python3 tools/sound-set.py 素材目录 public/audio/sfx/organic` 把 WAV 编成游戏文件，响度按组对齐旧录音。起音太尖时宁可轻一点，不压扁。
 - 环境声 `amb_mountain`、`amb_river`、`amb_cloud` 是立体声循环，跟着配乐切换，对应关系写在 [`materials.ts`](../../src/audio/materials.ts) 的 `AMBIENCE`。喊话时和战斗声一起让开，暂停时收住。
 - 配乐不用它写：试过灯河整首和三段小样，乐器音色不对、有跑调，全部退回。
+- 灯河配乐《灯河还名》由 Google Lyria 4 生成（2026-12-24），民乐编制，130 BPM，带 SynthID 水印。成品按小节线剪成 96 小节、177 秒的循环：第一遍用开头的主题，第二遍用后段情绪更高的再现。
 
 ## 战斗与首领的声音
 
