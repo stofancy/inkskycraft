@@ -87,8 +87,8 @@ export class PagodaBattle implements BossActor {
     const s=this.tower.storeys.find(k=>k.part===p), lamp=p===this.lampPart;
     let k=lamp ? 1 : s!.draw>.4 ? .88 : .7;
     if(this.exposed) k*=lamp && this.fall>=1 ? 2.4 : 1.8;
-    if(s && s.out>.5 && !this.pack.length) k*=1.25;
-    return k*(1+.1*Math.min(3,this.helpers.length));
+    if(s && s.out>.5) k*=1.25;
+    return k*(1+.1*this.helpers.length);
   }
   private strike(share:number,label:string) {
     const {body,w}=this;
@@ -333,10 +333,9 @@ export class PagodaBattle implements BossActor {
     if(!shot || !this.phase) return false;
     for(const s of tower.storeys) {
       const out=s.out>.5, r=s.r*s.k*(out?1.2:1)+38;
-      // 塔荡在半空时，檐从底下滑过去，撞不着。
-      if(!out && tower.lift>50 || Math.hypot(e.x-s.x,(e.y-s.y)*(out?1:1.15))>r) continue;
+      if(Math.hypot(e.x-s.x,(e.y-s.y)*(out?1:1.15))>r) continue;
       const dir={dirX:e.vx/1300,dirY:e.vy/1300};
-      if(out) { const l=this.pack.find(q=>q.s===s); if(l) this.shove(l,Math.atan2(e.vy,e.vx)); else this.parry(s,.12); slam(w,s.x,s.y,.9,dir); return true; }
+      if(out) { const l=this.pack.find(q=>q.s===s); if(l) this.shove(l,Math.atan2(e.vy,e.vx),true); else this.parry(s,.12); slam(w,s.x,s.y,.9,dir); return true; }
       this.tally.撞塔++;
       slam(w,e.x,e.y,.75,dir);
       w.sfx('boss:bronze',{vol:.9,pan:this.pan(s.x)});
@@ -447,8 +446,9 @@ export class PagodaBattle implements BossActor {
     slam(w,at.x,at.y,.7,{dirX:-k.side,dirY:0,color:[2,1.4,.6]});
     w.sfx('boss:paper_cut',{pan:this.pan(at.x)}); river.wave(at.x,at.y,280,0,.9);
     for(const [i,s] of tower.storeys.entries()) { s.vr-=k.side*(3.4+i*.5); s.draw=0; }
-    this.flicker(.7); w.journal.event('撞断岸链');
-    w.player.ink=Math.min(1,w.player.ink+.15);
+    this.strike(.07,byWave ? '借浪断链' : '撞断锁链');
+    this.expose(1.6); this.flicker(.8);
+    w.player.ink=Math.min(1,w.player.ink+.2);
   }
 
   private snap(k:Chain,at:{x:number;y:number},byWave=false) {
@@ -462,10 +462,8 @@ export class PagodaBattle implements BossActor {
     if(this.ult!==2) this.nextHaul=w.t+(this.phase===2?5.5:9);
     this.tower.storeys[0].vr+=k.side*3.4; this.tower.storeys[0].vp-=2.4;
     if(!this.phase) return;
-    // 三钩抢船时一条条断不算破绽，全断了它才站不住。
-    if(this.ult===2) w.journal.event('抢下一船');
-    else { this.strike(.07,byWave ? '借浪断链' : '撞断锁链'); this.expose(1.6); }
-    this.flicker(.8);
+    this.strike(.07,byWave ? '借浪断链' : '撞断锁链');
+    this.expose(1.6); this.flicker(.8);
     w.player.ink=Math.min(1,w.player.ink+.2);
     this.once('free','小满','船松开了！你们先靠边，把灯给我照着塔上的窗户！',3.2);
   }
@@ -506,8 +504,7 @@ export class PagodaBattle implements BossActor {
       f.to.blind=4.2; f.to.draw=0; f.to.part.flash=.8;
       w.fx.burst(x,y,26,300,WARM,.6); w.fx.shockwave(x,y,120,5,.35);
       w.sfx('explode_s',{vol:.6,pan:this.pan(x)});
-      // 三艘以上的船只多照窗户，合起来的伤害不再往上加。
-      this.strike(.012*Math.min(1,3/Math.max(1,this.helpers.length)),'灯船晃窗');
+      this.strike(.012,'灯船晃窗');
     }
   }
 
@@ -870,8 +867,8 @@ export class PagodaBattle implements BossActor {
     const ride=(dt:number)=>{
       const c=Math.cos(f)*dir, keep=held(), one=keep.length===1 ? keep[0].side : 0;
       mid+=(450+one*105-mid)*Math.min(1,dt*2.4);
-      // 荡到两头离水老高，和跃起时一样只够得着灯；荡过河心才贴着水面。
-      tower.x=mid+amp*c; tower.y=520-20*c*c; tower.lift=8+165*c*c*amp/215;
+      // 荡到两头离水老高，荡过河心贴着水面。
+      tower.x=mid+amp*c; tower.y=520-20*c*c; tower.lift=8+100*c*c*amp/215;
       tower.roll=-(one?.3:.19)*c*amp/215; tower.pitch=REST_PITCH+.08*Math.sin(f*2); tower.stretch=.05*Math.abs(c);
       // 塔往这头荡，灯就甩向那头，一趟扫满整条河。
       const tx=Math.max(70,Math.min(830,450-(tower.bx-450)*1.75));
@@ -1099,11 +1096,12 @@ export class PagodaBattle implements BossActor {
     this.busy=false;
   }
   /** 一笔把围过来的那层推开。 */
-  private shove(l:Loose,a:number) {
+  private shove(l:Loose,a:number,byEave=false) {
     const {w,river}=this;
     if(l.mode!=='ring') return;
     l.mode='free'; l.at=w.t; l.vx=Math.cos(a)*980; l.vy=Math.sin(a)*980;
     this.tally.划层++;
+    if(byEave) { this.strike(.12,'檐挡飞层'); this.expose(3.2); this.flicker(1.6); }
     l.s.blind=4; l.s.part.flash=1; l.s.spin*=-1;
     slam(w,l.s.x,l.s.y,.6,{dirX:Math.cos(a),dirY:Math.sin(a)}); river.spray(l.s.x,l.s.y,30,520); river.wave(l.s.x,l.s.y,300,0,.9);
     w.sfx('boss:surf',{pan:this.pan(l.s.x)}); w.journal.event('划开塔层');
