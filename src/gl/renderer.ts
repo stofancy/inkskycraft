@@ -22,6 +22,8 @@ import { Relief } from './relief';
 import { FighterMesh } from './fighter-mesh';
 import { PaintedGorge, type GorgeView } from './painted-gorge';
 import { Arena, Pictures, type ArenaView } from './arena';
+import { LightShaft } from './light-shaft';
+import { BronzeMirrors } from './bronze-mirror';
 import { ThunderSystem } from './thunder';
 import { LeichiSystem } from './leichi';
 import { ElementalVfx } from './elemental-vfx';
@@ -73,6 +75,9 @@ export class Renderer {
   partHigh!: ParticleSystem;
   fireballs!: FireballSystem;
   debris!: DebrisSystem;
+  /** 会拐弯的光束。首领每帧写 shaft.view，画完清空。 */
+  shaft!: LightShaft;
+  mirrors!: BronzeMirrors;
   thunder!: ThunderSystem;
   leichi!: LeichiSystem;
   elemental!: ElementalVfx;
@@ -199,6 +204,8 @@ export class Renderer {
     this.partHigh = new ParticleSystem(gl, PARTICLES[this.quality] * 2);
     this.fireballs = new FireballSystem(gl);
     this.debris = new DebrisSystem(gl, sharedDepth);
+    this.shaft = new LightShaft(gl);
+    this.mirrors = new BronzeMirrors(gl);
     this.thunder = new ThunderSystem(gl, sharedDepth);
     this.leichi = new LeichiSystem(gl);
     this.elemental = new ElementalVfx(gl);
@@ -415,6 +422,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     const arena=this.arena;
     this.arena=undefined;
     const valley=(paper && paper.entrance>=.102 && paper.opacity===1) || (arena && this.arenas.covers(arena));
+    const beam = this.shaft.prepare();
     if (P.s3) {
       const lightTex = this.collectLights(time, real);
       if (!valley) P.s3.render(this.scene, {
@@ -471,6 +479,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     }
     const sh = this.shadowCfg;
+    if (beam) this.shaft.ground();
     // 2. 地面 → 3. 各幕太阳匹配投影 → 4. 墨流体 → 5. 低层粒子
     S.draw(this.ground);
     S.draw(this.shadows, 1, sh[0], sh[1], 0.92, sh[2], sh[3]);
@@ -490,6 +499,8 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     S.draw(this.inkBursts.layer);
     this.inkBursts.layer.clear();
     this.elemental.draw(this.scene, false);
+    // 光束压在首领和战场上，战机、子弹和敌弹都画在它后面，始终看得清。
+    if (beam) this.shaft.draw(this.scene, this.quality === 'ultra');
     this.ribbons.draw(this.ribbonMid, time);
     this.thunder.draw(time, this.scene);
     S.draw(this.player);
@@ -516,6 +527,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     if (this.fluidReal) this.spell.drawTop(real);
     S.draw(this.top);
     gl.disable(gl.BLEND);
+    this.mirrors.capture(this.scene, this.quality === 'ultra');
 
     // 居中取整后可能只有右侧或上方剩一个像素，四边都要检查。
     const pp = this.playPx;
@@ -540,6 +552,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.ribbonInk.clear();
     this.ribbonMid.clear();
     this.ribbonTop.clear();
+    this.shaft.clear();
     this.thunder.clear();
     this.elemental.clear();
     this.impact.clear();
@@ -588,6 +601,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     }
     this.ribbonMid.forEachBeam(this.midLight);
     this.ribbonTop.forEachBeam(this.topLight);
+    this.shaft.forEachBeam(this.topLight);
     this.fireballs.forEachGlow(time, this.fireLight);
     if (y1 > -1e8) L.add(x1, y1, 130, sl[0] * 0.48, sl[1] * 0.48, sl[2] * 0.48);
     if (y2 > -1e8) L.add(x2, y2, 110, sl[0] * 0.30, sl[1] * 0.30, sl[2] * 0.30);
