@@ -4,7 +4,7 @@ import { SHOUTS, type ShoutId } from '../stages/shouts';
 
 interface Track { name: string; bpm: number; loop: boolean; dawnInterlude?: boolean }
 export const MUSIC_MAP: Record<MusicId, Track> = {
-  title: { name: '墨空', bpm: 72, loop: true },
+  title: { name: '墨空', bpm: 84, loop: true },
   stage1: { name: '晓山返笔', bpm: 116, loop: true },
   stage1b: { name: '晓山护航', bpm: 116, loop: true },
   paper: { name: '破卷 · 纸龙巡检', bpm: 132, loop: true, dawnInterlude: true },

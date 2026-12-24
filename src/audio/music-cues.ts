@@ -8,9 +8,9 @@ export function bossMusicAtPhase(id: MusicId, phase: number): MusicId {
 }
 export const MUSIC_CUES = {
   "title": {
-    "bpm": 72,
+    "bpm": 84,
     "loop": true,
-    "seconds": 202,
+    "seconds": 119,
     "name": "标题 · 群山初晴"
   },
   "stage1": {

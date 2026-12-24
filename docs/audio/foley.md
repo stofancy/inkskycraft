@@ -31,6 +31,7 @@
 - `python3 tools/sound-set.py 素材目录 public/audio/sfx/organic` 把 WAV 编成游戏文件，响度按组对齐旧录音。起音太尖时宁可轻一点，不压扁。
 - 环境声 `amb_mountain`、`amb_river`、`amb_cloud` 是立体声循环，跟着配乐切换，对应关系写在 [`materials.ts`](../../src/audio/materials.ts) 的 `AMBIENCE`。喊话时和战斗声一起让开，暂停时收住。
 - 配乐不用它写：试过灯河整首和三段小样，乐器音色不对、有跑调，全部退回。
+- 标题曲《墨空》由 Google Lyria 4 生成（2026-12-24），管弦乐团加二胡、琵琶，约 84 BPM，带 SynthID 水印。取自一次生成的五分钟组曲第一段，119 秒，有完整的开头和收尾，放完停一口气再从头来。
 - 灯河配乐《灯河还名》由 Google Lyria 4 生成（2026-12-24），民乐编制，130 BPM，带 SynthID 水印。成品按小节线剪成 96 小节、177 秒的循环：第一遍用开头的主题，第二遍用后段情绪更高的再现。
 
 ## 战斗与首领的声音
@@ -167,7 +168,7 @@ python3 tools/battle-foley.py 素材目录 public/audio/sfx/organic [只剪哪�
 
 点睛到破卷的 1.48 秒对齐德沃夏克末乐章里定音鼓和铜管齐入的一拍。巡检用这段 66.34 秒的《破卷》，钩船沿用《吞桥兽》。查封时先锣后琴，给落印和笔锋腾出声场。末段《逆鳞》用同一交响曲的另一段。分段演武从对应段起乐，回到晓山时接着原先的乐句演奏。
 
-[配乐剪辑](../../tools/paper-score.py)只用实录，依赖 NumPy、SciPy 和 SoundFile。可在游戏目录运行以下命令试剪，不改动安装包。把[署名页](../../public/audio/credits.html)《破卷》所列 Musopen 原录音存成 `allegro.ogg`，xserra 的 NACTA-3 录音解码成 `opera.wav`。将文末乐器表中的 `BDrumNew_hit_v7_rr1_Sum.wav`、`HDrumL_Hit_v3_rr1_Sum.wav` 和 `gong_f.wav` 放在同一目录。
+[配乐剪辑](../../tools/paper-score.py)只用实录，依赖 NumPy、SciPy 和 SoundFile。可在游戏目录运行以下命令试剪，不改动安装包。《查封令》要用旧的琴箫标题曲，先从提交 `24d4800` 取出 `public/audio/music/title.ogg`。把[署名页](../../public/audio/credits.html)《破卷》所列 Musopen 原录音存成 `allegro.ogg`，xserra 的 NACTA-3 录音解码成 `opera.wav`。将文末乐器表中的 `BDrumNew_hit_v7_rr1_Sum.wav`、`HDrumL_Hit_v3_rr1_Sum.wav` 和 `gong_f.wav` 放在同一目录。
 
 ```bash
 python3 tools/paper-score.py /tmp/recordings /tmp/instruments public/audio/music /tmp/inksky-score
