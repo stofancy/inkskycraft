@@ -1,4 +1,5 @@
 // 玩家「朱雀」：移动、倾斜、三色主武器、追踪墨矢、泼墨炸弹、决死回魂、死亡与重生。
+import { FEEL } from '../core/feel';
 import { angleDiff, approach, clamp } from '../core/math';
 import { BEAM_LOCK, beamRadius, FOCUS_SPREAD, RED_ANGLES, RED_COUNT, THUNDER_N, WEAPON_CYCLE, WING_ANGLES } from './shot-pattern';
 import { drawGrazeEdges } from './focus';
@@ -261,7 +262,7 @@ export class Player {
     } else {
       this.focus = inp.down('focus');
       const steering = w.brush.steering;
-      const sp = steering ? 0 : (this.focus ? 200 : 420) * (w.skills.boosted ? 1.2 : 1);
+      const sp = steering ? 0 : (this.focus ? FEEL.focus : FEEL.fly) * (w.skills.boosted ? 1.2 : 1);
       this.x = clamp(this.x + inp.axisX * sp * realDt, 26, PLAY_W - 26);
       this.y = clamp(this.y + inp.axisY * sp * realDt, 50, PLAY_H - 36);
       this.bank = approach(this.bank, steering ? 0 : clamp(inp.axisX, -1, 1), 11, realDt);

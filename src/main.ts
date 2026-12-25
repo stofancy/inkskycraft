@@ -3,9 +3,11 @@
 //   weapon=red|blue|purple  autofire=1 自动射击  bot=1 自动移动  skip=秒 快进关卡脚本
 //   go=river 等在标题页给出直达按钮，名字见 game/direct.ts
 //   diff=easy|normal|hard 覆盖难度（默认读 localStorage，缺省为普通）
+//   feel=b 飞得更快，顿帧时战机照常听操作，供对比，数值见 core/feel.ts
 import { bootScreen } from './ui/boot';
 import { createAudio } from './audio/index';
 import { plan, settled } from './core/preload';
+import { DetailEase, FrameSnap } from './core/frame-pace';
 import { Input } from './core/input';
 import { loadSettings } from './core/settings';
 import { directEntry } from './game/direct';
@@ -238,9 +240,17 @@ async function boot(): Promise<void> {
   let last: number | undefined;
   let drawnState = game.state;
   let fpsAcc = 0, fpsN = 0;
+  const snap = new FrameSnap();
+  let unpainted = 0;
+  const ease = new DetailEase(level => {
+    game!.easeDetail(level);
+    console.info('画质临时降档', level, r.quality, r.renderScale);
+  }, 3);
+  game.onSettings = () => ease.reset();
   const resetClock = () => {
     last = undefined;
-    acc = fpsAcc = fpsN = 0;
+    acc = fpsAcc = fpsN = unpainted = 0;
+    snap.reset();
     redraw = true;
   };
   document.addEventListener('visibilitychange', () => {
@@ -262,9 +272,9 @@ async function boot(): Promise<void> {
     const dt = last === undefined ? 0 : Math.max(0, (now - last) / 1000);
     last = now;
     if (game!.world.mantra.cast) game!.world.mantra.observeFrameTime(dt * 1000);
-    // 最多追四步。容忍 rAF 时间戳的取整误差，把余量留到下一帧，避免刷新率偏离 60 时累积漂移。
-    const advance = Math.min(dt, 4 * STEP);
-    let skipped = !lostFocus && drawnState === 'playing' && game!.state === 'playing' ? dt - advance : 0;
+    // 最多追四步。
+    const advance = Math.min(snap.take(dt), 4 * STEP);
+    let skipped = !lostFocus && drawnState === 'playing' && game!.state === 'playing' ? Math.max(0, dt - 4 * STEP) : 0;
     acc += advance;
     while (acc >= STEP - 0.0002) {
       input.poll();
@@ -288,7 +298,9 @@ async function boot(): Promise<void> {
       redraw = false;
       game!.render();
       if (dt > 0) fpsN++;
-    }
+      if (playing) ease.painted(unpainted + dt);
+      unpainted = 0;
+    } else unpainted += dt;
     fpsAcc += dt;
     if (fpsAcc >= 0.5) { game!.fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
     requestAnimationFrame(frame);

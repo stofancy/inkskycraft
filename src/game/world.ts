@@ -3,6 +3,7 @@ import { feedWater } from './water-feed';
 import { murmur } from '../stages/shouts';
 import { DIFFS, type DiffCfg, type Difficulty } from '../core/difficulty';
 import type { Input } from '../core/input';
+import { FEEL } from '../core/feel';
 import { Rng, angleTo, approach, clamp, segDist2 } from '../core/math';
 import { Clock, Scope, fork, until, wait, type Co } from '../core/tasks';
 import { PK } from '../gl/particles';
@@ -379,8 +380,8 @@ export class World implements G {
       Clock.dt = 0;
       // 顿帧仍读取射击、换色、执笔与下一条指令，位置与战斗时钟保持不变
       const oldWeapon = p.weapon;
-      p.update(0, 0);
-      this.mantra.update(realDt);
+      p.update(FEEL.steerInHitstop ? realDt : 0, 0);
+      if (!FEEL.steerInHitstop) this.mantra.update(realDt);
       if (p.weapon !== oldWeapon) this.combos.record('weaponChange', p.weapon);
       this.brush.update(realDt);
       this.moves.update(realDt, 0);
