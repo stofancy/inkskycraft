@@ -203,7 +203,11 @@ export interface ScreenData {
   nine?: import('./game/nine-run').NineResult;
   reply?: import('./game/reply-drill').ReplyResult;
   retryLabel?: string;
+  /** 离开键的文字。从失手处重练时，离开是回到战败页。 */
+  leaveLabel?: string;
   retryPractice?: () => void;
+  /** 重开会清掉整局，要再按一次确认。 */
+  retryConfirm?: boolean;
   practiceGear?: import('./game/test-options').TestRunOptions;
   retryStage?: () => void;
   impact?: import('./game/impact').Impact;
@@ -368,4 +372,6 @@ export interface GameAudio {
   stopDialogue?(): void;
   setVolumes(master: number, music: number, sfx: number, voiceEnabled?: boolean): void;
   beat(): BeatInfo;
+  /** 这首曲子放到第几秒。还没起来是 waiting，放不出来或已经放完是 undefined。 */
+  songTime?(id: MusicId): number | 'waiting' | undefined;
 }

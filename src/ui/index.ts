@@ -5,7 +5,7 @@ import type { directEntry } from '../game/direct';
 import { actorIds, expressions, PASSIVE_IMG_IDS, portraits, EPILOGUE_ART } from './illustrations';
 import { DEFAULT_SETTINGS } from '../types';
 import type {
-  DialogueActor, GameUI, HudState, InputState, PopupKind, Rect, ScreenData, ScreenName, Settings, StageResult, UIEvents, WeaponColor,
+  Action, DialogueActor, GameUI, HudState, InputState, PopupKind, Rect, ScreenData, ScreenName, Settings, StageResult, UIEvents, WeaponColor,
 } from '../types';
 import { Motion, CURVES, MOTION } from './motion';
 import { createDialogue } from './dialogue';
@@ -905,6 +905,10 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
   let onBack: (() => void) | null = null;
   let onConfirm: (() => void) | null = null;
   let lockUntil = 0;
+  let awaitRelease = false;
+  // 射击键不在内：开了自动射击它一直算按着，Z 和 A 键另有「确认」可查。
+  const FLIGHT_KEYS: Action[] = ['up', 'down', 'left', 'right', 'bomb', 'brush', 'focus', 'weapon', 'move', 'guard', 'roll',
+    'skill1', 'skill2', 'skill3', 'skill4', 'skill5', 'skill', 'confirm', 'back'];
   let opened = false;
   let timers: number[] = [];
   let raf = 0;
@@ -947,7 +951,10 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     rs.forEach((r, i) => {
       // 面板入场时，静止的指针也会触发 pointerenter，覆盖键盘和手柄的默认选项。
       r.el.addEventListener('pointermove', () => focus(i, true));
-      r.el.addEventListener('click', () => { focus(i, false); activate(); });
+      r.el.addEventListener('click', () => {
+        if (cur === 'growth' && performance.now() < lockUntil) return;
+        focus(i, false); activate();
+      });
     });
     idx = 0; rs[0]?.el.classList.add('on');
   }
@@ -990,7 +997,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       return;
     }
     if (k === 'loss') {
-      const back = cur === 'continue' ? '结算' : '返回标题';
+      const back = cur === 'continue' ? '结算' : screenData.leaveLabel ?? '返回标题';
       hint.textContent = device === 'touch' ? '' : (rows.length > 1 ? '← → 选择　' : '') +
         (g ? 'A 确认　B ' : 'Z / Enter 确认　Esc ') + back;
       return;
@@ -1037,7 +1044,9 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     show(name, data);
     cur = name;
     // 换屏后短暂不收键，免得上一屏的确认带过来。刚打开网页时没有上一屏。
-    lockUntil = opened ? performance.now() + 220 : 0;
+    // 选招和行商页会在激战中弹出，多等一会儿，还要等战斗时按着的键全部松开。
+    lockUntil = opened ? performance.now() + (name === 'growth' ? 500 : 220) : 0;
+    awaitRelease = name === 'growth';
     opened = true;
   }
 
@@ -1161,7 +1170,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       dTg.dataset.d = curDiff;
       checkpoint = screenData.unranked ? undefined : readJourney(curDiff);
       start.el.querySelector('.ml')!.textContent = checkpoint ? '继 续' : '开 始';
-      stamp.textContent = checkpoint ? '第' + CN[checkpoint.next + 1] + '幕' : '';
+      stamp.textContent = !checkpoint ? '' : checkpoint.next === 3 ? '尾声' : '第' + CN[checkpoint.next + 1] + '幕';
       if (paperEdition) return;
       const score = loadHiScore(curDiff);
       best.textContent = score > 0 ? '最高　' + fmt(score) : '';
@@ -1583,11 +1592,23 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
   }
 
   function buildPause() {
-    let pauseArm = 0;
+    // 会丢掉这一局的选项，两秒半内再按一次才生效。
+    const confirmItem = (label: string, run: () => void) => {
+      let armed = 0;
+      const row = item(label, () => {
+        const now = performance.now();
+        if (now < armed) { run(); return; }
+        armed = now + 2500;
+        const text = row.el.querySelector('.ml')!;
+        text.textContent = '再按一次确认';
+        later(() => { text.textContent = label; }, 2500);
+      });
+      return row;
+    };
     scr.classList.add('dim');
     const p = h('div', 'panel pause-panel control-panel', `<div class="ph1">暂 停</div><div class="pause-scene">${esc(R.stageNo.textContent ?? '')}　${esc(R.stageName.textContent ?? '')}</div><div class="pline"></div>`, scr);
     const menu = h('div', 'menu', '', p);
-    let quit: Row;
+    const quit = confirmItem(screenData.leaveLabel ?? '回到标题', () => ev.onQuitToTitle());
     const rs = [
       item('继 续', () => ev.onResume()),
       item('设 置', () => { base = 'pause'; baseData = screenData; show('settings'); cur = 'settings'; lockUntil = performance.now() + 150; }),
@@ -1596,13 +1617,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       inventoryToggle(p),
       item('操作说明', () => { base = 'pause'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
       journalRow('pause'),
-      (quit = item('回到标题', () => {
-        const now = performance.now();
-        if (now < pauseArm) { ev.onQuitToTitle(); return; }
-        pauseArm = now + 2500;
-        quit.el.querySelector('.ml')!.textContent = '再按一次确认';
-        later(() => { const m = quit.el.querySelector('.ml'); if (m) m.textContent = '回到标题'; }, 2500);
-      })),
+      quit,
     ];
     quit.el.dataset.action = 'quit';
     const hit = screenData.impact;
@@ -1629,12 +1644,12 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       rs.splice(rs.length-1,0,replay);
     }
     if (screenData.stopTrip) {
-      const leave = item('结束回援', screenData.stopTrip);
-      leave.el.dataset.action = 'stop-trip';
-      rs.splice(1, 0, leave);
+      const stop = item('结束回援', screenData.stopTrip);
+      stop.el.dataset.action = 'stop-trip';
+      rs.splice(1, 0, stop);
     }
     if (screenData.retryPractice) {
-      const retry = item(screenData.retryLabel ?? '重试本段', screenData.retryPractice);
+      const retry = (screenData.retryConfirm ? confirmItem : item)(screenData.retryLabel ?? '重试本段', screenData.retryPractice);
       retry.el.dataset.action = 'retry-practice';
       rs.splice(1, 0, retry);
       const gear = screenData.practiceGear;
@@ -2029,7 +2044,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
         if (d.loss?.practice) actions.push(['drill', '就地演武', d.loss.practice]);
       }
     }
-    actions.push(['title', '返回标题', () => ev.onQuitToTitle()]);
+    actions.push(['title', d.leaveLabel ?? '返回标题', () => ev.onQuitToTitle()]);
     lossActions(sheet, actions);
   }
 
@@ -2076,7 +2091,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       done = true;
       if (scroll) { scroll.classList.add('settled'); motion.clear(scroll); }
       els.forEach((e) => { e.row.classList.add('on'); e.v.textContent = e.val === null ? '' : e.pre + fmt(e.val); paintNoMiss(e); });
-      next.textContent = d?.returnTrip && d.journeySaved !== false ? (d.journeySaved ? '已存 · 继续' : '查看尾声') :
+      next.textContent = d?.returnTrip && d.journeySaved !== false ? (d.journeySaved && r.stage < 3 ? '已存 · 继续' : '查看尾声') :
         d?.journeySaved === undefined ? '继　续' :
         d.journeySaved ? '已存进度 · 继续' : '未能存档 · 继续';
       if (!d?.returnTrip) next.classList.add('on');
@@ -2223,8 +2238,10 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     if (cur === 'none' || cur === 'loading') return;
     const now = performance.now();
     playImpact?.(now);
-    if (now < lockUntil) return;
-    const conf = inp.pressed('confirm'), back = inp.pressed('back') || (cur === 'pause' && inp.pressed('pause'));
+    if (awaitRelease && !FLIGHT_KEYS.some(a => inp.down(a))) awaitRelease = false;
+    if (now < lockUntil || awaitRelease) return;
+    // 空格兼作集中，在选招和行商页不当确认。
+    const conf = inp.pressed('confirm') && !(cur === 'growth' && inp.pressed('focus')), back = inp.pressed('back') || (cur === 'pause' && inp.pressed('pause'));
     const up = rep(inp, 'up', now), dn = rep(inp, 'down', now), lf = rep(inp, 'left', now), rt = rep(inp, 'right', now);
     if (journal) {
       if (back) { ev.onMenuSound('back'); onBack?.(); }

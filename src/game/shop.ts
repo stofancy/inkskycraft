@@ -11,11 +11,11 @@ export const SHOP_GOODS = [
   { id: 'seal-pin', name: '定影针', description: '接下来 2 笔画圈，圈心消弹灼敌 4 秒。', cost: 2, category: '墨术', reason: '封住来路' },
   { id: 'arrow-kit', name: '改轨矢', description: '追踪矢升一级，自动追打侧翼。', cost: 2, category: '兵装', reason: '补两翼火力' },
   { id: 'partner-supply', name: '伙伴补给匣', description: '主武器击中首领或敌人贴近时，伙伴自动合击一次。', cost: 2, category: '兵装', reason: '追打首领' },
-  { id: 'blank-charm', name: '留白护符', description: '遇险时清除近身普通弹，护体 1 秒。限一次。', cost: 3, category: '守备', reason: '防近身弹' },
+  { id: 'blank-charm', name: '留白护符', description: '替你挡下一次伤害，清掉近身普通弹，护体 1 秒。', cost: 3, category: '守备', reason: '多挨一下' },
   { id: 'magnet-spool', name: '牵星丝', description: '自动吸取全场掉落，持续 60 秒。', cost: 2, category: '守备', reason: '专心躲弹' },
   { id: 'tide-flask', name: '潮生瓶', description: '补 1 发泼墨，可用来全屏消弹。', cost: 2, category: '墨术', reason: '留一发脱险' },
   { id: 'burst-seal', name: '逐星印', description: '命中或清弹后，补满墨并自动追击 4 秒。共 2 次。', cost: 4, category: '墨术', reason: '收笔追击' },
-  { id: 'heart-knot', name: '续命结', description: '多 1 条命。险弹逼近时自动清弹护身一次。', cost: 5, category: '守备', reason: '备战首领' },
+  { id: 'heart-knot', name: '续命结', description: '多 1 条命。再替你挡下一次伤害，清弹护体。', cost: 5, category: '守备', reason: '备战首领' },
   { id: 'brush-kit', name: '龙毫套装', description: '笔力升一级。墨量低于三成时补满一次。', cost: 4, category: '墨术', reason: '笔锋更宽更强' },
   { id: 'bomb-kit', name: '潮生套装', description: '泼墨升一级，立即补 2 发泼墨。', cost: 4, category: '墨术', reason: '强化泼墨' },
   { id: 'forge', name: '锻羽套装', description: '主武器和追踪矢各升一级。', cost: 4, category: '兵装', reason: '补足火力' },
@@ -235,26 +235,19 @@ export class ShopSystem {
     }
   }
 
-  /** 实弹走完这一步，玩家的反击和墨墙先接，剩下的近身弹才会消耗护符。 */
-  interceptWard(): void {
-    const w=this.world, p=w.player, s=this.state;
-    if (!s.wardCharges || !p.alive || p.entering > 0 || w.trial || w.challengeState ||
-        p.invuln > 0 || p.bombT > 0) return;
-    const bl = w.bullets.list;
-    for (const b of bl) {
-      if (b.dead || b.warning) continue;
-      const rr = b.radius + p.hitR + 12;
-      if ((b.x - p.x) ** 2 + (b.y - p.y) ** 2 > rr * rr) continue;
-      s.wardCharges--;
-      p.invuln = 1;
-      for (const other of bl) {
-        if (!other.dead && !other.hard && (other.x - p.x) ** 2 + (other.y - p.y) ** 2 < 160 ** 2) other.dead = true;
-      }
-      w.fx.shockwave(p.x, p.y, 160, 6, .35);
-      w.audio.sfx('counter_success', { vol: .75 });
-      w.ui.popup(p.x, p.y - 72, '留白护符 · 护身', 'info');
-      break;
+  /** 真要挨打时才用掉，弹、光柱、撞机都挡。返回是否挡下了这一次。 */
+  interceptWard(): boolean {
+    const w = this.world, p = w.player, s = this.state;
+    if (!s.wardCharges) return false;
+    s.wardCharges--;
+    p.invuln = Math.max(p.invuln, 1);
+    for (const b of w.bullets.list) {
+      if (!b.dead && !b.hard && (b.x - p.x) ** 2 + (b.y - p.y) ** 2 < 160 ** 2) b.dead = true;
     }
+    w.fx.shockwave(p.x, p.y, 160, 6, .35);
+    w.audio.sfx('counter_success', { vol: .75 });
+    w.ui.popup(p.x, p.y - 72, '留白护符 · 护身', 'info');
+    return true;
   }
 
   onBrushRelease(pts: readonly number[], hits: number, erased: number, sealed: number, loops?: number[][]): void {

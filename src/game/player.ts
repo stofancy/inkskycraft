@@ -623,6 +623,10 @@ export class Player {
       trace?.reset();
       return;
     }
+    if (this.w.shop.interceptWard()) {
+      trace?.reset();
+      return;
+    }
     this.pendingImpact = trace;
     if (this.bombs <= 0) return this.die();
     const w = this.w;
@@ -660,7 +664,7 @@ export class Player {
     w.lastImpact = this.pendingImpact?.finish();
     // 决死期间拾取冻结，库存就是中弹时的余量。最后一架、竞渡和回援不承诺复飞补给。
     if (w.lastImpact && this.bombs > 0 && this.lives > 0 && !w.race && !w.returnTrip) {
-      w.lastImpact.missedRescue = { bombs: this.bombs, minimum: RESPAWN_BOMBS, seconds: this.deathbombWindow };
+      w.lastImpact.missedRescue = { bombs: this.bombs, minimum: this.respawnBombs, seconds: this.deathbombWindow };
     }
     this.endDeathbomb();
     this.resetAim();
@@ -697,6 +701,9 @@ export class Player {
     this.power -= lost;
   }
 
+  /** 复飞时泼墨至少补到几发。九阵不多于开局带的数量。 */
+  private get respawnBombs() { return this.w.nine?.bombs ?? RESPAWN_BOMBS; }
+
   respawn(): void {
     this.sortie++;
     this.alive = true;
@@ -704,7 +711,7 @@ export class Player {
     this.y = PLAY_H + 60;
     this.entering = 0.9;
     this.invuln = 3.2;
-    this.bombs = Math.max(this.bombs, RESPAWN_BOMBS);
+    this.bombs = Math.max(this.bombs, this.respawnBombs);
     this.bank = 0;
     this.deathbombT = 0;
     this.respawnT = 0;

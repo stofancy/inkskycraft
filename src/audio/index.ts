@@ -116,5 +116,6 @@ export function createAudio(): GameAudio & { diagnostics(): SampleAudio | null }
       const beat = (track.deck.el.currentTime * bpm) / 60 % 4;
       return { beat, phase: beat % 1, bpm };
     },
+    songTime(id) { return samples?.songTime(id); },
   };
 }

@@ -98,7 +98,12 @@ export class ComboSystem {
     switch (move.id) {
       case 'drawcut': return this.companions.burst('chiyan', 1);
       case 'jade': return this.companions.burst('laodun', 1);
-      case 'prison': return this.companions.burst('moyuan', 1);
+      case 'prison': {
+        // 只标这一圈里的敌机。圈里只有弹时不标。
+        const { enemies, t } = this.w;
+        const caught = enemies.find(e => e.data.lastSealedAt === t && e.hp > 0 && this.w.targetable(e));
+        return !!caught && this.companions.burst('moyuan', 1, caught);
+      }
       case 'lance': return this.companions.burst('moyuan', 1, this.w.player.thunderLock);
     }
     return false;

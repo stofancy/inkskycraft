@@ -1,7 +1,7 @@
 // 顶层状态机：标题 → 关卡 → 结算 → 下一关 / 续关 / 结局。
 import type { Input } from '../core/input';
 import { DIFF_ORDER, loadDifficulty, saveDifficulty, type Difficulty } from '../core/difficulty';
-import { saveJourney, unfinishedStage, type Journey } from './journey';
+import { saveJourney, topUp, unfinishedStage, type Journey } from './journey';
 import { loadHiScore, saveHiScore, saveSettings } from '../core/settings';
 import { Clock, wait } from '../core/tasks';
 import type { Renderer } from '../gl/renderer';
@@ -52,7 +52,12 @@ export class Game implements UIEvents {
   private inkGuide = new InkGuide();
   fps = 60;
   testRun: TestRunOptions | null = null;
-  private drill?: { gear: Journey['start']; rescued: number; path: World['chapterPath'] };
+  /** 失手处的重练。结束后凭 back 回到原来那张战败页，本幕还能重试。 */
+  private drill?: {
+    gear: Journey['start']; rescued: number; path: World['chapterPath'];
+    back: { stage: number; saved: number[]; restore: Game['restoreStage']; loss: Game['loss']; page: ScreenData };
+  };
+  private lossPage: ScreenData = {};
 
   constructor(
     readonly r: Renderer, readonly audio: GameAudio, readonly ui: GameUI, readonly input: Input,
@@ -103,6 +108,8 @@ export class Game implements UIEvents {
     this.input.consume('bomb');
     this.input.consume('brush');
     w.restoreStageStart(resume.start);
+    // 三幕都已打完，只差看尾声。
+    if (resume.next === 3) return this.toEnding();
     this.startStage(resume.next);
   }
 
@@ -157,9 +164,9 @@ export class Game implements UIEvents {
     this.state = 'results';
     w.brush.cancel();
     this.audio.setSlowmo(0);
-    this.audio.music('clear', .5);
-    this.audio.sfx('stage_clear');
-    w.journal.finish(w.player.lives < 0 ? 'lost' : 'won');
+    this.audio.music(race.finished ? 'clear' : 'gameover', .5);
+    if (race.finished) this.audio.sfx('stage_clear');
+    w.journal.finish(race.finished ? 'won' : 'lost');
     this.ui.screen('race', { race: race.result(w.ranked), difficulty:w.diffId });
   }
 
@@ -215,7 +222,9 @@ export class Game implements UIEvents {
     this.ui.screen('pause', {
       settings: this.settings, moves: this.moveCards(), loadout: this.loadout(),
       impact: w.lastImpact, stopTrip: w.returnTrip?.finish,
+      retryConfirm: !!run,
       retryLabel: run ? '同阵重开' : w.reply ? '重练本式' : undefined,
+      leaveLabel: this.drill ? '结束演武' : undefined,
       practiceGear: this.drill || w.reply ? undefined : this.testRun ?? undefined,
       retryPractice: run ? () => { if (w.nine === run) this.onNineStart(run.seed); }
         : w.race ? () => this.onRaceStart() : this.testRun ? () => {
@@ -338,6 +347,7 @@ export class Game implements UIEvents {
       }
       this.restMode = 'shop';
       this.state = 'growth';
+      w.brush.interrupt();
       this.ui.screen('growth', {
         choiceTitle: '行囊补给',
         choiceHint: '可买一件，余券与未用物品带到下一幕',
@@ -358,6 +368,8 @@ export class Game implements UIEvents {
     }
     this.restMode = 'talent';
     this.state = 'growth';
+    // 没画完的笔退墨作废。
+    w.brush.interrupt();
     // 这是桥工过岸后玩家第一次能停下来看结果。错过的人仍可在幕末回援。
     const bridge = w.stageIndex === 1 && w.currentCheckpoint === 'RAID';
     const crew = w.rescued;
@@ -396,6 +408,7 @@ export class Game implements UIEvents {
     this.input.consume('bomb');
     this.input.consume('brush');
     this.world.journal.finish('restart');
+    topUp(restore, this.world.diffId);
     this.world.restoreStageStart(restore);
     this.startStage(this.stageIdx);
   }
@@ -439,13 +452,28 @@ export class Game implements UIEvents {
     this.world.journal.finish('left');
     // 首次打开时场上还是空的，渲染器也可能没备齐，无需清场。
     if (this.state !== 'loading') this.world.resetStage();
-    this.state = 'title';
     this.restoreStage = this.loss = undefined;
     if (this.testRun) {
+      const back = this.drill?.back;
       this.testRun = null;
       this.drill = undefined;
       this.world.newGame();
+      if (back) {
+        this.stageIdx = back.stage;
+        this.savedByStage = back.saved;
+        this.restoreStage = back.restore;
+        this.loss = back.loss;
+        this.state = 'gameover';
+        this.audio.setSlowmo(0);
+        this.audio.music('gameover', 1);
+        this.lossPage = back.page;
+        // 重练失手时正停在另一张战败页，先收掉再换回来。
+        this.ui.screen('none');
+        this.ui.screen('gameover', back.page);
+        return;
+      }
     }
+    this.state = 'title';
     this.r.setBackground('title');
     this.audio.setSlowmo(0);
     this.audio.music('title', 1.5);
@@ -531,7 +559,7 @@ export class Game implements UIEvents {
     this.audio.setSlowmo(0);
     this.audio.music('clear', .5);
     let journeySaved: boolean | undefined;
-    if (!this.testRun && !w.race && !w.nine && !w.debugAuto && w.ranked && (res.stage === 1 || res.stage === 2)) {
+    if (!this.testRun && !w.race && !w.nine && !w.debugAuto && w.ranked && (res.stage === 1 || res.stage === 2 || res.stage === 3)) {
       journeySaved = saveJourney(w.diffId, {next:res.stage, saved:this.savedByStage, start:w.captureStageStart()});
     }
     const trip = missed[0];
@@ -580,11 +608,13 @@ export class Game implements UIEvents {
       encounter: point?.name ?? w.hud(this.fps).boss?.name, frame,
     };
     if (point && !this.testRun && w.ranked) {
-      const gear = w.captureStageStart(), path = structuredClone(w.chapterPath);
-      Object.assign(gear, { score: 0, extendIdx: 0, medalIdx: 0, lives: w.diff.lives, bombs: w.diff.bombs, ink: 1 });
+      const gear = w.captureStageStart(), { rescued, path } = w.arrivedWith;
+      Object.assign(gear, { score: 0, extendIdx: 0, medalIdx: 0, lives: w.diff.lives, bombs: w.diff.bombs, ink: 1, skills: undefined });
       loss.practice = () => {
         if (this.state !== 'gameover' || this.loss !== loss) return;
-        this.drill = { gear, rescued: loss.rescued, path };
+        this.drill = { gear, rescued, path, back: {
+          stage: this.stageIdx, saved: [...this.savedByStage], restore: this.restoreStage, loss, page: this.lossPage,
+        } };
         this.testRun = point.options;
         this.beginPractice(point.options);
       };
@@ -601,8 +631,9 @@ export class Game implements UIEvents {
     this.audio.music('gameover', 1);
     const practice = this.testRun;
     const restore = this.restoreStage;
-    this.ui.screen('gameover', {
+    this.lossPage = {
       finalScore: w.score, hiScore: w.hiScore, loss: this.loss, impact: w.lastImpact,
+      leaveLabel: this.drill ? '结束演武' : undefined,
       newRecord: w.ranked && !practice && w.score > this.previousRecord && w.score >= w.hiScore,
       retryPractice: practice ? () => {
         if (this.state === 'gameover' && this.testRun === practice) this.beginPractice(practice);
@@ -611,7 +642,8 @@ export class Game implements UIEvents {
         if (this.state !== 'gameover' || this.restoreStage !== restore) return;
         this.restartStage(restore);
       } : undefined,
-    });
+    };
+    this.ui.screen('gameover', this.lossPage);
   }
 
   private toEnding(): void {
@@ -645,7 +677,7 @@ export class Game implements UIEvents {
         }
         if (w.returnTrip && (w.returnTrip.done || w.player.lives < 0)) w.returnTrip.finish();
         if (w.nine && (w.player.lives < 0 || w.nine.done)) this.endNine(w.nine);
-        if (w.race && (w.player.lives < 0 || (w.dt > 0 && w.race.tick(dt)))) this.endRace(w.race);
+        if (w.race && (w.player.lives < 0 || w.race.tick(dt))) this.endRace(w.race);
         break;
       case 'continue':
         this.continueT -= dt;

@@ -30,7 +30,7 @@ export class Roll {
   private oldY = 0;
   constructor(readonly w: World) {}
 
-  get maxCharges() { return this.w.progression?.has('I2') ? 3 : 2; }
+  readonly maxCharges = 2;
   get active() { return this.left > 0; }
   /** 翻滚进度 0..1，机体照它绕轴滚一整圈。 */
   get progress() { return this.active ? 1 - this.left / 0.35 : 0; }

@@ -339,7 +339,8 @@ export class Brush {
       }
     }
     p.ink = Math.max(0, p.ink - d * cost);
-    if (w.race && count) w.race.sweep(lx, ly, this.pts[this.pts.length-2], this.pts[this.pts.length-1]);
+    // 收到灯的这段墨已经用掉，之后暂停或中断只退剩下那段。
+    if (w.race && count && w.race.sweep(lx, ly, this.pts[this.pts.length-2], this.pts[this.pts.length-1])) this.startInk = p.ink;
     if (p.ink <= 0 || this.pts.length > 1200) this.release();
   }
 
