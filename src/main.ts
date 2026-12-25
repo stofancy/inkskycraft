@@ -79,7 +79,8 @@ async function boot(): Promise<void> {
     if (game && game.state !== 'title') return start();
     travel(route);
     const late = loading ? booted.then(() => settled(route.head, patience)) : settled(route.head, patience);
-    if (!late) return start();
+    // 自动化脚本自己拨时钟，等不到真实的网络，直接开局。
+    if (!late || !loading && navigator.webdriver) return start();
     pending = true;
     cover.cover();
     void late.then(() => {

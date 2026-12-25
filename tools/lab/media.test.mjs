@@ -61,7 +61,7 @@ for (const fps of [20, 30]) test(fps + ' fps 实录留出余韵，验片发现�
   await assert.rejects(encodeClip(work, data, {...mix, soundEnd:1.1}), /片尾录音/);
   const clip = await encodeClip(work, data, mix);
   assert.ok(clip.duration >= .91 && clip.duration < .91 + 1/fps);
-  assert.match(clip.comment, /NACTA-3.wav.*CC BY 4.0/);
+  assert.match(clip.comment, /吞桥兽 · 用 OpenAI Sound 生成/);
   assert.match(clip.comment, /角色配音 MiniMax/);
   assert.ok(clip.peakDBFS < 0 && clip.peakDBFS > -60);
   await assert.rejects(verifyClip(work, {...clip, frames:clip.frames+1}), /视频解码帧数/);

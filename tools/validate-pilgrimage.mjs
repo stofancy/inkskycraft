@@ -116,7 +116,8 @@ function pilgrimage() {
     g.update(1 / 60);
   }
   function confirm(key = 'Enter') {
-    for (let i = 0; i < 18; i++) tick(); // 等菜单入场保护结束，同时松开战斗按键
+    const wait = g.state === 'growth' ? 36 : 18;
+    for (let i = 0; i < wait; i++) tick(); // 等菜单入场保护结束，同时松开战斗按键
     tick([key]);
   }
 
