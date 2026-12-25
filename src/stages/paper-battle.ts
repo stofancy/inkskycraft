@@ -1184,9 +1184,9 @@ export class PaperBattle extends PaperMotion {
     // 破令自带撕卷与接人声，换招时把这一声放轻。
     w.sfx('boss:paper_fold',{vol:1,pan:(h.x-450)/590});
     shout(w,'long-2');
-    // 这一段的配乐收住，滚鼓接过去，一锣落下正好是下一段的第一拍。
+    // 这一段的配乐收住，过门接过去，1.2 秒那一记全奏正好是下一段的第一拍。
     w.music(null,.38);
-    w.sfx('boss:paper_turn');
+    w.sfx((['boss:paper_turn2','boss:paper_turn3','boss:paper_turn4'] as const)[this.phase-1] ?? 'boss:paper_turn4');
     w.fx.impulse(side*2,4);
     for(const [i,p] of [h,...this.bodies].entries()) p.data.relayAt=w.t+i*.065;
   }
@@ -1310,8 +1310,9 @@ export class PaperBattle extends PaperMotion {
     const {w,head:h,harbor} = this, {x,y,angle} = h, begin = w.t;
     this.calm = true;
     h.data.action = '认出来了';
-    // 打完了，急战曲让位给收场的短乐段。
-    w.music('boss-clear',.8);
+    // 红绳一断，急战曲收住，龙的主题慢下来唱最后一遍。
+    w.music(null,.3);
+    w.sfx('boss:paper_calm');
     harbor.release();
     harbor.peaks.want = 40;
     let said = false, given = false;

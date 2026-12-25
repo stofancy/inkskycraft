@@ -105,8 +105,11 @@ const cues: Record<Clip, Cue> = {
   boat_free: { group: 'boss:boat_free', gap: .52, gain: .87, foreground: true, focus: [.54, .47] },
   light_street: { gap: .63, gain: .83, foreground: true, focus: [.6, .48] },
   paper_stamp: { gap: .52, gain: .76, foreground: true, focus: [.37, .47] },
-  // 换段的滚鼓和一锣，抢珠时的急急风。它们接着配乐走，不压低乐队。
-  paper_turn: { gap: 1.5, gain: .9, foreground: true },
+  // 三次换段的过门、认出人时的收尾，抢珠时的急急风。它们接着配乐走，不压低乐队。
+  paper_turn2: { gap: 1.5, gain: .9, foreground: true },
+  paper_turn3: { gap: 1.5, gain: .9, foreground: true },
+  paper_turn4: { gap: 1.5, gain: .9, foreground: true },
+  paper_calm: { gap: 3, gain: .9, foreground: true },
   paper_chase: { gap: 3, gain: .74, foreground: true },
   // 点上眼睛后的最后两声心跳，第二声就是龙吼。
   paper_wake: { gap: 3, gain: .86, foreground: true },

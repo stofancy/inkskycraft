@@ -83,7 +83,7 @@ export const TAKES = {
   join_wings: 1, return_names: 1, bind_sky: 1,
   mantra_start: 1, mantra_hit: 5, mantra_finale: 1, bomb_red: 1, bomb_blue: 1, bomb_purple: 1,
   paper_roar: 1, paper_stream: 1, paper_fold: 1, paper_gift: 1,
-  paper_wind: 1, paper_open: 2, paper_grab: 1, paper_hook: 1, paper_cut: 2, paper_stamp: 1, paper_burn: 1, paper_turn: 1, paper_chase: 1, paper_wake: 1,
+  paper_wind: 1, paper_open: 2, paper_grab: 1, paper_hook: 1, paper_cut: 2, paper_stamp: 1, paper_burn: 1, paper_turn2: 1, paper_turn3: 1, paper_turn4: 1, paper_calm: 1, paper_chase: 1, paper_wake: 1,
   metamorph_dive: 1, metamorph_wings: 1, ending_oars: 1,
   // 首领与战斗
   thunder: 3, thunder_strike: 1, quake: 1, phoenix: 1, dragon: 1, thunder_charge: 1, cannon: 2, fire_breath: 2, fire_burst: 2, cry_sparrow: 2, cry_shen: 2, cry_leigong: 2, cry_kun: 2,
@@ -119,7 +119,7 @@ export const EFFECTS: Record<Effect, Clip> = {
   'boss:paper_fold': 'paper_fold', 'boss:paper_gift': 'paper_gift',
   'boss:paper_wind': 'paper_wind', 'boss:paper_open': 'paper_open', 'boss:paper_grab': 'paper_grab',
   'boss:paper_hook': 'paper_hook', 'boss:paper_cut': 'paper_cut', 'boss:paper_stamp': 'paper_stamp',
-  'boss:paper_burn': 'paper_burn', 'boss:paper_turn': 'paper_turn', 'boss:paper_chase': 'paper_chase', 'boss:paper_wake': 'paper_wake',
+  'boss:paper_burn': 'paper_burn', 'boss:paper_turn2': 'paper_turn2', 'boss:paper_turn3': 'paper_turn3', 'boss:paper_turn4': 'paper_turn4', 'boss:paper_calm': 'paper_calm', 'boss:paper_chase': 'paper_chase', 'boss:paper_wake': 'paper_wake',
   'boss:paper_swift': 'paper_swift', 'boss:cloud_tow': 'cloud_tow',
   'boss:boat_free': 'boat_free', 'boss:light_street': 'light_street',
   'boss:bridge_break': 'bridge_break', 'boss:bridge_splash': 'water',
