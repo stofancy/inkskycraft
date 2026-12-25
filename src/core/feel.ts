@@ -7,7 +7,7 @@ export const FEEL = {
   focus: b ? 230 : 200,
   /** 触屏每步最多跟手多远，以及来不及跟上的部分最多欠多少。 */
   drag: 40,
-  dragDebt: 60,
+  dragDebt: 100,
   /** 顿帧时战机照常听操作，只有敌人和子弹停住。 */
   steerInHitstop: b,
 };
