@@ -248,6 +248,7 @@ export class BulletRenderer {
     D[o + 11] = waiting === undefined ? Math.max(0, speed) : -Math.max(.001, waiting);
   }
 
+  records() { return this; }
   clear(): void {
     this.count = 0;
   }

@@ -220,5 +220,6 @@ export class ThunderSystem {
     gl.bindVertexArray(null);
   }
 
+  records() { return { data: this.buf, count: this.count }; }
   clear(): void { this.count = 0; }
 }

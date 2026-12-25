@@ -26,6 +26,7 @@ import { BronzeMirrors } from './bronze-mirror';
 import { Water, type SeaScene } from './water-sim';
 import { ThunderSystem } from './thunder';
 import { LeichiSystem } from './leichi';
+import { Carry } from './carry';
 import { ElementalVfx } from './elemental-vfx';
 import { ImpactSystem } from './impact';
 import { InkBursts } from './ink-bursts';
@@ -104,6 +105,12 @@ export class Renderer {
   ribbonInk = new RibbonBatch();
   ribbonMid = new RibbonBatch();
   ribbonTop = new RibbonBatch();
+
+  /** 高刷屏两步之间的补画。 */
+  readonly carry = new Carry();
+  /** 这一步画的东西还留在各批次里，等下一步开始前再清。 */
+  private held = false;
+  private lightTex: WebGLTexture | null = null;
 
   /** 玩家子弹发出的屏幕光斑缓存（每帧由 Player.draw 写入，供 3D 场景弹光与枪口光采集）。 */
   private shotPos = new Float32Array(512);
@@ -230,6 +237,7 @@ export class Renderer {
     this.top = this.sprites.layer(64);
     this.inkBursts = new InkBursts(this.sprites.layer(128));
     this.spell = new SpellLayer(gl);
+    this.watchBatches();
     this.moveTitles = new MoveTitles(this.sprites.layer(1));
     this.mantraWash = new Program(
       gl,
@@ -400,37 +408,62 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
   /** 只在当前帧的背景上铺开峡谷，交给后续战斗层和镜头统一处理。 */
   drawRiver(frame: RiverFrame): void { this.riverFrame = frame; }
 
-  render(time: number, real: number, scroll: number, beat: number, bgFlash: number): void {
+  private watchBatches(): void {
+    const g = this.carry;
+    for (const layer of [this.ground, this.shadows, this.air, this.player, this.items, this.top]) {
+      g.watch(layer, { stride: 32, at: [0, 1], turn: 2, mark: [3, 8, 9] });
+    }
+    for (const ribbon of [this.ribbonInk, this.ribbonMid, this.ribbonTop]) g.watch(ribbon, { stride: 16, at: [0, 1, 2, 3, 4, 5, 6, 7], mark: [14] });
+    g.watch(this.bullets, { stride: 12, at: [0, 1], turn: 2, mark: [4] });
+    g.watch(this.relief, { stride: 22, at: [0, 1], mark: [14, 15] });
+    g.watch(this.fighters, { stride: 16, at: [0, 1], mark: [12, 13] });
+    g.watch(this.thunder, { stride: 10, at: [0, 1] });
+    g.watch(this.impact, { stride: 10, at: [0, 1] });
+  }
+
+  /** 首领战场的卷动和镜头也按上一步的快慢往前推。 */
+  settleViews(): void {
+    this.carry.view('arena', this.arena, { t: .1, scroll: 28, shiftX: 28, shiftY: 28, zoom: .05 });
+    this.carry.view('gorge', this.gorgeView, { t: .1, x: 28, y: 28, travel: .05, tremor: .1, dive: .1 });
+  }
+
+  /**
+   * time、real、scroll 是逻辑时刻。lead 是此刻比它超前多少，只用来画，不推进任何模拟。
+   * again 表示两步之间的补画：墨流、水面、灯光沿用这一步的结果，批次原样再交一次。
+   */
+  render(time: number, real: number, scroll: number, beat: number, bgFlash: number,
+    lead?: { phase: number; time: number; real: number; scroll: number }, again = false): void {
     const gl = this.gl;
     const P = this.bgProgs(this.bgId);
-    this.partLow.time = time;
-    this.partHigh.time = time;
-    this.sprites.time = time;
+    const clock = time;
 
     const tm = this.timer;
     if (tm && tm.only === 'frame') tm.begin('frame');
     // 世界时钟已包含慢放、顿帧和暂停。一次绘制可合并多步，录制跳帧时也限制单次平流距离。
-    const fluidDt = this.fluidReal ? Math.min(real - this.lastFluidReal, 1 / 30) : Math.min(time - this.lastTime, 4 / 60);
-    this.lastFluidReal = real;
+    const fluidDt = again ? 0 : this.fluidReal ? Math.min(real - this.lastFluidReal, 1 / 30) : Math.min(time - this.lastTime, 4 / 60);
+    if (!again) this.lastFluidReal = real;
     const seaDt = time - this.lastTime;
     this.lastTime = time;
     if (fluidDt > 0 && this.bgId !== 'title') this.fluid.step(fluidDt);
+    const beam = this.shaft.prepare();
+    if (P.s3 && !again) this.lightTex = this.collectLights(time, real);
+    if (lead) { time += lead.time; real += lead.real; scroll += lead.scroll; }
+    this.partLow.time = this.partHigh.time = this.sprites.time = time;
 
     // 1. 背景
     gl.disable(gl.BLEND);
     if (tm && tm.only === 'bg') tm.begin('bg');
-    const paper=this.gorgeView;
-    this.gorgeView=undefined;
-    const arena=this.arena;
-    this.arena=undefined;
+    const paper=lead && this.gorgeView ? this.carry.ahead<GorgeView>('gorge',lead.phase) ?? this.gorgeView : this.gorgeView;
+    const arena=lead && this.arena ? this.carry.ahead<ArenaView>('arena',lead.phase) ?? this.arena : this.arena;
     const valley=(paper && paper.entrance>=.102 && paper.opacity===1) || (arena && this.arenas.covers(arena));
-    const beam = this.shaft.prepare();
     if (P.s3) {
-      const lightTex = this.collectLights(time, real);
+      const { lightTex } = this;
       const bed = P.def.scene3d?.sea;
-      const wet: SeaScene | undefined = arena?.sea ? { look: arena.sea, id: arena.image, scroll: arena.scroll ?? 0 }
-        : bed && !valley ? { look: bed.look, id: this.bgId, scroll, river: { bed: bed.bed, p0: this.bgParams[0], p1: this.bgParams[1] } } : undefined;
-      const sea = this.water.advance(wet, seaDt, time);
+      const from = this.arena, wet: SeaScene | undefined = from?.sea ? { look: from.sea, id: from.image, scroll: from.scroll ?? 0 }
+        : bed && !valley ? { look: bed.look, id: this.bgId, scroll: scroll - (lead?.scroll ?? 0), river: { bed: bed.bed, p0: this.bgParams[0], p1: this.bgParams[1] } } : undefined;
+      let sea = again ? undefined : this.water.advance(wet, seaDt, clock);
+      if (lead && wet) sea = this.water.hold((arena?.sea ? (arena.scroll ?? 0) - wet.scroll : lead.scroll) + (wet.look.flow ?? 0) * lead.time);
+      sea ??= this.water.hold(0);
       if (!valley) {
         const mirror = sea.on && bed ? this.water.mirror() : undefined;
         P.s3.render(this.scene, {
@@ -456,7 +489,6 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
         gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
         this.arenas.draw(arena,lightTex,this.lightBufK,sea);
       }
-      this.lights.endFrame();
     } else {
       const scaled = (P.def.scale ?? 1) !== 1;
       const bgT = scaled ? this.bgTarget : this.scene;
@@ -506,7 +538,6 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.ribbons.draw(this.ribbonInk, time);
     this.debris.draw(time, this.scene);
     this.fireballs.draw(time, this.scene, this.spell.storm);
-    this.spell.storm=null;
     this.inkBursts.draw(time);
     S.draw(this.inkBursts.layer);
     this.inkBursts.layer.clear();
@@ -537,11 +568,10 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.bullets.draw(time, this.post);
     this.ribbons.draw(this.ribbonTop, time);
     if (this.riverFrame) this.river.over();
-    this.riverFrame = undefined;
     if (this.fluidReal) this.spell.drawTop(real);
     S.draw(this.top);
     gl.disable(gl.BLEND);
-    this.mirrors.capture(this.scene, this.quality === 'ultra');
+    if (!again) this.mirrors.capture(this.scene, this.quality === 'ultra');
 
     // 居中取整后可能只有右侧或上方剩一个像素，四边都要检查。
     const pp = this.playPx;
@@ -556,7 +586,23 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
       fullscreen(gl);
     }
     this.post.render(this.scene, real, pp.x, flipY, pp.w, pp.h);
+    // 两帧之间的事件仍按逻辑时刻发射粒子。
+    this.partLow.time = this.partHigh.time = clock;
+    this.held = true;
+    if (!this.carry.on) this.release();
+    if (tm) { if (tm.only === 'frame') tm.end(); tm.poll(); }
+  }
 
+  /** 清掉上一步画的东西。必须赶在下一步逻辑之前：逻辑里也会往批次添灯光。 */
+  release(): void {
+    if (!this.held) return;
+    this.held = false;
+    this.arena = this.gorgeView = this.riverFrame = undefined;
+    this.lights.endFrame();
+    this.spell.clear();
+    this.leichi.clear();
+    this.relief.clear();
+    this.fighters.clear();
     this.ground.clear();
     this.mirror.clear();
     this.shadows.clear();
@@ -573,7 +619,6 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.impact.clear();
     this.bullets.clear();
     this.shotPosN = 0;
-    if (tm) { if (tm.only === 'frame') tm.end(); tm.poll(); }
   }
 
   // 每条光束只遍历一次，同时写入屏幕柔光与场景点光源。回调在渲染器构造时创建。

@@ -231,13 +231,10 @@ export class BombSprites {
   }
   private drawStrips(top: boolean): void {
     const gl = this.gl, strips = this.strips;
-    let keep = 0, texture: WebGLTexture | undefined;
+    let texture: WebGLTexture | undefined;
     for (let i = 0; i < strips.length; i++) {
       const st = strips[i];
-      if (!!st.top !== top) {
-        strips[keep++] = st;
-        continue;
-      }
+      if (!!st.top !== top) continue;
       const t = this.tex.get(st.tex);
       if (!t) continue;
       if (!texture) {
@@ -253,7 +250,6 @@ export class BombSprites {
       this.sprog.set('uG', st.glow ?? 0).set('profile',st.arch,st.sweep,st.twist,st.count-1);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,14,st.count-1);
     }
-    strips.length = keep;
     if (texture) gl.bindVertexArray(null);
   }
   draw(time: number, top = false): void {
@@ -262,14 +258,11 @@ export class BombSprites {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (this.strips.length) this.drawStrips(top);
-    // 前后层原地保序分流。只在本次绘制中复用相邻火羽、卦位的纹理绑定。
-    let keep = 0, texture: WebGLTexture | undefined;
+    // 前后层各画一遍。只在本次绘制中复用相邻火羽、卦位的纹理绑定。
+    let texture: WebGLTexture | undefined;
     for (let i = 0; i < list.length; i++) {
       const s = list[i];
-      if (!!s.top !== top) {
-        list[keep++] = s;
-        continue;
-      }
+      if (!!s.top !== top) continue;
       const t = this.tex.get(s.tex);
       if (!t) continue;
       if (!texture) {
@@ -307,7 +300,6 @@ export class BombSprites {
       if(n)gl.drawArrays(gl.TRIANGLES,0,n*n*6);
       else gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
     }
-    list.length = keep;
     if (texture) gl.bindVertexArray(null);
   }
 }

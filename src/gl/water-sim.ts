@@ -172,12 +172,12 @@ void main() {
  */
 export const SEA_GLSL = `
 uniform sampler2D uSeaField, uSeaCaustic, uSeaMirror;
-uniform float uSeaOn, uSeaDrift;
+uniform float uSeaOn, uSeaDrift, uSeaAhead;   // 高刷补画时水往下多流的一小段
 uniform vec3 uSeaLook;   // 焦散、透明、深
 uniform vec3 uSeaSky;
 const vec3 SEA_EYE = vec3(0., .6402, .7682);
-vec4 seaAt(vec2 p) { return texture(uSeaField, (p + ${MARGIN}.) / vec2(${W}., ${H}.)); }
-float seaCaustic(vec2 p) { return texture(uSeaCaustic, (p + ${MARGIN}.) / vec2(${W}., ${H}.)).r; }
+vec4 seaAt(vec2 p) { return texture(uSeaField, (p + ${MARGIN}. - vec2(0., uSeaAhead)) / vec2(${W}., ${H}.)); }
+float seaCaustic(vec2 p) { return texture(uSeaCaustic, (p + ${MARGIN}. - vec2(0., uSeaAhead)) / vec2(${W}., ${H}.)).r; }
 vec3 seaNormal(vec2 g) { return normalize(vec3(-g, 1.)); }
 float seaFresnel(vec3 n, vec3 eye) { return .05 + .95 * pow(1. - clamp(dot(n, eye), 0., 1.), 2.6); }
 // 灯在水面上的碎倒影。lamp 是从水面这一点指向灯的方向。
@@ -190,11 +190,11 @@ float seaGlint(vec3 n, vec3 eye, vec3 lamp, float tight) { return pow(max(0., do
 `;
 
 /** 画水的着色器这一帧要用的图。on 为 0 时全是空图，免得采样单元里留着正在写的那张。 */
-export interface SeaView { field: WebGLTexture; caustic: WebGLTexture; mirror: WebGLTexture; on: number; drift: number; look: SeaLook }
+export interface SeaView { field: WebGLTexture; caustic: WebGLTexture; mirror: WebGLTexture; on: number; drift: number; look: SeaLook; ahead: number }
 export function bindSea(p: Program, v: SeaView): void {
   const l = v.look;
   p.tex('uSeaField', v.field).tex('uSeaCaustic', v.caustic).tex('uSeaMirror', v.mirror)
-    .set('uSeaOn', v.on).set('uSeaDrift', v.drift).set('uSeaLook', l.caustic, l.clear, l.depth).set('uSeaSky', l.sky);
+    .set('uSeaOn', v.on).set('uSeaDrift', v.drift + v.ahead).set('uSeaAhead', v.ahead).set('uSeaLook', l.caustic, l.clear, l.depth).set('uSeaSky', l.sky);
 }
 
 const STILL: SeaLook = { speed: 70, swell: 0, dense: 1, spread: 1, pace: 1, depth: 0, caustic: 0, clear: 0, sky: [0, 0, 0] };
@@ -248,7 +248,7 @@ export class Water {
     gl.bindTexture(gl.TEXTURE_2D, this.blank);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    this.view = { field: this.blank, caustic: this.blank, mirror: this.blank, on: 0, drift: 0, look: STILL };
+    this.view = { field: this.blank, caustic: this.blank, mirror: this.blank, on: 0, drift: 0, look: STILL, ahead: 0 };
   }
 
   resize(w: number, h: number): void {
@@ -302,9 +302,16 @@ export class Water {
 
   // ------------------------------------------------------------ 每帧
 
+  /** 两步之间补画：沿用上一步的水面，只往下多流 px 像素。 */
+  hold(px: number): SeaView {
+    this.view.ahead = this.view.on ? px : 0;
+    return this.view;
+  }
+
   /** 推进到这一帧并算出坡度和焦散。scene 为空表示这一帧画面上没有水。 */
   advance(scene: SeaScene | undefined, dt: number, time: number): SeaView {
     const v = this.view, gl = this.gl;
+    v.ahead = 0;
     if (!scene || !this.enabled) {
       if (this.live) this.reset();
       v.on = 0; v.field = v.caustic = v.mirror = this.blank;

@@ -211,8 +211,10 @@ export class FighterMesh {
       this.submit(this.length, time, 0, 0, 0);
       this.gl.bindVertexArray(null);
     }
-    this.count = this.length = 0;
   }
+
+  records() { return { data: this.data, count: this.count }; }
+  clear(): void { this.count = this.length = 0; }
 
   private submit(n: number, time: number, x: number, y: number, shade: number): void {
     const gl = this.gl;

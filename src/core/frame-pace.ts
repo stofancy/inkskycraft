@@ -6,6 +6,8 @@ const STEP = 1 / 60;
  */
 export class FrameSnap {
   private drift = 0;
+  /** 归整时还欠着没走的秒数，补画时要算进此刻的位置。 */
+  get owed(): number { return this.drift; }
   reset(): void { this.drift = 0; }
   take(dt: number): number {
     const near = Math.round(dt / STEP * 2) * STEP / 2;
@@ -35,6 +37,9 @@ export class DetailEase {
   private patience = 6;
   private raised = false;
   constructor(private readonly apply: (level: number) => void, private readonly levels: number) {}
+
+  /** 画质没有临时降过。 */
+  get full(): boolean { return !this.level; }
 
   /** 玩家改过画质设置，从新设置重新看。 */
   reset(): void {
@@ -80,5 +85,71 @@ export class DetailEase {
   private shift(by: number): void {
     this.settle = .5;
     this.apply(this.level += by);
+  }
+}
+
+/**
+ * 屏幕快过 70 赫兹时，每次刷新都画。显卡跟不上就先隔一次画一次（144 变 72，仍然均匀），再不行退回每秒 60 次。
+ * 开着时不喂 DetailEase，退回 60 以后才由它看要不要降画质，所以不会为了高刷把画面弄糊；画质降过也不再开高刷。
+ */
+export class HighRefresh {
+  /** 0 是老做法，1 是每次刷新都画，2 是隔一次。 */
+  every = 0;
+  /** 这次刷新轮到画了没有。 */
+  due = false;
+  private period = 0;
+  private gaps: number[] = [];
+  /** 离上次画过了多久。 */
+  private since = 0;
+  private time = 0;
+  private count = 0;
+  private late = 0;
+  private strikes = 0;
+  private rest = 0;
+  private wait = 20;
+  constructor(private readonly allowed: boolean) {}
+
+  /** 载入、切后台、换画质后重新量屏幕。 */
+  pause(): void { this.every = this.time = this.count = this.late = this.strikes = this.gaps.length = 0; }
+  /** 玩家换了画质，先前跟不上的结论作废。 */
+  retry(): void { this.pause(); this.rest = 0; this.wait = 20; }
+
+  /** 每次刷新调用，dt 是离上次刷新的秒数。返回这次该不该按高刷画。 */
+  beat(dt: number, ready: boolean): boolean {
+    if (!this.allowed) return false;
+    this.rest -= dt;
+    if (!ready) { if (this.every || this.gaps.length) this.pause(); return false; }
+    if (dt <= 0 || dt > .25) return this.every > 0;
+    if (!this.every) {
+      this.gaps.push(dt);
+      if (this.gaps.length < 45) return false;
+      // 整画的那几帧会拖长间隔，看最短的几个才知道屏幕多快。
+      const sorted = this.gaps.sort((a, b) => a - b), short = sorted[3], steady = sorted[6] < short * 1.15;
+      this.gaps.length = 0;
+      if (this.rest > 0 || !steady || short > .0145) return false;
+      this.period = short;
+      this.every = 1;
+      this.since = 0;
+      return this.due = true;
+    }
+    this.time += dt;
+    this.since += dt;
+    this.due = this.since > (this.every - .4) * this.period;
+    if (this.due) {
+      this.count++;
+      if (this.since > (this.every + .6) * this.period) this.late++;
+      this.since = 0;
+    }
+    if (this.time >= 1) {
+      const share = this.late / this.count;
+      this.strikes = share > .4 ? 2 : share > .15 ? this.strikes + 1 : 0;
+      this.time = this.count = this.late = 0;
+      if (this.strikes >= 2) {
+        this.strikes = 0;
+        if (this.every === 1 && this.period * 2 <= .0145) this.every = 2;
+        else { this.pause(); this.rest = this.wait; this.wait *= 3; return false; }
+      }
+    }
+    return true;
   }
 }

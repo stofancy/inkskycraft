@@ -665,6 +665,7 @@ export class Game implements UIEvents {
 
   update(dt: number): void {
     const inp = this.input, w = this.world;
+    this.r.release();
     switch (this.state) {
       case 'playing':
         if (this.ui.dialogueActive?.()) {
@@ -704,6 +705,7 @@ export class Game implements UIEvents {
   private idle(dt: number, scroll = 0): void {
     const w = this.world;
     w.moves.resetInput();
+    w.player.halt();
     w.real += dt;
     w.time += dt * (this.state === 'paused' || this.state === 'growth' ? 0 : 1);
     w.scroll += scroll * dt;
@@ -724,12 +726,40 @@ export class Game implements UIEvents {
     if (d.weapon) { p.weapon = d.weapon; d.weapon = undefined; }
   }
 
-  render(): void {
+  private readonly pace = { time: 0, real: 0, scroll: 0 };
+  private readonly drawn = { time: 0, real: 0, scroll: 0, bg: '' };
+  private readonly lead = { phase: 0, time: 0, real: 0, scroll: 0 };
+  /** 此刻比逻辑超前 phase 步，时钟和卷轴照上一步的快慢往前推。 */
+  private advance(phase: number, dt: number) {
+    const { lead, pace, world: w } = this, k = w.moves.hitstopRemaining > 0 || w.player.deathbombT > 0 ? 0 : phase;
+    w.carryTo(phase, dt);
+    lead.phase = k; lead.time = pace.time * k; lead.real = pace.real * phase; lead.scroll = pace.scroll * k;
+    return lead;
+  }
+
+  /** 高刷屏两步之间补画：不跑逻辑，不重排画面，只把上一步的东西推到此刻再交给显卡。 */
+  carry(phase: number, dt: number): void {
     const w = this.world;
+    this.r.render(w.time, w.real, w.scroll, this.audio.beat().phase, w.bgFlashValue, this.advance(phase, dt), true);
+  }
+
+  /** steps 是离上次画过了几步逻辑，phase 是此刻比最后一步超前多少，只有高刷屏会给。 */
+  render(steps = 0, phase = 0, dt = 0): void {
+    const w = this.world;
+    this.r.release();
     const playing = this.state === 'playing' || this.state === 'paused' || this.state === 'continue' || this.state === 'results' || this.state === 'growth';
+    const { carry } = this.r, d = this.drawn;
+    if (carry.on) {
+      const near = (v: number, most: number) => steps && Math.abs(v) <= most * steps ? v / steps : 0;
+      if (d.bg !== this.r.bgId) { carry.forget(); w.lead.reset(); }
+      this.pace.time = near(w.time - d.time, .02); this.pace.real = near(w.real - d.real, .02); this.pace.scroll = near(w.scroll - d.scroll, 40);
+      d.time = w.time; d.real = w.real; d.scroll = w.scroll; d.bg = this.r.bgId;
+      carry.begin(steps);
+    }
     if (playing) w.draw();
+    if (carry.on) { this.r.settleViews(); carry.settle(); }
     const beat = this.audio.beat();
-    this.r.render(w.time, w.real, w.scroll, beat.phase, w.bgFlashValue);
+    this.r.render(w.time, w.real, w.scroll, beat.phase, w.bgFlashValue, carry.on ? this.advance(phase, dt) : undefined);
     if (this.captureLoss && this.loss?.frame) {
       // 合成后立即截取一次战场，不需要为正常帧开启 preserveDrawingBuffer。
       const f = this.loss.frame, rect = this.r.playPx;

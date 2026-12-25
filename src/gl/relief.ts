@@ -376,13 +376,11 @@ export class Relief {
 
   draw(scene:Target) {
     const {inserts}=this;
-    if(!this.length) { this.douse(); for(const n of inserts) n.draw(); inserts.length=0; return; }
+    if(!this.length) { for(const n of inserts) n.draw(); return; }
     // 开头的倒影只画进水面，正片从它后面开始。
     const gl=this.gl, start=this.below;
-    this.below=0;
     this.ready();
     this.sent=false;
-    this.douse();
     let next=0;
     const run=(from:number,to:number)=>{
       while(next<inserts.length && inserts[next].at<=to) {
@@ -396,8 +394,6 @@ export class Relief {
       if(to>from) gl.drawElements(gl.TRIANGLES,to-from,gl.UNSIGNED_SHORT,from*2);
     };
     const a=this.first3d, b=this.end3d;
-    // 整段龙身烧光时这一段可以是空的，也要清掉，否则后面每帧都会少画开头这些面。
-    this.first3d=this.end3d=0;
     if(b>a) {
       run(start,a);
       // 与碎片和雷电共用同尺寸深度缓冲。直接写当前 HDR 场景，省掉一次全屏拷贝。
@@ -423,7 +419,13 @@ export class Relief {
     }
     run(Math.max(b,start),this.length);
     gl.bindVertexArray(null);
-    this.length=this.count=inserts.length=0;
+  }
+
+  records() { return {data:this.data, count:this.count}; }
+  /** 整段龙身烧光时 volume 那一段可以是空的，也要清掉，否则后面每帧都会少画开头这些面。 */
+  clear() {
+    this.length=this.count=this.inserts.length=this.below=this.first3d=this.end3d=0;
+    this.douse();
   }
 
   /** 选好着色器和贴图，这一帧的顶点只传一次。 */

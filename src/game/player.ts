@@ -81,6 +81,11 @@ export class Player {
   alive = true;
   /** 重生入场中（不可操作）。 */
   entering = 0;
+  /** 这一步方向键能带多快（单位/秒），以及方向键把自机带到了哪儿。只供高刷屏补画，不参与判定。 */
+  pace = 0;
+  flownX = 0;
+  flownY = 0;
+  halt(): void { this.pace = 0; this.flownX = this.x; this.flownY = this.y; }
   private sortie = 1;
   /** 锁定和闪避要在同一次飞行内完成。残机会因得分增加，不能用来识别复飞。 */
   get flight(): number { return this.alive && this.entering <= 0 ? this.sortie : 0; }
@@ -231,6 +236,7 @@ export class Player {
 
   update(realDt: number, dt: number): void {
     const w = this.w, inp = w.input;
+    this.halt();
     if (this.deathbombT > 0) {
       // 最后一个可见帧仍接受按键。暂停时 World 不推进这个时钟。
       if (this.bombs > 0 && inp.pressed('bomb')) this.rescue();
@@ -265,6 +271,7 @@ export class Player {
       const sp = steering ? 0 : (this.focus ? FEEL.focus : FEEL.fly) * (w.skills.boosted ? 1.2 : 1) * w.roll.steer;
       this.x = clamp(this.x + inp.axisX * sp * realDt, 26, PLAY_W - 26);
       this.y = clamp(this.y + inp.axisY * sp * realDt, 50, PLAY_H - 36);
+      this.pace = sp; this.flownX = this.x; this.flownY = this.y;
       this.bank = approach(this.bank, steering ? 0 : clamp(inp.axisX, -1, 1), 11, realDt);
       // 选择友印和鲲鹏交接期间没有攻击目标。离场前按下的键也不留给下一段。
       if ((w.bombBlocked && !w.trial && !w.bridge) && inp.pressed('bomb')) inp.consume('bomb');
@@ -728,6 +735,7 @@ export class Player {
     for (let i = 0; i < shots.length; i++) {
       const s = shots[i];
       const rot = Math.atan2(s.vy, s.vx) + Math.PI * 0.5;
+      r.carry.drift(s.vx * w.dt, s.vy * w.dt);
       if (s.kind === 0) {
         const heavy = s.center && !s.volley.split;
         const size = (heavy ? 23 : s.volley.split ? 15 : 18) + this.power * .52;
@@ -767,6 +775,7 @@ export class Player {
     }
     if (!this.alive) { this.rig.reset(); return; }
 
+    r.carry.own();
     const c = WEAPON_COL[this.weapon], reduced = w.brush.reducedMotion;
     const pose = this.rig.update(time), pulse = this.muzzle;
     // 青龙可能比通用无敌时间更长，金环与实际挡伤窗口同步。

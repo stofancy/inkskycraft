@@ -146,10 +146,12 @@ export class Roll {
     const pose = p.rig.update(this.w.real);
     // 残影定格在滚过的姿势上，焦墨剪影带一圈武器色。
     const rim = p.weapon === 'red' ? RIM.red : p.weapon === 'purple' ? RIM.purple : RIM.blue;
+    r.carry.still();
     for (const t of this.trails) {
       const u = t.t / 0.25;
       drawFighter(r, t.pose, { color: p.weapon, ink: 1, tint: rim, torn: u * .42, alpha: t.alpha * (this.spot ? .55 : 1) * (1 - u * u) });
     }
+    r.carry.own();
     // 用掉的次数在机尾画成短横，一边恢复一边补满，全满就收起。
     const max = this.maxCharges;
     const no = this.refused / .35;
