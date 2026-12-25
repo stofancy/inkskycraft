@@ -41,6 +41,8 @@ interface Counter { left: number; angle: number }
 const GUARD_RADIUS = 155;
 const GUARD_LEAD = .3;
 const EARLY_PRESS = .12;
+/** 护身挡下之后，紧跟着飞进圈里的普通弹再化掉这么久。连发直线弹不会接着打中。 */
+const GUARD_AFTER = .25;
 const DASH_RANGE = 160;
 const DASH_TIME = .18;
 const DASH_GRACE = .12;
@@ -50,6 +52,7 @@ const arcScratch = new Float32Array(33 * 2);
 export class MoveSystem {
   readonly buffer = new DirectionBuffer();
   quickChoice: Settings['quickMove'] = 'auto';
+  private guardUntil = 0;
   private guardLead = 0;
   private guardFree = false;
   private queued?: { move: ActiveMove; aim?: Aim };
@@ -82,6 +85,7 @@ export class MoveSystem {
   resetStage(): void {
     this.resetInput();
     this.readyAt.clear();
+    this.guardUntil = 0;
     this.visuals.length = 0;
     this.dash = this.counter = null;
     this.stopLeft = 0;
@@ -136,6 +140,7 @@ export class MoveSystem {
     }
     if (!p.alive || p.entering > 0) {
       this.dash = this.counter = null;
+      this.guardUntil = 0;
       this.visuals.length = 0;
       this.stopLeft = 0;
     }
@@ -220,7 +225,11 @@ export class MoveSystem {
       const quick = quickMoveFor(key?.id ?? this.quickChoice, input.device);
       // 手柄和触屏的招式键兼管护身：弹到身边就反弹，否则出招。键盘仍由 E 单独护身。
       const both = input.device === 'touch' ? !!quick : input.device === 'gamepad' && this.quickChoice === 'auto';
-      if (!both || !this.guardOpportunity) move = quick ?? this.commandMove(both ? CUT : GUARD);
+      // 弹已到身边而护身还在冷却，这一下仍算护身，只提示冷却，不改放破阵去扣墨。
+      const waiting = both && this.remaining(GUARD) > 1e-6 && !!this.incoming;
+      if (!both || !this.guardOpportunity) {
+        move = waiting && quick === CUT ? GUARD : quick ?? this.commandMove(both && !waiting ? CUT : GUARD);
+      }
       // 搓招 ↑ → 的末方向只用于识别指令，沿用向前冲。单键则跟随按键或摇杆。
       if (quick?.id === 'dash') aim = key && (key.axisX || key.axisY) ? key : input;
     }
@@ -298,8 +307,13 @@ export class MoveSystem {
 
   /** 先躲过再回击。只奖励还在反弹范围内的擦弹，一次护身最多返还一半实付墨量。 */
   get guardOpportunity(): 'catch' | 'refund' | undefined {
+    if (!this.canUse || this.w.player.ink < this.cost(GUARD) || this.remaining(GUARD) > 1e-6) return;
+    return this.incoming;
+  }
+
+  /** 护身圈里有没有能接的普通弹。 */
+  private get incoming(): 'catch' | 'refund' | undefined {
     const { player: p, bullets } = this.w;
-    if (!this.canUse || p.ink < this.cost(GUARD) || this.remaining(GUARD) > 1e-6) return;
     let nearby = false;
     for (const b of bullets.list) {
       if (b.dead || b.hard || b.warning || (b.x - p.x) ** 2 + (b.y - p.y) ** 2 >= (GUARD_RADIUS + b.radius) ** 2) continue;
@@ -366,6 +380,7 @@ export class MoveSystem {
         }
         w.fx.impulse(0, -10);
       } else {
+        this.guardUntil = this.time + GUARD_AFTER;
         w.fx.shockwave(x, y, 185, 8, 0.36);
       }
       this.addVisual(move.id, 0.65);
@@ -384,9 +399,17 @@ export class MoveSystem {
   /** 敌弹推进之后、碰撞之前调用：只拦首次普通弹，不改硬弹与激光判定。 */
   interceptCounter(): void {
     const w = this.w, p = w.player, c = this.counter;
-    if (!c || !p.alive) return;
-    let nearest = null, bestD2 = Infinity;
+    if (!p.alive) return;
     const bl = w.bullets.list;
+    if (this.time < this.guardUntil) {
+      for (const b of bl) {
+        if (b.dead || b.hard || b.warning || (b.x - p.x) ** 2 + (b.y - p.y) ** 2 >= (GUARD_RADIUS + b.radius) ** 2) continue;
+        b.dead = true;
+        w.fx.gold(b.x, b.y);
+      }
+    }
+    if (!c) return;
+    let nearest = null, bestD2 = Infinity;
     for (let i = 0; i < bl.length; i++) {
       const b = bl[i];
       if (b.dead || b.hard || b.warning) continue;

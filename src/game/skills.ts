@@ -119,6 +119,13 @@ export class Skills {
     this.clearEffects();
   }
 
+  /** 重炮发数与绝技冷却。 */
+  capture() { return { charges: this.cannonCharges, cooldowns: { ...this.cooldowns } }; }
+  restore({ charges, cooldowns }: ReturnType<Skills['capture']>): void {
+    this.cannonCharges = charges;
+    Object.assign(this.cooldowns, cooldowns);
+  }
+
   clearEffects(): void {
     this.boostLeft = this.mirrorLeft = this.shieldLeft = this.mirrorFlash = 0;
     this.decoys = [];

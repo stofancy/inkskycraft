@@ -174,6 +174,12 @@ export class SampleAudio {
 
   get playing() { return this.track; }
 
+  songTime(id: MusicId) {
+    if (this.pending?.id === id) return 'waiting';
+    const el = this.track?.id === id ? this.track.deck.el : undefined;
+    return el && !el.ended && !el.error ? el.currentTime : undefined;
+  }
+
   /** 风声、水声循环垫在战斗底下，喊话时和战斗声一起让开。暂停时收住。 */
   private setAmbience(clip: Place | undefined) {
     if (this.ambience?.clip === clip) return;
@@ -231,8 +237,8 @@ export class SampleAudio {
     const t = this.G.ctx.currentTime, back = deck.stopTimer !== undefined && !deck.el.paused;
     clearTimeout(deck.stopTimer);
     deck.stopTimer = undefined;
-    // 刚收到一半又切回来，从当前音量接着响。
-    if (back) return this.crossfade({ deck, id }, fade);
+    // 刚收到一半又切回来，从当前音量接着响。竞渡仍从头起。
+    if (back && id !== 'race') return this.crossfade({ deck, id }, fade);
     // 断桥护送或纸龙巡检结束后，接回晓山的乐句。
     if (!(id === 'stage1' && this.inDawnInterlude)) deck.el.currentTime = 0;
     // 两首曲子速度和调都不同，叠着响会打架。旧曲马上收，静下来新曲再从第一拍进，没下载完也不拖着旧曲。

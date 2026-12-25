@@ -1,4 +1,4 @@
-// 百灯竞渡。灯阵用实际游玩时间，每 4.5 秒一组。执笔只会放慢敌机和弹幕。
+// 百灯竞渡。灯阵跟着配乐走，每 4.5 秒（十二拍）一组。执笔、顿帧和中弹只会放慢敌机和弹幕。
 import { KOI_SCALE } from '../art/festival';
 import type { Difficulty } from '../core/difficulty';
 import { clamp, dist2, segDist2, TAU } from '../core/math';
@@ -24,6 +24,10 @@ export interface RaceResult {
 
 const key = (diff: Difficulty) => 'inksky.race.v1.' + diff;
 const SECONDS = 4.5, GROUPS = 20;
+/** 灯收完后留给曲子末尾重音的时间。 */
+const TAIL = 1.4;
+/** 配乐这么久还没起来，或半路卡住这么久，就停掉它按秒表走。 */
+const PATIENCE = 4;
 export const KOI_BONUS = 8888;
 export const KOI_WINDOW = 3 / SECONDS;
 function readRecord(v: unknown): RaceRecord | undefined {
@@ -64,12 +68,16 @@ export class LanternRace {
   caught = 0;
   koi?: Point & { start: number; side: number; height: number; u: number };
   lamps: Lamp[] = [];
-  private fleet: Enemy[] = [];
+  private solo = false;
+  private stalled = 0;
+  private heard: number | 'waiting' = 'waiting';
   private wake: (Point & { t:number; bloom:boolean })[] = [];
+  private last?: RaceRecord;
   private lastRecord?: RaceRecord;
 
   constructor(private w: World) {
     const {last, best} = raceRecords(w.diffId);
+    this.last = last;
     this.previous = last?.groups ?? [];
     this.lastRecord = best;
     w.bg(0, .16); w.bg(1, .5); w.bg(2, .18);
@@ -79,9 +87,10 @@ export class LanternRace {
     this.newGroup(0);
   }
 
+  get finished() { return this.elapsed >= this.total; }
   get left() { return Math.max(0, this.total - this.elapsed); }
   get current() { return this.groups[this.index]; }
-  get progress() { return this.elapsed / SECONDS - this.index; }
+  get progress() { return Math.min(1, this.elapsed / SECONDS - this.index); }
   get perfect() { return this.current === 5; }
 
   private newGroup(index: number) {
@@ -93,8 +102,6 @@ export class LanternRace {
       x:450, y:-110, taken:-1, tx:450 + (i-2)*spacing + (index%3-1) * (index ? 46 : 0),
       ty:y + level * (index < 5 ? 65 : 91) * side,
     }));
-    for (const ship of this.fleet) w.remove(ship);
-    this.fleet.length = 0;
     if (!index) return;
     const chapter = Math.floor(index / 5), big = index % 5 === 4;
     w.scrollSpeed(95 + chapter * 28, 1);
@@ -107,32 +114,64 @@ export class LanternRace {
         hp:leader ? 150 : 24 + 8 * chapter, score: leader ? 4000 : 550, anim:9,
         drops:leader ? 'p' : undefined,
       },450+d*370,-68);
-      this.fleet.push(e);
       e.run(this.patrol(e,d,chapter));
     }
   }
 
   private *patrol(e: Enemy, side: number, chapter: number): Co {
-    const w = this.w;
+    const w = this.w, group = this.index;
     yield* e.moveTo(450+side*263,side ? 170 : 119,.78);
     // 先固定朝向再放弹。提早截停领舟可消去整片环形火力。
     for (let i=0; i<1+chapter; i++) {
       const aim = w.aim(e.x,e.y);
       w.fx.charge(e.x,e.y,36,.4,[1.25,.4,1.52]);
       yield* w.wait(.4);
+      // 灯阵已经换了就不再放弹，飞出去。
+      if (this.index !== group || this.finished) break;
       if (side) w.fan(e.x,e.y,aim,3+chapter*2,1.12,236+chapter*36,{shape:'rice',color:'magenta',size:13});
       else w.ring(e.x,e.y,28,275,{shape:'orb',color:'violet',size:12},i*.25);
       w.audio.sfx('enemy_shot',{vol:.36});
-      yield* e.moveBy(-side*65,18,.46);
+      // 两架各守一边，最后也隔着一个机身。
+      yield* e.moveBy(-side*Math.min(65,195/(1+chapter)),18,.46);
     }
-    yield* e.moveBy(-side*170,-380,.86,'inQuad');
+    yield* e.moveBy(side*170,-380,.86,'inQuad');
     w.remove(e);
   }
 
+  /** 下一刻的灯阵时间。小偏差慢慢靠拢，差得多就直接对上，只会等，不会倒退。 */
+  private follow(dt: number) {
+    const next = this.elapsed + dt;
+    if (this.solo) return next;
+    const song = this.w.audio.songTime?.('race');
+    if (song === undefined) { this.solo = true; return next; }
+    this.stalled = song === 'waiting' || song === this.heard ? this.stalled + dt : 0;
+    this.heard = song;
+    if (this.stalled > PATIENCE) {
+      this.w.audio.music(null, .3);
+      this.solo = true;
+      return next;
+    }
+    if (song === 'waiting') return this.elapsed;
+    const off = song - next;
+    return Math.max(this.elapsed, Math.abs(off) > .1 ? song : next + off * .1);
+  }
+
+  /** 灯河走完。收住敌弹，让曲子落下最后一下再结算。 */
+  private close() {
+    const w = this.w;
+    this.koi = undefined;
+    for (const l of this.lamps) if (l.taken < 0) l.taken = this.total;
+    w.clearBullets(false);
+    w.player.invuln = Math.max(w.player.invuln, TAIL + .2);
+  }
+
+  /** 返回是否该结算。 */
   tick(dt: number) {
-    this.elapsed = Math.min(this.total,this.elapsed+dt);
-    if (this.left < 1e-8) this.elapsed = this.total;
-    if (this.progress >= 1 && this.index < GROUPS-1) this.newGroup(this.index+1);
+    const was = this.finished;
+    this.elapsed = this.follow(dt);
+    if (this.left < 1e-8) this.elapsed = Math.max(this.total, this.elapsed);
+    while (this.elapsed / SECONDS - this.index >= 1 && this.index < GROUPS-1) this.newGroup(this.index+1);
+    if (this.finished && !was) this.close();
     const u = this.progress, p = this.w.player;
     // 先乘浪冲到目标高度，留出一段能读懂阵形的平稳航路，错过的灯随水漂走。
     const travel = 1 - Math.pow(1-clamp(u/.26,0,1),3), leave = Math.max(0,(u-.86)/.14)**2;
@@ -161,7 +200,7 @@ export class LanternRace {
       }
     }
     while (this.wake.length && this.elapsed-this.wake[0].t > .65) this.wake.shift();
-    return this.elapsed >= this.total;
+    return this.elapsed >= this.total + TAIL;
   }
 
   penOrigin(left: boolean): [number,number] | undefined {
@@ -173,9 +212,11 @@ export class LanternRace {
 
   // 只收笔锋擦过的灯。松手重新判断会漏掉移动中的灯，静止笔尖则不能等灯自己撞上来。
   sweep(ax:number,ay:number,bx:number,by:number) {
+    const lit = this.lit;
     for (const l of this.lamps) {
       if (l.taken<0 && segDist2(l.x,l.y,ax,ay,bx,by) <= 49**2) this.take(l,false);
     }
+    return this.lit > lit;
   }
 
   private take(l: Lamp, flown:boolean) {
@@ -248,8 +289,8 @@ export class LanternRace {
     const best = this.lastRecord;
     if (ranked) {
       const improves = !best || run.lit>best.lit || (run.lit===best.lit && run.score>best.score);
-      try { localStorage.setItem(key(this.w.diffId),JSON.stringify({last:run,best:improves?run:best})); } catch { /* 隐私模式 */ }
+      try { localStorage.setItem(key(this.w.diffId),JSON.stringify({last:this.finished?run:this.last,best:improves?run:best})); } catch { /* 隐私模式 */ }
     }
-    return {run,best,flown:this.flown,caught:this.caught,previous:this.previous,finished:this.left===0,ranked};
+    return {run,best,flown:this.flown,caught:this.caught,previous:this.previous,finished:this.finished,ranked};
   }
 }

@@ -1,12 +1,14 @@
-import type { Difficulty } from '../core/difficulty';
+import { DIFFS, type Difficulty } from '../core/difficulty';
 import type { World } from './world';
 import { TALENTS } from './progression';
 import { SHOP_GOODS } from './shop';
 import { ACTIVE_MOVES } from './moves';
+import { INK_COLORS } from './ink-score';
+import { SKILL_IDS } from './skills';
 
-/** 只在正式局结算后保存。读档与战败重试共用同一份入幕数据。 */
+/** 只在正式局结算后保存。读档与战败重试共用同一份入幕数据。next 为 3 表示三幕都打完，只剩尾声。 */
 export interface Journey {
-  next: 1 | 2;
+  next: 1 | 2 | 3;
   saved: number[];
   start: ReturnType<World['captureStageStart']>;
 }
@@ -29,8 +31,8 @@ const item = (s: string) => SHOP_GOODS.some(g => g.id === s);
 function valid({next, saved, start: s}: Journey): boolean {
   const {growth:g, bag, stats} = s;
   const a = bag.state;
-  return (next === 1 || next === 2) && Array.isArray(saved) && saved.length === 3
-    && int(saved[0],GOALS[0]) && int(saved[1], next === 1 ? 0 : GOALS[1]) && saved[2] === 0
+  return (next === 1 || next === 2 || next === 3) && Array.isArray(saved) && saved.length === 3
+    && int(saved[0],GOALS[0]) && int(saved[1], next === 1 ? 0 : GOALS[1]) && int(saved[2], next === 3 ? GOALS[2] : 0)
     && (s.paperBond === undefined || (typeof s.paperBond.spentAt === 'string' && s.paperBond.spentAt.length <= 32))
     && (s.signatures === undefined || (Array.isArray(s.signatures) && s.signatures.length === 3
       && s.signatures.every(p => Array.isArray(p) && p.length <= 192 && p.length % 2 === 0
@@ -48,7 +50,24 @@ function valid({next, saved, start: s}: Journey): boolean {
     && g.signals.every(p => talent(p.id) && int(p.triggers))
     && int(bag.credits) && (bag.saved === undefined || item(bag.saved)) && bag.previous.every(item)
     && [a.inkReserve,a.wardCharges,a.returnCharges,a.sealCharges,a.rushCharges,a.assistCharges,a.purchases]
-      .every(v => int(v)) && number(a.magnetSeconds);
+      .every(v => int(v)) && number(a.magnetSeconds)
+    && (s.inkScore === undefined || (INK_COLORS.every(c => int(s.inkScore!.levels[c],3))
+      && Array.isArray(s.inkScore.awarded) && s.inkScore.awarded.every(v => typeof v === 'string' && v.length <= 8)))
+    && (s.skills === undefined || (int(s.skills.charges,3) && SKILL_IDS.every(id => number(s.skills!.cooldowns[id],600))));
+}
+
+/** 早先的存档没记墨谱。打到这一幕必定胜过前面的首领，按每胜一位得一阶补回，颜色取存档时的主炮。 */
+function fillInkScore({next, start}: Journey) {
+  if (start.inkScore) return;
+  const awarded = ['纸龙', '铜雀', '蜃', '雷公'].slice(0, next + 1);
+  start.inkScore = { levels: { red: 0, blue: 0, purple: 0, [start.weapon]: Math.min(3, awarded.length) }, awarded };
+}
+
+/** 重试与读档的底线：命和泼墨不少于本难度新开局，墨不少于四成。只补不足，反复重试不会越攒越多。 */
+export function topUp(start: Journey['start'], d: Difficulty) {
+  start.lives = Math.max(start.lives, DIFFS[d].lives);
+  start.bombs = Math.max(start.bombs, DIFFS[d].bombs);
+  start.ink = Math.max(start.ink, .4);
 }
 
 export function readJourney(d: Difficulty): Journey | undefined {
@@ -56,7 +75,11 @@ export function readJourney(d: Difficulty): Journey | undefined {
     const raw = localStorage.getItem(key(d));
     if (raw) {
       const data: Journey = JSON.parse(raw);
-      if (valid(data)) return data;
+      if (valid(data)) {
+        fillInkScore(data);
+        topUp(data.start, d);
+        return data;
+      }
     }
   } catch { /* 存储被禁用，或格式损坏 */ }
 }
