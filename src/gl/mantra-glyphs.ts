@@ -4,7 +4,7 @@ import { MantraWriting } from './mantra-writing';
 import { MantraVolumes } from './mantra-volumes';
 import { PLAY_W, PLAY_H, type WeaponColor } from '../types';
 import { AURA_COLORS } from '../game/aura';
-import { publicURL } from '../core/assets';
+import { image } from '../core/preload';
 
 interface MantraManifest { defaultSequences: Record<string, string[]>; entries: { id: string; text: string; filename: string }[] }
 const indexes = import.meta.glob('/public/art/lettering/mantra/index.json', { eager: true, import: 'default' });
@@ -108,10 +108,7 @@ export class MantraGlyphs {
       const images = await Promise.all(KEYS.map(async (id) => {
         const entry = manifest.entries.find((e) => e.id === id);
         if (!entry) throw Error('真言字图缺少 ' + id);
-        const img = new Image();
-        img.src = publicURL('art/lettering/mantra/' + entry.filename);
-        await img.decode();
-        return img;
+        return image('art/lettering/mantra/' + entry.filename);
       }));
       // 复用单张 256×256 离屏画布与复用的浮点缓冲，并按时间片让出主线程防阻塞首屏
       const cell = document.createElement('canvas');
@@ -125,9 +122,9 @@ export class MantraGlyphs {
       for (let i = 0; i < images.length; i++) {
         cellCtx.clearRect(0, 0, 256, 256);
         cellCtx.drawImage(images[i], 0, 0, 256, 256);
-        const image = cellCtx.getImageData(0, 0, 256, 256);
-        this.writing.load(KEYS[i], image);
-        const data = image.data;
+        const pixels = cellCtx.getImageData(0, 0, 256, 256);
+        this.writing.load(KEYS[i], pixels);
+        const data = pixels.data;
 
         for (let k = 0; k < 65536; k++) {
           dist[k] = data[k * 4 + 3] > 24 ? 1000 : 0;
@@ -204,7 +201,7 @@ export class MantraGlyphs {
             data[p + 2] = 0;
           }
         }
-        cellCtx.putImageData(image, 0, 0);
+        cellCtx.putImageData(pixels, 0, 0);
         this.ctx.drawImage(cell, (i & 7) * 256, (i >> 3) * 256);
 
         if (performance.now() - sliceStart > 12) {

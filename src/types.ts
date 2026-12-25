@@ -247,6 +247,8 @@ export interface UIEvents {
   onStart(resume?: import('./game/journey').Journey): void;
   onRaceStart?(): void;
   onNineStart?(seed: number): void;
+  /** 停在标题页或某个玩法的说明页，下一步多半从这里开局。 */
+  onBrowse?(page: 'title' | 'race' | 'nine'): void;
   onTestStart?(options: import('./game/test-options').TestRunOptions): void;
   onPause?(): void;
   onResume(): void;

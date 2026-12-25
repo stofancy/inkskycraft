@@ -2,7 +2,7 @@
 import { DIFFS, DIFF_ORDER, type Difficulty } from '../core/difficulty';
 import { publicURL } from '../core/assets';
 import type { directEntry } from '../game/direct';
-import { actorIds, expressions, PASSIVE_IMG_IDS, portraits, EPILOGUE_ART } from './illustrations';
+import { facePath, PASSIVE_IMG_IDS, EPILOGUE_ART } from './illustrations';
 import { DEFAULT_SETTINGS } from '../types';
 import type {
   Action, DialogueActor, GameUI, HudState, InputState, PopupKind, Rect, ScreenData, ScreenName, Settings, StageResult, UIEvents, WeaponColor,
@@ -800,41 +800,36 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     motion.life(d, Math.max(1, duration), 'float', () => motion.remove(d));
     return d;
   }
-  const silhouette = '<svg viewBox="0 0 96 128" aria-hidden="true"><path d="M22 126c-2-23 9-34 19-39v-9c-10-7-16-19-15-31 0-18 8-30 23-30s23 12 23 30c1 12-5 24-15 31v9c10 5 21 16 19 39Z" fill="currentColor"/><path d="M28 43c-3-20 5-35 22-35 14 0 23 11 22 31l-14-9-10 9-10-7Z" fill="#211c18"/></svg>';
   let capTimer = 0;
   let typeTimer = 0;
+  /** 立绘没到之前不拿别的顶：换表情时留着这个人原来那张，头一回露面就空着，到了再淡入。没有立绘的人只显示名字。 */
+  function showFace(d: HTMLElement, url: string | undefined, alt: string) {
+    let face = d.querySelector<HTMLElement>('.portrait');
+    if (!url) { face?.remove(); return; }
+    face ??= h('div', 'portrait', '', d);
+    if (face.dataset.face === url) return;
+    face.dataset.face = url;
+    const holder = face, img = new Image();
+    img.alt = alt; img.decoding = 'sync'; img.src = url;
+    const enter = () => {
+      if (holder.dataset.face !== url) return;
+      for (const old of holder.querySelectorAll('img')) motion.exit(old, () => old.remove());
+      holder.appendChild(img); motion.enter(img, 'sweep');
+    };
+    if (img.complete && img.naturalWidth) enter();
+    else img.decode().then(enter, () => { /* 缺图就只留名字 */ });
+  }
   function say(actor: string | DialogueActor, expression: string, text: string, duration = 4) {
     clearTimeout(capTimer); clearInterval(typeTimer);
     const a = typeof actor === 'string' ? { name: actor } : actor;
-    const actorId = actorIds[a.name];
-    const still = portraits[a.name];
-    const path = a.expressions?.[expression] ?? a.portrait ?? (still ? `art/portraits/${still}/calm.webp` : actorId ? `art/portraits/${actorId}/${expressions[expression] ?? 'calm'}.png` : undefined);
-    const portrait = path && publicURL(path);
+    const path = a.expressions?.[expression] ?? a.portrait ?? facePath(a.name, expression);
     const signal = h('i', 'speech-signal', '', ik); motion.life(signal, .9, 'float', () => motion.remove(signal));
     let d = capL.querySelector<HTMLElement>('.communication');
     const sameActor = d?.dataset.actor === a.name;
     if (!sameActor) { clearLayer(capL); d = h('div', 'communication', '', capL); }
     motion.clear(d!);
     d!.dataset.actor = a.name; d!.dataset.expression = expression;
-    let face = d!.querySelector<HTMLElement>('.portrait');
-    if (!face) face = h('div', 'portrait', silhouette, d!);
-    if (portrait) {
-      const current = face.querySelector('img');
-      if (!current || current.getAttribute('src') !== portrait) {
-        const img = document.createElement('img'); img.alt = `${a.name} · ${expression}`;
-        const refreshSilhouette = () => {
-          const svg = face!.querySelector<SVGElement>('svg');
-          if (svg) svg.style.display = [...face!.querySelectorAll('img')].some(i => i.complete && i.naturalWidth > 0) ? 'none' : '';
-        };
-        img.onload = () => { refreshSilhouette(); motion.enter(img, 'sweep'); };
-        img.onerror = () => { img.remove(); refreshSilhouette(); };
-        if (current) {
-          current.style.position = 'absolute'; current.style.inset = '0';
-          motion.exit(current, () => { current.remove(); refreshSilhouette(); });
-        } else face.innerHTML = silhouette;
-        face.appendChild(img); img.src = portrait;
-      }
-    } else { face.innerHTML = silhouette; if (!sameActor) motion.enter(face, 'sweep'); }
+    showFace(d!, path && publicURL(path), `${a.name} · ${expression}`);
     let copy = d!.querySelector<HTMLElement>('.communication-copy');
     if (!copy) copy = h('div', 'communication-copy', '', d!);
     copy.innerHTML = `<div class="speaker"><b>${esc(a.name || '通讯')}</b><span>${esc(expression)}</span></div>`;
@@ -1058,11 +1053,12 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     if (name === 'none') return;
     scr.classList.add('on');
     switch (name) {
-      case 'title': mastered.clear(); buildTitle(); break;
+      case 'title': mastered.clear(); buildTitle(); ev.onBrowse?.('title'); break;
       case 'test': buildTest(); break;
       case 'reply': buildReplies(data?.reply); break;
       case 'nine': {
         ik.append(scr);
+        if (!data?.nine) ev.onBrowse?.('nine');
         const difficulty = data?.difficulty ?? curDiff;
         function arrange(seed?:number) {
           scr.classList.remove('study-open');
@@ -1098,6 +1094,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       }
       case 'race': {
         ik.append(scr);
+        if (!data?.race) ev.onBrowse?.('race');
         const [enter, back] = racePanel(scr, data?.difficulty ?? curDiff, data?.race);
         onBack = data?.race ? () => ev.onQuitToTitle() : () => show('title', screenData, true);
         setMenu([{el:enter,activate:() => ev.onRaceStart?.()}, {el:back,activate:onBack}], true);

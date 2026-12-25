@@ -1,7 +1,7 @@
 // 首领的手绘战场：一张底图，加上会动的云水、分层雾、看得见的灯和实物投下的影子。
 // 灯和遮挡物都由战斗逻辑给出，玩家看到的明暗就是判定用的明暗。
 import { FS_TRI_VS, Program, fullscreen, type GL } from './util';
-import { publicURL } from '../core/assets';
+import { bitmap } from '../core/preload';
 import { SEA_GLSL, bindSea, type SeaLook, type SeaView } from './water-sim';
 
 export interface ArenaLamp {
@@ -219,28 +219,24 @@ export class Pictures {
   private entry(path:string) {
     let e=this.map.get(path);
     if(e) return e;
-    const gl=this.gl, tex=gl.createTexture()!, image=new Image();
+    const gl=this.gl, tex=gl.createTexture()!;
     e={tex,ready:false,wait:Promise.resolve()};
     this.map.set(path,e);
     const made=e;
-    e.wait=new Promise(done=>{
-      image.onload=()=>{
-        if(this.map.get(path)===made && !gl.isContextLost()) {
-          gl.bindTexture(gl.TEXTURE_2D,tex);
-          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
-          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
-          gl.texImage2D(gl.TEXTURE_2D,0,gl.SRGB8_ALPHA8,gl.RGBA,gl.UNSIGNED_BYTE,image);
-          gl.generateMipmap(gl.TEXTURE_2D);
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-          made.ready=true;
-        }
-        done();
-      };
-      image.onerror=()=>{ console.warn('战场底图加载失败',path); this.map.delete(path); done(); };
-      image.src=publicURL(path);
-    });
+    e.wait=bitmap(path,'none').then(image=>{
+      if(this.map.get(path)===made && !gl.isContextLost()) {
+        gl.bindTexture(gl.TEXTURE_2D,tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.SRGB8_ALPHA8,gl.RGBA,gl.UNSIGNED_BYTE,image);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+        made.ready=true;
+      }
+      image.close();
+    },()=>{ console.warn('战场底图加载失败',path); if(this.map.get(path)===made) this.map.delete(path); });
     return e;
   }
 }

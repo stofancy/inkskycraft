@@ -94,6 +94,7 @@ export class SparrowBattle implements BossActor {
 
   constructor(readonly w: World, readonly e: Enemy) {
     this.score = new BossScore(w, 'boss', 'tongque');
+    void w.r?.pictures?.load(ARENA);
     this.line = this.past = w.brush.released;
     this.parts = [e, ...[0, 1].map(i => {
       const p = w.attach(e, { sprite: 'boss-sparrow-wing', hp: 1, score: 0, noCollide: true }, [0, 0], { followRot: false });

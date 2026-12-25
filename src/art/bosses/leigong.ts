@@ -12,7 +12,7 @@ import { type Drum, DRUM_R, type Node } from '../../stages/boss-leigong-storm';
 import type { LeigongBattle } from '../../stages/boss-leigong';
 
 const dir='art/bosses/ch3/leigong/';
-const SKY=dir+'arena.webp';
+export const SKY=dir+'arena.webp';
 
 export const LEIGONG_PARTS:SpriteDef[]=[
   { id:'boss-leigong-core', w:16, h:16, radius:CHEST, albedoScale:0 },

@@ -13,6 +13,8 @@ import { missedVisits, ReturnTrip } from './return-trip';
 import { NineRun } from './nine-run';
 import { LanternRace } from './lantern-race';
 import { World } from './world';
+import { plan } from '../core/preload';
+import { itinerary, nineRoute, raceRoute } from './itinerary';
 import { TEST_CHECKPOINTS } from '../stages/checkpoints';
 import { FINAL_TEST_STAGE } from '../stages/stage3';
 import { TALENTS } from './progression';
@@ -120,6 +122,7 @@ export class Game implements UIEvents {
     w.journal.finish('restart');
     w.newGame(seed);
     w.resetStage();
+    plan(nineRoute().all);
     this.restoreStage = this.loss = undefined;
     this.audio.setMusicPaused(false);
     w.stageIndex = 1;
@@ -149,6 +152,7 @@ export class Game implements UIEvents {
     w.newGame();
     w.resetStage();
     this.restoreStage = this.loss = undefined;
+    plan(raceRoute().all);
     w.stageIndex = 2;
     w.stageName = '百灯竞渡';
     this.r.setBackground('stage2');
@@ -485,6 +489,7 @@ export class Game implements UIEvents {
     const def = test?.chapter === 4 ? FINAL_TEST_STAGE : this.debug.stage === 0 && !test ? TEST_STAGE : this.stages[i];
     this.stageIdx = i;
     this.loss = undefined;
+    plan(itinerary(test?.chapter ?? def.index, test?.checkpoint, test?.bossPhase).all);
     if (i === 0 || test) this.previousRecord = w.hiScore;
     if (i === 0 || test) this.savedByStage.fill(0);
     w.resetStage();

@@ -181,3 +181,15 @@ export const SFX_MATERIALS = [
   ...[...Object.values(TAKE_IDS).flat(), ...new Set(Object.values(AMBIENCE))].map(id => ({ id, url: `audio/sfx/organic/${id}.ogg`, bus: 'sfx' as const })),
   ...[...new Set(Object.values(VOICE_EVENTS).flat())].map(id => ({ id, url: `audio/voice/${id}.ogg`, bus: 'voice' as const })),
 ];
+
+/** 音效下载的先后：3 是开头就要用的，2 是一开打就要用的，1 是每种声音的第一声，0 和 -1 是轮换录音和尾声。 */
+export function soundRank(id: string): number {
+  if (/^(menu_|xiaoman-bridge|bridge_break_|water_1)/.test(id)) return 3;
+  if (/^(xiaoman-(cross|clear|return)|plank_|safe_|counter_fail_|laser_|roar_|brush_)/.test(id)) return 2;
+  if (/^(grunt-|hey$|huh$|hm$|laugh$)/.test(id)) return 2;
+  // 连射时先备好三色、命中和击破的第一声，再补齐轮换录音。
+  if (/^(shot_\w+|hit|hit_\w+|explode_[sml])_1$/.test(id) || id === 'paper_cut_2' || id === 'missile_1') return 2;
+  if (id.startsWith('mantra_hit_')) return 1; // 五个落字按顺序连用。
+  if (/^(ending_oars|cloud_tow|paper_swift|boat_free|light_street|join_wings|return_names|bind_sky)_/.test(id)) return -1;
+  return id.endsWith('_1') ? 1 : 0;
+}

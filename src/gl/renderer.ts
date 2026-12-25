@@ -2,8 +2,8 @@
 import { ALL_SPRITES } from '../art/index';
 import type { SpriteDef } from '../art/types';
 import { BG_HEADER, FRAME_HEADER, type BgDef, type Vec4 } from '../bg/header';
-import { BACKGROUNDS, FRAME_FRAG } from '../bg/index';
-import { publicURL } from '../core/assets';
+import { BACKGROUNDS, FRAME_FRAG, PANORAMAS } from '../bg/index';
+import { bitmap } from '../core/preload';
 import { PLAY_H, PLAY_W, type Rect, type Settings } from '../types';
 import { Atlas } from './atlas';
 import { BulletRenderer } from './bullets';
@@ -32,11 +32,8 @@ import { InkBursts } from './ink-bursts';
 import { SpellLayer } from './spell';
 import { MoveTitles } from './move-titles';
 import { TONEMAP_GLSL } from './tonemap';
-import { DepthTarget, FS_TRI_VS, Program, Target, fullscreen, type GL } from './util';
+import { DepthTarget, FS_TRI_VS, Program, Target, finishPrograms, fullscreen, type GL } from './util';
 
-const PANORAMAS: Record<string, string> = {
-  stage1: 'stage1-dawn', stage2: 'stage2-river', stage3: 'stage3-storm',
-};
 const PARTICLES = { high: 32768, ultra: 65536 };
 
 const SUN: Record<string, { dir: [number, number, number]; col: [number, number, number]; amb: [number, number, number]; shadow: [number, number, number, number] }> = {
@@ -127,12 +124,12 @@ export class Renderer {
   get lastFrameTime() { return this.lastTime; }
   scene!: Target;
   private bgTarget!: Target;
-  private river?: River;
+  private river!: River;
   private riverFrame?: RiverFrame;
   private copy!: Program;
   private frameProg!: Program;
   private panorama!: WebGLTexture;
-  private landscape?: HTMLImageElement;
+  private landscape?: Promise<ImageBitmap>;
   private panoramaReady = false;
   private bgs = new Map<string, BgProgs>();
   private readonly sceneTargets = new SceneTargets();
@@ -149,6 +146,8 @@ export class Renderer {
   ready = false;
   /** 泼墨贴图还在路上。开战不等它，只是暂不响应泼墨键。 */
   mantraLoading = true;
+  /** 图集的图片下完了，后面只剩烘焙。 */
+  onFetched?: () => void;
   /** 触控时缩进画幅，逻辑坐标、指针与渲染仍共用 playCss。 */
   playInsets?: (w: number, h: number) => { bottom: number; margin: number };
 
@@ -191,6 +190,11 @@ export class Renderer {
     // 高像素密度触屏的柔光以战场逻辑分辨率绘制；机体、题字和碰撞仍用原精度。
     this.compactGlow = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches && devicePixelRatio >= 2;
     const defs = extraSprites?.length ? [...ALL_SPRITES, ...extraSprites] : ALL_SPRITES;
+    this.atlas.onFetched = () => this.onFetched?.();
+    // 各关背景的着色器最费时，趁下载和烘焙图集的工夫让驱动在后台编。
+    this.water = new Water(gl);
+    this.water.enabled = this.quality === 'ultra';
+    for (const id of ['title', ...Object.keys(BACKGROUNDS)]) this.bgProgs(id);
     await this.atlas.build(defs, this.texScale, (p) => onProgress(p * 0.85), this.glowScale());
     this.sprites = new SpriteRenderer(gl, this.atlas);
     const sharedDepth = new DepthTarget(gl);
@@ -199,8 +203,6 @@ export class Renderer {
     this.gorge = new PaintedGorge(gl, this.atlas);
     this.pictures = new Pictures(gl);
     this.arenas = new Arena(gl, this.pictures);
-    this.water = new Water(gl);
-    this.water.enabled = this.quality === 'ultra';
     this.bullets = new BulletRenderer(gl);
     this.ribbons = new RibbonRenderer(gl);
     const ultra = this.quality === 'ultra';
@@ -243,11 +245,14 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    // 标题背景不接收弹光，这里只备程序，进三维场景才放大。
+    this.lightBuf = new LightBuffer(gl);
     this.scene = new Target(gl, 4, 4, 'rgba16f');
     this.bgTarget = new Target(gl, 4, 4, 'rgba16f');
     onProgress(0.92);
-    // 仅先编译标题背景，其余 3D 关卡背景在空闲时逐个分帧预编译，大幅缩短首屏启动卡顿
-    this.bgProgs('title');
+    // 断桥的山石烘一次要一阵，也在载入时做完，开打后不再占主线程。
+    this.river = new River(gl, this);
+    await finishPrograms();
     this.ready = true;
     this.resize();
     this.setBackground(this.bgId);
@@ -255,24 +260,12 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     if (this.compactGlow) await this.atlas.setGlowScale(this.glowScale());
     this.spell.loaded.then(() => { this.mantraLoading = false; }, e => console.warn('泼墨贴图加载失败', e));
     onProgress(1);
-    const rest = Object.keys(BACKGROUNDS).filter((id) => id !== 'title');
-    const warm = () => {
-      const next = rest.shift();
-      if (!next) return;
-      this.bgProgs(next);
-      if (next === this.bgId) this.resizeBg();
-      setTimeout(warm, 80);
-    };
-    setTimeout(warm, 200);
   }
 
   private bgProgs(id: string): BgProgs {
     let p = this.bgs.get(id);
     if (!p) {
       const def = BACKGROUNDS[id] ?? BACKGROUNDS.title;
-      // 跟随第一关背景预绘山石，避免吞桥兽出场时同步生成整幅山水。
-      // 连同桥景的着色器一起编译好，入场那一帧只需画。
-      if (id === 'stage1') this.river ??= new River(this.gl, this);
       p = {
         def,
         bg: def.frag ? new Program(this.gl, FS_TRI_VS, BG_HEADER + def.frag) : null,
@@ -294,21 +287,20 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
       this.panoramaReady = false;
       this.landscape = undefined;
       if (PANORAMAS[id]) {
-        const image = this.landscape = new Image();
-        image.decoding = 'async';
-        image.src = publicURL('art/panoramas/' + PANORAMAS[id] + '.webp');
-        image.decode().then(() => {
-          if (this.landscape !== image) return;
+        const wait = this.landscape = bitmap('art/panoramas/' + PANORAMAS[id] + '.webp', 'none');
+        wait.then(image => {
+          if (this.landscape !== wait) return image.close();
           const gl = this.gl;
           gl.bindTexture(gl.TEXTURE_2D, this.panorama);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+          image.close();
           this.landscape = undefined;
           this.panoramaReady = true;
         }).catch(() => { /* 沿用纸墨底 */ });
       }
     }
     this.riverFrame = undefined;
-    this.river?.reset();
+    this.river.reset();
     this.water.reset();
     this.bgId = id;
     const sun = SUN[id] ?? SUN.stage1;
@@ -391,8 +383,6 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     // 3D 场景直接合成到 scene；临时背景纹理只用于需要放大的平面背景。
     if (P.s3) {
       P.s3.resize(this.playPx.w, this.playPx.h);
-      // 标题背景不接收弹光，进入三维场景时才需要这套缓冲。
-      this.lightBuf ??= new LightBuffer(this.gl);
       this.lightBuf.resize(this.playPx.w, this.playPx.h);
       return;
     }
@@ -483,10 +473,9 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (this.riverFrame) {
-      this.river ??= new River(gl, this);
       this.river.draw(this.riverFrame);
     } else {
-      this.river?.reset();
+      this.river.reset();
     }
     const S = this.sprites;
     // 先压暗背景；随后绘制的战斗对象、亮芯、敌弹保持本身亮度。
@@ -510,7 +499,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.elemental.draw(this.scene, true);
     this.relief.draw(this.scene);
     S.draw(this.air);
-    if (this.riverFrame) this.river!.front();
+    if (this.riverFrame) this.river.front();
     // 落笔在机甲表面，破裂的纸屑、火芯和来弹会盖过墨迹。仍在手里的笔留在最上层。
     this.ribbons.draw(this.ribbonInk, time);
     this.debris.draw(time, this.scene);
@@ -545,7 +534,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     this.leichi.draw();
     this.bullets.draw(time, this.post);
     this.ribbons.draw(this.ribbonTop, time);
-    if (this.riverFrame) this.river!.over();
+    if (this.riverFrame) this.river.over();
     this.riverFrame = undefined;
     if (this.fluidReal) this.spell.drawTop(real);
     S.draw(this.top);
