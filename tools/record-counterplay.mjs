@@ -28,8 +28,8 @@ const result = await record(() => {
       stroke(108,28,u=>[201+184*u,629-9*Math.sin(u*Math.PI)]);
     }},
     {id:'drum',name:'擦鼓星',checkpoint:'W01',input() {
-      hold('ArrowUp',80,142);
-      hold('ArrowRight',142,146);
+      hold('ArrowUp',92,142);
+      hold('ArrowRight',142,145);
       hold('Space',170,172);
     }},
     {id:'coil',name:'破磁环',checkpoint:'W15',input() {
