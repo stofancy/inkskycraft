@@ -72,13 +72,23 @@ export class Game implements UIEvents {
 
   applySettings(s: Settings): void {
     this.settings = s;
+    this.onSettings?.();
     this.audio.setVolumes(s.masterVol, s.musicVol, s.sfxVol, s.voiceEnabled);
     this.world.fx.shakeEnabled = s.screenShake;
-    this.world.fx.density = s.quality === 'ultra' ? 2 : 1;
     this.world.player.autoFire = !!s.autoFire;
     this.world.moves.quickChoice = s.quickMove;
-    this.r.setQuality(s.quality);
-    if (Math.abs(this.r.renderScale - s.renderScale) > 1e-3) this.r.setRenderScale(s.renderScale);
+    this.easeDetail(0);
+  }
+
+  /** 设置变动时通知主循环重新观察帧率。 */
+  onSettings?: () => void;
+
+  /** 显卡吃力时临时关掉「极致」并逐档缩小渲染尺寸。玩家自己的设置不动。 */
+  easeDetail(level: number): void {
+    const s = this.settings, quality = level ? 'high' : s.quality, scale = s.renderScale * [1, .85, .7, .55][level];
+    this.world.fx.density = quality === 'ultra' ? 2 : 1;
+    this.r.setQuality(quality);
+    if (Math.abs(this.r.renderScale - scale) > 1e-3) this.r.setRenderScale(scale);
   }
 
   // ------------------------------------------------------------ UIEvents
