@@ -520,7 +520,6 @@ export class World implements G {
     this.moves.interceptCounter();
     if (!this.trial) this.riposte.update(dt);
     this.bridge?.tick(dt);
-    this.shop.interceptWard();
     if (!this.trial) this.collide(realDt);
     if (p.deathbombT > 0) return;
 

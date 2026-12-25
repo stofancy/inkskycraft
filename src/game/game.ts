@@ -212,6 +212,7 @@ export class Game implements UIEvents {
     this.ui.screen('pause', {
       settings: this.settings, moves: this.moveCards(), loadout: this.loadout(),
       impact: w.lastImpact, stopTrip: w.returnTrip?.finish,
+      retryConfirm: !!run,
       retryLabel: run ? '同阵重开' : w.reply ? '重练本式' : undefined,
       leaveLabel: this.drill ? '结束演武' : undefined,
       practiceGear: this.drill || w.reply ? undefined : this.testRun ?? undefined,
@@ -336,6 +337,7 @@ export class Game implements UIEvents {
       }
       this.restMode = 'shop';
       this.state = 'growth';
+      w.brush.interrupt();
       this.ui.screen('growth', {
         choiceTitle: '行囊补给',
         choiceHint: '可买一件，余券与未用物品带到下一幕',
@@ -356,6 +358,8 @@ export class Game implements UIEvents {
     }
     this.restMode = 'talent';
     this.state = 'growth';
+    // 没画完的笔退墨作废。
+    w.brush.interrupt();
     // 这是桥工过岸后玩家第一次能停下来看结果。错过的人仍可在幕末回援。
     const bridge = w.stageIndex === 1 && w.currentCheckpoint === 'RAID';
     const crew = w.rescued;

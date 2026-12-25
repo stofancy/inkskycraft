@@ -206,6 +206,8 @@ export interface ScreenData {
   /** 离开键的文字。从失手处重练时，离开是回到战败页。 */
   leaveLabel?: string;
   retryPractice?: () => void;
+  /** 重开会清掉整局，要再按一次确认。 */
+  retryConfirm?: boolean;
   practiceGear?: import('./game/test-options').TestRunOptions;
   retryStage?: () => void;
   impact?: import('./game/impact').Impact;

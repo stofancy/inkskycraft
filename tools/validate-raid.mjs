@@ -1,4 +1,5 @@
 // 真实鼠标和键盘触发救援，固定 60 Hz 步进。开场沿用默认连射，隔离反击伤害时单独关掉。
+import { setTimeout as delay } from 'node:timers/promises';
 import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -364,6 +365,7 @@ try {
   assert.equal((await state()).phase,'growth');
   assert.equal((await state()).saved,0);
   assert.match(await outcome(),/0 \/ 3.*退回左岸/);
+  await delay(530);
   await page.click(retryBridge);
   await tick(3);
   assert.equal(await page.evaluate(()=>__game.testRun?.checkpoint),'RAID','演武重试不可进入主线');
@@ -384,6 +386,7 @@ try {
   assert.match(await outcome(),/0 \/ 3.*退回左岸/);
   await shot('08c-retry');
   assert.equal((await page.$eval(retryBridge,el=>el.textContent)).trim(),'从开场重试');
+  await delay(530);
   await page.click(retryBridge);
   assert.deepEqual(await page.evaluate(()=>{
     const g=__game,w=g.world;
