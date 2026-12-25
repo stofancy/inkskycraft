@@ -380,9 +380,22 @@ void main() {
   gl_Position = projectW(p);
 }`;
 
+// 地形分两遍：先出深度、法线和材质，再上颜色。着色最重的这支一次只画一张图，Windows 上后台编好就能直接用，
+// 不必在第一次画的时候当场重编（第二幕要停一两秒）；第二遍也只算看得见的那一层。
+const TERRAIN_AUX_FS = `
+in vec3 vW;
+out vec4 oAux;
+void main() {
+  vec4 hm = hmapAt(vW.xy);
+  vec3 n = normalize(vec3(-hm.y, -hm.z, 1.0));
+  float mat;
+  shadeTerrain(vec3(vW.xy, hm.x), n, 0.0, vec3(0.0), mat);
+  oAux = vec4(n.xy, mat, CAM_Z - vW.z);
+}`;
+
 const TERRAIN_FS = `
 in vec3 vW;
-` + OUT_MRT + `
+out vec4 oCol;
 void main() {
   vec4 hm = hmapAt(vW.xy);
   vec3 n = normalize(vec3(-hm.y, -hm.z, 1.0));
@@ -393,7 +406,6 @@ void main() {
   float mat;
   vec3 col = shadeTerrain(p, n, sunLit, dynLights(p, n), mat);
   oCol = vec4(col, 1.0);
-  oAux = vec4(n.xy, mat, CAM_Z - vW.z);
 }`;
 
 const MODEL_VS = `
@@ -771,6 +783,9 @@ class TerrainTargets {
   readonly auxTex: WebGLTexture;
   private readonly depthRb: WebGLRenderbuffer;
   readonly fbo: WebGLFramebuffer;
+  /** 同一份深度，各自只接一张图。 */
+  readonly colFbo: WebGLFramebuffer;
+  readonly auxFbo: WebGLFramebuffer;
   readonly gridVao: WebGLVertexArrayObject;
   readonly gridIdx: number;
   heightOwner?: Scene3D;
@@ -788,6 +803,8 @@ class TerrainTargets {
     this.auxTex = sceneTexture(gl);
     this.depthRb = gl.createRenderbuffer()!;
     this.fbo = gl.createFramebuffer()!;
+    this.colFbo = gl.createFramebuffer()!;
+    this.auxFbo = gl.createFramebuffer()!;
 
     const cols = Math.floor(GRID_W / GRID_SP) + 1, rows = Math.floor(GRID_H / GRID_SP) + 1;
     const v = new Float32Array(cols * rows * 2);
@@ -828,6 +845,11 @@ class TerrainTargets {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depthRb);
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    for (const [fbo, tex] of [[this.colFbo, this.colTex], [this.auxFbo, this.auxTex]]) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depthRb);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     if (st !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Scene3D 帧缓冲不完整 0x' + st.toString(16));
   }
@@ -837,6 +859,7 @@ export class Scene3D {
   private gl: GL;
   private bake: Program | null = null;
   private terrain: Program | null = null;
+  private terrainAux: Program | null = null;
   private fog: Program;
   private comp: Program;
   private targets?: TerrainTargets;
@@ -873,6 +896,7 @@ export class Scene3D {
 
     this.bake = new Program(gl, FS_TRI_VS, pre + BAKE_FS);
     this.terrain = new Program(gl, pre + TERRAIN_VS, pre + TERRAIN_FS);
+    this.terrainAux = new Program(gl, pre + TERRAIN_VS, pre + TERRAIN_AUX_FS);
     this.comp = new Program(gl, FS_TRI_VS, pre + COMP_FS.replace('//COMPHOOK', def.compHook ?? DEFAULT_HOOK));
     for (const m of def.models ?? []) {
       const instProg = new Program(gl, FS_TRI_VS, pre + m.place + INST_BAKE_FS);
@@ -1075,19 +1099,23 @@ export class Scene3D {
     gl.cullFace(gl.BACK);
 
     const gy = Math.floor((v.scroll + GRID_Y0) / GRID_SP) * GRID_SP;
-    this.common(this.terrain!, v, nl, true);
-    this.terrain!.set('uGrid', GRID_X0, gy, GRID_SP, 0);
     gl.bindVertexArray(targets.gridVao);
-    gl.drawElements(gl.TRIANGLES, targets.gridIdx, gl.UNSIGNED_INT, 0);
+    for (const [prog, fbo] of [[this.terrainAux!, targets.auxFbo], [this.terrain!, targets.colFbo]] as const) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      this.common(prog, v, nl, true);
+      prog.set('uGrid', GRID_X0, gy, GRID_SP, 0);
+      gl.drawElements(gl.TRIANGLES, targets.gridIdx, gl.UNSIGNED_INT, 0);
+      gl.depthFunc(gl.LEQUAL);
+    }
+    gl.depthFunc(gl.LESS);
     gl.disable(gl.CULL_FACE);
 
     if (this.hasReflect && !v.mirror) {
-      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
       gl.depthMask(false);
       this.reflect(v);
       gl.depthMask(true);
-      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targets.fbo);
     for (let i = 0; i < this.models.length; i++) {
       const md = this.models[i];
       this.common(md.prog, v, nl, true);

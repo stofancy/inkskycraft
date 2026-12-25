@@ -195,6 +195,7 @@ export class Renderer {
     this.water = new Water(gl);
     this.water.enabled = this.quality === 'ultra';
     for (const id of ['title', ...Object.keys(BACKGROUNDS)]) this.bgProgs(id);
+    const scenes = finishPrograms();
     await this.atlas.build(defs, this.texScale, (p) => onProgress(p * 0.85), this.glowScale());
     this.sprites = new SpriteRenderer(gl, this.atlas);
     const sharedDepth = new DepthTarget(gl);
@@ -252,6 +253,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     onProgress(0.92);
     // 断桥的山石烘一次要一阵，也在载入时做完，开打后不再占主线程。
     this.river = new River(gl, this);
+    await scenes;
     await finishPrograms();
     this.ready = true;
     this.resize();

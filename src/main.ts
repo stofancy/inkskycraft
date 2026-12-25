@@ -155,7 +155,9 @@ async function boot(): Promise<void> {
   cover.progress(0);
   // 图集的图片一到，趁烘焙的工夫接着下开局要用的。
   r.onFetched = () => { fetched = true; if (ahead) travel(ahead); };
+  const strike = ui.rehearse?.();
   await r.init(p => cover.progress(p), extraSprites);
+  strike?.();
   loading = false;
   sessionStorage.removeItem('inksky.retry');
   console.info('GPU:', r.gpuName());

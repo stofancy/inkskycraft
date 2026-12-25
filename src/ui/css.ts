@@ -32,6 +32,7 @@ const RAW = /* css */ `
   --u:1;--hu:1;font-family:var(--f);user-select:none;-webkit-user-select:none;text-rendering:optimizeLegibility}
 .ik *{box-sizing:border-box;margin:0;padding:0}
 .ik svg.defs{position:absolute;width:0;height:0}
+.rehearsal{position:absolute;inset:0;z-index:30;opacity:.004;will-change:opacity}
 
 /* 字体角色：标题书写感、正文阅读、数字整齐排列；占位家族由配置生成。 */
 .ttl,.c-t,.w-name,.ph1,.big,.stage .sm,.res .rh .n,.end h1,.wseal,.chapter-seal,.warning-seal{font-family:var(--font-title)}

@@ -54,8 +54,11 @@ export class Program {
   readonly prog: WebGLProgram;
   private u = new Map<string, UInfo>();
   private shaders?: [WebGLShader, WebGLShader];
+  /** 一次画两张图。 */
+  readonly paired: boolean;
 
   constructor(readonly gl: GL, vs: string, fs: string) {
+    this.paired = /layout\s*\(\s*location\s*=\s*1\s*\)\s*out\b/.test(fs);
     const p = gl.createProgram()!;
     const v = compileShader(gl, gl.VERTEX_SHADER, vs);
     const f = compileShader(gl, gl.FRAGMENT_SHADER, fs);
@@ -167,15 +170,59 @@ export class Program {
 
 const waiting: Program[] = [];
 
-/** 把后台编好的程序逐个收尾，没编好的等着，不占住画面。 */
+/**
+ * Windows 上 Chrome 在后台只按「画一张图」编译。一次画两张图的，要等第一次真画才重编，地形那支要停三四百毫秒。
+ * 载入时先往小图上画一笔，免得停在开战那一刻。
+ */
+async function drawPair(gl: GL): Promise<void> {
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  const pair = [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1].map(slot => {
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, 1, 1);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, slot, gl.TEXTURE_2D, tex, 0);
+    return tex;
+  });
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  gl.viewport(0, 0, 1, 1);
+  gl.disable(gl.BLEND);
+  fullscreen(gl);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteFramebuffer(fbo);
+  for (const tex of pair) gl.deleteTexture(tex);
+  // 等这一支编完再往下走，浏览器能在两支之间换一口气，几次停顿不会连成一次。
+  const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  if (!done) return;
+  do await new Promise(next => setTimeout(next, 4));
+  while (!gl.isContextLost() && gl.getSyncParameter(done, gl.SYNC_STATUS) !== gl.SIGNALED);
+  gl.deleteSync(done);
+}
+
+/**
+ * 把后台编好的程序逐个收尾，谁先编好先收谁，都没好就等着，不占住画面。只在还没开始画的载入阶段调用。
+ * 要预画的先挑：重编占的是另一条线，趁别的还在后台编就做掉，载入不用多等。
+ */
 export async function finishPrograms(): Promise<void> {
   let since = performance.now();
-  for (let p; (p = waiting.shift());) {
-    while (!p.compiled) {
-      await new Promise(done => setTimeout(done, 8));
+  while (waiting.length) {
+    let i = waiting.findIndex(p => p.paired && p.compiled);
+    if (i < 0) i = waiting.findIndex(p => p.compiled);
+    if (i < 0) {
+      await new Promise(done => setTimeout(done, 16));
+      since = performance.now();
+      continue;
+    }
+    const [p] = waiting.splice(i, 1);
+    p.finish();
+    if (p.paired) {
+      p.use();
+      await drawPair(p.gl);
       since = performance.now();
     }
-    p.finish();
     if (performance.now() - since < 6) continue;
     await new Promise(done => setTimeout(done, 0));
     since = performance.now();

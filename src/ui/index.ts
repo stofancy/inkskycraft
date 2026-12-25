@@ -2314,6 +2314,39 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     layout(pr, vp);
   }
 
+  /**
+   * 血条、通讯、喊话这些头一回露面时，浏览器要现编画它们的着色器，整个画面跟着停一百多毫秒，正好卡在首领开打。
+   * 载入时照样摆一份几乎全透明的，编好再撤。自成一层，浏览器才会按原样去画，只在合成时变淡。
+   */
+  function rehearse(): () => void {
+    const set = h('div', 'rehearsal', '', ik);
+    set.ariaHidden = 'true';
+    const copy = (e: HTMLElement, parent: HTMLElement, deep = true) => {
+      const c = parent.appendChild(e.cloneNode(deep) as HTMLElement);
+      c.classList.remove('off');
+      return c;
+    };
+    const fill = (e: HTMLElement, k: string, html: string) => { e.querySelector(`[data-k=${k}]`)!.innerHTML = html; };
+    const left = copy(hostL, set), right = copy(hostR, set), field = copy(play, set, false);
+    fill(left, 'stageName', '晓山'); fill(left, 'score', '<span class="d">0</span>');
+    fill(right, 'lives', ICON_LIFE.repeat(3)); fill(right, 'inkValue', '60%'); fill(right, 'mantraName', '泼墨');
+    const boss = copy(bossEl, field);
+    boss.classList.add('on');
+    fill(boss, 'bname', '首领'); fill(boss, 'bph', '<i></i><i></i>'); fill(boss, 'btm', '撑过 54秒');
+    boss.querySelector<HTMLElement>('.hp')!.style.transform = 'scaleX(.613)';
+    boss.querySelector<HTMLElement>('.tr')!.style.transform = 'scaleX(.787)';
+    const brush = '<i class="ink-brush"></i>';
+    h('div', 'shoutl', `<div class="shout">${brush}<span class="shout-who">小满</span><b class="shout-text"><span class="motion-glyph">破</span></b></div>`, field);
+    for (const kind of ['score', 'info', 'chain', 'graze', 'extend', 'seal', 'sealCount'] satisfies PopupKind[]) h('div', 'pop ' + kind, '×12', field).style.cssText = 'display:block;left:50%;top:50%';
+    const side = copy(dock, set, false);
+    h('div', 'cardl', `<div class="card">${brush}<span class="chapter-seal">一</span><div class="chapter-copy"><div class="c-t">晓山</div></div></div>`, side);
+    h('div', 'warnl', `<div class="warn">${brush}<span class="warning-seal">警</span><div class="warning-copy"><div class="w-name">首领</div></div></div>`, side);
+    h('div', 'capl', '<div class="communication"><div class="communication-copy"><div class="speaker"><b>小满</b></div><div class="dialogue-text"><span class="motion-glyph">来</span></div></div></div>', side);
+    h('div', 'noticel', '<div class="battle-notice">满墨</div>', side);
+    h('i', 'speech-signal', '', set);
+    return () => set.remove();
+  }
+
   function dialogue(actor: DialogueActor, expression: string, text: string, lineId: string, memory: boolean, onDone: () => void, onSkip: () => void) {
     storyDlg?.show(actor, expression, text, lineId, memory, onDone, onSkip);
   }
@@ -2323,7 +2356,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
 
   return {
     mount, layout, hud, screen, menuInput, popup, caption, shout, shoutBeat,
-    stageCard, warning, say, notice,
+    stageCard, warning, say, notice, rehearse,
     dialogue, dialogueClose, dialogueTick, dialogueActive,
   };
 }

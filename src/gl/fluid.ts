@@ -8,13 +8,12 @@ in vec2 vUv;
 layout(location=0) out vec4 o;
 `;
 
-const advect = (dual = false) => HEAD + (dual ? '#define DUAL_DYE\n' : '') + `
+const advect = (dual = false) => HEAD + (dual ? '#define DUAL_DYE\nlayout(location=1) out vec4 glow;\n' : '') + `
 uniform sampler2D uVel;
 uniform sampler2D uSrc;
 #ifdef DUAL_DYE
 uniform sampler2D uGlow;
 uniform float uGlowDecay;
-layout(location=1) out vec4 glow;
 #endif
 uniform vec2 uWorld;
 uniform vec2 uDrift;

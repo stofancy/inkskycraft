@@ -303,6 +303,8 @@ export interface GameUI {
   say(actor: string | DialogueActor, expression: string, text: string, duration?: number): void;
   /** 暂停式立绘剧情对白面板（dev 迁移）。 */
   dialogue?(actor: DialogueActor, expression: string, text: string, lineId: string, memory: boolean, onDone: () => void, onSkip: () => void): void;
+  /** 载入时把战斗里的界面先悄悄画一遍，返回撤掉它的函数。 */
+  rehearse?(): () => void;
   dialogueClose?(): void;
   dialogueTick?(dt: number, input: InputState): void;
   dialogueActive?(): boolean;
