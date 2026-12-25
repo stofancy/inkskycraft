@@ -91,6 +91,7 @@ async function boot(): Promise<void> {
     onStart: (resume?: import('./game/journey').Journey) => begin(() => game?.onStart(resume), itinerary(resume ? resume.next + 1 : 1)),
     onRaceStart: () => begin(() => game?.onRaceStart(), raceRoute(), 30),
     onNineStart: (seed: number) => begin(() => game?.onNineStart(seed), nineRoute()),
+    onFlagsStart: () => begin(() => game?.onFlagsStart(), itinerary(1)),
     onTestStart: (options: import('./game/test-options').TestRunOptions) => begin(() => game?.onTestStart(options), itinerary(options.chapter, options.checkpoint, options.bossPhase)),
     onBrowse: (page: 'title' | 'race' | 'nine') => {
       travel(page === 'race' ? raceRoute() : page === 'nine' ? nineRoute() : home());

@@ -18,6 +18,7 @@ import { GUARDIAN_CSS, showGuardian } from './guardian';
 import { KEEPSAKE_CSS, paintJourney, downloadJourney } from './keepsake';
 import { journeyPanel, JOURNEY_CSS } from './journey';
 import { nineGoal, ninePanel, NINE_CSS } from './nine';
+import { flagsPanel, FLAGS_CSS } from './flags';
 import { REPLIES, type ReplyId, type ReplyResult } from '../game/reply-drill';
 import { replyGuide } from './reply-guide';
 import { nineStudy, NINE_STUDY_CSS } from './nine-study';
@@ -224,6 +225,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
   let scoreDisp = 0;
   const prev: Record<string, unknown> = {};
   let hudVis = true;
+  let flagPanel: ReturnType<typeof flagsPanel>;
   /** Boss 延迟扣血条 JS 状态机（彻底修复连射重置 CSS delay 卡死问题）。 */
   let bossTrail = 1;
   let bossTrailHold = 0;
@@ -262,6 +264,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
  <div class="quick-status" data-k="quick"></div>
  <div class="skill-dock" data-k="skillDock"></div>
  <div class="passive-dock" data-k="passiveDock"></div></div>`;
+    flagPanel = flagsPanel(hostL.querySelector('.hud')!, ik);
     challengeEl.ariaHidden = 'true';
     challengeEl.innerHTML = `<div class="qte-copy"><div class="qte-title" data-k="qteTitle"></div>
  <div class="qte-action" data-k="qteAction" role="status"></div><div class="qte-hint" data-k="qteHint"></div>
@@ -316,6 +319,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
   function hud(s: HudState, visible: boolean) {
     const wasVis = hudVis;
     setHudVisible(visible);
+    flagPanel(visible ? s.flags : null, compact);
     if (!visible) return;
     const nowMs = performance.now();
     const dt = lastHudAt > 0 ? Math.min(0.1, (nowMs - lastHudAt) / 1000) : 1 / 60;
@@ -1198,7 +1202,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       enter.adjust = stage.adjust;
       rs.push(enter, stage);
     } else {
-      if (direct) rs.push(item('直达 ' + direct.name, () => ev.onTestStart?.(direct.options())));
+      if (direct) rs.push(item('直达 ' + direct.name, () => direct.flags ? ev.onFlagsStart?.() : ev.onTestStart?.(direct.options())));
       rs.push(start);
     }
     rs.push(
@@ -1384,6 +1388,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       add(footer, 'gear', item('演武准备', () => buildTest('gear'),
         weaponNames[testOptions.weapon] + ' ' + testOptions.power + ' · 追踪矢 ' + testOptions.missile +
         ' · 笔 ' + testOptions.brushPower + ' · 泼 ' + testOptions.bombLevel));
+      add(footer, 'flags', item('试旗', () => ev.onFlagsStart?.()));
       add(footer,'replies',item('接弹四式',()=>show('reply',screenData)));
       onBack = chapter === 4 ? () => select(3) : () => show('title', screenData, true);
       add(footer, 'back', item(chapter === 4 ? '返回第三幕' : '返回标题', onBack));
@@ -2290,7 +2295,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     ev = events;
     const st = document.createElement('style');
     // 保留指向内联滤镜的 url(#...)。字体和图案与游戏图集共用同一资源入口。
-    st.textContent = (CSS + RACE_CSS + NINE_CSS + NINE_STUDY_CSS + JOURNEY_CSS + GUARDIAN_CSS + KEEPSAKE_CSS + COMBAT_LOG_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
+    st.textContent = (CSS + FLAGS_CSS + RACE_CSS + NINE_CSS + NINE_STUDY_CSS + JOURNEY_CSS + GUARDIAN_CSS + KEEPSAKE_CSS + COMBAT_LOG_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
       (_, path) => `url("${publicURL(path)}")`);
     root.appendChild(st);
     ik = h('div', 'ik', DEFS, root);

@@ -49,6 +49,7 @@ export class ComboSystem {
   }
 
   record(kind: ComboEvent, source?: DamageSource): string | null {
+    if (this.w.rules.bare) return null;
     if (!this.w.player.alive) return null;
     if (kind === 'shoot') {
       if (source !== 'red' && source !== 'blue' && source !== 'purple') return null;

@@ -10,6 +10,7 @@ import type { StageDef } from '../stages/types';
 import type { GameAudio, GameUI, Loadout, ScreenData, Settings, StageResult, UIEvents } from '../types';
 import { InkGuide } from '../ui/ink-guide';
 import { missedVisits, ReturnTrip } from './return-trip';
+import { FlagArena } from './flag-arena';
 import { NineRun } from './nine-run';
 import { LanternRace } from './lantern-race';
 import { World } from './world';
@@ -145,6 +146,27 @@ export class Game implements UIEvents {
     this.ui.screen('nine', { nine:nine.result(), difficulty:w.diffId });
   }
 
+  /** 试旗：独立的小场子，不记分也不写存档。从暂停页重来时沿用已开的本事。 */
+  onFlagsStart(): void {
+    const w = this.world, before = w.flags;
+    if (this.state !== 'title' && !(before && this.state === 'paused')) return;
+    w.journal.finish('restart');
+    w.newGame();
+    w.resetStage();
+    this.restoreStage = this.loss = undefined;
+    plan(itinerary(1).all);
+    w.stageIndex = 1;
+    w.stageName = '试旗';
+    this.r.setBackground('stage1');
+    w.music('stage1', .7);
+    w.companions.setTestSelection([]);
+    w.player.power = 4;
+    w.flags = w.traits = new FlagArena(w);
+    if (before) for (const side of ['foe', 'own'] as const) Object.assign(w.flags.levels[side], before.levels[side]);
+    w.root.run(w.flags.play());
+    this.resumeBattle();
+  }
+
   onRaceStart(): void {
     const w = this.world;
     if (this.state !== 'title' && !(w.race && (this.state === 'paused' || this.state === 'results'))) return;
@@ -231,7 +253,7 @@ export class Game implements UIEvents {
       leaveLabel: this.drill ? '结束演武' : undefined,
       practiceGear: this.drill || w.reply ? undefined : this.testRun ?? undefined,
       retryPractice: run ? () => { if (w.nine === run) this.onNineStart(run.seed); }
-        : w.race ? () => this.onRaceStart() : this.testRun ? () => {
+        : w.race ? () => this.onRaceStart() : w.flags ? () => this.onFlagsStart() : this.testRun ? () => {
         if (this.state === 'paused' && this.testRun) this.beginPractice(this.testRun);
       } : undefined,
     });

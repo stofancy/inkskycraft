@@ -89,6 +89,8 @@ export class Bullet {
   /** 还能朝玩家偏多少弧度，满额在转向时段内匀速用完。和 update 各管各的，可以同时有。 */
   bend = 0;
   bendRate = 0;
+  /** 会弯的弹偏完了也留着钩尾。 */
+  get bends(): boolean { return this.bendRate > 0; }
   /** 到时裂成三发。 */
   splits = false;
   counter: BulletStyle['counter'];
@@ -107,6 +109,9 @@ export class Bullet {
 
   /** 离裂开还有多近，0..1。不会裂的是 0。 */
   get splitting(): number { return this.splits ? Math.min(1, Math.max(0, this.age - this.delay) / SPLIT_AT) : 0; }
+
+  /** 给着色器的样子：1 是普通弹，2 起带钩尾和裂缝，裂缝的小数是张开多少。 */
+  get look(): number { return this.bends || this.splits ? 2 + (this.bends ? 4 : 0) + (this.splits ? 1 + this.splitting * .99 : 0) : 1; }
 
   /** 出膛时挂上能叠加的本事。 */
   empower(bend: number, splits: boolean): void {
@@ -196,7 +201,7 @@ export class BulletPool {
   private split(b: Bullet): void {
     b.splits = false;
     if (this.list.length > BULLET_CAP - 2) return;
-    b.bend = 0;
+    b.bend = b.bendRate = 0;
     b.size *= .82;
     b.radius *= .82;
     for (const side of [-1, 1]) {

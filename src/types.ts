@@ -96,6 +96,7 @@ export interface HudState {
   fieldGoal?: string;
   arrival?: { id: 'PAPER'; progress: number };
   nine?: import('./game/nine-run').NineRun['hud'];
+  flags?: import('./game/flag-arena').FlagArena | null;
   race?: { group: number; lit: number; previous?: number };
   rescued?: number;
   ripostes?: number;
@@ -247,6 +248,7 @@ export interface UIEvents {
   onStart(resume?: import('./game/journey').Journey): void;
   onRaceStart?(): void;
   onNineStart?(seed: number): void;
+  onFlagsStart?(): void;
   /** 停在标题页或某个玩法的说明页，下一步多半从这里开局。 */
   onBrowse?(page: 'title' | 'race' | 'nine'): void;
   onTestStart?(options: import('./game/test-options').TestRunOptions): void;

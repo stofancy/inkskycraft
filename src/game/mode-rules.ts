@@ -12,9 +12,11 @@ export interface ModeRules {
   powerFloor: number | 'stage';
   /** 横划自带火墙、竖划出枪这些三色笔效。 */
   colorStroke: boolean;
+  /** 只带飞机和笔：锁朱色，不带伙伴、招式和连招，不升级，不掉东西。 */
+  bare: boolean;
 }
 
-const STORY: ModeRules = { record: true, continues: true, next: 'stage', inkScore: true, powerFloor: 'stage', colorStroke: true };
+const STORY: ModeRules = { record: true, continues: true, next: 'stage', inkScore: true, powerFloor: 'stage', colorStroke: true, bare: false };
 
 export const MODE_RULES = {
   story: STORY,
@@ -24,4 +26,6 @@ export const MODE_RULES = {
   returnTrip: { ...STORY, continues: false, inkScore: false },
   race: { ...STORY, record: false, continues: false, next: 'title', powerFloor: 1 },
   nine: { ...STORY, record: false, continues: false, next: 'title', inkScore: false, colorStroke: false },
+  /** 试旗。 */
+  flags: { record: false, continues: false, next: 'title', inkScore: false, powerFloor: 'stage', colorStroke: false, bare: true },
 } satisfies Record<string, ModeRules>;

@@ -42,6 +42,7 @@ import { INK_NAMES, InkScore } from './ink-score';
 import { Skills } from './skills';
 import { MoveSystem } from './moves';
 import { fieldGoal } from './field-goal';
+import type { FlagArena } from './flag-arena';
 import { MODE_RULES, type ModeRules } from './mode-rules';
 
 const MEDALS = [100, 200, 500, 1000, 2000, 3000, 5000, 8000, 10000];
@@ -136,9 +137,10 @@ export class World implements G {
   ranked = true;
   race: LanternRace | null = null;
   nine: NineRun | null = null;
+  flags: FlagArena | null = null;
   traits: FieldTraits | null = null;
   get rules(): ModeRules {
-    return MODE_RULES[this.nine ? 'nine' : this.race ? 'race' : this.returnTrip ? 'returnTrip' : this.testOptions ? 'practice' : 'story'];
+    return MODE_RULES[this.flags ? 'flags' : this.nine ? 'nine' : this.race ? 'race' : this.returnTrip ? 'returnTrip' : this.testOptions ? 'practice' : 'story'];
   }
   readonly contentStats = { bodies: 0, types: new Set<string>(), challenges: 0, successes: 0, failures: 0, milestones: 0 };
   enemies: Enemy[] = [];
@@ -265,7 +267,7 @@ export class World implements G {
     this.stageSealed = false;
     this.arrival = undefined;
     this.paperDecoy.resetStage();
-    this.race = this.nine = this.traits = null;
+    this.race = this.nine = this.flags = this.traits = null;
     this.bossPhaseLimit = this.bossPhaseT = this.bossPhases = 0;
     this.timeScale = 1;
     this.maxChain = this.chain = this.chainT = 0;
@@ -450,7 +452,7 @@ export class World implements G {
     if (this.input.pressed('focus') && !this.challengeState && !this.trial) this.combos.record('focus');
 
     const oldWeapon = p.weapon;
-    this.skills.beginFrame(realDt);
+    this.skills.beginFrame(realDt, !this.rules.bare);
     p.update(realDt, dt);
     this.roll.update(realDt);
     this.skills.update(realDt, dt);
@@ -480,7 +482,7 @@ export class World implements G {
 
     if (p.weapon !== oldWeapon) this.combos.record('weaponChange', p.weapon);
     this.brush.update(realDt);
-    if (!this.stageSealed) this.moves.update(realDt, dt);
+    if (!this.stageSealed && !this.rules.bare) this.moves.update(realDt, dt);
     if (!this.trial && !this.stageSealed) this.companions.update(dt);
     this.combos.update(dt);
     this.rank = clamp((this.stageIndex - 1) * 0.3 + (p.power - 1) / 7 * 0.25, 0, 1) * this.diff.rank;
@@ -527,6 +529,7 @@ export class World implements G {
       else this.enemies[eW++] = e;
     }
     this.enemies.length = eW;
+    this.flags?.update();
 
     this.bullets.aim.x = p.x;
     this.bullets.aim.y = p.y;
@@ -933,7 +936,7 @@ export class World implements G {
     if (this.returnTrip) return;
     this.score += Math.floor(n);
     if (this.ranked && this.rules.record && this.score > this.hiScore) this.hiScore = this.score;
-    while (this.extendIdx < EXTENDS.length && this.score >= EXTENDS[this.extendIdx]) {
+    while (!this.rules.bare && this.extendIdx < EXTENDS.length && this.score >= EXTENDS[this.extendIdx]) {
       this.extendIdx++;
       this.player.lives++;
       this.audio.sfx('extend');
@@ -1049,6 +1052,7 @@ export class World implements G {
     if (dragon) drawDragonRig(r,dragon,this.arrival?.progress ?? 0);
     const actor = this.actor;
     actor?.draw(r);
+    this.flags?.under(r);
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       if (e.dead) continue;
@@ -1095,6 +1099,7 @@ export class World implements G {
           2.2, 0.3, 0.1, 1, 2.2, 0.3, 0.1, PK.Ember);
       }
     }
+    this.flags?.over(r);
     const items = this.items.list;
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
@@ -1124,7 +1129,7 @@ export class World implements G {
     const bl = this.bullets.list;
     for (let i = 0; i < bl.length; i++) {
       const b = bl[i];
-      B.add(b.x, b.y, b.angle, b.size, b.shape, b.r, b.g, b.b, b.age, 1, b.seed,
+      B.add(b.x, b.y, b.angle, b.size * (b.splits ? 1.5 : b.bends ? 1.25 : 1), b.shape, b.r, b.g, b.b, b.age, b.look, b.seed,
         b.speed, b.radius, b.hard, b.warning ? (b.delay-b.age)/b.delay : undefined);
     }
     // 无敌演出期间保留敌方光束的方向，避免白芯遮住神兽。收招前恢复全亮以便预判。
@@ -1200,7 +1205,7 @@ export class World implements G {
     const guard = this.moves.guardOpportunity;
     const finished = this.trial && this.trial.resolved >= 0 ? this.trial : null;
     return {
-      nine: this.nine?.hud,
+      nine: this.nine?.hud, flags: this.flags,
       race: this.race ? {group:this.race.index+1, lit:this.race.lit, previous:this.race.previous[this.race.index]} : undefined,
       rescued: this.rescued, ripostes: this.riposte.count,
       rush: this.riposte.rush / 5, charge: this.riposte.charge / 12,
@@ -1213,7 +1218,7 @@ export class World implements G {
       stage: this.stageIndex, stageName: this.stageName,
       returnGoal: this.returnTrip?.visit.hint, reply: this.reply?.id,
       // 血条和画笔试炼自带阶段指令，侧栏只留战果。过桥中保留三盏灯和援助说明。
-      fieldGoal: this.nine || this.race || this.returnTrip || this.bridge || this.trial?.kind === 'bridge' ? undefined
+      fieldGoal: this.flags ? '' : this.nine || this.race || this.returnTrip || this.bridge || this.trial?.kind === 'bridge' ? undefined
         : this.bossE || this.trial || this.challengeState || this.arrival ? ''
         : fieldGoal(this.enemies, this.t),
       arrival: this.arrival,
@@ -1384,6 +1389,7 @@ export class World implements G {
   bulletCount(): number { return this.bullets.list.length; }
 
   drop(kind: ItemKind, x: number, y: number): void {
+    if (this.rules.bare && kind !== 'ink') return;
     this.items.spawn(kind, clamp(x, 30, PLAY_W - 30), y);
   }
 

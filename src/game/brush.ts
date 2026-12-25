@@ -651,6 +651,7 @@ export class Brush {
         if (normals.length) this.colors.network(normals, cast);
       }
     }
+    w.flags?.stroke(pts);
     // 一笔圈中领队时，当笔也能接住刚落下的令。
     w.nine?.collectOrder(pts,loops);
     w.progression.onBrushRelease(pts, credit, erased + sealedBullets, sealedEnemies, loops, cut);

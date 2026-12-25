@@ -97,7 +97,7 @@ npm run dev
 
 ![朱雀火凤展翼、青龙卷浪、八卦阵落雷](docs/showcase/ink-bridge/mantra.jpg)
 
-**直接去某一关**　地址后面加 `?go=river`，标题页第一项就是「直达 第二幕 灯河」。名字可以换成：`mountain` 晓山、`dragon` 纸龙、`sparrow` 铜雀、`river` 灯河、`pagoda` 锁名塔、`mirage` 蜃、`cloud` 云垣、`leigong` 雷公、`kun` 鲲、`peng` 鹏。行装按打到那里的大致水平给，不影响存档。
+**直接去某一关**　地址后面加 `?go=river`，标题页第一项就是「直达 第二幕 灯河」。名字可以换成：`mountain` 晓山、`dragon` 纸龙、`sparrow` 铜雀、`river` 灯河、`pagoda` 锁名塔、`mirage` 蜃、`cloud` 云垣、`leigong` 雷公、`kun` 鲲、`peng` 鹏、`flags` 试旗。行装按打到那里的大致水平给，不影响存档。
 
 **试玩纸龙破卷**　开发服务器地址加 `?paper=1`，也可以运行 `npm run offline -- /tmp/inksky-dragon.html --paper` 打开单文件版。按左右键选起始段，点「迎战纸龙」开战。初始有五级火羽、二阶追踪矢、二级执笔和三级泼墨。想换装备可以进「演武」。点「完整游戏」回到原版标题。
 
