@@ -1103,9 +1103,8 @@ export class PaperBattle extends PaperMotion {
     w.sfx('seal',{vol:.8});
     w.sfx('brush_start',{vol:.7});
     w.fx.impulse(0,3);
-    // 声音先收住，只剩两声心跳。曲子从这里起，第 1.48 秒的全奏正好落在龙冲出画卷那一刻。
+    // 声音先收住，只剩两声心跳，静一下，全奏在 1.46 秒直接砸下来，龙同时冲出画卷。
     w.music(null,.1);
-    w.music('paper',1.3);
     w.sfx('boss:paper_wake');
     for (;;) {
       const t = this.woke = w.t-begin;
@@ -1118,6 +1117,7 @@ export class PaperBattle extends PaperMotion {
         w.fx.shockwave(450,620,620,16,.8);
         harbor.peaks.halted = false;
       }
+      if (beat(1.46)) w.music('paper',.04);
       if (beat(2.3)) w.sfx('rush',{pan:-.4});
       if (beat(2)) shout(w,'long-1');
       if (beat(4.3)) sayLine(w,'PD-SHOCK');
