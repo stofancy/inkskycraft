@@ -33,7 +33,7 @@ const quiet = new Proxy({}, {get: () => () => {}});
 const renderer = new Proxy({
   atlas: {get: id => ({id, radius: 0, anchors: {}, ...sprites.get(id), frames: [{}], maskR: 0})},
   bgParams: Array.from({length: 4}, () => [0, 0, 0, 0]), post: {shake: [0, 0], waves: []},
-  setQuality() {}, setRenderScale() {}, setBackground() {},
+  setQuality() {}, setRenderScale() {}, setBackground() {}, release() {},
 }, {get: (obj, key) => obj[key] ?? quiet});
 const input = {device: 'keyboard', axisX: 0, axisY: 0, down: () => false, pressed: () => false, consume: () => false, weaponPick: () => null};
 
@@ -453,8 +453,8 @@ for(const diff of ['easy','normal','hard']) for (const id of ['fox','mirror','dr
   const n=drill.line ? Math.round((drill.line[1]-drill.line[0])*60/700) : 0;
   for(let f=0;f<360&&!result;f++) {
     if(id==='drum'){
-      controls.axisY=f>=54 && f<116 ? -1 : 0;
-      controls.axisX=f>=116 && f<120 ? 1 : 0;
+      controls.axisY=f>=66 && f<116 ? -1 : 0;
+      controls.axisX=f>=116 && f<119 ? 1 : 0;
       focus=drill.primed && !drill.passed;
     } else {
       pressed=f===91;
@@ -469,3 +469,4 @@ for(const diff of ['easy','normal','hard']) for (const id of ['fox','mirror','dr
   assert.ok(!g.testRun && !w.reply && w.player.autoFire && !w.brush.active);
 }
 console.log('三幕领队出招、拆解、弹池复用和三难度接弹四式通过。');
+process.exit(); // 构建工具还留着一分钟的定时器

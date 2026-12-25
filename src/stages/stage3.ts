@@ -8,8 +8,9 @@ import {
 } from './stage3_extra';
 import { waveCheckpoint } from './checkpoints';
 import { retreat } from './retreat';
-import { Kun,Peng } from './stage3_boss';
-import { Leigong } from './stage3_leigong';
+import { Leigong } from './boss-leigong';
+import { Kun } from './boss-kun';
+import { Peng } from './boss-peng';
 import { stormEncounter, type Storm } from './stage3_storm';
 import { cloudWeb, type WebPass } from './stage3_web';
 import { returnBolt } from './stage3_volley';
@@ -155,21 +156,17 @@ export const STAGE3:StageDef={
         }
       }
       if(!g.seekingCheckpoint)yield* retreat(g,.45);
-      if(c===1 && g.checkpoint('LEIGONG')){
-        yield* g.boss(Leigong,450,-180,{warning:false,music:false,startPhase:g.testBossPhase('LEIGONG')});
+      if(c===1){
+        if(g.checkpoint('LEIGONG')) yield* g.boss(Leigong,450,-180,{warning:false,music:false,startPhase:g.testBossPhase('LEIGONG')});
+        g.music('stage4',1.4);
       }
       if(!g.seekingCheckpoint)yield* g.milestone(CHAPTERS[c]);
     }
     g.bg(5,g.rescued,.65);
     if(g.checkpoint('KUN')){
-      g.caption('衡天','下城若存，天城将坠。',3);
-      yield* g.boss(Kun,450,-420,{subtitle:'衡天 · 北冥负城',transition:true,startPhase:g.testBossPhase('KUN')});
+      yield* g.boss(Kun,450,300,{warning:false,music:false,transition:true,startPhase:g.testBossPhase('KUN')});
     }
     if(g.checkpoint('PENG')) yield* g.boss(Peng,450,250,{warning:false,startPhase:g.testBossPhase('PENG')});
-    g.bg(0,0,4);g.bg(3,0,4);g.bg(4,.6,4);
-    g.caption('朱雀',g.rescued===5 ? '五道雷点亮了下城。看，家家都在亮灯。'
-      : g.rescued ? `${g.rescued} 道雷送到了下城。还有街巷在等天亮。` : '风停了。我们回下城，挨家挨户点灯。',3);
-    yield* g.wait(3);
   },
 };
 
@@ -177,7 +174,7 @@ export const STAGE3:StageDef={
 export const FINAL_TEST_STAGE: StageDef = { ...STAGE3, index:4, name:'鲲鹏终战',
  *script(g:G){
   g.bg(0,1);g.bg(2,1);g.bg(4,1.6);g.bg(5,g.rescued);
-  if(g.checkpoint('KUN'))yield* g.boss(Kun,450,-420,{transition:true,startPhase:g.testBossPhase('KUN')});
+  if(g.checkpoint('KUN'))yield* g.boss(Kun,450,300,{warning:false,music:false,transition:true,startPhase:g.testBossPhase('KUN')});
   if(g.checkpoint('PENG'))yield* g.boss(Peng,450,250,{warning:false,startPhase:g.testBossPhase('PENG')});
  }
 };

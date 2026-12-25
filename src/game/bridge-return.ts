@@ -11,30 +11,19 @@ const points = new Float32Array(2 * N);
 const widths = new Float32Array(N);
 const sweep = new Float32Array(26);
 
-// 火沿爪甲向发射点收束。爪子先抬再劈，火种随爪尖走，离手后只在球的后方拖出尾焰。
-export function drawEmbers(r: Renderer, x: number, y: number, dx: number, dy: number,
-  age: number, winding: number, reduced: boolean) {
-  const distance = Math.max(1, Math.hypot(dx, dy));
-  const ux = dx / distance, uy = dy / distance;
-  const lit = winding >= 0;
-  const length = Math.min(116, 45 + 208 * age);
-  const opacity = lit ? Math.min(1, winding * 6) : .87;
+// 火沿爪甲向发射点收束。爪子先抬再劈，火种随爪尖走。离手后的焰尾由 src/gl/ink-strip.ts 画。
+export function drawEmbers(r: Renderer, x: number, y: number, age: number, winding: number, reduced: boolean) {
+  const opacity = Math.min(1, winding * 6);
   for (const side of [-1, 1]) {
     for (let i = 0; i < N; i++) {
-      const u = i / (N - 1), behind = (1 - u) * length;
+      const u = i / (N - 1);
       const sway = reduced ? 0 : Math.sin(10 * u - 12 * age) * (1 - u);
-      if (lit) {
-        // 向内盘卷，始终在爪尖或口中留出发亮的火核。
-        const angle = u * 3.15 + (reduced ? 0 : age * 4) + side * 1.41;
-        const radius = (66 - 21 * winding) * (1 - .71 * u) + 5 * sway;
-        points[2 * i] = x + radius * Math.cos(angle);
-        points[2 * i + 1] = y + radius * Math.sin(angle) * .82;
-      } else {
-        const weave = side * 17 * (1 - u) + sway * 10;
-        points[2 * i] = x - ux * behind + uy * weave;
-        points[2 * i + 1] = y - uy * behind - ux * weave;
-      }
-      widths[i] = (lit ? 8 + 7 * winding : 22) * u * (1 + sway * .22);
+      // 向内盘卷，始终在爪尖或口中留出发亮的火核。
+      const angle = u * 3.15 + (reduced ? 0 : age * 4) + side * 1.41;
+      const radius = (66 - 21 * winding) * (1 - .71 * u) + 5 * sway;
+      points[2 * i] = x + radius * Math.cos(angle);
+      points[2 * i + 1] = y + radius * Math.sin(angle) * .82;
+      widths[i] = (8 + 7 * winding) * u * (1 + sway * .22);
     }
     r.ribbonMid.strip(points, widths, RS.AuraFire, 1, .26, .01, opacity);
   }

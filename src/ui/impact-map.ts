@@ -1,4 +1,5 @@
 // 最后一次失手的近景。只回放本次相撞的两条轨迹，省去爆炸、得分字样和旁观的弹幕。
+import { BOMB_KEY, OPS } from '../core/ops';
 import { clamp, lerp, TAU } from '../core/math';
 import { causes, type Impact, type ImpactPoint } from '../game/impact';
 import type { InputState } from '../types';
@@ -8,7 +9,7 @@ type Ctx = CanvasRenderingContext2D;
 type Device = InputState['device'];
 
 function rescueAction(device: Device) {
-  return device === 'touch' ? '点泼墨自救' : device === 'gamepad' ? '按 B 泼墨自救' : '按 X 泼墨自救';
+  return device === 'touch' ? '点泼墨自救' : device === 'gamepad' ? '按 B 泼墨自救' : '按' + (OPS.on ? BOMB_KEY : ' X ') + '泼墨自救';
 }
 
 function resupply({bombs, minimum}: NonNullable<Impact['missedRescue']>) {

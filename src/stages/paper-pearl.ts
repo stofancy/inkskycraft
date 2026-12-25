@@ -122,6 +122,7 @@ export class PaperPearl {
       for (let i = 2; i < stroke.length; i += 2)
         near = Math.min(near, segDist2(this.x, this.y, stroke[i - 2], stroke[i - 1], stroke[i], stroke[i + 1]));
       if (near < 105 ** 2) {
+        w.brush.landed();
         this.gust = { x: clamp(stroke.at(-2)!, 60, 840), y: clamp(stroke.at(-1)!, 130, 1090), at: w.t };
         w.sfx('boss:paper_wind', { vol: .8, pan: (this.x - 450) / 620 });
         w.journal.event('吹珠');

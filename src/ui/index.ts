@@ -1,10 +1,12 @@
 // 墨空 UI：纯 DOM + CSS。入口 createUI()。时序要求见 tools/ui-preview.ts 顶部与最终报告。
+import { BOMB_KEY, CYCLE_KEY, OPS, OPS_KEYS } from '../core/ops';
 import { DIFFS, DIFF_ORDER, type Difficulty } from '../core/difficulty';
 import { publicURL } from '../core/assets';
-import { actorIds, expressions, PASSIVE_IMG_IDS, portraits, EPILOGUE_ART } from './illustrations';
+import type { directEntry } from '../game/direct';
+import { facePath, PASSIVE_IMG_IDS, EPILOGUE_ART } from './illustrations';
 import { DEFAULT_SETTINGS } from '../types';
 import type {
-  DialogueActor, GameUI, HudState, InputState, PopupKind, Rect, ScreenData, ScreenName, Settings, StageResult, UIEvents, WeaponColor,
+  Action, DialogueActor, GameUI, HudState, InputState, PopupKind, Rect, ScreenData, ScreenName, Settings, StageResult, UIEvents, WeaponColor,
 } from '../types';
 import { Motion, CURVES, MOTION } from './motion';
 import { createDialogue } from './dialogue';
@@ -17,6 +19,7 @@ import { GUARDIAN_CSS, showGuardian } from './guardian';
 import { KEEPSAKE_CSS, paintJourney, downloadJourney } from './keepsake';
 import { journeyPanel, JOURNEY_CSS } from './journey';
 import { nineGoal, ninePanel, NINE_CSS } from './nine';
+import { flagsPanel, FLAGS_CSS } from './flags';
 import { REPLIES, type ReplyId, type ReplyResult } from '../game/reply-drill';
 import { replyGuide } from './reply-guide';
 import { nineStudy, NINE_STUDY_CSS } from './nine-study';
@@ -69,7 +72,7 @@ const DEFS = `<svg class="defs" xmlns="http://www.w3.org/2000/svg"><defs>
 </filter>
 </defs></svg>`;
 
-const ICON_LIFE = '<svg viewBox="0 0 24 24"><path d="M12 1.5 14 9l8.5 7-8-1.6L12 22.5 9.5 14.400 1.500 16 10 9z" fill="#d8382a" stroke="#dcb75e" stroke-width="1.2" stroke-linejoin="round"/><path d="M12 5v9" stroke="#0b0908" stroke-width="1.6"/></svg>';
+const ICON_LIFE = '<svg viewBox="0 0 24 24"><g fill="#d8382a" stroke="#dcb75e" stroke-width=".9" stroke-linejoin="round"><path d="M11.500 14.500C10.500 18 7.500 18.500 7 22.800 10.200 21 11.600 19 12 16.500 12.400 19 13.800 21 17 22.800 16.500 18.500 13.500 18 12.500 14.500Z"/><path d="M13 7.500C16.500 5 20.500 5.800 23.200 11 20.800 10.400 19 11.600 17 13.200 15.800 12.400 14.300 12.300 12.500 13ZM11 7.500C7.500 5 3.500 5.800.8 11 3.200 10.400 5 11.600 7 13.200 8.200 12.400 9.700 12.300 11.500 13Z"/><path d="M12 1.200 14.200 8.500 12 17 9.800 8.500Z"/></g><circle cx="12" cy="9" r="1.500" fill="#7fe0ea"/></svg>';
 const ICON_BOMB = '<svg viewBox="0 0 24 24"><path d="M12 1.500C12 1.500 4.500 10.500 4.500 15.500a7.500 7.500 0 0 0 15 0C19.500 10.500 12 1.500 12 1.500Z" fill="#14100e" stroke="#dcb75e" stroke-width="1.300"/><path d="M8.500 15a3.500 3.500 0 0 0 2.500 3.400" stroke="#efe6d2" stroke-width="1.400" fill="none" stroke-linecap="round" opacity=".7"/></svg>';
 
 // 砚池水位对应笔墨。外圈逐格蓄势，十二格齐时倒计追击。
@@ -107,12 +110,7 @@ function pathRecord(s: HudState) {
     // 前一波夺到的印到下一处检查点才写入战果。入塔前看当场动作，首领战再报总数。
     if (s.lane === 'bounty') return s.boss ? `<span>金灯 · </span>夺印 ×${s.riverSeals ?? 0}` : '金灯<span> · 夺印破塔</span>';
   }
-  if (s.stage !== 3) return '';
-  const seal = ['卸甲', '回墨', '压阵'][s.skySeal ?? -1];
-  const [left, right] = s.brokenWings ?? [];
-  const wing = left && right ? '双翼已断' : left ? '左翼已断' : right ? '右翼已断' : '';
-  const detail = wing || ['破甲增伤', '每轮补墨', '挡风清弹'][s.skySeal ?? -1];
-  return seal ? seal + '印<span> · ' + detail + '</span>' : detail ?? '';
+  return '';
 }
 
 const MISSIONS: Record<number, { goal: string; record: string; max: number; aid: string; full: string }> = {
@@ -148,15 +146,15 @@ function titleArt(paper: boolean): string {
 }
 
 // 按键表：[动作, 键盘, 手柄]，暂停与操作说明共用
-const KEYS: [string, string, string][] = [
+const KEYS: [string, string, string][] = OPS.on ? OPS_KEYS : [
   ['移动', 'WASD / 方向键', '左摇杆 / 十字键'],
-  ['射击', 'Z / J / 空格', 'A（南）'],
-  ['泼墨', 'X / K', 'B（东）'],
-  ['一笔', 'C / L', 'X（西） / RT'],
-  ['护身', 'E', 'L3'],
-  ['翻滚', 'R', '—'],
-  ['主动技', 'T Y G H B', '—'],
-  ['集中', 'Shift', 'LT / LB'],
+  ['射击', 'Z / J', 'A（南）'],
+  ['泼墨', 'X / K', 'B（东） / RB'],
+  ['一笔', 'C / L', '右摇杆 / RT 描圈'],
+  ['护身', 'E', 'X（西） / L3'],
+  ['闪避', 'Shift / R', 'LB'],
+  ['绝技', 'T Y G H B', 'R3 依次放'],
+  ['集中', '按住空格', 'LT'],
   ['换色', 'V / Tab / 1-3', 'Y（北）'],
   ['暂停', 'Esc / P', 'Start'],
 ];
@@ -195,7 +193,7 @@ export interface PresentationUI {
   notice(text: string, duration?: number): void;
   stageCard(stage: number, title: string, subtitle: string, duration?: number): void;
 }
-export function createUI(paperEdition = false): GameUI & PresentationUI {
+export function createUI(paperEdition = false, direct?: ReturnType<typeof directEntry>): GameUI & PresentationUI {
   const motion = new Motion();
   let ev: UIEvents;
   let ik: HTMLElement;
@@ -205,7 +203,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
   let dock: HTMLElement, noticeL: HTMLElement;
   let movesDock: HTMLElement, moveFeedbackEl: HTMLElement;
   let guardians: HTMLElement;
-  let fx: HTMLElement, cardL: HTMLElement, warnL: HTMLElement, capL: HTMLElement, bossEl: HTMLElement, scr: HTMLElement;
+  let fx: HTMLElement, shoutL: HTMLElement, cardL: HTMLElement, warnL: HTMLElement, capL: HTMLElement, bossEl: HTMLElement, scr: HTMLElement;
   let hint: HTMLElement | null = null;
   let settings: Settings = { ...DEFAULT_SETTINGS };
   let vp = { w: 900, h: 1200 };
@@ -228,6 +226,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
   let scoreDisp = 0;
   const prev: Record<string, unknown> = {};
   let hudVis = true;
+  let flagPanel: ReturnType<typeof flagsPanel>;
   /** Boss 延迟扣血条 JS 状态机（彻底修复连射重置 CSS delay 卡死问题）。 */
   let bossTrail = 1;
   let bossTrailHold = 0;
@@ -266,6 +265,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
  <div class="quick-status" data-k="quick"></div>
  <div class="skill-dock" data-k="skillDock"></div>
  <div class="passive-dock" data-k="passiveDock"></div></div>`;
+    flagPanel = flagsPanel(hostL.querySelector('.hud')!, ik);
     challengeEl.ariaHidden = 'true';
     challengeEl.innerHTML = `<div class="qte-copy"><div class="qte-title" data-k="qteTitle"></div>
  <div class="qte-action" data-k="qteAction" role="status"></div><div class="qte-hint" data-k="qteHint"></div>
@@ -320,6 +320,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
   function hud(s: HudState, visible: boolean) {
     const wasVis = hudVis;
     setHudVisible(visible);
+    flagPanel(visible ? s.flags : null, compact);
     if (!visible) return;
     const nowMs = performance.now();
     const dt = lastHudAt > 0 ? Math.min(0.1, (nowMs - lastHudAt) / 1000) : 1 / 60;
@@ -358,7 +359,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     const mission = MISSIONS[s.stage];
     const rescueKey = s.reply ? 'reply/'+s.reply : s.nine ? `nine/${s.nine.wave}/${s.nine.seals}/${s.nine.quota}/${s.nine.defeated}/${s.nine.countered}/${s.nine.gold}/${s.nine.order}/${s.nine.contact}/${s.passives?.length}` :
       s.race ? `race/${s.race.group}/${s.race.lit}/${s.race.previous}` :
-      `${s.stage}/${s.rescued}/${s.returnGoal}/${s.fieldGoal}/${s.lane}/${s.riverSeals}/${s.skySeal}/${s.brokenWings}/${!!s.boss}`;
+      `${s.stage}/${s.rescued}/${s.returnGoal}/${s.fieldGoal}/${s.lane}/${s.riverSeals}/${!!s.boss}`;
     if (prev.rescueKey !== rescueKey) {
       prev.rescueKey = rescueKey;
       const path = pathRecord(s);
@@ -440,8 +441,8 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       setText('flyKey', fly);
       setText('pauseKey', pause);
     }
-    const focusKey = device === 'touch' ? '集中' : device === 'gamepad' ? 'LT' : 'Shift';
-    const cycleKey = device === 'touch' ? '' : device === 'gamepad' ? 'Y 换色' : 'V 换色';
+    const focusKey = device === 'touch' ? '集中' : device === 'gamepad' ? 'LT' : '空格';
+    const cycleKey = device === 'touch' ? '' : device === 'gamepad' ? 'Y 换色' : CYCLE_KEY + ' 换色';
     setText('switchKey', s.grazeReady ? (s.focusing ? '松开再按' : focusKey) + ' ' + GRAZE_ART[s.weapon] : cycleKey);
     const feathers = s.feathers ?? 0;
     if (prev.feathers !== feathers || prev.weapon !== s.weapon) {
@@ -450,9 +451,9 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       R.wseal.setAttribute('aria-label', GRAZE_ART[s.weapon] + ' · 擦弹金羽 ' + feathers + ' / 3');
     }
     toggle('feather', R.switchKey, 'lit', !!s.grazeReady);
-    const brushHint = device === 'touch' ? '滑动左侧摇杆，在战场画墨' : device === 'gamepad' ? '按住 RT 用摇杆运笔' : '鼠标拖画或 C + 方向键';
+    const brushHint = device === 'touch' ? '左手滑动飞行，在战场画墨' : device === 'gamepad' ? '推右摇杆画墨，按住 RT 描圈' : '鼠标拖画或 C + 方向键';
     const guard = s.activeMoves?.moves.find(m => m.id === 'guard');
-    const guardKey = device === 'touch' ? '点按' : device === 'gamepad' ? 'L3' : 'E';
+    const guardKey = device === 'touch' ? '点按' : device === 'gamepad' ? 'X' : 'E';
     const hint = s.activeMoves?.guardPending ? '护身 · 等待普通弹' :
       s.guardInRange ? guardKey + (s.guardRefund ? ' 护身 · 反弹返墨' : ' 护身 · 反弹身边敌弹') :
       guard && guard.cooldown > 0 ? '护身冷却 ' + (Math.ceil(guard.cooldown * 10) / 10).toFixed(1) + ' 秒' :
@@ -549,6 +550,8 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
         }
         const isActive = sk.active > 0;
         const label = isActive ? `${Math.ceil(sk.active)}s` : sk.value ?? (sk.cooldown > 0 ? `${Math.ceil(sk.cooldown)}s` : '就绪');
+        const cap = device === 'keyboard' ? sk.key : device === 'gamepad' && sk.next ? 'R3' : '';
+        if (node.key !== cap) { node.key = cap; const kbd = node.el.firstElementChild as HTMLElement; kbd.textContent = cap; kbd.hidden = !cap; }
         if (node.name.textContent !== sk.name) node.name.textContent = sk.name;
         if (node.text !== label) { node.text = label; node.state.textContent = label; }
         if (node.ready !== sk.ready) { node.ready = sk.ready; node.el.classList.toggle('ready', sk.ready); }
@@ -559,10 +562,10 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
 
     // 出招表保留在暂停页，实战只提示本次结果。
     const active = s.activeMoves;
-    const directDash = !active?.quickId && device === 'keyboard' && !s.bombBlocked && !s.casting;
+    const directDash = !!active && !active.quickId && device === 'keyboard' && !s.bombBlocked && !s.casting;
     const quick = active?.moves.find(m => m.id === (directDash ? 'dash' : active.quickId));
     if (device === 'touch') (touchMoves ??= bindTouchMoves(ik))?.(s, cue, quick, guard);
-    const key = device === 'gamepad' ? 'R3' : device === 'touch' ? '招' : directDash ? 'Q' : 'F';
+    const key = device === 'gamepad' ? 'X' : device === 'touch' ? '招' : directDash ? 'Q' : 'F';
     if (s.paperDecoy === 'active') {
       const shortcut = s.guardInRange ? guardKey : quick?.available && quick.id !== 'guard' ? key : '';
       setText('decoyLabel', device !== 'touch' && shortcut ? shortcut + ' 免墨' : compact ? '一招免墨' : '下一招免墨');
@@ -614,18 +617,10 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       if (prev.btarget !== (b.hint ?? '')) setText('btarget', b.hint ?? '');
       if (prev.bph !== b.phasesLeft) { prev.bph = b.phasesLeft; R.bph.innerHTML = '<i></i>'.repeat(Math.max(1, Math.min(9, b.phasesLeft))); }
       const seconds = Math.ceil(b.timer ?? 0);
-      const clock = seconds <= 0 ? '' : b.timerKind === 'tide' ? `迎潮 ${seconds}秒`
-        : b.timerKind === 'objective' ? `${seconds}秒后停火`
-        : b.timerKind === 'offer' ? `夺印 ${seconds}秒` : `撑过 ${seconds}秒`;
+      const clock = seconds <= 0 ? '' : b.timerKind === 'offer' ? `夺印 ${seconds}秒` : `撑过 ${seconds}秒`;
       if (prev.btm !== clock) { setText('btm', clock); R.btm.hidden = !clock; }
-      const charging = b.progress !== undefined;
-      const modeChanged = prev.charging !== charging;
-      if (modeChanged) {
-        prev.charging = charging;
-        bossEl.classList.toggle('charging', charging);
-      }
-      const hpVal = Math.min(1, Math.max(0, b.progress ?? b.hp));
-      if (modeChanged || charging || hpVal > bossTrail + 0.01) {
+      const hpVal = Math.min(1, Math.max(0, b.hp));
+      if (hpVal > bossTrail + 0.01) {
         bossTrail = hpVal;
         bossTrailHold = 0;
       } else if (hpVal < bossTrail) {
@@ -657,7 +652,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     }
     if (!c || !hudVis) return;
     const g = device === 'gamepad';
-    const key = c.action === 'focus' ? (g ? 'LT' : 'Shift') : (g ? 'B（东）' : 'X');
+    const key = c.action === 'focus' ? (g ? 'LT' : '空格') : (g ? 'B（东）' : BOMB_KEY);
     const press = (pilotInput?.down(c.action) ? '松开再' : '') + (device === 'touch' ? '点' : '按');
     const action = press + (device === 'touch' ? '' : ` ${key} `) + (c.action === 'focus' ? '集中' : '反制');
     const note = c.action === 'bomb' ? '本次不耗泼墨' : '保持移动与射击';
@@ -788,47 +783,58 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     motion.letters(d.querySelector('.w-name')!, name);
     dismiss(warnL, 2.4, 'sweep');
   }
+  /** 喊话横幅：一笔墨刷过战场，喊到哪个词，哪个词就整个砸上来。只占上半场一条，不停战斗。 */
+  let shouted: HTMLElement[] = [];
+  function shout(speaker: string, beats: readonly { text: string; at: number }[], duration = 1.8) {
+    clearLayer(shoutL);
+    const d = h('div', 'shout', `<i class="ink-brush" aria-hidden="true"></i><span class="shout-who">${esc(speaker)}</span><b class="shout-text">${beats.map(b => `<span class="motion-glyph">${esc(b.text)}</span>`).join('')}</b>`, shoutL);
+    motion.brush(d.querySelector('.ink-brush')!);
+    shouted = [...d.querySelectorAll<HTMLElement>('.motion-glyph')];
+    beats.forEach(({ at }, i) => { if (at < Infinity) motion.slam(shouted[i], at); else shouted[i].style.opacity = '0'; });
+    dismiss(shoutL, duration, 'float');
+  }
+  function shoutBeat(n: number) {
+    const el = shouted[n];
+    if (!el) return;
+    el.style.opacity = '';
+    motion.slam(el);
+  }
   function notice(text: string, duration = 2.5) {
     const old = noticeL.querySelector('.battle-notice'); if (old) motion.remove(old);
     const d = h('div', 'battle-notice', esc(text), noticeL);
     motion.life(d, Math.max(1, duration), 'float', () => motion.remove(d));
     return d;
   }
-  const silhouette = '<svg viewBox="0 0 96 128" aria-hidden="true"><path d="M22 126c-2-23 9-34 19-39v-9c-10-7-16-19-15-31 0-18 8-30 23-30s23 12 23 30c1 12-5 24-15 31v9c10 5 21 16 19 39Z" fill="currentColor"/><path d="M28 43c-3-20 5-35 22-35 14 0 23 11 22 31l-14-9-10 9-10-7Z" fill="#211c18"/></svg>';
   let capTimer = 0;
   let typeTimer = 0;
+  /** 立绘没到之前不拿别的顶：换表情时留着这个人原来那张，头一回露面就空着，到了再淡入。没有立绘的人只显示名字。 */
+  function showFace(d: HTMLElement, url: string | undefined, alt: string) {
+    let face = d.querySelector<HTMLElement>('.portrait');
+    if (!url) { face?.remove(); return; }
+    face ??= h('div', 'portrait', '', d);
+    if (face.dataset.face === url) return;
+    face.dataset.face = url;
+    const holder = face, img = new Image();
+    img.alt = alt; img.decoding = 'sync'; img.src = url;
+    const enter = () => {
+      if (holder.dataset.face !== url) return;
+      for (const old of holder.querySelectorAll('img')) motion.exit(old, () => old.remove());
+      holder.appendChild(img); motion.enter(img, 'sweep');
+    };
+    if (img.complete && img.naturalWidth) enter();
+    else img.decode().then(enter, () => { /* 缺图就只留名字 */ });
+  }
   function say(actor: string | DialogueActor, expression: string, text: string, duration = 4) {
     clearTimeout(capTimer); clearInterval(typeTimer);
     const a = typeof actor === 'string' ? { name: actor } : actor;
-    const actorId = actorIds[a.name];
-    const still = portraits[a.name];
-    const path = a.expressions?.[expression] ?? a.portrait ?? (still ? `art/portraits/${still}/calm.webp` : actorId ? `art/portraits/${actorId}/${expressions[expression] ?? 'calm'}.png` : undefined);
-    const portrait = path && publicURL(path);
+    const path = a.expressions?.[expression] ?? a.portrait ?? facePath(a.name, expression);
     const signal = h('i', 'speech-signal', '', ik); motion.life(signal, .9, 'float', () => motion.remove(signal));
     let d = capL.querySelector<HTMLElement>('.communication');
     const sameActor = d?.dataset.actor === a.name;
     if (!sameActor) { clearLayer(capL); d = h('div', 'communication', '', capL); }
     motion.clear(d!);
     d!.dataset.actor = a.name; d!.dataset.expression = expression;
-    let face = d!.querySelector<HTMLElement>('.portrait');
-    if (!face) face = h('div', 'portrait', silhouette, d!);
-    if (portrait) {
-      const current = face.querySelector('img');
-      if (!current || current.getAttribute('src') !== portrait) {
-        const img = document.createElement('img'); img.alt = `${a.name} · ${expression}`;
-        const refreshSilhouette = () => {
-          const svg = face!.querySelector<SVGElement>('svg');
-          if (svg) svg.style.display = [...face!.querySelectorAll('img')].some(i => i.complete && i.naturalWidth > 0) ? 'none' : '';
-        };
-        img.onload = () => { refreshSilhouette(); motion.enter(img, 'sweep'); };
-        img.onerror = () => { img.remove(); refreshSilhouette(); };
-        if (current) {
-          current.style.position = 'absolute'; current.style.inset = '0';
-          motion.exit(current, () => { current.remove(); refreshSilhouette(); });
-        } else face.innerHTML = silhouette;
-        face.appendChild(img); img.src = portrait;
-      }
-    } else { face.innerHTML = silhouette; if (!sameActor) motion.enter(face, 'sweep'); }
+    showFace(d!, path && publicURL(path), `${a.name} · ${expression}`);
     let copy = d!.querySelector<HTMLElement>('.communication-copy');
     if (!copy) copy = h('div', 'communication-copy', '', d!);
     copy.innerHTML = `<div class="speaker"><b>${esc(a.name || '通讯')}</b><span>${esc(expression)}</span></div>`;
@@ -899,6 +905,10 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
   let onBack: (() => void) | null = null;
   let onConfirm: (() => void) | null = null;
   let lockUntil = 0;
+  let awaitRelease = false;
+  // 射击键不在内：开了自动射击它一直算按着，Z 和 A 键另有「确认」可查。
+  const FLIGHT_KEYS: Action[] = ['up', 'down', 'left', 'right', 'bomb', 'brush', 'focus', 'weapon', 'move', 'guard', 'roll',
+    'skill1', 'skill2', 'skill3', 'skill4', 'skill5', 'skill', 'confirm', 'back'];
   let opened = false;
   let timers: number[] = [];
   let raf = 0;
@@ -941,7 +951,10 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     rs.forEach((r, i) => {
       // 面板入场时，静止的指针也会触发 pointerenter，覆盖键盘和手柄的默认选项。
       r.el.addEventListener('pointermove', () => focus(i, true));
-      r.el.addEventListener('click', () => { focus(i, false); activate(); });
+      r.el.addEventListener('click', () => {
+        if (cur === 'growth' && performance.now() < lockUntil) return;
+        focus(i, false); activate();
+      });
     });
     idx = 0; rs[0]?.el.classList.add('on');
   }
@@ -984,7 +997,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       return;
     }
     if (k === 'loss') {
-      const back = cur === 'continue' ? '结算' : '返回标题';
+      const back = cur === 'continue' ? '结算' : screenData.leaveLabel ?? '返回标题';
       hint.textContent = device === 'touch' ? '' : (rows.length > 1 ? '← → 选择　' : '') +
         (g ? 'A 确认　B ' : 'Z / Enter 确认　Esc ') + back;
       return;
@@ -1018,7 +1031,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       clearInterval(typeTimer);
       clearLayer(capL);
       clearLayer(cardL);
-      clearLayer(warnL);
+      clearLayer(warnL); clearLayer(shoutL);
       ik.querySelectorAll('.speech-signal,.battle-notice').forEach(el => motion.remove(el));
       motion.clear(fx);
       mergedPopups.clear();
@@ -1031,7 +1044,9 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     show(name, data);
     cur = name;
     // 换屏后短暂不收键，免得上一屏的确认带过来。刚打开网页时没有上一屏。
-    lockUntil = opened ? performance.now() + 220 : 0;
+    // 选招和行商页会在激战中弹出，多等一会儿，还要等战斗时按着的键全部松开。
+    lockUntil = opened ? performance.now() + (name === 'growth' ? 500 : 220) : 0;
+    awaitRelease = name === 'growth';
     opened = true;
   }
 
@@ -1043,19 +1058,22 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     if (name === 'none') return;
     scr.classList.add('on');
     switch (name) {
-      case 'title': mastered.clear(); buildTitle(); break;
+      case 'title': mastered.clear(); buildTitle(); ev.onBrowse?.('title'); break;
       case 'test': buildTest(); break;
       case 'reply': buildReplies(data?.reply); break;
       case 'nine': {
         ik.append(scr);
+        if (!data?.nine) ev.onBrowse?.('nine');
         const difficulty = data?.difficulty ?? curDiff;
         function arrange(seed?:number) {
           scr.classList.remove('study-open');
           scr.scrollTop = 0;
           const panel = ninePanel(scr, difficulty, data?.nine, seed);
+          for (const el of [panel.enter, panel.change, panel.back, panel.book]) bindMenuTap(el);
           onBack = data?.nine ? () => ev.onQuitToTitle() : () => show('title', screenData, true);
           const open = () => {
             const study = nineStudy(scr, difficulty, panel.seed, panel.study, motion.reduced);
+            for (const el of [...study.cells, study.enter, study.change, study.back]) bindMenuTap(el);
             onBack = () => arrange(panel.seed);
             const grid = study.cells.map((el, i) => ({
               el, preview: () => study.select(i), activate: () => { study.select(i); focus(9, false); },
@@ -1081,6 +1099,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       }
       case 'race': {
         ik.append(scr);
+        if (!data?.race) ev.onBrowse?.('race');
         const [enter, back] = racePanel(scr, data?.difficulty ?? curDiff, data?.race);
         onBack = data?.race ? () => ev.onQuitToTitle() : () => show('title', screenData, true);
         setMenu([{el:enter,activate:() => ev.onRaceStart?.()}, {el:back,activate:onBack}], true);
@@ -1153,7 +1172,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       dTg.dataset.d = curDiff;
       checkpoint = screenData.unranked ? undefined : readJourney(curDiff);
       start.el.querySelector('.ml')!.textContent = checkpoint ? '继 续' : '开 始';
-      stamp.textContent = checkpoint ? '第' + CN[checkpoint.next + 1] + '幕' : '';
+      stamp.textContent = !checkpoint ? '' : checkpoint.next === 3 ? '尾声' : '第' + CN[checkpoint.next + 1] + '幕';
       if (paperEdition) return;
       const score = loadHiScore(curDiff);
       best.textContent = score > 0 ? '最高　' + fmt(score) : '';
@@ -1183,7 +1202,10 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       });
       enter.adjust = stage.adjust;
       rs.push(enter, stage);
-    } else rs.push(start);
+    } else {
+      if (direct) rs.push(item('直达 ' + direct.name, () => direct.flags ? ev.onFlagsStart?.() : ev.onTestStart?.(direct.options())));
+      rs.push(start);
+    }
     rs.push(
       { el: dEl, activate: () => { if (!dStep(1)) { curDiff = DIFF_ORDER[0]; dPaint(); ev.onDifficultyChange(curDiff); } }, adjust: start.adjust },
       item('设 置', () => { base = 'title'; baseData = screenData; show('settings'); cur = 'settings'; lockUntil = performance.now() + 150; }),
@@ -1367,6 +1389,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       add(footer, 'gear', item('演武准备', () => buildTest('gear'),
         weaponNames[testOptions.weapon] + ' ' + testOptions.power + ' · 追踪矢 ' + testOptions.missile +
         ' · 笔 ' + testOptions.brushPower + ' · 泼 ' + testOptions.bombLevel));
+      add(footer, 'flags', item('试旗', () => ev.onFlagsStart?.()));
       add(footer,'replies',item('接弹四式',()=>show('reply',screenData)));
       onBack = chapter === 4 ? () => select(3) : () => show('title', screenData, true);
       add(footer, 'back', item(chapter === 4 ? '返回第三幕' : '返回标题', onBack));
@@ -1449,12 +1472,12 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     const m = selectedMove();
     if (device === 'touch') return m
       ? `点「${m.name.slice(-2)}」，${m.effect}。耗墨 ${Math.round(m.cost * 100)}%，冷却 ${m.cooldown} 秒。点此换招。`
-      : '摇杆输入方向后点「招式」。点本行可改成单键出招。';
-    const key = device === 'gamepad' ? 'R3' : 'F / U';
+      : '左手依次划出方向后点「招式」。点本行可改成单键出招。';
+    const key = device === 'gamepad' ? 'X' : 'F / U';
     return m
       ? `${key} · ${m.effect} · ${Math.round(m.cost * 100)}% 墨 · ${m.cooldown} 秒`
       : device === 'keyboard' ? 'Q 或 5 沿方向追击，4 破阵，6 合击，7 反击。左右切换可将 F / U 固定为一招。'
-      : `方向指令后按 ${key}。左右切换可固定一招，移动时也能直接使出。`;
+      : `按 ${key} 出破阵，弹到身边时改为护身反弹。先输方向指令可出别的招。左右切换可固定一招。`;
   }
 
   // 暂停、设置、说明共用。切换输入设备时保留正在阅读的页和单键选择。
@@ -1486,17 +1509,18 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     if (how) {
       const fire = settings.autoFire ? '有敌人时自动射击' : '按住「射击」连续开火';
       const guide = [
-        ['飞行', '左下滑动，松手停下'], ['射击', fire], ['一笔', '右手在战场拖画，松手落笔'],
-        ['集中', '按住慢飞，满三羽时点按回击'], ['护身', '显示「可反击」时点，接到才耗墨'], ['换色', '主炮和泼墨一起切换'],
+        ['飞行', '左下滑动，战机跟着手指走'], ['闪避', '往刚才滑的方向冲，途中不会中弹'], ['射击', fire], ['一笔', '右手在战场拖画，松手落笔'],
+        ['集中', '按住慢飞，满三羽时点按回击'], ['护身', '弹到身边时「招式」键变成护身，接到才耗墨'], ['绝技', '每点一次放一个，键上写着下一个'], ['换色', '主炮和泼墨一起切换'],
         ['泼墨', '耗一发清弹，中弹即点自救'], [selectedMove()?.name.slice(-2) ?? '招式', selectedMove() ? '轻点出招，在暂停页换招' : '按方向指令后点按出招'],
       ];
       how.innerHTML = touch
         ? guide.map(([a, k]) => `<div class="a">${a}</div><div class="k">${k}</div>`).join('')
         : '<div class="hh">动作</div><div class="hh">键鼠</div><div class="hh">手柄</div>' +
-          KEYS.filter(([a]) => a !== '暂停').map(([a, k, g]) => `<div class="a">${a}</div><div class="k">${a === '一笔' ? '鼠标拖画 / C + 方向' : k}</div><div class="g">${a === '一笔' ? 'RT + 摇杆' : g}</div>`).join('') +
-          '<div class="a">招式</div><div class="k">Q 追击 / 4–7 / F 或 U</div><div class="g">R3（暂停可选招）</div>';
+          KEYS.filter(([a]) => a !== '暂停').map(([a, k, g]) => `<div class="a">${a}</div><div class="k">${a === '一笔' ? '鼠标拖画 / C + 方向' : k}</div><div class="g">${a === '一笔' ? '右摇杆 / RT 描圈' : g}</div>`).join('') +
+          (OPS.on ? '' : '<div class="a">招式</div><div class="k">Q 追击 / 4–7 / F 或 U</div><div class="g">X（暂停可选招）</div>');
       p.querySelector('.brush-lessons span')!.textContent = touch
         ? '划过补给可收回，松手留墙拦弹。带斜线的硬弹不能反弹。'
+        : device === 'gamepad' ? '推右摇杆画，回中落笔。划过补给可收回，留下的墨墙能拦弹。带斜线的硬弹不能反弹。'
         : '按住执笔键，方向控笔。划过补给可收回，松手留墙拦弹。带斜线的硬弹不能反弹。';
       p.querySelector('.spell-advice')!.textContent = touch ? '击败首领或泼墨消弹，三色同升。'
         : '换色换大招。泼墨消弹伤敌，中弹立刻泼墨可自救。';
@@ -1571,26 +1595,31 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
   }
 
   function buildPause() {
-    let pauseArm = 0;
+    // 会丢掉这一局的选项，两秒半内再按一次才生效。
+    const confirmItem = (label: string, run: () => void) => {
+      let armed = 0;
+      const row = item(label, () => {
+        const now = performance.now();
+        if (now < armed) { run(); return; }
+        armed = now + 2500;
+        const text = row.el.querySelector('.ml')!;
+        text.textContent = '再按一次确认';
+        later(() => { text.textContent = label; }, 2500);
+      });
+      return row;
+    };
     scr.classList.add('dim');
     const p = h('div', 'panel pause-panel control-panel', `<div class="ph1">暂 停</div><div class="pause-scene">${esc(R.stageNo.textContent ?? '')}　${esc(R.stageName.textContent ?? '')}</div><div class="pline"></div>`, scr);
     const menu = h('div', 'menu', '', p);
-    let quit: Row;
+    const quit = confirmItem(screenData.leaveLabel ?? '回到标题', () => ev.onQuitToTitle());
     const rs = [
       item('继 续', () => ev.onResume()),
       item('设 置', () => { base = 'pause'; baseData = screenData; show('settings'); cur = 'settings'; lockUntil = performance.now() + 150; }),
-      moveToggle(p),
-      quickMoveRow(),
+      ...OPS.on ? [] : [moveToggle(p), quickMoveRow()],
       inventoryToggle(p),
       item('操作说明', () => { base = 'pause'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
       journalRow('pause'),
-      (quit = item('回到标题', () => {
-        const now = performance.now();
-        if (now < pauseArm) { ev.onQuitToTitle(); return; }
-        pauseArm = now + 2500;
-        quit.el.querySelector('.ml')!.textContent = '再按一次确认';
-        later(() => { const m = quit.el.querySelector('.ml'); if (m) m.textContent = '回到标题'; }, 2500);
-      })),
+      quit,
     ];
     quit.el.dataset.action = 'quit';
     const hit = screenData.impact;
@@ -1617,12 +1646,12 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       rs.splice(rs.length-1,0,replay);
     }
     if (screenData.stopTrip) {
-      const leave = item('结束回援', screenData.stopTrip);
-      leave.el.dataset.action = 'stop-trip';
-      rs.splice(1, 0, leave);
+      const stop = item('结束回援', screenData.stopTrip);
+      stop.el.dataset.action = 'stop-trip';
+      rs.splice(1, 0, stop);
     }
     if (screenData.retryPractice) {
-      const retry = item(screenData.retryLabel ?? '重试本段', screenData.retryPractice);
+      const retry = (screenData.retryConfirm ? confirmItem : item)(screenData.retryLabel ?? '重试本段', screenData.retryPractice);
       retry.el.dataset.action = 'retry-practice';
       rs.splice(1, 0, retry);
       const gear = screenData.practiceGear;
@@ -1698,7 +1727,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       slider('渲染精度', 'renderScale', 0.5, 1.5, 0.05, (v) => `×${v.toFixed(2)}`),
       tog('特效品质', () => settings.quality === 'ultra', (v) => { settings.quality = v ? 'ultra' : 'high'; }, '极致', '高'),
       tog('自动射击', () => !!settings.autoFire, (v) => { settings.autoFire = v; }, '开', '关'),
-      quickMoveRow(),
+      ...OPS.on ? [] : [quickMoveRow()],
       tog('屏幕震动', () => settings.screenShake, (v) => { settings.screenShake = v; }, '开', '关'),
       slider('主音量', 'masterVol', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'),
       slider('音乐', 'musicVol', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'),
@@ -1721,21 +1750,21 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     p.insertAdjacentHTML('beforeend', `<div class="how"></div>
 <div class="brush-lessons">
   <div><b>斩</b><span></span></div>
-  <div><b>返</b><span>首领刚出招时远拦只化金。等弹飞近再圈，近身算两枚。接满 12 枚回墨追击 5 秒。擦弹后护身反弹返半墨。</span></div>
-  <div><b>渡</b><span>一笔连起两岸的灯，横划红线拦火球。护送一人过桥得一万分。</span></div>
+  <div><b>返</b><span>首领刚出招时远拦只化金。等弹飞近再圈，近身算两枚。接满 12 枚回墨追击 5 秒。${OPS.on ? '' : '擦弹后护身反弹返半墨。'}</span></div>
+  <div><b>渡</b><span>一笔连起两岸的灯，横划一笔拦火球。护送一人过桥得一万分。</span></div>
   <div><b>泼</b><span><span class="spell-advice"></span>
     <span class="spell-names">${(['red', 'blue', 'purple'] as const).map(color =>
       '<span data-spell="' + color + '">' + spellTitle(color) + '</span>').join('')}</span></span></div>
-  <div><b>锋</b><span>擦过三发弹，点集中回击。朱羽横扫、青锋贯穿、紫电追四敌。换色可留住金羽。</span></div>
-  <div><b>连</b><span>击破、擦弹、拦弹续连笔。金印加五笔，连笔越多得分越高。</span></div>
+${OPS.on ? '' : `  <div><b>锋</b><span>擦过三发弹，点集中回击。朱羽横扫、青锋贯穿、紫电追四敌。换色可留住金羽。</span></div>
+`}  <div><b>连</b><span>击破、擦弹、拦弹续连笔。金印加五笔，连笔越多得分越高。</span></div>
 </div>`);
     const menu = h('div', 'menu', '', p);
     const r = item('返 回', () => backToBase());
     menu.appendChild(r.el);
-    const moves = moveToggle(p);
-    menu.insertBefore(moves.el, r.el);
+    const moves = OPS.on ? [] : [moveToggle(p)];
+    for (const m of moves) menu.insertBefore(m.el, r.el);
     const gallery = galleryToggle(p); menu.insertBefore(gallery.el, r.el);
-    setMenu([moves, gallery, r]);
+    setMenu([...moves, gallery, r]);
     onBack = backToBase;
     renderHint();
   }
@@ -1744,11 +1773,11 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     const quick = selectedMove();
     if (device === 'touch') return (quick
       ? `点「${quick.name.slice(-2)}」使出${quick.name}。关闭单键出招后可用下方指令。`
-      : '用摇杆依次推向箭头方向，再点「招式」。连续同向先松手，也可在暂停页固定一招。') +
-      '「护身」可直接点按。被动满足条件时自动触发。';
-    return 'Q 或 5 沿方向追击。E / L3 随时护身。' + (quick
-      ? `F / U（手柄 R3）已固定为「${quick.name}」。关闭单键出招后可用下方指令。`
-      : '方向指令后按 F / U（手柄 R3）出招。连续同向需松开再按，也可在设置中固定一招。') + '被动按条件触发。';
+      : '左手依次划向箭头方向，再点「招式」。连续同向先松手，也可在暂停页固定一招。') +
+      '弹到身边时这个键变成「护身」。被动满足条件时自动触发。';
+    return 'Q 或 5 沿方向追击。E（手柄 L3）随时护身。' + (quick
+      ? `F / U（手柄 X）已固定为「${quick.name}」。关闭单键出招后可用下方指令。`
+      : '方向指令后按 F / U（手柄 X）出招。连续同向需松开再按，也可在设置中固定一招。') + '被动按条件触发。';
   }
 
   function moveToggle(parent: HTMLElement): Row {
@@ -2017,7 +2046,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
         if (d.loss?.practice) actions.push(['drill', '就地演武', d.loss.practice]);
       }
     }
-    actions.push(['title', '返回标题', () => ev.onQuitToTitle()]);
+    actions.push(['title', d.leaveLabel ?? '返回标题', () => ev.onQuitToTitle()]);
     lossActions(sheet, actions);
   }
 
@@ -2064,7 +2093,7 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
       done = true;
       if (scroll) { scroll.classList.add('settled'); motion.clear(scroll); }
       els.forEach((e) => { e.row.classList.add('on'); e.v.textContent = e.val === null ? '' : e.pre + fmt(e.val); paintNoMiss(e); });
-      next.textContent = d?.returnTrip && d.journeySaved !== false ? (d.journeySaved ? '已存 · 继续' : '查看尾声') :
+      next.textContent = d?.returnTrip && d.journeySaved !== false ? (d.journeySaved && r.stage < 3 ? '已存 · 继续' : '查看尾声') :
         d?.journeySaved === undefined ? '继　续' :
         d.journeySaved ? '已存进度 · 继续' : '未能存档 · 继续';
       if (!d?.returnTrip) next.classList.add('on');
@@ -2211,8 +2240,10 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     if (cur === 'none' || cur === 'loading') return;
     const now = performance.now();
     playImpact?.(now);
-    if (now < lockUntil) return;
-    const conf = inp.pressed('confirm'), back = inp.pressed('back') || (cur === 'pause' && inp.pressed('pause'));
+    if (awaitRelease && !FLIGHT_KEYS.some(a => inp.down(a))) awaitRelease = false;
+    if (now < lockUntil || awaitRelease) return;
+    // 空格兼作集中，在选招和行商页不当确认。
+    const conf = inp.pressed('confirm') && !(cur === 'growth' && inp.pressed('focus')), back = inp.pressed('back') || (cur === 'pause' && inp.pressed('pause'));
     const up = rep(inp, 'up', now), dn = rep(inp, 'down', now), lf = rep(inp, 'left', now), rt = rep(inp, 'right', now);
     if (journal) {
       if (back) { ev.onMenuSound('back'); onBack?.(); }
@@ -2264,12 +2295,13 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     ev = events;
     const st = document.createElement('style');
     // 保留指向内联滤镜的 url(#...)。字体和图案与游戏图集共用同一资源入口。
-    st.textContent = (CSS + RACE_CSS + NINE_CSS + NINE_STUDY_CSS + JOURNEY_CSS + GUARDIAN_CSS + KEEPSAKE_CSS + COMBAT_LOG_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
+    st.textContent = (CSS + FLAGS_CSS + RACE_CSS + NINE_CSS + NINE_STUDY_CSS + JOURNEY_CSS + GUARDIAN_CSS + KEEPSAKE_CSS + COMBAT_LOG_CSS).replace(/url\(['"]?((?:art|fonts)\/[^'")]+)['"]?\)/g,
       (_, path) => `url("${publicURL(path)}")`);
     root.appendChild(st);
     ik = h('div', 'ik', DEFS, root);
     play = h('div', 'play', '', ik);
     fx = h('div', 'fx', '', play);
+    shoutL = h('div', 'shoutl', '', play);
     bossEl = h('div', 'boss', '', play);
     challengeEl = h('div', 'qte', '', play);
     dock = h('div', 'presentation-dock', '', ik);
@@ -2287,6 +2319,39 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
     layout(pr, vp);
   }
 
+  /**
+   * 血条、通讯、喊话这些头一回露面时，浏览器要现编画它们的着色器，整个画面跟着停一百多毫秒，正好卡在首领开打。
+   * 载入时照样摆一份几乎全透明的，编好再撤。自成一层，浏览器才会按原样去画，只在合成时变淡。
+   */
+  function rehearse(): () => void {
+    const set = h('div', 'rehearsal', '', ik);
+    set.ariaHidden = 'true';
+    const copy = (e: HTMLElement, parent: HTMLElement, deep = true) => {
+      const c = parent.appendChild(e.cloneNode(deep) as HTMLElement);
+      c.classList.remove('off');
+      return c;
+    };
+    const fill = (e: HTMLElement, k: string, html: string) => { e.querySelector(`[data-k=${k}]`)!.innerHTML = html; };
+    const left = copy(hostL, set), right = copy(hostR, set), field = copy(play, set, false);
+    fill(left, 'stageName', '晓山'); fill(left, 'score', '<span class="d">0</span>');
+    fill(right, 'lives', ICON_LIFE.repeat(3)); fill(right, 'inkValue', '60%'); fill(right, 'mantraName', '泼墨');
+    const boss = copy(bossEl, field);
+    boss.classList.add('on');
+    fill(boss, 'bname', '首领'); fill(boss, 'bph', '<i></i><i></i>'); fill(boss, 'btm', '撑过 54秒');
+    boss.querySelector<HTMLElement>('.hp')!.style.transform = 'scaleX(.613)';
+    boss.querySelector<HTMLElement>('.tr')!.style.transform = 'scaleX(.787)';
+    const brush = '<i class="ink-brush"></i>';
+    h('div', 'shoutl', `<div class="shout">${brush}<span class="shout-who">小满</span><b class="shout-text"><span class="motion-glyph">破</span></b></div>`, field);
+    for (const kind of ['score', 'info', 'chain', 'graze', 'extend', 'seal', 'sealCount'] satisfies PopupKind[]) h('div', 'pop ' + kind, '×12', field).style.cssText = 'display:block;left:50%;top:50%';
+    const side = copy(dock, set, false);
+    h('div', 'cardl', `<div class="card">${brush}<span class="chapter-seal">一</span><div class="chapter-copy"><div class="c-t">晓山</div></div></div>`, side);
+    h('div', 'warnl', `<div class="warn">${brush}<span class="warning-seal">警</span><div class="warning-copy"><div class="w-name">首领</div></div></div>`, side);
+    h('div', 'capl', '<div class="communication"><div class="communication-copy"><div class="speaker"><b>小满</b></div><div class="dialogue-text"><span class="motion-glyph">来</span></div></div></div>', side);
+    h('div', 'noticel', '<div class="battle-notice">满墨</div>', side);
+    h('i', 'speech-signal', '', set);
+    return () => set.remove();
+  }
+
   function dialogue(actor: DialogueActor, expression: string, text: string, lineId: string, memory: boolean, onDone: () => void, onSkip: () => void) {
     storyDlg?.show(actor, expression, text, lineId, memory, onDone, onSkip);
   }
@@ -2295,8 +2360,8 @@ export function createUI(paperEdition = false): GameUI & PresentationUI {
   function dialogueActive() { return storyDlg?.state().active ?? false; }
 
   return {
-    mount, layout, hud, screen, menuInput, popup, caption,
-    stageCard, warning, say, notice,
+    mount, layout, hud, screen, menuInput, popup, caption, shout, shoutBeat,
+    stageCard, warning, say, notice, rehearse,
     dialogue, dialogueClose, dialogueTick, dialogueActive,
   };
 }

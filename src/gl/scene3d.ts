@@ -3,6 +3,7 @@
 import { BG_LIB } from '../bg/lib';
 import { GLSL_COMMON } from '../bg/header';
 import { Program, Target, FS_TRI_VS, fullscreen, type GL } from './util';
+import { bindSea, type RiverBed, type SeaLook, type SeaView } from './water-sim';
 
 export const CAM_Z = 1600;
 const TAN_HALF = 600 / 1600;
@@ -34,6 +35,8 @@ export interface Bg3D {
   fogDiv?: number;
   /** 纯体积场景（如第三幕云海）：跳过高度图烘焙、地形光栅、MRT 与墨线双边滤波。 */
   volumetricOnly?: boolean;
+  /** 场景里有河，「极致」画质下由显卡水面来算。 */
+  sea?: { look: SeaLook; bed: RiverBed };
 }
 
 type Quality3D = 'high' | 'ultra';
@@ -377,9 +380,22 @@ void main() {
   gl_Position = projectW(p);
 }`;
 
+// 地形分两遍：先出深度、法线和材质，再上颜色。着色最重的这支一次只画一张图，Windows 上后台编好就能直接用，
+// 不必在第一次画的时候当场重编（第二幕要停一两秒）；第二遍也只算看得见的那一层。
+const TERRAIN_AUX_FS = `
+in vec3 vW;
+out vec4 oAux;
+void main() {
+  vec4 hm = hmapAt(vW.xy);
+  vec3 n = normalize(vec3(-hm.y, -hm.z, 1.0));
+  float mat;
+  shadeTerrain(vec3(vW.xy, hm.x), n, 0.0, vec3(0.0), mat);
+  oAux = vec4(n.xy, mat, CAM_Z - vW.z);
+}`;
+
 const TERRAIN_FS = `
 in vec3 vW;
-` + OUT_MRT + `
+out vec4 oCol;
 void main() {
   vec4 hm = hmapAt(vW.xy);
   vec3 n = normalize(vec3(-hm.y, -hm.z, 1.0));
@@ -390,7 +406,6 @@ void main() {
   float mat;
   vec3 col = shadeTerrain(p, n, sunLit, dynLights(p, n), mat);
   oCol = vec4(col, 1.0);
-  oAux = vec4(n.xy, mat, CAM_Z - vW.z);
 }`;
 
 const MODEL_VS = `
@@ -729,6 +744,11 @@ interface SceneView {
   params: ArrayLike<number>[];
   lightTex?: WebGLTexture | null;
   lightK?: number;
+  /** 这一帧的水面和画倒影的图。画质降档时没有，走着色器里原来的河。 */
+  sea?: SeaView;
+  mirror?: Target;
+  /** 水上漂着的东西的倒影，画在楼阁倒影上面。 */
+  reflect?: () => void;
 }
 
 /** 同一渲染器每帧只绘制一幕。共享中间结果，着色器和模型实例仍由各幕持有。 */
@@ -763,6 +783,9 @@ class TerrainTargets {
   readonly auxTex: WebGLTexture;
   private readonly depthRb: WebGLRenderbuffer;
   readonly fbo: WebGLFramebuffer;
+  /** 同一份深度，各自只接一张图。 */
+  readonly colFbo: WebGLFramebuffer;
+  readonly auxFbo: WebGLFramebuffer;
   readonly gridVao: WebGLVertexArrayObject;
   readonly gridIdx: number;
   heightOwner?: Scene3D;
@@ -780,6 +803,8 @@ class TerrainTargets {
     this.auxTex = sceneTexture(gl);
     this.depthRb = gl.createRenderbuffer()!;
     this.fbo = gl.createFramebuffer()!;
+    this.colFbo = gl.createFramebuffer()!;
+    this.auxFbo = gl.createFramebuffer()!;
 
     const cols = Math.floor(GRID_W / GRID_SP) + 1, rows = Math.floor(GRID_H / GRID_SP) + 1;
     const v = new Float32Array(cols * rows * 2);
@@ -820,6 +845,11 @@ class TerrainTargets {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depthRb);
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    for (const [fbo, tex] of [[this.colFbo, this.colTex], [this.auxFbo, this.auxTex]]) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depthRb);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     if (st !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Scene3D 帧缓冲不完整 0x' + st.toString(16));
   }
@@ -829,6 +859,7 @@ export class Scene3D {
   private gl: GL;
   private bake: Program | null = null;
   private terrain: Program | null = null;
+  private terrainAux: Program | null = null;
   private fog: Program;
   private comp: Program;
   private targets?: TerrainTargets;
@@ -865,6 +896,7 @@ export class Scene3D {
 
     this.bake = new Program(gl, FS_TRI_VS, pre + BAKE_FS);
     this.terrain = new Program(gl, pre + TERRAIN_VS, pre + TERRAIN_FS);
+    this.terrainAux = new Program(gl, pre + TERRAIN_VS, pre + TERRAIN_AUX_FS);
     this.comp = new Program(gl, FS_TRI_VS, pre + COMP_FS.replace('//COMPHOOK', def.compHook ?? DEFAULT_HOOK));
     for (const m of def.models ?? []) {
       const instProg = new Program(gl, FS_TRI_VS, pre + m.place + INST_BAKE_FS);
@@ -925,6 +957,11 @@ export class Scene3D {
       .set('uHRect', HM_X0, this.hy, HM_W, HM_H)
       .tex('uCloudTex', this.cloudTex, this.gl.TEXTURE_3D);
     if (this.targets) p.tex('uHmap', this.targets.hmap.tex);
+    if (this.def.sea) {
+      if (v.sea) bindSea(p, v.sea);
+      // 没有水面时也别让采样单元留着正在写的图。
+      else p.set('uSeaOn', 0).tex('uSeaField', null).tex('uSeaCaustic', null).tex('uSeaMirror', null);
+    }
     if (withLights) {
       p.set('uLightP', this.lightP).set('uLightC', this.lightC).set('uLightN', n)
         .set('uLightBufK', v.lightTex ? (v.lightK ?? 1) : 0)
@@ -971,6 +1008,22 @@ export class Scene3D {
     this.lastP1z = p1z;
     this.lastP1w = p1w;
     return full;
+  }
+
+  /** 水面倒影，画到当前绑定的目标上。 */
+  private reflect(v: SceneView): void {
+    const gl = this.gl;
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    for (let i = 0; i < this.models.length; i++) {
+      const md = this.models[i];
+      if (!md.progR) continue;
+      this.common(md.progR, v, 0, false);
+      md.progR.set('uGrid', md.lastGx, md.lastGy, md.m.cell, md.m.cols).tex('uInstA', md.instA).tex('uInstB', md.instB);
+      gl.bindVertexArray(md.vao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, md.verts, md.m.cols * md.m.rows);
+    }
+    gl.disable(gl.BLEND);
   }
 
   render(out: Target, v: SceneView, lights: Lights): void {
@@ -1024,6 +1077,15 @@ export class Scene3D {
       md.sparse?.update(gl, md, shift);
     }
 
+    // 1.8 有显卡水面时倒影先单独画好，画水的时候再按浪错开着取。
+    if (this.hasReflect && v.mirror) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, v.mirror.fbo);
+      gl.viewport(0, 0, v.mirror.w, v.mirror.h);
+      this.reflect(v);
+      v.reflect?.();
+      gl.disable(gl.BLEND);
+    }
+
     // 2. 光栅化（地形开启背面剔除）
     gl.bindFramebuffer(gl.FRAMEBUFFER, targets.fbo);
     gl.viewport(0, 0, this.w, this.h);
@@ -1037,30 +1099,23 @@ export class Scene3D {
     gl.cullFace(gl.BACK);
 
     const gy = Math.floor((v.scroll + GRID_Y0) / GRID_SP) * GRID_SP;
-    this.common(this.terrain!, v, nl, true);
-    this.terrain!.set('uGrid', GRID_X0, gy, GRID_SP, 0);
     gl.bindVertexArray(targets.gridVao);
-    gl.drawElements(gl.TRIANGLES, targets.gridIdx, gl.UNSIGNED_INT, 0);
+    for (const [prog, fbo] of [[this.terrainAux!, targets.auxFbo], [this.terrain!, targets.colFbo]] as const) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      this.common(prog, v, nl, true);
+      prog.set('uGrid', GRID_X0, gy, GRID_SP, 0);
+      gl.drawElements(gl.TRIANGLES, targets.gridIdx, gl.UNSIGNED_INT, 0);
+      gl.depthFunc(gl.LEQUAL);
+    }
+    gl.depthFunc(gl.LESS);
     gl.disable(gl.CULL_FACE);
 
-    // 水面倒影
-    if (this.hasReflect) {
-      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
+    if (this.hasReflect && !v.mirror) {
       gl.depthMask(false);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      for (let i = 0; i < this.models.length; i++) {
-        const md = this.models[i];
-        if (!md.progR) continue;
-        this.common(md.progR, v, 0, false);
-        md.progR.set('uGrid', md.lastGx, md.lastGy, md.m.cell, md.m.cols).tex('uInstA', md.instA).tex('uInstB', md.instB);
-        gl.bindVertexArray(md.vao);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, md.verts, md.m.cols * md.m.rows);
-      }
-      gl.disable(gl.BLEND);
+      this.reflect(v);
       gl.depthMask(true);
-      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targets.fbo);
     for (let i = 0; i < this.models.length; i++) {
       const md = this.models[i];
       this.common(md.prog, v, nl, true);

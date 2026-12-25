@@ -63,7 +63,7 @@ try {
     stage();
     w.progression.talents.set('W2',1);
     const a=enemy(500,640), b=enemy(600,540), d=enemy(410,490);
-    b.phaseLock=true;
+    b.phaseLock=true; a.data.lastSealedAt=b.data.lastSealedAt=w.t; // 只标圈里的敌机
     w.combos.record('brushRelease');
     check(w.combos.record('seal')==='prison' && c.isMarked(a) && c.isMarked(b) && !c.isMarked(d),'留圈双缚');
     check(b.companionSpeed===1 && c.weaknessBonus(b)===1.18,'首领标记不减速');

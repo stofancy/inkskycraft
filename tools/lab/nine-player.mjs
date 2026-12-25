@@ -18,7 +18,7 @@ export function playNine(seed=1745,learn=true) {
   function steer(x,focus){
     const d=x-p.x;
     press('ArrowLeft',d<(focus?-2:-4));press('ArrowRight',d>(focus?2:4));
-    press('ShiftLeft',focus);
+    press('Space',focus);
   }
   g.onNineStart(seed);
   const n=w.nine;
@@ -36,7 +36,7 @@ export function playNine(seed=1745,learn=true) {
       if(g.state==='growth'){
         if(!choice)for(const code of down)press(code,false);
         ++choice;
-        if(learn && n.lesson)press('ArrowRight',choice===27 || choice===47);
+        if(learn && n.lesson)press('ArrowRight',choice===37 || choice===57);
         press('Enter',choice===(learn?158:85));
         rec.tick();
         continue;

@@ -273,6 +273,7 @@ export class FxSystem implements Fx {
     if (radius >= 600) this.r.lights.pulse(x, y, 620, 1.1, 0.35, 0.2, 1.6);
     if (this.waves.length >= 16) this.waves.shift();
     this.waves.push({ x, y, r: radius, str: strength, t: 0, dur: duration });
+    this.r.water?.drop(x, y, Math.min(120, 14 + radius * .4), Math.min(9, strength * .75), .25);
   }
 
   flash(amount: number, color: RGB = [1, 0.95, 0.85]): void {

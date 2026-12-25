@@ -32,13 +32,14 @@ function compileShader(gl: GL, type: number, src: string): WebGLShader {
   const s = gl.createShader(type)!;
   gl.shaderSource(s, src);
   gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(s) || '';
-    gl.deleteShader(s);
-    const lost = gl.isContextLost() ? '（上下文已丢失）' : '';
-    throw new Error(`着色器编译失败${lost}:\n${annotate(src, log)}\n--- 源码开头 ---\n${src.slice(0, 300)}`);
-  }
   return s;
+}
+
+function checkShader(gl: GL, s: WebGLShader): void {
+  if (gl.getShaderParameter(s, gl.COMPILE_STATUS)) return;
+  const log = gl.getShaderInfoLog(s) || '', src = gl.getShaderSource(s) ?? '';
+  const lost = gl.isContextLost() ? '（上下文已丢失）' : '';
+  throw new Error(`着色器编译失败${lost}:\n${annotate(src, log)}\n--- 源码开头 ---\n${src.slice(0, 300)}`);
 }
 
 type UInfo = {
@@ -48,21 +49,42 @@ type UInfo = {
 
 const activeProg = new WeakMap<GL, WebGLProgram | null>();
 
+/** 建好后先交给显卡驱动在后台编译，第一次用到时才收尾。没编完就用会等它，所以提前建、过一会儿再用。 */
 export class Program {
   readonly prog: WebGLProgram;
   private u = new Map<string, UInfo>();
+  private shaders?: [WebGLShader, WebGLShader];
+  /** 一次画两张图。 */
+  readonly paired: boolean;
 
   constructor(readonly gl: GL, vs: string, fs: string) {
+    this.paired = /layout\s*\(\s*location\s*=\s*1\s*\)\s*out\b/.test(fs);
     const p = gl.createProgram()!;
     const v = compileShader(gl, gl.VERTEX_SHADER, vs);
     const f = compileShader(gl, gl.FRAGMENT_SHADER, fs);
     gl.attachShader(p, v);
     gl.attachShader(p, f);
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('程序链接失败: ' + gl.getProgramInfoLog(p));
-    gl.deleteShader(v);
-    gl.deleteShader(f);
+    this.shaders = [v, f];
     this.prog = p;
+    waiting.push(this);
+  }
+
+  /** 驱动编完了没有。不支持查询的浏览器一律算好了。 */
+  get compiled(): boolean {
+    const ext = this.shaders && this.gl.getExtension('KHR_parallel_shader_compile');
+    return !ext || this.gl.isContextLost() || !!this.gl.getProgramParameter(this.prog, ext.COMPLETION_STATUS_KHR);
+  }
+
+  finish(): void {
+    if (!this.shaders) return;
+    const gl = this.gl, p = this.prog, shaders = this.shaders;
+    this.shaders = undefined;
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      for (const s of shaders) checkShader(gl, s);
+      throw new Error('程序链接失败: ' + gl.getProgramInfoLog(p));
+    }
+    for (const s of shaders) gl.deleteShader(s);
     const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) as number;
     let unit = 0;
     gl.useProgram(p);
@@ -82,6 +104,7 @@ export class Program {
   }
 
   use(): this {
+    if (this.shaders) this.finish();
     if (activeProg.get(this.gl) !== this.prog) {
       this.gl.useProgram(this.prog);
       activeProg.set(this.gl, this.prog);
@@ -91,6 +114,7 @@ export class Program {
 
   /** 零分配设置 uniform：标量/2-4 元直传，数组传 ArrayLike。未使用的 uniform 静默忽略。 */
   set(name: string, a: number | ArrayLike<number>, b?: number, c?: number, d?: number): this {
+    if (this.shaders) this.finish();
     const info = this.u.get(name);
     if (!info) return this;
     const gl = this.gl;
@@ -134,12 +158,74 @@ export class Program {
 
   /** 绑定纹理到采样器 uniform（单元索引已在构造期绑定）。 */
   tex(name: string, tex: WebGLTexture | null, target: number = this.gl.TEXTURE_2D): this {
+    if (this.shaders) this.finish();
     const info = this.u.get(name);
     if (!info || info.unit === undefined) return this;
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0 + info.unit);
     gl.bindTexture(target, tex);
     return this;
+  }
+}
+
+const waiting: Program[] = [];
+
+/**
+ * Windows 上 Chrome 在后台只按「画一张图」编译。一次画两张图的，要等第一次真画才重编，地形那支要停三四百毫秒。
+ * 载入时先往小图上画一笔，免得停在开战那一刻。
+ */
+async function drawPair(gl: GL): Promise<void> {
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  const pair = [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1].map(slot => {
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, 1, 1);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, slot, gl.TEXTURE_2D, tex, 0);
+    return tex;
+  });
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  gl.viewport(0, 0, 1, 1);
+  gl.disable(gl.BLEND);
+  fullscreen(gl);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteFramebuffer(fbo);
+  for (const tex of pair) gl.deleteTexture(tex);
+  // 等这一支编完再往下走，浏览器能在两支之间换一口气，几次停顿不会连成一次。
+  const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  if (!done) return;
+  do await new Promise(next => setTimeout(next, 4));
+  while (!gl.isContextLost() && gl.getSyncParameter(done, gl.SYNC_STATUS) !== gl.SIGNALED);
+  gl.deleteSync(done);
+}
+
+/**
+ * 把后台编好的程序逐个收尾，谁先编好先收谁，都没好就等着，不占住画面。只在还没开始画的载入阶段调用。
+ * 要预画的先挑：重编占的是另一条线，趁别的还在后台编就做掉，载入不用多等。
+ */
+export async function finishPrograms(): Promise<void> {
+  let since = performance.now();
+  while (waiting.length) {
+    let i = waiting.findIndex(p => p.paired && p.compiled);
+    if (i < 0) i = waiting.findIndex(p => p.compiled);
+    if (i < 0) {
+      await new Promise(done => setTimeout(done, 16));
+      since = performance.now();
+      continue;
+    }
+    const [p] = waiting.splice(i, 1);
+    p.finish();
+    if (p.paired) {
+      p.use();
+      await drawPair(p.gl);
+      since = performance.now();
+    }
+    if (performance.now() - since < 6) continue;
+    await new Promise(done => setTimeout(done, 0));
+    since = performance.now();
   }
 }
 

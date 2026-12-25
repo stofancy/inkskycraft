@@ -49,12 +49,16 @@ function remainingBrowsers(dir) {
   return pids;
 }
 
-export async function execute({args, env, log, signal, timeout, taskset, cpus = 4, cwd = root}) {
+function memory(pid) {
+  try { return 1024 * Number(readFileSync('/proc/' + pid + '/status','utf8').match(/VmRSS:\s+(\d+)/)[1]); } catch { return 0; }
+}
+
+export async function execute({args, env, log, signal, timeout, taskset, cpus = 4, cwd = root, memoryLimit = 4e9}) {
   signal.throwIfAborted();
   const dir = mkdtempSync(join(tmpdir(),'inksky-'));
   const file = openSync(log,'a');
   const posix = process.platform !== 'win32';
-  let timer, force, child, problem;
+  let timer, watch, force, child, problem;
   const stop = reason => {
     if (!child?.pid || problem) return;
     problem = reason;
@@ -72,6 +76,8 @@ export async function execute({args, env, log, signal, timeout, taskset, cpus = 
       });
     signal.addEventListener('abort',cancel,{once:true});
     timer = setTimeout(() => stop('超过 ' + timeout + ' 秒'),timeout*1000);
+    // 断言失败时展开整个世界会在十几秒内吃光内存，拖垮整台机器。只停这一步。
+    watch = setInterval(() => { if (memory(child.pid) > memoryLimit) stop('内存超过 ' + memoryLimit/1e9 + ' GB'); },500);
     const [code, sig] = await new Promise((ok,fail) => {
       child.on('error',fail);
       child.on('close',(code,sig) => ok([code,sig]));
@@ -80,6 +86,7 @@ export async function execute({args, env, log, signal, timeout, taskset, cpus = 
   } finally {
     signal.removeEventListener('abort',cancel);
     clearTimeout(timer);
+    clearInterval(watch);
     clearTimeout(force);
     closeSync(file);
     if (problem && posix && child.pid) send(-child.pid,'SIGKILL');

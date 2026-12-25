@@ -15,6 +15,12 @@ import { stage3ExtraSprites } from './sprites_stage3_extra';
 import { FX_SPRITES } from './sprites_fx';
 import { applyCh1Art } from './sprites_ch1_art';
 import { PAPER_SPRITES } from './sprites_paper';
+import { SPARROW_PARTS } from './bosses/sparrow';
+import { PAGODA_PARTS } from './bosses/pagoda';
+import { MIRAGE_PARTS } from './bosses/mirage';
+import { LEIGONG_PARTS } from './bosses/leigong';
+import { KUN_PARTS } from './bosses/kun';
+import { PENG_PARTS } from './bosses/peng';
 
 export const ALL_SPRITES: SpriteDef[] = [
   ...PLAYER_SPRITES,
@@ -32,5 +38,6 @@ export const ALL_SPRITES: SpriteDef[] = [
   ...FX_SPRITES,
   ...FESTIVAL_SPRITES,
   ...NINE_SPRITES,
+  ...SPARROW_PARTS, ...PAGODA_PARTS, ...MIRAGE_PARTS, ...LEIGONG_PARTS, ...KUN_PARTS, ...PENG_PARTS,
 ];
 applyCh1Art(ALL_SPRITES);

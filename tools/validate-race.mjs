@@ -31,6 +31,8 @@ try {
       window.requestAnimationFrame=fn=>{ if(!loop) loop=fn; return 0; };
       window.paint=()=>loop(performance.now());
       await done;
+      // 逐步快进时配乐仍按真实时间放，这里让灯阵走自己的秒表。
+      __game.audio.songTime=()=>undefined;
       window.advance=(n=1)=>{for(let i=0;i<n;i++){__game.input.poll();__game.update(1/60);}};
       window.raceState=()=>{
         const {world:w,state}=__game,r=w.race;
@@ -55,6 +57,8 @@ try {
     await delay(750);
     await shot('title');
     const high=(await state()).high;
+    const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('inksky.race.v1.normal')));
+    const kept=(await stored())?.last;
     await press(title);
     await shot('start');
     await press(start);await shot("launch");await step(95);
@@ -112,9 +116,9 @@ try {
     assert.equal(end.state,'results');
     assert.equal(end.high,high);
     await shot('result');
-    const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('inksky.race.v1.normal')));
     const prev=await stored();
-    assert.equal(prev.last.lit,end.lit);
+    assert.ok(prev.best.lit>=end.lit);
+    assert.deepEqual(prev.last,kept,'半路撞毁的一局不当作上局对照');
     await press(start);
     console.log("重开",await state());
     await step(94);

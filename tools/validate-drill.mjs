@@ -34,7 +34,7 @@ try {
         p.invuln=1;
       }
       if(w.currentCheckpoint!==point || w.activeBossPhase!==phase) throw Error('未进入指定遭遇 '+w.currentCheckpoint+' '+w.activeBossPhase);
-      w.addScore(98765); w.rescued=1; w.companions.team[0].level=2;
+      w.score=0; w.addScore(98765); w.rescued=w.arrivedWith.rescued=1; w.companions.team[0].level=2;
       w.progression.talents.set('R1',1);
       w.shop.state.returnCharges=2;
       Object.assign(p,{weapon:'blue',power:7,missile:3,entering:0,invuln:0,bombT:0,lives:0,bombs:0});
@@ -94,13 +94,20 @@ try {
     assert.equal(await page.$('.scr.on:not([aria-hidden]) [data-action="edit-practice"]'), null, '失手练习沿用主线记录');
     await click('retry-practice');
     assert.deepEqual(await page.evaluate(()=>window.inspect()),setup);
-    await page.evaluate(()=>__game.onQuitToTitle());
+    // 结束演武先回到那张战败页，本幕还能重试，再返回才到标题。
+    assert.deepEqual(await page.evaluate(()=>{
+      __game.onQuitToTitle();
+      const page=[__game.state,...[...document.querySelectorAll('.scr.on:not([aria-hidden]) .loss-menu .mi')].map(el=>el.dataset.action)];
+      __game.onQuitToTitle();
+      return [...page,__game.state];
+    }),['gameover','retry-stage','drill','title','title']);
     const after=await snapshot();
     assert.deepEqual(after.saves,before.saves,'练习篡改主线进度或最高分');
     // 战斗记录应新增两次重练，不能把这两场的装备或得分写回刚才失手的主线。
     assert.deepEqual(after.records.slice(0,2).map(r=>[r.mode,r.status]),
       [['重练','left'],['重练','restart']]);
-    assert.deepEqual(after.records.slice(2),before.records.slice(0,4),'练习篡改历史战报');
+    const story=log=>log.records.filter(r=>r.mode==='主线');
+    assert.deepEqual(story(after),story(before),'练习篡改或挤掉主线战报');
     assert.equal(new Set(after.records.map(r=>r.id)).size,after.records.length);
   }
   assert.deepEqual(errors,[]);

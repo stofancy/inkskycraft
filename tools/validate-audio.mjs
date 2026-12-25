@@ -208,50 +208,49 @@ try {
   });
   assert.deepEqual(oars, [1, true]);
 
-  // 在下载完成前撤销一次切歌，随后将竞渡请求扣住，超过整个淡出时间。
+  // 在下载完成前撤销一次切歌，随后扣住竞渡请求。菜单的曲子不等新曲，自己先停。
   const held = await page.evaluate(async () => {
     const audio = window.audioPreview, samples = audio.diagnostics();
     audio.music('stage1', .05);
     const first = samples.decks.get('stage1').el;
     audio.music('title', .05);
+    const title = samples.decks.get('title');
     audio.music('race', .05);
     await new Promise(resolve => setTimeout(resolve, 250));
-    const title = samples.decks.get('title');
-    const result = [first.paused, samples.playing?.id, title.el.paused, title.gain.gain.value];
+    const result = [first.paused, samples.playing?.id ?? null, title.el.paused, samples.pending?.id];
     audio.setMusicPaused(true);
     return result;
   });
   releaseRace();
-  assert.deepEqual(held, [true, 'title', false, 1]);
+  assert.deepEqual(held, [true, null, true, 'race']);
   await page.waitForFunction(() => window.audioPreview.diagnostics().status['music:race'] === 'ready');
   assert.ok(await page.evaluate(() => [...window.audioPreview.diagnostics().decks.values()].every(d => d.el.paused)));
   await page.evaluate(() => window.audioPreview.setMusicPaused(false));
   await page.waitForFunction(() => window.audioPreview.diagnostics().playing?.id === 'race');
 
-  // 两曲交接时检查真实增益包络，录音本身的强弱不参与判定。
+  // 旧曲先收完，新曲才进，两首不叠着响。看真实增益包络，录音本身的强弱不参与判定。
   const blend = await page.evaluate(async () => {
     const audio = window.audioPreview, samples = audio.diagnostics();
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const old = samples.playing.deck;
     await wait(100);
-    audio.music('stage1', .52);
-    for (let i = 0; i < 300 && samples.playing.id !== 'stage1'; i++) await wait(12);
-    const next = samples.playing.deck;
-    let min = 1, max = 0, crossed = false;
-    for (let i = 0; i < 48; i++) {
+    audio.prepareMusic('stage1');
+    for (let i = 0; i < 300 && samples.status['music:stage1'] !== 'ready'; i++) await wait(12);
+    const next = samples.decks.get('stage1'), from = performance.now();
+    audio.music('stage1', 1.5);
+    let overlap = 0, entered = 0;
+    while (performance.now() - from < 900) {
       const a = old.gain.gain.value, b = next.gain.gain.value;
-      const power = a * a + b * b;
-      min = Math.min(min, power);
-      max = Math.max(max, power);
-      if (a > .45 && b > .45) crossed = true;
-      await wait(12);
+      overlap = Math.max(overlap, Math.min(a, b));
+      if (!entered && b > .9) entered = performance.now() - from;
+      await wait(8);
     }
-    return { min, max, crossed };
+    return { overlap, entered };
   });
-  assert.ok(blend.crossed && blend.min > .94 && blend.max < 1.06, JSON.stringify(blend));
+  assert.ok(blend.overlap < .05 && blend.entered > 300 && blend.entered < 750, JSON.stringify(blend));
 
   // 晓山曲中途进断桥和纸龙战，只保留这首曲子的断点。
-  for (const id of ['raid', 'paper', 'edict', 'ashes']) {
+  for (const id of ['raid', 'paper', 'ashes']) {
     await page.evaluate(id => window.audioPreview.music(id, .05), id);
     await page.waitForFunction(id => {
       const samples = window.audioPreview.diagnostics();
@@ -308,7 +307,7 @@ try {
     await wait(160);
     const events = samples.log.slice(afterMoves).map(e => e.event);
     audio.setVolumes(.8, .7, .8, true);
-    audio.sfx('boss:tongque');
+    audio.sfx('line:bridge');
     const resumed = !!samples.voice;
     audio.music('title');
     await wait(60);
@@ -355,13 +354,14 @@ try {
   });
   assert.deepEqual(battle.colors, ['bomb_red', 'bomb_blue', 'bomb_purple']);
   assert.deepEqual(battle.critical, ['bullet_time', 'move:deathbomb']);
-  assert.deepEqual(battle.sounds, ['mantra_start_1', 'mantra_hit_1', 'mantra_hit_2', 'mantra_hit_3',
-    'mantra_hit_4', 'mantra_hit_5', 'mantra_finale_1', 'paper_cut_1', 'paper_cut_2', 'extend_1', 'warning_1']);
+  assert.deepEqual(battle.sounds.map(id => id.replace(/^boss_break_\d/, 'boss_break')), ['mantra_start_1', 'mantra_hit_1', 'mantra_hit_2', 'mantra_hit_3',
+    'mantra_hit_4', 'mantra_hit_5', 'mantra_finale_1', 'paper_cut_1', 'paper_cut_2', 'boss_break', 'warning_1']);
 
   // 关配音后，新学来的招式、救援和三次收卷均要听得清。收笔与结果同帧时留结果声。
   const scenes = await page.evaluate(async () => {
     const audio = window.audioPreview, samples = audio.diagnostics();
-    const start = samples.log.length;
+    // 日志只留最近 120 条，先清空，下标才对得上。
+    samples.log.length = 0;
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     audio.setVolumes(.8, .7, .8, false);
     for (const id of ['move:paper_decoy', 'boss:cloud_tow', 'boss:bridge_break', 'boss:bridge_splash', 'boss:light_street']) audio.sfx(id);
@@ -375,7 +375,7 @@ try {
       await Promise.resolve();
     }
     audio.setVolumes(.8, .7, .8, true);
-    return samples.log.slice(start).map(e => e.event);
+    return samples.log.map(e => e.event);
   });
   assert.deepEqual(scenes, ['move:paper_decoy', 'boss:cloud_tow', 'boss:bridge_break', 'boss:bridge_splash', 'boss:light_street',
     'boss:paper_swift', 'boss:boat_free', 'boss:join_wings', 'boss:return_names', 'boss:bind_sky']);

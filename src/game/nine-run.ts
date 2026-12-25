@@ -148,6 +148,8 @@ export class NineRun {
   private shortfall?:number;
   private dropped?:CommandSeal;
   private drawing?:{pts:number[]; count:number; ready:boolean};
+  /** 开局带的泼墨，阵亡复飞也只补到这个数。 */
+  readonly bombs:number;
   constructor(private w:World, readonly seed:number) {
     this.route = nineRoute(seed);
     this.lessons=studyPair(this.route);
@@ -155,7 +157,7 @@ export class NineRun {
     w.player.missile = 1;
     w.player.ink = 1;
     // 连战不带主线道具和接力。泼墨留给最难应付的两阵。
-    w.player.bombs = w.diffId === 'easy' ? 3 : 2;
+    w.player.bombs = this.bombs = w.diffId === 'easy' ? 3 : 2;
   }
 
   /** 取实际击破的阵主，守过时限仍能用原有三张牌。 */

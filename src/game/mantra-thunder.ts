@@ -85,7 +85,7 @@ export class ThunderWheel {
     }
     if (alpha>.01) {
       drawBaguaFrame(back,p);
-      const bloom=smoothstep(1.08,1.37,T);
+      const bloom=smoothstep(1.34,1.52,T);
       const ring=bloom*(195+(R*.94))*(1+impact*.05);
       if (ring>3) {
         // 太极与双龙铜环反向旋动。落雷时刻随八卦绕行，金色从内圈传到卦爻。

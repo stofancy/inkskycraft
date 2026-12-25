@@ -27,7 +27,7 @@ try{
  await page.goto('about:blank');await sleep(2000);
  await page.goto(base,{waitUntil:'networkidle0'});await page.waitForFunction(()=>window.__game?.state==='title',{timeout:60000});
  await sleep(1200);await page.screenshot({path:join(out,'title.png')});
- await page.keyboard.press('Shift');
+ await page.keyboard.press('Space');
  await page.evaluate(async()=>{
   await window.__game.audio.init();await window.__recordContext.resume();
   window.__soundChunks=[];window.__soundRecorder=new MediaRecorder(window.__recordBus.stream,{mimeType:'audio/webm'});

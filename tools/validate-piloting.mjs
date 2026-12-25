@@ -205,15 +205,6 @@ try {
     assert.equal(armed.color, 'red');
     await hold(22, R);
   });
-  for (const [chapter, id, phase] of [[2, 'MIRAGE', 6], [3, 'PENG', 3]]) {
-    await run(chapter, id, 'boss', async s => {
-      assert.equal(s.resolved, -1);
-      const sealed = await draw(loop(), ready);
-      assert.ok(sealed.resolved >= 0 && !sealed.assisted, '封印未由玩家完成');
-      await until(state => !state.trial, '封印后未结束');
-      assert.equal((await step(0)).sealed, s.sealed + 1);
-    }, phase);
-  }
   if (errors.length) throw new Error(errors.join('\n'));
 } finally {
   await browser.close();

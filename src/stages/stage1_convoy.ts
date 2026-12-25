@@ -105,6 +105,7 @@ function* rank(g: G, d: ConvoyCue, index: number, size: number, rear: boolean): 
     const hit = stroke !== seen ? cars.filter(e => crossesHub(e, stroke)) : [];
     seen = stroke;
     const cut = hit.length >= 2;
+    if (cut) g.brush.landed();
     // 入场时的自动射击总会先打中间。给玩家看清提示、移到两侧的时间。
     const first = cars.findIndex(e => e.dead ||
       (!g.brush.active && g.t - at >= (e.data.outer ? .94 : 1.51) && hubLoad(e) >= 1));

@@ -49,7 +49,7 @@ test('不连续的关键帧按游戏时间拼图，无需浏览器或混音', {s
 for (const fps of [20, 30]) test(fps + ' fps 实录留出余韵，验片发现缺帧', {skip}, async t => {
   const dir = await fixture(t), work = join(dir,'work');
   await mkdir(work);
-  const capture = {script:fps===30 ? 'record-dragon-duel' : 'record-lifeline', width:160, height:120, frames:10, fps};
+  const capture = {script:'record-lifeline', width:160, height:120, frames:10, fps};
   const first = join(dir,'0000.jpg'), output = join(work,'master.wav');
   run('-i',image,'-vf','scale=160:120,setsar=1','-threads:v','1','-update','1',first);
   for (let i=1; i<capture.frames; i++) await copyFile(first,join(dir,'000'+i+'.jpg'));
@@ -59,20 +59,10 @@ for (const fps of [20, 30]) test(fps + ' fps 实录留出余韵，验片发现�
   const data = {capture, duration:capture.frames/fps};
   await assert.rejects(encodeClip(work, data, {...mix, clipped:1}), /混音削波/);
   await assert.rejects(encodeClip(work, data, {...mix, soundEnd:1.1}), /片尾录音/);
-  if (fps===30) {
-    await assert.rejects(encodeClip(work, data, mix), /分段标记/);
-    data.marks = [[1/fps,'起段',1],[2/fps,'决死','red'],[3/fps,'起段',2],[5/fps,'起段',3],
-      [7/fps,'起段',4],[7/fps,'离场','broken']];
-    await assert.rejects(encodeClip(work, data, mix), /章节超出/);
-    data.marks.at(-1)[0] = 9/fps;
-  }
   const clip = await encodeClip(work, data, mix);
-  const meta = run('-i',join(work,'clip.mp4'),'-f','ffmetadata','-').toString();
-  const chapters = meta.split('[CHAPTER]').slice(1).map(c => [Number(c.match(/START=(\d+)/)[1]),c.match(/title=(.+)/)[1]]);
-  assert.deepEqual(chapters, fps===30 ? [[0,'入场'],[33,'巡检'],[100,'钩船'],[167,'查封令'],[233,'失控'],[300,'焚身']] : []);
   assert.ok(clip.duration >= .91 && clip.duration < .91 + 1/fps);
-  assert.match(clip.comment, /NACTA-3.wav.*CC BY 4.0/);
-  assert.match(clip.comment, /小满配音/);
+  assert.match(clip.comment, /吞桥兽 · 用 OpenAI Sound 生成/);
+  assert.match(clip.comment, /角色配音 MiniMax/);
   assert.ok(clip.peakDBFS < 0 && clip.peakDBFS > -60);
   await assert.rejects(verifyClip(work, {...clip, frames:clip.frames+1}), /视频解码帧数/);
   run('-i',join(work,'clip.mp4'),'-c:v','copy','-af','volume=0','-c:a','aac',

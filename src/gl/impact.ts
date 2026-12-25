@@ -40,6 +40,7 @@ export class ImpactSystem {
     gl.bindVertexArray(null);
   }
 
+  records() { return { data: this.buf, count: this.count }; }
   clear(): void { this.count = 0; }
 
   private ensure(extraVerts: number): void {

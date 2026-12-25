@@ -2,7 +2,7 @@
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL } from './util';
 
-import { publicURL } from '../core/assets';
+import { bitmap } from '../core/preload';
 import { BOMB_TEXTURES, type BombTex, bombPath } from '../art/mantra';
 
 /** 图集列行数；未列出的是单图。 */
@@ -200,14 +200,13 @@ export class BombSprites {
     }
     gl.bindVertexArray(null);
     this.loaded = Promise.all(BOMB_TEXTURES.map(async f => {
-      const img = new Image();
-      img.src = publicURL(bombPath(f));
-      await img.decode();
+      const img = await bitmap(bombPath(f), 'premultiply');
       const t = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, t);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      img.close();
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -232,13 +231,10 @@ export class BombSprites {
   }
   private drawStrips(top: boolean): void {
     const gl = this.gl, strips = this.strips;
-    let keep = 0, texture: WebGLTexture | undefined;
+    let texture: WebGLTexture | undefined;
     for (let i = 0; i < strips.length; i++) {
       const st = strips[i];
-      if (!!st.top !== top) {
-        strips[keep++] = st;
-        continue;
-      }
+      if (!!st.top !== top) continue;
       const t = this.tex.get(st.tex);
       if (!t) continue;
       if (!texture) {
@@ -254,7 +250,6 @@ export class BombSprites {
       this.sprog.set('uG', st.glow ?? 0).set('profile',st.arch,st.sweep,st.twist,st.count-1);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,14,st.count-1);
     }
-    strips.length = keep;
     if (texture) gl.bindVertexArray(null);
   }
   draw(time: number, top = false): void {
@@ -263,14 +258,11 @@ export class BombSprites {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (this.strips.length) this.drawStrips(top);
-    // 前后层原地保序分流。只在本次绘制中复用相邻火羽、卦位的纹理绑定。
-    let keep = 0, texture: WebGLTexture | undefined;
+    // 前后层各画一遍。只在本次绘制中复用相邻火羽、卦位的纹理绑定。
+    let texture: WebGLTexture | undefined;
     for (let i = 0; i < list.length; i++) {
       const s = list[i];
-      if (!!s.top !== top) {
-        list[keep++] = s;
-        continue;
-      }
+      if (!!s.top !== top) continue;
       const t = this.tex.get(s.tex);
       if (!t) continue;
       if (!texture) {
@@ -308,7 +300,6 @@ export class BombSprites {
       if(n)gl.drawArrays(gl.TRIANGLES,0,n*n*6);
       else gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
     }
-    list.length = keep;
     if (texture) gl.bindVertexArray(null);
   }
 }

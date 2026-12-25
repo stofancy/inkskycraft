@@ -13,6 +13,9 @@ const types = { '.png': 'image/png', '.webp': 'image/webp', '.ogg': 'audio/ogg',
 // 只读源码中登记的分镜、录音和固定素材。验包不构建游戏，也不执行待验 HTML。
 export async function offlineFiles() {
   const { runnerImport } = await import('vite');
+  // 首领分件会带进渲染模块，载入时要读 WebGL 常量。
+  globalThis.WebGL2RenderingContext ??= {};
+  globalThis.matchMedia ??= () => ({ matches: false });
   const load = async path => (await runnerImport(path, { root, configFile: false, mode: 'offline', logLevel: 'error' })).module;
   const { MANTRA_ART } = await load('/src/art/mantra.ts');
   const { ALL_SPRITES } = await load('/src/art/index.ts');
@@ -37,6 +40,9 @@ export async function offlineFiles() {
   for (const id of Object.values(portraits)) files.add('art/portraits/' + id + '/calm.webp');
   for (const id of Object.values(actorIds)) for (const e of Object.values(expressions))
     files.add('art/portraits/' + id + '/' + e + '.png');
+  // 首领战场的底图进战时才加载，不在精灵清单里。
+  for (const path of ['ch1/tongque/arena','ch2/pagoda/arena','ch2/shen/arena','ch2/shen/under','ch3/leigong/arena','ch3/kun/arena','ch3/peng/arena'])
+    files.add('art/bosses/' + path + '.webp');
   // CSS、标题、画卷和灯笼直接引用文件名，不在此处维护第二份路径表。
   const src = join(root,'src');
   for (const file of readdirSync(src,{recursive:true})) {

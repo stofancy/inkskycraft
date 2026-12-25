@@ -133,6 +133,8 @@ try {
     if(mobile)await tap(action(3));else await key('Escape');
     await open();
     if(mobile)await tap(action(1));else {await edit('1745');await key('Enter');}
+    // 开局要等第一首曲子下完，录制时钟管不到网络，按真实时间等。
+    for(let i=0;i<150 && (await status()).state==='title';i++)await new Promise(done=>setTimeout(done,100));
     await step(84);
     if (out) await page.evaluate(()=>__game.render());
     await step(10);
@@ -145,6 +147,9 @@ try {
     assert.equal((await status()).state,'paused');
     const retry=live+'[data-action="retry-practice"]';
     assert.equal(await page.$eval(retry,b=>b.textContent.trim()),'同阵重开');
+    await tap(retry);
+    assert.equal((await status()).state,'paused','重开前要再确认一次');
+    assert.equal(await page.$eval(retry,b=>b.textContent.trim()),'再按一次确认');
     await tap(retry);
     assert.deepEqual((await status()).route,start.route);
     await page.evaluate(()=>{__game.world.player.lives=-1;frames(25);});
@@ -193,7 +198,7 @@ try {
         const g=__game,w=g.world,b=w.bossE;
         if(zone!==1)w.damage(b,9999,b.x,b.y,true,'ink');
         untilState('过阵',()=>g.state===(zone===2?'results':'growth'),2300);
-        frames(30);
+        frames(33);
       },zone);
       const s=await status();
       assert.equal(s.stamp.length,3*(zone+1));
@@ -345,7 +350,7 @@ async function padLessons(page){
             w.damage(w.bossE,9999,w.bossE.x,w.bossE.y,true,'ink');
           return false;
         });
-        frames(24);hold(15,2);hold(15,2);hold(0,2);
+        frames(33);hold(15,2);hold(15,2);hold(0,2);
         untilState('阵主传招后入场',()=>g.state==='playing' && w.nine.index===3+zone*3 && p.entering<=0,240);
         if(!zone)hold(3,210);
         else hold(7,23,1);
@@ -426,6 +431,7 @@ async function touchLessons(browser,url,out) {
     await save('cast-'+zone);
   }
   await tap(deck+'[data-touch="pause"]');
+  await tap(live+'[data-action="retry-practice"]');
   await tap(live+'[data-action="retry-practice"]');
   await see(deck+'[data-touch="weapon"]');
   assert.deepEqual(await page.evaluate(()=>[__game.world.nine.seed,__game.world.progression.talents.size]),[1745,0]);

@@ -26,19 +26,21 @@ export function bindMenuTap(el: HTMLElement) {
   }, { passive: false });
 }
 
+// 右手拇指管六个键，闪避在最靠边的拐角。暂停不在战斗里用，单独放到上方。
 const BUTTONS = [
-  ['shoot', '射击'], ['weapon', '换色'], ['focus', '集中'], ['pause', '暂停'],
-  ['move', '招式'], ['guard', '护身'], ['bomb', '泼墨'],
+  ['shoot', '射击'], ['weapon', '换色'], ['skill', '绝技'], ['focus', '集中'],
+  ['move', '招式'], ['bomb', '泼墨'], ['roll', '闪避'],
 ] as const;
 
 /** 触屏战斗区很窄，直接在按键上显示招式与能否使用。 */
 export function bindTouchMoves(root: HTMLElement) {
   const move = root.querySelector<HTMLButtonElement>('[data-touch=move]');
-  const guard = root.querySelector<HTMLButtonElement>('[data-touch=guard]');
+  const skill = root.querySelector<HTMLButtonElement>('[data-touch=skill]');
+  const roll = root.querySelector<HTMLButtonElement>('[data-touch=roll]');
   const bomb = root.querySelector<HTMLButtonElement>('[data-touch=bomb]');
   const focus = root.querySelector<HTMLButtonElement>('[data-touch=focus]');
   const weapon = root.querySelector<HTMLButtonElement>('[data-touch=weapon]');
-  if (!move || !guard || !bomb || !focus || !weapon) return;
+  if (!move || !skill || !roll || !bomb || !focus || !weapon) return;
   type Move = NonNullable<HudState['activeMoves']>['moves'][number];
   function button(key: HTMLButtonElement) {
     const title = key.firstElementChild!, note = key.lastElementChild!;
@@ -49,7 +51,7 @@ export function bindTouchMoves(root: HTMLElement) {
       if (lastState !== state) key.dataset.state = lastState = state;
     };
   }
-  const moveKey = button(move), guardKey = button(guard), focusKey = button(focus);
+  const moveKey = button(move), focusKey = button(focus), skillKey = button(skill), rollKey = button(roll);
   const bombKey = button(bomb), weaponKey = button(weapon);
   return (hud: HudState, cue: BombCue, picked?: Move, shield?: Move) => {
     const freeMove = hud.paperDecoy === 'active' && !cue.rescue;
@@ -62,11 +64,16 @@ export function bindTouchMoves(root: HTMLElement) {
       if (hud.guardInRange) return paint(label, freeMove ? '免墨反弹' : hud.guardRefund ? '反弹返墨' : '可反击', 'near');
       paint(label, '等来弹', 'wait');
     }
-    if (picked) show(moveKey, picked, picked.name.slice(-2));
+    // 弹到身边时同一个键变成护身，按下就反弹。
+    if (shield && (hud.guardInRange || hud.activeMoves?.guardPending)) show(moveKey, shield, '护身');
+    else if (picked) show(moveKey, picked, picked.name.slice(-2));
     else moveKey('招式', '按指令', 'wait');
-    if (shield) show(guardKey, shield, '护身');
-    actionWindow(move, freeMove && picked?.available ? hud.paperDecoyLeft : undefined);
-    actionWindow(guard, freeMove && hud.guardInRange ? hud.paperDecoyLeft : undefined);
+    actionWindow(move, freeMove && (hud.guardInRange || picked?.available) ? hud.paperDecoyLeft : undefined);
+    const art = hud.skills?.find(s => s.next);
+    skill.hidden = !art;
+    if (art) skillKey(art.name, art.ready ? '就绪' : Math.ceil(art.cooldown) + '秒', art.ready ? 'ready' : 'cool');
+    const rolls = hud.rollCharges ?? 0;
+    rollKey('闪避', rolls ? '剩 ' + rolls + ' 次' : '恢复中', rolls ? 'ready' : 'off');
     const { action, color, link, swap, rescue } = cue;
     if (bomb.dataset.spell !== color) bomb.dataset.spell = color;
     const counter = !rescue && hud.challenge?.action === 'focus';
@@ -92,7 +99,7 @@ export function bindTouchMoves(root: HTMLElement) {
   };
 }
 
-/** 左手从落指处起算摇杆，其他手指各自持有一个控件。战场上的落笔由画布接管。 */
+/** 左手在左下整片区域相对拖动，战机跟着手指走；其他手指各自持有一个控件。战场上的落笔由画布接管。 */
 export class TouchControls {
   private readonly deck: HTMLElement;
   private readonly stick: HTMLElement;
@@ -100,11 +107,14 @@ export class TouchControls {
   private stickId: number | null = null;
   private originX = 0;
   private originY = 0;
+  /** 手指挪一个像素，战机走多少战场单位。 */
+  private rate = 3.8;
   private active = false;
   private manual = false;
   bottom = 0;
 
-  constructor(private root: HTMLElement, private input: Input) {
+  /** joystick 为真时改回旧的浮动摇杆，只用来在真机上对比手感。 */
+  constructor(private root: HTMLElement, private input: Input, private joystick = false) {
     const style = document.createElement('style');
     style.textContent = CSS;
     this.deck = document.createElement('div');
@@ -115,7 +125,8 @@ export class TouchControls {
         <div class="touch-rose" aria-hidden="true"><i></i></div><span>滑动飞行</span>
       </div>
       <div class="touch-keys">${BUTTONS.map(([id, label]) =>
-        `<button type="button" data-touch="${id}">${id === 'shoot' || id === 'pause' ? label : `<b>${label}</b><small></small>`}</button>`).join('')}</div>`;
+        `<button type="button" data-touch="${id}">${id === 'shoot' ? label : `<b>${label}</b><small></small>`}</button>`).join('')}</div>
+      <button type="button" class="touch-pause" data-touch="pause" aria-label="暂停"></button>`;
     root.append(style, this.deck);
     this.stick = this.deck.querySelector('.touch-steer')!;
     this.deck.addEventListener('pointerdown', this.press);
@@ -124,6 +135,8 @@ export class TouchControls {
     this.deck.addEventListener('lostpointercapture', this.release);
     this.deck.addEventListener('pointercancel', this.release);
     this.deck.addEventListener('contextmenu', e => e.preventDefault());
+    // iOS 从屏幕左缘起手会触发返回上一页，正好和左手飞行撞上。
+    this.deck.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
   }
 
   sync(playing: boolean, autoFire: boolean): boolean {
@@ -150,6 +163,19 @@ export class TouchControls {
     return { bottom: this.bottom, margin };
   }
 
+  /** 画幅定下来以后，把左手的拖动区铺满战场以外的左下角。 */
+  place(play: { x: number; y: number; w: number; h: number }, h: number) {
+    // 手机上约 1.6 倍跟手，小屏也能一把划过半个战场；平板屏大，倍率跟着战场宽度收一点。
+    this.rate = Math.min(3.8, 900 / play.w * 2.2);
+    this.deck.style.setProperty('--fly-height', (this.bottom ? h - play.y - play.h : h) + 'px');
+    // 竖屏放在得分下方，横屏放在左翼顶角，都不压战场。
+    if (this.bottom) {
+      const column = this.root.querySelector('.stock')?.getBoundingClientRect();
+      if (column?.width) this.deck.style.setProperty('--pause-left', column.left - 48 - this.deck.getBoundingClientRect().left + 'px');
+    }
+    this.deck.style.setProperty('--pause-top', (this.bottom ? play.y - Math.max(18, play.w * .049) - 40 : 6) - h + this.deck.offsetHeight + 'px');
+  }
+
   private press = (e: PointerEvent) => {
     if (!this.active || e.button !== 0) return;
     const target = (e.target as Element).closest<HTMLElement>('[data-touch]');
@@ -169,6 +195,14 @@ export class TouchControls {
 
   private slide = (e: PointerEvent) => {
     if (this.stickId !== e.pointerId) return;
+    if (!this.joystick) {
+      const dx = e.clientX - this.originX, dy = e.clientY - this.originY;
+      this.originX = e.clientX; this.originY = e.clientY;
+      this.input.dragTouch(dx * this.rate, dy * this.rate);
+      const far = Math.max(8, Math.hypot(dx, dy));
+      this.point(dx / far, dy / far);
+      return;
+    }
     const x = e.clientX - this.originX, y = e.clientY - this.originY;
     const dist = Math.hypot(x, y);
     // 中心附近给拇指留出微调余量；从搓招方向阈值起保持原行程和满舵速度。
@@ -185,6 +219,10 @@ export class TouchControls {
 
   private steer(x: number, y: number) {
     this.input.steerTouch(x, y);
+    this.point(x, y);
+  }
+
+  private point(x: number, y: number) {
     this.stick.style.setProperty('--dx', x * 18 + 'px');
     this.stick.style.setProperty('--dy', y * 18 + 'px');
     this.stick.classList.toggle('steering', !!(x || y));
@@ -274,8 +312,13 @@ const CSS = /* css */ `
   font-size:clamp(14px,4vw,20px);max-width:780px;margin-inline:auto;-webkit-touch-callout:none}
 .touch-deck[hidden]{display:none}
 .ik.banded:has(.touch-deck:not([hidden])) .communication-copy{text-wrap:balance}
-.touch-steer,.touch-keys{pointer-events:auto;touch-action:none}
-.touch-steer{width:35%;display:grid;place-content:center;justify-items:center;gap:3px;position:relative}
+.touch-steer,.touch-keys,.touch-pause{pointer-events:auto;touch-action:none}
+.touch-steer{position:absolute;left:0;bottom:0;width:35%;height:var(--fly-height);display:grid;place-content:end center;justify-items:center;gap:3px;
+  padding-bottom:max(6px,calc(var(--deck-height) / 2 - 47px));box-sizing:border-box}
+.touch-pause{position:absolute;left:var(--pause-left,27%);top:var(--pause-top);width:44px;height:44px;background:none;border:0}
+.touch-pause::before{content:"";position:absolute;inset:7px;border:1px solid #c2ab7659;border-radius:3px;background:#0e1516a8}
+.touch-pause::after{content:"";position:absolute;left:18px;top:15px;width:2px;height:14px;border-inline:3px solid var(--paper);box-sizing:content-box}
+.touch-pause.held::before{background:#edcd8a}
 .touch-steer span{color:#f1d198;font-size:.82em;letter-spacing:.12em;line-height:1}
 .touch-rose{position:relative;width:min(68px,calc(var(--deck-height) - 26px));aspect-ratio:1;border:1px solid #dcb75e84;border-radius:50%;
  background:repeating-conic-gradient(from -2deg,#dcb75eae 0deg 4deg,transparent 4deg 45deg);display:grid;place-items:center}
@@ -286,7 +329,7 @@ const CSS = /* css */ `
 .touch-steer.steering .touch-rose::after{content:"";position:absolute;inset:-6px;transform:rotate(var(--heading));
   background:#ffe1a7;clip-path:polygon(90% 38%,100% 50%,90% 62%,94% 50%)}
 .touch-steer.held i{transition:none;background:var(--red)}
-.touch-keys{width:65%;padding:5px 7px 6px 1px;display:grid;gap:4px;grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr}
+.touch-keys{width:65%;margin-left:auto;padding:5px 7px 6px 1px;box-sizing:border-box;display:grid;gap:4px;grid-template-columns:1fr 1fr 1.15fr;grid-template-rows:1fr 1fr}
 .touch-keys button{font:inherit;color:var(--paper);touch-action:none;border:1px solid #c2ab7659;border-radius:3px;
   background:linear-gradient(#c5ac7426,#a6884f0a);letter-spacing:.04em;-webkit-tap-highlight-color:transparent}
 .touch-keys button[data-state=armed]{background:color-mix(in srgb,var(--spell) 20%,#0d1013);color:#fff3da;border-color:var(--spell)}
@@ -303,19 +346,22 @@ const CSS = /* css */ `
 .touch-keys button:is([data-state=off],[data-state=cool]){color:#aaa897;background:#121a1d}
 .touch-keys button[data-state=cool] small{font-variant-numeric:tabular-nums;color:#ffd697}
 .touch-keys button[data-state].held small{color:inherit}
-.touch-keys button[data-touch=pause]{color:var(--paper);font-size:.9em}
-.touch-keys button[data-touch=pause]::before{content:"";display:inline-block;width:.22em;height:.79em;margin-right:.32em;border-inline:.18em solid}
+.touch-keys button[data-touch=roll]{border-width:2px}
+.touch-keys button[data-touch=skill] b{font-size:.92em;letter-spacing:0}
+.touch-keys button[hidden]{display:block;visibility:hidden}
 .touch-keys button.held{color:#261208;background:#edcd8a;border-color:var(--paper)}
 .touch-keys [data-touch=shoot]{display:none}
 .touch-deck.manual .touch-keys{grid-template-columns:repeat(4,1fr)}
 .touch-deck.manual [data-touch=shoot]{display:block;grid-row:1/3;color:var(--gold)}
 .touch-deck.manual [data-touch=shoot].held{color:#261208}
 .touch-wings .touch-deck{background:none;border:0;max-width:none;font-size:clamp(13px,2vw,19px)}
-.touch-wings .touch-steer,.touch-wings .touch-keys{width:min(320px,var(--wing));padding:4px;gap:3px}
+.touch-wings .touch-keys{width:min(320px,var(--wing));padding:4px 4px 8px;gap:3px}
+.touch-wings .touch-steer{width:var(--wing)}
+.touch-wings .digits{width:max-content}
+.touch-wings .touch-pause{left:calc(var(--wing) - 58px)}
 .touch-wings .touch-keys{background:#0e1516cd}
 @media(max-width:660px){
   .touch-wings .touch-keys button[data-state] small{font-size:10px}
-  .touch-deck.manual .touch-keys button[data-touch=pause]::before{display:none}
 }
 /* 四列放不下 44px 触点时，手动射击独占上排，其他按钮仍在原位。 */
 .manual-wing .touch-deck.manual .touch-keys{align-self:end;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,44px)}

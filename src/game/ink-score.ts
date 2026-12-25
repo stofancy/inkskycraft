@@ -1,4 +1,4 @@
-// 墨谱为整局章节进度；死亡、重置章节和续关均保留。
+// 墨谱为整局章节进度。死亡、续关和读档均保留，重试本幕退回入幕时的阶数。
 import type { ChoiceCard, WeaponColor } from '../types';
 export const INK_COLORS: WeaponColor[] = ['red','blue','purple'];
 export const INK_NAMES = { red:'朱', blue:'青', purple:'紫' };
@@ -11,6 +11,8 @@ export class InkScore {
  levels:Record<WeaponColor,number>={red:0,blue:0,purple:0};
  awarded=new Set<string>();pending=false;
  resetRun(){this.levels={red:0,blue:0,purple:0};this.awarded.clear();this.pending=false;}
+ capture(){return{levels:{...this.levels},awarded:[...this.awarded]};}
+ restore({levels,awarded}:ReturnType<InkScore['capture']>){this.levels={...levels};this.awarded=new Set(awarded);this.pending=false;}
  award(name:string):boolean{const key=['纸龙','铜雀','蜃','雷公'].find(k=>name.startsWith(k));if(!key||this.awarded.has(key))return false;this.awarded.add(key);this.pending=true;return true;}
  choose(color:string):boolean{if(!this.pending||!INK_COLORS.includes(color as WeaponColor)||this.levels[color as WeaponColor]>=3)return false;this.levels[color as WeaponColor]++;this.pending=false;return true;}
  cards():ChoiceCard[]{return INK_COLORS.map(color=>{const level=this.levels[color],next=INK_GRADES[color][Math.min(2,level)];return{id:color,name:`${INK_NAMES[color]} · ${next[0]}`,description:`${next[1]}；字灵多留半秒`,detail:`${level} → ${Math.min(3,level+1)} 级`,preview:`inkScore-${color}`,disabled:level>=3};});}

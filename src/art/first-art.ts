@@ -63,14 +63,14 @@ function stroke(c: Ctx, l: Lesson, w: World) {
   else if (d <= 2 * width + height) arrow(c, right - (d - width - height), y + height, TAU / 2);
   else arrow(c, left, y + 2 * (width + height) - d, -TAU / 4);
   const device = w.input.device;
-  const prefix = device === 'touch' ? '一笔' : device === 'gamepad' ? '按住 RT 推摇杆，' : '拖画或按住 C + ' + (loop ? '→↓←↑ ' : '→ ');
+  const prefix = device === 'touch' ? '一笔' : device === 'gamepad' ? (loop ? '转右摇杆，' : '推右摇杆，') : '拖画或按住 C + ' + (loop ? '→↓←↑ ' : '→ ');
   return prefix + (loop ? '圈住车队' : '横斩车队');
 }
 
 function aim(c: Ctx, l: Lesson, w: World) {
   const { id, row } = l, p = w.player;
   const touch = w.input.device === 'touch', pad = w.input.device === 'gamepad';
-  const focus = touch ? '集中' : pad ? 'LT' : 'Shift';
+  const focus = touch ? '集中' : pad ? 'LT' : '空格';
   const fire = p.autoFire ? '' : touch ? '射击 + ' : pad ? 'A + ' : 'Z + ';
   const car = row.reduce((a, b) => Math.abs(a.x - p.x) < Math.abs(b.x - p.x) ? a : b);
   const t = car.age % 1;

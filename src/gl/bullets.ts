@@ -16,7 +16,11 @@ out vec2 vP;
 flat out vec4 vB;
 flat out vec4 vC;
 flat out float vTrail;
+// 能叠加的两样本事：x 会弯，拖钩尾；y 会裂，中间留缝，0..1 是张开多少，负数没有。
+flat out vec2 vGift;
 void main() {
+  float gift = aC.y - 2.0, bent = step(4.0, gift);
+  vGift = vec2(gift < 0.0 ? 0.0 : bent, gift < 0.0 ? -1.0 : gift - 4.0 * bent - 1.0);
   vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
   float hit = fract(abs(aB.x)) * sign(aB.x);
   float spawn = clamp(hit == 0.0 && aA.w > 0.0 ? aC.x / 0.14 : 1.0, 0.0, 1.0);
@@ -28,7 +32,7 @@ void main() {
   gl_Position = vec4(p.x / uView.x * 2.0 - 1.0, 1.0 - p.y / uView.y * 2.0, 0.0, 1.0);
   vP = corner * ext;
   vB = vec4(floor(abs(aB.x)), aB.yzw);
-  vC = vec4(aC.x, aC.y * mix(0.25, 1.0, spawn), aC.z, hit);
+  vC = vec4(aC.x, min(aC.y, 1.0) * mix(0.25, 1.0, spawn), aC.z, hit);
   vTrail = aC.w;
   if (hit != 0.0) {
     // 敌弹复用年龄和种子槽，按飞行年龄算笔锋相位。减动态时只留静态纹理。
@@ -45,6 +49,7 @@ in vec2 vP;
 flat in vec4 vB;
 flat in vec4 vC;
 flat in float vTrail;
+flat in vec2 vGift;
 uniform float uTime;
 uniform float uIntensity;
 uniform vec3 uGlare;
@@ -95,6 +100,13 @@ void main() {
     float speed = smoothstep(100.0, 400.0, vTrail);
     float back = max(-p.x, 0.0);
     float d, wash = 1.0;
+    // 会裂的弹顺着去向留一道缝，两半越分越开。
+    float slit = -1.0;
+    if (vGift.y >= 0.0) {
+      float gap = 0.17 + 0.46 * vGift.y * vGift.y * vGift.y;
+      slit = gap - abs(p.y);
+      p.y = sign(p.y) * max(0.0, abs(p.y) - gap);
+    }
     // 局部 +x 为去向。轮廓和笔锋可以摆动，亮核始终是原位的判定圆。
     if (shape == 9) {
       // 卷焰的实芯沿喷射方向连成带，碎成单枚时也能看清有效范围。
@@ -154,6 +166,13 @@ void main() {
       float tail = 1.52 + 0.29 * speed - back;
       d = min(d, max(abs(p.y) - 0.36 * tail, max(p.x + 0.40, -tail)));
     }
+    // 会弯的弹把尾巴甩成一只钩，压过原来的直尾。
+    if (vGift.x > 0.5) {
+      float u = clamp((back - 0.45) / 1.35, 0.0, 1.0);
+      float slope = 2.5 * u;
+      float hook = abs(vP.y + 1.7 * u * u) / sqrt(1.0 + slope * slope) - mix(0.34, 0.15, u);
+      d = min(max(d, -p.x - 0.95), max(hook, max(vP.x + 0.35, -vP.x - 1.8)));
+    }
     float dist = min(d, rad - hit - (hard ? 0.27 : 0.0));
     float mist = max(0.0, 1.0 - 1.22 * max(dist - edge, rad - 1.54));
     if (mist < 0.04) discard;
@@ -165,6 +184,11 @@ void main() {
     vec3 paint = pigment + vec3(1.35, 1.23, 1.08) * pearl;
     vec3 tint = hard ? vec3(1.38, 0.62, 0.07) : vB.yzw;
     if (hard) paint = mix(tint, vec3(0.018, 0.006, 0.014), center);
+    // 缝里先是墨，快裂开时透出火光。
+    if (slit > -aa && vP.x > -1.1) {
+      float cut = smoothstep(-aa, aa, slit) * smoothstep(1.35, 1.0, abs(vP.x));
+      paint = mix(paint, mix(vec3(0.004), vec3(1.9, 0.62, 0.12), vGift.y * vGift.y), cut);
+    }
     vec3 ink = mix(vec3(0.009, 0.005, 0.011), paint * uIntensity, fill);
     float halo = mist * mist * 0.14;
     // 浮点场景最终会叠上全屏闪光，预先抵消敌弹覆盖处的眩光。
@@ -248,6 +272,7 @@ export class BulletRenderer {
     D[o + 11] = waiting === undefined ? Math.max(0, speed) : -Math.max(.001, waiting);
   }
 
+  records() { return this; }
   clear(): void {
     this.count = 0;
   }

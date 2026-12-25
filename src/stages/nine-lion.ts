@@ -96,7 +96,7 @@ function* bellBeats(g: G, e: Enemy, side: number): Co {
     g.fx.charge(x, y, 62, prep, [2, .82, .18]);
     yield* jump(g, e, clamp(x + (beat ? -side : side) * 65, 112, 788), 298, beat ? 110 : 55, prep);
     e.frame = 2;
-    g.sfx('lamp', { pan: (x - 450) / 500, vol: .85 });
+    g.sfx('boss:bronze', { pan: (x - 450) / 500, vol: .8 });
     g.fx.shockwave(x, y, 92, 3, .32);
     if (g.player.alive && g.player.y > y + 175) {
       g.shoot(x, y, Math.PI / 2, speed, { shape: 'big', color: beat ? 'gold' : 'amber', size: 26 });
@@ -156,6 +156,7 @@ export function* lionDance(g: G, e: Enemy, side: number, counter: () => void, ra
       } else {
         g.sfx('boss:lion', { pan: (lane - 450) / 530 });
         yield* e.moveTo(lane, 586, .37, 'inQuad');
+        g.sfx('boss:jaws', { pan: (lane - 450) / 530 });
       }
       // 诱它扑空就没有追球，能立刻回中。贴身时只保留机体碰撞。
       const outside = Math.abs(g.player.x - lane) >= half;

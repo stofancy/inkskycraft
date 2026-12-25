@@ -1,4 +1,5 @@
 // 真实鼠标和键盘触发救援，固定 60 Hz 步进。开场沿用默认连射，隔离反击伤害时单独关掉。
+import { setTimeout as delay } from 'node:timers/promises';
 import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -103,9 +104,9 @@ try {
   await go(5.8); await shot('04-wall');
   assert.equal(await page.evaluate(()=>firingPaw.dead),true,'必须击破发射火球的那只爪');
   assert.equal((await state()).saved,0,'到岸以前不计分');
-  assert.match(await hint(),/等.*红线/,'断爪后不能催玩家圈即将被旧墙接住的紫弹');
+  assert.match(await hint(),/等.*火球/,'断爪后不能催玩家圈即将被旧墙接住的紫弹');
   await go(6.6);
-  assert.match(await hint(),/横划红线/,'第一球的旧墙来不及挡第二球');
+  assert.match(await hint(),/横划一笔/,'第一球的旧墙来不及挡第二球');
   await move(788,520); await page.mouse.down();
   await move(190,520);
   assert.match(await hint(),/松手/,'反向划过也能提示松手');
@@ -193,10 +194,10 @@ try {
   await move(x-24,y); await page.mouse.down(); await move(x+24,y);
   assert.match(await hint(),/再往前划/,'划得太短应提示继续运笔');
   await page.mouse.up();
-  assert.match(await hint(),/横划红线/,'短笔不成墙');
+  assert.match(await hint(),/横划一笔/,'短笔不成墙');
   await draw([[x-140,y],[x+140,y]]);
-  assert.match(await hint(),/已就位/,'简单难度按箭头位置提前留墙也应立即确认');
-  await go(7.15); assert.equal((await state()).lost,0,'按箭头位置提前留墙也能救人');
+  assert.match(await hint(),/已就位/,'简单难度按示范的位置提前留墙也应立即确认');
+  await go(7.15); assert.equal((await state()).lost,0,'按示范的位置提前留墙也能救人');
 
   // 单独圈住扇弹，确认金色追击直接打入口心。泼墨清火球只解围，不能凭空触发回敬。
   await page.evaluate(()=>{
@@ -364,6 +365,7 @@ try {
   assert.equal((await state()).phase,'growth');
   assert.equal((await state()).saved,0);
   assert.match(await outcome(),/0 \/ 3.*退回左岸/);
+  await delay(530);
   await page.click(retryBridge);
   await tick(3);
   assert.equal(await page.evaluate(()=>__game.testRun?.checkpoint),'RAID','演武重试不可进入主线');
@@ -384,6 +386,7 @@ try {
   assert.match(await outcome(),/0 \/ 3.*退回左岸/);
   await shot('08c-retry');
   assert.equal((await page.$eval(retryBridge,el=>el.textContent)).trim(),'从开场重试');
+  await delay(530);
   await page.click(retryBridge);
   assert.deepEqual(await page.evaluate(()=>{
     const g=__game,w=g.world;
@@ -417,30 +420,6 @@ try {
   assert.equal(await stock(),bombs,'求助不得消耗泼墨');
   assert.equal((await state()).saved,0,'代画桥不直接算作获救');
   console.log('键盘搭桥、预警拦截、斩封伤害、硬弹、近身护身、返墨、代笔均通过');
-  // 用刚才两局的真实救援数直达铜雀，不开火。只有来援的桥工能拆桩。
-  await page.setViewport({width:1440,height:900});
-  for (const crew of [0, unguarded.saved, guarded.saved]) {
-    await page.evaluate(crew => {
-      const g=window.__game,w=g.world;
-      g.toTitle();
-      g.onTestStart({chapter:1,checkpoint:'SPARROW',bossPhase:2,passives:[],companions:[]});
-      w.recordRescue(crew);
-      for (let i=0;i<800 && !w.enemies.some(e=>e.data.weakLabel==='供墨桩');i++) tick();
-      tick(38);
-    },crew);
-    if(crew===3) {
-      if (out) await new Promise(resolve=>setTimeout(resolve,850)); // 等工头说完，保持战场逻辑定格
-      await shot('09-support');
-    }
-    await tick(104);
-    const support=await page.evaluate(()=>{
-      const w=window.__game.world;
-      return {hp:w.bossE.hpFrac,pillars:w.liveEnemies().filter(e=>e.data.weakLabel==='供墨桩').length};
-    });
-    assert.equal(support.pillars,3-crew);
-    assert.ok(Math.abs(support.hp-(1-.17*crew))<1e-6);
-    console.log('铜雀回援',crew,support);
-  }
   // 笔尖上限走现实时间，球走战斗时间。中段接住时已接近收笔上限，不能替玩家自动反击。
   const timing = await page.evaluate(() => {
     const g = window.__game, w = g.world, p = w.player, results = [];

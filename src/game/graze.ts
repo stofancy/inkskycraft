@@ -1,4 +1,5 @@
 // 擦身借来的三枚金羽。集中键只认新按下的一次，持续慢飞时可以留着等破绽。
+import { OPS } from '../core/ops';
 import { clamp, segDist2 } from '../core/math';
 import type { Renderer } from '../gl/renderer';
 import { RS } from '../gl/ribbons';
@@ -48,6 +49,8 @@ export class GrazeBurst {
 
   collect(drum = false) {
     const w = this.w, p = w.player;
+    // 回信里的「擦鼓星」专练这一招，留着才过得去。
+    if (OPS.on && !w.reply) return;
     if (this.feathers >= QUOTA || this.stroke || !this.free) return;
     this.feathers = drum ? QUOTA : this.feathers + 1;
     if (drum && w.reply?.id==='drum') w.reply.primed=true;
@@ -173,6 +176,7 @@ export class GrazeBurst {
 
   draw(r: Renderer) {
     const p = this.w.player;
+    r.carry.own();
     if (this.feathers && this.free) {
       // 三枚短羽贴在机尾，不围住判定点。攒满后朝前翻转。
       const full = this.feathers === QUOTA;
@@ -183,6 +187,7 @@ export class GrazeBurst {
         if (full) r.ribbonMid.line(x,y+7,x+d*5,y-11,3,RS.Trail,2,1.45,.31,.94);
       }
     }
+    r.carry.match('graze');
     const s = this.stroke;
     if (!s) return;
     const t = (s.t - s.strikeAt) / .16;

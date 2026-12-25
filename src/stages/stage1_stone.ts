@@ -152,7 +152,7 @@ function* roll(g: G, rock: Enemy, shield: Enemy): Co {
     g.fx.impulse?.(9,-3);
     g.fx.shockwave(contact+50, floor, 173, 5, .34);
     g.fx.burst(contact+50, floor, 24, 340, [2,1.3,.5]);
-    g.sfx('ricochet');
+    g.sfx('boss:bronze', { pan: (contact - 450) / 540 });
   }
   const sx = shield.x, sy = shield.y;
   for (let t = 0; t < .4; t += g.dt) {

@@ -1,4 +1,3 @@
-import { SPARROW_SPRITES } from './sprites_dawn';
 import type { SpriteDef } from './types';
 import { PAL, brushStroke, inkOutline, glowDot, symmetric, pathFrom } from './style';
 import type { Pt } from './style';
@@ -376,5 +375,4 @@ const chariot: SpriteDef = {
 
 export const STAGE1_SPRITES: SpriteDef[] = [
   crane, kite, turtle, turtleGun, chariot,
-  ...SPARROW_SPRITES,
 ];

@@ -73,9 +73,11 @@ try {
   assert.deepEqual(errors,[]);
   const file=args.find(a=>a.startsWith('--out='))?.slice(6);
   if(file)await writeFile(file,JSON.stringify(data,null,2)+'\n');
+  // 焰心弹原是纸龙吐息用的，现在没有敌人发射。
+  const used=BULLET_SHAPES.filter(s=>s!=='ember');
   const shapes=new Set(data.filter(r=>!r.choice).flatMap(r=>r.shapes));
   console.log('普通敌阵实际出现的弹形',BULLET_SHAPES.filter((_,i)=>shapes.has(i)).join(' '));
-  if(!args.includes('--measure'))assert.deepEqual([...shapes].sort((a,b)=>a-b),BULLET_SHAPES.map((_,i)=>i),'三幕敌阵遗漏弹形');
+  if(!args.includes('--measure'))assert.deepEqual([...shapes].sort((a,b)=>a-b),used.map(s=>BULLET_SHAPES.indexOf(s)),'三幕敌阵遗漏弹形');
   for(const ch of [1,2,3]){
     const rows=data.filter(r=>r.chapter===ch);
     const combat=rows.filter(r=>!r.choice);

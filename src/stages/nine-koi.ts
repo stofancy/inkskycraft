@@ -21,6 +21,7 @@ function* umbrella(g:G,e:Enemy,broken:boolean):Co {
   for(let i=0;i<2;i++){
     const spread=i ? .38 : .62;
     if(i && !broken)e.frame=1;
+    if(!i)g.sfx('boss:surf',{vol:.7,pan:(e.x-450)/540});
     if(g.player.alive && g.player.y>e.y+210)for(const d of [-1,1]){
       g.shoot(e.x+d*82,e.y+32,Math.PI/2-d*spread,330,{
         shape:'petal',color:'cyan',size:13,angVel:d*.285*g.difficulty.speed,life:4.5,
@@ -29,6 +30,7 @@ function* umbrella(g:G,e:Enemy,broken:boolean):Co {
     yield* g.wait(.19);
   }
   e.frame=2;
+  if(!broken)g.sfx('boss:pearl',{vol:.7,pan:(e.x-450)/540});
   for(let i=0;i<2;i++){
     if(!broken && g.player.alive && g.player.y>e.y+238){
       g.shoot(e.x,e.y+68,Math.PI/2,408,{shape:'needle',color:'violet',size:16});
@@ -44,6 +46,7 @@ function* web(g:G,e:Enemy,side:number,broken:boolean):Co {
   if(!broken)g.fx.charge(e.x-side*82,e.y+32,50,1.07,[1.35,.34,1.8]);
   yield* g.wait(.5);
   for(const d of broken ? [side] : [side,-side]){
+    g.sfx(d===side?'boss:surf':'boss:pearl',{vol:.7,pan:(e.x+d*82-450)/540});
     for(const slant of [.435,.65,.83]){
       if(g.player.alive && g.player.y>e.y+210){
         g.shoot(e.x+d*82,e.y+32,Math.PI/2+d*slant,286,{
@@ -108,6 +111,7 @@ export function* koiDance(g:G,e:Enemy,side:number,counter:()=>void,rank?:string)
       else{
         for(const d of [-1,1])g.fx.charge(e.x+d*82,e.y+32,42,.5,[.3,1.4,1.3]);
         yield* g.wait(.5);
+        g.sfx('boss:surf',{vol:.7,pan:(e.x-450)/540});
         for(let i=0;i<3;i++){
           if(g.player.alive && g.player.y>e.y+210)for(const d of [-1,1]){
             g.shoot(e.x+d*82,e.y+32,Math.PI/2+d*(.18-i*.095),293,{

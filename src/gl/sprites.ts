@@ -157,6 +157,7 @@ export class SpriteLayer {
     }
   }
 
+  records() { return this; }
   clear(): void {
     this.count = 0;
     this.hasDeform = false;

@@ -15,7 +15,7 @@ try {
     const g = window.__game, w = g.world, p = w.player, art = w.grazeBurst;
     const {tick,key} = window.recorder;
     const step = n=>{for(let i=0;i<n;i++) tick();};
-    const focus = down=>{ key('ShiftLeft',down); tick(); };
+    const focus = down=>{ key('Space',down); tick(); };
     const check = (ok,label)=>{ if(!ok) throw Error(label+' '+[g.state,w.graze,art.feathers,p.focus,w.t]); };
     g.onTestStart({chapter:1,checkpoint:'W07',bossPhase:1,god:false,fullInk:false,fullBombs:false,
       brushPower:1,bombLevel:1,companions:[],passives:[]});
@@ -87,14 +87,13 @@ async function checkWarnings() {
   globalThis.WebGL2RenderingContext = {};
   globalThis.matchMedia = () => ({matches:false});
   const entry = 'grazeWarnings';
-  const {module:{World,ALL_SPRITES,STAGE1,Pagoda,skyEncounter,STAGE3_ENCOUNTERS}} = await runnerImport(entry,{
+  const {module:{World,ALL_SPRITES,STAGE1,skyEncounter,STAGE3_ENCOUNTERS}} = await runnerImport(entry,{
     configFile:false, plugins:[{
       name:entry, resolveId:id=>id===entry ? entry : null,
       load:id=>id===entry ? `
         export {World} from '/src/game/world.ts';
         export {ALL_SPRITES} from '/src/art/index.ts';
         export {STAGE1} from '/src/stages/stage1.ts';
-        export {Pagoda} from '/src/stages/stage2_boss.ts';
         export {skyEncounter,STAGE3_ENCOUNTERS} from '/src/stages/stage3.ts';
       ` : null,
     }],
@@ -181,27 +180,10 @@ async function checkWarnings() {
   step();
   assert.ok(p.alive && p.invuln>0 && threat.dead && !w.shop.state.wardCharges,'留白护符未及时拦下贴身实弹');
 
-  // 塔链光束亮起时，重叠的米弹仍在预警。贴住光束端点会被击中，稍往上可等米弹起飞再擦。
-  function tower(y) {
-    start(2,228,y);
-    w.root.run(w.boss(Pagoda,450,-180,{warning:false,startPhase:1,music:false}));
-    until(()=>w.bullets.list.length);
-    const fan=w.bullets.list[0];
-    assert.ok(fan.age<fan.delay && w.bullets.list.length>1);
-    return fan;
-  }
-  tower(393);
-  assert.equal(w.lastImpact?.kind,'laser','塔链实线光束与预警米弹的判定混淆');
-  const fan=tower(377);
-  until(()=>fan.age+1/60>fan.delay,30);
-  safe('塔链蓄势时误给金羽');
-  step();
-  assert.ok(fan.age>fan.delay && w.graze>0,'塔链米弹起飞后不能擦');
-
   // 穿过正在旋收的磁环后停在出射线上，只有起飞后的紫珠能命中。
   start(3,450,490);
   w.root.run(skyEncounter(w,STAGE3_ENCOUNTERS[7],7));
-  step(); step(26,-1); step(9); step(24,0,-1);
+  step(); step(21,-1); step(18); step(20,0,-.97);
   const ring=w.bullets.list.filter(b=>b.age<b.delay);
   assert.ok(ring.some(b=>Math.hypot(p.x-b.x,p.y-b.y)<p.hitR+b.radius),'未穿过旋收中的紫珠');
   safe('磁环蓄势时误伤或误擦');
@@ -212,7 +194,8 @@ async function checkWarnings() {
   for (const dodge of [false,true]) {
     start(1,450,1050);
     w.root.run(STAGE1.script(w));
-    step(25,-1); step(97,0,-1);
+    // 摇杆推八成，和原先每帧 7 像素的走位一致。
+    step(25,-7/8.667); step(97,0,-7/8.667);
     until(()=>w.bullets.list.length,30);
     const shot=w.bullets.list.find(b=>Math.hypot(p.x-b.x,p.y-b.y)<p.hitR+b.radius);
     assert.ok(shot && shot.age<shot.delay,'贴脸炮口没有预警');

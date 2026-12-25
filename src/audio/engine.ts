@@ -1,5 +1,7 @@
 // 只混合录音。战场、配乐和动作提示各自控音量，执笔仅收暗远景。
-type Focus = 'action' | 'voice' | 'spell';
+type Focus = 'action' | 'voice' | 'shout' | 'spell';
+/** 喊话时配乐收 5 分贝，密集的战斗声收 6 分贝。收得再多，喊完放开时会听出一下抽动。 */
+const SHOUT = { music: .56, battle: .5 };
 
 export interface Graph {
   ctx: BaseAudioContext;
@@ -36,10 +38,10 @@ export function buildGraph(ctx: BaseAudioContext): Graph {
   heroBus.connect(limiter);
   limiter.connect(master).connect(ctx.destination);
   const idle = () => ({ until: 0, depth: 1 });
-  const focus = { action: idle(), voice: idle(), spell: idle() };
+  const focus = { action: idle(), voice: idle(), shout: idle(), spell: idle() };
   return {
     ctx, master, musicIn, musicFocus, combatFocus, sfxIn, heroBus, lp, focus, musicDuck: 1,
-    get mixUntil() { return Math.max(focus.action.until, focus.voice.until, focus.spell.until); },
+    get mixUntil() { return Math.max(focus.action.until, focus.voice.until, focus.shout.until, focus.spell.until); },
   };
 }
 
@@ -55,16 +57,18 @@ export function focusCue(g: Graph, hold: number, depth: number, source: Focus = 
 /** 按各自结束时间恢复。短口令说完就还给乐队，关配音也不会提前放大泼墨中的爆炸声。 */
 export function updateFocus(g: Graph): void {
   const t = g.ctx.currentTime;
-  const { action, voice, spell } = g.focus;
+  const { action, voice, shout, spell } = g.focus;
   const battle = g.combatFocus.gain, music = g.musicFocus.gain;
   battle.cancelScheduledValues(t);
   music.cancelScheduledValues(t);
   for (let at = t; at < Infinity;) {
     const prompt = Math.min(at < action.until ? action.depth : 1, at < voice.until ? voice.depth : 1);
     const ramp = at === t ? .014 : .13;
-    battle.setTargetAtTime(at < spell.until ? Math.min(prompt, spell.depth) : prompt, at, ramp);
-    music.setTargetAtTime(1 - .4 * (1 - prompt) * g.musicDuck, at, ramp);
+    const said = at < shout.until ? SHOUT : { music: 1, battle: 1 };
+    battle.setTargetAtTime(Math.min(prompt, said.battle, at < spell.until ? spell.depth : 1), at, ramp);
+    music.setTargetAtTime(Math.min(1 - .4 * (1 - prompt) * g.musicDuck, said.music), at, ramp);
     at = Math.min(action.until > at ? action.until : Infinity, voice.until > at ? voice.until : Infinity,
+      shout.until > at ? shout.until : Infinity,
       spell.until > at ? spell.until : Infinity);
   }
 }

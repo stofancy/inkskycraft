@@ -42,10 +42,13 @@ try {
     const key = (code, pressed) => dispatchEvent(new KeyboardEvent(pressed ? 'keydown' : 'keyup', {code}));
     const tap = code => { key(code, true); key(code, false); };
     const step = 1000 / 60;
+    // 战场资源还没下载完时标题已经在动，第一次推进是补上前面积下的时间，从下一帧开始数。
     run(0);
+    check(paints === 1 && w.time > 0, '标题动画没有推进');
+    steps = paints = 0;
     run(step / 2);
     run(step / 2);
-    check(paints === 2 && steps === 1 && sim === 0 && w.time > 0, '标题首帧、动画或高刷去重错误');
+    check(paints === 1 && steps === 1 && sim === 0, '标题高刷去重错误');
     tap('Enter');
     run(step);
     check(g.state === 'playing', '标题键盘开始失败');

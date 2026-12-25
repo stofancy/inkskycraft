@@ -283,24 +283,6 @@ try {
     until(() => !w.bossE, '传招演出未结束', 180);
     step();
     check(!w.enemies.some(e => e.info.id.startsWith('pd-')), '离场后仍残留纸龙部件');
-
-    // 演武直达铜雀第二段，预置此前三名桥工与船甲。开帆后的选择完全由方向键完成。
-    for (const [armor, join, expected] of [[49,true,.08],[50,true,.16],[100,false,0]]) {
-      g.toTitle();
-      g.onTestStart({chapter:1,checkpoint:'SPARROW',bossPhase:2,god:true,companions:[],passives:[]});
-      p.autoFire=false;
-      w.recordRescue(3);
-      w.chapterPath.cloudShip = {armor,release:'free'};
-      const escort = () => w.enemies.find(e=>!e.dead && e.data.cloudEscort)?.data.cloudEscort;
-      until(() => escort()?.counter, '桥工断供后没有余帆', 600);
-      const sail = escort().counter, body = w.bossE, before = body.hp;
-      check(!w.liveEnemies().some(e=>e.data.weakLabel==='供墨桩'), '桥工未能断供');
-      if (join) hold(28, sail.x<p.x ? 'ArrowLeft' : 'ArrowRight');
-      until(() => !escort()?.counter, '余帆未收起');
-      check(!!sail.rebound===join && Math.abs((before-body.hp)/body.maxHp-expected)<.001, '余帆合击判定或伤害有误');
-      until(() => !escort(), '云梭没有返航');
-      check(w.chapterPath.cloudShip.armor===armor && !body.data.hudHint, '合击残留船甲消耗或操作提示');
-    }
     }
     return casts;
   }, process.argv[3]);

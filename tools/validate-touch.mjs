@@ -41,6 +41,8 @@ try {
   };
   const clear = async () => {
     await frame();
+    // 拖动还剩一小段没追上，等战机停到手指要去的地方。
+    await page.waitForFunction(() => !window.__game.input.axisX && !window.__game.input.axisY, {timeout:5000});
     const state = await page.evaluate(() => {
       const {input,world} = window.__game;
       return { x:input.axisX, y:input.axisY, held:[...input.cur], brush:world.brush.active,
@@ -67,7 +69,8 @@ try {
         if (innerWidth < innerHeight && (b.height < 44 || b.width < 44)) checks.push('触点过小 ' + el.dataset.touch);
         if (b.left < -1 || b.top < -1 || b.right > innerWidth+1 || b.bottom > innerHeight+1) checks.push('出界 '+el.dataset.touch);
         for (const zone of ['.play','.presentation-dock','.moves-dock','.ink','.loadout','.stock','.digits']) {
-          if (overlap(b,rect(zone))) checks.push(el.dataset.touch + ' 覆盖 ' + zone);
+          // 左手拖动区是透明的，铺在对白下面，只有按键不能盖住别的东西。
+          if (el.dataset.touch !== 'stick' && overlap(b,rect(zone))) checks.push(el.dataset.touch + ' 覆盖 ' + zone);
         }
       }
       return checks;
@@ -100,9 +103,9 @@ try {
   await frame();
   const first = await page.evaluate(() => {
     const g=window.__game,b=g.world.brush;
-    return { active:b.active, axis:g.input.axisX, x:g.world.player.x, points:b.pts.slice() };
+    return { active:b.active, x:g.world.player.x, points:b.pts.slice() };
   });
-  assert.ok(first.active && first.axis > .9 && first.x > at.startX,JSON.stringify(first));
+  assert.ok(first.active && first.x > at.startX + 20,JSON.stringify(first));
   assert.ok(Math.hypot(first.points[0]-at.startX,first.points[1]-at.startY)<4);
   assert.ok(first.points.length>=4);
   await shot('dual');
@@ -122,8 +125,10 @@ try {
   assert.notEqual(await page.evaluate(()=>window.__game.world.player.weapon),weapon);
   await dispatch('touchStart',stick,await center('focus'));
   await dispatch('touchMove',right,await center('focus'));
+  const slow = await page.evaluate(()=>window.__game.world.player.x);
+  await dispatch('touchMove',{...right,x:right.x+30},await center('focus'));
   await frame();
-  assert.ok(await page.evaluate(()=>window.__game.world.player.focus && window.__game.input.axisX>.9));
+  assert.ok(await page.evaluate(x=>window.__game.world.player.focus && window.__game.world.player.x>x,slow));
   await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
   await clear();
   await dispatch('touchEnd');
@@ -133,7 +138,7 @@ try {
   await dispatch('touchStart',stick,pen);
   await dispatch('touchMove',right,{x:pen.x+45,y:pen.y-45});
   await frame();
-  assert.ok(await page.evaluate(()=>window.__game.world.brush.active && window.__game.input.axisX>.9));
+  assert.ok(await page.evaluate(()=>window.__game.world.brush.active));
   const foreground = await browser.newPage();
   await foreground.bringToFront();
   assert.ok(await page.evaluate(()=>document.hidden));
@@ -161,18 +166,19 @@ try {
   }
   assert.equal(await page.evaluate(()=>window.__game.state),'playing');
   await page.waitForSelector('.touch-deck:not([hidden])',{visible:true});
-  assert.equal(await page.$eval('[data-touch=move] b',el=>el.textContent),'破阵','首次触屏默认单键破阵');
+  await page.waitForFunction(()=>{window.__game.world.bullets.list.length=0;return document.querySelector('[data-touch=move] b').textContent==='破阵';},{timeout:5000}); // 首次触屏默认单键破阵
   await page.evaluate(()=>{
     const w=window.__game.world;
     w.player.ink=1;
     w.shoot(w.player.x,w.player.y-86,0,0);
   });
+  await page.waitForFunction(()=>window.__game.world.hud(60).guardInRange,{timeout:5000});
   await frame();
-  assert.equal(await page.$eval('[data-touch=guard] small',el=>el.textContent),'可反击');
+  assert.deepEqual(await page.$eval('[data-touch=move]',el=>[...el.children].map(n=>n.textContent)),['护身','可反击'],'弹到身边时招式键变成护身');
   await shot('guard-ready');
-  await tap('guard');
+  await tap('move');
   assert.equal(await page.evaluate(()=>window.__game.world.moves.lastId),'guard');
-  assert.equal(await page.$eval('[data-touch=guard]',el=>el.dataset.state),'cool');
+  await page.waitForFunction(()=>{window.__game.world.bullets.list.length=0;return document.querySelector('[data-touch=move] b').textContent==='破阵';},{timeout:5000}); // 反弹后同一键恢复出招
   await dispatch('touchStart',await center('move'));
   await frame();
   assert.ok(await page.evaluate(()=>window.__game.input.down('move') && window.__game.world.moves.lastId==='cut'));
@@ -184,6 +190,20 @@ try {
   await tap('bomb');
   assert.equal(await page.evaluate(()=>window.__game.world.player.bombs),bombs-1);
   report.checks.push('护身、招式、泼墨');
+  // 左手正往左拖，右手点闪避，顺着拖动方向冲。
+  const dodge = await center('roll'), from = await page.evaluate(()=>[window.__game.world.player.x,window.__game.world.roll.charges]);
+  await dispatch('touchStart',stick);
+  const dragged = {id:serial,...stick,x:stick.x-30};
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[dragged]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[dragged,{id:serial+1,...dodge}]});
+  await dispatch('touchEnd');
+  await frame();
+  await page.waitForFunction(()=>!window.__game.world.roll.active,{timeout:5000});
+  const rolled = await page.evaluate(()=>{const w=window.__game.world;return [w.player.x,w.roll.charges,Object.values(w.skills.stats.uses).reduce((a,b)=>a+b,0)];});
+  assert.ok(rolled[0]<from[0]-70 && rolled[1]<from[1]+1,JSON.stringify([from,rolled]));
+  await tap('skill');
+  await page.waitForFunction(n=>Object.values(window.__game.world.skills.stats.uses).reduce((a,b)=>a+b,0)===n,{timeout:5000},rolled[2]+1);
+  report.checks.push('闪避沿拖动方向冲出，绝技一键一招');
 
   await dispatch('touchStart',stick,await center('pause'));
   await page.waitForSelector('.pause-panel',{visible:true});

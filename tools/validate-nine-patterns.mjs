@@ -5,11 +5,12 @@ import { runnerImport } from 'vite';
 globalThis.WebGL2RenderingContext = {};
 globalThis.matchMedia = () => ({ matches: false });
 const name = 'ninePatterns';
-const { module: { World, ALL_SPRITES, BULLET_SHAPES, NineRun, betterRun, nineRoute, freshPlate, nineRecords, studySlot, studySeed } } = await runnerImport(name, {
+const { module: { FEEL, World, ALL_SPRITES, BULLET_SHAPES, NineRun, betterRun, nineRoute, freshPlate, nineRecords, studySlot, studySeed } } = await runnerImport(name, {
   configFile: false, plugins: [{
     name, resolveId: id => id === name ? name : null,
     load: id => id !== name ? null : `
       export { BULLET_SHAPES } from '/src/gl/bullets.ts';
+      export { FEEL } from '/src/core/feel.ts';
       export { World } from '/src/game/world.ts';
       export { ALL_SPRITES } from '/src/art/index.ts';
       export { NineRun, betterRun, nineRoute, freshPlate, nineRecords, studySlot, studySeed } from '/src/game/nine-run.ts';
@@ -158,13 +159,14 @@ for (const [x, y, dx, gold, ball] of [
   Object.assign(w.player,{x,y});
   until(()=>e.data.charging);
   assert.equal(e.data.tell.half,75);
-  // 普通速度每帧 7 像素。边界用摇杆小步补齐，91 像素对应方向键按住 13 帧。
-  for (let left=Math.abs(dx); left>0; left-=7) {
-    w.input.axisX=Math.sign(dx)*Math.min(1,left/7);
+  // 按平飞速度一帧帧挪过去，最后不足一帧的用摇杆小步补齐。
+  const step=FEEL.fly/60;
+  for (let left=Math.abs(dx); left>0; left-=step) {
+    w.input.axisX=Math.sign(dx)*Math.min(1,left/step);
     tick();
   }
   w.input.axisX=0;
-  assert.equal(w.player.x,x+dx);
+  assert(Math.abs(w.player.x-x-dx)<1e-6);
   until(()=>e.data.shotArmor>1);
   assert.equal(w.nine.countered,gold);
   assert.equal(e.data.hudHint.startsWith('扑空了'),gold);

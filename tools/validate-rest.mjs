@@ -99,7 +99,7 @@ try {
       w.root.run(w.milestone('补给'));
       window.step();
     }, seed);
-    await delay(260); // 菜单入场保护 220ms。
+    await delay(530); // 选招和行商页弹出后 500ms 内不收输入。
     const s = await status();
     assert.equal(s.state, 'growth');
     assert.ok(s.goods.length && s.credits && s.bombs && s.bombT === 0, JSON.stringify(s));
@@ -201,7 +201,7 @@ try {
     return w.shop.carried;
   });
   assert.ok(carried.some(name => name.includes(item.name)), JSON.stringify(carried));
-  await delay(260);
+  await delay(530);
   const growth = await status();
   assert.ok(growth.state === 'growth' && growth.pending === 1 && growth.offers.length);
   assert.equal(await selected(), '双路火羽', '未出手的笔法可选，默认先强化当前主炮');

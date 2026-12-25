@@ -103,12 +103,16 @@ export class Atlas {
   private requestedScale = 0;
   private changingGlow?: Promise<void>;
 
+  /** 图片全部下完、开始烘焙时叫一声。 */
+  onFetched?: () => void;
+
   // 独立图集默认保留所有遮罩。主游戏可按碰撞需求筛选，避免无用的像素回读。
   constructor(readonly gl: GL, private readonly needsMask: (id: string) => boolean = () => true) {}
 
   async build(defs: SpriteDef[], scale: number, onProgress?: (p: number) => void, glowScale = scale): Promise<void> {
     const list = [...defs.filter((d) => !d.id.startsWith('preview_')), MISSING];
     const images = await loadSpriteImages(list, p => onProgress?.(p * LOAD));
+    this.onFetched?.();
 
     // 按 sheet.image 去重：同源分镜家族仅烘焙一次，其余同族敌机共享 UV 与比例遮罩
     const sheetCanonical = new Map<string, SpriteDef>();

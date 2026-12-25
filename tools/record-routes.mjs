@@ -153,7 +153,7 @@ assert.ok(result.scenes.every(s => s.lives === 3 && s.noMiss));
 const [ink, roll, safe, gold] = result.scenes;
 assert.ok(ink.broken && ink.drop && ink.refill >= .25 && !ink.rolling);
 assert.ok(roll.rolling && roll.struck && roll.smashed && !roll.broken);
-assert.ok(result.events.some(e => e.id === 'ricochet' && e.t >= ink.end && e.t < roll.end));
+assert.ok(result.events.some(e => e.id === 'boss:bronze' && e.t >= ink.end && e.t < roll.end));
 assert.equal(safe.path, 'shelter');
 assert.equal(safe.checkpoint, 'W47');
 assert.deepEqual(safe.banks, [1]);

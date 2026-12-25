@@ -17,16 +17,17 @@ function stationary({seed,gun}) {
   const n=w.nine;
   let panel=0;
   key('Digit'+gun,true);
-  key('ShiftLeft',true);
+  key('Space',true);
   for(let frame=0; frame<60*175 && g.state!=='results'; frame++){
     if(frame===2)key('Digit'+gun,false);
     if(g.state==='growth'){
-      if(++panel===30)key('Enter',true);
-    }else if(panel){panel=0;key('Enter',false);}
+      if(++panel===1)key('Space',false); // 选招页要等战斗按键松开
+      if(panel===40)key('Enter',true);
+    }else if(panel){panel=0;key('Enter',false);key('Space',true);}
     tick();
   }
   key('Enter',false);
-  key('ShiftLeft',false);
+  key('Space',false);
   return {route:n.seed,weapon:w.player.weapon,finished:g.state==='results',
     stamps:n.marks,gold:n.gold,cleared:n.done};
 }

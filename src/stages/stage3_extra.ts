@@ -136,6 +136,7 @@ export const Balance=ordinary('balance','e_balance',200,function*(e,g){
           last=pts;
           const contacts=beams.map(b=>contact(b,pts,pts===pending?offset:0));
           if(contacts.every(j=>j>=0)){
+            g.brush.landed();
             for(const j of contacts)g.fx.burst(pts[j],pts[j+1],10,120,[1.8,1,.35]);
             g.sfx('slash');
             g.fx.shockwave(e.x,e.y,230,4,.4);
@@ -297,5 +298,3 @@ export function* skyGuard(g:G,kind:GuardPass,count:number,leader:EnemyDef,
   // 双炮留出中路，天秤邀请横划。切入读线时清掉前一队的余弹，击落领队可收金。
   if(kind==='coil'||kind==='sunrise')g.clearBullets(head.hp<=0);
 }
-
-export { chargePillar, LightningPillar, stormSupport, strikePart } from './stage3_storm';

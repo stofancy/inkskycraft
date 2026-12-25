@@ -4,14 +4,12 @@ import type { Enemy, EnemyDef } from '../game/enemy';
 
 // 与雷线画面共用逻辑像素，判定取机心。光束满宽时 World.collide 使用 width × .6 加机心半径。
 export const STORM={half:26,linkRadius:65,sealRadius:100} as const;
-// 鳍拍下时卷回的浪尖。转速与弹速同乘难度系数，预告的圆弧在各难度下都成立。
-export const FIN_WAVE={speed:360,turn:.24,angle:.34,spread:.44,count:6} as const;
 const width=(STORM.half-3.2)/.6;
 export type Storm='single'|'fork'|'link'|'relay'|'seal';
 const lanes:Record<Storm,number[]>={
   single:[650],fork:[230,670],link:[250,650],relay:[230,670],seal:[450],
 };
-export const LightningPillar:EnemyDef={name:'引雷柱',sprite:'s3_pillar',hp:1,invulnerable:true,noCollide:true};
+const LightningPillar:EnemyDef={name:'引雷柱',sprite:'s3_pillar',hp:1,invulnerable:true,noCollide:true};
 
 function pillar(g:G,x:number,y:number):Enemy {
   return g.spawn(LightningPillar,x,y,p=>{
@@ -48,7 +46,7 @@ function* connect(g:G,p:Enemy,kind:'link'|'seal'):Generator<unknown,boolean,unkn
     }
     if(released){
       seen=g.brush.released;
-      if(p.data.ready && g.player.alive)return true;
+      if(p.data.ready && g.player.alive){g.brush.landed();return true;}
       if(retry){end+=2;retry=false;}
       g.player.ink=Math.max(.65,g.player.ink);
       g.caption('墨鸢',kind==='link' ? '一笔划过两个柱心，中间别松手。' : '把金芯圈在里面，划回起点再松手。',2.5);
@@ -58,14 +56,14 @@ function* connect(g:G,p:Enemy,kind:'link'|'seal'):Generator<unknown,boolean,unkn
   return false;
 }
 
-function* enter(g:G,p:Enemy,timeout:number,target?:Enemy):Generator<unknown,boolean,unknown>{
+function* enter(g:G,p:Enemy,timeout:number):Generator<unknown,boolean,unknown>{
   const end=g.t+timeout;
   // 出场时机心恰好压在线上，先给半秒看清选项。主动飞进任一条线则立刻响应。
   const lineUnderPlayer=()=>(p.data.lines as number[]).find(x=>Math.abs(g.player.x-x)<=STORM.half);
   if(lineUnderPlayer()!==undefined){
-    yield* g.until(()=>lineUnderPlayer()===undefined || p.dead || !!target?.dead,.55);
+    yield* g.until(()=>lineUnderPlayer()===undefined || p.dead,.55);
   }
-  while(g.t<end && !target?.dead && !p.dead){
+  while(g.t<end && !p.dead){
     p.data.remaining=end-g.t;
     const x=lineUnderPlayer();
     if(g.player.alive && x!==undefined){
@@ -79,7 +77,7 @@ function* enter(g:G,p:Enemy,timeout:number,target?:Enemy):Generator<unknown,bool
 }
 
 // 预警结束后保留一个极短的放电窗口。亮红时重新穿线、站在原地和阵亡都不算撤出。
-function* discharge(g:G,p:Enemy,warn:number,target?:Enemy):Generator<unknown,boolean,unknown>{
+function* discharge(g:G,p:Enemy,warn:number):Generator<unknown,boolean,unknown>{
   const lines:number[]=p.data.lines;
   p.data.weakWeapon='red';
   const beams=lines.map(x=>g.laser(x,0,Math.PI/2,{warn,duration:.14,width,color:'red'}));
@@ -89,7 +87,7 @@ function* discharge(g:G,p:Enemy,warn:number,target?:Enemy):Generator<unknown,boo
   let struck=false;
   try {
     while(g.t<start+delay+.14){
-      if(p.dead || target?.dead)return false;
+      if(p.dead)return false;
       const elapsed=g.t-start;
       p.data.remaining=Math.max(0,delay-elapsed);
       p.data.progress=Math.min(1,elapsed/delay);
@@ -103,7 +101,7 @@ function* discharge(g:G,p:Enemy,warn:number,target?:Enemy):Generator<unknown,boo
       }
       yield;
     }
-    return clear && g.player.alive && !target?.dead;
+    return clear && g.player.alive;
   } finally {
     for(const beam of beams)beam.kill();
   }
@@ -113,28 +111,6 @@ function prepare(p:Enemy,storm:Storm,lines:number[],step=1){
   p.data.cue='lightning';p.data.storm=storm;
   p.data.lines=lines;p.data.step=step;
   p.data.progress=0;p.data.weakWeapon='blue';
-}
-
-export function* chargePillar(p:Enemy,g:G,timeout:number,warn:number,target?:Enemy):Generator<unknown,boolean,unknown>{
-  prepare(p,'single',[p.x]);
-  if(!(yield* enter(g,p,timeout,target)))return false;
-  return yield* discharge(g,p,warn,target);
-}
-
-// 鼓心与鳍可独立射破，余下的预警和雷柱随目标或阶段一起撤走。
-export function* strikePart(g:G,target:Enemy):Generator<unknown,boolean,unknown> {
-  const p=pillar(g,target.x,610);
-  p.data.linkTo=target.id;
-  try {
-    if(yield* chargePillar(p,g,3.3,1.3,target)){
-      g.damage(target,190,target.x,target.y,false,'ink','mechanism');
-      g.clearBullets(true);
-      return true;
-    }
-    return false;
-  } finally {
-    g.remove(p);
-  }
 }
 
 const hints:Record<Storm,string>={
@@ -208,48 +184,5 @@ export function* stormEncounter(g:G,kind:Storm,guards:EnemyDef[],index:number):C
   if(!success && enemies.some(n=>!n.dead)){
     yield* g.until(()=>enemies.every(n=>n.dead),2.5);
     for(const n of enemies)if(!n.dead)n.vel(-Math.PI/2,320);
-  }
-}
-
-// 支援沿玩家选择的一侧落下。五条街全亮后，余电会传给另一侧仍在活动的部件。
-export function* stormSupport(g:G,parts:Enemy[],label:string,interrupt?:(part:Enemy)=>void):Co {
-  if(!g.rescued)return;
-  const p=pillar(g,450,710);
-  p.data.cue='stormAid';
-  // 选边沿用雷柱的计时。画面上的援雷直接从已点亮的屋脊升起。
-  p.alpha=p.glow=0;
-  g.caption('墨鸢',interrupt ? `飞到一侧，街灯会引雷打断${label}！` : '飞到一侧，借街灯引雷劈锤！',1.8);
-  try {
-    const start=g.t;
-    for(;;){
-      const side=g.player.x<450 ? 0 : 1;
-      const target=parts[side].dead ? parts[1-side] : parts[side];
-      if(target.dead)return;
-      p.x=target.x;p.data.target=target;
-      p.data.progress=Math.min(1,(g.t-start)/1.8);
-      if(p.data.progress===1){
-        g.sfx('thunder');
-        g.fx.shockwave(target.x,target.y,210,3,.4);
-        g.fx.burst(target.x,target.y,26,210,[1.8,1.25,.35]);
-        // 正击必定截招。五街连锁只追加伤害，另一侧要靠玩家击破或画圈拦下。
-        interrupt?.(target);
-        g.damage(target,50*g.rescued,target.x,target.y,true,'ink','relief');
-        g.clearBullets(true);
-        const other=parts.find(n=>n!==target&&!n.dead);
-        if(g.rescued===5 && other){
-          p.data.origin={x:target.x,y:target.y};
-          p.data.target=other;
-          yield* p.moveTo(other.x,p.y,.28);
-          if(!other.dead){
-            g.fx.burst(other.x,other.y,18,155,[1.8,1.25,.35]);
-            g.damage(other,90,other.x,other.y,true,'ink','relief');
-          }
-        }
-        return;
-      }
-      yield;
-    }
-  } finally {
-    g.remove(p);
   }
 }

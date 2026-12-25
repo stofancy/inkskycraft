@@ -51,7 +51,7 @@ export class BrushColors {
   vulnerability(e:Enemy):number {return this.marks.get(e)?.boss?1.25:e.sealed>0?1.5:1;}
   boss(e:Enemy):boolean {
     for(let owner:Enemy|null=e;owner;owner=owner.parent)if(owner.phaseLock||owner.def.boss)return true;
-    return !!(e.data.bossOwner?.phaseLock||e.data.bossOwner?.def.boss);
+    return false;
   }
   damage(e:Enemy,amount:number,cast:BrushCast):number {
     const before=e.hp;
@@ -94,7 +94,7 @@ export class BrushColors {
     const old=this.burns.get(e);
     if(old){old.left=dur;old.cast=cast;}else this.burns.set(e,{e,cast,left:dur,next:1,age:0});
   }
-  field(pts:number[],kind:'fire'|'orb',cast:BrushCast):void {this.fields.push({pts:pts.slice(),kind,cast,left:2,next:.4});}
+  field(pts:number[],kind:'fire'|'orb',cast:BrushCast,left=2):void {this.fields.push({pts:pts.slice(),kind,cast,left,next:.4});}
   burst(x:number,y:number,radius:number,cast:BrushCast,amount=0,scale=true):void {
     if(amount)for(const e of this.w.enemies)if(this.w.targetable(e)&&Math.hypot(e.x-x,e.y-y)<=radius)this.damage(e,amount*(scale?cast.scale:1),cast);
     this.traces.push({pts:[x,y],color:cast.color,left:.42,duration:.42,kind:'burst',radius});
@@ -151,6 +151,7 @@ export class BrushColors {
       wall.left-=realDt;
       for(const b of this.w.bullets.list){if(b.dead||b.hard||b.delay>0)continue;for(let i=0;i<wall.pts.length-2;i+=2)if(segDist2(b.x,b.y,wall.pts[i],wall.pts[i+1],wall.pts[i+2],wall.pts[i+3])<(12+b.radius)**2){b.dead=true;if(!wall.partner&&wall.cast.color==='red')this.w.fx.burst(b.x,b.y,5,180,BRUSH_COLORS.red,.35);else this.w.fx.gold(b.x,b.y);break;}}
       if(wall.partner||wall.cast.color==='blue')continue;
+      if(wall.cast.color==='red')this.sparks(wall.pts,realDt);
       for(const e of this.w.enemies)if(this.w.targetable(e)&&this.along(e,wall.pts,16)&&this.now>=(this.wallGate.get(e)??-1)){
         if(wall.cast.color==='red'){this.wallGate.set(e,this.now+.25);this.damage(e,10*wall.cast.scale,wall.cast);this.burn(e,wall.cast);}
         else if(this.now>=(this.electricGate.get(e)??-1)){
@@ -170,7 +171,7 @@ export class BrushColors {
       for(const b of this.w.bullets.list)if(!b.dead&&!b.hard&&b.delay<=0){for(let i=0;i<pts.length-2;i+=2)if(segDist2(b.x,b.y,pts[i],pts[i+1],pts[i+2],pts[i+3])<=(16+b.radius+Math.abs(s.offset-prev))**2){b.dead=true;this.w.brush.paths.drops.push({x:b.x,y:b.y});break;}}
     }this.sweeps=this.sweeps.filter(s=>s.left>0);
     for(const f of this.fields){f.left-=realDt;f.next-=Math.min(realDt,f.left+realDt);
-      if(f.kind==='fire'){for(const e of this.w.enemies)if(this.w.targetable(e)&&(f.pts.length===3?Math.hypot(e.x-f.pts[0],e.y-f.pts[1])<=f.pts[2]:this.along(e,f.pts,20)))this.burn(e,f.cast);}
+      if(f.kind==='fire'){if(f.pts.length>3)this.sparks(f.pts,realDt);for(const e of this.w.enemies)if(this.w.targetable(e)&&(f.pts.length===3?Math.hypot(e.x-f.pts[0],e.y-f.pts[1])<=f.pts[2]:this.along(e,f.pts,20)))this.burn(e,f.cast);}
       else while(f.next<=1e-9){f.next+=.4;const nearest=this.w.enemies.filter(e=>this.w.targetable(e)&&Math.hypot(e.x-f.pts[0],e.y-f.pts[1])<=260).sort((a,b)=>Math.hypot(a.x-f.pts[0],a.y-f.pts[1])-Math.hypot(b.x-f.pts[0],b.y-f.pts[1]))[0];if(nearest){this.arc({x:f.pts[0],y:f.pts[1]},nearest);this.damage(nearest,20*f.cast.scale,f.cast);}}
     }this.fields=this.fields.filter(f=>f.left>1e-9);
     for(const net of this.networks){net.left-=realDt;net.next-=Math.min(realDt,net.left+realDt);while(net.next<=1e-9){net.next+=.4;const alive=net.targets.filter(e=>!e.dead);for(const e of alive){const linked=net.targets.length===1||alive.some(n=>n!==e&&Math.hypot(n.x-e.x,n.y-e.y)<=260);if(linked&&this.now>=(this.netGate.get(e)??-1)){this.netGate.set(e,this.now+.4-1e-9);const other=alive.find(n=>n!==e&&Math.hypot(n.x-e.x,n.y-e.y)<=260);this.arc(e,other??{x:net.cast.x,y:net.cast.y});this.damage(e,(net.targets.length===1?10:15)*net.cast.scale,net.cast);}}}}
@@ -180,12 +181,27 @@ export class BrushColors {
   private stroke(pts:number[],width:number,color:WeaponColor,style:RS,alpha=1):void {
     const r=this.w.r;r.ribbonTop.strip(pts,width+5,RS.InkArrow,.035,.025,.04,alpha*.9);r.ribbonTop.strip(pts,width,style,...BRUSH_COLORS[color],alpha);
   }
+  /** 火墨画在墨骨之上，宽出判定的部分只是火舌。火快尽时先矮下去，再露出焦墨。 */
+  private fire(pts:number[],left:number,ring=false):void {
+    this.w.r.ribbonTop.strip(pts,ring?30:45,RS.InkFire,(pts[0]*.79+pts[1]*.37)%512,Math.min(1,left/.8),ring?1:0,Math.min(1,left/.3));
+  }
+  /** 火舌上飘出的火星，按笔长给量。只管样子，不占战斗的随机数。 */
+  private sparks(pts:number[],dt:number):void {
+    if(this.w.brush.reducedMotion)return;
+    const n=pts.length/2-1,low=this.w.r.partLow,high=this.w.r.partHigh;
+    let len=0;for(let i=0;i<n;i++)len+=Math.hypot(pts[2*i+2]-pts[2*i],pts[2*i+3]-pts[2*i+1]);
+    for(let k=dt*Math.min(70,len*.16)+Math.random();k>=1;k--){
+      const i=2*Math.floor(Math.random()*n),t=Math.random(),x=pts[i]+(pts[i+2]-pts[i])*t,y=pts[i+1]+(pts[i+3]-pts[i+1])*t;
+      high.emitRaw(x,y-6,(Math.random()-.5)*36,-34-Math.random()*78,.45+Math.random()*.6,.8,-24,1.5+Math.random()*1.3,.3,0,0,2.6,.95,.12,1,1.1,.12,.02,PK.Ember);
+      if(Math.random()<.12)low.emitRaw(x,y-10,(Math.random()-.5)*16,-28-Math.random()*20,.9,.7,-12,7,17,Math.random()*6,(Math.random()-.5)*2,.05,.045,.045,.22,.1,.1,.1,PK.SmokeShape);
+    }
+  }
   draw():void {
     const r=this.w.r;
-    for(const wall of this.walls){const a=Math.min(1,wall.left/.3);this.stroke(wall.pts,20,wall.cast.color,RS.Brush,a);if(!wall.partner&&wall.cast.color!=='blue')this.stroke(wall.pts,wall.cast.color==='red'?14:7,wall.cast.color,wall.cast.color==='red'?RS.AuraFire:RS.SparkBolt,a);}
+    for(const wall of this.walls){const a=Math.min(1,wall.left/.3);if(!wall.partner&&wall.cast.color==='red'){this.fire(wall.pts,wall.left);continue;}this.stroke(wall.pts,20,wall.cast.color,RS.Brush,a);if(!wall.partner&&wall.cast.color!=='blue')this.stroke(wall.pts,7,wall.cast.color,RS.SparkBolt,a);}
     for(const sweep of this.sweeps)this.stroke(sweep.pts.map((v,i)=>i%2?v-sweep.offset:v),18,'blue',RS.Current,Math.min(1,sweep.left/.2));
     for(const trace of this.traces){const a=trace.left/trace.duration;if(trace.kind==='burst'){const [x,y]=trace.pts,rad=(trace.radius??50)*(1-.5*a),pts:number[]=[];for(let i=0;i<=48;i++){const angle=i*Math.PI/24;pts.push(x+Math.cos(angle)*rad,y+Math.sin(angle)*rad);}this.stroke(pts,trace.color==='red'?14:5,trace.color,trace.color==='red'?RS.AuraFire:RS.InkHalo,a);}else this.stroke(trace.pts,trace.kind==='sword'?16:5,trace.color,trace.kind==='sword'?RS.Current:RS.SparkBolt,a);}
-    for(const f of this.fields){if(f.kind==='fire'){if(f.pts.length===3){const [x,y,rad]=f.pts,pts:number[]=[];for(let i=0;i<=48;i++){const angle=i*Math.PI/24;pts.push(x+Math.cos(angle)*rad,y+Math.sin(angle)*rad);}this.stroke(pts,12,'red',RS.AuraFire,Math.min(1,f.left/.3));}else this.stroke(f.pts,12,'red',RS.AuraFire,Math.min(1,f.left/.3));}else {const [x,y]=f.pts;this.stroke([x-12,y,x,y-18,x+12,y,x,y+18,x-12,y],9,'purple',RS.SparkBolt,Math.min(1,f.left/.3));}}
+    for(const f of this.fields){if(f.kind==='fire'){if(f.pts.length===3){const [x,y,rad]=f.pts,pts:number[]=[];for(let i=0;i<=48;i++){const angle=i*Math.PI/24;pts.push(x+Math.cos(angle)*rad,y+Math.sin(angle)*rad);}this.fire(pts,f.left,true);}else this.fire(f.pts,f.left);}else {const [x,y]=f.pts;this.stroke([x-12,y,x,y-18,x+12,y,x,y+18,x-12,y],9,'purple',RS.SparkBolt,Math.min(1,f.left/.3));}}
     for(const net of this.networks){const alive=net.targets.filter(e=>!e.dead);if(net.targets.length===1&&alive[0])this.stroke([alive[0].x,alive[0].y,net.cast.x,net.cast.y],4,'purple',RS.SparkBolt,.8);else for(let i=0;i<alive.length;i++)for(let j=i+1;j<alive.length;j++)if(Math.hypot(alive[i].x-alive[j].x,alive[i].y-alive[j].y)<=260)this.stroke([alive[i].x,alive[i].y,alive[j].x,alive[j].y],4,'purple',RS.SparkBolt,.75);}
     for(const [e,m] of this.marks){const x=e.x,y=e.y-e.radius-34,pts:number[]=[];for(let i=0;i<=32;i++){const a=-Math.PI/2+i/32*Math.PI*2*m.left/m.duration;pts.push(x+Math.cos(a)*29,y+Math.sin(a)*29);}this.stroke([x-25,y-25,x+25,y-25,x+25,y+25,x-25,y+25,x-25,y-25],2,m.cast.color,RS.InkArrow,.85);this.stroke(pts,3,m.cast.color,RS.InkHalo,.95);r.top.add('fx_seal',{x,y,sx:48/256,sy:48/256,alpha:.95,glow:.2});}
     for(const [e,b] of this.burns)burnDraw(r.ribbonMid,e,b.age,this.now);

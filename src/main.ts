@@ -1,17 +1,25 @@
 // 入口：创建渲染器、音频、UI、输入，烘焙精灵后进入主循环。
 // 调试参数：?stage=0|1|2|3 直接开始某关（0 为引擎测试关）  god=1 无敌  power=1..8
 //   weapon=red|blue|purple  autofire=1 自动射击  bot=1 自动移动  skip=秒 快进关卡脚本
+//   go=river 等在标题页给出直达按钮，名字见 game/direct.ts
 //   diff=easy|normal|hard 覆盖难度（默认读 localStorage，缺省为普通）
+import { OPS } from './core/ops';
 import { bootScreen } from './ui/boot';
 import { createAudio } from './audio/index';
+import { plan, settled } from './core/preload';
+import { DetailEase, FrameSnap, HighRefresh } from './core/frame-pace';
 import { Input } from './core/input';
 import { loadSettings } from './core/settings';
+import { directEntry } from './game/direct';
 import { Game, type DebugOpts } from './game/game';
+import { itinerary, nineRoute, raceRoute, type Route } from './game/itinerary';
+import { readJourney } from './game/journey';
+import { loadDifficulty } from './core/difficulty';
 import { Renderer } from './gl/renderer';
 import { createUI } from './ui/index';
 import { TouchControls } from './ui/touch';
 
-declare const __INK_REVISION__: string;
+declare const __INK_VERSION__: string;
 
 const q = new URLSearchParams(location.search);
 const debug: DebugOpts = {
@@ -36,7 +44,8 @@ async function boot(): Promise<void> {
   const settings = loadSettings();
   const input = new Input();
   const audio = createAudio();
-  const ui = createUI(paper);
+  const direct = directEntry(q.get('go'));
+  const ui = createUI(paper, direct);
   // 上下文丢失（驱动重置、浏览器冷启动时 GPU 通道重建）后整页重载；5 秒内不重复，避免循环
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); console.warn('WebGL 上下文丢失'); });
   canvas.addEventListener('webglcontextrestored', () => {
@@ -48,19 +57,49 @@ async function boot(): Promise<void> {
   r.renderScale = settings.renderScale;
 
   let game: Game | null = null;
-  // 战场还没备齐时先记下玩家的选择，备齐后立即开局。
-  let pending: (() => void) | undefined;
-  const begin = (start: () => void) => {
-    if (r.ready && !loading) return start();
-    pending = start;
-    cover.cover();
-  };
   let loading = true;
+  // 图集正在下的时候只带上标题曲，图都到了再按行程往后取。
+  let fetched = false, ahead: Route | undefined;
+  const travel = (route: Route) => {
+    ahead = route;
+    plan(fetched ? route.all : ['audio/music/title.ogg']);
+  };
+  const home = () => {
+    const o = direct?.options(), saved = readJourney(loadDifficulty());
+    const next = o ? itinerary(o.chapter, o.checkpoint, o.bossPhase) : paper ? itinerary(1, 'SERPENT')
+      : itinerary(saved ? saved.next + 1 : 1);
+    return { head: next.head, all: [...new Set(['audio/music/title.ogg', ...next.head, ...itinerary(1).head, ...next.all])] };
+  };
+  // 战场、开场配乐和底图还没备齐时先记下玩家的选择，备齐后立即开局。网太慢时最多多等几秒。
+  let pending = false;
+  let settle!: () => void;
+  const booted = new Promise<void>(done => { settle = done; });
+  const begin = (start: () => void, route: Route, patience = 6) => {
+    if (pending) return;
+    if (game && game.state !== 'title') return start();
+    travel(route);
+    const late = loading ? booted.then(() => settled(route.head, patience)) : settled(route.head, patience);
+    // 自动化脚本自己拨时钟，等不到真实的网络，直接开局。
+    if (!late || !loading && navigator.webdriver) return start();
+    pending = true;
+    cover.cover();
+    void late.then(() => {
+      pending = false;
+      start();
+      cover.open();
+    });
+  };
   const events = {
-    onStart: (resume?: import('./game/journey').Journey) => begin(() => game?.onStart(resume)),
-    onRaceStart: () => begin(() => game?.onRaceStart()),
-    onNineStart: (seed: number) => begin(() => game?.onNineStart(seed)),
-    onTestStart: (options: import('./game/test-options').TestRunOptions) => begin(() => game?.onTestStart(options)),
+    onStart: (resume?: import('./game/journey').Journey) => begin(() => game?.onStart(resume), itinerary(resume ? resume.next + 1 : 1)),
+    onRaceStart: () => begin(() => game?.onRaceStart(), raceRoute(), 30),
+    onNineStart: (seed: number) => begin(() => game?.onNineStart(seed), nineRoute()),
+    onFlagsStart: () => begin(() => game?.onFlagsStart(), itinerary(1)),
+    onTestStart: (options: import('./game/test-options').TestRunOptions) => begin(() => game?.onTestStart(options), itinerary(options.chapter, options.checkpoint, options.bossPhase)),
+    onBrowse: (page: 'title' | 'race' | 'nine') => {
+      travel(page === 'race' ? raceRoute() : page === 'nine' ? nineRoute() : home());
+      // 灯阵踩着拍子排，配乐先装进播放器，按下就响。
+      if (page === 'race') audio.prepareMusic?.('race');
+    },
     onPause: () => game?.onPause(),
     onResume: () => game?.onResume(),
     onQuitToTitle: () => game?.onQuitToTitle(),
@@ -74,22 +113,27 @@ async function boot(): Promise<void> {
     onMenuSound: (k: 'move' | 'ok' | 'back') => game?.onMenuSound(k),
   };
   ui.mount(uiRoot, events);
-  const touch = navigator.maxTouchPoints > 0 ? new TouchControls(uiRoot.querySelector('.ik')!, input) : null;
+  const touch = navigator.maxTouchPoints > 0 ? new TouchControls(uiRoot.querySelector('.ik')!, input, q.get('stick') === '1') : null;
   if (touch) r.playInsets = (w, h) => touch.layout(w, h);
-  const layout = () => ui.layout(r.playCss, { w: window.innerWidth, h: window.innerHeight - (touch?.bottom ?? 0) });
+  const layout = () => {
+    ui.layout(r.playCss, { w: window.innerWidth, h: window.innerHeight - (touch?.bottom ?? 0) });
+    touch?.place(r.playCss, window.innerHeight);
+  };
   let redraw = true;
   r.onResize = () => { layout(); redraw = true; };
 
   const unlock = () => { audio.init().catch((e) => console.warn('音频初始化失败', e)); };
   input.onFirstGesture = unlock;
+  // 手机浏览器只在手指抬起时放行声音，按下那一刻解锁会被拒绝。
+  if (touch) window.addEventListener('touchend', unlock);
   if (q.has('stage')) unlock();
 
   const extraSprites = import.meta.env.MODE !== 'offline' && q.get('pipeline') === '1' ? (await import('./art/sprites_pipeline')).PIPELINE_SPRITES : undefined;
   // 把版本写在标题页角落，换机器试玩或反馈问题时一眼能对上是哪一版。
-  if (typeof __INK_REVISION__ === 'string') {
+  if (typeof __INK_VERSION__ === 'string') {
     const tag = document.createElement('div');
     tag.style.cssText = 'position:fixed;left:8px;bottom:6px;z-index:99;font:12px sans-serif;color:#cfe;opacity:.75;pointer-events:none';
-    tag.textContent = '版本 ' + __INK_REVISION__;
+    tag.textContent = '版本 ' + __INK_VERSION__;
     document.body.append(tag);
     setInterval(() => { tag.hidden = !!game && game.state !== 'title'; }, 500);
   }
@@ -112,8 +156,11 @@ async function boot(): Promise<void> {
     cover.open();
   }
   cover.progress(0);
-  cover.fetchMantra();
+  // 图集的图片一到，趁烘焙的工夫接着下开局要用的。
+  r.onFetched = () => { fetched = true; if (ahead) travel(ahead); };
+  const strike = ui.rehearse?.();
   await r.init(p => cover.progress(p), extraSprites);
+  strike?.();
   loading = false;
   sessionStorage.removeItem('inksky.retry');
   console.info('GPU:', r.gpuName());
@@ -124,6 +171,7 @@ async function boot(): Promise<void> {
   // 指针直接落在画面上，键盘和手柄沿战机轨迹落笔。
   const brush = game.world.brush;
   canvas.style.touchAction = 'none';
+  canvas.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
   const point = (e: PointerEvent): [number, number] => {
     const { x, y, w, h } = r.playCss;
     return [(e.clientX - x) * 900 / w, (e.clientY - y) * 1200 / h];
@@ -141,13 +189,15 @@ async function boot(): Promise<void> {
     brush.pointerMove(e.pointerId, Math.max(0, Math.min(900, x)), Math.max(0, Math.min(1200, y)), end, e.timeStamp);
   };
   const drag = (e: PointerEvent) => {
+    // 右键还按着时先松开左键，浏览器只报移动不报抬起。
+    const lifted = OPS.on && e.pointerType === 'mouse' && !(e.buttons & 1);
     if (game?.state !== 'playing') return brush.cancelPointer(e.pointerId);
     if (!brush.active) return;
     // 浏览器常把一帧内的多个笔尖位置合并。逐点还原转折，避免快画的弧线被切成直线。
     const samples = e.type === 'pointermove' ? e.getCoalescedEvents?.() : undefined;
-    if (samples?.length) {
+    if (samples?.length && !lifted) {
       for (const sample of samples) dragPoint(sample);
-    } else dragPoint(e, e.type === 'pointerup');
+    } else dragPoint(e, lifted || e.type === 'pointerup');
   };
   canvas.addEventListener('pointermove', drag);
   canvas.addEventListener('pointerup', drag);
@@ -188,6 +238,7 @@ async function boot(): Promise<void> {
         fake.axisX = Math.sin(t * 0.9) * 0.8;
         fake.axisY = Math.sin(t * 0.5) * 0.35;
       };
+      input.steer = out => { out.x = fake.axisX; out.y = fake.axisY; };
     }
   }
 
@@ -196,9 +247,21 @@ async function boot(): Promise<void> {
   let last: number | undefined;
   let drawnState = game.state;
   let fpsAcc = 0, fpsN = 0;
+  const snap = new FrameSnap();
+  const refresh = new HighRefresh(q.get('hz') !== '60');
+  let unpainted = 0;
+  /** 离上次画过了几步逻辑。 */
+  let steps = 0;
+  const ease = new DetailEase(level => {
+    game!.easeDetail(level);
+    console.info('画质临时调整到第几档', level, r.quality, r.renderScale);
+  }, 3);
+  game.onSettings = () => { ease.reset(); refresh.retry(); };
   const resetClock = () => {
     last = undefined;
-    acc = fpsAcc = fpsN = 0;
+    acc = fpsAcc = fpsN = unpainted = 0;
+    snap.reset();
+    refresh.pause();
     redraw = true;
   };
   document.addEventListener('visibilitychange', () => {
@@ -220,9 +283,9 @@ async function boot(): Promise<void> {
     const dt = last === undefined ? 0 : Math.max(0, (now - last) / 1000);
     last = now;
     if (game!.world.mantra.cast) game!.world.mantra.observeFrameTime(dt * 1000);
-    // 最多追四步。容忍 rAF 时间戳的取整误差，把余量留到下一帧，避免刷新率偏离 60 时累积漂移。
-    const advance = Math.min(dt, 4 * STEP);
-    let skipped = !lostFocus && drawnState === 'playing' && game!.state === 'playing' ? dt - advance : 0;
+    // 最多追四步。
+    const advance = Math.min(snap.take(dt), 4 * STEP);
+    let skipped = !lostFocus && drawnState === 'playing' && game!.state === 'playing' ? Math.max(0, dt - 4 * STEP) : 0;
     acc += advance;
     while (acc >= STEP - 0.0002) {
       input.poll();
@@ -232,6 +295,7 @@ async function boot(): Promise<void> {
       }
       game!.update(STEP);
       acc -= STEP;
+      steps++;
       redraw = true;
     }
     // 落笔途中切换输入设备，等收笔后再调整画幅，保持指尖和墨线对齐。
@@ -240,20 +304,37 @@ async function boot(): Promise<void> {
       if (!playing) brush.interrupt();
       r.resize();
     }
+    // 高刷屏上每次刷新都把画面推到此刻。60 赫兹、菜单和跟不上的机器走下面的老路径。
+    const smooth = refresh.beat(dt, playing && drawnState === 'playing' && !lostFocus && ease.full);
+    if (r.carry.on !== smooth) { r.carry.on = smooth; r.carry.forget(); game!.world.lead.reset(); redraw = true; }
+    if (smooth) {
+      unpainted += dt;
+      if (refresh.due) {
+        // 归整欠下的几毫秒也算进来，所以会略小于 0 或略大于 1。
+        const phase = Math.min(1.25, Math.max(-.25, (acc + snap.owed) / STEP));
+        if (redraw) game!.render(steps, phase, unpainted);
+        else game!.carry(phase, unpainted);
+        redraw = false;
+        steps = unpainted = 0;
+        fpsN++;
+      }
     // 高刷空帧保留上一次合成结果。切屏和重设画布尺寸无需等下一次模拟。
-    if (redraw || drawnState !== game!.state) {
+    } else if (redraw || drawnState !== game!.state) {
       drawnState = game!.state;
       redraw = false;
+      steps = 0;
       game!.render();
       if (dt > 0) fpsN++;
-    }
+      if (playing) ease.painted(unpainted + dt);
+      unpainted = 0;
+    } else unpainted += dt;
     fpsAcc += dt;
     if (fpsAcc >= 0.5) { game!.fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
-  pending?.();
-  cover.open();
+  settle();
+  if (!pending) cover.open();
 }
 
 boot().catch((e) => {

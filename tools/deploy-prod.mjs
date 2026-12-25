@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { buildRevision } from './build-revision.mjs';
+import { missingArt } from './deploy-sync.mjs';
 
 const CF_SITE = 'https://inksky.ztmdsbt.site/';
 // 核对只走这个地址。正式域名有边缘缓存，文件没同步完就去取，会把错误内容存下来。
@@ -65,6 +66,11 @@ async function verify(label, source, site = source) {
       const scripts = [...page.matchAll(/js\/[\w-]+\.js/g)].map(m => source + m[0]);
       const code = await Promise.all(scripts.map(async url => (await fetch(url, { cache: 'no-store' })).text()));
       if (code.some(text => text.includes(revision))) {
+        const missing = await missingArt(site);
+        if (missing.length) {
+          console.error(`${label} 一分钟后仍有 ${missing.length} 个文件取不到：${missing.slice(0, 3).join('、')}`);
+          return false;
+        }
         console.log(`${label} OK: ${revision}  ${site}`);
         return true;
       }

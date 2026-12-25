@@ -166,7 +166,7 @@ export class PaperMotion {
 
   constructor(readonly w: World, readonly head: Enemy, readonly bodies: Enemy[], readonly tail: Enemy) {}
   get clock() { return this.w.t; }
-  private get paceMul() { return (.84 + .16 * this.w.difficulty.intelligence) * TEMPO[this.phase]; }
+  protected get paceMul() { return (.84 + .16 * this.w.difficulty.intelligence) * TEMPO[this.phase]; }
 
   /** 龙爪钩住云梭：停下当前招式，进入锁链拉扯。 */
   hook(claw: Enemy, ship: Point) {

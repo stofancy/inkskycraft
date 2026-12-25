@@ -120,6 +120,13 @@ export class Motion {
     });
   }
 
+  /** 喊出来的一个词，整个从大到小砸下来。at 是等几秒再砸。 */
+  slam(el: Element, at = 0) {
+    this.play(el, this.reduced ? [{ opacity: 0 }, { opacity: 1 }]
+      : [{ opacity: 0, transform: 'scale(2.3) rotate(-5deg)' }, { opacity: 1, transform: 'scale(.92)', offset: .6 }, { opacity: 1, transform: 'none' }],
+      { duration: 170, delay: at * 1000, easing: EASING.cubic });
+  }
+
   glyph(el: Element, delay = 0) {
     if (this.reduced) return;
     return this.play(el, [{ opacity: 0, transform: 'translateY(-6px) rotate(-2deg)' }, { opacity: 1, transform: 'none' }],

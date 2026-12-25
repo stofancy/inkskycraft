@@ -83,7 +83,7 @@ export class Phoenix {
   private mesh = Array.from({length:5},()=>new Float32Array(SAMPLES*10));
 
   draw(sp: BombSprites, p: BirdPose, simple: boolean) {
-    const a=p.alpha*smoothstep(1.06,1.27,p.time);
+    const a=p.alpha*smoothstep(1.4,1.5,p.time);
     if (a<.01) return;
     const rot=p.rot ?? 0;
     const n = simple ? 11 : SAMPLES;

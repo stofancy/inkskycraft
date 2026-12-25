@@ -189,7 +189,7 @@ async function install({music, dry}) {
       if (!dry) {
         // 固定步进可能在一次调用内完成切幕，给异步纹理留出加载时间，不改变游戏时钟。
         if (g.r.landscape) {
-          await g.r.landscape.decode();
+          await g.r.landscape;
           if (!g.r.panoramaReady) throw Error('全景尚未上传 ' + g.r.bgId);
         }
         g.render();

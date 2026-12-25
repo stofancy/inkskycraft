@@ -118,6 +118,7 @@ export class LeichiSystem {
   private vao: WebGLVertexArrayObject;
   private on = false;
   private x = 0; private y = 0; private R = 110; private k = 1; private fade = 1; private time = 0;
+  private ox = 0; private oy = 0;
   private hits = new Float32Array(24);
 
   constructor(readonly gl: GL) {
@@ -136,13 +137,16 @@ export class LeichiSystem {
     }
   }
 
+  /** 高刷屏补画时跟着自机挪。 */
+  nudge(x: number, y: number): void { this.ox = x; this.oy = y; }
+  clear(): void { this.on = false; this.ox = this.oy = 0; }
+
   draw(): void {
     if (!this.on) return;
-    this.on = false;
     const gl = this.gl, half = this.R + 90;
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    this.prog.use().set('uBox', this.x, this.y, half).set('uTime', this.time).set('uR', this.R).set('uFade', this.fade).set('uK', this.k).set('uHit', this.hits);
+    this.prog.use().set('uBox', this.x + this.ox, this.y + this.oy, half).set('uTime', this.time).set('uR', this.R).set('uFade', this.fade).set('uK', this.k).set('uHit', this.hits);
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);

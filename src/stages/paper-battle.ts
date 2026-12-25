@@ -1,4 +1,5 @@
 // 画卷纸龙。挂件共享龙头的阶段血量，纸爪、封条和大印可单独拆除。
+import { chant, shout } from './shouts';
 import { clamp, angleDiff, segDist2 } from '../core/math';
 import type { DamageSource } from '../types';
 import type { Enemy, EnemyDef } from '../game/enemy';
@@ -385,7 +386,8 @@ export class PaperBattle extends PaperMotion {
     w.fx.shockwave(pearl.x,pearl.y,260,9,.5);
     w.fx.burst(pearl.x,pearl.y,34,300,[2.1,1.1,.25],.8);
     w.fx.shake(.4);
-    sayLine(w,'PD-PEARL');
+    // 珠子一出来，锣鼓就催着两边去抢。
+    if (h.hp>0) w.sfx('boss:paper_chase',{pan:(pearl.x-450)/900});
   }
 
   /** 玩家抢到：珠子里的火替朱雀放一次大招，不耗泼墨。 */
@@ -443,6 +445,9 @@ export class PaperBattle extends PaperMotion {
   }
 
   private scorched = -1;
+  private chantRound = -1;
+  private chantAt = -Infinity;
+  private breath?: (t:number)=>void;
   private regrown = -1;
   private quaked = -1;
   private blaze() {
@@ -462,12 +467,18 @@ export class PaperBattle extends PaperMotion {
       const holes = this.bodies.filter(b=>b.data.tearAt!==undefined), at = [m,...holes][Math.floor(w.rng.next()*(holes.length+1))];
       w.fx.burst(at.x,at.y,3,70,[.16,.15,.17],1.1);
     }
+    // 「龙火」跟着吸气喊，重字「焚江」落在开喷那一刻。
+    if (fire && this.chantRound!==this.round) {
+      this.chantRound = this.round;
+      this.breath = w.t-this.chantAt<24 ? undefined : chant(w,'long-fire',this.warn);
+      if (this.breath) this.chantAt = w.t;
+    }
+    if (fire) this.breath?.(this.age-this.wind);
     if (fire?.blast) {
       if (this.scorched!==this.round) {
         this.scorched = this.round;
         w.clearBullets(false);
-        w.sfx('boss:paper_burn');
-        w.sfx('boss:paper_stream');
+        w.sfx('boss:fire_breath');
         w.fx.impulse(0,14);
         const cover = peaks.shelters(m.y);
         for (const k of peaks.list) if (k.brokenAt===Infinity) {
@@ -575,6 +586,7 @@ export class PaperBattle extends PaperMotion {
     const crossed=stroke!==this.seenCut && crossesChain(stroke,line);
     this.seenCut=stroke;
     if (!crossed) return;
+    w.brush.landed();
     if (!this.taut) {
       // 绳子还松着，刀口打滑。
       w.fx.burst(line[12],line[13],6,90,[.9,.8,.7],.3);
@@ -723,7 +735,6 @@ export class PaperBattle extends PaperMotion {
     }
     this.holdChain();
     harbor.tug(this);
-    if (harbor.chain?.hooked) sayLine(w,'PD-HOOK');
   }
 
   private shoot(x:number,y:number,a:number,speed:number,style:BulletStyle) {
@@ -820,6 +831,7 @@ export class PaperBattle extends PaperMotion {
       left=Math.min(left,stroke[i],stroke[i-2]); right=Math.max(right,stroke[i],stroke[i-2]);
     }
     if (Math.min(right,peak.x+90)-Math.max(left,peak.x-90)<105) return;
+    w.brush.landed();
     peak.hitAt=w.t; peak.hitX=peak.x; peak.hitY=peak.y+40;
     w.sfx('boss:paper_cut');
     w.fx.impulse(right-left>0?5:-5,2);
@@ -889,6 +901,7 @@ export class PaperBattle extends PaperMotion {
     if (stroke!==this.seenThrow) {
       this.seenThrow = stroke;
       const back = this.parried(stroke), hit = back ? undefined : this.pick(stroke);
+      if (back || hit) w.brush.landed();
       if (back) {
         // 迎着飞来的石柱划一笔，劈回去。
         Object.assign(back.shot!,{foe:undefined,target:h,at:w.t,spin:-back.shot!.spin});
@@ -983,11 +996,12 @@ export class PaperBattle extends PaperMotion {
     this.blaze();
     this.exposure();
     this.hands();
-    if (this.warning && !warning) w.sfx(this.move==='roar'?'boss:paper_stream':this.move==='bite'||this.move==='claw'?'boss:paper_open':'boss:paper_wind',{vol:.48});
+    if (this.warning && !warning) w.sfx(this.move==='roar'?'boss:inhale':this.move==='bite'||this.move==='claw'?'boss:paper_open':'boss:paper_wind',this.move==='roar'?{vol:.9,lead:this.warn/this.paceMul}:{vol:.48});
     if ((this.active || this.perch) && this.attackRound!==this.round) {
       this.attackRound = this.round;
       if (this.move!=='tether') w.journal.event('出招 · '+this.head.data.action);
       if (this.move==='bite'||this.move==='cloud'||this.move==='wall') w.sfx('rush');
+      if (this.move==='bite') shout(w,'long-bite',40);
     }
     // 打法全靠动作、光和声音看出来，血条下不出提示。
     this.head.data.hudHint = '';
@@ -1037,17 +1051,18 @@ export class PaperBattle extends PaperMotion {
     this.loom = ASLEEP.zoom;
     Object.assign(h,{x:ASLEEP.x,y:ASLEEP.y,angle:0});
     harbor.peaks.halted = true;
-    w.music(null,.9);
+    // 画里的龙还睡着，心跳一直响到有人点上眼睛。
+    w.music('paper-sleep',.6);
+    w.audio.prepareMusic?.('paper');
     // 笔尖一落下就在离得近的那只眼上。
     h.data.paperPen = (left:boolean) => { const e = EYES[left?1:0]; return [e.x,e.y]; };
-    let seen = w.brush.released, line = 0, next = w.t+1.4;
+    let seen = w.brush.released, asked = false, next = w.t+1.4;
     for (;;) {
       this.unroll = Math.min(1,this.unroll+w.dt/1.3);
-      while (line<3 && w.t>=next) {
-        const id = 'PD-S'+ ++line;
-        if (sayLine(w,id)) next = w.t+lineSeconds(id)+.2;
+      if (this.askAt<0 && w.t>=next) {
+        if (asked) this.askAt = w.t;
+        else { asked = true; next = w.t+(sayLine(w,'PD-S1') ? lineSeconds('PD-S1')+.2 : 0); }
       }
-      if (line>=3 && this.askAt<0) this.askAt = w.t;
       w.player.ink = Math.max(w.player.ink,.5);
       this.sleep();
       harbor.tick({x:150,y:1085});
@@ -1086,26 +1101,29 @@ export class PaperBattle extends PaperMotion {
   /** 眼睛亮了：颜色漫过整张脸，一声吼把画震裂，身子一节节从头后面生出来，边盘旋边收到战斗里的大小。 */
   private *rouse():Co {
     const {w,head:h,harbor} = this, begin = w.t, calm = w.brush.reducedMotion;
-    const lines = ['PD-WAKE','PD-SHOCK','PD-MASTER'];
     const beat = (at:number) => { const t = w.t-begin; return t>=at && t-w.dt<at; };
-    let next = begin+1.5, line = 0;
     h.data.action = '破卷而出';
     w.sfx('seal',{vol:.8});
     w.sfx('brush_start',{vol:.7});
     w.fx.impulse(0,3);
+    // 声音先收住，只剩两声心跳，静一下，全奏在 1.46 秒直接砸下来，龙同时冲出画卷。
+    w.music(null,.1);
+    w.sfx('boss:paper_wake');
     for (;;) {
       const t = this.woke = w.t-begin;
       if (beat(.24)) w.sfx('seal',{vol:.5});
       if (beat(.5)) w.sfx('boss:paper_open');
       if (beat(1.12)) {
         w.sfx('boss:paper_roar');
-        w.music('paper',.3);
         w.fx.shake(calm?.2:.7);
         w.fx.impulse(0,18);
         w.fx.shockwave(450,620,620,16,.8);
         harbor.peaks.halted = false;
       }
+      if (beat(1.46)) w.music('paper',.04);
       if (beat(2.3)) w.sfx('rush',{pan:-.4});
+      if (beat(2)) shout(w,'long-1');
+      if (beat(4.3)) sayLine(w,'PD-SHOCK');
       // 先往后吸一口气，吼的时候猛地顶到镜头前，然后越飞越远。
       const gulp = smooth((t-.62)*2.2)*smooth((1.3-t)*7), lunge = smooth((t-1.12)*7)*smooth((2-t)*1.6);
       this.loom = 1+(ASLEEP.zoom-1)*(1-smooth((t-1.5)/2.7))**1.15+(calm?0:.3*lunge-.12*gulp);
@@ -1130,13 +1148,9 @@ export class PaperBattle extends PaperMotion {
         if (k>0 && k<1 && w.frameNo%3===0) w.fx.burst(p.x,p.y,2,120,tone>.3?[1.8,.9,.25]:[.05,.06,.08],.5);
       }
       harbor.tick();
-      if (line<lines.length && w.t>=next) {
-        const id = lines[line++];
-        if (sayLine(w,id)) next = w.t+lineSeconds(id)+.15;
-      }
       this.releaseT = clamp(t/4.9,0,1);
-      // 话说完才开打。听过一遍的，身子收好就开始。
-      if (t>4.9 && line===lines.length && w.t>=next || t>RISE.at(-1)![0]) break;
+      // 身子收好、话也说完了就开打。
+      if (t>6) break;
       yield;
     }
     for (const p of [...this.bodies,this.tail]) { p.alpha = 1; p.tint = [1,1,1]; }
@@ -1172,6 +1186,10 @@ export class PaperBattle extends PaperMotion {
     this.shed={at:w.t,x:h.x,y:h.y,side};
     // 破令自带撕卷与接人声，换招时把这一声放轻。
     w.sfx('boss:paper_fold',{vol:1,pan:(h.x-450)/590});
+    shout(w,'long-2');
+    // 这一段的配乐收住，过门接过去，1.2 秒那一记全奏正好是下一段的第一拍。
+    w.music(null,.38);
+    w.sfx((['boss:paper_turn2','boss:paper_turn3','boss:paper_turn4'] as const)[this.phase-1] ?? 'boss:paper_turn4');
     w.fx.impulse(side*2,4);
     for(const [i,p] of [h,...this.bodies].entries()) p.data.relayAt=w.t+i*.065;
   }
@@ -1204,6 +1222,8 @@ export class PaperBattle extends PaperMotion {
     w.chapterPath.paper = {
       clawHp:this.claws.map(a=>a.fallen===Infinity ? a.part.hp : 0),
     };
+    // 上一段是打破的，鼓已经滚到这里，新曲直接起；拖到时间到的，两曲慢慢交叠。
+    const cut = this.shed ? .05 : .6;
     this.shed=undefined;
     this.begin(phase);
     this.attackRound = -1;
@@ -1216,19 +1236,20 @@ export class PaperBattle extends PaperMotion {
     // 越往后，落笔时场上慢得越少。
     h.data.brushPace = [0,.25,.36,.48,.6][phase];
     if (phase===2) {
-      // 钩船震响时接回断桥的管弦声，展卷后退到丝弦，留出听落印的空间。
-      w.music('raid', .62);
+      w.music('paper-hook', cut);
       // 第一帧就确定出击爪，避免上个动作收尾的雷先伤龙身又反噬一次。
       this.harbor.nextHook = w.t;
       for (const a of this.claws) a.part.data.paperOwner = h;
     }
     if (phase===3) {
-      w.music('raid', .8);
+      w.music('paper-pillar', cut);
     }
     if (phase===4) {
-      w.music('ashes', .48);
+      w.music('ashes', cut);
       w.sfx('boss:paper_open');
     }
+    const next = (['paper-hook','paper-pillar','ashes'] as const)[phase-1];
+    if (next) w.audio.prepareMusic?.(next);
     try {
       for (;;) {
         this.fight();
@@ -1243,13 +1264,16 @@ export class PaperBattle extends PaperMotion {
     const {w,head:h,harbor} = this;
     h.data.action = '纸身烧尽';
     h.hp = 0;
-    w.sfx('boss:paper_burn');
+    w.sfx('boss:paper_burn',{vol:.7});
+    w.sfx('boss:fire_breath',{vol:.8});
     const begin = {x:h.x,y:h.y,angle:h.angle};
     const shipStart={x:harbor.ship.x,y:harbor.ship.y};
     const parts = [this.tail,...this.bodies.slice().reverse(),h];
-    let last = 0;
+    let last = 0, gifted = false;
     for (;;) {
       const age = w.t-this.burning;
+      // 这段录音起得慢，提前放，响起来正好是龙头烧尽那一下。
+      if (!gifted && age>=(parts.length-1)*.176+.49-.45) { gifted = true; w.sfx('boss:paper_gift'); }
       const k = smooth(age/1.35);
       h.x = begin.x+(450-begin.x)*k;
       const bow=Math.sin(PI*smooth((age-.93)/1.19));
@@ -1271,10 +1295,7 @@ export class PaperBattle extends PaperMotion {
         if (t>=1 && i===last) {
           last++;
           w.fx.burst(p.x,p.y,p===h?34:7,143,[1.91,.96,.21]);
-          if (p===h) {
-            w.sfx('boss:paper_gift');
-            w.fx.impulse(0,3);
-          }
+          if (p===h) w.fx.impulse(0,3);
         }
       }
       if(age>=3.81 && last===parts.length) {
@@ -1292,10 +1313,12 @@ export class PaperBattle extends PaperMotion {
     const {w,head:h,harbor} = this, {x,y,angle} = h, begin = w.t;
     this.calm = true;
     h.data.action = '认出来了';
+    // 红绳一断，急战曲收住，龙的主题慢下来唱最后一遍。
+    w.music(null,.3);
+    w.sfx('boss:paper_calm');
     harbor.release();
     harbor.peaks.want = 40;
-    const ids = broken ? ['PD-WIN1','PD-WIN2','PD-WIN3'] : ['PD-OUT'];
-    let line = 0, next = w.t+.9, given = false;
+    let said = false, given = false;
     for (;;) {
       const t = w.t-begin, k = smooth(t/1.6);
       h.x = x+(450-x)*k+24*Math.sin(t*1.1)*k;
@@ -1304,12 +1327,9 @@ export class PaperBattle extends PaperMotion {
       this.pose(w.dt);
       harbor.tick();
       this.pearl.tick();
-      if (w.t>=next) {
-        if (line===ids.length) break;
-        const id = ids[line++];
-        next = w.t+(sayLine(w,id) ? lineSeconds(id)+.2 : 1);
-        if (line===ids.length && !given) { given = true; this.pearl.give(); }
-      }
+      if (t>.9 && !said) { said = true; shout(w,'long-end'); }
+      if (t>4 && !given) { given = true; sayLine(w,'PD-WIN'); this.pearl.give(); }
+      if (t>7) break;
       yield;
     }
   }

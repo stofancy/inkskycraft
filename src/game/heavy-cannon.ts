@@ -4,6 +4,8 @@ import { PLAY_W, PLAY_H, type WeaponColor } from '../types';
 import { RS, type RibbonBatch } from '../gl/ribbons';
 import { PK } from '../gl/particles';
 import { EV } from '../gl/elemental-vfx';
+import { drawMuzzle } from '../art/zhuque-fx';
+import { chant } from '../stages/shouts';
 import type { World } from './world';
 import type { Enemy } from './enemy';
 
@@ -14,6 +16,10 @@ const COLORS: Record<WeaponColor, [number, number, number]> = {
   purple: [1.35, 0.55, 2.8],
 };
 const ease = (t: number) => 1 - (1 - clamp(t, 0, 1)) ** 3;
+
+/** 莲花炸开、第一剑、第一道雷各在哪一秒。喊到「敕」就是这一刻，招式不等人。 */
+const FIRE: Record<WeaponColor, number> = { red: .78, blue: .94, purple: 1 };
+const REST = { charge: 0, kick: 0 };
 
 interface Bolt { x: number; y: number; at: number; warn: number; final: boolean }
 interface Cast {
@@ -31,15 +37,19 @@ interface Cast {
   bolts: Bolt[];
   bossDealt: number;
   end: number;
+  say: (t: number) => void;
 }
 
 export class HeavyCannon {
   private cast: Cast | null = null;
   constructor(readonly w: World) {}
   get active() { return !!this.cast; }
-  get recoil() {
+  /** 机体的发射姿势：charge 是双翼合成炮口的进度，kick 是出膛后的后坐，随后回落。 */
+  get gesture(): { charge: number; kick: number } {
     const c = this.cast;
-    return c && c.t >= 0.24 && c.t < 0.49 ? (c.level * 2 + 2) * (1 - ease((c.t - 0.24) / 0.25)) : 0;
+    if (!c || c.t > .62) return REST;
+    if (c.t < .24) return { charge: ease(c.t / .2), kick: 0 };
+    return { charge: 0, kick: (.6 + c.level * .15) * (1 - ease((c.t - .24) / .38)) };
   }
   get color() { return this.cast?.color; }
   clear(): void { this.cast = null; }
@@ -80,8 +90,10 @@ export class HeavyCannon {
       end: color === 'red' ? [2.68, 3.08, 3.48][level - 1]
         : color === 'blue' ? (level === 3 ? 2.67 : 2.27)
         : [2.74, 3.26, 3.78][level - 1],
+      say: chant(w, `cannon-${color}`, FIRE[color]),
     };
-    w.audio.sfx('laser_charge', { vol: 0.55 });
+    w.audio.sfx('laser_charge', { vol: 0.55, lead: FIRE[color] });
+    this.cast.say(0);
   }
 
   private deal(c: Cast, e: Enemy, amount: number): void {
@@ -173,6 +185,7 @@ export class HeavyCannon {
     if (!c || dt <= 0) return;
     const old = c.t;
     c.t += dt;
+    c.say(c.t);
     const crossed = (at: number) => old + 1e-8 < at && c.t + 1e-8 >= at;
     const l = c.level - 1, w = this.w;
     if (crossed(0.24)) {
@@ -189,7 +202,7 @@ export class HeavyCannon {
       if (crossed(0.6)) w.audio.sfx('seal', { vol: 0.55 });
       this.slash(c, old);
       if (crossed(0.94)) w.audio.sfx('slash', { vol: 0.7 });
-      if (crossed(1.1)) { this.impact(c, c.x, c.y, 180, 0.5); w.audio.sfx('slash', { vol: 0.8 }); }
+      if (crossed(1.1)) { this.impact(c, c.x, c.y, 180, 0.5); w.audio.sfx('mantra_metal', { vol: 1.3 }); }
       if (c.level === 3 && crossed(1.54)) { this.area(c, c.x, c.y, 85, 240); this.impact(c, c.x, c.y, 220, 0.65); w.audio.sfx('seal', { vol: 0.8 }); }
     } else {
       for (let i = 0; i < [5, 7, 9][l]; i++) {
@@ -200,7 +213,9 @@ export class HeavyCannon {
           if (!b) continue;
           this.area(c, b.x, b.y, b.final ? 120 : [50, 60, 70][l], b.final ? 200 : [55, 65, 70][l]);
           this.impact(c, b.x, b.y, b.final ? 220 : 80, b.final ? 0.7 : 0.25);
-          w.audio.sfx('thunder', { vol: b.final ? 0.85 : 0.45 });
+          // 雷声隔 0.46 秒才响第二回，中间那道用金石声接上，每道雷都听得见。
+          if (i % 2) w.audio.sfx('mantra_metal', { take: 1 + i % 3, vol: .9 });
+          else w.audio.sfx('thunder', { vol: b.final ? 0.85 : 0.45 });
         }
       }
     }
@@ -255,18 +270,14 @@ export class HeavyCannon {
   draw(): void {
     const c = this.cast;
     if (!c) return;
-    const p = this.w.player, top = this.w.r.ribbonTop, r = this.w.r, t = c.t, col = COLORS[c.color];
-    if (t <= 0.49) {
-      const recoil = t >= 0.24 ? (12 + c.level * 6) * (1 - ease((t - 0.24) / 0.25)) : 0;
-      for (let i = 0; i < c.level; i++) top.line(p.x - 6, p.y - 16 - i * 13 + recoil, p.x + 6, p.y - 16 - i * 13 + recoil, 2.4, RS.Beam, col[0], col[1], col[2], 0.9);
-      if (t >= 0.24 && t < 0.28) top.line(c.fromX, c.fromY, c.fromX, c.fromY - 45, 20, RS.Glow, col[0], col[1], col[2], 1 - (t - 0.24) / 0.04);
-    }
+    const p = this.w.player, r = this.w.r, t = c.t, col = COLORS[c.color];
+    if (p.alive && t < 0.42) drawMuzzle(r, p.rig.update(this.w.real), c.color, t < 0.24 ? ease(t / 0.2) : 0, t < 0.24 ? 0 : 1 - (t - 0.24) / 0.18, this.w.real);
     if (t < 0.6) {
       if (t >= 0.1 && c.color !== 'purple') this.ring(r.ribbonMid, c.x, c.y, 55, 40, col, 0.3, 1.5);
       const u = clamp((t - 0.24) / 0.36, 0, 1), g = p.gun('gun');
       const x = t < 0.24 ? g.x : c.fromX + (c.x - c.fromX) * u;
       const y = t < 0.24 ? g.y : c.fromY + (c.y - c.fromY) * u;
-      r.elemental?.add(c.color === 'red' ? EV.Fire : c.color === 'blue' ? EV.Sword : EV.Bolt, x, y, 34, 90, t, 1, 0.9, 2);
+      if (t >= 0.24) r.elemental?.add(c.color === 'red' ? EV.Fire : c.color === 'blue' ? EV.Sword : EV.Bolt, x, y, 34, 90, t, 1, 0.9, 2);
       return;
     }
     if (c.color === 'red') this.drawRed(c);

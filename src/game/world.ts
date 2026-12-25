@@ -1,25 +1,27 @@
 // 游戏世界：实现关卡接口 G，负责实体更新、碰撞、计分、Boss 阶段、绘制调度。
+import { feedWater } from './water-feed';
+import { murmur } from '../stages/shouts';
+import { OPS, bossHp } from '../core/ops';
 import { DIFFS, type DiffCfg, type Difficulty } from '../core/difficulty';
+import { FlightLead } from './flight-lead';
 import type { Input } from '../core/input';
 import { Rng, angleTo, approach, clamp, segDist2 } from '../core/math';
 import { Clock, Scope, fork, until, wait, type Co } from '../core/tasks';
 import { PK } from '../gl/particles';
 import { drawSpirit, stepSpirit } from '../art/nine-spirits';
 import { drawDragonRig } from '../art/dragon-rig';
-import { bossParts } from '../art/boss-rig';
+import type { BossActor } from '../stages/boss-kit';
 import { workshopFrame } from '../art/workshop';
-import { tideBeat, turningTide } from '../art/turning-tide';
 import { RS } from '../gl/ribbons';
 import type { Renderer } from '../gl/renderer';
 import { SHEETED } from '../art/sprites_ch1_art';
 import { PLAY_H, PLAY_W, type DamageSource, type DialogueActor, type GameAudio, type GameUI, type HudState, type MusicId, type Sfx, type SoundOptions } from '../types';
 import type { BossOpts, ChallengeOpts, ExplosionPalette, ForceOpts, G, Laser, LaserOpts, PhaseOpts } from './api';
-import { InkTrial, rescueTrial, type Rescue } from './ink-trial';
+import { rescueTrial, type InkTrial, type Rescue } from './ink-trial';
 import { BridgeRaid } from './bridge-raid';
 import type { ReturnTrip } from './return-trip';
 import type { NineRun } from './nine-run';
 import type { LanternRace } from './lantern-race';
-import { deliverWrit, returnGuardian } from './departure';
 import { Riposte } from './riposte';
 import { GrazeBurst } from './graze';
 import { Brush } from './brush';
@@ -31,7 +33,6 @@ import { Item, Items } from './items';
 import { Mantra } from './mantra';
 import { PaperDecoy } from './paper-decoy';
 import { Player } from './player';
-import { THUNDER_N } from './shot-pattern';
 import { CombatJournal, type HitKind } from './combat-log';
 import { ImpactHistory, type Impact } from './impact';
 import { Progression } from './progression';
@@ -43,6 +44,8 @@ import { INK_NAMES, InkScore } from './ink-score';
 import { Skills } from './skills';
 import { MoveSystem } from './moves';
 import { fieldGoal } from './field-goal';
+import type { FlagArena } from './flag-arena';
+import { MODE_RULES, type ModeRules } from './mode-rules';
 
 const MEDALS = [100, 200, 500, 1000, 2000, 3000, 5000, 8000, 10000];
 const EXTENDS = [1_000_000, 3_000_000, 6_000_000];
@@ -63,6 +66,16 @@ class EnemyLaser implements Laser {
   kill(): void { this.dead = true; }
 }
 
+/** 给整队敌机加本事的地方。没有这样的玩法时是空的，战斗照旧。 */
+export interface FieldTraits {
+  /** 敌弹刚出膛。 */
+  shot(b: Bullet): void;
+  /** 敌机刚进场。 */
+  spawned(e: Enemy): void;
+  /** 敌机被打死，飞出屏幕的不算。 */
+  killed(e: Enemy): void;
+}
+
 interface Tween { set: (v: number) => void; from: number; to: number; t: number; dur: number }
 
 export class World implements G {
@@ -71,10 +84,13 @@ export class World implements G {
   reply?: import('./reply-drill').ReplyDrill;
   checkpointTarget: string | null = null;
   currentCheckpoint = '';
+  /** 走到当前检查点时已有的救援和岔路结果。从这里重练时，这一处的收获要重新挣。 */
+  arrivedWith: { rescued: number; path: G['chapterPath'] } = { rescued: 0, path: {} };
   checkpoint(id: string): boolean {
     if (this.checkpointTarget && this.checkpointTarget !== id) return false;
     this.checkpointTarget = null;
     this.currentCheckpoint = id;
+    this.arrivedWith = { rescued: this.rescued, path: structuredClone(this.chapterPath) };
     return true;
   }
   testBossPhase(id: string): number | undefined {
@@ -105,8 +121,8 @@ export class World implements G {
   stageSealed = false;
   private arrival?: HudState['arrival'];
   get arrivalActive() { return !!this.arrival; }
-  // 接过纸替身、原契或原签时仍可追拾掉落物，停火以免遮住卷面。
-  get inheriting() { return this.arrival?.id === 'PAPER' || !!this.bossE?.data.writ; }
+  // 接过纸替身时仍可追拾掉落物，停火以免遮住卷面。
+  get inheriting() { return !!this.arrival; }
   readonly progression: Progression;
   readonly companions: CompanionSystem;
   readonly combos: ComboSystem;
@@ -123,13 +139,17 @@ export class World implements G {
   ranked = true;
   race: LanternRace | null = null;
   nine: NineRun | null = null;
+  flags: FlagArena | null = null;
+  traits: FieldTraits | null = null;
+  get rules(): ModeRules {
+    return MODE_RULES[this.flags ? 'flags' : this.nine ? 'nine' : this.race ? 'race' : this.returnTrip ? 'returnTrip' : this.testOptions ? 'practice' : 'story'];
+  }
   readonly contentStats = { bodies: 0, types: new Set<string>(), challenges: 0, successes: 0, failures: 0, milestones: 0 };
   enemies: Enemy[] = [];
-  private readonly detached: { part:Enemy; at:number; side:number }[] = [];
   readonly closeShots: Bullet[] = [];
   private enemyById = new Map<number, Enemy>();
-  private lasers: EnemyLaser[] = [];
-  private forces: (ForceOpts & { left: number })[] = [];
+  lasers: EnemyLaser[] = [];
+  forces: (ForceOpts & { left: number })[] = [];
   root = new Scope();
 
   // 时间
@@ -171,11 +191,14 @@ export class World implements G {
 
   // Boss 显示
   private bossE: Enemy | null = null;
+  /** 自己画战场和身体的首领。 */
+  private get actor(): BossActor | undefined { return this.bossE?.data.actor; }
   get fightingBoss() { return this.bossPhaseLimit > 0; }
   // 放线时纸龙还在近景，等它掠过才自动起枪。手动射击仍由玩家决定。
   get canAutoFire(): boolean {
     const paper = this.bossE?.data.paperBattle;
-    return this.enemies.length > 0 && (!paper || paper.enabled);
+    const actor = this.actor;
+    return this.enemies.length > 0 && (!paper || paper.enabled) && (!actor || actor.ready);
   }
   get activeBossPhase(): number { return this.bossE?.data.phase ?? 1; }
   private releaseBomb = 0;
@@ -183,15 +206,11 @@ export class World implements G {
   get bombLocked() { return this.releaseBomb > 0; }
   get bombBlocked(): boolean {
     return !!(this.trial || this.stageSealed || this.challengeState?.action === 'bomb' || this.bridge?.waiting || this.bridge?.plan.resolved === 0
-      || this.transforming || this.bossE?.data.offer || this.awaitingSeal || this.inheriting);
+      || this.transforming || this.awaitingSeal || this.inheriting);
   }
-  /** 读最后一个目标本身的血量，覆盖回位、退场、交心和重试。停火后仍有目标就允许补射。 */
-  get awaitingSeal(): boolean {
-    const phase = this.bossE?.data;
-    const lock: Enemy | undefined = phase?.finalLock;
-    return !!phase?.paperBurned || !!phase?.finalStroke || !!lock && (lock.dead || lock.hp <= 0);
-  }
-  get transforming(): boolean { return !!this.bossE?.data.metamorph; }
+  /** 纸龙已经烧完，等它退场。 */
+  get awaitingSeal(): boolean { return !!this.bossE?.data.paperBurned; }
+  get transforming(): boolean { return !!this.actor?.truce; }
   private bossPhases = 0;
   private bossPhaseT = 0;
   private bossPhaseLimit = 0;
@@ -229,7 +248,6 @@ export class World implements G {
     this.root.cancel();
     this.root = new Scope();
     this.enemies.length = 0;
-    this.detached.length = 0;
     this.closeShots.length = 0;
     this.enemyById.clear();
     this.lastWeaponTarget = null;
@@ -251,7 +269,7 @@ export class World implements G {
     this.stageSealed = false;
     this.arrival = undefined;
     this.paperDecoy.resetStage();
-    this.race = this.nine = null;
+    this.race = this.nine = this.flags = this.traits = null;
     this.bossPhaseLimit = this.bossPhaseT = this.bossPhases = 0;
     this.timeScale = 1;
     this.maxChain = this.chain = this.chainT = 0;
@@ -328,7 +346,20 @@ export class World implements G {
       growth:this.progression.captureGrowth(), bag:this.shop.captureBag(),
       signatures:this.signatures.map(p => p.slice()),
       paperBond:this.paperDecoy.bond ? { ...this.paperDecoy.bond } : undefined,
+      inkScore:this.inkScore.capture() as ReturnType<InkScore['capture']> | undefined,
+      skills:this.skills.capture() as ReturnType<Skills['capture']> | undefined,
     };
+  }
+
+  /** 记下这一章最后起了作用的一笔，结局的画卷上会照着写出来。 */
+  sign(pts: readonly number[]) {
+    this.brush.landed();
+    const n = pts.length / 2, count = Math.min(96, n), kept: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const j = 2 * Math.round(i * (n - 1) / Math.max(1, count - 1));
+      kept.push(Math.round(pts[j]), Math.round(pts[j + 1]));
+    }
+    this.signatures[clamp(this.stageIndex - 1, 0, 2)] = kept;
   }
 
   restoreStageStart(data: ReturnType<World['captureStageStart']>) {
@@ -349,6 +380,8 @@ export class World implements G {
     Object.assign(this.companions.stats, { damage, blocked, bound, ink:data.stats.ink });
     this.progression.restoreGrowth(data.growth);
     this.shop.restoreBag(data.bag);
+    if (data.inkScore) this.inkScore.restore(data.inkScore);
+    if (data.skills) this.skills.restore(data.skills);
   }
 
   // ================================================================ 每帧
@@ -371,10 +404,9 @@ export class World implements G {
       this.real += realDt;
       this.dt = 0;
       Clock.dt = 0;
-      // 顿帧仍读取射击、换色、执笔与下一条指令，位置与战斗时钟保持不变
+      // 顿帧只停住敌人和子弹，战机照常听操作。
       const oldWeapon = p.weapon;
-      p.update(0, 0);
-      this.mantra.update(realDt);
+      p.update(realDt, 0);
       if (p.weapon !== oldWeapon) this.combos.record('weaponChange', p.weapon);
       this.brush.update(realDt);
       this.moves.update(realDt, 0);
@@ -384,7 +416,7 @@ export class World implements G {
     this.frameNo++;
     // 子弹时间（执笔 0.25x，戏剧慢放 0.35x）
     if (this.dramaSlow > 0) this.dramaSlow = Math.max(0, this.dramaSlow - realDt);
-    const target = Math.min(this.mantra.timeScale, this.brush.active ? this.bossE?.data.brushPace ?? Brush.SLOW : this.dramaSlow > 0 ? 0.35 : 1);
+    const target = Math.min(this.mantra.timeScale, this.brush.active && !this.brush.dry ? this.bossE?.data.brushPace ?? Brush.SLOW : this.dramaSlow > 0 ? 0.35 : 1);
     this.timeScale = approach(this.timeScale, target, this.brush.active ? 14 : 7, realDt);
     const slow = this.brush.active ? (1 - this.timeScale) / 0.75 : clamp((1 - this.timeScale) / 0.75, 0, 1) * (this.dramaSlow > 0 ? 0.35 : 1);
     this.audio.setSlowmo(this.brush.active ? (1 - this.timeScale) / 0.75 : 0);
@@ -394,8 +426,7 @@ export class World implements G {
     this.dt = dt;
     Clock.dt = dt;
     this.t += dt;
-    while (this.detached.length && this.t - this.detached[0].at >= .83) this.detached.shift();
-    if (this.arrival && (this.arrival.progress += dt / (this.inheriting ? 2.55 : 1.94)) >= 1) this.arrival = undefined;
+    if (this.arrival && (this.arrival.progress += dt / 2.55) >= 1) this.arrival = undefined;
     this.time += dt;
     this.real += realDt;
     // 一帧可包含多次战斗更新。所有新粒子和接触痕迹都从命中那一步开始计时。
@@ -424,7 +455,7 @@ export class World implements G {
     if (this.input.pressed('focus') && !this.challengeState && !this.trial) this.combos.record('focus');
 
     const oldWeapon = p.weapon;
-    this.skills.beginFrame(realDt);
+    this.skills.beginFrame(realDt, !this.rules.bare);
     p.update(realDt, dt);
     this.roll.update(realDt);
     this.skills.update(realDt, dt);
@@ -454,19 +485,13 @@ export class World implements G {
 
     if (p.weapon !== oldWeapon) this.combos.record('weaponChange', p.weapon);
     this.brush.update(realDt);
-    if (!this.stageSealed) this.moves.update(realDt, dt);
+    if (!this.stageSealed && !this.rules.bare) this.moves.update(realDt, dt);
     if (!this.trial && !this.stageSealed) this.companions.update(dt);
     this.combos.update(dt);
     this.rank = clamp((this.stageIndex - 1) * 0.3 + (p.power - 1) / 7 * 0.25, 0, 1) * this.diff.rank;
 
     // 协程（关卡脚本 + 敌人 AI）
     this.root.tick();
-    const morph = this.bossE?.data.metamorph;
-    if (morph) {
-      // 鲲与鹏交班时共用同一副甲壳，计时连续，入水与第一下振翅各响一次。
-      tideBeat(this, morph.kun.data.tideAt ?? 0, morph.elapsed);
-      morph.kun.data.tideAt = morph.elapsed;
-    }
     this.bridge?.animate(dt);
 
     // 敌人更新 + 原地压缩
@@ -477,7 +502,7 @@ export class World implements G {
       const e = this.enemies[i];
       if (!e.dead) {
         e.age += dt;
-        if (this.nine && e.def.sprite.startsWith('guard_')) stepSpirit(e,dt);
+        if (e.def.sprite.startsWith('guard_')) stepSpirit(e,dt);
         if (e.flash > 0) e.flash = Math.max(0, e.flash - realDt * 8);
         if (e.hitShake > 0.04) e.hitShake *= shakeDecay; else e.hitShake = 0;
         if (e.squash > 0.002) e.squash *= squashDecay; else e.squash = 0;
@@ -507,14 +532,16 @@ export class World implements G {
       else this.enemies[eW++] = e;
     }
     this.enemies.length = eW;
+    this.flags?.update();
 
+    this.bullets.aim.x = p.x;
+    this.bullets.aim.y = p.y;
     this.bullets.tick(dt);
     this.skills.intercept();
     this.updateLasers(dt);
     this.moves.interceptCounter();
     if (!this.trial) this.riposte.update(dt);
     this.bridge?.tick(dt);
-    this.shop.interceptWard();
     if (!this.trial) this.collide(realDt);
     if (p.deathbombT > 0) return;
 
@@ -616,6 +643,12 @@ export class World implements G {
     this.player.onFatalHit(this.impacts);
   }
 
+  /** 这个位置会不会撞上敌机。later 是往后看多少秒，按敌机现在的速度推算。 */
+  bodyAt(x: number, y: number, r: number, later = 0): boolean {
+    return this.enemies.some(e => !e.dead && !e.def.ground && !e.def.noCollide && e.sealed <= 0 && this.targetable(e)
+      && (this.hitCircles(e, x, y, r, .55) || this.hitCircles(e, x - e.vx * later, y - e.vy * later, r, .55)));
+  }
+
   /** 命中判定 = 碰撞圆 或 精灵遮罩。 */
   hitShape(e: Enemy, x: number, y: number, r: number): boolean {
     return this.hitCircles(e, x, y, r) || this.hitMask(e, x, y, r);
@@ -651,19 +684,6 @@ export class World implements G {
 
   // 甲面可能比眼睛低一百多像素，交换生成顺序也会先撞甲。只在本轮会碰到甲时
   // 看飞行方向是否对准眼睛。弹仍要飞到眼前，有偏转、目标移动或部件破裂就重判。
-  private headsForPart(parts: readonly Enemy[], px: number, py: number, dx: number, dy: number, r: number) {
-    const length2 = dx * dx + dy * dy;
-    for (const n of parts) {
-      if (n.dead || n.data.decorative) continue;
-      const x = n.x - px, y = n.y - py;
-      const radius = n.radius * Math.max(Math.abs(n.scaleX), Math.abs(n.scaleY)) + r;
-      if (x * dx + y * dy > 0
-        ? (x * dy - y * dx) ** 2 < radius * radius * length2
-        : x * x + y * y < radius * radius) return true;
-    }
-    return false;
-  }
-
   /**
    * 玩家子弹命中检测（点或线段扫掠 px,py→x,y）：
    * 先对敌机做 AABB + 外接圆投影粗筛（99% 直接跳过），仅命中的交点区间精细采样。
@@ -681,7 +701,6 @@ export class World implements G {
       if (e.x + ext < minX || e.x - ext > maxX || e.y + ext < minY || e.y - ext > maxY) continue;
       if (e.y <= -ext || e.y >= PLAY_H + ext || e.x <= -ext || e.x >= PLAY_W + ext) continue;
       if (this.hitSegment(e, px, py, x, y, r, ext)) {
-        if (e.shotWindows && this.headsForPart(e.shotWindows, px, py, x-px, y-py, r)) continue;
         if (!best || (best.def.ground && !e.def.ground)) {
           best = e;
           bestX = this.hitX;
@@ -801,19 +820,15 @@ export class World implements G {
     const primary = source === 'red' || source === 'blue' || source === 'purple';
     const weak = e.data.weakWeapon === source ? (e.def.weakScale ?? 1.35) : 1;
     const actual = amount * this.progression.primaryScale(source) * armor * weak * (primary ? this.companions.weaknessBonus(e) : 1);
-    // 龙身跟本体共用血量。名签等独立目标按各自实扣记账，不能等到下一帧汇总。
+    // 龙身跟本体共用血量。
     const owner = e.data.paperOwner;
-    const pool = owner && !owner.data.combatTargets?.includes(e) ? owner : e;
+    const pool = owner ?? e;
     const before = pool.hp;
     // 部件自己结算时可报回这一击的实扣，途中触发的机关伤害由它另行记账。
     const own: number | undefined = e.data.applyDamage?.(actual, source, x, y, kind);
     if (!e.data.applyDamage) e.hp -= actual;
     const paid = own ?? Math.max(0, before - Math.max(0, pool.hp));
-    if (pool === this.bossE) {
-      this.journal.hit(kind, paid);
-    } else if (this.bossE?.data.combatTargets || (e.parent && e.data.bodyPhase)) {
-      this.journal.hitPart(e, kind, paid);
-    }
+    if (pool === this.bossE) this.journal.hit(kind, paid);
     if (primary) this.lastWeaponTarget = e;
     e.lastDamageSource = source;
     // 同一束光穿过多节龙身时只在实扣的接触处喷出火星。
@@ -851,12 +866,6 @@ export class World implements G {
   /** 击破（有分数、爆炸、掉落）。 */
   kill(e: Enemy): void {
     if (e.dead) return;
-    if (e.parent?.def.boss && !e.parent.dead && !this.brush.reducedMotion) {
-      switch(e.def.sprite) {
-        case 'b_sparrow_wing': case 'b_peng_wing': case 'b_kun_fin': case 'm_leigong_hammer':
-          this.detached.push({part:e,at:this.t,side:e.x<e.parent.x ? -1:1});
-      }
-    }
     e.dead = true;
     this.enemyById.delete(e.id);
     e.scope.cancel();
@@ -894,9 +903,8 @@ export class World implements G {
     }
     const drops = e.def.drops ? (Array.isArray(e.def.drops) ? e.def.drops : [e.def.drops]) : [];
     for (let i = 0; i < drops.length; i++) this.drop(drops[i], e.x + this.rng.range(-20, 20), e.y + this.rng.range(-20, 20));
-    const parent = e.parent, before = parent?.hp ?? 0;
     try { e.def.onDeath?.(e, this); } catch (err) { console.error(err); }
-    if (parent && parent === this.bossE && parent.hp < before) this.journal.breakPart(e,before - parent.hp);
+    this.traits?.killed(e);
   }
 
   /** 静默移除（离场或父体消失）。 */
@@ -930,8 +938,8 @@ export class World implements G {
   addScore(n: number): void {
     if (this.returnTrip) return;
     this.score += Math.floor(n);
-    if (this.ranked && !this.race && !this.nine && !this.testOptions && this.score > this.hiScore) this.hiScore = this.score;
-    while (this.extendIdx < EXTENDS.length && this.score >= EXTENDS[this.extendIdx]) {
+    if (this.ranked && this.rules.record && this.score > this.hiScore) this.hiScore = this.score;
+    while (!this.rules.bare && this.extendIdx < EXTENDS.length && this.score >= EXTENDS[this.extendIdx]) {
       this.extendIdx++;
       this.player.lives++;
       this.audio.sfx('extend');
@@ -1038,25 +1046,22 @@ export class World implements G {
   // ================================================================ 绘制
 
   draw(): void {
-    const r = this.r;
+    const r = this.r, { carry } = r;
+    carry.match('boss');
     // 相同战斗时间反复绘制，不再注入封印火星和激光光斑。
     const emitParticles = r.lastFrameTime !== this.time;
     const enemies = this.enemies;
     // 先画掩体，再从龙尾画到龙首与钩爪。官印和名签最前，碰撞与瞄准沿用原骨架。
     const dragon = this.bossE?.data.paperBattle;
-    // 掉落物置于活动关节之后，和伤害、掉落、瞄准完全分离。断下的部件只保留不到一秒。
-    for (const {part,at,side} of this.detached) {
-      const age=this.t-at;
-      const alpha=part.alpha*Math.min(1,(.83-age)/.49);
-      const sx=part.scaleX*(part.mirror ? -1 : 1);
-      r.relief.pose(part.x,part.y,part.angle,sx,part.tint,alpha,Math.max(0,.64-4*age),0,part.scaleY);
-      r.relief.detach(age,side,part.id,()=>bossParts[part.def.sprite](r.relief,part,1,at));
-    }
     if (dragon) drawDragonRig(r,dragon,this.arrival?.progress ?? 0);
+    const actor = this.actor;
+    actor?.draw(r);
+    this.flags?.under(r);
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       if (e.dead) continue;
       // 受击微震 + 弹性挤压仅用于视觉提交，绝不影响逻辑坐标
+      carry.follow(e, e.id, e.x, e.y, e.angle);
       const sq = e.squash;
       const sx = e.scaleX * (1 + sq * 0.65) * (e.mirror ? -1 : 1);
       const sy = e.scaleY * (1 - sq * 0.5);
@@ -1066,18 +1071,16 @@ export class World implements G {
       const sealed = e.sealed > 0;
       const glow = e.glow * (sealed ? 0.3 : 1);
       const cr = e.tint[0] * (sealed ? 1.3 : 1), cg = e.tint[1] * (sealed ? 0.35 : 1), cb = e.tint[2] * (sealed ? 0.3 : 1);
-      if (this.nine && e.def.sprite.startsWith('guard_')) {
+      if (e.def.sprite.startsWith('guard_')) {
         drawSpirit(r,e,ex,ey,sx,sy,cr,cg,cb,glow,this.brush.reducedMotion);
+      } else if (e.data.staged) {
+        // 由首领自己画，这里只留伤痕。
       } else if (e.def.ground) {
         if (dragon && e.data.paperCover) continue; // 浮岛和悬桥由纸龙场景绘制，断口跟随碰撞。
         r.ground.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
       } else if (!dragon || (e!==dragon.head && e!==dragon.tail && e.def.sprite!=='pd-body' && e.def.sprite!=='pd-claw')) {
         r.shadows.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
-        const shape = bossParts[e.def.sprite];
-        if (shape) {
-          r.relief.pose(ex,ey,e.angle,sx,[cr,cg,cb],e.alpha,e.flash*.6,0,sy,glow*1.75);
-          shape(r.relief,e,this.brush.reducedMotion ? .25 : 1,this.t);
-        } else r.air.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
+        r.air.push(e.info, ex, ey, e.angle, sx, sy, e.frame, e.flash, glow, cr, cg, cb, e.alpha, e.def.deform);
       }
       this.fx.drawDamage(e,this.t);
       if (e.data.weakWeapon || e.data.weakLabel) {
@@ -1101,10 +1104,12 @@ export class World implements G {
           2.2, 0.3, 0.1, 1, 2.2, 0.3, 0.1, PK.Ember);
       }
     }
+    if (this.flags) { carry.match('flags'); this.flags.over(r); }
     const items = this.items.list;
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       const gold = it.kind === 'gold';
+      carry.follow(it, 0, it.x, it.y);
       if (it.reeled) {
         const k = Math.min(.065, 65 / Math.max(1, Math.hypot(it.vx, it.vy)));
         r.ribbonMid.line(it.x - k * it.vx, it.y - k * it.vy, it.x, it.y, 5, RS.Calligraphy, .38, 1.7, 1.28, .8);
@@ -1119,10 +1124,13 @@ export class World implements G {
     else { sl[0] = 1.0; sl[1] = 0.42; sl[2] = 0.28; }
 
     // 传招要从爆烟里穿出来，经过自机时留在机身下面。敌弹仍画在最上层。
+    carry.match('gifts');
     this.progression.draw(r);
     this.roll.draw();
+    carry.match('skills');
     this.skills.draw();
     this.player.draw(r, this.real);
+    carry.match('squad');
     this.paperDecoy.draw(r);
     if (!this.trial && !this.stageSealed) this.companions.draw(r, this.real);
     if (!this.stageSealed) this.moves.draw();
@@ -1130,13 +1138,15 @@ export class World implements G {
     const bl = this.bullets.list;
     for (let i = 0; i < bl.length; i++) {
       const b = bl[i];
-      B.add(b.x, b.y, b.angle, b.size, b.shape, b.r, b.g, b.b, b.age, 1, b.seed,
+      carry.follow(b, b.flightId, b.x, b.y, b.angle);
+      B.add(b.x, b.y, b.angle, b.size * (b.splits ? 1.5 : b.bends ? 1.25 : 1), b.shape, b.r, b.g, b.b, b.age, b.look, b.seed,
         b.speed, b.radius, b.hard, b.warning ? (b.delay-b.age)/b.delay : undefined);
     }
     // 无敌演出期间保留敌方光束的方向，避免白芯遮住神兽。收招前恢复全亮以便预判。
     const cast = this.mantra.cast;
     const laserAlpha = cast ? 1 - .94 * clamp(Math.min(cast.age / .22, this.player.bombT / .55), 0, 1)
       : 1 - .77 * this.paperDecoy.shielding;
+    carry.match('lasers');
     for (let i = 0; i < this.lasers.length; i++) {
       const l = this.lasers[i];
       const c = LASER_COL[l.o.color ?? 'magenta'];
@@ -1159,12 +1169,14 @@ export class World implements G {
         }
       }
     }
-    if (this.bossE?.data.metamorph) turningTide(r.ribbonMid, this.bossE.data.metamorph.elapsed);
+    carry.match('stage');
     this.race?.draw();
     this.bridge?.draw();
     this.mantra.draw();
     this.riposte.draw(r);
     this.grazeBurst.draw(r);
+    carry.match('front');
+    actor?.front?.(r);
     this.brush.draw(r, this.real);
     for (let fi = 0; fi < this.forces.length; fi++) {
       const f = this.forces[fi];
@@ -1178,56 +1190,52 @@ export class World implements G {
         r.ribbonMid.line(x, y, x + dx * 22, y + dy * 22, 2, RS.Glow, 0.12, 0.7, 0.65, 0.45);
       }
     }
+    feedWater(r, this.player, enemies, !this.bossE?.data.actor);
+    carry.still();
+    const n = this.nib;
+    n[0] = r.ribbonTop.count; n[1] = r.ribbonTop.beamCount; n[2] = r.top.count; n[3] = r.bullets.count;
+    this.brush.drawNib(r, this.real);
+  }
+
+  private readonly nib = [0, 0, 0, 0];
+  readonly lead = new FlightLead(this);
+  /** 高刷屏：战场推到两步之间的 phase 处（0～1），自机和笔尖按此刻的输入走。dt 是离上次画过了多久。 */
+  carryTo(phase: number, dt: number): void {
+    const { r, lead, nib: n } = this;
+    lead.update(phase, dt);
+    r.carry.push(this.moves.hitstopRemaining > 0 || this.player.deathbombT > 0 ? 0 : phase, lead.x, lead.y);
+    r.leichi?.nudge(lead.x, lead.y);
+    if (!this.brush.active) return;
+    r.ribbonTop.count = n[0]; r.ribbonTop.beamCount = n[1]; r.top.count = n[2]; r.bullets.count = n[3];
+    this.brush.drawNib(r, this.real, phase / 60, lead.axis);
   }
 
   private bossHud(): HudState['boss'] {
     const b = this.bossE;
     if (!b || b.dead || b.hp <= 0 || this.trial) return null;
-    const active = this.bossPhaseLimit > 0;
-    // 登场、换招、封印与退场没有可打的阶段。停火后未拆完的机关仍属原阶段。
-    if (!active && !b.data.objective) return null;
+    // 登场、换招与退场没有可打的阶段。
+    if (this.bossPhaseLimit <= 0) return null;
     // 首领战的机关指令集中在血条旁。弹道里只画路径、锁扣和最后三秒的计时环。
     let hint = b.data.hudHint ?? b.data.weakLabel;
     if (b.data.tell?.kind==='sun' && this.grazeBurst.feathers===3) {
       hint='三羽已齐，等日蚀再用';
-    } else if (active && b.def.sprite === 'b_sparrow_body' && b.data.phase === 1 && b.data.shotArmor < 1 &&
-        this.player.weapon === 'purple' && THUNDER_N[this.player.power - 1] > 1) {
-      // 收甲时后排常只能锁到一个目标。换色、收翼或断翼后，仍显示本来的破招提示。
-      hint = this.player.y > 820 ? '前飞到中场，松开集中'
-        : this.player.focus ? '松开集中，连雷断翼' : '连雷断翼，收翼打红心';
-    } else if (this.stageIndex === 3 || this.stageIndex === 4) {
-      const cue = this.enemies.find(e => !e.dead && (e.data.cue === 'arrayEye' ||
-        (e.data.cue === 'lightning' && e.data.linkTo != null)));
-      if (cue?.data.cue === 'arrayEye') {
-        if (cue.invulnerable) hint = '飞过金线，解锁' + cue.data.weakLabel;
-        else if (active && this.t - cue.data.openedAt < 1.5) hint = cue.data.openHint;
-      } else if (cue) {
-        const target = this.enemies.find(e => e.id === cue.data.linkTo);
-        const part = target?.data.bodyPhase === 'fin' ? '鱼鳍' : '鼓心';
-        hint = cue.data.weakWeapon === 'red' ? '横移出红线，等雷落' : '飞入青线，或射' + part;
-      }
-    } else if (this.stageIndex === 2 && this.enemies.some(e => !e.dead && e.data.braces && e.data.weakWeapon === 'blue')) {
-      hint = '松手放船';
     }
-    const tide=b.data.tide;
-    if (tide?.mode==='incoming') hint=tide.progress>0 ? '保持位置，等浪回头' : '停进船后金环';
     return {
       name: b.def.boss?.name ?? b.def.name ?? '',
       hp: b.hpFrac,
-      progress: tide?.progress ?? b.data.offer?.progress,
-      phasesLeft: this.bossPhases + (active ? 0 : 1),
-      timerKind: tide ? 'tide' : this.nine ? 'offer' : b.data.objective ? 'objective' : b.data.offer ? 'offer' : 'survive',
-      timer: tide ? tide.remaining : active ? this.bossPhaseLimit - this.bossPhaseT : undefined,
-      hint: tide ? hint : this.brush.counterHint(b,hint) ?? hint,
+      phasesLeft: this.bossPhases,
+      timerKind: this.nine ? 'offer' : 'survive',
+      timer: this.bossPhaseLimit - this.bossPhaseT,
+      hint: b.data.actor ? undefined : hint,
     };
   }
 
   hud(fps: number): HudState {
     const p = this.player;
-    const guard = this.moves.guardOpportunity;
+    const guard = OPS.on || this.rules.bare ? undefined : this.moves.guardOpportunity;
     const finished = this.trial && this.trial.resolved >= 0 ? this.trial : null;
     return {
-      nine: this.nine?.hud,
+      nine: this.nine?.hud, flags: this.flags,
       race: this.race ? {group:this.race.index+1, lit:this.race.lit, previous:this.race.previous[this.race.index]} : undefined,
       rescued: this.rescued, ripostes: this.riposte.count,
       rush: this.riposte.rush / 5, charge: this.riposte.charge / 12,
@@ -1240,7 +1248,7 @@ export class World implements G {
       stage: this.stageIndex, stageName: this.stageName,
       returnGoal: this.returnTrip?.visit.hint, reply: this.reply?.id,
       // 血条和画笔试炼自带阶段指令，侧栏只留战果。过桥中保留三盏灯和援助说明。
-      fieldGoal: this.nine || this.race || this.returnTrip || this.bridge || this.trial?.kind === 'bridge' ? undefined
+      fieldGoal: this.flags ? '' : this.nine || this.race || this.returnTrip || this.bridge || this.trial?.kind === 'bridge' ? undefined
         : this.bossE || this.trial || this.challengeState || this.arrival ? ''
         : fieldGoal(this.enemies, this.t),
       arrival: this.arrival,
@@ -1252,7 +1260,7 @@ export class World implements G {
         .map((s) => ({ name: s.name, kind: s.kind, role: s.role, active: s.active, count: s.count, level: s.level, xp: s.xp })),
       passives: this.progression.passiveHud(),
       casting: this.mantra.cast?.color,
-      lane: this.chapterPath.lane, skySeal: this.chapterPath.skySeal, brokenWings: this.chapterPath.brokenWings,
+      lane: this.chapterPath.lane,
       riverSeals: this.chapterPath.riverSeals,
       deathbomb: p.deathbombT / p.deathbombWindow,
       paperDecoy: this.paperDecoy.state,
@@ -1265,7 +1273,7 @@ export class World implements G {
       inkScore: this.inkScore.levels,
       skills: this.skills.slots(),
       rollCharges: this.roll.charges,
-      guardInRange: !!guard, guardRefund: guard === 'refund', activeMoves: this.moves.hud,
+      guardInRange: !!guard, guardRefund: guard === 'refund', activeMoves: OPS.on ? undefined : this.moves.hud,
       combo: this.combos.lastTimer > 0 ? this.combos.lastName : '',
     };
   }
@@ -1288,6 +1296,7 @@ export class World implements G {
     if (!def.boss && e.data.contentRole === 'normal') { this.contentStats.bodies++; this.contentStats.types.add(def.name ?? def.sprite); }
     this.scaleHp(e);
     if (def.ai) e.run(def.ai(e, this));
+    this.traits?.spawned(e);
     return e;
   }
 
@@ -1343,8 +1352,13 @@ export class World implements G {
     return b;
   }
 
+  private launch(b: Bullet): Bullet {
+    this.traits?.shot(b);
+    return this.atMuzzle(b);
+  }
+
   shoot(x: number, y: number, angle: number, speed: number, style?: BulletStyle): Bullet {
-    return this.atMuzzle(this.bullets.spawn(x, y, angle, speed * this.diff.speed, style));
+    return this.launch(this.bullets.spawn(x, y, angle, speed * this.diff.speed, style));
   }
 
   fan(x: number, y: number, angle: number, count: number, spread: number, speed: number, style?: BulletStyle): Bullet[] {
@@ -1353,7 +1367,7 @@ export class World implements G {
     speed *= this.diff.speed;
     for (let i = 0; i < count; i++) {
       const a = count === 1 ? angle : angle - spread * 0.5 + (spread * i) / (count - 1);
-      out.push(this.atMuzzle(this.bullets.spawn(x, y, a, speed, style)));
+      out.push(this.launch(this.bullets.spawn(x, y, a, speed, style)));
     }
     return out;
   }
@@ -1362,7 +1376,7 @@ export class World implements G {
     const out: Bullet[] = [];
     count = Math.max(1, Math.round(count * this.diff.count));
     speed *= this.diff.speed;
-    for (let i = 0; i < count; i++) out.push(this.atMuzzle(this.bullets.spawn(x, y, offset + (i / count) * 6.2831853, speed, style)));
+    for (let i = 0; i < count; i++) out.push(this.launch(this.bullets.spawn(x, y, offset + (i / count) * 6.2831853, speed, style)));
     return out;
   }
 
@@ -1376,7 +1390,7 @@ export class World implements G {
     });
     l.o.warn *= this.diff.warn;
     this.lasers.push(l);
-    this.audio.sfx('laser_charge', { vol: 0.6, pan: clamp((x / PLAY_W) * 2 - 1, -0.7, 0.7) });
+    this.audio.sfx('laser_charge', { vol: 0.6, lead: l.o.warn, pan: clamp((x / PLAY_W) * 2 - 1, -0.7, 0.7) });
     return l;
   }
 
@@ -1405,6 +1419,7 @@ export class World implements G {
   bulletCount(): number { return this.bullets.list.length; }
 
   drop(kind: ItemKind, x: number, y: number): void {
+    if (this.rules.bare && kind !== 'ink') return;
     this.items.spawn(kind, clamp(x, 30, PLAY_W - 30), y);
   }
 
@@ -1424,8 +1439,10 @@ export class World implements G {
   music(id: MusicId | null, fade?: number): void { this.audio.music(id, fade); }
   sfx(id: Sfx, opts?: SoundOptions): void { this.audio.sfx(id, opts); }
   card(title: string, subtitle: string): void { this.ui.stageCard(this.stageIndex, title, subtitle); }
-  caption(speaker: string, text: string, duration = 3.5): void { this.ui.caption(speaker, text, duration); }
-  say(actor: string | DialogueActor, expression: string, text: string, duration = 4): void { if (!this.reply) this.ui.say(actor, expression, text, duration); }
+  caption(speaker: string, text: string, duration = 3.5): void { this.ui.caption(speaker, text, duration); this.murmur(speaker, text); }
+  say(actor: string | DialogueActor, expression: string, text: string, duration = 4): void { if (!this.reply) { this.ui.say(actor, expression, text, duration); this.murmur(typeof actor === 'string' ? actor : actor.name, text); } }
+  /** 字幕出来时说话的人哼一声。 */
+  private murmur(speaker: string, text: string): void { const id = murmur(speaker, text); if (id) this.audio.sfx(id); }
 
   *growthChoice(slot: number): Co {
     if (!this.progression.claimChoice(this.stageIndex, slot)) return;
@@ -1467,22 +1484,6 @@ export class World implements G {
     return yield* this.playTrial(rescueTrial(kind));
   }
 
-  *sealTarget(target: Enemy, title: string, hint: string): Generator<unknown, boolean, unknown> {
-    const finale = this.stageIndex === 1 ? 'wings' : this.stageIndex === 2 ? 'names' : 'sky';
-    const scene = new InkTrial('boss', title, hint, target, finale);
-    const ok = yield* this.playTrial(scene);
-    if (ok && !scene.assisted && scene.stroke.length) {
-      // 最多存 96 点，均匀取样保留首尾。复练与回援使用开局快照的副本。
-      const n = scene.stroke.length / 2, count = Math.min(n, 96), signed: number[] = [];
-      for (let i = 0; i < count; i++) {
-        const j = 2 * Math.round(i * (n - 1) / Math.max(1, count - 1));
-        signed.push(Math.round(scene.stroke[j]), Math.round(scene.stroke[j + 1]));
-      }
-      this.signatures[Math.min(2, this.stageIndex - 1)] = signed;
-    }
-    return ok;
-  }
-
   private prepareInk(): void {
     this.clearThreats(false);
     this.brush.clear();
@@ -1513,25 +1514,16 @@ export class World implements G {
     }
     try {
       while (scene.resolved < 0) {
-        if (scene.target && scene.idle >= 15 && !this.brush.active) {
-          this.contentStats.failures++;
-          this.sfx('counter_fail');
-          return false;
-        }
         yield;
       }
       if (!scene.assisted) {
         this.contentStats.successes++;
-        // 终幕核心免疫伤害，画笔的普通圈封统计会跳过它。
-        if (scene.target) this.brush.sealed++;
         this.addScore(scene.kind === 'bridge' ? 10000 : 2500);
       }
       const duration = scene.kind === 'bridge' ? 7.5 : scene.kind === 'cut' ? 1.55 : 1.35;
       while (scene.resolved < duration) yield;
       this.player.invuln = Math.max(1, this.player.invuln);
-      const success = !scene.assisted || this.debugAuto;
-      if (success && scene.kind === 'boss') this.stageSealed = true;
-      return success;
+      return !scene.assisted || this.debugAuto;
     } finally {
       this.trial = null;
       this.brush.cancel();
@@ -1582,15 +1574,9 @@ export class World implements G {
     // 指定后半招式的演武直接入阵，避免每次重练都重复首招提示。
     if (opts.warning !== false && (opts.startPhase ?? 1) === 1) {
       if (opts.music !== false) this.audio.music(null, 1);
-      const id = this.currentCheckpoint;
-      if (id === 'SPARROW' || id === 'MIRAGE' || id === 'KUN') {
-        this.clearBullets(false);
-        this.arrival = {id, progress:0};
-      } else this.ui.warning(info.name, opts.subtitle ?? '');
+      this.ui.warning(info.name, opts.subtitle ?? '');
       this.audio.sfx('warning');
-      if (id === 'SPARROW') this.audio.sfx('boss:tongque');
-      // 首领下降的前半秒和收卷重合，抵达战位前能看清部件。
-      yield* wait(this.arrival ? 1.14 : 2.4);
+      yield* wait(2.4);
     }
     if (opts.music !== false) this.audio.music(info.music ?? 'boss', 0.5);
     const e = this.spawn({ ...def, ai: undefined }, x, y);
@@ -1640,22 +1626,13 @@ export class World implements G {
       while (this.inheriting) yield;
       return;
     }
-    if (e.data.writ) {
+    const actor: BossActor | undefined = e.data.actor;
+    if (actor?.farewell) {
       this.brush.interrupt();
-      while (this.mantra.cast) yield;
-      this.rewardBoss(e);
-      yield* deliverWrit(this,e,e.data.writ);
-      this.remove(e);
-      return;
-    }
-    const departure = e.def.boss?.departure;
-    if (departure) {
-      // 落印救回的守护者保留原位奖励。尾翎、眼睛等装饰随本体离场，不触发击破连锁。
       this.forces.length = 0;
-      // 接翼本身已有救援分，六轮全靠拖过时限不会再记击杀、掉落和首领分。
-      if (departure !== 'flight' || e.data.brokePhase) this.rewardBoss(e);
-      else this.ui.popup(e.x, e.y + 90, '接翼护送', 'chain');
-      yield* returnGuardian(this, e, departure);
+      while (this.mantra.cast) yield;
+      if (e.data.brokePhase) this.rewardBoss(e);
+      yield* actor.farewell(!!e.data.brokePhase);
       this.remove(e);
       return;
     }
@@ -1697,7 +1674,7 @@ export class World implements G {
 
   private rewardBoss(e: Enemy) {
     // 主线每名首领只结一次墨谱。仅靠拖时间、重打演武或回援都不会重复养成。
-    if (e.data.brokePhase && !this.testOptions && !this.nine && !this.returnTrip) {
+    if (e.data.brokePhase && this.rules.inkScore) {
       this.progression.grant('bomb', 12);
       const bossName = e.def.boss?.name ?? e.def.name ?? '';
       if (this.inkScore.award(bossName)) {
@@ -1720,27 +1697,27 @@ export class World implements G {
     if (e.dead) return false;
     e.data.phaseCursor = (e.data.phaseCursor ?? 0) + 1;
     e.data.phase = e.data.phaseCursor;
-    e.maxHp = e.hp = Math.max(1, Math.round(opts.hp * this.diff.hp));
+    e.maxHp = e.hp = Math.max(1, Math.round(opts.hp * this.diff.hp * bossHp(this.diffId)));
     e.phaseLock = true;
     this.bossPhaseT = 0;
     this.bossPhaseLimit = opts.time ?? 60;
-    if (opts.name && !e.data.paperBattle) this.ui.caption('', opts.name, 2.5);
+    if (opts.name && !e.data.paperBattle && !e.data.actor) this.ui.caption('', opts.name, 2.5);
     this.journal.open(e, opts.name ?? '');
     const scope = new Scope(e.scope);
     scope.run(body());
-    // HUD 与阶段只用这一只战斗时钟，换招等待和停火补救不再继续走秒。
+    // HUD 与阶段只用这一只战斗时钟，换招等待不走秒。
     while (!e.dead && e.hp > 0 && this.bossPhaseT < this.bossPhaseLimit) {
       yield;
       this.bossPhaseT += Clock.dt;
     }
-    this.journal.close(e.hp > 0 ? 'survived' : e.data.objective ? 'cut' : 'broken');
+    this.journal.close(e.hp > 0 ? 'survived' : 'broken');
     this.bossPhaseLimit = 0;
     scope.cancel();
     this.fx.clearCharges();
     this.forces.length = 0;
     const broken = e.hp <= 0;
     this.bossPhases = Math.max(0, this.bossPhases - 1);
-    // 蜃的激光跟随壳下铜锁。连同挂在二级部件上的预警一起收走。
+    // 连同挂在二级部件上的激光预警一起收走。
     for (const l of this.lasers) {
       for (let owner = l.o.follow ?? null; owner; owner = owner.parent) {
         if (owner === e) { l.kill(); break; }
@@ -1748,15 +1725,16 @@ export class World implements G {
     }
     this.clearBullets(broken);
     if (broken) {
-      if (!e.data.offer) e.data.brokePhase = true;
+      e.data.brokePhase = true;
       this.player.ink = Math.min(1, this.player.ink + .3);
       this.addScore(15000);
       this.ui.popup(e.x, e.y + 88, '击破 +15,000', 'chain');
-    } else if (!e.data.offer && !e.data.paperBattle) {
-      this.ui.popup(e.x, e.y + 88, e.data.objective ? '敌方停火' : '撑过攻势', 'info');
+    } else if (!e.data.paperBattle && !e.data.actor) {
+      this.ui.popup(e.x, e.y + 88, '撑过攻势', 'info');
     }
     if (this.bossPhases > 0 && broken) {
       if(e.data.paperBattle) e.data.paperBattle.loosen();
+      else if(e.data.actor?.loosen) e.data.actor.loosen();
       else {
         this.audio.sfx('boss_phase');
         this.fx.explosion(e.x, e.y, 'l');

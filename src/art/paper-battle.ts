@@ -6,7 +6,6 @@ import { EYES, type PaperBattle } from '../stages/paper-battle';
 import { crossesChain } from '../stages/paper-harbor';
 import { drawCloudShip } from './paper-escort';
 import { drawPaperWake } from './paper-wake';
-import type { CloudEscort } from '../stages/stage1_boss';
 
 type Ctx = CanvasRenderingContext2D;
 const amber = '#ffda7c', danger = '#ff8059', ivory = '#fff5d2', mint = '#85ffe4', ink = '#291b1e';
@@ -205,12 +204,10 @@ function paperDragon(c:Ctx,w:World,b:PaperBattle) {
 
 export function drawPaperBattle(c:Ctx,w:World,e:Enemy) {
   const b:PaperBattle|undefined = e.data.paperBattle;
-  const escort:CloudEscort|undefined = e.data.cloudEscort;
   const post = w.r.post, zoom = post.zoom + post.inkMode*.028;
   c.save();
   c.translate(450,600); c.scale(zoom,zoom); c.translate(-450-post.shake[0],-600-post.shake[1]);
   if (b) paperDragon(c,w,b);
-  else if (escort) drawCloudShip(c,w,e,escort.ship.armor,escort.ship.release==='swift',escort);
   // 同一帧把覆盖机心与敌弹的笔迹让开。
   c.globalCompositeOperation='destination-out';
   c.fillStyle='#000'; c.beginPath();

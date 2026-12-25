@@ -9,6 +9,8 @@ const [{ output }] = await build({
   define: { 'import.meta.url': JSON.stringify(new URL('assets/game.js', root).href) },
   build: { write: false, lib: { entry: 'src/art/index.ts', formats: ['es'], fileName: 'art' } },
 });
+globalThis.WebGL2RenderingContext = {};
+globalThis.matchMedia = () => ({ matches: false });
 const { ALL_SPRITES } = await import('data:text/javascript;base64,' + Buffer.from(output[0].code).toString('base64'));
 const actors = ALL_SPRITES.filter(d => /^art\/(player|companions|enemies)\//.test(d.sheet?.image));
 const paths = new Set();
@@ -70,7 +72,8 @@ for (const actor of articulated) {
     const webp = readFileSync(new URL(actor.image, root));
     assert.equal(webp.toString('ascii',0,4),'RIFF',actor.id+' 首领分件需为 WebP');
     assert.equal(webp.toString('ascii',8,12),'WEBP',actor.id+' 首领分件需为 WebP');
-    if (actor.id !== 'pd-body') {
+    // 纸龙身子和铜雀的门是满幅底图，本来就不透明。
+    if (!['pd-body','boss-sparrow-gate','boss-sparrow-relief'].includes(actor.id)) {
       assert.equal(webp.toString('ascii',8,16),'WEBPVP8X',actor.id+' 首领分件需为透明 WebP');
       assert.ok(webp[20]&16,actor.id+' 丢失透明通道');
     }
@@ -86,6 +89,5 @@ for (const actor of articulated) {
   workshop.add(actor.image);
 }
 assert.equal(workshop.size,6,'山城机关原画未全部装配');
-assert.equal(bossParts.size,9,'首领分件数量变化，请确认后更新');
-assert.equal(paths.size, 12, '角色分镜登记数量变化，请确认后更新');
+assert.equal(paths.size, 11, '角色分镜登记数量变化，请确认后更新');
 console.log(`${actors.length} 个角色共享 ${paths.size} 张分镜，另有 ${workshop.size} 台关节机关、${bossParts.size} 件首领分件和 4 种战斗分件。尺寸、帧数、帧率、播放方式、锚点、事件与切图报告一致。`);

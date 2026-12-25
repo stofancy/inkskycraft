@@ -5,7 +5,7 @@ import { FS_TRI_VS, Program, fullscreen, type GL } from './util';
 
 /** 三色招式：0 朱、1 青、2 紫。字形遮罩、招式名、边光色、暗底色。 */
 import { SPELL_THEMES, brushPath, portraits } from '../art/mantra';
-import { publicURL } from '../core/assets';
+import { bitmap, image } from '../core/preload';
 
 /** 立绘笔触的位置：中心线、半高、招式名所在的横向范围。 */
 export const STROKE = { cy: 400, half: 92, titleX0: 470, titleX1: 892, faceX: 250 };
@@ -215,15 +215,9 @@ export class SpellLayer {
   }
 
   private async load(): Promise<void> {
-    const decode = async (path: string) => {
-      const img = new Image();
-      img.src = publicURL(path);
-      await img.decode();
-      return img;
-    };
-    const portraitsReady = Promise.all(portraits.map(decode));
+    const portraitsReady = Promise.all(portraits.map(path => bitmap(path, 'premultiply')));
     const masks = SPELL_THEMES.map(async (th, i) => {
-      const glyphs = await Promise.all(th.files.map(name => decode(brushPath(name))));
+      const glyphs = await Promise.all(th.files.map(name => image(brushPath(name))));
       const canvas = document.createElement('canvas');
       canvas.width = 1280;
       canvas.height = 256;
@@ -240,6 +234,7 @@ export class SpellLayer {
       const tex = this.gl.createTexture()!;
       this.ultTex.push(tex);
       this.upload(tex, img);
+      img.close();
     }
   }
 
@@ -291,7 +286,6 @@ export class SpellLayer {
       this.progVig.use().set('uAmt', this.vignette);
       fullscreen(gl);
     }
-    this.vignette = 0;
   }
 
   drawGlyphs(time: number): void {
@@ -317,7 +311,6 @@ export class SpellLayer {
       .tex('uMask', this.masks[this.theme]);
     gl.bindVertexArray(this.vao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
-    this.glyphs.length = 0;
   }
 
   drawTop(time: number): void {
@@ -344,7 +337,6 @@ export class SpellLayer {
       .tex('uTitleTex', this.titleTex[this.theme]);
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    this.stroke = null;
   }
 
   clear(): void {

@@ -1,6 +1,6 @@
 {
   "name": "inksky",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
@@ -17,6 +17,7 @@
     "test:tools": "node tools/lab.mjs test unit",
     "e2e": "node tools/lab.mjs test e2e",
     "check:changed": "node tools/lab.mjs changed",
+    "audition": "node tools/audition.mjs",
     "check:gameplay": "node tools/check-gameplay.mjs",
     "release:local": "node tools/lab.mjs test release",
     "preview": "vite preview --host 127.0.0.1 --port 4173",

@@ -339,7 +339,7 @@ try {
       assert.equal(again.checkpoint, 'SPARROW');
       assert.equal(again.boss.start, 3);
       assert.deepEqual(again.options.passives, skills);
-      await page.evaluate(() => Object.assign(__game.world.player, {power:2, weapon:'red', missile:0}));
+      await page.evaluate(() => { Object.assign(__game.world.player, {power:2, weapon:'red', missile:0}); });
       await key('Escape');
       await delay(260);
       await page.click(screen + '[data-action="retry-practice"]');
@@ -450,12 +450,12 @@ try {
   await replyResult(2,'drum');
   await delay(285);
   await key('Enter');
-  await ticks(74);
-  await holdKey('ArrowUp',62);
-  await holdKey('ArrowRight',4);
+  await ticks(86);
+  await holdKey('ArrowUp',50);
+  await holdKey('ArrowRight',3);
   await shot('reply-drum');
   await ticks(30);
-  await key('ShiftLeft');
+  await key('Space');
   await ticks(85);
   await replyResult(3,'coil');
   await page.$eval(reply('coil'),el=>el.click());

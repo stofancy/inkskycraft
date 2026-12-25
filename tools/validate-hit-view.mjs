@@ -44,7 +44,7 @@ try {
       if(type==='laser'){
         const pad={connected:true,axes:[],buttons:[]};
         navigator.getGamepads=()=>[pad];
-        pad.buttons[4]={pressed:true};
+        pad.buttons[6]={pressed:true};
         g.input.poll();
         pad.buttons=[];
       }

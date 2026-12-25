@@ -32,6 +32,7 @@ const RAW = /* css */ `
   --u:1;--hu:1;font-family:var(--f);user-select:none;-webkit-user-select:none;text-rendering:optimizeLegibility}
 .ik *{box-sizing:border-box;margin:0;padding:0}
 .ik svg.defs{position:absolute;width:0;height:0}
+.rehearsal{position:absolute;inset:0;z-index:30;opacity:.004;will-change:opacity}
 
 /* 字体角色：标题书写感、正文阅读、数字整齐排列；占位家族由配置生成。 */
 .ttl,.c-t,.w-name,.ph1,.big,.stage .sm,.res .rh .n,.end h1,.wseal,.chapter-seal,.warning-seal{font-family:var(--font-title)}
@@ -158,6 +159,7 @@ const RAW = /* css */ `
 .skill-dock{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4h 6h;margin-top:4h}
 .skill-chip{display:flex;align-items:center;gap:5h;padding:3h 6h;border:1px solid #ffffff22;border-radius:3h;background:#100f0cb8;font-size:12h;color:var(--paper2);line-height:1.2}
 .skill-chip kbd{font-family:var(--font-number);font-size:11h;color:var(--gold);padding:0 3h;border:1px solid #dcb75e55;border-radius:2h}
+.skill-chip[hidden],.skill-chip kbd[hidden]{display:none}
 .skill-chip b{font-weight:600;color:var(--paper);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .skill-chip small{font-family:var(--font-number);font-size:11h;opacity:.85}
 .skill-chip.ready{border-color:#dcb75e66}
@@ -204,6 +206,12 @@ const RAW = /* css */ `
 .play{position:absolute;overflow:hidden;container-type:size}
 .play>div{position:absolute}
 .fx,.cardl,.warnl,.capl,.boss{inset:0;pointer-events:none}
+.shoutl{position:absolute;inset:0;pointer-events:none;z-index:4;overflow:hidden}
+.shout{position:absolute;left:0;right:0;top:27%;display:flex;flex-direction:column;align-items:center;gap:2u;padding:14u 0 18u;isolation:isolate;color:#fff3da;text-shadow:0 2u 6u #000,0 0 2u #000}
+.shout .ink-brush{position:absolute;inset:-34u -2% -30u;background:url('art/ui/ink-brush-v2.png') center/100% 100% no-repeat;opacity:.86;z-index:-1}
+.shout-who{font-size:23u;letter-spacing:.3em;margin-right:-.3em;color:#f3cf8a}
+.shout-text{font-family:var(--font-title);font-size:66u;font-weight:900;letter-spacing:.06em;line-height:1.15;white-space:nowrap}
+.shout-text .motion-glyph{display:inline-block}
 .scr{inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:calc(var(--u)*1px)}
 .scr.on{pointer-events:auto;}
 .scr.dim{background:radial-gradient(ellipse at center,#100c0ae0 0%,#080505f2 100%)}
@@ -237,8 +245,6 @@ const RAW = /* css */ `
 .bar b{position:absolute;inset:0;transform-origin:left;transform:scaleX(1)}
 .bar .tr{background:linear-gradient(90deg,#ffd88a,#fff2d0);opacity:.92}
 .bar .hp{background:linear-gradient(90deg,#a9241a,#f0503a 70%,#ffd0a0)}
-.boss.charging .bar .hp{background:linear-gradient(90deg,#168784,#8dffdd 63%,#ffe08c)}
-.boss.charging .bar .tr,.boss.charging .bar::after{display:none}
 .bar::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,#0000 0 calc(10% - 1px),#000a calc(10% - 1px) 10%)}
 
 
@@ -711,6 +717,7 @@ const RAW = /* css */ `
 .story-text.overflowing{overflow-y:auto;scrollbar-width:thin}
 .story-footer{display:flex;align-items:center;gap:20u;padding-top:10u;font-size:18u;color:var(--paper2)}
 .story-next{color:var(--gold);flex:1}.story-skip{font-size:16u}
+@media(pointer:coarse){.story-skip{font-size:max(14px,16u);padding:14px 16px;margin:-14px -16px}}
 .story-dialogue.memory .story-portrait{filter:sepia(.6) saturate(.45)}
 .story-dialogue.memory .story-portrait.dimmed{filter:sepia(.6) brightness(.35)}
 @keyframes story-pop{from{opacity:0;transform:translateX(-80u)}to{opacity:1;transform:none}}

@@ -1,5 +1,6 @@
 import { BREAK_TIME, deckHeight, GRIP_TIME, HAUL_TIME, porterX, type BridgeLifeline, type BridgeWarning, type PorterRetreat } from '../art/rescue-bridge';
 import { clamp, lerp, segDist2, smoothstep } from '../core/math';
+import type { BridgeInk } from '../gl/river';
 import type { Bullet } from './bullets';
 import { BridgeReturn, drawBreach, drawEmbers, drawPinions } from './bridge-return';
 import type { Enemy } from './enemy';
@@ -143,6 +144,48 @@ export class BridgeRaid {
     };
   }
 
+  /** 正在画的这一笔、或已留下的墨墙，会在弹道的哪里接住火球。提示字和画面用同一个结果。 */
+  aim(path: FirePath) {
+    const { brush, riposte } = this.w;
+    const wall = riposte.wallCrossing(path);
+    const covered = Number.isFinite(wall);
+    const preview = !covered && brush.active ? riposte.previewWall(brush.pts, path) : undefined;
+    const u = covered ? wall : typeof preview === 'object' ? preview.u : undefined;
+    return { covered, preview, meet: u === undefined ? undefined : {
+      x: lerp(path.x0, path.x, u), y: lerp(path.y0, path.y, u), covered,
+    } };
+  }
+
+  /** 横拦的示范落在剩余弹道的中点，与 Brush.penOrigin 的默认起笔处一致。 */
+  private swipe(path: FirePath): BridgeInk['guide'] {
+    const x = (path.x0 + path.x) / 2, y = (path.y0 + path.y) / 2;
+    return { x0: clamp(x - 155, 20, 880), y0: y, x1: clamp(x + 155, 20, 880), y1: y, bow: 5, quick: true };
+  }
+
+  private ink(): BridgeInk {
+    const { brush, real, mantra } = this.w, s = this.plan, a = this.attack, path = this.firePath;
+    const writing = brush.active && this.waiting, reach = (i: 0 | 1) => writing && (s.ready || s.bank === i);
+    const view: BridgeInk = {
+      real, reduced: brush.reducedMotion, lit: [reach(0), reach(1)], settled: Math.max(0, s.resolved - BUILD_TIME),
+      pen: writing ? { pts: brush.pts, ready: s.ready } : undefined,
+    };
+    if (this.waiting && !this.openingStrike && !brush.active && !mantra.cast) {
+      view.guide = { x0: BANKS[0], y0: DECK, x1: BANKS[1], y1: DECK, bow: 36, quick: false };
+    }
+    if (a && path) {
+      const aim = this.aim(path);
+      view.meet = aim.meet;
+      if (!aim.meet && !brush.active && !mantra.cast) view.guide = this.swipe(path);
+      view.fire = {
+        launchX: path.x0, launchY: path.y0, x: a.x, y: a.y, dx: a.x - a.launchX, dy: a.y - a.launchY,
+        flying: !!a.track, travelled: Math.hypot(path.x0 - a.launchX, path.y0 - a.launchY),
+        near: clamp(a.elapsed / (a.windup + a.flight), 0, 1), safe: a.ward === 'shield' || a.ward === 'caught',
+        held: a.ward === 'caught' && a.pocket ? (a.pocket.until - this.time) / a.pocket.duration : undefined,
+      };
+    }
+    return view;
+  }
+
   private sealWindow() {
     const w = this.w;
     if (this.awaitingAttack || this.plan.resolved < 0 || this.beast.dead || this.exposed || w.riposte.hasWalls) return false;
@@ -256,6 +299,7 @@ export class BridgeRaid {
       return false;
     }
     this.attack = undefined;
+    w.brush.landed();
     const pocket = a.pocket, stroke = w.brush.released;
     const swing = pocket && pocket.stroke === stroke && this.time <= pocket.until
       ? (stroke[stroke.length - 2] < stroke[0] ? -1 : 1) : 0;
@@ -327,7 +371,7 @@ export class BridgeRaid {
     if (i === undefined) { this.nextAttack = Infinity; return; }
     const turn = [this.paws[0], this.beast, this.paws[1]][this.sequence++ % 3];
     const source = turn.dead ? this.beast : turn;
-    // 红线预告下砸到位时的爪尖，抬爪与横移不再把已画好的交点带走。
+    // 预先按下砸到位时的爪尖算好弹道，抬爪与横移不再把已画好的交点带走。
     const at = this.time + windup;
     const launchX = beastX(at) + source.offX;
     const launchY = beastY(at) + 86 + (source === this.beast ? 0 : pawY(at, this.paws.indexOf(source)) + SLAM);
@@ -335,7 +379,7 @@ export class BridgeRaid {
     const y = deckHeight(this.plan.stroke, x) - 28;
     this.attack = { worker: i, source, windup, flight, elapsed: 0, launchX, launchY, x, y };
     w.fx.charge(launchX, launchY, 76, windup, [2.1, .2, .04]);
-    w.sfx('laser_charge', { vol: 1.06, pan: (source.x - 450) / 575 });
+    w.sfx('laser_charge', { vol: 1.06, lead: windup, pan: (source.x - 450) / 575 });
   }
 
   private stumble(a: Attack) {
@@ -381,6 +425,7 @@ export class BridgeRaid {
       this.nextAttack = Math.max(this.nextAttack, line.until + .04);
     }
     if (this.lineStroke !== brush.released && contacts(line, brush.released) === 3) {
+      brush.landed();
       line.tension = 1;
       line.pulledAt = this.time;
       w.sfx('plank', { pan: .55 });
@@ -541,8 +586,11 @@ export class BridgeRaid {
         this.draft = { pen: brush.pts, sample: brush.pts.slice(), frame };
       }
     } else this.draft = undefined;
-    this.w.r.drawRiver(this.time, this.construction, Math.max(0, (s.resolved - BUILD_TIME) / CROSS_TIME),
-      this.draft?.sample ?? s.stroke, s.reverse, this.retreat, this.alpha, this.attack);
+    this.w.r.drawRiver({
+      time: this.time, progress: this.construction, crossing: Math.max(0, (s.resolved - BUILD_TIME) / CROSS_TIME),
+      stroke: this.draft?.sample ?? s.stroke, reverse: s.reverse, retreat: this.retreat, alpha: this.alpha,
+      warning: this.attack, ink: this.ink(),
+    });
     const a = this.attack;
     if (a) {
       const path = this.firePath;
@@ -551,9 +599,7 @@ export class BridgeRaid {
         const k = clamp(1 - (a.pocket.until - this.time) / a.pocket.duration, 0, 1);
         drawPinions(this.w.r, path.x0, path.y0, -Math.PI / 2, reduced ? 64 : 48 + 34 * Math.sin(Math.PI * k), k * 4, reduced);
       } else if (!a.track) {
-        drawEmbers(this.w.r, a.source.x, a.source.y + 86, 0, 1, a.elapsed, a.elapsed / a.windup, reduced);
-      } else if (path) {
-        drawEmbers(this.w.r, path.x0, path.y0, a.x - a.launchX, a.y - a.launchY, a.elapsed - a.windup, -1, reduced);
+        drawEmbers(this.w.r, a.source.x, a.source.y + 86, a.elapsed, a.elapsed / a.windup, reduced);
       }
     }
     this.rebound?.draw(this.w.r, brush.reducedMotion);

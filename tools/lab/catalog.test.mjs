@@ -24,7 +24,7 @@ test('所有检查均可执行一次。打包、三档预览、单文件检查�
   for (const [i,step] of plan.entries()) {
     for (const id of step.needs) assert.ok(ids(plan.slice(0,i)).includes(id), step.id);
   }
-  for (const id of ['weapons','firepower','boss-builds','boss-pressure','wave-pressure','graze','formations','sparrow','mantra','mantra-tactics','paper','dragon-duel',
+  for (const id of ['weapons','firepower','bosses','wave-pressure','graze','formations','mantra','mantra-tactics','paper',
     'inheritance','raid','lifeline','direct-moves','brush-seals','drill-path','trace','pilgrimage'])
     assert.ok(groups.gameplay.includes(id), '缺少实战检查 ' + id);
   assert.ok(!checks.includes('moves-expanded') && !recordings.includes('game'));
@@ -52,9 +52,9 @@ test('传参使用独立输出位置，验证器脚本均存在，不会意外�
   }
 });
 
-test('五套战斗样本始终按场次留存，截图选项不会覆盖报告路径', async () => {
+test('两套战斗样本始终按场次留存，截图选项不会覆盖报告路径', async () => {
   const server = {url: async ()=>'test://dev'};
-  const files = {'boss-pressure':'pressure','dragon-duel':'duel','boss-builds':'builds','wave-pressure':'waves',firepower:'firepower'};
+  const files = {'wave-pressure':'waves',firepower:'firepower'};
   for (const step of planTests(Object.keys(files))) {
     const dir = '/tmp/本次 输出/'+step.id;
     for (const shots of [true,false]) {
@@ -90,8 +90,8 @@ test('只改文档不跑浏览器，未知模块回归核心玩法，改辅助�
   assert.deepEqual(selectTests(['README.md','docs/guide.md']),{});
   const names = paths => ids(planTests(Object.values(selectTests(paths)).flat()));
   assert.deepEqual(names(['tools/validate-moves-expanded.mjs']),['moves']);
-  assert.deepEqual(names(['tools/record-cloud-escort.mjs']),['dry-cloud-escort']);
-  assert.deepEqual(names(['tools/dragon-duel.mjs']),['dragon-duel','dry-dragon-duel']);
+  assert.deepEqual(names(['tools/record-lifeline.mjs']),['dry-lifeline']);
+  assert.deepEqual(names(['tools/film.mjs']),['bosses']);
   assert.ok(names(['tools/record-game.mjs']).includes('dry-mantra'));
   assert.ok(names(['tools/render-mix.mjs']).includes('mix'));
   assert.ok(names(['src/game/new-system.ts']).includes('paper'));
@@ -104,31 +104,28 @@ test('只改文档不跑浏览器，未知模块回归核心玩法，改辅助�
 test('关键模块选中自己的实战脚本，通关、机关和画面断言相互补充', () => {
   const cases = {
     'tools/build-revision.mjs':['pilgrimage','preview-pilgrimage','file-pilgrimage'],
-    'src/ui/guardian.ts':['guardian','smoke'],
     'src/game/impact.ts':['hit-view','impact','pilgrimage'],
-    'src/stages/stage3_metamorph.ts':['metamorph','boss-waves'],
+    'src/stages/boss-kun-fight.ts':['bosses','pilgrimage'],
+    'src/stages/boss-kit.ts':['bosses'],
+    'src/art/bosses/kun.ts':['bosses','atlas','art-load'],
+    'src/gl/arena.ts':['bosses'],
     'src/stages/stage2_fork.ts':['river-path'],
-    'src/stages/stage2_tide.ts':['river-path','shore-wing','boss-pressure'],
-    'src/stages/stage2_locks.ts':['lock-timing','shore-wing','trace'],
-    'src/stages/stage3_seals.ts':['metamorph','combat','shore-wing','fins'],
     'src/stages/test.ts':['test-menu','drill'],
     'src/ui/index.ts':['integration'],
-    'src/game/combat-log.ts':['combat-log','combat-targets','combat-storage'],
-    'src/game/world.ts':['combat-log','dragon-duel','pilgrimage','firepower'],
-    'src/game/focus.ts':['combat-art','dry-brush','pilgrimage'],
-    'src/gl/ink-stroke.ts':['combat-art','dry-brush'],
+    'src/game/combat-log.ts':['combat-log','combat-storage'],
+    'src/game/world.ts':['combat-log','pilgrimage','firepower','trace'],
+    'src/game/focus.ts':['combat-art','pilgrimage'],
+    'src/gl/ink-stroke.ts':['combat-art'],
     'src/game/player.ts':['piloting','combat','paper','firepower','graze'],
-    'src/game/shot-pattern.ts':['weapons','boss-pressure','boss-movement','firepower','wave-pressure','test-menu','file-test-menu'],
+    'src/game/shot-pattern.ts':['weapons','firepower','wave-pressure','test-menu','file-test-menu'],
     'src/game/graze.ts':['graze','firepower','nine-plates'],
     'src/stages/nine-lion.ts':['nine-plates','nine-patterns','dry-nine'],
     'src/game/progression.ts':['progression','nine-patterns','nine-plates'],
     'src/ui/passive-preview.ts':['nine','dry-nine'],
     'tools/lab/nine-player.mjs':['nine-plates','dry-nine'],
-    'src/game/riposte.ts':['brush-seals','boss-builds','firepower'],
-    'src/stages/stage2_pagoda.ts':['boss-builds','firepower','boss-pressure','shore-wing'],
-    'src/stages/stage3_leigong.ts':['boss-pressure','boss-movement'],
-    'src/stages/stage1_boss.ts':['guardian','sparrow','firepower','boss-pressure','trace'],
-    'src/stages/stage3_storm.ts':['shore-wing','boss-pressure','trace'],
+    'src/game/riposte.ts':['brush-seals','firepower'],
+    'src/stages/stage1_boss.ts':['bosses'],
+    'src/stages/stage3_storm.ts':['trace'],
     'src/stages/stage2_enemies.ts':['formations','lantern-rank','wave-pressure'],
     'src/art/workshop.ts':['atlas','art-load','wave-pressure'],
     'src/main.ts':['cadence','controls','touch','input-handoff'],

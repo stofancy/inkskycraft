@@ -13,7 +13,7 @@ export type MoveId = 'guard' | 'cut' | 'dash' | 'assist' | 'counter';
 export type Action =
   | 'up' | 'down' | 'left' | 'right'
   | 'shoot' | 'bomb' | 'brush' | 'focus' | 'weapon' | 'move' | 'guard' | 'roll'
-  | 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5'
+  | 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5' | 'skill'
   | 'pause' | 'confirm' | 'back';
 
 export interface InputState {
@@ -23,9 +23,15 @@ export interface InputState {
   pressed(a: Action): boolean;
   /** 可选：消费输入缓冲。 */
   consume?(a: Action): void;
-  /** 模拟摇杆或方向键合成的轴，-1..1。 */
+  /** 模拟摇杆或方向键合成的轴，-1..1。触屏拖动跟手时可以超过 1。 */
   readonly axisX: number;
   readonly axisY: number;
+  /** 只看此刻按着哪个方向，不消费任何输入。高刷屏在两步之间补画自机时用。 */
+  steer?(out: { x: number; y: number }): void;
+  /** 双摇杆手柄的笔尖方向，由右摇杆给出。有它时左摇杆只管飞行；没有时执笔借用飞行方向。 */
+  readonly pen?: { readonly x: number; readonly y: number };
+  /** 触屏刚才往哪边拖。手指停住后短暂保留，供闪避和突进取方向。 */
+  readonly heading?: { readonly x: number; readonly y: number };
   /** 最近一次使用的设备，用于 UI 显示按键提示。 */
   readonly device: 'keyboard' | 'gamepad' | 'touch';
 }
@@ -68,13 +74,11 @@ export interface BossHud {
   name: string;
   /** 当前阶段剩余血量 0..1。 */
   hp: number;
-  /** 站稳金环、夺印时改为显示操作进度。 */
-  progress?: number;
   /** 剩余阶段数（含当前阶段）。 */
   phasesLeft: number;
-  /** 到时分别为变阵、停火后继续拆解、收走未夺取的印、退潮。 */
-  timerKind: 'survive' | 'objective' | 'offer' | 'tide';
-  /** 当前战斗倒计时。停火后尚未完成的目标没有时限。 */
+  /** 到时分别为变阵、收走未夺取的印。 */
+  timerKind: 'survive' | 'offer';
+  /** 当前战斗倒计时。 */
   timer?: number;
   hint?: string;
 }
@@ -82,8 +86,6 @@ export interface BossHud {
 export interface HudState {
   lane?: 'shelter' | 'bounty' | 'open';
   riverSeals?: number;
-  skySeal?: number;
-  brokenWings?: boolean[];
   deathbomb?: number;
   bombLocked?: boolean;
   paperDecoy?: 'ready' | 'spent' | 'active';
@@ -94,8 +96,9 @@ export interface HudState {
   reply?: import('./game/reply-drill').ReplyId;
   /** 场上当前可做的事。空串只展示战果，未提供时沿用救援面板。 */
   fieldGoal?: string;
-  arrival?: { id: 'SPARROW' | 'MIRAGE' | 'KUN' | 'PAPER'; progress: number };
+  arrival?: { id: 'PAPER'; progress: number };
   nine?: import('./game/nine-run').NineRun['hud'];
+  flags?: import('./game/flag-arena').FlagArena | null;
   race?: { group: number; lit: number; previous?: number };
   rescued?: number;
   ripostes?: number;
@@ -157,6 +160,8 @@ export interface SkillSlot {
   cooldown: number;
   cooldownMax: number;
   ready: boolean;
+  /** 手柄和触屏的「绝技」键下一个放它。 */
+  next: boolean;
   visible: boolean;
   active: number;
   value?: string;
@@ -201,7 +206,11 @@ export interface ScreenData {
   nine?: import('./game/nine-run').NineResult;
   reply?: import('./game/reply-drill').ReplyResult;
   retryLabel?: string;
+  /** 离开键的文字。从失手处重练时，离开是回到战败页。 */
+  leaveLabel?: string;
   retryPractice?: () => void;
+  /** 重开会清掉整局，要再按一次确认。 */
+  retryConfirm?: boolean;
   practiceGear?: import('./game/test-options').TestRunOptions;
   retryStage?: () => void;
   impact?: import('./game/impact').Impact;
@@ -241,6 +250,9 @@ export interface UIEvents {
   onStart(resume?: import('./game/journey').Journey): void;
   onRaceStart?(): void;
   onNineStart?(seed: number): void;
+  onFlagsStart?(): void;
+  /** 停在标题页或某个玩法的说明页，下一步多半从这里开局。 */
+  onBrowse?(page: 'title' | 'race' | 'nine'): void;
   onTestStart?(options: import('./game/test-options').TestRunOptions): void;
   onPause?(): void;
   onResume(): void;
@@ -287,10 +299,16 @@ export interface GameUI {
   popup(x: number, y: number, text: string, kind: PopupKind, mergeKey?:string): void;
   /** 弹出对话/剧情字幕，duration 秒。 */
   caption(speaker: string, text: string, duration: number): void;
+  /** 战场中央的喊话大字，一拍一拍砸出来。at 是这一拍在第几秒，Infinity 是等 shoutBeat 叫它。 */
+  shout?(speaker: string, beats: readonly { text: string; at: number }[], duration: number): void;
+  /** 喊到第 n 拍了，把那几个字砸出来。 */
+  shoutBeat?(n: number): void;
   /** 角色通讯，duration 秒；省略时为 4 秒。 */
   say(actor: string | DialogueActor, expression: string, text: string, duration?: number): void;
   /** 暂停式立绘剧情对白面板（dev 迁移）。 */
   dialogue?(actor: DialogueActor, expression: string, text: string, lineId: string, memory: boolean, onDone: () => void, onSkip: () => void): void;
+  /** 载入时把战斗里的界面先悄悄画一遍，返回撤掉它的函数。 */
+  rehearse?(): () => void;
   dialogueClose?(): void;
   dialogueTick?(dt: number, input: InputState): void;
   dialogueActive?(): boolean;
@@ -301,16 +319,17 @@ export interface GameUI {
 export type Sfx =
   | 'shot_red' | 'shot_blue' | 'shot_purple' | 'missile'
   | 'hit' | 'hit_armor' | 'hit_weak' | 'hit_red' | 'hit_blue' | 'hit_purple'
-  | `move:${string}` | `companion:${string}` | `boss:${string}`
+  | `move:${string}` | `companion:${string}` | `boss:${string}` | `shout:${string}` | `grunt:${string}`
   | 'explode_s' | 'explode_m' | 'explode_l' | 'explode_boss'
   | 'graze' | 'item' | 'item_bomb' | 'item_ink' | 'powerup' | 'weapon_change' | 'medal'
   | 'mantra_start' | 'mantra_hit' | 'mantra_finale'
   | 'mantra_swell' | 'mantra_drop' | 'mantra_metal' | 'mantra_thunder'
+  | 'mantra_phoenix' | 'mantra_dragon' | 'mantra_storm'
   | 'bomb' | 'bomb_red' | 'bomb_blue' | 'bomb_purple'
   | 'brush_start' | 'brush_release' | 'bullet_time' | 'slash' | 'seal'
   | 'roar' | 'ricochet' | 'rush' | 'roll' | 'plank' | 'safe' | 'lamp' | 'festival'
   | 'metamorph_dive' | 'metamorph_wings' | 'ending_oars'
-  | `line:${'bridge' | 'cross' | 'clear' | 'return' | 'tow' | 'city'}`
+  | `line:${'bridge' | 'cross' | 'clear' | 'return' | 'tow'}`
   | 'counter_success' | 'counter_fail' | 'skill_unlock'
   | 'player_die' | 'extend' | 'warning'
   | 'menu_move' | 'menu_ok' | 'menu_back'
@@ -320,11 +339,9 @@ export type Sfx =
 
 export type MusicId =
   | 'title' | 'stage1' | 'stage1b' | 'stage2' | 'stage3' | 'stage4'
-  | 'raid' | 'paper' | 'edict' | 'ashes' | 'race'
-  | 'boss' | 'boss-zhilong' | 'boss-tongque-2' | 'boss-shen' | 'boss-shen-2'
-  | 'boss-leigong' | 'boss-leigong-2' | 'boss-kun' | 'boss-peng' | 'boss-clear'
-  | 'mirage' | 'kun' | 'finalboss'
-  | 'interlude' | 'rest' | 'fall' | 'warning'
+  | 'raid' | 'paper-sleep' | 'paper' | 'paper-hook' | 'paper-pillar' | 'ashes' | 'race'
+  | 'boss' | `boss-tongque-${2 | 3 | 4}` | 'boss-ta' | `boss-ta-${2 | 3 | 4}` | 'boss-shen' | `boss-shen-${2 | 3 | 4}`
+  | 'boss-leigong' | `boss-leigong-${2 | 3 | 4}` | 'boss-kun' | `boss-kun-${2 | 3 | 4}` | 'boss-peng' | 'boss-peng-2' | 'finalboss'
   | 'clear' | 'gameover' | 'ending';
 
 export interface BeatInfo {
@@ -335,7 +352,13 @@ export interface BeatInfo {
   bpm: number;
 }
 
-export interface SoundOptions { pan?: number; vol?: number; take?: number }
+export interface SoundOptions {
+  pan?: number; vol?: number; take?: number;
+  /** 喊话的一拍：从录音第 from 秒放到 to 秒，不写 to 就放到尾。said 是话音落下的时刻，别的声音让路到那时为止。 */
+  clip?: { from: number; to?: number; said: number };
+  /** 蓄力声专用：几秒后出手。录音最响处会落在那一刻，随即收住。 */
+  lead?: number;
+}
 
 /** 由 src/audio 实现。 */
 export interface GameAudio {
@@ -344,6 +367,8 @@ export interface GameAudio {
   sfx(id: Sfx, opts?: SoundOptions): void;
   /** 切换音乐，null 为停止。 */
   music(id: MusicId | null, fadeSec?: number): void;
+  /** 提前下载下一首，切过去时第一拍不迟到。 */
+  prepareMusic?(id: MusicId): void;
   setMusicPaused(paused: boolean): void;
   /** 一笔（子弹时间）强度 0..1：收暗战场声，保留乐队和前景动作。 */
   setSlowmo(amount: number): void;
@@ -355,4 +380,6 @@ export interface GameAudio {
   stopDialogue?(): void;
   setVolumes(master: number, music: number, sfx: number, voiceEnabled?: boolean): void;
   beat(): BeatInfo;
+  /** 这首曲子放到第几秒。还没起来是 waiting，放不出来或已经放完是 undefined。 */
+  songTime?(id: MusicId): number | 'waiting' | undefined;
 }

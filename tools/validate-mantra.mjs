@@ -40,10 +40,10 @@ try {
       dispatchEvent(new KeyboardEvent('keydown',{code})); tick();
       dispatchEvent(new KeyboardEvent('keyup',{code})); tick();
     };
-    const start = (bombLevel, bossPhase=1) => {
+    const start = bombLevel => {
       g.toTitle();
       check(!w.mantra.cast && !p.bombT && r.mantraDim===1, '重开时还有上一场泼墨残留');
-      g.onTestStart({chapter:3,checkpoint:'KUN',bossPhase,bombLevel,brushPower:1,
+      g.onTestStart({chapter:3,checkpoint:'KUN',bossPhase:1,bombLevel,brushPower:1,
         companions:[],passives:[],god:false,fullInk:false,fullBombs:false});
       tick(134);
     };
@@ -91,11 +91,6 @@ try {
       if (color==='purple') check(cast.lightningRound===grade+2,'八卦落雷次数不符');
       scenes.push([level,color,cast.attacks.length,cast.lightningRound]);
     }
-    start(1,3);
-    for (let i=0; i<300 && !w.bossE?.data.offer; i++) tick();
-    check(w.bossE?.data.offer && w.bombBlocked, '未进入三垣择印');
-    key('KeyX'); tick(12);
-    check(!w.mantra.cast && p.bombs===3, '择印时误扣泼墨');
     start(1); key('KeyX'); tick(60); g.render(); start(1);
     g.render(); r.gl.finish();
     return {scenes, gl:r.gl.getError(), difficulty:w.diffId};
@@ -104,5 +99,5 @@ try {
   assert.equal(result.difficulty,'normal');
   assert.equal(result.scenes.length,15);
   assert.deepEqual(errors,[]);
-  console.log('三色五级泼墨、绘制、暂停、收招、择印保护、切换演武通过', result.scenes.length);
+  console.log('三色五级泼墨、绘制、暂停、收招、切换演武通过', result.scenes.length);
 } finally { await browser.close(); }

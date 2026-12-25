@@ -1,5 +1,6 @@
 // 「一笔」：执笔后方向输入控制笔尖，鼠标可独立拖画。松开时划线为斩，闭环为封。
 import { clamp, closingPoint, dist2, extractLoops, pointInPoly, polyArea, polyBounds, segDist2, TAU } from '../core/math';
+import { OPS } from '../core/ops';
 import { CURVES } from '../ui/motion';
 import { BrushColors } from './brush-colors';
 import { BrushPaths } from './brush-paths';
@@ -12,6 +13,7 @@ import { RS } from '../gl/ribbons';
 import { inkStroke } from '../gl/ink-stroke';
 import { brushImpact, cutPower, salvoTarget, type Enemy } from './enemy';
 import type { World } from './world';
+import type { BossActor } from '../stages/boss-kit';
 import { BANKS, DECK } from './ink-trial';
 import { PLAY_H, PLAY_W } from '../types';
 
@@ -19,8 +21,9 @@ const INK_PER_UNIT = 1 / 2600;
 const STEP = 7;
 const HALF_W = 18;
 
-interface Stroke { pts: number[]; spds: number[]; pools: number[]; t: number; dur: number }
-interface CounterCircle { x:number; y:number; radius:number; name:string; targets:Enemy[] }
+interface Stroke { pts: number[]; spds: number[]; pools?: number[]; t: number; dur: number; dry?: boolean }
+/** 没墨的那一段画得这么淡。 */
+const DRY = .6;
 interface Stamp { x: number; y: number; scale: number; t: number; rot: number; reduced: boolean; brief: boolean }
 
 export class Brush {
@@ -41,9 +44,12 @@ export class Brush {
   private nibY = 0;
   private awaitingDirection = false;
   private guideRadius = 0;
-  private counter?: CounterCircle;
   private intercept?: [number,number,number];
   private startInk = 0;
+  /** 这一笔花了多少墨，前多少个点有墨，是否碰到了机关或救援目标。 */
+  private spent = 0;
+  private wet = Infinity;
+  private waived = false;
   private quietIn = 0;
   private graceCooldown = 0;
   private sawWetCut = false;
@@ -62,9 +68,15 @@ export class Brush {
     this.paths = new BrushPaths(w);
   }
 
-  /** 玩家移动先于笔迹更新，按下的首帧也要把方向交给画笔。 */
+  /** 笔尖的方向。双摇杆手柄用右摇杆，其他情况借用飞行方向。 */
+  get aim(): { readonly x: number; readonly y: number } {
+    const inp = this.w.input;
+    return inp.pen ?? { x: inp.axisX, y: inp.axisY };
+  }
+
+  /** 玩家移动先于笔迹更新，按下的首帧也要把方向交给画笔。右摇杆和指针运笔时照常飞行。 */
   get steering(): boolean {
-    return this.pointer === null && (this.active || (this.requested() && this.canStart()));
+    return this.pointer === null && !this.w.input.pen && (this.active || (this.requested() && this.canStart()));
   }
 
   private get timeLeft() {
@@ -76,58 +88,33 @@ export class Brush {
     return Math.max(0, this.timeLeft) * Math.min(Brush.SLOW, this.w.mantra.timeScale);
   }
 
+  /** 墨尽了还能接着画，只推得动机关、救得了人。灯阵比的就是省墨，照旧。 */
+  private get lasting() { return OPS.on && !this.w.race; }
+  /** 正在画没墨的那一段。时间不再放慢，免得空笔白换慢动作。 */
+  get dry() { return this.active && this.lasting && (this.wet < Infinity || this.w.player.ink <= 0); }
+
+  /** 这一笔碰到了首领机关或救援目标，墨全数还回来。画着就碰到的，等收笔再还。 */
+  landed(): void {
+    if (!OPS.on) return;
+    if (this.active) { this.waived = true; return; }
+    const p = this.w.player;
+    p.ink = Math.min(1, p.ink + this.spent);
+    this.spent = 0;
+  }
+
+  /** 拦火球、斩追兵要靠笔锋本身，收笔时先认出来，整笔都按有墨算。 */
+  private rescues(pts: number[]): boolean {
+    const path = this.w.bridge?.firePath;
+    if (path) for (let i = 0; i < pts.length; i += 2) {
+      if (segDist2(pts[i], pts[i + 1], path.x0, path.y0, path.x, path.y) < 40 ** 2) return true;
+    }
+    return this.w.enemies.some(e => !e.dead && e.data.cue === 'pursuit' && !e.data.boarding &&
+      (e.data.chasers as Enemy[]).some(n => !n.dead && this.crosses(n, pts)));
+  }
+
   private requested(): boolean {
     const inp = this.w.input;
     return inp.pressed('brush') || !!(inp.buffered?.('brush', 110) && inp.down('brush'));
-  }
-
-  // 在聚光、掀浪、双扣合拢或已对准锁列时提供范本。起笔后墨圈不再追着目标跑。
-  private counterCircle(b:Enemy): CounterCircle | undefined {
-    const {latches, partType, parts} = b.data;
-    if (latches) {
-      const targets = (latches as Enemy[]).filter(n=>!n.dead);
-      if (targets.length && targets.every(n=>Math.abs(n.x-b.x)<75)) {
-        return {x:b.x,y:b.y+216,radius:100,name:targets.length===2?'双扣':'锁扣',targets};
-      }
-    } else if (b.data.cue === 'whaleGaze') {
-      const eye = b.shotWindows?.find(n => !n.dead && n.data.gazeBeam && !n.data.gazeBeam.dead);
-      if (eye) return {x:eye.x,y:eye.y,radius:73,name:'亮眼',targets:[eye]};
-    } else if (partType==='chain'||partType==='lock'||partType==='hinge') {
-      const target = (parts as Enemy[]).find(n=>n.def.sealBreak && this.w.targetable(n) && Math.abs(n.x-this.w.player.x)<97);
-      if (target) return {x:target.x,y:target.y,radius:78,name:target.data.weakLabel,targets:[target]};
-    } else {
-      const fin = b.children.find(n=>!n.dead && n.data.cue==='finWave');
-      if (fin) return {x:fin.x,y:fin.y,radius:92,name:'亮鳍',targets:[fin]};
-    }
-  }
-
-  counterHint(b:Enemy, hint?:string) {
-    if (this.tracing && this.counter) {
-      const {targets,name}=this.counter, pts=this.pts;
-      if (targets.every(n=>n.dead)) return '目标已破，松手收笔';
-      if (pts.length<30 || Math.hypot(pts[0]-pts[pts.length-2],pts[1]-pts[pts.length-1])>21)
-        return '继续按住，等墨圈合拢';
-      const caught=targets.filter(n=>this.w.targetable(n)&&pointInPoly(n.x,n.y,pts));
-      if (!caught.length) return '目标已离圈，松手再试';
-      const lock=caught[0].data;
-      if (lock.bodyPhase === 'eye' && !lock.gazeBeam) return '已错过截光，松手收笔';
-      if (lock.sealScale && !lock.charging && !lock.volley && this.w.fightingBoss)
-        return '锁未亮 · 现在松手只能磨损';
-      return '松手圈住'+(caught.length===1 && targets.length===2 ? '一扣' : name);
-    }
-    const {input}=this.w;
-    if (this.active || input.device==='touch' || input.axisX || input.axisY || !this.canStart()) return;
-    const ring=this.counterCircle(b);
-    if (!ring) return;
-    const key=input.device==='gamepad'?'RT':'C';
-    if (b.data.latches && hint?.startsWith('圈双扣')) return '按住 '+key+' '+hint;
-    if (ring.targets[0].data.cue==='finWave') return '按住 '+key+' 圈鳍，或去鳍下引雷';
-    if (b.data.partType==='lock' && b.data.parts[0].data.volley?.cross && ring.targets[0]===b.data.parts[1]) return;
-    const target=ring.targets[0].data;
-    if (target.gazeBeam) return '按住 '+key+' 圈亮眼，或横移避光';
-    if (target.sealScale && !target.charging && !target.volley && this.w.fightingBoss)
-      return '等亮起再按住 '+key+' 圈'+ring.name;
-    return '按住 '+key+' 圈'+ring.name;
   }
 
   get interceptGuide() {
@@ -151,28 +138,24 @@ export class Brush {
     return [Math.max(12,x-half),Math.min(888,x+half),y];
   }
 
-  // 终章的首笔与场上范本相同，反推摇杆可从另一端落笔。
-  private penOrigin(): [number, number, number?, CounterCircle?] {
-    const { trial, bridge, player, input, enemies } = this.w;
-    const left = input.axisX < 0;
-    if (this.active && this.intercept && Math.abs(input.axisX)>Math.abs(input.axisY)) {
+  // 首笔与场上范本相同，反推摇杆可从另一端落笔。
+  private penOrigin(): [number, number, number?] {
+    const { trial, bridge, player, enemies } = this.w, aim = this.aim;
+    const left = aim.x < 0;
+    if (this.active && this.intercept && Math.abs(aim.x)>Math.abs(aim.y)) {
       return [this.intercept[left?1:0],this.intercept[2]];
     }
     this.intercept=undefined;
     const lane=this.w.reply?.line;
     if (lane) return [lane[left?1:0],lane[2]];
     const order=this.w.nine?.order;
-    if (order && !input.axisX && !input.axisY) return [order.x, order.y-order.r, order.r];
+    if (order && !aim.x && !aim.y) return [order.x, order.y-order.r, order.r];
     if (trial?.kind === 'bridge' || (bridge && bridge.plan.resolved < 0)) {
       return [BANKS[left ? 1 : 0], DECK];
     }
     if (trial?.kind === 'cut') {
-      const len = Math.hypot(input.axisX, input.axisY);
-      return len ? [trial.x - input.axisX * 175 / len, trial.y - input.axisY * 175 / len] : [trial.x, trial.y + 175];
-    }
-    if (trial?.linked) {
-      const end = trial.finale === 'wings' ? left : input.axisY < 0;
-      return [...trial.point(end ? 1 : 0), 1];
+      const len = Math.hypot(aim.x, aim.y);
+      return len ? [trial.x - aim.x * 175 / len, trial.y - aim.y * 175 / len] : [trial.x, trial.y + 175];
     }
     if (trial) return [trial.x, trial.y - 135, 135];
     const lamp = this.w.race?.penOrigin(left);
@@ -181,10 +164,11 @@ export class Brush {
     if (line) return left ? [line.toX, line.toY] : [line.x, line.y];
     const path = bridge?.firePath;
     if (path) {
-      // 起笔跟随红线的剩余弹道，向左推时从右端落笔。
+      // 起笔跟随火球的剩余弹道，向左推时从右端落笔。
       const x = (path.x0 + path.x) / 2 + (left ? 155 : -155);
       return [clamp(x, 20, PLAY_W - 20), (path.y0 + path.y) / 2];
     }
+    const ring = !!this.w.input.pen && !aim.x && !aim.y;
     for (const e of enemies) {
       if (e.dead) continue;
       const d = e.data;
@@ -192,13 +176,11 @@ export class Brush {
         const target = d.tell?.kind==='lion' || d.tell?.kind==='coil' ? e : d.tell?.echo as Enemy | undefined;
         if (target && !target.dead) return [target.x,target.y-90,90];
       }
-      if (e.def.boss && !input.axisX && !input.axisY) {
-        const ring=this.counterCircle(e);
-        if (ring) return [ring.x,ring.y-ring.radius,ring.radius,ring];
-      }
-      if (d.bloom!==undefined && d.charging) return [e.x,e.y-88,88];
       const pen = d.cue === 'paper' && (d.paperPen ?? d.pillarPen ?? d.perchPen);
       if (pen) return pen(left);
+      const own = (d.actor as BossActor | undefined)?.pen?.(left);
+      // 首领战里单按 RT，圈住自己身边的弹；推着右摇杆才去动机关。
+      if (own && (own.length > 2 || !ring)) return own;
       if (d.cue === 'firstArt') return firstArtOrigin(this.w, left);
       if (d.cue === 'convoy' && d.axle) return [left ? d.axle.right : d.axle.left, d.axle.y];
       if (d.cue === 'gate') {
@@ -206,9 +188,8 @@ export class Brush {
         const x = other && (left ? other.x > e.x : other.x < e.x) ? other.x : e.x;
         return [x + (left ? 72 : -72), e.y];
       }
-      if (d.cue === 'rope') return [(e.x + d.boatX) / 2, e.y + (input.axisY < 0 ? 135 : -135)];
+      if (d.cue === 'rope') return [(e.x + d.boatX) / 2, e.y + (aim.y < 0 ? 135 : -135)];
       if (d.cue === 'riverSeal') return [e.x, e.y - 100, 100];
-      if (d.cue === 'sealDuel' && d.volley?.ally) return [e.x + (left ? 125 : -125), e.y];
       if (d.cue === 'pursuit' && !d.boarding) {
         // 两只追兵从左右向中间收网，先清掉一只也能从另一只外沿起笔。
         const live = (d.chasers as Enemy[]).filter(n => !n.dead);
@@ -219,12 +200,36 @@ export class Brush {
       if (d.storm === 'link') return [d.lines[left ? 1 : 0], e.y];
       if (d.storm === 'seal') return [e.x, e.y - 100, 100];
     }
-    if (!this.active && !input.axisX && !input.axisY && !this.w.fightingBoss &&
+    if (!this.active && !aim.x && !aim.y && !this.w.fightingBoss &&
         !this.w.reply && !this.w.race && !this.w.nine && !bridge) {
       this.intercept=this.incomingLine();
       if (this.intercept) return [this.intercept[0],this.intercept[2]];
     }
-    return [player.x, player.y];
+    return this.w.input.pen ? this.stickOrigin(ring) : [player.x, player.y];
+  }
+
+  /** 手柄没有光标。推摇杆时把笔放到目标背后，往哪推就从它身上划过去；单按 RT 则沿一圈走笔。 */
+  private stickOrigin(ring: boolean): [number, number, number?] {
+    const { player: p, enemies, bullets } = this.w, { x: dx, y: dy } = this.aim;
+    if (ring && this.w.fightingBoss) return [p.x, Math.max(20, p.y - 130), 130];
+    // 弹已经到跟前时横推，墨墙横在机头前面。
+    if (!ring && Math.abs(dx) > Math.abs(dy) * 1.5 && bullets.list.some(b => !b.dead && !b.hard && !b.warning &&
+        b.y < p.y && (b.x - p.x) ** 2 + (b.y - p.y) ** 2 < 210 ** 2)) {
+      return [clamp(p.x - Math.sign(dx) * 125, 12, PLAY_W - 12), Math.max(20, p.y - 85)];
+    }
+    let target: Enemy | undefined, best = Infinity;
+    for (const e of enemies) {
+      if (!this.w.targetable(e) || e.y < 20 || e.y > PLAY_H - 40 || e.x < 0 || e.x > PLAY_W) continue;
+      const d = dist2(e.x, e.y, p.x, p.y);
+      if (d < best) { best = d; target = e; }
+    }
+    if (!target) return [p.x, p.y];
+    if (ring) {
+      const r = clamp(target.radius + 60, 95, 150);
+      return [target.x, Math.max(20, target.y - r), r];
+    }
+    const m = Math.hypot(dx, dy), back = Math.min(120, target.radius + 60);
+    return [clamp(target.x - dx / m * back, 12, PLAY_W - 12), clamp(target.y - dy / m * back, 20, PLAY_H - 12)];
   }
 
   get tracing(): boolean {
@@ -239,7 +244,7 @@ export class Brush {
         if (this.canStart()) {
           inp.consume?.('brush');
           this.start(...this.penOrigin());
-          this.awaitingDirection = !inp.axisX && !inp.axisY;
+          this.awaitingDirection = !this.aim.x && !this.aim.y;
         } else if (p.alive && inp.pressed('brush')) {
           w.audio.sfx('menu_back', { vol: 0.5 });
         }
@@ -248,8 +253,9 @@ export class Brush {
     if (this.active) {
       this.t += realDt;
       if (this.pointer === null && inp.down('brush')) {
+        const aim = this.aim;
         // 先按住 C 或扳机时只预览默认端点。第一次推方向再定起点，不补一条跨屏笔迹。
-        if (this.awaitingDirection && (inp.axisX || inp.axisY)) {
+        if (this.awaitingDirection && (aim.x || aim.y)) {
           this.awaitingDirection = false;
           if (this.pts.length === 2) {
             const [x, y] = this.penOrigin();
@@ -257,18 +263,16 @@ export class Brush {
             this.pts[1] = this.nibY = y;
           }
         }
-        if (this.tracing && w.trial?.linked) {
-          [this.nibX, this.nibY] = w.trial.point(clamp((this.t - .16) / .97, 0, 1));
-        } else if (this.tracing) {
+        if (this.tracing) {
           // 按住不推方向才沿范本走笔。笔锋停在起点等松手，中途推方向可从当前笔尖续画。
           const radius = this.guideRadius;
           const a = clamp((this.t - .22) * 720 / radius, 0, TAU);
           this.nibX = this.pts[0] + Math.sin(a) * radius;
           this.nibY = this.pts[1] + (1 - Math.cos(a)) * radius;
         } else {
-          const step = (inp.down('focus') ? 260 : 700) * realDt;
-          this.nibX = clamp(this.nibX + inp.axisX * step, 8, PLAY_W - 8);
-          this.nibY = clamp(this.nibY + inp.axisY * step, 8, PLAY_H - 8);
+          const step = (inp.down('focus') ? 260 : inp.pen ? 900 : 700) * realDt;
+          this.nibX = clamp(this.nibX + aim.x * step, 8, PLAY_W - 8);
+          this.nibY = clamp(this.nibY + aim.y * step, 8, PLAY_H - 8);
         }
         this.append(this.nibX, this.nibY, realDt);
       }
@@ -346,8 +350,10 @@ export class Brush {
     w.audio.setBrushLoop?.(true, speed);
     // 快速拖画可能只有首尾两个事件，按距离补齐中间的判定点。
     const cost = INK_PER_UNIT * w.progression.brushMods.costScale;
-    const reach = Math.min(d, p.ink / cost);
+    const free = this.lasting, reach = free ? d : Math.min(d, p.ink / cost);
     const count = Math.ceil(reach / 16);
+    const inked = free && this.wet < Infinity ? 0 : Math.min(d, p.ink / cost);
+    if (free && this.wet === Infinity && inked < d) this.wet = (n >> 1) + Math.floor(count * inked / d);
     for (let i = 1; i <= count; i++) {
       const f = i / count * reach / d;
       const px = lx + (x - lx) * f, py = ly + (y - ly) * f;
@@ -365,13 +371,14 @@ export class Brush {
           .008, .012, .012, .93, .035, .05, .05, PK.Ink);
       }
     }
-    p.ink = Math.max(0, p.ink - d * cost);
-    if (w.race && count) w.race.sweep(lx, ly, this.pts[this.pts.length-2], this.pts[this.pts.length-1]);
-    if (p.ink <= 0 || this.pts.length > 1200) this.release();
+    this.spent += inked * cost;
+    p.ink = Math.max(0, p.ink - (free ? inked : d) * cost);
+    // 收到灯的这段墨已经用掉，之后暂停或中断只退剩下那段。
+    if (w.race && count && w.race.sweep(lx, ly, this.pts[this.pts.length-2], this.pts[this.pts.length-1])) this.startInk = p.ink;
+    if ((p.ink <= 0 && !free) || this.pts.length > 1200) this.release();
   }
 
-  private start(x: number, y: number, guideRadius = 0, counter?:CounterCircle): void {
-    this.counter=counter;
+  private start(x: number, y: number, guideRadius = 0): void {
     this.w.trial?.begin();
     this.w.bridge?.plan.begin();
     this.active = true;
@@ -380,6 +387,9 @@ export class Brush {
     this.nibY = y;
     this.guideRadius = guideRadius;
     this.startInk = this.w.player.ink;
+    this.spent = 0;
+    this.wet = Infinity;
+    this.waived = false;
     this.quietIn = 0;
     this.pts = [x, y];
     this.w.nine?.startStroke(this.pts);
@@ -393,7 +403,6 @@ export class Brush {
 
   cancel(): void {
     this.intercept=undefined;
-    this.counter=undefined;
     this.quietIn = 0;
     this.pointer = null;
     this.active = false;
@@ -409,12 +418,12 @@ export class Brush {
   private release(): void {
     if (!this.active) return;
     this.intercept=undefined;
-    this.counter=undefined;
     this.quietIn = 0;
     this.pointer = null;
     this.active = false;
     this.w.audio.setBrushLoop?.(false);
-    const { pts, spds, pools, hasStroke } = this;
+    const { hasStroke } = this;
+    let { pts, spds, pools } = this;
     this.pts = [];
     this.spds = [];
     this.pools = [];
@@ -425,9 +434,24 @@ export class Brush {
       // 点灯、短笔也给出重画提示。没有连通两岸的笔迹不能成为战斗墨墙。
       raid.tryBuild(pts);
       if (raid.waiting) return;
+      this.landed();
+    }
+    if (this.waived || trial || (OPS.on && this.rescues(pts))) {
+      this.wet = Infinity;
+      this.landed();
     }
     if (!hasStroke) return;
     this.released = pts;
+    const wet = this.wet * 2 < pts.length ? this.wet : 0;
+    if (wet) {
+      // 没墨的那一段只留淡痕，不斩敌也不拦弹。
+      const from = Math.max(0, wet - 1);
+      this.strokes.push({ pts: pts.slice(from * 2), spds: spds.slice(from), t: 0, dur: .5, dry: true });
+      if (wet < 4) { this.w.audio.sfx('brush_release', { vol: .4 }); return; }
+      pts = pts.slice(0, wet * 2);
+      spds = spds.slice(0, wet);
+      pools = pools.slice(0, wet);
+    }
     this.strokes.push({ pts, spds, pools, t: 0, dur: 0.9 });
     if (trial?.kind === 'bridge' || trial?.kind === 'cut') return;
     this.resolve(pts, spds, pools);
@@ -446,7 +470,6 @@ export class Brush {
   /** 仍要追打的目标留在圈内。收笔即确定印位，避免印章跟着移动的弱点跳来跳去。 */
   private stampPlacement(cx: number, cy: number, size: number, box: ReturnType<typeof polyBounds>) {
     const { enemies, player, bullets } = this.w;
-    // 阵眼、金心在收笔时可能仍然无敌，要等下一帧才打开。
     const targets = enemies.filter(e => !e.dead && e.hp > 0 && (!e.data.decorative || e.data.weakLabel || e.data.cue));
     const gap = (x: number, y: number) => {
       let space = Math.max(Math.abs(x - player.x), Math.abs(y - player.y)) - 55;
@@ -545,19 +568,17 @@ export class Brush {
         if (e.x < lbb.minX || e.x > lbb.maxX || e.y < lbb.minY || e.y > lbb.maxY) continue;
         if (!w.targetable(e) || !pointInPoly(e.x, e.y, poly)) continue;
         hitSet.delete(e);
-        // 重圈仍可打断鱼鳍和鹏翼的新一轮蓄力。每个目标在本次封印期内只受一次重击、记一次分。
+        // 每个目标在本次封印期内只受一次重击、记一次分。
         e.data.lastSealedAt = w.t;
         const boss = e.phaseLock || !!e.def.boss;
-        if (!boss && !e.parent?.phaseLock && !e.data.sealScale) e.sealed = Math.max(e.sealed, sealDuration);
+        if (!boss && !e.parent?.phaseLock) e.sealed = Math.max(e.sealed, sealDuration);
         const phase=salvoTarget(e).data.phase;
         if (e.hp <= 0) continue;
-        // 整笔只圈中一把已亮的锁时允许立刻破锁，不让先前的擦伤吞掉这次反制。
-        const scale = e.data.sealScale?.(loops);
-        if ((scale ?? 0) < 1 && e.data.sealImpactUntil > w.t && e.data.sealPhase === phase) continue;
+        if (e.data.sealImpactUntil > w.t && e.data.sealPhase === phase) continue;
         e.data.sealImpactUntil = w.t + sealDuration;
         e.data.sealPhase = phase;
         sealedEnemies++;
-        w.damage(e, (boss ? 260 : 160) * w.progression.brushMods.damageScale * brushImpact(e,true) * (scale ?? 1), e.x, e.y, true, 'ink');
+        w.damage(e, (boss ? 260 : 160) * w.progression.brushMods.damageScale * brushImpact(e,true), e.x, e.y, true, 'ink');
       }
       for (let bi = 0; bi < bl.length; bi++) {
         const b = bl[bi];
@@ -670,7 +691,7 @@ export class Brush {
     w.mantra.aimStroke(pts, hitSet, loops);
     this.lastForm = !loops.length ? identifyStroke(pts) : null;
     // 在常态杂兵战且未触发泼墨接招时，叠加 dev 三色执笔持续体与横/竖笔法（保留首领机制与试炼的精确结算）。
-    if (!w.trial && !w.bridge?.waiting && !w.nine && !w.fightingBoss && !w.stageSealed && !w.mantra.strokeLink && pts.length >= 4) {
+    if (!w.trial && !w.bridge?.waiting && w.rules.colorStroke && !w.fightingBoss && !w.stageSealed && !w.mantra.strokeLink && pts.length >= 4) {
       const cast = this.colors.cast(pts);
       if (this.lastForm === '横') {
         this.colors.wall(pts, cast);
@@ -683,6 +704,7 @@ export class Brush {
         if (normals.length) this.colors.network(normals, cast);
       }
     }
+    w.flags?.stroke(pts);
     // 一笔圈中领队时，当笔也能接住刚落下的令。
     w.nine?.collectOrder(pts,loops);
     w.progression.onBrushRelease(pts, credit, erased + sealedBullets, sealedEnemies, loops, cut);
@@ -694,25 +716,23 @@ export class Brush {
   draw(r: Renderer, time: number): void {
     const trial = this.w.trial;
     // 试炼的桥景与战斗共用背景层，避免前景画布遮住笔迹、笔杆和紫弹。
-    if (trial && (trial.kind === 'seal' || (trial.kind === 'bridge' && trial.resolved < 0))) {
-      r.drawRiver(time, 0, 0, trial.stroke, trial.reverse, [], 1);
+    if (trial && trial.kind !== 'cut') {
+      const waiting = trial.kind === 'bridge' && trial.resolved < 0, writing = waiting && this.active;
+      r.drawRiver({ time, progress: trial.kind === 'bridge' ? trial.construction : 0, crossing: trial.crossing,
+        stroke: trial.stroke, reverse: trial.reverse, retreat: [], alpha: 1,
+        ink: trial.kind === 'seal' ? undefined : {
+          real: time, reduced: this.reducedMotion, settled: Math.max(0, trial.resolved - 1.25),
+          lit: [writing && (trial.ready || trial.bank === 0), writing && (trial.ready || trial.bank === 1)],
+          pen: writing ? { pts: this.pts, ready: trial.ready } : undefined,
+          guide: waiting && !this.active ? { x0: BANKS[0], y0: DECK, x1: BANKS[1], y1: DECK, bow: 36, quick: false } : undefined,
+        } });
     }
     for (const s of this.strokes) {
       const u = s.t / s.dur;
-      inkStroke(r.ribbonInk, s.pts, s.spds, 1 - u, Math.min(1, u * 4), false, false, s.pools);
+      inkStroke(r.ribbonInk, s.pts, s.spds, (1 - u) * (s.dry ? DRY : 1), Math.min(1, u * 4), false, false, s.pools);
     }
     this.colors.draw();
     this.paths.draw();
-    if (this.active) inkStroke(r.ribbonTop, this.pts, this.spds, 1, 0, false, trial?.ready, this.pools);
-    if (this.active && this.pts.length >= 12) {
-      const anchor = closingPoint(this.pts);
-      if (anchor >= 0) {
-        const sx = this.pts[anchor], sy = this.pts[anchor + 1];
-        const ex = this.pts[this.pts.length - 2], ey = this.pts[this.pts.length - 1];
-        r.bullets.add(sx, sy, 0, 15 + 5 * Math.sin(time * 20), 4, 2.4, 1.5, .35, 1, .85, .3);
-        r.ribbonTop.line(ex, ey, sx, sy, 4.5, RS.Warn, 2.3, 1.4, 0.35, 0.75);
-      }
-    }
     for (let i = 0; i < this.stamps.length; i++) {
       const s = this.stamps[i];
       // 首领战落印后提前退去，避开随后抵达的反击和预警。
@@ -724,9 +744,39 @@ export class Brush {
         flash: s.reduced ? 0 : Math.max(0, 1 - s.t * 8),
       });
     }
-    if (this.active) {
-      const n = this.pts.length;
-      const x = this.pts[n - 2], y = this.pts[n - 1];
+  }
+
+  /**
+   * 手里正写的这一笔和笔杆，每帧最后画。指针写的，点随事件已经到位；
+   * 方向键推的，高刷屏两步之间按 lead（秒）和此刻的方向把笔尖往前补一截。补的点只用来画。
+   */
+  drawNib(r: Renderer, time: number, lead = 0, axis?: { x: number; y: number }): void {
+    if (!this.active) return;
+    const inp = this.w.input, { pts } = this;
+    let extra = false;
+    if (axis && this.pointer === null && !this.awaitingDirection && inp.down('brush')) {
+      const aim = inp.pen ?? axis, step = (inp.down('focus') ? 260 : inp.pen ? 900 : 700) * lead;
+      const x = clamp(this.nibX + aim.x * step, 8, PLAY_W - 8), y = clamp(this.nibY + aim.y * step, 8, PLAY_H - 8);
+      extra = Math.hypot(x - pts[pts.length - 2], y - pts[pts.length - 1]) > .5;
+      if (extra) { pts.push(x, y); this.spds.push(this.spds[this.spds.length - 1]); }
+    }
+    if (this.wet * 2 < pts.length) {
+      const { spds, wet } = this, from = wet - 1, ready = this.w.trial?.ready;
+      inkStroke(r.ribbonTop, pts.slice(from * 2), spds.slice(from), DRY, 0, false, ready);
+      inkStroke(r.ribbonTop, pts.slice(0, wet * 2), spds, 1, 0, false, ready, this.pools);
+    } else inkStroke(r.ribbonTop, pts, this.spds, 1, 0, false, this.w.trial?.ready, this.pools);
+    if (pts.length >= 12) {
+      const anchor = closingPoint(pts);
+      if (anchor >= 0) {
+        const sx = pts[anchor], sy = pts[anchor + 1];
+        const ex = pts[pts.length - 2], ey = pts[pts.length - 1];
+        r.bullets.add(sx, sy, 0, 15 + 5 * Math.sin(time * 20), 4, 2.4, 1.5, .35, 1, .85, .3);
+        r.ribbonTop.line(ex, ey, sx, sy, 4.5, RS.Warn, 2.3, 1.4, 0.35, 0.75);
+      }
+    }
+    {
+      const n = pts.length;
+      const x = pts[n - 2], y = pts[n - 1];
       const scale = this.pointer === null ? 1 : .90;
       // 靠近右边缘时逐渐换腕。按住时笔肚压扁，毫尖仍准确指向接触点。
       const press = this.reducedMotion ? 0 : this.pools[(n >> 1) - 1] ?? 0;
@@ -734,6 +784,7 @@ export class Brush {
       r.top.add('fx_brush_tip', { x, y, rot: tilt * (1 + .2 * press),
         sx: scale * (1 + .13 * press), sy: scale * (1 - .055 * press) });
     }
+    if (extra) { pts.length -= 2; this.spds.pop(); }
   }
 
   clear(): void {

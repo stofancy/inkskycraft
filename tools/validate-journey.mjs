@@ -47,6 +47,8 @@ try {
     w.addScore(900000);
     Object.assign(w.player,{weapon:'purple',power:7,ink:.72,missile:3,bombs:5,lives:2});
     Object.assign(w.companions.team[1],{level:2,xp:2,effective:4});
+    for (const boss of ['纸龙','铜雀']) { w.inkScore.award(boss); w.inkScore.choose('purple'); }
+    w.skills.cannonCharges=2;
     w.shop.credits=4;
     w.shop.state.returnCharges=2;
     for (let i=1;i<=3;i++) {
@@ -60,6 +62,8 @@ try {
   assert.deepEqual(first,{start:seed,saved:[2,0,0],next:1});
   assert.equal(seed.lives,3);
   assert.equal(seed.score,1200000);
+  assert.deepEqual(seed.inkScore,{levels:{red:0,blue:0,purple:2},awarded:['纸龙','铜雀']});
+  assert.equal(seed.skills.charges,2);
   await page.reload();
   await ready();
   await shot('title-1440');
@@ -139,10 +143,12 @@ try {
   assert.equal(await page.evaluate(()=>__game.stageIdx),0);
   assert.deepEqual(await stored(),second,'刚开始新游戏时须保留先前记录');
   await page.evaluate(()=>__game.onQuitToTitle());
-  // 仍接受没有纸替身和笔迹的旧档，不为旧旅程补画假的墨迹。
+  // 仍接受没有纸替身、笔迹和墨谱的旧档。不补画假的墨迹，墨谱按胜过的首领补回。
   const legacy = structuredClone(second);
   delete legacy.start.signatures;
   delete legacy.start.paperBond;
+  delete legacy.start.inkScore;
+  delete legacy.start.skills;
   await page.evaluate((k,save)=>{
     localStorage.setItem(k, JSON.stringify(save));
     __game.onStart();
@@ -151,10 +157,12 @@ try {
   await act(title+'.mi');
   await page.waitForSelector(scr+'.journey-sheet');
   await act(scr+'nav button');
-  assert.deepEqual(await page.evaluate(()=>[__game.stageIdx,__game.world.signatures,!!__game.world.paperDecoy.bond]),[2,[[],[],[]],false]);
+  assert.deepEqual(await page.evaluate(()=>[__game.stageIdx,__game.world.signatures,!!__game.world.paperDecoy.bond,
+    __game.world.inkScore.levels]),[2,[[],[],[]],false,{red:0,blue:0,purple:3}]);
   await page.evaluate(()=>__game.onQuitToTitle());
   for (const corrupt of ['{',JSON.stringify({...second,start:{...seed,team:[]}}),
     JSON.stringify({...second,start:{...seed,paperBond:{spentAt:25}}}),
+    JSON.stringify({...second,start:{...seed,inkScore:{levels:{red:9},awarded:[]}}}),
     JSON.stringify({...second,start:{...seed,signatures:[[1,2,3],[],[]]}}),
     JSON.stringify({...second,start:{...seed,growth:{...seed.growth,talents:[['gone',1]]}}})]) {
     await page.evaluate((key,bad)=>{

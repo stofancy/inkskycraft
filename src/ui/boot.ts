@@ -1,13 +1,12 @@
 // 加载画面写在 index.html 里，脚本没到就已经显示。标题画一到就揭开，战场资源在菜单后面接着下。
 // 玩家点得比下载快时，再盖回来显示剩下的进度。
-import { MANTRA_ART } from '../art/mantra';
 import { publicURL } from '../core/assets';
 
 const STROKE = 'art/ui/ink-brush-v2.png';
 
-function fetchImage(path: string, priority: 'high' | 'low' = 'high') {
+function fetchImage(path: string) {
   const image = new Image();
-  image.fetchPriority = priority;
+  image.fetchPriority = 'high';
   image.src = publicURL(path);
   return image;
 }
@@ -25,7 +24,6 @@ export function bootScreen(paper: boolean) {
     el.style.setProperty('--art', `url(${title.src})`);
     el.classList.add('art');
   }, () => {});
-  let mantra: HTMLImageElement[] = [];
   let leaving = 0;
   const progress = (p: number) => {
     el.style.setProperty('--p', String(p));
@@ -35,10 +33,7 @@ export function bootScreen(paper: boolean) {
   return {
     progress,
     titleReady: () => Promise.race([titleReady, new Promise(done => setTimeout(done, 3000))]),
-    /** 泼墨贴图跟在图集后面下，不等图集烘完。 */
-    fetchMantra() { mantra = MANTRA_ART.map(path => fetchImage(path, 'low')); },
     open() {
-      mantra = [];
       el.classList.add('open');
       leaving = window.setTimeout(() => el.remove(), 850);
     },

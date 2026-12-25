@@ -16,6 +16,7 @@ export enum RS {
   InkWash = 25,    // 宣纸渗墨
   Contact = 26,    // 受击点的短促火舌、水花和电离
   DragonFire = 28, // 纸龙吐息，实弹之间的焰舌与蓄势时的火线
+  InkFire = 29,    // 朱笔留下的火墨：焦墨里一线熔金，两侧窜小火
   Current = 27,    // 青光束的流纹与浪脊
   Beam = 0,        // 激光（加色）
   Wall = 1,        // 招式描金
@@ -104,6 +105,33 @@ void main() {
       float a=A*cover*clamp(smoke+spark+.33*tongue,0.,1.);
       o=vec4(burn*a,a);
     }
+  } else if (s == 29) {
+    // 色槽传入纸纹偏移、余下的火候、是否首尾相接。带子留了三倍宽，多出来的给火舌。
+    float x = u + c.r, live = c.g;
+    float ends = max(c.b, smoothstep(0., 52., u) * smoothstep(0., min(96., vLen * .42) + .01, vLen - u));
+    float q = v * 3. - (noise(vec2(x * .013, 3.)) - .5) * .7, side = q < 0. ? 0. : 41.;
+    float fibre = noise(vec2(x * .034, q * 5.5)), tooth = noise(vec2(x * .30, q * 6.));
+    float r = (.50 + .34 * noise(vec2(x * .024, 8.))) * (.10 + .90 * ends);
+    float soot = (1. - smoothstep(r - .10, r + .10, abs(q) + (tooth - .5) * .34)) * smoothstep(.12, .42, fibre + .7 * (r - abs(q)));
+    // 火从墨缝里往外窜。两侧各烧各的，每处的火势自己涨落，不沿全长连成等宽的带子。
+    float t = uTime * 3.4, gust = noise(vec2(x * .019 - uTime * .8, 5. + side));
+    float roll = noise(vec2(x * .042 + side + t * .4, abs(q) * 1.9 - t));
+    float lick = noise(vec2(x * .12 + side - t * .5 + roll * 2.2, abs(q) * 3.2 - t * 1.9));
+    float reach = (.16 + 1.9 * smoothstep(.42, .90, gust)) * (.4 + .6 * live) * ends + .02;
+    float e = abs(q) / reach + (roll - .5) * 1.1 + (lick - .5) * .9;
+    float flame = (1. - smoothstep(.40, .74, e)) * live, heart = (1. - smoothstep(-.10, .30, e)) * live;
+    // 笔芯里一线熔金，断断续续，顺着笔路一阵阵地亮。
+    float vein = abs(q + (noise(vec2(x * .036, 1.)) - .5) * .9 + (noise(vec2(x * .13, 4.)) - .5) * .22);
+    float melt = smoothstep(.30, .58, noise(vec2(x * .052, 12.)) + .25 * (gust - .3)) * ends;
+    float pulse = .40 + 1.3 * pow(noise(vec2(x * .030 - uTime * 3.2, 2.)), 2.);
+    float gold = exp(-pow(vein / (.035 + .075 * gust), 2.)) * melt, glow = exp(-vein * 7.) * melt;
+    vec3 fire = mix(vec3(.62, .045, .004), vec3(1.25, .30, .014), smoothstep(.72, .20, e));
+    fire = mix(fire, vec3(1.75, .78, .085), heart);
+    float cover = (1. - smoothstep(.84, 1., abs(v))) * A;
+    float a = max(soot * .94, flame * .86);
+    vec3 col = mix(vec3(.012, .009, .009), fire, flame) * a;
+    col += (vec3(2.2, .98, .13) * gold * 1.2 + vec3(.80, .15, .008) * glow * .5) * pulse * live;
+    o = vec4(col * cover, a * cover);
   } else if (s == 27) {
     // 水束以枪口为原点。长波向上推进，浓墨绕过光芯，蓄满后才汇成完整的金色细线。
     float x = u*.023 - c.r*12.;
@@ -450,6 +478,7 @@ export class RibbonBatch {
     }
   }
 
+  records() { return this; }
   clear(): void {
     this.count = 0;
     this.beamCount = 0;

@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { buildRevision } from './build-revision.mjs';
+import { missingArt } from './deploy-sync.mjs';
 
 const site = 'https://inksky-beta.ztmdsbt.site/';
 // 核对只走这个地址。新域名有边缘缓存，文件没同步完就去取，会把错误内容存下来。
@@ -31,7 +32,12 @@ for (let i = 0; i < 20; i++) {
     const scripts = [...page.matchAll(/js\/[\w-]+\.js/g)].map(m => origin + m[0]);
     const code = await Promise.all(scripts.map(async url => (await fetch(url)).text()));
     if (code.some(text => text.includes(revision))) {
-      console.log(`已部署 ${revision}  ${site}?paper=1`);
+      const missing = await missingArt(site);
+      if (missing.length) {
+        console.error(`部署命令成功，但一分钟后仍有 ${missing.length} 个文件取不到：${missing.slice(0, 3).join('、')}`);
+        process.exit(1);
+      }
+      console.log(`已部署 ${revision}  ${site}（直达某关加 ?go=river 等）`);
       process.exit(0);
     }
   } catch { /* 刚部署完可能短暂取不到，再等 */ }

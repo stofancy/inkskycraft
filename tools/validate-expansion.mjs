@@ -20,7 +20,7 @@ export async function runValidation(extra = '', base = 'http://127.0.0.1:5180/',
  const expectedBodies = {easy:[114,147,81],normal:[170,222,119],hard:[219,280,149]}[parameters.diff];
  const expectedTypes = [18,12,15];
  const expectedRescues = [3,4,5];
- const expectedPhases = [{SERPENT:4,SPARROW:6},{PAGODA:3,MIRAGE:6},{LEIGONG:2,KUN:4,PENG:3}];
+ const expectedPhases = [{SERPENT:4,SPARROW:4},{PAGODA:4,MIRAGE:4},{LEIGONG:4,KUN:4,PENG:3}];
  const browser = await puppeteer.launch({executablePath:process.env.CHROME_PATH ?? '/usr/bin/google-chrome',
    headless:true,pipe:true,protocolTimeout:600000,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader',
    '--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required','--no-first-run']});
@@ -52,7 +52,7 @@ try {
  });
  report.bundle=await page.evaluate(()=>[...document.scripts].map(s=>s.src).filter(Boolean));
  // 隔离反制：实际键盘按下，确认爆发反制不会扣炸弹库存。
- for(const [action,key] of [['bomb','x'],['focus','Shift']]) {
+ for(const [action,key] of [['bomb','x'],['focus','Space']]) {
   await page.evaluate(action=>{
    const g=window.__game,w=g.world;g.state='paused';w.resetStage();w.player.reset(false);w.player.entering=0;w.player.bombs=3;w.debugAuto=false;
    window.__qteResult=null;w.root.run((function*(){window.__qteResult=yield* w.challenge({action,title:'验收反制',hint:'新按应对',duration:2.4});})());w.tick(1/60);
@@ -87,7 +87,7 @@ try {
  for(let stage=1;stage<=3;stage++) {
   const r=await page.evaluate(async()=>{
    const g=window.__game,w=g.world,start=performance.now();
-   const events=[], phases={}, nodes=new Set(), guided=new Set();
+   const events=[], phases={}, guided=new Set();
    const mark=(cue,action,detail={})=>{
      if(guided.has(cue))return;
      guided.add(cue);
@@ -114,10 +114,7 @@ try {
        if(!seen.includes(boss.data.phase))seen.push(boss.data.phase);
      }
      if(scene){
-       if(scene.kind!=='boss')throw new Error('正常开局仍进入强制练笔 '+scene.kind);
-       if(scene.resolved<0 && scene.elapsed>1.1 && ring(scene.x,scene.y,130)){
-         events.push({title:scene.title,action:scene.kind,t:w.t});
-       }
+       throw new Error('正常开局仍进入强制练笔 '+scene.kind);
      }else if(raid){
        if(raid.plan.assisted)throw new Error('吞桥兽战依赖伙伴代画');
        if(raid.plan.resolved<0 && raid.time>.8 && stroke([[235,760],[665,760]])){
@@ -134,9 +131,7 @@ try {
        bridgeRipostes=w.riposte.count;
      }else{
        const cue=w.enemies.find(e=>!e.dead && e.data.cue && e.data.cue!=='castOff');
-       if(cue?.data.cue==='tide'){
-         steer(cue.x,cue.y+155);
-       }else if(cue?.data.cue==='rope'){
+       if(cue?.data.cue==='rope'){
          const x=(cue.x+cue.data.boatX)/2;
          if(stroke([[x,cue.y-85],[x,cue.y+85]]))mark(cue,'rope');
        }else if(cue?.data.cue==='ferry'){
@@ -172,24 +167,8 @@ try {
          }else if(storm==='seal'){
            ring(cue.x,cue.y,100);
          }else steer(cue.x,900);
-       }else if(boss?.data.offer){
-         // 三垣不会被自动射击选中。圈取右侧压阵印，核验随行实体。
-         if(boss.data.firstNode==null){
-           const sign=boss.children.find(n=>!n.dead && n.data.sign===2 && n.data.bodyPhase==='revoke');
-           if(sign && w.t-lastCircle>.65 && ring(sign.x,sign.y,105))lastCircle=w.t;
-         }else{
-           const ally=w.enemies.find(e=>!e.dead && e.data.skySeal!=null);
-           if(boss.data.firstNode!==2 || ally?.data.skySeal!==2)throw new Error('所取压阵印未随行');
-           mark(boss,'sign');
-         }
        }else if(boss){
-         // 逐个接近亮起的阵眼，靠射击或闭环实际击破。全程不写入玩家位置或敌人血量。
-         const node=w.enemies.find(e=>!e.dead && e.data.bodyPhase==='ally' && e.data.weakLabel);
-         const part=node ?? w.enemies.find(e=>e.data.contentRole==='part' && e.data.weakLabel && w.targetable(e));
-         if(node)nodes.add(node);
-         const target=part ?? boss;
-         steer(target.x,part?target.y+235:850);
-         if(part && w.targetable(part) && part.y>60 && w.t-lastCircle>.65 && ring(part.x,part.y,58))lastCircle=w.t;
+         steer(boss.x,850);
        }
      }
      g.update(1/60);if(frames===0)startLoadout={difficulty:w.diffId,power:w.player.power,weapon:w.player.weapon};frames++;
@@ -209,7 +188,7 @@ try {
    }
    return {stage:w.stageIndex,state:g.state,startLoadout,weapon:w.player.weapon,difficulty:w.diffId,t:w.t,frames,wall:(performance.now()-start)/1000,score:w.score,power:w.player.power,missile:w.player.missile,
      bodies:w.contentStats.bodies,types:[...w.contentStats.types],milestones:w.contentStats.milestones,shops:[...w.shop.visits],rescued:w.rescued,bridgeRipostes,
-     phases,nodesBroken:[...nodes].filter(n=>n.dead && n.hp<=0).length,challengeSuccess:w.contentStats.successes,challengeFail:w.contentStats.failures,
+     phases,challengeSuccess:w.contentStats.successes,challengeFail:w.contentStats.failures,
      events,talents:[...w.progression.talents.keys()],companions:w.companions.team.map(s=>({name:s.name,level:s.level})),
      live:w.enemies.filter(e=>!e.dead).map(e=>({sprite:e.def.sprite,hp:e.hp,label:e.data.weakLabel,phase:e.data.bodyPhase})),challenge:w.challengeState};
   });
@@ -225,19 +204,16 @@ try {
     await new Promise(resolve=>setTimeout(resolve,450));
   }
   await page.screenshot({path:resolve(out,`stage${stage}-results.png`)});
-  if(r.events.filter(e=>e.action==='boss').length!==1 || r.challengeFail || r.challengeSuccess!==1)throw new Error('首领封印未实际结算');
   if(r.shops.join()!=='2,4' || r.talents.length!==stage*3)throw new Error(`第${stage}幕补给或成长次数有误`);
   if(r.rescued!==expectedRescues[stage-1])throw new Error(`第${stage}幕支援目标未完成`);
   if(stage===1 && (!r.events.some(e=>e.action==='bridge') || !r.bridgeRipostes))throw new Error('未实际搭桥或反弹吞桥兽的攻击');
   if(stage===2){
     const route=r.events.filter(e=>e.checkpoint).map(e=>e.checkpoint+':'+e.action);
-    if(route.join()!=='W07:rope,W23:ferry,W39:riverSeal,W55:pursuit,MIRAGE:rope')throw new Error('四舟救援或镜中断缆未完成 '+route);
+    if(route.join()!=='W07:rope,W23:ferry,W39:riverSeal,W55:pursuit')throw new Error('四舟救援未完成 '+route);
   }
   if(stage===3){
     const route=r.events.filter(e=>e.action==='lightning' && e.checkpoint.startsWith('W')).map(e=>e.checkpoint+':'+e.storm+e.step);
     if(route.join()!=='W11:single1,W17:fork1,W23:link1,W31:relay1,W31:relay2,W45:seal1')throw new Error('五处引雷或双雷接力未完成 '+route);
-    if(!r.events.some(e=>e.action==='sign'))throw new Error('未主动取印');
-    if(r.nodesBroken!==3)throw new Error('鹏的三处阵眼未实际击破');
   }
   for(const [name,count] of Object.entries(expectedPhases[stage-1])){
     const seen=r.phases[name];

@@ -9,6 +9,8 @@ interface Cue {
   /** 多份录音响度不同的动作，按实际播到的 take 调整。 */
   gain: number | number[];
   foreground?: boolean;
+  /** 该盖过人声的一下：喊话时别的动作声都退后，它照原样响。 */
+  over?: boolean;
   focus?: [hold: number, depth: number, source?: 'spell'];
   trim?: [offset: number, hold: number];
 }
@@ -23,16 +25,16 @@ const burningUnderSpell: Cue = { gap: 2.8, gain: .36, foreground: true, focus: [
 const hit: Cue = { group: 'hit', gap: .17, gain: 1.77 };
 const cues: Record<Clip, Cue> = {
   // 红羽跟齐射，水束和雷弧每两次脉冲接一段。持续开火与命中都只按实际发声计时。
-  shot_red: { gap: .083, gain: .69 },
+  shot_red: { gap: .083, gain: .5 },
   shot_blue: { gap: .23, gain: .73 },
-  shot_purple: { gap: .2, gain: .8 },
+  shot_purple: { gap: .2, gain: .58 },
   // 两翼追踪矢共用一次掠风，跟着实际齐射出声。
-  missile: { gap: .56, gain: .62 },
+  missile: { gap: .7, gain: .8 },
   hit, hit_blue: hit, hit_purple: hit,
   hit_armor: { gap: .26, gain: 1.5 },
   // 常规齐射退到中景。部件断裂、槌落和鲸口闭合，跟随实际出手，保持清晰的起音。
   salvo: { gap: .47, gain: .29 },
-  fracture: { gap: .28, gain: .66, foreground: true, focus: [.32, .62] },
+  fracture: { gap: .4, gain: .52, foreground: true, focus: [.32, .62] },
   bronze: { gap: .32, gain: .72, foreground: true },
   hinge: { gap: .51, gain: .8, foreground: true },
   pearl: { gap: .37, gain: .69, foreground: true },
@@ -40,11 +42,34 @@ const cues: Record<Clip, Cue> = {
   thunder_drum: { gap: .41, gain: .78, foreground: true, focus: [.37, .54] },
   lion: { gap: .45, gain: .74, foreground: true },
   wingbeat: { gap: .35, gain: .77, foreground: true },
-  inhale: { gap: 1.18, gain: .63, foreground: true },
+  // 首领的嗓子：一次只叫一声，叫的时候别的声音让一让。
+  cry_sparrow: { gap: 1.4, gain: .62, foreground: true, focus: [.7, .55] },
+  cry_shen: { gap: 1.7, gain: .7, foreground: true, focus: [.8, .55] },
+  cry_leigong: { gap: 1.6, gain: .72, foreground: true, focus: [.8, .52] },
+  cry_kun: { gap: 2.2, gain: .78, foreground: true, focus: [1, .55] },
+  cry_peng: { gap: 1.7, gain: .7, foreground: true, focus: [.9, .52] },
+  fire_breath: { gap: 1.8, gain: .86, foreground: true, focus: [1.5, .46] },
+  fire_burst: { gap: .6, gain: .7, foreground: true },
+  thunder: { gap: .4, gain: .74, foreground: true },
+  thunder_strike: { gap: .8, gain: 1.25, foreground: true, over: true },
+  quake: { gap: 1.4, gain: .8, foreground: true, over: true },
+  phoenix: { gap: 1.2, gain: 1.2, foreground: true, over: true },
+  dragon: { gap: 1.2, gain: 1.1, foreground: true, over: true },
+  thunder_charge: { gap: 1.2, gain: .66, foreground: true },
+  cannon: { gap: .34, gain: .6, foreground: true },
+  bell_toll: { gap: 2, gain: .8, foreground: true, focus: [.9, .5] },
+  chain_shoot: { gap: .4, gain: .74, foreground: true, focus: [.3, .6] },
+  arrows: { gap: .3, gain: .42 },
+  gale: { gap: .8, gain: .6, foreground: true },
+  wave: { gap: .7, gain: .7, foreground: true },
+  heavy_swing: { gap: .24, gain: .7, foreground: true },
+  metal_slam: { gap: .3, gain: .8, foreground: true, focus: [.35, .58] },
+  suction: { gap: .8, gain: .62, foreground: true },
+  collapse: { gap: .6, gain: .74, foreground: true, focus: [.5, .56] },
   jaws: { gap: .8, gain: .74, foreground: true, focus: [.33, .57] },
-  explode_s: { gap: .18, gain: .54 },
-  explode_m: { gap: .21, gain: .63 },
-  explode_l: { gap: .32, gain: .72 },
+  explode_s: { gap: .16, gain: .6 },
+  explode_m: { gap: .24, gain: .78 },
+  explode_l: { gap: .4, gain: .86, foreground: true, focus: [.4, .6] },
   explode_boss: { gap: .8, gain: .82, foreground: true, focus: [.62, .43] },
   brush_start: { gap: .12, gain: .47, foreground: true },
   brush_release: { gap: .13, gain: .49, foreground: true },
@@ -79,8 +104,35 @@ const cues: Record<Clip, Cue> = {
   cloud_tow: { gap: .71, gain: .76, foreground: true, focus: [.35, .55] },
   boat_free: { group: 'boss:boat_free', gap: .52, gain: .87, foreground: true, focus: [.54, .47] },
   light_street: { gap: .63, gain: .83, foreground: true, focus: [.6, .48] },
-  paper_deed: { gap: .48, gain: [.67, .68], foreground: true, focus: [.24, .66] },
   paper_stamp: { gap: .52, gain: .76, foreground: true, focus: [.37, .47] },
+  // 三次换段的过门、认出人时的收尾，抢珠时的急急风。它们接着配乐走，不压低乐队。
+  paper_turn2: { gap: 1.5, gain: .9, foreground: true },
+  paper_turn3: { gap: 1.5, gain: .9, foreground: true },
+  paper_turn4: { gap: 1.5, gain: .9, foreground: true },
+  paper_calm: { gap: 3, gain: .9, foreground: true },
+  leigong_turn2: { gap: 1.5, gain: .9, foreground: true },
+  leigong_turn3: { gap: 1.5, gain: .9, foreground: true },
+  leigong_turn4: { gap: 1.5, gain: .9, foreground: true },
+  leigong_calm: { gap: 3, gain: .9, foreground: true },
+  tongque_turn2: { gap: 1.5, gain: .9, foreground: true },
+  tongque_turn3: { gap: 1.5, gain: .9, foreground: true },
+  tongque_turn4: { gap: 1.5, gain: .9, foreground: true },
+  tongque_calm: { gap: 3, gain: .9, foreground: true },
+  ta_turn2: { gap: 1.5, gain: .9, foreground: true },
+  ta_turn3: { gap: 1.5, gain: .9, foreground: true },
+  ta_turn4: { gap: 1.5, gain: .9, foreground: true },
+  ta_calm: { gap: 3, gain: .9, foreground: true },
+  shen_turn2: { gap: 1.5, gain: .9, foreground: true },
+  shen_turn3: { gap: 1.5, gain: .9, foreground: true },
+  shen_turn4: { gap: 1.5, gain: .9, foreground: true },
+  shen_calm: { gap: 3, gain: .9, foreground: true },
+  kun_turn2: { gap: 1.5, gain: .9, foreground: true },
+  kun_turn3: { gap: 1.5, gain: .9, foreground: true },
+  kun_turn4: { gap: 1.5, gain: .9, foreground: true },
+  kun_calm: { gap: 3, gain: .9, foreground: true },
+  paper_chase: { gap: 3, gain: .74, foreground: true },
+  // 点上眼睛后的最后两声心跳，第二声就是龙吼。
+  paper_wake: { gap: 3, gain: .86, foreground: true },
   // 焚身的纸声从尾烧到额印，留出小龙出印的扫弦。
   paper_burn: { gap: 2.8, gain: .79, foreground: true, focus: [2.23, .46] },
   graze: { gap: .36, rest: .19, gain: .54 },
@@ -88,6 +140,11 @@ const cues: Record<Clip, Cue> = {
   counter_success: { gap: .44, gain: .62, foreground: true, focus: [.23, .58] },
   counter_fail: { gap: .45, gain: .59, foreground: true, focus: [.25, .47] },
   extend: { gap: .55, gain: .6, foreground: true },
+  boss_break: { gap: .7, gain: .7, foreground: true },
+  stage_clear: { gap: 1, gain: .62, foreground: true },
+  rescue_slow: { gap: .4, gain: .81, foreground: true },
+  skill_get: { gap: .55, gain: .6, foreground: true },
+  bomb_get: { ...pickups, gain: .55 },
   roar: { gap: 1, gain: .83, foreground: true, focus: [.58, .5] },
   ricochet: { gap: .26, rest: .16, gain: .48, foreground: true },
   rush: { gap: .7, gain: .82, foreground: true, focus: [.36, .48] },
@@ -100,8 +157,8 @@ const cues: Record<Clip, Cue> = {
   menu_move: { gap: .085, gain: .37, foreground: true },
   menu_ok: { gap: .12, gain: .57, foreground: true },
   menu_back: { gap: .12, gain: .51, foreground: true },
-  laser_charge: { gap: .42, gain: .83, foreground: true, focus: [.32, .5] },
-  laser_fire: { gap: .27, gain: .65, foreground: true },
+  laser_charge: { gap: .5, gain: .62, foreground: true, focus: [.32, .5] },
+  laser_fire: { gap: .4, gain: .62, foreground: true, focus: [.45, .62] },
 };
 
 // 共享录音也需区分危险预警与背景动作，避免敌方的密集攻击压掉玩家反馈。
@@ -121,7 +178,7 @@ const overrides: Partial<Record<Effect, Cue>> = {
   enemy_shot: { group: 'enemy', gap: .54, gain: .15 },
   'move:dash': { group: 'move:dash', gap: .23, gain: 1, foreground: true },
   // 决死最短只有 400 毫秒。越过预警的鼓点直接敲锣，收短余响给泼墨或坠机。
-  'move:deathbomb': { group: 'move:deathbomb', gap: .4, gain: .81, foreground: true, focus: [.32, .25], trim: [.155, .265] },
+  'move:deathbomb': { group: 'move:deathbomb', gap: .4, gain: .81, foreground: true, over: true, focus: [.32, .25] },
   player_die: { group: 'death', gap: .55, gain: .88, foreground: true, focus: [.73, .29] },
   thunder: { group: 'thunder', gap: .46, gain: .8, foreground: true },
 };
@@ -136,6 +193,9 @@ export const yieldTo: Partial<Record<Effect, Effect[]>> = {
   counter_success: ['seal', 'boss:boat_free'],
   laser_fire: ['thunder'],
 };
+
+/** 蓄力录音从开头到最响处的秒数。换录音要重量一遍。 */
+export const SWELL: Partial<Record<Clip, number>> = { suction: 1, laser_charge: .82, thunder_charge: 1 };
 
 export class SoundDirector {
   private heard = new Map<string, number>();
