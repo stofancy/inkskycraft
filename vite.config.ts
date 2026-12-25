@@ -1,4 +1,4 @@
-import { buildRevision } from './tools/build-revision.mjs';
+import { buildRevision, buildVersion } from './tools/build-revision.mjs';
 import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { defineConfig, normalizePath } from 'vite';
@@ -31,7 +31,7 @@ export default defineConfig(async ({ command }) => {
   const rename = (text: string) => text.replace(/\b(?:art|fonts)\/[\w./-]+\.(?:png|webp|woff2)\b/g, path => packed!.names[path] ?? path);
   return {
   base: './',
-  define: { __INK_REVISION__: JSON.stringify(buildRevision()), ...packed && { __INK_ART__: JSON.stringify(packed.names) } },
+  define: { __INK_REVISION__: JSON.stringify(buildRevision()), __INK_VERSION__: JSON.stringify(buildVersion()), ...packed && { __INK_ART__: JSON.stringify(packed.names) } },
   plugins: [{
     name: 'inksky-public',
     apply: 'build',

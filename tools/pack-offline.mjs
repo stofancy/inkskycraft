@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { build } from 'vite';
-import { buildRevision } from './build-revision.mjs';
+import { buildRevision, buildVersion } from './build-revision.mjs';
 import { assetBlock, offlineBytes, offlineFiles, verifyOffline } from './lab/offline.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -63,6 +63,7 @@ const [{ output }] = await build({
   root, mode: 'offline', configFile: false, publicDir: false, logLevel: 'error', plugins: [offline],
   define: {
     __INK_REVISION__: JSON.stringify(buildRevision()),
+    __INK_VERSION__: JSON.stringify(buildVersion()),
     'import.meta.env.VITE_PAPER': JSON.stringify(process.argv.includes('--paper') ? '1' : '0'),
   },
   build: { write: false, target: 'es2022', lib: { entry: 'src/main.ts', name: 'Inksky', formats: ['iife'] } },

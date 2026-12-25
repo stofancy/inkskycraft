@@ -19,7 +19,7 @@ import { Renderer } from './gl/renderer';
 import { createUI } from './ui/index';
 import { TouchControls } from './ui/touch';
 
-declare const __INK_REVISION__: string;
+declare const __INK_VERSION__: string;
 
 const q = new URLSearchParams(location.search);
 const debug: DebugOpts = {
@@ -128,10 +128,10 @@ async function boot(): Promise<void> {
 
   const extraSprites = import.meta.env.MODE !== 'offline' && q.get('pipeline') === '1' ? (await import('./art/sprites_pipeline')).PIPELINE_SPRITES : undefined;
   // 把版本写在标题页角落，换机器试玩或反馈问题时一眼能对上是哪一版。
-  if (typeof __INK_REVISION__ === 'string') {
+  if (typeof __INK_VERSION__ === 'string') {
     const tag = document.createElement('div');
     tag.style.cssText = 'position:fixed;left:8px;bottom:6px;z-index:99;font:12px sans-serif;color:#cfe;opacity:.75;pointer-events:none';
-    tag.textContent = '版本 ' + __INK_REVISION__;
+    tag.textContent = '版本 ' + __INK_VERSION__;
     document.body.append(tag);
     setInterval(() => { tag.hidden = !!game && game.state !== 'title'; }, 500);
   }
