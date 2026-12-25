@@ -262,7 +262,7 @@ export class Player {
     } else {
       this.focus = inp.down('focus');
       const steering = w.brush.steering;
-      const sp = steering ? 0 : (this.focus ? FEEL.focus : FEEL.fly) * (w.skills.boosted ? 1.2 : 1);
+      const sp = steering ? 0 : (this.focus ? FEEL.focus : FEEL.fly) * (w.skills.boosted ? 1.2 : 1) * w.roll.steer;
       this.x = clamp(this.x + inp.axisX * sp * realDt, 26, PLAY_W - 26);
       this.y = clamp(this.y + inp.axisY * sp * realDt, 50, PLAY_H - 36);
       this.bank = approach(this.bank, steering ? 0 : clamp(inp.axisX, -1, 1), 11, realDt);

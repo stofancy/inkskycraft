@@ -160,7 +160,7 @@ let sr1 = 1, sg1 = 1, sb1 = 1;
 function shade(nx: number, nz: number) {
   const x = flip * (nx * cr + nz * sr), z = nz * cr - nx * sr, s = z < 0 ? -1 : 1;
   const lit = Math.max(0, (x * cy * LIGHT[0] + x * sy * LIGHT[1] + z * LIGHT[2]) * s);
-  const k = s < 0 ? .30 + .34 * lit : .37 + .89 * lit;
+  const k = s < 0 ? .20 + .26 * lit : .37 + .89 * lit;
   sr1 = k * (s < 0 ? .84 : 1); sg1 = k * (s < 0 ? .92 : 1); sb1 = k * (s < 0 ? 1.16 : 1);
 }
 
@@ -232,7 +232,8 @@ export function drawFighter(r: Renderer, p: FighterPose, look: FighterLook): voi
       const girth = .16 + .84 * Math.sin(Math.PI * clamp(v * 1.06, 0, 1)) ** 1.3, k = clamp(q / girth, -1, 1);
       place(q * HULL.w / 2, HULL.y + v * HULL.h, z * 10.5 * girth * Math.sqrt(1 - k * k));
       shade(k * .72, z * Math.sqrt(1 - .52 * k * k));
-      dot(u, v, q * 10, v * 60, z < 0 ? 1.05 : 1.04);
+      // 腹面没有灵核，翻过去整块背光。
+      dot(u, v, q * 10, v * 60, z < 0 ? .4 - .39 * Math.exp(-((q / .8) ** 2) - ((v - .46) / .15) ** 2) : 1.04);
     }
   };
   if (cr < .96) shell(cr < 0 ? 1 : -1);

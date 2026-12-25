@@ -200,7 +200,7 @@ try {
   await frame();
   await page.waitForFunction(()=>!window.__game.world.roll.active,{timeout:5000});
   const rolled = await page.evaluate(()=>{const w=window.__game.world;return [w.player.x,w.roll.charges,Object.values(w.skills.stats.uses).reduce((a,b)=>a+b,0)];});
-  assert.ok(rolled[0]<from[0]-250 && rolled[1]<from[1]+1,JSON.stringify([from,rolled]));
+  assert.ok(rolled[0]<from[0]-70 && rolled[1]<from[1]+1,JSON.stringify([from,rolled]));
   await tap('skill');
   await page.waitForFunction(n=>Object.values(window.__game.world.skills.stats.uses).reduce((a,b)=>a+b,0)===n,{timeout:5000},rolled[2]+1);
   report.checks.push('闪避沿拖动方向冲出，绝技一键一招');

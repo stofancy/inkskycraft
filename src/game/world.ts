@@ -130,7 +130,7 @@ export class World implements G {
   enemies: Enemy[] = [];
   readonly closeShots: Bullet[] = [];
   private enemyById = new Map<number, Enemy>();
-  private lasers: EnemyLaser[] = [];
+  lasers: EnemyLaser[] = [];
   private forces: (ForceOpts & { left: number })[] = [];
   root = new Scope();
 
@@ -620,6 +620,12 @@ export class World implements G {
     this.impacts.mark('body', e.id, x, y, r);
     this.impacts.contact = e.contact;
     this.player.onFatalHit(this.impacts);
+  }
+
+  /** 这个位置会不会撞上敌机。later 是往后看多少秒，按敌机现在的速度推算。 */
+  bodyAt(x: number, y: number, r: number, later = 0): boolean {
+    return this.enemies.some(e => !e.dead && !e.def.ground && !e.def.noCollide && e.sealed <= 0 && this.targetable(e)
+      && (this.hitCircles(e, x, y, r, .55) || this.hitCircles(e, x - e.vx * later, y - e.vy * later, r, .55)));
   }
 
   /** 命中判定 = 碰撞圆 或 精灵遮罩。 */

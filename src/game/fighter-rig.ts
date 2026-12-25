@@ -88,16 +88,19 @@ export class FighterRig {
 
     // 翻滚：有左右输入就绕机身轴滚一整圈，原地按则收翼缩身、水平旋一圈。
     const u = roll.progress;
-    let lag = 0, tuck = 0;
+    let lag = 0, tuck = 0, open = 0;
     if (roll.active) {
-      const turn = 2 * Math.PI * (1 - (1 - u) ** 1.45), dir = roll.turn;
+      const turn = 2 * Math.PI * u, dir = roll.turn;
       if (roll.spot) {
         tuck = clamp(u * 7, 0, 1) * clamp((1 - u) * 4, 0, 1);
         pose.yaw += dir * turn;
         pose.scale = 1 - .1 * tuck;
       } else {
+        // 翻滚时迎向镜头、双翼全开，看得清是一整圈。
+        open = Math.min(1, Math.sin(Math.PI * u) * 2.2);
         pose.roll = pose.roll * u + dir * turn;
-        lag = dir * .62 * Math.sin(Math.PI * Math.min(1, u * 1.1));
+        pose.scale = 1 + .16 * open;
+        lag = dir * .5 * Math.sin(Math.PI * u);
       }
     }
 
@@ -119,7 +122,7 @@ export class FighterRig {
       W.bend = amp * (1.55 * outer - .55 * inner) + stamp * .4 + side * lag + astern * .1 - ahead * .06
         + this.hurt * (.5 + .3 * Math.sin(time * 43 + side));
       W.curl = amp * 1.0 * tip + side * lag * .5 + .12 - this.fold * .1;
-      const closed = Math.max(this.fold, tuck * 1.12, this.entry * 1.15, this.dash * (1 - this.dashBack) * 1.2);
+      const closed = Math.max(this.fold, tuck * 1.12, this.entry * 1.15, this.dash * (1 - this.dashBack) * 1.2) * (1 - open);
       W.sweep = -.15 + ahead * .20 - astern * .14 + amp * fold * .30 + Math.max(0, low) * .10
         + closed * .60 - (flare + this.pool * .5 + this.bomb * .6) * .16 + this.brush * .12 + this.boost * -.06
         - this.charge * .78 + gun.kick * .85 - this.dash * this.dashBack * .5 + this.hurt * .35 + kick * .05;
