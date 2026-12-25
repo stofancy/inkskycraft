@@ -5,7 +5,7 @@ import { FS_TRI_VS, Program, fullscreen, type GL } from './util';
 
 /** 三色招式：0 朱、1 青、2 紫。字形遮罩、招式名、边光色、暗底色。 */
 import { SPELL_THEMES, brushPath, portraits } from '../art/mantra';
-import { image } from '../core/preload';
+import { bitmap, image } from '../core/preload';
 
 /** 立绘笔触的位置：中心线、半高、招式名所在的横向范围。 */
 export const STROKE = { cy: 400, half: 92, titleX0: 470, titleX1: 892, faceX: 250 };
@@ -215,7 +215,7 @@ export class SpellLayer {
   }
 
   private async load(): Promise<void> {
-    const portraitsReady = Promise.all(portraits.map(image));
+    const portraitsReady = Promise.all(portraits.map(path => bitmap(path, 'premultiply')));
     const masks = SPELL_THEMES.map(async (th, i) => {
       const glyphs = await Promise.all(th.files.map(name => image(brushPath(name))));
       const canvas = document.createElement('canvas');
@@ -234,6 +234,7 @@ export class SpellLayer {
       const tex = this.gl.createTexture()!;
       this.ultTex.push(tex);
       this.upload(tex, img);
+      img.close();
     }
   }
 

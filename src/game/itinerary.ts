@@ -68,7 +68,8 @@ const faces = (cast: string[] = []) => cast.flatMap(name => EXPRESSIONS.map(e =>
 const around = (ids: MusicId[]) => sounds(id => ids.some(song => AMBIENCE[song] === id));
 const bossOnly = (id: string) => Object.values(ROAD).flat().some(s => s.sounds?.test(id));
 
-const basics = (rank: number) => sounds(id => !id.startsWith('amb_') && !bossOnly(id) && soundRank(id) === rank);
+/** 2 和 3 是一开打就可能响的，首领专用的声音也有几条被小兵借用。 */
+const basics = (rank: number) => sounds(id => !id.startsWith('amb_') && soundRank(id) === rank && (rank > 1 || !bossOnly(id)));
 const ESSENTIAL = [...basics(3), ...basics(2)];
 // 成长、补给和收场几页的插图。
 const PAGES = ['art/ui/ink-brush-v1.png', ...[...PASSIVE_IMG_IDS].map(id => `art/icons/passives/${id}.png`),

@@ -127,6 +127,14 @@ export async function image(path: string): Promise<HTMLImageElement> {
   return made;
 }
 
+/** 给显卡用的图。在后台解码，上传时只占主线程一两毫秒，从 <img> 直接传要二三十毫秒。 */
+export async function bitmap(path: string, premultiplyAlpha: PremultiplyAlpha): Promise<ImageBitmap> {
+  await items.get(path)?.wait;
+  const r = await fetch(publicURL(path));
+  if (!r.ok) throw Error('没有下到 ' + path);
+  return createImageBitmap(await r.blob(), { premultiplyAlpha });
+}
+
 /** 音效原始数据，取走后就不再留。 */
 export async function sound(path: string): Promise<ArrayBuffer> {
   const item = add(path);

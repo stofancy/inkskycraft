@@ -32,13 +32,14 @@ function compileShader(gl: GL, type: number, src: string): WebGLShader {
   const s = gl.createShader(type)!;
   gl.shaderSource(s, src);
   gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(s) || '';
-    gl.deleteShader(s);
-    const lost = gl.isContextLost() ? '（上下文已丢失）' : '';
-    throw new Error(`着色器编译失败${lost}:\n${annotate(src, log)}\n--- 源码开头 ---\n${src.slice(0, 300)}`);
-  }
   return s;
+}
+
+function checkShader(gl: GL, s: WebGLShader): void {
+  if (gl.getShaderParameter(s, gl.COMPILE_STATUS)) return;
+  const log = gl.getShaderInfoLog(s) || '', src = gl.getShaderSource(s) ?? '';
+  const lost = gl.isContextLost() ? '（上下文已丢失）' : '';
+  throw new Error(`着色器编译失败${lost}:\n${annotate(src, log)}\n--- 源码开头 ---\n${src.slice(0, 300)}`);
 }
 
 type UInfo = {
@@ -48,9 +49,11 @@ type UInfo = {
 
 const activeProg = new WeakMap<GL, WebGLProgram | null>();
 
+/** 建好后先交给显卡驱动在后台编译，第一次用到时才收尾。没编完就用会等它，所以提前建、过一会儿再用。 */
 export class Program {
   readonly prog: WebGLProgram;
   private u = new Map<string, UInfo>();
+  private shaders?: [WebGLShader, WebGLShader];
 
   constructor(readonly gl: GL, vs: string, fs: string) {
     const p = gl.createProgram()!;
@@ -59,10 +62,26 @@ export class Program {
     gl.attachShader(p, v);
     gl.attachShader(p, f);
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('程序链接失败: ' + gl.getProgramInfoLog(p));
-    gl.deleteShader(v);
-    gl.deleteShader(f);
+    this.shaders = [v, f];
     this.prog = p;
+    waiting.push(this);
+  }
+
+  /** 驱动编完了没有。不支持查询的浏览器一律算好了。 */
+  get compiled(): boolean {
+    const ext = this.shaders && this.gl.getExtension('KHR_parallel_shader_compile');
+    return !ext || this.gl.isContextLost() || !!this.gl.getProgramParameter(this.prog, ext.COMPLETION_STATUS_KHR);
+  }
+
+  finish(): void {
+    if (!this.shaders) return;
+    const gl = this.gl, p = this.prog, shaders = this.shaders;
+    this.shaders = undefined;
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      for (const s of shaders) checkShader(gl, s);
+      throw new Error('程序链接失败: ' + gl.getProgramInfoLog(p));
+    }
+    for (const s of shaders) gl.deleteShader(s);
     const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) as number;
     let unit = 0;
     gl.useProgram(p);
@@ -82,6 +101,7 @@ export class Program {
   }
 
   use(): this {
+    if (this.shaders) this.finish();
     if (activeProg.get(this.gl) !== this.prog) {
       this.gl.useProgram(this.prog);
       activeProg.set(this.gl, this.prog);
@@ -91,6 +111,7 @@ export class Program {
 
   /** 零分配设置 uniform：标量/2-4 元直传，数组传 ArrayLike。未使用的 uniform 静默忽略。 */
   set(name: string, a: number | ArrayLike<number>, b?: number, c?: number, d?: number): this {
+    if (this.shaders) this.finish();
     const info = this.u.get(name);
     if (!info) return this;
     const gl = this.gl;
@@ -134,12 +155,30 @@ export class Program {
 
   /** 绑定纹理到采样器 uniform（单元索引已在构造期绑定）。 */
   tex(name: string, tex: WebGLTexture | null, target: number = this.gl.TEXTURE_2D): this {
+    if (this.shaders) this.finish();
     const info = this.u.get(name);
     if (!info || info.unit === undefined) return this;
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0 + info.unit);
     gl.bindTexture(target, tex);
     return this;
+  }
+}
+
+const waiting: Program[] = [];
+
+/** 把后台编好的程序逐个收尾，没编好的等着，不占住画面。 */
+export async function finishPrograms(): Promise<void> {
+  let since = performance.now();
+  for (let p; (p = waiting.shift());) {
+    while (!p.compiled) {
+      await new Promise(done => setTimeout(done, 8));
+      since = performance.now();
+    }
+    p.finish();
+    if (performance.now() - since < 6) continue;
+    await new Promise(done => setTimeout(done, 0));
+    since = performance.now();
   }
 }
 
