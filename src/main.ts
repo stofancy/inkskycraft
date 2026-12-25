@@ -3,6 +3,7 @@
 //   weapon=red|blue|purple  autofire=1 自动射击  bot=1 自动移动  skip=秒 快进关卡脚本
 //   go=river 等在标题页给出直达按钮，名字见 game/direct.ts
 //   diff=easy|normal|hard 覆盖难度（默认读 localStorage，缺省为普通）
+import { OPS } from './core/ops';
 import { bootScreen } from './ui/boot';
 import { createAudio } from './audio/index';
 import { plan, settled } from './core/preload';
@@ -186,13 +187,15 @@ async function boot(): Promise<void> {
     brush.pointerMove(e.pointerId, Math.max(0, Math.min(900, x)), Math.max(0, Math.min(1200, y)), end, e.timeStamp);
   };
   const drag = (e: PointerEvent) => {
+    // 右键还按着时先松开左键，浏览器只报移动不报抬起。
+    const lifted = OPS.on && e.pointerType === 'mouse' && !(e.buttons & 1);
     if (game?.state !== 'playing') return brush.cancelPointer(e.pointerId);
     if (!brush.active) return;
     // 浏览器常把一帧内的多个笔尖位置合并。逐点还原转折，避免快画的弧线被切成直线。
     const samples = e.type === 'pointermove' ? e.getCoalescedEvents?.() : undefined;
-    if (samples?.length) {
+    if (samples?.length && !lifted) {
       for (const sample of samples) dragPoint(sample);
-    } else dragPoint(e, e.type === 'pointerup');
+    } else dragPoint(e, lifted || e.type === 'pointerup');
   };
   canvas.addEventListener('pointermove', drag);
   canvas.addEventListener('pointerup', drag);

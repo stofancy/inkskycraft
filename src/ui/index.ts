@@ -1,4 +1,5 @@
 // 墨空 UI：纯 DOM + CSS。入口 createUI()。时序要求见 tools/ui-preview.ts 顶部与最终报告。
+import { BOMB_KEY, CYCLE_KEY, OPS, OPS_KEYS } from '../core/ops';
 import { DIFFS, DIFF_ORDER, type Difficulty } from '../core/difficulty';
 import { publicURL } from '../core/assets';
 import type { directEntry } from '../game/direct';
@@ -144,7 +145,7 @@ function titleArt(paper: boolean): string {
 }
 
 // 按键表：[动作, 键盘, 手柄]，暂停与操作说明共用
-const KEYS: [string, string, string][] = [
+const KEYS: [string, string, string][] = OPS.on ? OPS_KEYS : [
   ['移动', 'WASD / 方向键', '左摇杆 / 十字键'],
   ['射击', 'Z / J', 'A（南）'],
   ['泼墨', 'X / K', 'B（东） / RB'],
@@ -437,7 +438,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       setText('pauseKey', pause);
     }
     const focusKey = device === 'touch' ? '集中' : device === 'gamepad' ? 'LT' : '空格';
-    const cycleKey = device === 'touch' ? '' : device === 'gamepad' ? 'Y 换色' : 'V 换色';
+    const cycleKey = device === 'touch' ? '' : device === 'gamepad' ? 'Y 换色' : CYCLE_KEY + ' 换色';
     setText('switchKey', s.grazeReady ? (s.focusing ? '松开再按' : focusKey) + ' ' + GRAZE_ART[s.weapon] : cycleKey);
     const feathers = s.feathers ?? 0;
     if (prev.feathers !== feathers || prev.weapon !== s.weapon) {
@@ -557,7 +558,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
 
     // 出招表保留在暂停页，实战只提示本次结果。
     const active = s.activeMoves;
-    const directDash = !active?.quickId && device === 'keyboard' && !s.bombBlocked && !s.casting;
+    const directDash = !!active && !active.quickId && device === 'keyboard' && !s.bombBlocked && !s.casting;
     const quick = active?.moves.find(m => m.id === (directDash ? 'dash' : active.quickId));
     if (device === 'touch') (touchMoves ??= bindTouchMoves(ik))?.(s, cue, quick, guard);
     const key = device === 'gamepad' ? 'X' : device === 'touch' ? '招' : directDash ? 'Q' : 'F';
@@ -647,7 +648,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     }
     if (!c || !hudVis) return;
     const g = device === 'gamepad';
-    const key = c.action === 'focus' ? (g ? 'LT' : '空格') : (g ? 'B（东）' : 'X');
+    const key = c.action === 'focus' ? (g ? 'LT' : '空格') : (g ? 'B（东）' : BOMB_KEY);
     const press = (pilotInput?.down(c.action) ? '松开再' : '') + (device === 'touch' ? '点' : '按');
     const action = press + (device === 'touch' ? '' : ` ${key} `) + (c.action === 'focus' ? '集中' : '反制');
     const note = c.action === 'bomb' ? '本次不耗泼墨' : '保持移动与射击';
@@ -1511,7 +1512,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
         ? guide.map(([a, k]) => `<div class="a">${a}</div><div class="k">${k}</div>`).join('')
         : '<div class="hh">动作</div><div class="hh">键鼠</div><div class="hh">手柄</div>' +
           KEYS.filter(([a]) => a !== '暂停').map(([a, k, g]) => `<div class="a">${a}</div><div class="k">${a === '一笔' ? '鼠标拖画 / C + 方向' : k}</div><div class="g">${a === '一笔' ? '右摇杆 / RT 描圈' : g}</div>`).join('') +
-          '<div class="a">招式</div><div class="k">Q 追击 / 4–7 / F 或 U</div><div class="g">X（暂停可选招）</div>';
+          (OPS.on ? '' : '<div class="a">招式</div><div class="k">Q 追击 / 4–7 / F 或 U</div><div class="g">X（暂停可选招）</div>');
       p.querySelector('.brush-lessons span')!.textContent = touch
         ? '划过补给可收回，松手留墙拦弹。带斜线的硬弹不能反弹。'
         : device === 'gamepad' ? '推右摇杆画，回中落笔。划过补给可收回，留下的墨墙能拦弹。带斜线的硬弹不能反弹。'
@@ -1609,8 +1610,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     const rs = [
       item('继 续', () => ev.onResume()),
       item('设 置', () => { base = 'pause'; baseData = screenData; show('settings'); cur = 'settings'; lockUntil = performance.now() + 150; }),
-      moveToggle(p),
-      quickMoveRow(),
+      ...OPS.on ? [] : [moveToggle(p), quickMoveRow()],
       inventoryToggle(p),
       item('操作说明', () => { base = 'pause'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
       journalRow('pause'),
@@ -1722,7 +1722,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       slider('渲染精度', 'renderScale', 0.5, 1.5, 0.05, (v) => `×${v.toFixed(2)}`),
       tog('特效品质', () => settings.quality === 'ultra', (v) => { settings.quality = v ? 'ultra' : 'high'; }, '极致', '高'),
       tog('自动射击', () => !!settings.autoFire, (v) => { settings.autoFire = v; }, '开', '关'),
-      quickMoveRow(),
+      ...OPS.on ? [] : [quickMoveRow()],
       tog('屏幕震动', () => settings.screenShake, (v) => { settings.screenShake = v; }, '开', '关'),
       slider('主音量', 'masterVol', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'),
       slider('音乐', 'musicVol', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'),
@@ -1745,21 +1745,21 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
     p.insertAdjacentHTML('beforeend', `<div class="how"></div>
 <div class="brush-lessons">
   <div><b>斩</b><span></span></div>
-  <div><b>返</b><span>首领刚出招时远拦只化金。等弹飞近再圈，近身算两枚。接满 12 枚回墨追击 5 秒。擦弹后护身反弹返半墨。</span></div>
+  <div><b>返</b><span>首领刚出招时远拦只化金。等弹飞近再圈，近身算两枚。接满 12 枚回墨追击 5 秒。${OPS.on ? '' : '擦弹后护身反弹返半墨。'}</span></div>
   <div><b>渡</b><span>一笔连起两岸的灯，横划一笔拦火球。护送一人过桥得一万分。</span></div>
   <div><b>泼</b><span><span class="spell-advice"></span>
     <span class="spell-names">${(['red', 'blue', 'purple'] as const).map(color =>
       '<span data-spell="' + color + '">' + spellTitle(color) + '</span>').join('')}</span></span></div>
-  <div><b>锋</b><span>擦过三发弹，点集中回击。朱羽横扫、青锋贯穿、紫电追四敌。换色可留住金羽。</span></div>
-  <div><b>连</b><span>击破、擦弹、拦弹续连笔。金印加五笔，连笔越多得分越高。</span></div>
+${OPS.on ? '' : `  <div><b>锋</b><span>擦过三发弹，点集中回击。朱羽横扫、青锋贯穿、紫电追四敌。换色可留住金羽。</span></div>
+`}  <div><b>连</b><span>击破、擦弹、拦弹续连笔。金印加五笔，连笔越多得分越高。</span></div>
 </div>`);
     const menu = h('div', 'menu', '', p);
     const r = item('返 回', () => backToBase());
     menu.appendChild(r.el);
-    const moves = moveToggle(p);
-    menu.insertBefore(moves.el, r.el);
+    const moves = OPS.on ? [] : [moveToggle(p)];
+    for (const m of moves) menu.insertBefore(m.el, r.el);
     const gallery = galleryToggle(p); menu.insertBefore(gallery.el, r.el);
-    setMenu([moves, gallery, r]);
+    setMenu([...moves, gallery, r]);
     onBack = backToBase;
     renderHint();
   }

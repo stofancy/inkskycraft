@@ -57,7 +57,7 @@ export function* cutMooring(g:G,boat:Enemy,post:number,seconds:number):Generator
       seen = g.brush.released;
       const hit = cutAt(stroke,Math.min(bow,endPost)-8,Math.max(bow,endPost)+8,y);
       if (released) {
-        if (hit !== undefined && g.player.alive) { cut = hit; break; }
+        if (hit !== undefined && g.player.alive) { g.brush.landed(); cut = hit; break; }
         anchor.data.weakWeapon=undefined;
         if(retry){end+=2;retry=false;}
         g.player.ink=Math.max(g.player.ink,.45);
@@ -128,6 +128,7 @@ function* seal(g:G,boat:Enemy):Generator<unknown,boolean,unknown>{
     if(released){
       seen=g.brush.released;
       if(ready && g.player.alive){
+        g.brush.landed();
         g.fx.burst(lock.x,lock.y,18,130,[1.6,1.1,.4]);
         g.remove(lock);
         return true;

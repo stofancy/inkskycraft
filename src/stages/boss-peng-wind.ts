@@ -179,6 +179,7 @@ export class Winds {
         if(b.gone || b.state==='back') continue;
         const dir=this.blown(g,b.x,b.y);
         if(dir===undefined) continue;
+        if(!w.brush.active) w.brush.landed();
         b.state='back'; b.gale=undefined; b.aim=this.seek(b.x,b.y,dir); b.at=t;
         b.vx=Math.cos(dir)*760; b.vy=Math.sin(dir)*760;
         w.fx.burst(b.x,b.y,8,220,[2.1,1.6,.7],.4);

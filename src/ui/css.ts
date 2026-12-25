@@ -159,7 +159,7 @@ const RAW = /* css */ `
 .skill-dock{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4h 6h;margin-top:4h}
 .skill-chip{display:flex;align-items:center;gap:5h;padding:3h 6h;border:1px solid #ffffff22;border-radius:3h;background:#100f0cb8;font-size:12h;color:var(--paper2);line-height:1.2}
 .skill-chip kbd{font-family:var(--font-number);font-size:11h;color:var(--gold);padding:0 3h;border:1px solid #dcb75e55;border-radius:2h}
-.skill-chip kbd[hidden]{display:none}
+.skill-chip[hidden],.skill-chip kbd[hidden]{display:none}
 .skill-chip b{font-weight:600;color:var(--paper);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .skill-chip small{font-family:var(--font-number);font-size:11h;opacity:.85}
 .skill-chip.ready{border-color:#dcb75e66}

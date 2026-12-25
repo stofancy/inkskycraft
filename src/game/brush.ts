@@ -1,5 +1,6 @@
 // 「一笔」：执笔后方向输入控制笔尖，鼠标可独立拖画。松开时划线为斩，闭环为封。
 import { clamp, closingPoint, dist2, extractLoops, pointInPoly, polyArea, polyBounds, segDist2, TAU } from '../core/math';
+import { OPS } from '../core/ops';
 import { CURVES } from '../ui/motion';
 import { BrushColors } from './brush-colors';
 import { BrushPaths } from './brush-paths';
@@ -20,7 +21,9 @@ const INK_PER_UNIT = 1 / 2600;
 const STEP = 7;
 const HALF_W = 18;
 
-interface Stroke { pts: number[]; spds: number[]; pools: number[]; t: number; dur: number }
+interface Stroke { pts: number[]; spds: number[]; pools?: number[]; t: number; dur: number; dry?: boolean }
+/** 没墨的那一段画得这么淡。 */
+const DRY = .6;
 interface Stamp { x: number; y: number; scale: number; t: number; rot: number; reduced: boolean; brief: boolean }
 
 export class Brush {
@@ -43,6 +46,10 @@ export class Brush {
   private guideRadius = 0;
   private intercept?: [number,number,number];
   private startInk = 0;
+  /** 这一笔花了多少墨，前多少个点有墨，是否碰到了机关或救援目标。 */
+  private spent = 0;
+  private wet = Infinity;
+  private waived = false;
   private quietIn = 0;
   private graceCooldown = 0;
   private sawWetCut = false;
@@ -79,6 +86,30 @@ export class Brush {
   /** 扣除收笔时限后，笔尖还能等待的战斗秒数。 */
   get holdBudget() {
     return Math.max(0, this.timeLeft) * Math.min(Brush.SLOW, this.w.mantra.timeScale);
+  }
+
+  /** 墨尽了还能接着画，只推得动机关、救得了人。灯阵比的就是省墨，照旧。 */
+  private get lasting() { return OPS.on && !this.w.race; }
+  /** 正在画没墨的那一段。时间不再放慢，免得空笔白换慢动作。 */
+  get dry() { return this.active && this.lasting && (this.wet < Infinity || this.w.player.ink <= 0); }
+
+  /** 这一笔碰到了首领机关或救援目标，墨全数还回来。画着就碰到的，等收笔再还。 */
+  landed(): void {
+    if (!OPS.on) return;
+    if (this.active) { this.waived = true; return; }
+    const p = this.w.player;
+    p.ink = Math.min(1, p.ink + this.spent);
+    this.spent = 0;
+  }
+
+  /** 拦火球、斩追兵要靠笔锋本身，收笔时先认出来，整笔都按有墨算。 */
+  private rescues(pts: number[]): boolean {
+    const path = this.w.bridge?.firePath;
+    if (path) for (let i = 0; i < pts.length; i += 2) {
+      if (segDist2(pts[i], pts[i + 1], path.x0, path.y0, path.x, path.y) < 40 ** 2) return true;
+    }
+    return this.w.enemies.some(e => !e.dead && e.data.cue === 'pursuit' && !e.data.boarding &&
+      (e.data.chasers as Enemy[]).some(n => !n.dead && this.crosses(n, pts)));
   }
 
   private requested(): boolean {
@@ -319,8 +350,10 @@ export class Brush {
     w.audio.setBrushLoop?.(true, speed);
     // 快速拖画可能只有首尾两个事件，按距离补齐中间的判定点。
     const cost = INK_PER_UNIT * w.progression.brushMods.costScale;
-    const reach = Math.min(d, p.ink / cost);
+    const free = this.lasting, reach = free ? d : Math.min(d, p.ink / cost);
     const count = Math.ceil(reach / 16);
+    const inked = free && this.wet < Infinity ? 0 : Math.min(d, p.ink / cost);
+    if (free && this.wet === Infinity && inked < d) this.wet = (n >> 1) + Math.floor(count * inked / d);
     for (let i = 1; i <= count; i++) {
       const f = i / count * reach / d;
       const px = lx + (x - lx) * f, py = ly + (y - ly) * f;
@@ -338,10 +371,11 @@ export class Brush {
           .008, .012, .012, .93, .035, .05, .05, PK.Ink);
       }
     }
-    p.ink = Math.max(0, p.ink - d * cost);
+    this.spent += inked * cost;
+    p.ink = Math.max(0, p.ink - (free ? inked : d) * cost);
     // 收到灯的这段墨已经用掉，之后暂停或中断只退剩下那段。
     if (w.race && count && w.race.sweep(lx, ly, this.pts[this.pts.length-2], this.pts[this.pts.length-1])) this.startInk = p.ink;
-    if (p.ink <= 0 || this.pts.length > 1200) this.release();
+    if ((p.ink <= 0 && !free) || this.pts.length > 1200) this.release();
   }
 
   private start(x: number, y: number, guideRadius = 0): void {
@@ -353,6 +387,9 @@ export class Brush {
     this.nibY = y;
     this.guideRadius = guideRadius;
     this.startInk = this.w.player.ink;
+    this.spent = 0;
+    this.wet = Infinity;
+    this.waived = false;
     this.quietIn = 0;
     this.pts = [x, y];
     this.w.nine?.startStroke(this.pts);
@@ -385,7 +422,8 @@ export class Brush {
     this.pointer = null;
     this.active = false;
     this.w.audio.setBrushLoop?.(false);
-    const { pts, spds, pools, hasStroke } = this;
+    const { hasStroke } = this;
+    let { pts, spds, pools } = this;
     this.pts = [];
     this.spds = [];
     this.pools = [];
@@ -396,9 +434,24 @@ export class Brush {
       // 点灯、短笔也给出重画提示。没有连通两岸的笔迹不能成为战斗墨墙。
       raid.tryBuild(pts);
       if (raid.waiting) return;
+      this.landed();
+    }
+    if (this.waived || trial || (OPS.on && this.rescues(pts))) {
+      this.wet = Infinity;
+      this.landed();
     }
     if (!hasStroke) return;
     this.released = pts;
+    const wet = this.wet * 2 < pts.length ? this.wet : 0;
+    if (wet) {
+      // 没墨的那一段只留淡痕，不斩敌也不拦弹。
+      const from = Math.max(0, wet - 1);
+      this.strokes.push({ pts: pts.slice(from * 2), spds: spds.slice(from), t: 0, dur: .5, dry: true });
+      if (wet < 4) { this.w.audio.sfx('brush_release', { vol: .4 }); return; }
+      pts = pts.slice(0, wet * 2);
+      spds = spds.slice(0, wet);
+      pools = pools.slice(0, wet);
+    }
     this.strokes.push({ pts, spds, pools, t: 0, dur: 0.9 });
     if (trial?.kind === 'bridge' || trial?.kind === 'cut') return;
     this.resolve(pts, spds, pools);
@@ -675,11 +728,15 @@ export class Brush {
     }
     for (const s of this.strokes) {
       const u = s.t / s.dur;
-      inkStroke(r.ribbonInk, s.pts, s.spds, 1 - u, Math.min(1, u * 4), false, false, s.pools);
+      inkStroke(r.ribbonInk, s.pts, s.spds, (1 - u) * (s.dry ? DRY : 1), Math.min(1, u * 4), false, false, s.pools);
     }
     this.colors.draw();
     this.paths.draw();
-    if (this.active) inkStroke(r.ribbonTop, this.pts, this.spds, 1, 0, false, trial?.ready, this.pools);
+    if (this.active && this.wet * 2 < this.pts.length) {
+      const { pts, spds, wet } = this, from = wet - 1;
+      inkStroke(r.ribbonTop, pts.slice(from * 2), spds.slice(from), DRY, 0, false, trial?.ready);
+      inkStroke(r.ribbonTop, pts.slice(0, wet * 2), spds, 1, 0, false, trial?.ready, this.pools);
+    } else if (this.active) inkStroke(r.ribbonTop, this.pts, this.spds, 1, 0, false, trial?.ready, this.pools);
     if (this.active && this.pts.length >= 12) {
       const anchor = closingPoint(this.pts);
       if (anchor >= 0) {

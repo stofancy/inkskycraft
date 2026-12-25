@@ -1,3 +1,4 @@
+import { OPS } from '../core/ops';
 import { ward } from '../art/dragon-ward';
 import { drawFighter, freeze, type FighterPose } from '../art/zhuque';
 import { paperScraps } from '../art/zhuque-fx';
@@ -41,7 +42,7 @@ export class PaperDecoy {
   leave() { this.encounter = ''; }
 
   get freeMoveLeft() {
-    if (this.used || !this.encounter) return 0;
+    if (OPS.on || this.used || !this.encounter) return 0;
     return clamp(1 - (this.w.playTime - this.blockedAt) / FREE_SECONDS, 0, 1);
   }
   get freeMove() { return this.freeMoveLeft > 0; }
@@ -71,7 +72,7 @@ export class PaperDecoy {
     w.sfx('move:paper_decoy', { pan: (p.x - 450) / 610 });
     w.fx.burst(p.x, p.y, 16, 338, [1.9,1.24,.58]);
     w.fx.shockwave(p.x,p.y,138,5,.33);
-    w.ui.popup(clamp(p.x,184,716),p.y > 290 ? p.y-172 : p.y+164,'纸替身 · 下一招免墨','chain');
+    w.ui.popup(clamp(p.x,184,716),p.y > 290 ? p.y-172 : p.y+164,OPS.on ? '纸替身' : '纸替身 · 下一招免墨','chain');
     return true;
   }
 

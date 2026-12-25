@@ -189,7 +189,7 @@ class PengBattle implements BossActor {
     this.winds.gust(pts);
     w.sfx('rush',{vol:.55,pan:(x-450)/500});
     w.fx.push(x,y,(x-pts[0])*3,(y-pts[1])*3,120);
-    if(this.call) this.answer(pts);
+    if(this.call) { this.answer(pts); if(this.answered) w.brush.landed(); }
   }
   /** 羽刃被刮走时，前头有它身上哪一块，就往哪扎。 */
   private seek(x:number,y:number,dir:number) {

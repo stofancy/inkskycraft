@@ -1,3 +1,4 @@
+import { CYCLE_KEY } from '../core/ops';
 import { DIFFS } from '../core/difficulty';
 import { readCombatLogs, hitNames as source, type BarLog, type CombatKit, type CombatLog, type HitKind } from '../game/combat-log';
 import { TALENTS } from '../game/progression';
@@ -223,7 +224,7 @@ export function combatLogPanel(root: HTMLElement, sound: UIEvents['onMenuSound']
   let deviceName: InputState['device'] = 'keyboard';
   function device(d: InputState['device']) {
     deviceName = d;
-    const switchKey = d === 'gamepad' ? 'Y' : 'V';
+    const switchKey = d === 'gamepad' ? 'Y' : CYCLE_KEY;
     const filterHint = filters.hidden ? '' : switchKey + ' 筛选　';
     hint.textContent = !runs.length ? '' : d === 'touch' ? '上下滑动翻阅' :
       '← → 换局　↑ ↓ 翻阅　' + filterHint + (d === 'gamepad' ? 'A 导出　B 返回' : 'Enter 导出　Esc 返回');

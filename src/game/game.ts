@@ -1,4 +1,5 @@
 // 顶层状态机：标题 → 关卡 → 结算 → 下一关 / 续关 / 结局。
+import { OPS } from '../core/ops';
 import type { Input } from '../core/input';
 import { DIFF_ORDER, loadDifficulty, saveDifficulty, type Difficulty } from '../core/difficulty';
 import { saveJourney, topUp, unfinishedStage, type Journey } from './journey';
@@ -309,7 +310,7 @@ export class Game implements UIEvents {
       companions: companions.team
         .filter(s => !companions.testSelection || companions.testSelection.has(s.kind))
         .map(({ kind, name, role, level, xp }) => ({ kind, name, role, level, xp, upgrades: COMPANION_UPGRADES[kind] })),
-      carried: this.world.paperDecoy.bond ? ['纸替身 · 每场首领战挡一次致命伤，随即一招免墨', ...shop.carried] : shop.carried,
+      carried: this.world.paperDecoy.bond ? ['纸替身 · 每场首领战挡一次致命伤' + (OPS.on ? '' : '，随即一招免墨'), ...shop.carried] : shop.carried,
     };
   }
 

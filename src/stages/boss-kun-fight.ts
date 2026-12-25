@@ -129,7 +129,7 @@ export class KunFight implements BossActor {
     }
     this.hooks=new Hooks(w,{
       pop:(n,dx,dy)=>this.pop(n,dx,dy),
-      caught:n=>w.sfx('boss:hinge',{vol:.5,pan:pan(n.a.x)}),
+      caught:n=>{ w.brush.landed(); w.sfx('boss:hinge',{vol:.5,pan:pan(n.a.x)}); },
       stuck:n=>{
         n.twang=0;
         w.fx.burst(n.a.x,n.a.y,14,260,[2,1.2,.4],.3);
@@ -418,6 +418,7 @@ export class KunFight implements BossActor {
     if(!best) return;
     const dx=pts[n-2]-pts[0], dy=pts[n-1]-pts[1], l=Math.hypot(dx,dy)||1, mx=m.x-best.x, my=m.y-best.y, ml=Math.hypot(mx,my)||1;
     if(l<36) return;
+    w.brush.landed();
     const at=(dx*mx+dy*my)/(l*ml);
     best.vx=dx/l*760; best.vy=dy/l*760; best.spin*=3;
     w.sfx('boss:wave',{vol:.7,pan:pan(best.x)});

@@ -299,6 +299,7 @@ export class BridgeRaid {
       return false;
     }
     this.attack = undefined;
+    w.brush.landed();
     const pocket = a.pocket, stroke = w.brush.released;
     const swing = pocket && pocket.stroke === stroke && this.time <= pocket.until
       ? (stroke[stroke.length - 2] < stroke[0] ? -1 : 1) : 0;
@@ -424,6 +425,7 @@ export class BridgeRaid {
       this.nextAttack = Math.max(this.nextAttack, line.until + .04);
     }
     if (this.lineStroke !== brush.released && contacts(line, brush.released) === 3) {
+      brush.landed();
       line.tension = 1;
       line.pulledAt = this.time;
       w.sfx('plank', { pan: .55 });

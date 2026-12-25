@@ -292,22 +292,23 @@ export class PagodaBattle implements BossActor {
   private slash() {
     const pts=this.strokes.take(), {w,river,tower}=this;
     if(!pts || !this.phase && !this.asking) return;
-    if(this.asking) { if(this.river.crossed(this.asking,pts,44)) this.cutBy=true; return; }
+    if(this.asking) { if(this.river.crossed(this.asking,pts,44)) { this.cutBy=true; w.brush.landed(); } return; }
     const n=pts.length, dx=pts[n-2]-pts[0], dy=pts[n-1]-pts[1], long=Math.hypot(dx,dy);
     if(this.pack.length && long>60) {
       const hit=this.pack.filter(l=>l.mode==='ring' && l.s.out>.9 && touchStroke(pts,l.s.x,l.s.y,l.s.r+36));
-      if(hit.length) { this.shove(hit[0],Math.atan2(dy,dx)); return; }
+      if(hit.length) { w.brush.landed(); this.shove(hit[0],Math.atan2(dy,dx)); return; }
     }
     let best:Eave|undefined, near=1e9;
     for(const e of river.eaves) if(e.state==='float') {
       const t=touchStroke(pts,e.x,e.y,this.river.radius(e)+34);
       if(t && t.distance<near) { near=t.distance; best=e; }
     }
-    if(best && long>45) this.push(best,Math.atan2(dy,dx),long);
+    if(best && long>45) w.brush.landed(), this.push(best,Math.atan2(dy,dx),long);
     for(const k of river.chains) if(k.state==='tow' || k.state==='moor') {
       const at=river.crossed(k,pts);
       if(!at || best && this.lastPush===best) continue;
       // 铁链粗，一笔砍不断，但船能往回退一截。
+      w.brush.landed();
       k.hits++; k.strain=1;
       if(k.boat) { k.boat.slip=.9; k.boat.jolt=1; } else tower.storeys[0].vr-=k.side*2.6;
       w.fx.burst(at.x,at.y,22,330,[2.2,1.5,.6],.45); w.fx.impulse(0,5);

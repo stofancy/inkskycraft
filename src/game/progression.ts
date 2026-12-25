@@ -2,6 +2,7 @@ import type { Renderer } from '../gl/renderer';
 import type { HudState } from '../types';
 import { castNine, drawGift, NINE_ARTS, type Borrowed } from './nine-arts';
 import { RS } from '../gl/ribbons';
+import { OPS } from '../core/ops';
 import { drawWaterWard } from './focus';
 import type { World } from './world';
 import { brushImpact, cutPower, salvoTarget, type Cut, type Enemy } from './enemy';
@@ -69,7 +70,8 @@ export class Progression {
 
   get brushMods() {
     return {
-      minInk: Math.max(0.15, 0.25 - this.brushLevel * 0.012),
+      // 只留五个操作时没墨也能落笔，推机关和救人用得上。灯阵比的就是省墨，照旧。
+      minInk: OPS.on && !this.w.race ? 0 : Math.max(0.15, 0.25 - this.brushLevel * 0.012),
       costScale: Math.max(0.62, 1 - this.brushLevel * 0.045) * (this.has('W4') ? 0.85 : 1),
       maxTime: 3.2 + (this.brushLevel - 1) * 0.2,
       width: 18 + (this.brushLevel - 1) * 2,

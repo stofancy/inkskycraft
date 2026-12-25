@@ -1,5 +1,6 @@
 import type { Action, InputState, MoveId, WeaponColor } from '../types';
 import { FEEL } from './feel';
+import { OPS } from './ops';
 
 const KEYMAP: Record<string, Action[]> = {
   ArrowUp: ['up'], KeyW: ['up'],
@@ -16,12 +17,19 @@ const KEYMAP: Record<string, Action[]> = {
   Escape: ['pause', 'back'], KeyP: ['pause'], Backspace: ['back'],
 };
 
+/** 只留五个操作：E 放重炮，Q 换色，其余招式键都空着。鼠标右键另在构造函数里接。 */
+if (OPS.on) {
+  for (const k of ['KeyK', 'KeyL', 'KeyV', 'Tab', 'KeyR', 'KeyF', 'KeyU', 'KeyT', 'KeyY', 'KeyG', 'KeyH', 'KeyB', 'KeyP']) delete KEYMAP[k];
+  KEYMAP.KeyE = ['skill3'];
+  KEYMAP.KeyQ = ['weapon'];
+}
+
 const DIRECT_WEAPON: Record<string, WeaponColor> = {
   Digit1: 'red', Digit2: 'blue', Digit3: 'purple',
 };
 
 type MoveShortcut = Exclude<MoveId, 'guard'>;
-const DIRECT_MOVE: Record<string, MoveShortcut> = {
+const DIRECT_MOVE: Record<string, MoveShortcut> = OPS.on ? {} : {
   KeyQ: 'dash', Digit4: 'cut', Digit5: 'dash', Digit6: 'assist', Digit7: 'counter',
 };
 interface MovePress { id?: MoveShortcut; axisX: number; axisY: number }
@@ -170,6 +178,15 @@ export class Input implements InputState {
       if (e.pointerType === 'touch') this.use('touch');
       this.gesture();
     });
+    if (OPS.on) {
+      // 左键按着时，右键不会另发 pointerdown，mousedown 照发。
+      target.addEventListener('mousedown', e => {
+        if (e.button !== 2) return;
+        this.use('keyboard');
+        this.tapped.add('bomb');
+      });
+      target.addEventListener('contextmenu', e => e.preventDefault());
+    }
   }
 
   private use(device: InputState['device']) {

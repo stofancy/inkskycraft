@@ -1,5 +1,6 @@
 // 主动技能系统（dev 迁移）：T 炽翼 / Y 替身 / G 重炮（南明离火·诛仙剑阵·五雷正法）/ H 蜃影 / B 雷池。
 import { HeavyCannon, CANNON_NAMES } from './heavy-cannon';
+import { CANNON_KEY, OPS } from '../core/ops';
 import { publicURL } from '../core/assets';
 import { clamp, segDist2 } from '../core/math';
 import { CURVES } from '../ui/motion';
@@ -18,16 +19,19 @@ export type SkillId = typeof SKILL_IDS[number];
 export const SKILL_RULES = {
   chaifa: { name: '炽翼', key: 'T', action: 'skill1' as Action, cooldown: 20, duration: 5 },
   tishen: { name: '替身', key: 'Y', action: 'skill2' as Action, cooldown: 16, duration: 6 },
-  zhongpao: { name: '重炮', key: 'G', action: 'skill3' as Action, cooldown: 18, duration: 0 },
+  zhongpao: { name: '重炮', key: CANNON_KEY, action: 'skill3' as Action, cooldown: 18, duration: 0 },
   shenying: { name: '蜃影', key: 'H', action: 'skill4' as Action, cooldown: 22, duration: 8 },
   bilei: { name: '雷池', key: 'B', action: 'skill5' as Action, cooldown: 14, duration: 3 },
 } as const;
+
+/** 只留五个操作时，绝技只有重炮。 */
+const OPEN: readonly SkillId[] = OPS.on ? ['zhongpao'] : SKILL_IDS;
 
 /** 手柄和触屏只有一个「绝技」键，按这个顺序放第一个就绪的。先攻后守，连按能全放出来。 */
 const ONE_KEY: readonly SkillId[] = ['zhongpao', 'chaifa', 'shenying', 'tishen', 'bilei'];
 
 export function filterSkills(value: unknown): SkillId[] {
-  return Array.isArray(value) ? [...new Set(value.filter((id): id is SkillId => SKILL_IDS.includes(id)))] : [];
+  return Array.isArray(value) ? [...new Set(value.filter((id): id is SkillId => OPEN.includes(id)))] : [];
 }
 
 interface Decoy {
@@ -55,7 +59,7 @@ function thunderLands(w: World, x: number, y: number, radius: number) {
 }
 
 export class Skills {
-  readonly unlocked = new Set<SkillId>(SKILL_IDS);
+  readonly unlocked = new Set<SkillId>(OPEN);
   readonly cooldowns: Record<SkillId, number> = { chaifa: 0, tishen: 0, zhongpao: 18, shenying: 0, bilei: 0 };
   readonly stats = { uses: { chaifa: 0, tishen: 0, zhongpao: 0, shenying: 0, bilei: 0 }, decoyHits: 0, reflected: 0, perfect: 0, damage: 0 };
   boostLeft = 0;
@@ -108,8 +112,8 @@ export class Skills {
 
   resetRun(): void {
     this.unlocked.clear();
+    for (const id of OPEN) this.unlocked.add(id);
     for (const id of SKILL_IDS) {
-      this.unlocked.add(id);
       this.cooldowns[id] = 0;
       this.stats.uses[id] = 0;
     }
@@ -144,7 +148,7 @@ export class Skills {
   }
 
   unlock(id: SkillId, x = this.w.player.x, y = this.w.player.y): void {
-    if (this.unlocked.has(id)) return;
+    if (this.unlocked.has(id) || !OPEN.includes(id)) return;
     this.unlocked.add(id);
     this.unlocks.push({ id, x, y, age: 0 });
     this.w.audio.sfx('skill_unlock');

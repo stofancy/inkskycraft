@@ -170,6 +170,7 @@ export class PaperHarbor {
     const stroke = w.brush.released;
     const cut = stroke !== this.seen && crossesChain(stroke,c.line);
     this.seen = stroke;
+    if (cut) w.brush.landed();
     // 挂钩必须由真实交互解开。追着龙首开火、灼烧和连带伤害不再替玩家割断绳索。
     if (cut && !c.frayed) {
       // 一刀只断一半，它吃痛反而拽得更狠，要再补一刀。

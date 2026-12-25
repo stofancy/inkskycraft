@@ -8,6 +8,7 @@ import type { Enemy, EnemyDef } from '../game/enemy';
 import type { World } from '../game/world';
 import type { Bullet, BulletColor, BulletStyle } from '../game/bullets';
 import type { Renderer } from '../gl/renderer';
+import { bossHp } from '../core/ops';
 import { HARBOR, LAGOON } from '../art/bosses/mirage';
 import { Glide, PI, Strokes, TAU, clamp01, mix, shareHealth, slam, smooth, sweep, turn, type BossActor } from './boss-kit';
 import { Eel, LINKS } from './boss-mirage-body';
@@ -127,7 +128,7 @@ export class MirageBattle implements BossActor {
   private wound(amount:number) {
     const {w,e}=this;
     if(!this.ready || e.hp<=0) return;
-    amount*=w.diff.hp;
+    amount*=w.diff.hp*bossHp(w.diffId);
     w.journal.hit('counter',Math.min(amount,e.hp));
     e.hp=Math.max(0,e.hp-amount);
     for(const b of this.beads) b.hp=e.hp;
@@ -313,12 +314,12 @@ export class MirageBattle implements BossActor {
     // 迎面拦一笔就行，它自己会撞上来，不必等松手。
     if(this.biting && near(this.x,this.y+40,this.lunging?120:150)) { w.sign(pts); this.parry('截下嘴里的珠子'); return; }
     if(!taken) return;
-    if(this.wrapping) for(let k=0;k<LINKS-2;k++) { const r=this.eel.at(k); if(near(r.x,r.y,r.wide*.5+10)) { this.parry('划开缠上来的身子'); return; } }
-    for(const g of [...this.ghosts]) if(near(g.pose.x,g.pose.y,100)) { this.fade(g); w.journal.event('划散假龙'); return; }
+    if(this.wrapping) for(let k=0;k<LINKS-2;k++) { const r=this.eel.at(k); if(near(r.x,r.y,r.wide*.5+10)) { w.brush.landed(); this.parry('划开缠上来的身子'); return; } }
+    for(const g of [...this.ghosts]) if(near(g.pose.x,g.pose.y,100)) { w.brush.landed(); this.fade(g); w.journal.event('划散假龙'); return; }
     const q=sea.pearl;
     if(q?.locked && near(q.x,q.y-10,84)) {
       // 爪子扣着，笔划上去只崩出火星。
-      this.squeeze=1;
+      this.squeeze=1; w.brush.landed();
       w.sfx('boss:jaws',{vol:.8,pan:(q.x-450)/600}); w.sfx('slash',{vol:.5,pan:(q.x-450)/600});
       w.fx.burst(q.x,q.y-10,22,330,[1.7,1.35,.6],.45); w.fx.shake(.12);
       w.journal.event('爪子扣着珠子，没拨动');

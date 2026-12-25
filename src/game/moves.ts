@@ -1,3 +1,4 @@
+import { OPS } from '../core/ops';
 import { DirectionBuffer, directionFromAxes, type Command } from '../core/commands';
 import { clamp, segDist2 } from '../core/math';
 import { RS } from '../gl/ribbons';
@@ -177,6 +178,7 @@ export class MoveSystem {
         this.w.audio.sfx('counter_fail', { vol: 0.45 });
       }
     }
+    if (OPS.on) return;
     if (this.resetSerial !== input.resetSerial) {
       this.resetInput();
       this.resetSerial = input.resetSerial;

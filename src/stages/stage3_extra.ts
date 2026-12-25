@@ -136,6 +136,7 @@ export const Balance=ordinary('balance','e_balance',200,function*(e,g){
           last=pts;
           const contacts=beams.map(b=>contact(b,pts,pts===pending?offset:0));
           if(contacts.every(j=>j>=0)){
+            g.brush.landed();
             for(const j of contacts)g.fx.burst(pts[j],pts[j+1],10,120,[1.8,1,.35]);
             g.sfx('slash');
             g.fx.shockwave(e.x,e.y,230,4,.4);

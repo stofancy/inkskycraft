@@ -1,8 +1,9 @@
+import { OPS } from '../core/ops';
 import { clamp } from '../core/math';
 import type { HudState } from '../types';
 
 const scenes = {
-  PAPER: ['传招', '纸替身', '纸龙', '每场首领战挡一击　随后一招免墨'],
+  PAPER: ['传招', '纸替身', '纸龙', '每场首领战挡一击' + (OPS.on ? '' : '　随后一招免墨')],
 };
 
 /** 以关卡时钟揭画，暂停与慢动作时跟着停。 */

@@ -124,7 +124,7 @@ export interface G {
     readonly bombT: number; readonly power: number; readonly missile: number; ink: number;
   };
   /** 一笔状态：active 为正在落笔（子弹时间中）；pts 为本笔点列 [x0,y0,x1,y1,…]，末两项是笔尖。 */
-  readonly brush: { readonly active: boolean; readonly pts: readonly number[]; readonly released: readonly number[] };
+  readonly brush: { readonly active: boolean; readonly pts: readonly number[]; readonly released: readonly number[]; landed(): void };
   readonly rng: Rng;
   /** 难度等级 0..1，随关卡推进与玩家火力略升，可用于调节弹量/弹速。 */
   readonly rank: number;

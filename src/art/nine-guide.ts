@@ -1,4 +1,5 @@
 // 画在攻击实际落点。只标下一次可操作的位置，不遮住来弹和机心。
+import { OPS } from '../core/ops';
 import { clamp, TAU } from '../core/math';
 import type { CommandSeal } from '../game/nine-run';
 import type { Enemy } from '../game/enemy';
@@ -97,7 +98,7 @@ export function drawNineGuide(c:CanvasRenderingContext2D,w:World,e:Enemy) {
       c.beginPath();c.moveTo(x+d*127,y-13);c.lineTo(x+d*110,y);c.lineTo(x+d*127,y+13);
       stroke('#e3adff',4);
     }
-  } else if (s.kind==='sun' && w.grazeBurst.feathers<3 && w.player.alive) {
+  } else if (s.kind==='sun' && !OPS.on && w.grazeBurst.feathers<3 && w.player.alive) {
     // 最内两列相距 120。青羽在内列向心 20，位于 11.6 的相撞圈外、34.4 的擦弹圈内。
     const y=clamp(w.player.y-115,560,960);
     const near=Math.abs(w.player.x-s.x)<10;

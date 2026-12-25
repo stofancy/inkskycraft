@@ -1,4 +1,5 @@
 import { bombPath, SPELL_THEMES, type BombTex } from '../art/mantra';
+import { BOMB_KEY, CYCLE_KEY } from '../core/ops';
 import { publicURL } from '../core/assets';
 import type { HudState, InputState, WeaponColor } from '../types';
 
@@ -13,7 +14,7 @@ const forms = {
 export const spellTitle = (color: WeaponColor) => SPELL_THEMES[colors.indexOf(color)].title;
 export const spellAim = { red: '横扫', blue: '贯穿', purple: '追雷' } as const;
 export const spellControls = (device: InputState['device']) => device === 'touch' ? '点「换色」选招，点「泼墨」出招'
-  : device === 'gamepad' ? 'Y 换色　B 泼墨' : 'V 换色　X 泼墨';
+  : device === 'gamepad' ? 'Y 换色　B 泼墨' : CYCLE_KEY + ' 换色　' + BOMB_KEY + ' 泼墨';
 
 /** 同一按键也用于免费搭桥和限时反制。键帽和触屏要与实际动作一致。 */
 export function bombAction(s: HudState) {
@@ -44,7 +45,7 @@ export function bombCue(s: HudState, device: InputState['device'], held: boolean
   let key = '';
   if (device !== 'touch' && (usable || locked)) {
     if (swap) key = device === 'keyboard' ? String(colors.indexOf(target) + 1) : steps > 1 ? 'Y×2' : 'Y';
-    else key = device === 'gamepad' ? 'B' : 'X';
+    else key = device === 'gamepad' ? 'B' : BOMB_KEY;
   }
   const again = held && (free || rescue);
   let name: string = action, detail = '', compact: string = action;

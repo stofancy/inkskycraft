@@ -3,6 +3,8 @@ import type { World } from './world';
 import type { Progression } from './progression';
 import type { CompanionSystem } from './companion';
 
+import { OPS } from '../core/ops';
+
 export type ShopCompanions = Pick<CompanionSystem, 'canPursue' | 'supply'>;
 
 export const SHOP_GOODS = [
@@ -110,7 +112,7 @@ export class ShopSystem {
     switch (id) {
       case 'arrow-kit': return p.missile < 4;
       case 'forge': return p.power < 8 && p.missile < 4;
-      case 'partner-supply': return !!this.companions?.canPursue();
+      case 'partner-supply': return !OPS.on && !!this.companions?.canPursue();
       case 'tide-flask': return p.bombs < 7;
       case 'bomb-kit': return p.bombs <= 5 && this.progression.bombLevel < 5;
       case 'brush-kit': return this.progression.brushLevel < 5;

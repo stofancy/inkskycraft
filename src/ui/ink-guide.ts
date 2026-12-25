@@ -1,4 +1,5 @@
 // 演出层直接用战场坐标，示范、玩家笔迹和实际判定点始终对齐。
+import { BOMB_KEY } from '../core/ops';
 import { hitMark } from './impact-map';
 import { NearShots } from './near-shots';
 import { drawCommandSeal, drawNineGuide } from '../art/nine-guide';
@@ -469,10 +470,11 @@ function drawDeathbomb(c: Ctx, w: World) {
   text(c, held ? '再' + press : press, -154, 1, held ? 37 : 42, white, true);
   c.save();
   c.translate(touch ? -53 : -74, -1); c.rotate(-.05);
-  const width = touch ? 108 : 69;
+  const cap = touch ? '泼墨' : input.device === 'gamepad' ? 'B' : BOMB_KEY;
+  const width = cap.length > 1 ? 108 : 69;
   c.fillStyle = '#b32617'; c.fillRect(-width / 2, -34, width, 68);
   c.strokeStyle = '#ffe2a6'; c.lineWidth = 2; c.strokeRect(-width / 2 + 4, -30, width - 8, 60);
-  text(c, touch ? '泼墨' : input.device === 'gamepad' ? 'B' : 'X', 0, 3, touch ? 41 : 50, white, true);
+  text(c, cap, 0, 3, cap.length > 1 ? 41 : 50, white, true);
   c.restore();
   text(c, touch ? '自救' : '泼墨自救', touch ? 92 : 76, 1, 46, gold, true);
   c.restore();

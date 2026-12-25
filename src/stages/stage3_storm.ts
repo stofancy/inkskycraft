@@ -46,7 +46,7 @@ function* connect(g:G,p:Enemy,kind:'link'|'seal'):Generator<unknown,boolean,unkn
     }
     if(released){
       seen=g.brush.released;
-      if(p.data.ready && g.player.alive)return true;
+      if(p.data.ready && g.player.alive){g.brush.landed();return true;}
       if(retry){end+=2;retry=false;}
       g.player.ink=Math.max(.65,g.player.ink);
       g.caption('墨鸢',kind==='link' ? '一笔划过两个柱心，中间别松手。' : '把金芯圈在里面，划回起点再松手。',2.5);

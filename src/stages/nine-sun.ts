@@ -1,3 +1,4 @@
+import { OPS } from '../core/ops';
 import type { Co, G } from '../game/api';
 import { signal } from '../art/nine-guide';
 import { coil } from './stage3_extra';
@@ -39,7 +40,7 @@ function* eclipse(g: G, e: Enemy, counter:()=>void): Co {
   const { hp, tint } = e;
   const warn = 1.72, duration = .46;
   const a = Math.atan2(Math.max(320, g.player.y - e.y - 44), g.player.x - e.x);
-  e.data.hudHint = '三羽点集中，或横移避光';
+  e.data.hudHint = OPS.on ? '横移避光' : '三羽点集中，或横移避光';
   e.frame = 1;
   e.tint = [.62, .48, .82];
   e.data.shotArmor = .18;

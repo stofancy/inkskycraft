@@ -363,6 +363,7 @@ export class LeigongBattle implements BossActor {
     if(!this.ready && this.opened) return;
     for(const {hammer:m} of this.giant.arms) if(m.mode==='fly' && [m.head,...m.trail].some(h=>touchStroke(pts,h.x,h.y,92))) this.parry(m,pts);
     for(const {drum,returned} of this.drums.stroke(pts)) {
+      w.brush.landed();
       // 连鼓时拨回去的那面就哑了，雷网少一头。
       if(returned && this.ult && this.phase===3) { drum.mute=true; drum.heat=0; }
       if(returned) { w.journal.event('拨回飞鼓'); w.fx.shockwave(drum.x,drum.y,200,8,.4); }
@@ -373,6 +374,7 @@ export class LeigongBattle implements BossActor {
   /** 空中的锤被一笔拨歪，栽进云里。 */
   private parry(m:Hammer,pts:readonly number[]) {
     const {w}=this, n=pts.length, h=m.head;
+    w.brush.landed();
     let dx=pts[n-2]-pts[0], dy=pts[n-1]-pts[1]; const l=Math.hypot(dx,dy)||1; dx/=l; dy/=l;
     w.journal.event('拨落飞锤');
     w.sfx('counter_success'); w.sfx('boss:bronze',{pan:this.pan(h.x)});

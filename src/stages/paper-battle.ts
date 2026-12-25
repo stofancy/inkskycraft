@@ -586,6 +586,7 @@ export class PaperBattle extends PaperMotion {
     const crossed=stroke!==this.seenCut && crossesChain(stroke,line);
     this.seenCut=stroke;
     if (!crossed) return;
+    w.brush.landed();
     if (!this.taut) {
       // 绳子还松着，刀口打滑。
       w.fx.burst(line[12],line[13],6,90,[.9,.8,.7],.3);
@@ -830,6 +831,7 @@ export class PaperBattle extends PaperMotion {
       left=Math.min(left,stroke[i],stroke[i-2]); right=Math.max(right,stroke[i],stroke[i-2]);
     }
     if (Math.min(right,peak.x+90)-Math.max(left,peak.x-90)<105) return;
+    w.brush.landed();
     peak.hitAt=w.t; peak.hitX=peak.x; peak.hitY=peak.y+40;
     w.sfx('boss:paper_cut');
     w.fx.impulse(right-left>0?5:-5,2);
@@ -899,6 +901,7 @@ export class PaperBattle extends PaperMotion {
     if (stroke!==this.seenThrow) {
       this.seenThrow = stroke;
       const back = this.parried(stroke), hit = back ? undefined : this.pick(stroke);
+      if (back || hit) w.brush.landed();
       if (back) {
         // 迎着飞来的石柱划一笔，劈回去。
         Object.assign(back.shot!,{foe:undefined,target:h,at:w.t,spin:-back.shot!.spin});

@@ -1,6 +1,7 @@
 // 游戏世界：实现关卡接口 G，负责实体更新、碰撞、计分、Boss 阶段、绘制调度。
 import { feedWater } from './water-feed';
 import { murmur } from '../stages/shouts';
+import { OPS, bossHp } from '../core/ops';
 import { DIFFS, type DiffCfg, type Difficulty } from '../core/difficulty';
 import type { Input } from '../core/input';
 import { Rng, angleTo, approach, clamp, segDist2 } from '../core/math';
@@ -334,6 +335,7 @@ export class World implements G {
 
   /** 记下这一章最后起了作用的一笔，结局的画卷上会照着写出来。 */
   sign(pts: readonly number[]) {
+    this.brush.landed();
     const n = pts.length / 2, count = Math.min(96, n), kept: number[] = [];
     for (let i = 0; i < count; i++) {
       const j = 2 * Math.round(i * (n - 1) / Math.max(1, count - 1));
@@ -396,7 +398,7 @@ export class World implements G {
     this.frameNo++;
     // 子弹时间（执笔 0.25x，戏剧慢放 0.35x）
     if (this.dramaSlow > 0) this.dramaSlow = Math.max(0, this.dramaSlow - realDt);
-    const target = Math.min(this.mantra.timeScale, this.brush.active ? this.bossE?.data.brushPace ?? Brush.SLOW : this.dramaSlow > 0 ? 0.35 : 1);
+    const target = Math.min(this.mantra.timeScale, this.brush.active && !this.brush.dry ? this.bossE?.data.brushPace ?? Brush.SLOW : this.dramaSlow > 0 ? 0.35 : 1);
     this.timeScale = approach(this.timeScale, target, this.brush.active ? 14 : 7, realDt);
     const slow = this.brush.active ? (1 - this.timeScale) / 0.75 : clamp((1 - this.timeScale) / 0.75, 0, 1) * (this.dramaSlow > 0 ? 0.35 : 1);
     this.audio.setSlowmo(this.brush.active ? (1 - this.timeScale) / 0.75 : 0);
@@ -1179,7 +1181,7 @@ export class World implements G {
 
   hud(fps: number): HudState {
     const p = this.player;
-    const guard = this.moves.guardOpportunity;
+    const guard = OPS.on ? undefined : this.moves.guardOpportunity;
     const finished = this.trial && this.trial.resolved >= 0 ? this.trial : null;
     return {
       nine: this.nine?.hud,
@@ -1220,7 +1222,7 @@ export class World implements G {
       inkScore: this.inkScore.levels,
       skills: this.skills.slots(),
       rollCharges: this.roll.charges,
-      guardInRange: !!guard, guardRefund: guard === 'refund', activeMoves: this.moves.hud,
+      guardInRange: !!guard, guardRefund: guard === 'refund', activeMoves: OPS.on ? undefined : this.moves.hud,
       combo: this.combos.lastTimer > 0 ? this.combos.lastName : '',
     };
   }
@@ -1637,7 +1639,7 @@ export class World implements G {
     if (e.dead) return false;
     e.data.phaseCursor = (e.data.phaseCursor ?? 0) + 1;
     e.data.phase = e.data.phaseCursor;
-    e.maxHp = e.hp = Math.max(1, Math.round(opts.hp * this.diff.hp));
+    e.maxHp = e.hp = Math.max(1, Math.round(opts.hp * this.diff.hp * bossHp(this.diffId)));
     e.phaseLock = true;
     this.bossPhaseT = 0;
     this.bossPhaseLimit = opts.time ?? 60;

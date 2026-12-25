@@ -1,10 +1,11 @@
 import type { HudState } from '../types';
+import { OPS } from '../core/ops';
 import { DIFFS, type Difficulty } from '../core/difficulty';
 import { freshPlate, gilded, nineRecords, nineRoute, plate, seals, studySlot, type NineResult } from '../game/nine-run';
 
 const fmt = (score:number) => score.toLocaleString('en-US');
 
-const counters = ['横移引扑或圈封醒狮','在紫影回击前击碎它','三羽回击金乌的日蚀'];
+const counters = ['横移引扑或圈封醒狮','在紫影回击前击碎它',OPS.on ? '横移避开金乌的日蚀' : '三羽回击金乌的日蚀'];
 export function nineGoal(s:NonNullable<HudState['nine']>, both = false) {
   const won = s.quota && s.defeated>=s.quota;
   const count = s.quota ? s.countered ? '收令 <b>得印</b>' : won ? '达标 <b>'+s.defeated+' 架</b>' : '击破 <b>'+s.defeated+' / '+s.quota+'</b>'
