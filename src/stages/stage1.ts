@@ -323,11 +323,14 @@ export const STAGE1: StageDef = {
         g.drop(g.player.power < chapter + 3 ? 'p' : 'medal', 450, 480);
         g.player.ink = Math.max(g.player.ink, .75);
       }
-      if (chapter === 2 && g.checkpoint('SERPENT')) {
-        // 从头打时先响画中龙的心跳。分段起练等钩船、查封或失控直接奏自己的乐段。
-        const startPhase = g.testBossPhase('SERPENT');
-        if ((startPhase ?? 1) === 1) g.music('paper-sleep', .46);
-        yield* g.boss(Serpent, 450, -100, { warning: false, music: false, startPhase });
+      if (chapter === 2) {
+        if (g.checkpoint('SERPENT')) {
+          // 从头打时先响画中龙的心跳。分段起练等钩船、查封或失控直接奏自己的乐段。
+          const startPhase = g.testBossPhase('SERPENT');
+          if ((startPhase ?? 1) === 1) g.music('paper-sleep', .46);
+          yield* g.boss(Serpent, 450, -100, { warning: false, music: false, startPhase });
+        }
+        // 直接跳到纸龙之后的，也从这一首接。
         g.music('stage1b', 1.4);
       }
       if (!g.seekingCheckpoint) yield* g.milestone(CHAPTERS[chapter]);

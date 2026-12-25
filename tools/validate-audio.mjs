@@ -251,7 +251,7 @@ try {
   assert.ok(blend.crossed && blend.min > .94 && blend.max < 1.06, JSON.stringify(blend));
 
   // 晓山曲中途进断桥和纸龙战，只保留这首曲子的断点。
-  for (const id of ['raid', 'paper', 'edict', 'ashes']) {
+  for (const id of ['raid', 'paper', 'ashes']) {
     await page.evaluate(id => window.audioPreview.music(id, .05), id);
     await page.waitForFunction(id => {
       const samples = window.audioPreview.diagnostics();

@@ -1,6 +1,6 @@
 # 音效与环境声来源
 
-[成品目录](../../public/audio/sfx/organic/)里共 147 组、233 个 Ogg Vorbis 文件，44.1 kHz。出招音是单声道，左右位置由游戏给；`amb_*` 是立体声循环。除 `paper_wake` 外全部由 OpenAI Sound 看着游戏画面生成，2026-12-24、25 分三批换完。配乐另见[游戏署名页](../../public/audio/credits.html)。
+[成品目录](../../public/audio/sfx/organic/)里共 147 组、233 个 Ogg Vorbis 文件，44.1 kHz。出招音是单声道，左右位置由游戏给；`amb_*` 是立体声循环。除 `paper_wake`、`paper_chase` 外全部由 OpenAI Sound 看着游戏画面生成，2026-12-24、25 分三批换完。配乐另见[游戏署名页](../../public/audio/credits.html)。
 
 换掉的旧音效由 Freesound 与 Versilian Studios 的 CC0 录音剪成，取材表和许可核对记录保存在提交 `28ffde5` 的本文件里。
 
@@ -68,21 +68,23 @@
 
 过关和失利的曲子不垫环境声，留给音乐。
 
-## 换掉的真实录音
+## 真实录音
 
-`paper_chase`、`warning`、`bell_toll` 原先是真实录音剪辑，2026-12-25 换成看画面生成的版本。旧文件和来源记录在提交 `b315e9e`。
+`paper_chase`（抢龙珠时的京剧急急风）随纸龙战定稿，保留真实录音：xserra 的 NACTA-3（CC BY 4.0，见署名页），叠 Versilian 的大鼓、框鼓（CC0 1.0），由 `tools/paper-score.py` 的 `chase` 剪出。
+
+`warning`、`bell_toll` 原先也是真实录音，2026-12-25 换成看画面生成的版本，旧文件和来源记录在提交 `b315e9e`。
 
 ## 生成的配乐
 
 - 标题曲《墨空》由 Google Lyria 4 生成（2026-12-24），管弦乐团加二胡、琵琶，约 84 BPM，带 SynthID 水印。取自一次生成的五分钟组曲第一段，119 秒，有完整的开头和收尾，放完停一口气再从头来。
 - 雷公、铜雀、锁名塔、蜃、鲲各有四段循环、三个过门和一个收尾，由 OpenAI Sound 看着整场战斗的无声录像生成（2026-12-25），写法见[配乐总需求](music.md)。每个首领自己一个主题，每段文件从第一拍起、速度恒定。雷公的落雷和抡锤按曲子对拍，换曲子要重量速度。换段的接法在 [`boss-score.ts`](../../src/stages/boss-score.ts)，改停顿要连过门一起改。
-- 关卡曲《吞桥兽》（134）《晓山护航》（134）《云垣断律》（132）《天门航道》（138）和小曲《归舟》《失约》同一天由 OpenAI Sound 生成。第一幕打完纸龙换《晓山护航》，第三幕打赢雷公换《天门航道》。
+- 关卡曲《晓山返笔》（126）《吞桥兽》（134）《晓山护航》（134）《云垣断律》（132）《天门航道》（138）和小曲《归舟》《失约》同一天由 OpenAI Sound 生成。第一幕打完纸龙换《晓山护航》，第三幕打赢雷公换《天门航道》。
 - 大鹏三段《鹏展巨翼》《鹏翼遮日》《鹏断律》由 Google Lyria 4 生成（2026-12-24），带 SynthID 水印：小提琴与圆号齐奏主题，二胡应答，电吉他、贝斯和架子鼓在底下推，162 BPM。按[音乐需求单](briefs/peng.md)生成，`tools/peng-score.py` 按小节切成三段循环，每段第一拍叠 VCSL 的大鼓、堂鼓、锣和镲（CC0），不加混响。
 - 《百灯竞渡》由 Google Lyria 4 生成（2026-12-24），带 SynthID 水印：小提琴与二胡齐奏，圆号接旋律，160 BPM，每阵灯正好三小节，90 秒收尾，放完不循环。按[音乐需求单](briefs/race.md)生成，`tools/score-mix.py` 拉开左右、挖浑浊段，不加混响。
 - 尾声《山河旧约》由 Google Lyria 4 生成（2026-12-24），管弦乐团加二胡、笛子、古琴和无词吟唱，带 SynthID 水印，提速 6%，约 93 BPM，160 秒。
 - 灯河配乐《灯河还名》由 Google Lyria 4 生成（2026-12-24），民乐编制，130 BPM，带 SynthID 水印。成品按小节线剪成 96 小节、177 秒的循环：第一遍用开头的主题，第二遍用后段情绪更高的再现。
 
-## 巡检与查封令的配乐
+## 纸龙战的配乐
 
 点睛前循环《画中沉睡》，每 2 秒一次心跳，不点眼睛就一直响。它和转场音 `paper_wake` 都用 [`tools/dragon-sleep.py`](../../tools/dragon-sleep.py) 从一首 Google Lyria 4 生成曲的开头剪出，2026-12-25 制作人选定，带 SynthID 水印。眼睛一点上，配乐收住，只留两声心跳，1.46 秒《破卷》从全奏直接砸进来，落在龙冲出画卷那一刻，要改动画时间得一起改。
 
@@ -90,7 +92,7 @@
 
 一段打破时旧曲 0.38 秒内收住，对应的过门同时响起，1.2 秒那一记全奏正好是新一段的第一拍；这 1.2 秒就是换段的停顿，改停顿要一起改。打到时间到才换段的，两曲照常交叠。珠子掉出来时放 `paper_chase`，京剧锣鼓急急风催着两边去抢。下一首在上一段开打时就先下载。分段演武从对应段起乐，回到晓山时接着原先的乐句演奏。
 
-《查封令》和换段的鼓锣由[配乐剪辑](../../tools/paper-score.py)用实录剪成。它也能剪出战斗四段的上一版（德沃夏克《第九交响曲》末乐章，成品在提交 `d815cb8`），重跑这几段会盖掉现在的曲子。脚本依赖 NumPy、SciPy 和 SoundFile。可在游戏目录运行以下命令试剪，不改动安装包。《查封令》要用旧的琴箫标题曲，先从提交 `24d4800` 取出 `public/audio/music/title.ogg`。把[署名页](../../public/audio/credits.html)《破卷》所列 Musopen 原录音存成 `allegro.ogg`，xserra 的 NACTA-3 录音解码成 `opera.wav`。命令末尾可以只写要剪的段名：`scroll`、`edict`、`hook`、`pillar`、`turn`、`chase`；提速用到 ffmpeg 的 rubberband。将 `BDrumNew_hit_v7_rr1_Sum.wav`、`HDrumL_Hit_v3_rr1_Sum.wav` 和 `gong_f.wav`（见文末 Versilian 录音库）放在同一目录。
+抢龙珠的锣鼓由[配乐剪辑](../../tools/paper-score.py)的 `chase` 用实录剪成。它也能剪出《查封令》和战斗四段的上一版（德沃夏克《第九交响曲》末乐章，成品在提交 `d815cb8`），重跑这几段会盖掉现在的曲子。脚本依赖 NumPy、SciPy 和 SoundFile。可在游戏目录运行以下命令试剪，不改动安装包。《查封令》要用旧的琴箫标题曲，先从提交 `24d4800` 取出 `public/audio/music/title.ogg`。把[署名页](../../public/audio/credits.html)《破卷》所列 Musopen 原录音存成 `allegro.ogg`，xserra 的 NACTA-3 录音解码成 `opera.wav`。命令末尾可以只写要剪的段名：`scroll`、`edict`、`hook`、`pillar`、`turn`、`chase`；提速用到 ffmpeg 的 rubberband。将 `BDrumNew_hit_v7_rr1_Sum.wav`、`HDrumL_Hit_v3_rr1_Sum.wav` 和 `gong_f.wav`（见文末 Versilian 录音库）放在同一目录。
 
 ```bash
 python3 tools/paper-score.py /tmp/recordings /tmp/instruments public/audio/music /tmp/inksky-score
