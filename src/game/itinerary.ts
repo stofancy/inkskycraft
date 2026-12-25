@@ -58,7 +58,7 @@ const ROAD: Record<number, Stop[]> = {
     boss(3, 'LEIGONG', after(3, 2), 'boss-leigong', /^(lei-|leigong_|cry_leigong)/, ['雷公', '小满'], arena('ch3/leigong')),
     { from: after(3, 2), songs: ['stage4'] },
     boss(3, 'KUN', Infinity, 'boss-kun', /^(kun-|heng-|kun_|cry_kun|metamorph)/, ['小满', '衡天'], arena('ch3/kun'), arena('ch3/peng')),
-    boss(3, 'PENG', Infinity, 'boss-peng', /^(peng-|cry_peng)/, ['小满', '衡天', '掌门'], arena('ch3/peng')),
+    boss(3, 'PENG', Infinity, 'boss-peng', /^(peng-|heng-|cry_peng)/, ['小满', '衡天', '掌门'], arena('ch3/peng')),
   ],
 };
 
@@ -94,8 +94,8 @@ export function itinerary(chapter: number, checkpoint = 'start', phase = 1): Rou
   return route(
     [...songs(here.slice(0, 1)), ...(road[i].pictures ?? []), view, ...faces(road[i].cast), ...ESSENTIAL],
     [
-      ...around(here), ...sounds(id => !!road[i].sounds?.test(id)), ...songs([...here.slice(1), ...road[i + 1]?.songs.flat() ?? []].slice(0, 1)),
-      ...MANTRA_ART, ...PAGES, ...basics(1),
+      ...sounds(id => !!road[i].sounds?.test(id)), ...around(here), ...songs([...here.slice(1), ...road[i + 1]?.songs.flat() ?? []].slice(0, 1)),
+      ...basics(1), ...MANTRA_ART, ...PAGES,
       ...pack(road[i], here), ...road.slice(i + 1).flatMap(s => pack(s, s.songs.flat())),
       ...songs(['clear', 'gameover']), `art/results/${scene}-waiting.webp`, `art/results/${scene}.webp`,
       ...act < 3 ? [...pack(ROAD[act + 1][0], ROAD[act + 1][0].songs.flat()), `art/panoramas/${PANORAMAS['stage' + (act + 1)]}.webp`]
