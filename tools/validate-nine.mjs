@@ -133,6 +133,8 @@ try {
     if(mobile)await tap(action(3));else await key('Escape');
     await open();
     if(mobile)await tap(action(1));else {await edit('1745');await key('Enter');}
+    // 开局要等第一首曲子下完，录制时钟管不到网络，按真实时间等。
+    for(let i=0;i<150 && (await status()).state==='title';i++)await new Promise(done=>setTimeout(done,100));
     await step(84);
     if (out) await page.evaluate(()=>__game.render());
     await step(10);
