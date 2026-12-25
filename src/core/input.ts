@@ -125,6 +125,7 @@ export class Input implements InputState {
   /** 手指拖过、战机还没追上的距离，战场单位。 */
   private dragX = 0;
   private dragY = 0;
+  private readonly glance = { axisX: 0, axisY: 0 };
   private dragHeading = { x: 0, y: 0, age: Infinity };
   pen: { x: number; y: number } | undefined;
   private pads: (PadState | undefined)[] = [];
@@ -265,6 +266,32 @@ export class Input implements InputState {
         else if (a === 'down') axes.axisY = 1;
       }
     }
+  }
+
+  /** 只看此刻的方向，不动按下沿、拖动余量和手柄状态。规则与 poll 相同。 */
+  steer(out: { x: number; y: number }): void {
+    this.readKeyboard(this.glance);
+    let x = this.glance.axisX, y = this.glance.axisY;
+    if (this.touchX || this.touchY) { x = this.touchX; y = this.touchY; }
+    const drag = Math.hypot(this.dragX, this.dragY);
+    if (drag) {
+      const k = Math.min(1, FEEL.drag / drag) / FLY_STEP;
+      out.x = this.dragX * k; out.y = this.dragY * k;
+      return;
+    }
+    if (!x && !y && this.device === 'gamepad') {
+      // 十字键沿用上次读到的，摇杆重新读一遍。
+      x = this.axisX; y = this.axisY;
+      const pads = this.pads.some(p => p?.moving) ? this.gamepads() : undefined;
+      if (pads) for (let i = 0; i < pads.length; i++) {
+        const gp = pads[i];
+        if (!gp?.connected || !this.pads[i]?.moving) continue;
+        const sx = gp.axes[0] ?? 0, sy = gp.axes[1] ?? 0, mag = Math.hypot(sx, sy), k = mag > .22 ? Math.min(1, (mag - .22) / .7) / mag : 0;
+        x = sx * k; y = sy * k;
+      }
+    }
+    const m = Math.max(1, Math.hypot(x, y));
+    out.x = x / m; out.y = y / m;
   }
 
   poll(): void {

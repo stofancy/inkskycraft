@@ -108,7 +108,7 @@ export class MoveSystem {
   get hitstopRemaining(): number { return this.stopLeft; }
   hitstop(seconds: number): void { this.stopLeft = Math.max(this.stopLeft, seconds); }
   /** 正在突进时的方向，机体据此摆成飞梭。 */
-  get dashing(): { dx: number; dy: number } | null { return this.dash; }
+  get dashing(): { dx: number; dy: number; left: number } | null { return this.dash; }
   get counterRemaining(): number { return this.counter?.left ?? 0; }
 
   private get canUse(): boolean {

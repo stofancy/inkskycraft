@@ -26,6 +26,8 @@ export interface InputState {
   /** 模拟摇杆或方向键合成的轴，-1..1。触屏拖动跟手时可以超过 1。 */
   readonly axisX: number;
   readonly axisY: number;
+  /** 只看此刻按着哪个方向，不消费任何输入。高刷屏在两步之间补画自机时用。 */
+  steer?(out: { x: number; y: number }): void;
   /** 双摇杆手柄的笔尖方向，由右摇杆给出。有它时左摇杆只管飞行；没有时执笔借用飞行方向。 */
   readonly pen?: { readonly x: number; readonly y: number };
   /** 触屏刚才往哪边拖。手指停住后短暂保留，供闪避和突进取方向。 */

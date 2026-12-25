@@ -286,7 +286,6 @@ export class SpellLayer {
       this.progVig.use().set('uAmt', this.vignette);
       fullscreen(gl);
     }
-    this.vignette = 0;
   }
 
   drawGlyphs(time: number): void {
@@ -312,7 +311,6 @@ export class SpellLayer {
       .tex('uMask', this.masks[this.theme]);
     gl.bindVertexArray(this.vao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
-    this.glyphs.length = 0;
   }
 
   drawTop(time: number): void {
@@ -339,7 +337,6 @@ export class SpellLayer {
       .tex('uTitleTex', this.titleTex[this.theme]);
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    this.stroke = null;
   }
 
   clear(): void {

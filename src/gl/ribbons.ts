@@ -478,6 +478,7 @@ export class RibbonBatch {
     }
   }
 
+  records() { return this; }
   clear(): void {
     this.count = 0;
     this.beamCount = 0;

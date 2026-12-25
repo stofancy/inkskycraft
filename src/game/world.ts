@@ -3,6 +3,7 @@ import { feedWater } from './water-feed';
 import { murmur } from '../stages/shouts';
 import { OPS, bossHp } from '../core/ops';
 import { DIFFS, type DiffCfg, type Difficulty } from '../core/difficulty';
+import { FlightLead } from './flight-lead';
 import type { Input } from '../core/input';
 import { Rng, angleTo, approach, clamp, segDist2 } from '../core/math';
 import { Clock, Scope, fork, until, wait, type Co } from '../core/tasks';
@@ -148,7 +149,7 @@ export class World implements G {
   readonly closeShots: Bullet[] = [];
   private enemyById = new Map<number, Enemy>();
   lasers: EnemyLaser[] = [];
-  private forces: (ForceOpts & { left: number })[] = [];
+  forces: (ForceOpts & { left: number })[] = [];
   root = new Scope();
 
   // 时间
@@ -1045,7 +1046,8 @@ export class World implements G {
   // ================================================================ 绘制
 
   draw(): void {
-    const r = this.r;
+    const r = this.r, { carry } = r;
+    carry.match('boss');
     // 相同战斗时间反复绘制，不再注入封印火星和激光光斑。
     const emitParticles = r.lastFrameTime !== this.time;
     const enemies = this.enemies;
@@ -1059,6 +1061,7 @@ export class World implements G {
       const e = enemies[i];
       if (e.dead) continue;
       // 受击微震 + 弹性挤压仅用于视觉提交，绝不影响逻辑坐标
+      carry.follow(e, e.id, e.x, e.y, e.angle);
       const sq = e.squash;
       const sx = e.scaleX * (1 + sq * 0.65) * (e.mirror ? -1 : 1);
       const sy = e.scaleY * (1 - sq * 0.5);
@@ -1101,11 +1104,12 @@ export class World implements G {
           2.2, 0.3, 0.1, 1, 2.2, 0.3, 0.1, PK.Ember);
       }
     }
-    this.flags?.over(r);
+    if (this.flags) { carry.match('flags'); this.flags.over(r); }
     const items = this.items.list;
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       const gold = it.kind === 'gold';
+      carry.follow(it, 0, it.x, it.y);
       if (it.reeled) {
         const k = Math.min(.065, 65 / Math.max(1, Math.hypot(it.vx, it.vy)));
         r.ribbonMid.line(it.x - k * it.vx, it.y - k * it.vy, it.x, it.y, 5, RS.Calligraphy, .38, 1.7, 1.28, .8);
@@ -1120,10 +1124,13 @@ export class World implements G {
     else { sl[0] = 1.0; sl[1] = 0.42; sl[2] = 0.28; }
 
     // 传招要从爆烟里穿出来，经过自机时留在机身下面。敌弹仍画在最上层。
+    carry.match('gifts');
     this.progression.draw(r);
     this.roll.draw();
+    carry.match('skills');
     this.skills.draw();
     this.player.draw(r, this.real);
+    carry.match('squad');
     this.paperDecoy.draw(r);
     if (!this.trial && !this.stageSealed) this.companions.draw(r, this.real);
     if (!this.stageSealed) this.moves.draw();
@@ -1131,6 +1138,7 @@ export class World implements G {
     const bl = this.bullets.list;
     for (let i = 0; i < bl.length; i++) {
       const b = bl[i];
+      carry.follow(b, b.flightId, b.x, b.y, b.angle);
       B.add(b.x, b.y, b.angle, b.size * (b.splits ? 1.5 : b.bends ? 1.25 : 1), b.shape, b.r, b.g, b.b, b.age, b.look, b.seed,
         b.speed, b.radius, b.hard, b.warning ? (b.delay-b.age)/b.delay : undefined);
     }
@@ -1138,6 +1146,7 @@ export class World implements G {
     const cast = this.mantra.cast;
     const laserAlpha = cast ? 1 - .94 * clamp(Math.min(cast.age / .22, this.player.bombT / .55), 0, 1)
       : 1 - .77 * this.paperDecoy.shielding;
+    carry.match('lasers');
     for (let i = 0; i < this.lasers.length; i++) {
       const l = this.lasers[i];
       const c = LASER_COL[l.o.color ?? 'magenta'];
@@ -1160,11 +1169,13 @@ export class World implements G {
         }
       }
     }
+    carry.match('stage');
     this.race?.draw();
     this.bridge?.draw();
     this.mantra.draw();
     this.riposte.draw(r);
     this.grazeBurst.draw(r);
+    carry.match('front');
     actor?.front?.(r);
     this.brush.draw(r, this.real);
     for (let fi = 0; fi < this.forces.length; fi++) {
@@ -1180,6 +1191,23 @@ export class World implements G {
       }
     }
     feedWater(r, this.player, enemies, !this.bossE?.data.actor);
+    carry.still();
+    const n = this.nib;
+    n[0] = r.ribbonTop.count; n[1] = r.ribbonTop.beamCount; n[2] = r.top.count; n[3] = r.bullets.count;
+    this.brush.drawNib(r, this.real);
+  }
+
+  private readonly nib = [0, 0, 0, 0];
+  readonly lead = new FlightLead(this);
+  /** 高刷屏：战场推到两步之间的 phase 处（0～1），自机和笔尖按此刻的输入走。dt 是离上次画过了多久。 */
+  carryTo(phase: number, dt: number): void {
+    const { r, lead, nib: n } = this;
+    lead.update(phase, dt);
+    r.carry.push(this.moves.hitstopRemaining > 0 || this.player.deathbombT > 0 ? 0 : phase, lead.x, lead.y);
+    r.leichi?.nudge(lead.x, lead.y);
+    if (!this.brush.active) return;
+    r.ribbonTop.count = n[0]; r.ribbonTop.beamCount = n[1]; r.top.count = n[2]; r.bullets.count = n[3];
+    this.brush.drawNib(r, this.real, phase / 60, lead.axis);
   }
 
   private bossHud(): HudState['boss'] {

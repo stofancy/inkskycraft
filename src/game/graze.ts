@@ -176,6 +176,7 @@ export class GrazeBurst {
 
   draw(r: Renderer) {
     const p = this.w.player;
+    r.carry.own();
     if (this.feathers && this.free) {
       // 三枚短羽贴在机尾，不围住判定点。攒满后朝前翻转。
       const full = this.feathers === QUOTA;
@@ -186,6 +187,7 @@ export class GrazeBurst {
         if (full) r.ribbonMid.line(x,y+7,x+d*5,y-11,3,RS.Trail,2,1.45,.31,.94);
       }
     }
+    r.carry.match('graze');
     const s = this.stroke;
     if (!s) return;
     const t = (s.t - s.strikeAt) / .16;

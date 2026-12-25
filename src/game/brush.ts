@@ -733,20 +733,6 @@ export class Brush {
     }
     this.colors.draw();
     this.paths.draw();
-    if (this.active && this.wet * 2 < this.pts.length) {
-      const { pts, spds, wet } = this, from = wet - 1;
-      inkStroke(r.ribbonTop, pts.slice(from * 2), spds.slice(from), DRY, 0, false, trial?.ready);
-      inkStroke(r.ribbonTop, pts.slice(0, wet * 2), spds, 1, 0, false, trial?.ready, this.pools);
-    } else if (this.active) inkStroke(r.ribbonTop, this.pts, this.spds, 1, 0, false, trial?.ready, this.pools);
-    if (this.active && this.pts.length >= 12) {
-      const anchor = closingPoint(this.pts);
-      if (anchor >= 0) {
-        const sx = this.pts[anchor], sy = this.pts[anchor + 1];
-        const ex = this.pts[this.pts.length - 2], ey = this.pts[this.pts.length - 1];
-        r.bullets.add(sx, sy, 0, 15 + 5 * Math.sin(time * 20), 4, 2.4, 1.5, .35, 1, .85, .3);
-        r.ribbonTop.line(ex, ey, sx, sy, 4.5, RS.Warn, 2.3, 1.4, 0.35, 0.75);
-      }
-    }
     for (let i = 0; i < this.stamps.length; i++) {
       const s = this.stamps[i];
       // 首领战落印后提前退去，避开随后抵达的反击和预警。
@@ -758,9 +744,39 @@ export class Brush {
         flash: s.reduced ? 0 : Math.max(0, 1 - s.t * 8),
       });
     }
-    if (this.active) {
-      const n = this.pts.length;
-      const x = this.pts[n - 2], y = this.pts[n - 1];
+  }
+
+  /**
+   * 手里正写的这一笔和笔杆，每帧最后画。指针写的，点随事件已经到位；
+   * 方向键推的，高刷屏两步之间按 lead（秒）和此刻的方向把笔尖往前补一截。补的点只用来画。
+   */
+  drawNib(r: Renderer, time: number, lead = 0, axis?: { x: number; y: number }): void {
+    if (!this.active) return;
+    const inp = this.w.input, { pts } = this;
+    let extra = false;
+    if (axis && this.pointer === null && !this.awaitingDirection && inp.down('brush')) {
+      const aim = inp.pen ?? axis, step = (inp.down('focus') ? 260 : inp.pen ? 900 : 700) * lead;
+      const x = clamp(this.nibX + aim.x * step, 8, PLAY_W - 8), y = clamp(this.nibY + aim.y * step, 8, PLAY_H - 8);
+      extra = Math.hypot(x - pts[pts.length - 2], y - pts[pts.length - 1]) > .5;
+      if (extra) { pts.push(x, y); this.spds.push(this.spds[this.spds.length - 1]); }
+    }
+    if (this.wet * 2 < pts.length) {
+      const { spds, wet } = this, from = wet - 1, ready = this.w.trial?.ready;
+      inkStroke(r.ribbonTop, pts.slice(from * 2), spds.slice(from), DRY, 0, false, ready);
+      inkStroke(r.ribbonTop, pts.slice(0, wet * 2), spds, 1, 0, false, ready, this.pools);
+    } else inkStroke(r.ribbonTop, pts, this.spds, 1, 0, false, this.w.trial?.ready, this.pools);
+    if (pts.length >= 12) {
+      const anchor = closingPoint(pts);
+      if (anchor >= 0) {
+        const sx = pts[anchor], sy = pts[anchor + 1];
+        const ex = pts[pts.length - 2], ey = pts[pts.length - 1];
+        r.bullets.add(sx, sy, 0, 15 + 5 * Math.sin(time * 20), 4, 2.4, 1.5, .35, 1, .85, .3);
+        r.ribbonTop.line(ex, ey, sx, sy, 4.5, RS.Warn, 2.3, 1.4, 0.35, 0.75);
+      }
+    }
+    {
+      const n = pts.length;
+      const x = pts[n - 2], y = pts[n - 1];
       const scale = this.pointer === null ? 1 : .90;
       // 靠近右边缘时逐渐换腕。按住时笔肚压扁，毫尖仍准确指向接触点。
       const press = this.reducedMotion ? 0 : this.pools[(n >> 1) - 1] ?? 0;
@@ -768,6 +784,7 @@ export class Brush {
       r.top.add('fx_brush_tip', { x, y, rot: tilt * (1 + .2 * press),
         sx: scale * (1 + .13 * press), sy: scale * (1 - .055 * press) });
     }
+    if (extra) { pts.length -= 2; this.spds.pop(); }
   }
 
   clear(): void {

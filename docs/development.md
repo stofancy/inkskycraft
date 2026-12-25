@@ -76,6 +76,10 @@ npm run lab -- scene 3:KUN:1 --cast purple --frames 0,40,80,120,165
 
 场景参数是幕号、游戏检查点和可选的首领阶段，例如 `1:SERPENT:3` 是第一幕纸龙第三段。用游戏演武入口进入场景，按 60 Hz 固定步进。默认截取第 0 和第 60 帧。帧 0 从进入指定遭遇、首领阶段或成功泼墨开始，取景时移除淡出的标题页副本。招式可选 `red`、`blue`、`purple`，演武使用五级泼墨。每种视口独立启动，检查 `scene.json` 和同名 PNG。采样点之间只推进逻辑，流体残留、粒子和显示时序以连续录制为准。
 
+## 高刷新率
+
+逻辑固定每秒 60 步。屏幕快过约 70 赫兹时，每次刷新都会补画：`World.draw()` 仍然一步只跑一次，`src/gl/carry.ts` 把批次里的位置沿上一步的走向推到此刻，自机和笔尖按正按着的方向走（`src/game/flight-lead.ts`）。在 `World.draw()` 里新画会动的东西时，先调 `carry.follow`、`match` 或 `still` 说明它怎么动；渲染里按次推进的状态要放在 `again` 为假的分支。`?hz=60` 退回只在有新一步时画。
+
 ## 录制、混音和切帧
 
 给玩家单独发复盘页时，模板用 `<video controls playsinline preload="none" src="片名.mp4"></video>`。把同名的 H.264/AAC MP4 和 VP9/Opus WebM 放进素材目录，运行 `node tools/replay-pack.mjs 模板.html 素材目录 复盘.html`。脚本为每个播放器内嵌两种片源。慢放复用 `currentSrc`，首次点击尚未选源时复制所有 `source`。验收只拷贝成品 HTML 到空目录，断网后分别试点播、跳章、半速和保存片段。

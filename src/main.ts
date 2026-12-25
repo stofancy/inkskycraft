@@ -7,7 +7,7 @@ import { OPS } from './core/ops';
 import { bootScreen } from './ui/boot';
 import { createAudio } from './audio/index';
 import { plan, settled } from './core/preload';
-import { DetailEase, FrameSnap } from './core/frame-pace';
+import { DetailEase, FrameSnap, HighRefresh } from './core/frame-pace';
 import { Input } from './core/input';
 import { loadSettings } from './core/settings';
 import { directEntry } from './game/direct';
@@ -238,6 +238,7 @@ async function boot(): Promise<void> {
         fake.axisX = Math.sin(t * 0.9) * 0.8;
         fake.axisY = Math.sin(t * 0.5) * 0.35;
       };
+      input.steer = out => { out.x = fake.axisX; out.y = fake.axisY; };
     }
   }
 
@@ -247,16 +248,20 @@ async function boot(): Promise<void> {
   let drawnState = game.state;
   let fpsAcc = 0, fpsN = 0;
   const snap = new FrameSnap();
+  const refresh = new HighRefresh(q.get('hz') !== '60');
   let unpainted = 0;
+  /** 离上次画过了几步逻辑。 */
+  let steps = 0;
   const ease = new DetailEase(level => {
     game!.easeDetail(level);
     console.info('画质临时调整到第几档', level, r.quality, r.renderScale);
   }, 3);
-  game.onSettings = () => ease.reset();
+  game.onSettings = () => { ease.reset(); refresh.retry(); };
   const resetClock = () => {
     last = undefined;
     acc = fpsAcc = fpsN = unpainted = 0;
     snap.reset();
+    refresh.pause();
     redraw = true;
   };
   document.addEventListener('visibilitychange', () => {
@@ -290,6 +295,7 @@ async function boot(): Promise<void> {
       }
       game!.update(STEP);
       acc -= STEP;
+      steps++;
       redraw = true;
     }
     // 落笔途中切换输入设备，等收笔后再调整画幅，保持指尖和墨线对齐。
@@ -298,10 +304,25 @@ async function boot(): Promise<void> {
       if (!playing) brush.interrupt();
       r.resize();
     }
+    // 高刷屏上每次刷新都把画面推到此刻。60 赫兹、菜单和跟不上的机器走下面的老路径。
+    const smooth = refresh.beat(dt, playing && drawnState === 'playing' && !lostFocus && ease.full);
+    if (r.carry.on !== smooth) { r.carry.on = smooth; r.carry.forget(); game!.world.lead.reset(); redraw = true; }
+    if (smooth) {
+      unpainted += dt;
+      if (refresh.due) {
+        // 归整欠下的几毫秒也算进来，所以会略小于 0 或略大于 1。
+        const phase = Math.min(1.25, Math.max(-.25, (acc + snap.owed) / STEP));
+        if (redraw) game!.render(steps, phase, unpainted);
+        else game!.carry(phase, unpainted);
+        redraw = false;
+        steps = unpainted = 0;
+        fpsN++;
+      }
     // 高刷空帧保留上一次合成结果。切屏和重设画布尺寸无需等下一次模拟。
-    if (redraw || drawnState !== game!.state) {
+    } else if (redraw || drawnState !== game!.state) {
       drawnState = game!.state;
       redraw = false;
+      steps = 0;
       game!.render();
       if (dt > 0) fpsN++;
       if (playing) ease.painted(unpainted + dt);
