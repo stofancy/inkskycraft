@@ -203,6 +203,8 @@ export interface ScreenData {
   nine?: import('./game/nine-run').NineResult;
   reply?: import('./game/reply-drill').ReplyResult;
   retryLabel?: string;
+  /** 离开键的文字。从失手处重练时，离开是回到战败页。 */
+  leaveLabel?: string;
   retryPractice?: () => void;
   practiceGear?: import('./game/test-options').TestRunOptions;
   retryStage?: () => void;

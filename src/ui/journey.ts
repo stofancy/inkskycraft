@@ -4,20 +4,20 @@ import { TALENTS } from '../game/progression';
 
 export function journeyPanel(screen: HTMLElement, diff: Difficulty, journey: Journey) {
   const {next, saved, start:s} = journey;
-  const storm = next === 2;
+  const storm = next > 1, ended = next === 3;
   const talents = s.growth.talents.map(([id]) => TALENTS.find(t => t.id === id)!.name);
   const weapon = {red:'朱火', blue:'青束', purple:'紫电'}[s.weapon];
-  const mission = '桥工 ' + saved[0] + ' / 3' + (storm ? '　·　灯舟 ' + saved[1] + ' / 4' : '');
+  const mission = '桥工 ' + saved[0] + ' / 3' + (storm ? '　·　灯舟 ' + saved[1] + ' / 4' : '') + (ended ? '　·　雷光 ' + saved[2] + ' / 5' : '');
   screen.classList.add('journey', storm ? 'storm' : 'river');
   screen.innerHTML = '<section class="journey-sheet">'+
-    '<header>' + DIFFS[diff].name + '　·　第' + (storm ? '三' : '二') + '幕</header>'+
-    '<h1>' + (storm ? '云垣断律' : '灯河还名') + '</h1>'+
+    '<header>' + DIFFS[diff].name + '　·　' + (ended ? '三幕已完' : storm ? '第三幕' : '第二幕') + '</header>'+
+    '<h1>' + (ended ? '尾声' : storm ? '云垣断律' : '灯河还名') + '</h1>'+
     '<p>' + mission + '</p>'+
-    '<article><div><small>入幕得分</small><strong>' + s.score.toLocaleString('en-US') + '</strong></div>'+
+    '<article><div><small>' + (ended ? '最终得分' : '入幕得分') + '</small><strong>' + s.score.toLocaleString('en-US') + '</strong></div>'+
     '<div><small>' + weapon + '</small>' + s.power + ' 级</div><div><small>余命</small>' + s.lives + '</div>'+
     '<div><small>泼墨</small>' + s.bombs + '</div></article>'+
-    '<p class="journey-arts">' + (talents.length ? talents.join('　') : '同伴与行囊一同带入') + '</p>'+
-    '<nav><button>继续旅程</button><button>从头开始</button><button>返回标题</button></nav>'+
+    '<p class="journey-arts">' + (talents.length ? talents.join('　') : ended ? '' : '同伴与行囊一同带入') + '</p>'+
+    '<nav><button>' + (ended ? '观看尾声' : '继续旅程') + '</button><button>从头开始</button><button>返回标题</button></nav>'+
     '<footer>从头开始后，打通第一幕才会覆盖这份进度。</footer></section>';
   return screen.querySelectorAll('button');
 }

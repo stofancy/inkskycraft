@@ -70,10 +70,13 @@ export class World implements G {
   reply?: import('./reply-drill').ReplyDrill;
   checkpointTarget: string | null = null;
   currentCheckpoint = '';
+  /** 走到当前检查点时已有的救援和岔路结果。从这里重练时，这一处的收获要重新挣。 */
+  arrivedWith: { rescued: number; path: G['chapterPath'] } = { rescued: 0, path: {} };
   checkpoint(id: string): boolean {
     if (this.checkpointTarget && this.checkpointTarget !== id) return false;
     this.checkpointTarget = null;
     this.currentCheckpoint = id;
+    this.arrivedWith = { rescued: this.rescued, path: structuredClone(this.chapterPath) };
     return true;
   }
   testBossPhase(id: string): number | undefined {
@@ -324,6 +327,8 @@ export class World implements G {
       growth:this.progression.captureGrowth(), bag:this.shop.captureBag(),
       signatures:this.signatures.map(p => p.slice()),
       paperBond:this.paperDecoy.bond ? { ...this.paperDecoy.bond } : undefined,
+      inkScore:this.inkScore.capture() as ReturnType<InkScore['capture']> | undefined,
+      skills:this.skills.capture() as ReturnType<Skills['capture']> | undefined,
     };
   }
 
@@ -355,6 +360,8 @@ export class World implements G {
     Object.assign(this.companions.stats, { damage, blocked, bound, ink:data.stats.ink });
     this.progression.restoreGrowth(data.growth);
     this.shop.restoreBag(data.bag);
+    if (data.inkScore) this.inkScore.restore(data.inkScore);
+    if (data.skills) this.skills.restore(data.skills);
   }
 
   // ================================================================ 每帧

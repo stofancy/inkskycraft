@@ -66,6 +66,11 @@ const school = { red: '朱火', blue: '青水', purple: '紫雷' };
 let currentId: string | undefined;
 let memory: CombatLog[] = [];
 let persistent = true;
+// 主线和其余玩法各留六局，练习再多也不会冲掉主线。
+function keep(rows: CombatLog[]) {
+  let main = KEEP, other = KEEP;
+  return rows.filter(r => r.mode === '主线' ? main-- > 0 : other-- > 0);
+}
 let cachedRaw: string | null | undefined;
 
 function valid(run: CombatLog): boolean {
@@ -106,7 +111,7 @@ function recent() {
   if (raw && raw.length <= LIMIT) {
     try {
       const rows = JSON.parse(raw);
-      if (Array.isArray(rows)) memory = rows.filter(valid).slice(0, KEEP);
+      if (Array.isArray(rows)) memory = keep(rows.filter(valid));
     } catch { /* 损坏的战报不影响游戏进度。 */ }
   }
   return memory;
@@ -298,7 +303,7 @@ export class CombatJournal {
     r.inputSeconds = hundredth(this.elapsed);
     // 回援重置了场上的击破数，但已结算的本幕成绩仍然有效。
     if (!this.w.returnTrip) r.kills = Math.max(r.kills, this.stageKills + this.w.kills);
-    memory = [r, ...recent().filter(prev=>prev.id!==r.id)].slice(0,KEEP);
+    memory = keep([r, ...recent().filter(prev=>prev.id!==r.id)]);
     if (persistent) {
       try {
         const raw = JSON.stringify(memory);

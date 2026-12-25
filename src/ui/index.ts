@@ -990,7 +990,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       return;
     }
     if (k === 'loss') {
-      const back = cur === 'continue' ? '结算' : '返回标题';
+      const back = cur === 'continue' ? '结算' : screenData.leaveLabel ?? '返回标题';
       hint.textContent = device === 'touch' ? '' : (rows.length > 1 ? '← → 选择　' : '') +
         (g ? 'A 确认　B ' : 'Z / Enter 确认　Esc ') + back;
       return;
@@ -1161,7 +1161,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       dTg.dataset.d = curDiff;
       checkpoint = screenData.unranked ? undefined : readJourney(curDiff);
       start.el.querySelector('.ml')!.textContent = checkpoint ? '继 续' : '开 始';
-      stamp.textContent = checkpoint ? '第' + CN[checkpoint.next + 1] + '幕' : '';
+      stamp.textContent = !checkpoint ? '' : checkpoint.next === 3 ? '尾声' : '第' + CN[checkpoint.next + 1] + '幕';
       if (paperEdition) return;
       const score = loadHiScore(curDiff);
       best.textContent = score > 0 ? '最高　' + fmt(score) : '';
@@ -1584,6 +1584,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
 
   function buildPause() {
     let pauseArm = 0;
+    const leave = screenData.leaveLabel ?? '回到标题';
     scr.classList.add('dim');
     const p = h('div', 'panel pause-panel control-panel', `<div class="ph1">暂 停</div><div class="pause-scene">${esc(R.stageNo.textContent ?? '')}　${esc(R.stageName.textContent ?? '')}</div><div class="pline"></div>`, scr);
     const menu = h('div', 'menu', '', p);
@@ -1596,12 +1597,12 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       inventoryToggle(p),
       item('操作说明', () => { base = 'pause'; baseData = screenData; show('howto'); cur = 'howto'; lockUntil = performance.now() + 150; }),
       journalRow('pause'),
-      (quit = item('回到标题', () => {
+      (quit = item(leave, () => {
         const now = performance.now();
         if (now < pauseArm) { ev.onQuitToTitle(); return; }
         pauseArm = now + 2500;
         quit.el.querySelector('.ml')!.textContent = '再按一次确认';
-        later(() => { const m = quit.el.querySelector('.ml'); if (m) m.textContent = '回到标题'; }, 2500);
+        later(() => { const m = quit.el.querySelector('.ml'); if (m) m.textContent = leave; }, 2500);
       })),
     ];
     quit.el.dataset.action = 'quit';
@@ -1629,9 +1630,9 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       rs.splice(rs.length-1,0,replay);
     }
     if (screenData.stopTrip) {
-      const leave = item('结束回援', screenData.stopTrip);
-      leave.el.dataset.action = 'stop-trip';
-      rs.splice(1, 0, leave);
+      const stop = item('结束回援', screenData.stopTrip);
+      stop.el.dataset.action = 'stop-trip';
+      rs.splice(1, 0, stop);
     }
     if (screenData.retryPractice) {
       const retry = item(screenData.retryLabel ?? '重试本段', screenData.retryPractice);
@@ -2029,7 +2030,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
         if (d.loss?.practice) actions.push(['drill', '就地演武', d.loss.practice]);
       }
     }
-    actions.push(['title', '返回标题', () => ev.onQuitToTitle()]);
+    actions.push(['title', d.leaveLabel ?? '返回标题', () => ev.onQuitToTitle()]);
     lossActions(sheet, actions);
   }
 
@@ -2076,7 +2077,7 @@ export function createUI(paperEdition = false, direct?: ReturnType<typeof direct
       done = true;
       if (scroll) { scroll.classList.add('settled'); motion.clear(scroll); }
       els.forEach((e) => { e.row.classList.add('on'); e.v.textContent = e.val === null ? '' : e.pre + fmt(e.val); paintNoMiss(e); });
-      next.textContent = d?.returnTrip && d.journeySaved !== false ? (d.journeySaved ? '已存 · 继续' : '查看尾声') :
+      next.textContent = d?.returnTrip && d.journeySaved !== false ? (d.journeySaved && r.stage < 3 ? '已存 · 继续' : '查看尾声') :
         d?.journeySaved === undefined ? '继　续' :
         d.journeySaved ? '已存进度 · 继续' : '未能存档 · 继续';
       if (!d?.returnTrip) next.classList.add('on');
