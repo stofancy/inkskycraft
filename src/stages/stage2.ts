@@ -145,8 +145,10 @@ export const STAGE2:StageDef={
       let escort:Escort|undefined;
       let bank=c%2 ? 1 : -1;
       for(let i=0;i<river[c].length;i++,index++){
-        if(!g.checkpoint(waveCheckpoint(index*2)) && !g.checkpoint(waveCheckpoint(index*2+1)))continue;
         const w=river[c][i];
+        // 只在进入下一阵时记入重练进度，要赶在检查点存档之前。领队已死、护卫或残弹还在时，失手不会复制这枚印。
+        if('fork' in w && w.fork==='exit' && route.seals!==undefined) g.chapterPath.riverSeals=route.seals;
+        if(!g.checkpoint(waveCheckpoint(index*2)) && !g.checkpoint(waveCheckpoint(index*2+1)))continue;
         // 救援发生在本段第 4 场。练后面的波次时只重建仍在场的船，不重发奖励。
         const saved=g.chapterPath.escort;
         if(i>=4 && saved?.stretch===c){
@@ -194,8 +196,8 @@ export const STAGE2:StageDef={
         if(c!==3) yield* g.waitClear(3);
         yield* retreat(g,.65);
       }
+      if(c===2 && route.seals!==undefined) g.chapterPath.riverSeals=route.seals;
       if(c===2 && g.checkpoint('PAGODA')){
-        if(route.seals!==undefined)g.chapterPath.riverSeals=route.seals;
         yield* g.boss(Pagoda,450,-180,{warning:false,music:false,startPhase:g.testBossPhase('PAGODA')});
         g.drop('1up',450,380);
         yield* g.milestone('宝塔断链 · 取回原契');

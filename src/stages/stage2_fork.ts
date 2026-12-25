@@ -190,8 +190,6 @@ function enter(g: G, wave: ForkWave, side: number, route: Passage, i: number, si
 
 export function* passage(g: G, wave: ForkWave, route: Passage, openBank = 0): Co {
   const start = g.t, first = wave.fork === 'mouth';
-  // 只在进入下一阵时记入重练进度。领队已死、护卫或残弹还在时，失手不会复制这枚印。
-  if (wave.fork === 'exit' && route.seals !== undefined) g.chapterPath.riverSeals = route.seals;
   let sign: Enemy | undefined;
   if (first) {
     route.start = start;

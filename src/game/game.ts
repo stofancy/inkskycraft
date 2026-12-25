@@ -636,7 +636,9 @@ export class Game implements UIEvents {
       encounter: point?.name ?? w.hud(this.fps).boss?.name, frame,
     };
     if (point && !this.testRun && w.ranked) {
-      const gear = w.captureStageStart(), { rescued, path } = w.arrivedWith;
+      const gear = w.captureStageStart(), { rescued } = w.arrivedWith;
+      // 首领后几段从这一段起练，前几段打断的爪和锤不再长回来。
+      const path = w.activeBossPhase > 1 ? structuredClone(w.chapterPath) : w.arrivedWith.path;
       Object.assign(gear, { score: 0, extendIdx: 0, medalIdx: 0, lives: w.diff.lives, bombs: w.diff.bombs, ink: 1, skills: undefined });
       loss.practice = () => {
         if (this.state !== 'gameover' || this.loss !== loss) return;
