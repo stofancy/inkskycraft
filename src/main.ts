@@ -243,7 +243,7 @@ async function boot(): Promise<void> {
   let unpainted = 0;
   const ease = new DetailEase(level => {
     game!.easeDetail(level);
-    console.info('画质临时降档', level, r.quality, r.renderScale);
+    console.info('画质临时调整到第几档', level, r.quality, r.renderScale);
   }, 3);
   game.onSettings = () => ease.reset();
   const resetClock = () => {
