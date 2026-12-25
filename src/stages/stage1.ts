@@ -328,7 +328,7 @@ export const STAGE1: StageDef = {
         const startPhase = g.testBossPhase('SERPENT');
         if ((startPhase ?? 1) === 1) g.music('paper-sleep', .46);
         yield* g.boss(Serpent, 450, -100, { warning: false, music: false, startPhase });
-        g.music('stage1', 1.4);
+        g.music('stage1b', 1.4);
       }
       if (!g.seekingCheckpoint) yield* g.milestone(CHAPTERS[chapter]);
     }

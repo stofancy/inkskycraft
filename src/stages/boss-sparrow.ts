@@ -13,6 +13,7 @@ import { Gate, awaken, openGate, pinned } from './boss-sparrow-gate';
 import { Glaze, Plume, aimMirror, drawMirror, fold, rayDistance, rayLamps, trace, type Mirror, type Pt, type Ray, type Target } from './boss-sparrow-light';
 import { SCALE, SparrowRig, wingPoint, type WingShape } from './boss-sparrow-rig';
 import { Yard } from './boss-sparrow-yard';
+import { BossScore } from './boss-score';
 
 const NAMES = ['守关', '开屏', '折翼', '熔炉'];
 const HP = [2000, 2900, 3000, 3700], TIME = [60, 75, 75, 85], PACE = [.25, .36, .48, .58];
@@ -89,7 +90,10 @@ export class SparrowBattle implements BossActor {
   private gatherAt = -1;
   private clanged = -Infinity;
 
+  readonly score: BossScore;
+
   constructor(readonly w: World, readonly e: Enemy) {
+    this.score = new BossScore(w, 'boss', 'tongque');
     this.line = this.past = w.brush.released;
     this.parts = [e, ...[0, 1].map(i => {
       const p = w.attach(e, { sprite: 'boss-sparrow-wing', hp: 1, score: 0, noCollide: true }, [0, 0], { followRot: false });
@@ -970,7 +974,6 @@ export class SparrowBattle implements BossActor {
         yield* this.act(this.recall(.28));
       }
     }
-    w.music('boss-tongque-2', .6);
     w.sfx('boss:cry_sparrow'); w.fx.flash(.14, [1, .7, .35]);
     for (let k = 0; ; k++) {
       const spots = [{ x: 215, y: 790 }, { x: 450, y: 830 }, { x: 685, y: 790 }];
@@ -985,6 +988,7 @@ export class SparrowBattle implements BossActor {
 
   loosen() {
     const { rig, w } = this;
+    this.score.turn(this.e.data.phase);
     this.trail = undefined; this.beam.want = 0; this.gatherAt = -1; this.struck = 0; this.open = 0;
     rig.flash = 1; rig.pitch.v -= 8; rig.head.v += 8; rig.angle.want = 0;
     this.pose({ flap: -.4, sweep: -.4, open: .8, fan: .3, pitch: .3, beat: .1 });
@@ -1007,7 +1011,6 @@ export class SparrowBattle implements BossActor {
     else {
       rig.y = -240;
       if (start > 2) this.drop(0, true);
-      w.music(start === 4 ? 'boss-tongque-2' : 'boss', .5);
     }
     this.floor = 1;
     this.glide.place(rig.x, rig.y); this.tx = rig.x; this.ty = rig.y;
@@ -1016,7 +1019,7 @@ export class SparrowBattle implements BossActor {
     if (start > 1) { w.sfx('boss:wingbeat'); yield* this.fly(450, 385, 1); }
     this.ready = true; e.invulnerable = false;
     for (let n = start; n <= 4; n++) {
-      yield* w.phase(e, { name: '铜雀 · ' + NAMES[n - 1], hp: HP[n - 1], time: TIME[n - 1] }, () => this.fight(n));
+      yield* w.phase(e, { name: '铜雀 · ' + NAMES[n - 1], hp: HP[n - 1], time: TIME[n - 1] }, () => { this.score.play(n); return this.fight(n); });
       this.beam.want = 0; this.trail = undefined; this.gatherAt = -1;
     }
   }

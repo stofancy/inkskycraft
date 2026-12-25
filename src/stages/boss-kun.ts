@@ -39,7 +39,7 @@ function* sink(f:KunFight,sec=.75):Co {
 }
 
 /** 云底的暗影先游过来，那片云鼓起来，它再顶破云海撞出来。 */
-function* breach(f:KunFight,x:number,o:{from?:number;wind?:number;y?:number;calm?:boolean}={}):Co {
+function* breach(f:KunFight,x:number,o:{from?:number;wind?:number;y?:number;calm?:boolean;out?:()=>void}={}):Co {
   const {w,g}=f, side=o.from??(x>450?-1:1), y=o.y??REST_Y, wind=(o.wind??1.05)*g.difficulty.warn;
   f.solid=false; f.loosenSide=0;
   f.place({x:450-side*620,y:760,z:-1120,yaw:side*1.1,pitch:.05,roll:side*.2,curl:side*.5,arch:0,size:BIG,flap:.2,jaw:0});
@@ -70,7 +70,7 @@ function* breach(f:KunFight,x:number,o:{from?:number;wind?:number;y?:number;calm
     f.aim({x,y:mix(y+60,y-20,q),z:mix(-700,150,q),pitch:mix(1.05,1.12,q),arch:.5,flap:.25,jaw:.0});
     f.finLift=.7*q;
     if(!out && f.pose.z>SEA+140) {
-      out=true;
+      out=true; o.out?.();
       f.splash(c.x,c.y,1.25);
       slam(w,c.x,c.y,1,{dirY:-1,sound:'boss:wave',take:1});
       if(!o.calm) spray(f,c.x,c.y+60);
@@ -518,6 +518,7 @@ function* opening(f:KunFight):Co {
   const place=(drop:number)=>{ n.a.x=450+6*Math.sin(w.t*1.3); n.a.y=700+drop; n.a.z=0; n.b.x=450; n.b.y=-60; n.b.z=0; n.slack=.02; };
   place(0);
   g.music(null,1.2);
+  f.score.prepare(1);
   f.body.run((function*():Co { while(f.tether) { n.step(w.dt,Math.sin(w.t*3)*.4); f.aim({x:450+90*Math.sin(w.t*.35),yaw:.4+.3*Math.sin(w.t*.3)}); yield; } })());
   yield* over(f,1.3,k=>{ f.show=k; });
   g.caption('小满','这条铁链绷得这么紧，下面拴着什么？',3);
@@ -534,8 +535,7 @@ function* opening(f:KunFight):Co {
   yield* over(f,1.5,k=>{ place(-130*Math.sin(k*PI)*(1-k)+520*dive(k)); f.aim({z:mix(-1150,-860,k),y:760-240*k,yaw:.4*(1-k)}); f.billow=9+20*k; });
   f.tether=undefined;
   f.place({x:450,y:520,z:-900,yaw:0,pitch:.3,roll:0,curl:0,arch:.1,size:BIG,flap:.12,jaw:0});
-  g.music('boss-kun',.6);
-  yield* breach(f,450,{wind:.6,calm:true});
+  yield* breach(f,450,{wind:.6,calm:true,out:()=>f.score.play(1)});
   const talk=function*(who:string,text:string,sec:number):Co { g.caption(who,text,sec); yield* over(f,sec,()=>hover(f,w.t)); };
   yield* over(f,shout(w,'kun-1')+.2,()=>hover(f,w.t));
   yield* talk('小满','天城的钉子，全扎在它身上！我给它拔掉！',3);
@@ -546,6 +546,7 @@ function* rebirth(f:KunFight,won:boolean):Co {
   const {w,g}=f, n=f.nails[6];
   f.solid=false; f.suck=0; f.throat=0; f.loosenSide=0; f.ready=false;
   f.shells.length=0; f.flails.length=0;
+  f.score.finish();
   for(const h of f.houses) h.spat=true;
   w.clearBullets(true);
   w.brush.interrupt();
@@ -598,7 +599,7 @@ function* rebirth(f:KunFight,won:boolean):Co {
 
 export const Kun:EnemyDef={
   sprite:'boss-kun-city', hp:1, score:60000, noCollide:true, radius:46,
-  boss:{name:'衡天 · 鲲',phases:4,music:'kun'},
+  boss:{name:'衡天 · 鲲',phases:4,music:'boss-kun'},
   *ai(e,g) {
     const f=new KunFight(g,e), from=e.data.startPhase??1;
     f.start();
@@ -607,7 +608,7 @@ export const Kun:EnemyDef={
     for(const i of [[],[],[1],[1,0,3,2],[1,0,3,2,5,4]][from]) f.nails[i].outAt=-99;
     if(from===1) yield* opening(f);
     else {
-      g.music('boss-kun',.4);
+      f.score.play(from);
       f.show=1;
       if(from===2) f.place({x:450,y:-900,z:-900,yaw:0,pitch:.06,size:CLOSE});
       else f.place({x:450,y:REST_Y,z:0,yaw:0,pitch:REST_P,arch:.28,size:BIG});
@@ -618,14 +619,14 @@ export const Kun:EnemyDef={
       if(from<2) { f.nails[1].out||f.pull(f.nails[1],.7,.5); }
       f.dusk=.25;
       yield* sink(f,.6);
-      yield* g.phase(e,{hp:2100,time:72},()=>second(f));
+      yield* g.phase(e,{hp:2100,time:72},()=>{ f.score.play(2); return second(f); });
       f.onBack=0; f.solid=false;
       for(const i of [0,2,3]) if(!f.nails[i].out) f.nails[i].outAt=w0(f);
     }
     f.dusk=.6;
     if(from<=3) {
       if(from<3) { f.place({x:450,y:520,z:-900,yaw:0,pitch:.3,size:BIG,curl:0,roll:0}); yield* breach(f,450,{wind:.6}); }
-      yield* g.phase(e,{hp:1700,time:60},()=>third(f));
+      yield* g.phase(e,{hp:1700,time:60},()=>{ f.score.play(3); return third(f); });
       for(const q of f.nails) if(!q.out && q.side) q.outAt=w0(f);
     }
     f.dusk=.35; f.suck=0; f.throat=0; f.flow=60;
@@ -633,7 +634,7 @@ export const Kun:EnemyDef={
     f.cut();
     yield* over(f,.6,()=>hover(f,f.w.t));
     f.solid=true;
-    const won=yield* g.phase(e,{hp:1250,time:46},()=>fourth(f));
+    const won=yield* g.phase(e,{hp:1250,time:46},()=>{ f.score.play(4); return fourth(f); });
     yield* rebirth(f,won);
   },
 };

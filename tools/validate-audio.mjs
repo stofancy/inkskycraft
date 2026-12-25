@@ -355,8 +355,8 @@ try {
   });
   assert.deepEqual(battle.colors, ['bomb_red', 'bomb_blue', 'bomb_purple']);
   assert.deepEqual(battle.critical, ['bullet_time', 'move:deathbomb']);
-  assert.deepEqual(battle.sounds, ['mantra_start_1', 'mantra_hit_1', 'mantra_hit_2', 'mantra_hit_3',
-    'mantra_hit_4', 'mantra_hit_5', 'mantra_finale_1', 'paper_cut_1', 'paper_cut_2', 'extend_1', 'warning_1']);
+  assert.deepEqual(battle.sounds.map(id => id.replace(/^boss_break_\d/, 'boss_break')), ['mantra_start_1', 'mantra_hit_1', 'mantra_hit_2', 'mantra_hit_3',
+    'mantra_hit_4', 'mantra_hit_5', 'mantra_finale_1', 'paper_cut_1', 'paper_cut_2', 'boss_break', 'warning_1']);
 
   // 关配音后，新学来的招式、救援和三次收卷均要听得清。收笔与结果同帧时留结果声。
   const scenes = await page.evaluate(async () => {

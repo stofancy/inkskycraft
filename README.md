@@ -216,8 +216,8 @@ npm test
 
 ## 素材与署名
 
-- 十一段配乐选用 Musopen 的管弦乐录音，含 Czech National Symphony Orchestra 的演奏。古琴、琴箫和京剧锣鼓录音来自 RafaelCaro 与 xserra。原曲、剪辑说明及许可见[配乐与音效署名](public/audio/credits.html)，游戏尾声也可打开试听。另外二十三段（标题、灯河、多数首领曲、幕间、歇脚与尾声）为本项目专门制作，版权归本项目所有。
-- 音效和环境声由 OpenAI Sound 看着游戏画面生成，少数锣鼓和钟声保留真实录音，详见[音效与环境声来源](docs/audio/foley.md)。
+- 第一幕前半的《晓山返笔》剪自 Musopen 的管弦乐录音，《查封令》用 xserra 的琴箫和京剧锣鼓录音。原曲、剪辑说明及许可见[配乐与音效署名](public/audio/credits.html)，游戏尾声也可打开试听。其余配乐为本项目专门制作，版权归本项目所有。
+- 音效和环境声由 OpenAI Sound 看着游戏画面生成，详见[音效与环境声来源](docs/audio/foley.md)。
 - 纸龙点睛前循环[《画中沉睡》](public/audio/music/paper-sleep.ogg)的心跳。巡检用[《破卷》](public/audio/music/paper.ogg)，钩船时换[《锁江》](public/audio/music/paper-hook.ogg)，甩石柱时换[《折山》](public/audio/music/paper-pillar.ogg)。[《查封令》](public/audio/music/edict.ogg)以京剧锣鼓开场，琴箫接入。失控时转到[《逆鳞》](public/audio/music/ashes.ogg)。战斗四段和三次换段的过门共用一个龙主题，为本项目专门制作。
 - 小满和工头的 14 段中文配音使用 MiniMax Speech 2.8 HD 生成，还启用了项目已有的 7 段配音。可在设置里单独关闭[配音](docs/audio/dialogue.md)。
 - 字体许可见[朱雀仿宋](assets/fonts/Zhuque-OFL.txt)和 [Noto Serif CJK](assets/fonts/Noto-OFL.txt)。

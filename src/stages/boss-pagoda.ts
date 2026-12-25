@@ -12,6 +12,7 @@ import { REST_PITCH, Tower, project, ringPoint, type Storey, type V3 } from './b
 import { River, type Boat, type Chain, type Eave } from './boss-pagoda-river';
 import { PAGODA_RIVER } from '../art/bosses/pagoda';
 import { drawPagoda } from './boss-pagoda-draw';
+import { BossScore } from './boss-score';
 
 const WARM:[number,number,number]=[2,1.25,.4], HORN:readonly [number,number,number]=[.25,1.15,.95], ARROW:readonly [number,number,number]=[1.7,1.15,.42];
 /** 倒在河上时塔底停在哪、塔身拉长几倍。各层首尾相接，灯头正好落在玩家够得着的地方。 */
@@ -61,7 +62,9 @@ export class PagodaBattle implements BossActor {
   /** 留给拍片和回归看：各种反制成了几次。 */
   readonly tally={推檐:0,撞塔:0,断链:0,救船:0,丢船:0,挡层:0,垫塔:0,断岸链:0,划层:0};
 
+  private readonly score:BossScore;
   constructor(readonly w:World,readonly body:Enemy) {
+    this.score=new BossScore(w,'boss-ta','ta');
     body.data.staged=body.data.decorative=true;
     body.invulnerable=true;
     body.def.noCollide=true;
@@ -1156,7 +1159,7 @@ export class PagodaBattle implements BossActor {
     this.scorch=n===4 ? .8 : 0;
     this.nextSupply=w.t+(n===1?.4:.8); this.nextHaul=n===2 ? w.t+.6 : w.t+7;
     w.player.ink=Math.max(w.player.ink,.45);
-    w.music('boss-zhilong',.8);
+    this.score.play(n);
     try {
       for(let i=0;;i++) for(const move of this.moves(n,i)) {
         if(this.due) { this.vented=true; yield* n===1 ? this.swing() : n===2 ? this.threeHooks() : this.encircle(); }
@@ -1190,6 +1193,7 @@ export class PagodaBattle implements BossActor {
 
   loosen() {
     const {w,tower}=this;
+    this.score.turn(this.body.data.phase);
     this.flicker(1.3); this.flash=.7;
     slam(w,tower.bx,tower.by-120,.9,{dirY:-1,color:WARM});
     w.sfx('boss:bronze'); w.sfx('boss:bridge_break',{vol:.8});
@@ -1207,6 +1211,7 @@ export class PagodaBattle implements BossActor {
   private *enter():Co {
     const {w,tower,river}=this, k=river.chains[1], b=river.launch(1);
     this.act('雾里拖船');
+    w.music(null,1.6); this.score.prepare(1);
     this.curtain=0; this.shown=.1; this.slips=0; this.dark=true;
     tower.x=450; tower.y=520; tower.glide.place(450,520);
     Object.assign(b,{x:640,y:960,angle:-.2});
@@ -1238,7 +1243,7 @@ export class PagodaBattle implements BossActor {
     for(const [i,s] of tower.storeys.entries()) s.vr+=(i%2?-1:1)*3;
     yield* this.over(1.5,q=>{ this.shown=mix(.1,1,smooth(q)); this.slips=smooth(q*2-1); this.toll=1-q*.6; for(const [i,s] of tower.storeys.entries()) s.bright=1.7*smooth(q*5-i)*(1-smooth(q*2.4-1.3-i*.1)); });
     this.dark=false;
-    w.sfx('lamp',{vol:1}); w.sfx('laser_charge',{vol:.5,lead:.6}); w.music('boss-zhilong',.6);
+    w.sfx('lamp',{vol:1}); w.sfx('laser_charge',{vol:.5,lead:.6}); this.score.play(1);
     // 灯先往两边找，最后落在人身上。
     w.fork(this.over(7.5,q=>{ this.turnRate=1.1; this.gazeWant=q<.5 ? PI/2+.62*Math.sin(q*12) : Math.atan2(w.player.y-tower.lens.y,w.player.x-tower.lens.x); this.toll=.4*(1-q); }));
     yield* w.wait(1);
@@ -1274,7 +1279,7 @@ export class PagodaBattle implements BossActor {
     this.reset();
     this.dark=true; this.scorch=0; this.hauling=false;
     for(const k of river.chains) if(k.state==='tow') this.snap(k,k.line[7]);
-    w.music('stage2',1.6);
+    if(won) this.score.finish(); else w.music('stage2',1.6);
     this.act(won?'名册散灯':'塔灯熄灭');
     const run=function*(this:PagodaBattle,co:Co):Co { for(;;) { this.tick(w.dt); if(co.next().done) return; yield; } }.bind(this);
     const pause=(sec:number)=>this.over(sec,()=>{});
@@ -1303,6 +1308,7 @@ export class PagodaBattle implements BossActor {
       yield* run(this.over(3.7,()=>{ for(const b of fleet) { if(b.state==='leave' && b.y<760+Math.abs(b.x-450)*.5) b.state='rest'; b.lamp=Math.min(1.5,b.lamp+w.dt*.3); } }));
       w.caption('小满','名字都还给你们，回家吧！',2.4);
       yield* run(pause(2.6));
+      w.music('stage2',1.6);
       w.caption('老盾','还差一半的船，都躲进下游的雾里了。',3);
       yield* run(pause(2.9));
     } else {

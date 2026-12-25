@@ -2,6 +2,7 @@
 // 玩家一笔推走铜鼓，雷就跟着走，推到他身边，雷会从鼓面跳进他胸口。抡锤砸空会卡在云里，打断一柄就永远少一柄。
 import { chant, score, shout, type ShoutId } from './shouts';
 import type { World } from '../game/world';
+import { BossScore } from './boss-score';
 import type { Enemy, EnemyDef } from '../game/enemy';
 import type { ChapterPath, Co } from '../game/api';
 import type { Renderer } from '../gl/renderer';
@@ -88,9 +89,11 @@ export class LeigongBattle implements BossActor {
   /** 正在放的半血大招。每段只放一次，放过就记下。 */
   ult?:Ult;
   private ultDone=false; private phaseAt=0;
+  private readonly score:BossScore;
   private readonly calm:boolean;
 
   constructor(readonly w:World,readonly e:Enemy) {
+    this.score=new BossScore(w,'boss-leigong','leigong');
     this.drums=new DrumField(w,()=>({x:this.giant.x,y:this.giant.y}));
     this.storm=new Storm(w,this.drums,()=>({x:this.giant.x,y:this.giant.y}));
     this.strokes=new Strokes(w);
@@ -1005,6 +1008,7 @@ export class LeigongBattle implements BossActor {
     g.place(450,500); g.want.y=500;
     const d=drums.add(450,730,w.t-1);
     w.music(null,1.2);
+    this.score.prepare(1);
     this.handy=d;
     yield* this.hold(.7,k=>{ this.opacity=k; });
     this.opacity=1;
@@ -1023,7 +1027,7 @@ export class LeigongBattle implements BossActor {
     yield* this.hold(1.3);
     // 雷劈在鼓上，把云底下的巨人照了出来。
     for(const [k,rest] of [[1.3,.2],[1,.28],[1.3,.3]] as const) { this.light(450,430,this.calm ? .8 : k); yield* this.hold(rest); }
-    w.music('boss-leigong',.4);
+    this.score.play(1);
     yield* this.rise(1.9);
     slam(w,g.x,g.y+150,.7,{sound:'boss:drum'});
     drums.list[0].hx=FORM[1][0][0]; drums.list[0].hy=FORM[1][0][1]; drums.list[0].movedAt=w.t-9;
@@ -1043,7 +1047,7 @@ export class LeigongBattle implements BossActor {
     g.place(450,500);
     this.wantGloom=start===4 ? .45 : 0;
     this.stage(start);
-    w.music(start>=3 ? 'boss-leigong-2' : 'boss-leigong',.4);
+    this.score.play(start);
     yield* this.rise(1.2);
     this.opacity=1;
   }
@@ -1052,6 +1056,8 @@ export class LeigongBattle implements BossActor {
   loosen() {
     const {w,giant:g}=this;
     this.drop();
+    // 旧曲收住，过门接过去，1.3 秒那一记全奏正好是下一段的第一拍。
+    this.score.turn(this.phase);
     slam(w,g.x,g.y,1,{dirY:-1,color:[1.6,1.1,2.2],sound:'explode_l'});
     w.sfx('boss:cry_leigong',{vol:.7});
     this.wave(g.x,g.y+130,1.5);
@@ -1087,7 +1093,7 @@ export class LeigongBattle implements BossActor {
     g.depth=0; g.want.pitch=g.want.lean=g.want.yaw=0;
     this.stage(n);
     this.wantGloom=n===4 ? .45 : n===3 ? .2 : 0;
-    if(n===3) w.music('boss-leigong-2',.7);
+    this.score.play(n);
     this.nextShot=w.t+1.6;
     this.stunUntil=-1;
     if(n>1) shout(w,'lei-2',60);
@@ -1129,7 +1135,8 @@ export class LeigongBattle implements BossActor {
     this.wantGloom=0;
     this.stunUntil=-1;
     if(won) {
-      w.music(null,1.2);
+      // 收尾曲 1.1 秒处最亮的一下，落在胸鼓炸开的时候。
+      this.score.finish();
       // 胸口的鼓面撑不住，从裂口里透出光来，炸开，压在里面的原签全飞出去。
       yield* this.live(this.hold(1.1,(k,t)=>{ g.crack=Math.max(g.crack,k); g.heat=1+1.6*k; g.want.pitch=-.6*k; g.want.x=450; g.want.lean=.05*Math.sin(t*22)*k; g.jolt=.1; }));
       slam(w,g.x,g.y,1.1,{dirY:-1,color:[2.2,1.6,.7],sound:'explode_boss'});

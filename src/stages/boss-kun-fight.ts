@@ -9,6 +9,7 @@ import { drawKun, drawKunFront } from './boss-kun-draw';
 import { Glide, PI, TAU, clamp01, mix, shareHealth, slam, smooth, turn, type BossActor } from './boss-kit';
 import { KunRig, SEA, project, sunk, type Pose } from './boss-kun-rig';
 import { Hooks, Nail, pin } from './boss-kun-chain';
+import { BossScore } from './boss-score';
 
 const part=(sprite:string,radius:number):EnemyDef=>({sprite,hp:1,radius,noCollide:true,score:0});
 const pan=(x:number)=>Math.max(-.8,Math.min(.8,(x-450)/620));
@@ -84,7 +85,9 @@ export class KunFight implements BossActor {
   private readonly seen=new WeakSet<object>();
   tide=0;
 
+  readonly score:BossScore;
   constructor(readonly g:G, readonly body:Enemy) {
+    this.score=new BossScore(g as World,'boss-kun','kun');
     const w=this.w=g as unknown as World;
     body.data.staged=true;
     body.data.actor=this;
@@ -514,7 +517,9 @@ export class KunFight implements BossActor {
   draw(r:Renderer) { drawKun(r,this); }
   front(r:Renderer) { drawKunFront(r,this); }
   loosen() {
-    const {w,body}=this;
+    const {w,body}=this, n=body.data.phase as number;
+    this.score.turn(n);
+    body.run(this.score.follow(n+1));
     this.solid=false; this.suck=0; this.loosenSide=0; this.loosenRow=-1;
     this.shells.length=0;
     this.pain=1.2;

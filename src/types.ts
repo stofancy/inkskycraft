@@ -328,9 +328,8 @@ export type Sfx =
 export type MusicId =
   | 'title' | 'stage1' | 'stage1b' | 'stage2' | 'stage3' | 'stage4'
   | 'raid' | 'paper-sleep' | 'paper' | 'paper-hook' | 'paper-pillar' | 'edict' | 'ashes' | 'race'
-  | 'boss' | 'boss-zhilong' | 'boss-tongque-2' | 'boss-shen' | 'boss-shen-2'
-  | 'boss-leigong' | 'boss-leigong-2' | 'boss-kun' | 'boss-peng' | 'boss-peng-2' | 'boss-clear'
-  | 'mirage' | 'kun' | 'finalboss'
+  | 'boss' | `boss-tongque-${2 | 3 | 4}` | 'boss-ta' | `boss-ta-${2 | 3 | 4}` | 'boss-shen' | `boss-shen-${2 | 3 | 4}`
+  | 'boss-leigong' | `boss-leigong-${2 | 3 | 4}` | 'boss-kun' | `boss-kun-${2 | 3 | 4}` | 'boss-peng' | 'boss-peng-2' | 'finalboss'
   | 'interlude' | 'rest' | 'fall' | 'warning'
   | 'clear' | 'gameover' | 'ending';
 

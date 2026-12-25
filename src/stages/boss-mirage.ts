@@ -13,6 +13,7 @@ import { Glide, PI, Strokes, TAU, clamp01, mix, shareHealth, slam, smooth, sweep
 import { Eel, LINKS } from './boss-mirage-body';
 import { drawMirage, drawNear, type Pose } from './boss-mirage-draw';
 import { AJAR, AWAY, TEETH, gape as opening, lip } from './boss-mirage-shell';
+import { BossScore } from './boss-score';
 import { fly, shatter, type Shard } from './boss-mirage-shard';
 import { Sea, TALL, type Pearl, type Prop, type Struck, type Tower } from './boss-mirage-sea';
 
@@ -96,7 +97,9 @@ export class MirageBattle implements BossActor {
   private queue:{who:string;text:string;sec:number}[]=[];
   private talkUntil=0;
 
+  private readonly score:BossScore;
   constructor(readonly w:World, readonly e:Enemy) {
+    this.score=new BossScore(w,'boss-shen','shen');
     this.sea=new Sea(w);
     this.strokes=new Strokes(w);
     e.data.actor=this; e.data.staged=true;
@@ -1150,7 +1153,7 @@ export class MirageBattle implements BossActor {
     }
     this.veil=1; this.queue.length=0;
     const at=w.t;
-    w.music('mirage',1.2);
+    this.score.prepare(1);
     while(w.t-at<.8) yield;
     // 水底下一道长影追着珠子过去，顶出水面，一口叼住。两片壳从天边和脚底扣过来，停在半空。
     w.sfx('boss:cry_shen',{vol:.9}); w.sfx('boss:hinge'); w.fx.shake(.4);
@@ -1168,7 +1171,7 @@ export class MirageBattle implements BossActor {
       this.haze=mix(.5,.2,smooth(t/2)); this.dusk=mix(.12,0,smooth(t/2));
       if(p.state!=='held') this.goal=[mix(sx,p.x,k),mix(900,p.y-74,k)];
       if(t>1.1 && !up) {
-        up=true; this.depthTo=0; this.pose.depth=.5; this.scaleTo=1.3; p.state='held'; p.arc=undefined; this.gapeTo=0;
+        up=true; this.score.play(1); this.depthTo=0; this.pose.depth=.5; this.scaleTo=1.3; p.state='held'; p.arc=undefined; this.gapeTo=0;
         w.sfx('boss:wave',{take:1}); slam(w,p.x,p.y,.9,{dirY:-1,color:[.8,1.5,1.5],sound:'boss:wave'}); w.sfx('boss:jaws'); sea.splash(p.x,p.y+30,2.6);
         this.glide.cut();
       }
@@ -1201,6 +1204,7 @@ export class MirageBattle implements BossActor {
   /** 打掉一段：身子一软，往后翻开，水面跟着荡一圈。 */
   loosen() {
     const {w,sea}=this;
+    this.score.turn(this.phase);
     this.chaseAt=-1; this.hurtOnce=false; this.knocks=0; this.clutch=0;
     this.quiet();
     this.soft=1.2; this.pose.flash=.8;
@@ -1238,8 +1242,7 @@ export class MirageBattle implements BossActor {
     this.phase=n; this.nextShot=w.t+.6; this.broken=undefined;
     this.e.data.phaseIndex=n;
     this.ready=true; this.arm(true);
-    if(n===3) w.music('boss-shen',.8);
-    if(n===4) w.music('boss-shen-2',.6);
+    this.score.play(n);
     try { yield* [this.guarding,this.market,this.closing,this.waking][n-1].call(this); }
     finally { this.ready=false; this.arm(false); this.quiet(); }
   }
@@ -1248,7 +1251,6 @@ export class MirageBattle implements BossActor {
     const {w,e}=this, start=e.data.startPhase ?? 1;
     e.run(this.live()); e.run(this.easing());
     if(start===1) yield* this.prologue(); else yield* this.arrive(start);
-    if(start===2) w.music('mirage',.6);
     let won=false;
     for(let n=start;n<=4;n++) won=yield* w.phase(e,{name:'蜃 · '+MIRAGE_PHASES[n-1],hp:HP[n-1],time:TIME[n-1]},()=>this.fight(n));
     e.data.bossResult=won?'broken':'survived';
@@ -1264,7 +1266,7 @@ export class MirageBattle implements BossActor {
     for(const [x,y,size] of this.berths().slice(boats.length)) boats.push(sea.prop('boat',x,y,{size}));
     const p=sea.pearl ?? sea.jewel(this.x,this.y,'held');
     p.state='held'; p.arc=undefined;
-    w.music('clear',1.2);
+    if(won) this.score.finish(); else w.music('clear',1.2);
     this.glide.cut();
     // 护着当中那条船盘成一圈。灯一盏盏亮起来，它抬头看。
     const cx=450, cy=480, sx=this.x, sy=this.y, hug=sea.prop('boat',cx,cy,{size:.86,lit:0});
@@ -1331,6 +1333,6 @@ export class MirageBattle implements BossActor {
 
 export const Mirage:EnemyDef={
   name:'蜃',sprite:'boss-mirage-spirit',hp:1,score:80000,noCollide:true,drops:['p','bomb'],
-  boss:{name:'蜃 · 藏灯',phases:4,music:'mirage'},
+  boss:{name:'蜃 · 藏灯',phases:4,music:'boss-shen'},
   *ai(e,g) { yield* new MirageBattle(g as World,e).play(); },
 };

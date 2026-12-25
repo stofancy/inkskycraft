@@ -158,6 +158,7 @@ export const STAGE3:StageDef={
       if(!g.seekingCheckpoint)yield* retreat(g,.45);
       if(c===1 && g.checkpoint('LEIGONG')){
         yield* g.boss(Leigong,450,-180,{warning:false,music:false,startPhase:g.testBossPhase('LEIGONG')});
+        g.music('stage4',1.4);
       }
       if(!g.seekingCheckpoint)yield* g.milestone(CHAPTERS[c]);
     }

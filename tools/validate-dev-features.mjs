@@ -65,14 +65,14 @@ const voiceIds = Object.keys(voiceIndex.lines);
 assert.ok(voiceIds.length >= 250, `预期 250+ 条配音，实际 ${voiceIds.length}`);
 assert.ok(existsSync(`public/audio/voice/dialogue/${voiceIds[0]}.ogg`), '配音音频文件应存在');
 
-// 2. 31 首配乐登记齐全且磁盘存在
-assert.equal(Object.keys(MUSIC_MAP).length, 31, 'PR4(16) + dev(15) 共 31 首配乐');
+// 2. 登记的配乐磁盘上都在，换段取到对应那一首
 for (const id of Object.keys(MUSIC_MAP)) {
   assert.ok(existsSync(`public/audio/music/${id}.ogg`), `缺少配乐 ${id}.ogg`);
 }
-assert.equal(bossMusicAtPhase('boss', 3), 'boss-tongque-2');
-assert.equal(bossMusicAtPhase('boss-shen', 4), 'boss-shen-2');
+assert.equal(bossMusicAtPhase('boss', 3), 'boss-tongque-3');
+assert.equal(bossMusicAtPhase('boss-shen', 4), 'boss-shen-4');
 assert.equal(bossMusicAtPhase('boss-leigong', 2), 'boss-leigong-2');
+assert.equal(bossMusicAtPhase('boss-leigong', 4), 'boss-leigong-4');
 
 // 3. 翻滚闪避：消耗充能、获得无敌、位移并擦弹回墨
 {

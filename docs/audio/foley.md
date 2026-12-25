@@ -1,6 +1,6 @@
 # 音效与环境声来源
 
-[成品目录](../../public/audio/sfx/organic/)里共 109 组、203 个 Ogg Vorbis 文件，44.1 kHz。出招音是单声道，左右位置由游戏给；`amb_*` 是立体声循环。除文末「保留的真实录音」三段外，除 `paper_wake` 外全部由 OpenAI Sound 生成，2026-12-24 分两批换完。配乐另见[游戏署名页](../../public/audio/credits.html)。
+[成品目录](../../public/audio/sfx/organic/)里共 131 组、217 个 Ogg Vorbis 文件，44.1 kHz。出招音是单声道，左右位置由游戏给；`amb_*` 是立体声循环。除 `paper_wake` 外全部由 OpenAI Sound 看着游戏画面生成，2026-12-24、25 分三批换完。配乐另见[游戏署名页](../../public/audio/credits.html)。
 
 换掉的旧音效由 Freesound 与 Versilian Studios 的 CC0 录音剪成，取材表和许可核对记录保存在提交 `28ffde5` 的本文件里。
 
@@ -27,9 +27,16 @@
 | `paper_wake` | 点上纸龙眼睛后，声音收住，只剩两声心跳 | 0.62 秒、1.12 秒各一声，第二声是龙吼 |
 | `paper_turn2`、`paper_turn3`、`paper_turn4` | 纸龙三次换段的过门，旧曲收住，下一曲第一拍进来 | 0 秒重击，1.200 秒全奏 |
 | `paper_calm` | 红绳断了，纸龙停下来认人 | 0 秒收住急战曲 |
+| `leigong_turn*`、`tongque_turn*`、`ta_turn*` | 雷公、铜雀、锁名塔三次换段的过门，旧曲收住，下一曲第一拍进来 | 0 秒重击，1.300 秒全奏 |
+| `shen_turn*`、`kun_turn*` | 蜃、鲲三次换段的过门。鲲的第二击就是钉子拔出来那一下 | 0 秒重击，1.200 秒全奏 |
+| `leigong_calm` | 雷公胸口的鼓裂开、炸开，名签飞出来 | 0 秒收住急战曲，1.1 秒最亮 |
+| `tongque_calm` | 铜锁熔断，铜雀自己推开大门 | 0 秒收住急战曲，约 0.9 秒转亮 |
+| `ta_calm` | 塔身一层层化成灯火 | 0 秒收住急战曲，约 1.1 秒起转暖 |
+| `shen_calm` | 蜃护着船盘成一圈，灯一盏盏亮 | 0 秒收住急战曲，约 7 秒最开阔 |
+| `kun_calm` | 最后一颗钉拔出，鱼身化成大鹏 | 7.7 秒振翅，10.15 秒令钉落下 |
 | `suction`、`thunder_charge` | 吞吸、聚电到出手 | 1.00 秒最强，随即断开。`SWELL` 记着这个数 |
 | `laser_charge` | 光束蓄势 | 0.82 秒最强，同上 |
-| `warning` | 强敌来袭；决死泼墨只取其中的锣 | 0.155 秒落锣，`trim` 从这里切入 |
+| `warning` | 强敌来袭 | 开头急鼓，随后落锣 |
 | `mantra_start` | 起笔，只放前 0.19 秒 | 开头就是鼓 |
 | `metamorph_dive` | 鹏俯冲；青龙大招借前 0.32 秒当浪头 | 0.27 秒最急 |
 | `paper_open` | 爪、口张开 | 0.44 秒铜扣卡紧 |
@@ -47,33 +54,29 @@
 
 | 循环 | 地方 | 用在 |
 | --- | --- | --- |
-| `amb_mountain` | 清晨高山，松风、溪水、几声鸟 | 标题、第一幕、纸龙、铜雀 |
-| `amb_river` | 雨中灯河 | 第二幕、锁名塔、尾声 |
+| `amb_mountain` | 清晨高山，松风、溪水、几声鸟 | 标题、第一幕、纸龙 |
+| `amb_bridge` | 谷风里的断桥，粗绳和木板受力 | 断桥救人 |
+| `amb_court` | 铜雀关的石板院子，门缝风、檐下铜片 | 铜雀 |
+| `amb_river` | 雨中灯河 | 第二幕、尾声 |
+| `amb_tower` | 雨夜高塔，雨打瓦檐，铁链绞动 | 锁名塔 |
 | `amb_lantern` | 夜里灯会，远处人群、水拍船帮、灯纸轻抖 | 百灯竞渡 |
 | `amb_sea` | 夜海涌浪，浪打礁石 | 蜃 |
-| `amb_cloud` | 高空云海，阵风、很远的闷雷 | 第三、四幕路上 |
+| `amb_cloud` | 高空云海，阵风、很远的闷雷 | 第三幕路上 |
 | `amb_storm` | 雷暴云中，紧风、雨、滚雷 | 雷公 |
-| `amb_heights` | 天门之上，稀薄长风 | 鲲、鹏 |
+| `amb_abyss` | 云海底下有巨物在游，长铁链偶尔嗡响 | 鲲 |
+| `amb_heights` | 天门之上，稀薄长风 | 鹏 |
 
 过关和失利的曲子不垫环境声，留给音乐。
 
-## 保留的真实录音
+## 换掉的真实录音
 
-盲听里旧的真实录音更真，没有换：
-
-| 声音 | 来源 |
-| --- | --- |
-| `paper_chase` 京剧急急风 | xserra 的 NACTA-3（CC BY 4.0，见署名页），叠 Versilian 的大鼓、框鼓，由 `tools/paper-score.py` 的 `chase` 剪出 |
-| `warning` 鼓与长锣 | Versilian 的锣、对钹、铁砧和绳索调音小鼓（CC0 1.0） |
-| `bell_toll` 古钟 | Freesound CC0：[Montbell (Bonshō) von Japan](https://freesound.org/people/Vurca/sounds/397352/)（Vurca）、[temple bell 001.wav](https://freesound.org/people/tec_studio/sounds/668646/)（tec_studio）、[Metal Plate Hit 6](https://freesound.org/people/loganzsound/sounds/784157/)（loganzsound） |
-
-Versilian 录音取自 Versilian Studios LLC 的 [Versilian Community Sample Library](https://github.com/sgossner/VCSL/tree/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e)，[CC0 1.0](https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/LICENSE)。
+`paper_chase`、`warning`、`bell_toll` 原先是真实录音剪辑，2026-12-25 换成看画面生成的版本。旧文件和来源记录在提交 `b315e9e`。
 
 ## 生成的配乐
 
 - 标题曲《墨空》由 Google Lyria 4 生成（2026-12-24），管弦乐团加二胡、琵琶，约 84 BPM，带 SynthID 水印。取自一次生成的五分钟组曲第一段，119 秒，有完整的开头和收尾，放完停一口气再从头来。
-- 雷公第一形态的《雷公执法》由 Google Lyria 4 生成（2026-12-24），管弦乐团、战鼓群和男声合唱，实测 131.35 BPM，带 SynthID 水印。按小节剪成 152 秒的循环，文件从第一拍起，雷公的招式按它对拍。换曲子要重量速度。
-- 雷公第二形态的《雷公决胜》由 Google Lyria 4 在本项目旧曲上改编（2026-12-24），带 SynthID 水印。原速 131.45 BPM，制作人嫌慢，升半音并提速到 156 BPM，剪成 78 小节、120 秒的循环，文件从第一拍起。后两段的招式按它对拍，所以只整体提速，不做快慢起伏。
+- 雷公、铜雀、锁名塔、蜃、鲲各有四段循环、三个过门和一个收尾，由 OpenAI Sound 看着整场战斗的无声录像生成（2026-12-25），写法见[配乐总需求](music.md)。每个首领自己一个主题，每段文件从第一拍起、速度恒定。雷公的落雷和抡锤按曲子对拍，换曲子要重量速度。换段的接法在 [`boss-score.ts`](../../src/stages/boss-score.ts)，改停顿要连过门一起改。
+- 关卡曲《吞桥兽》（134）《晓山护航》（134）《云垣断律》（132）《天门航道》（138）和小曲《归舟》《失约》同一天由 OpenAI Sound 生成。第一幕打完纸龙换《晓山护航》，第三幕打赢雷公换《天门航道》。
 - 大鹏三段《鹏展巨翼》《鹏翼遮日》《鹏断律》由 Google Lyria 4 生成（2026-12-24），带 SynthID 水印：小提琴与圆号齐奏主题，二胡应答，电吉他、贝斯和架子鼓在底下推，162 BPM。按[音乐需求单](briefs/peng.md)生成，`tools/peng-score.py` 按小节切成三段循环，每段第一拍叠 VCSL 的大鼓、堂鼓、锣和镲（CC0），不加混响。
 - 《百灯竞渡》由 Google Lyria 4 生成（2026-12-24），带 SynthID 水印：小提琴与二胡齐奏，圆号接旋律，160 BPM，每阵灯正好三小节，90 秒收尾，放完不循环。按[音乐需求单](briefs/race.md)生成，`tools/score-mix.py` 拉开左右、挖浑浊段，不加混响。
 - 尾声《山河旧约》由 Google Lyria 4 生成（2026-12-24），管弦乐团加二胡、笛子、古琴和无词吟唱，带 SynthID 水印，提速 6%，约 93 BPM，160 秒。

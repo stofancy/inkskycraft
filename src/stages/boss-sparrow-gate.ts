@@ -96,6 +96,7 @@ export function* awaken(b: SparrowBattle): Co {
   b.e.data.action = '门上的铜雀';
   gate.show = 1; gate.drop = 1400;
   w.music(null, 1.2);
+  b.score.prepare(1);
   w.sfx('boss:hinge', { vol: .4 });
   const lines: [string, string, number][] = [
     ['掌门', '小满，这道门是我锁的，谁也不能过。', 2.8],
@@ -162,7 +163,7 @@ export function* awaken(b: SparrowBattle): Co {
       w.fx.burst(RELIEF.x + Math.cos(a) * q, RELIEF.y + Math.sin(a) * q * .8, 2, 90, [2, 1.2, .3], .5);
     }
     if (beatAt(.8, t, dt)) w.sfx('boss:bronze', { vol: .5 });
-    if (beatAt(1.7, t, dt)) { rig.eyes = 1.6; w.sfx('boss:hinge', { vol: .8 }); w.music('boss', .5); }
+    if (beatAt(1.7, t, dt)) { rig.eyes = 1.6; w.sfx('boss:hinge', { vol: .8 }); }
     if (t > 1.7) { rig.eyes = 1 + .8 * Math.exp(-(t - 1.7) * 3); rig.gem = .6; }
     // 先挣左翼，再挣右翼，最后整个身子掀下来。
     for (const i of [0, 1]) {
@@ -193,6 +194,7 @@ export function* awaken(b: SparrowBattle): Co {
       gate.away = smooth((t - 4.1) / 1.5);
     }
     if (beatAt(3.4, t, dt)) {
+      b.score.play(1);
       slam(w, RELIEF.x, RELIEF.y + 80, 1, { sound: 'explode_m', color: [1.6, 1.2, .5] });
       w.sfx('boss:wingbeat'); w.sfx('boss:cry_sparrow', { vol: .35 });
       w.fx.push(450, 620, 0, 900, 260);
@@ -231,7 +233,7 @@ export function* openGate(b: SparrowBattle, won: boolean): Co {
   for (const m of plumes) if (m.state !== 'gone') { m.state = 'melt'; m.at = w.t; }
   b.slab.hide = w.t;
   w.sfx(won ? 'boss:bronze' : 'boss:hinge');
-  w.music('boss-clear', .8);
+  if (won) b.score.finish(); else w.music(null, 1.6);
   gate.away = 1; gate.open = 0; gate.bare = 1; gate.scar = 1; gate.drop = 0; gate.through = 0; gate.show = 1;
   let pushed = -1, gift = -1, giftFrom = { x: 0, y: 0 };
   for (;;) {
