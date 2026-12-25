@@ -3,7 +3,6 @@
 //   weapon=red|blue|purple  autofire=1 自动射击  bot=1 自动移动  skip=秒 快进关卡脚本
 //   go=river 等在标题页给出直达按钮，名字见 game/direct.ts
 //   diff=easy|normal|hard 覆盖难度（默认读 localStorage，缺省为普通）
-//   feel=b 飞得更快，顿帧时战机照常听操作，供对比，数值见 core/feel.ts
 import { bootScreen } from './ui/boot';
 import { createAudio } from './audio/index';
 import { plan, settled } from './core/preload';
