@@ -92,8 +92,9 @@ try {
   const checks=await page.evaluate(()=>{
     const g=window.__game,w=g.world,p=w.player,m=w.moves;
     const check=(ok,what)=>{if (!ok) throw Error(what+' '+[w.t,p.bombs,p.ink,m.feedback,w.paperDecoy.state]);};
+    const ink=p.ink; // 铜雀开场会补墨，只看这一招有没有扣
     press('KeyQ');
-    check(m.total===2 && m.lastId==='dash' && p.ink<.02 && w.paperDecoy.state==='spent','无墨追击失败');
+    check(m.total===2 && m.lastId==='dash' && p.ink>=ink-.01 && w.paperDecoy.state==='spent','无墨追击失败');
     step(23); press('KeyQ');
     check(m.total===2,'反复享用替身');
     // 第一击可以在零库存下被替身拦截。第二击要验证决死窗口，先按实战规则拾取一枚泼墨。
