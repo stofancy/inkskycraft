@@ -69,7 +69,7 @@ async function checkView(page, mobile) {
     const name = String(++sequence).padStart(2,'0') + '-' + label;
     const state = await page.evaluate(async () => {
       const g = window.__game, w = g.world, p = w.player, r = g.r;
-      if (r.landscape) await r.landscape.decode();
+      if (r.landscape) await r.landscape;
       // 铜雀身形大，连发可能在这三帧里又打中别处，优先取三帧前的那一下。
       // 读取实际提交的接触点，区分主武器、追踪矢、打在无敌装甲上的火星。
       const contacts = [], hit = r.impact.hit;

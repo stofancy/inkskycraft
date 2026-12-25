@@ -79,7 +79,7 @@ try {
     window.loadSheetBackground=async stage=>{
       g.r.setBackground('stage'+stage);
       // 暂停后不会再自动重绘。等异步纹理上传完成再取这一帧。
-      await g.r.landscape?.decode();
+      await g.r.landscape;
       if(!g.r.panoramaReady) throw new Error('未加载第 '+stage+' 幕全景');
     };
     g.render=()=>{};

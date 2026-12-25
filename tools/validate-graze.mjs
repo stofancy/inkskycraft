@@ -183,7 +183,7 @@ async function checkWarnings() {
   // 穿过正在旋收的磁环后停在出射线上，只有起飞后的紫珠能命中。
   start(3,450,490);
   w.root.run(skyEncounter(w,STAGE3_ENCOUNTERS[7],7));
-  step(); step(26,-1); step(9); step(24,0,-1);
+  step(); step(21,-1); step(18); step(20,0,-.97);
   const ring=w.bullets.list.filter(b=>b.age<b.delay);
   assert.ok(ring.some(b=>Math.hypot(p.x-b.x,p.y-b.y)<p.hitR+b.radius),'未穿过旋收中的紫珠');
   safe('磁环蓄势时误伤或误擦');
