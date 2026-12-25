@@ -450,9 +450,9 @@ try {
   await replyResult(2,'drum');
   await delay(285);
   await key('Enter');
-  await ticks(74);
-  await holdKey('ArrowUp',62);
-  await holdKey('ArrowRight',4);
+  await ticks(86);
+  await holdKey('ArrowUp',50);
+  await holdKey('ArrowRight',3);
   await shot('reply-drum');
   await ticks(30);
   await key('Space');
