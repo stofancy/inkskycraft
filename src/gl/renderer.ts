@@ -585,7 +585,15 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
       this.frameProg.use().set('uRes', cw, ch)
         .tex('uLandscape', this.panorama).set('uPainted', this.panoramaReady ? 1 : 0)
         .set('uPlay', pp.x, flipY, pp.w, pp.h).set('uTime', real).set('uBeat', beat).set('uTint', this.tint).set('uFlash', bgFlash * 0.3);
-      fullscreen(gl);
+      // 仅光栅化留白条带，跳过中间主战场像素的无效片元与 discard。
+      gl.enable(gl.SCISSOR_TEST);
+      if (pp.x > 0) { gl.scissor(0, 0, pp.x, ch); fullscreen(gl); }
+      const rx = pp.x + pp.w;
+      if (rx < cw) { gl.scissor(rx, 0, cw - rx, ch); fullscreen(gl); }
+      if (flipY > 0) { gl.scissor(pp.x, 0, pp.w, flipY); fullscreen(gl); }
+      const ty = flipY + pp.h;
+      if (ty < ch) { gl.scissor(pp.x, ty, pp.w, ch - ty); fullscreen(gl); }
+      gl.disable(gl.SCISSOR_TEST);
     }
     this.post.render(this.scene, real, pp.x, flipY, pp.w, pp.h);
     // 两帧之间的事件仍按逻辑时刻发射粒子。
