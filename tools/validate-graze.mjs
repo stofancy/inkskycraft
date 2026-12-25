@@ -194,7 +194,8 @@ async function checkWarnings() {
   for (const dodge of [false,true]) {
     start(1,450,1050);
     w.root.run(STAGE1.script(w));
-    step(25,-1); step(97,0,-1);
+    // 摇杆推八成，和原先每帧 7 像素的走位一致。
+    step(25,-7/8.667); step(97,0,-7/8.667);
     until(()=>w.bullets.list.length,30);
     const shot=w.bullets.list.find(b=>Math.hypot(p.x-b.x,p.y-b.y)<p.hitR+b.radius);
     assert.ok(shot && shot.age<shot.delay,'贴脸炮口没有预警');

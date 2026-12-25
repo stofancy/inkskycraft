@@ -25,7 +25,7 @@ const quiet = new Proxy({}, {get: () => () => {}});
 const renderer = new Proxy({
   atlas: {get: id => ({id, radius: 0, anchors: {}, ...sprites.get(id), frames: [{}], maskR: 0})},
   bgParams: Array.from({length: 4}, () => [0, 0, 0, 0]), post: {shake: [0, 0], waves: []},
-  setQuality() {}, setRenderScale() {}, setBackground() {},
+  setQuality() {}, setRenderScale() {}, setBackground() {}, release() {},
 }, {get: (obj, key) => obj[key] ?? quiet});
 let menu;
 const ui = new Proxy({screen(_name, data) { menu = data; }}, {get: (obj, key) => obj[key] ?? (() => {})});
@@ -133,6 +133,7 @@ console.log('灯舟接应、右岸选路、青灯与金灯通过');
 // 退出失手演武再从菜单直达，不带入刚才的战果。
 function direct(chapter, checkpoint, bossPhase = 2) {
   game.toTitle();
+  if (game.state === 'gameover') game.toTitle(); // 重练结束先回到战败页，再退一次才到标题
   stop();
   game.onTestStart({...defaultTestOptions(), chapter, checkpoint, bossPhase});
   until(() => w.currentCheckpoint === checkpoint);
@@ -154,11 +155,11 @@ const dragon = () => w.bossE?.data.paperBattle;
   drill(() => {
     until(() => dragon()?.phase === phase);
     const {harbor, claws} = dragon();
-    assert.equal(harbor.captive, null);
-    assert.equal(claws[index].part.parent, null);
+    assert(!harbor.captive, '重练时云梭还被抓着');
+    assert(!claws[index].part.parent, '打断的爪又长回来了');
     assert.equal(claws.filter(a => a.part.parent).length, 3);
     until(() => harbor.chain?.hooked);
-    assert.notEqual(harbor.chain.claw, claws[index].part);
+    assert(harbor.chain.claw !== claws[index].part, '用断爪抓船');
   }, () => {
     // 放任它把云梭抓走，重练时船应该回来了。
     until(() => dragon().harbor.captive, 1500);
@@ -167,7 +168,7 @@ const dragon = () => w.bossE?.data.paperBattle;
 }
 direct(1, 'SERPENT');
 until(() => dragon()?.phase === 2, 2800);
-assert.equal(dragon().harbor.captive, null);
+assert(!dragon().harbor.captive);
 assert(dragon().claws.every(a => a.part.parent));
 console.log('纸龙落爪、夺船和独立演武通过');
 
@@ -213,3 +214,4 @@ assert.equal(w.chapterPath.riverSeals, 2);
 assert.equal(w.chapterPath.riverLamp, 1);
 console.log('右岸举灯人、夺印重练通过');
 
+process.exit(); // 构建工具还留着一分钟的定时器

@@ -39,6 +39,8 @@ test('执行失败返回非零，保留独立日志和错误尾部，子脚本�
   assert.ok(tmp && !existsSync(tmp));
   await assert.rejects(execute({...opts,args:['-e','console.error("错误");process.exitCode=19']}),/退出 19/);
   assert.match(tail(log),/错误/);
+  if (process.platform === 'linux')
+    await assert.rejects(execute({...opts,memoryLimit:3e8,args:['-e','const a=[];setInterval(()=>a.push(Buffer.alloc(2e7,1)),40)']}),/内存超过/);
 });
 
 test('超时清理分离的测试浏览器，保留不属于本次运行的进程',{skip:process.platform!=='linux'}, async t => {
