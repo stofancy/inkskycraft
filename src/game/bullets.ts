@@ -1,6 +1,7 @@
 // 敌弹池。形状/颜色/加速度/角速度/悬停/自定义更新。
 import { BULLET_SHAPES, type BulletShape } from '../gl/bullets';
 import { PLAY_H, PLAY_W } from '../types';
+import { angleDiff } from '../core/math';
 
 export type { BulletShape };
 
@@ -54,6 +55,13 @@ export interface BulletStyle {
   hard?: boolean;
 }
 
+/** 弯：出膛 0.3～1.1 秒之间转向。 */
+const BEND_FROM = .3, BEND_TO = 1.1;
+/** 裂：飞 0.6 秒分成三发，两侧各偏 14 度。 */
+const SPLIT_AT = .6, SPLIT_ANGLE = 14 * Math.PI / 180;
+/** 场上到这么多发就不再裂、也不再加新的圈。 */
+export const BULLET_CAP = 160;
+
 export class Bullet {
   /** 同一个池对象再次出膛时属于另一条轨迹。 */
   flightId = 0;
@@ -78,6 +86,11 @@ export class Bullet {
   hard = false;
   seed = 0;
   update: BulletStyle['update'] = undefined;
+  /** 还能朝玩家偏多少弧度，满额在转向时段内匀速用完。和 update 各管各的，可以同时有。 */
+  bend = 0;
+  bendRate = 0;
+  /** 到时裂成三发。 */
+  splits = false;
   counter: BulletStyle['counter'];
   private _data: Record<string, number> | null = null;
 
@@ -90,6 +103,16 @@ export class Bullet {
       this.dx = Math.cos(a);
       this.dy = Math.sin(a);
     }
+  }
+
+  /** 离裂开还有多近，0..1。不会裂的是 0。 */
+  get splitting(): number { return this.splits ? Math.min(1, Math.max(0, this.age - this.delay) / SPLIT_AT) : 0; }
+
+  /** 出膛时挂上能叠加的本事。 */
+  empower(bend: number, splits: boolean): void {
+    this.bend = bend;
+    this.bendRate = bend / (BEND_TO - BEND_FROM);
+    this.splits = splits;
   }
 
   /** 脚本可用的临时数据（惰性分配，普通子弹零开销）。 */
@@ -105,6 +128,8 @@ export class BulletPool {
   list: Bullet[] = [];
   private free: Bullet[] = [];
   private nextFlight = 1;
+  /** 会弯的弹朝这里偏。 */
+  readonly aim = { x: PLAY_W / 2, y: PLAY_H };
 
   spawn(x: number, y: number, angle: number, speed: number, st: BulletStyle = {}): Bullet {
     const b = this.free.pop() ?? new Bullet();
@@ -121,6 +146,8 @@ export class BulletPool {
     b.seed = Math.random();
     b.update = st.update;
     b.counter = st.counter;
+    b.bend = b.bendRate = 0;
+    b.splits = false;
     b.resetData();
     this.list.push(b);
     return b;
@@ -136,11 +163,13 @@ export class BulletPool {
         if (b.age > b.delay) {
           if (b.accel) b.speed = Math.min(b.maxSpeed, Math.max(b.minSpeed, b.speed + b.accel * dt));
           if (b.angVel) b.angle += b.angVel * dt;
+          if (b.bend > 0) this.steer(b, dt);
           const step = b.speed * dt;
           b.x += b.dx * step;
           b.y += b.dy * step;
         }
         if (b.update && b.update(b, dt) === false) b.dead = true;
+        if (b.splits && !b.dead && b.splitting >= 1) this.split(b);
         if (b.age > b.life) b.dead = true;
         const m = 60 + b.size;
         if (b.x < -m || b.x > PLAY_W + m || b.y < -m - 200 || b.y > PLAY_H + m) {
@@ -151,6 +180,31 @@ export class BulletPool {
       else L[w++] = b;
     }
     L.length = w;
+  }
+
+  private steer(b: Bullet, dt: number): void {
+    const t = b.age - b.delay;
+    if (t < BEND_FROM) return;
+    if (t > BEND_TO) { b.bend = 0; return; }
+    const off = angleDiff(b.angle, Math.atan2(this.aim.y - b.y, this.aim.x - b.x));
+    const turn = Math.min(Math.abs(off), b.bend, b.bendRate * dt);
+    b.angle += Math.sign(off) * turn;
+    b.bend -= turn;
+  }
+
+  /** 原来那发走中间，两边各添一发。三发都不再弯、不再裂。 */
+  private split(b: Bullet): void {
+    b.splits = false;
+    if (this.list.length > BULLET_CAP - 2) return;
+    b.bend = 0;
+    b.size *= .82;
+    b.radius *= .82;
+    for (const side of [-1, 1]) {
+      const n = this.spawn(b.x, b.y, b.angle + side * SPLIT_ANGLE, b.speed, { size: b.size, color: [b.r, b.g, b.b] });
+      n.shape = b.shape; n.radius = b.radius; n.life = b.life;
+      n.accel = b.accel; n.minSpeed = b.minSpeed; n.maxSpeed = b.maxSpeed; n.angVel = b.angVel;
+      n.age = b.age; n.delay = b.delay; n.grazed = b.grazed; n.hard = b.hard;
+    }
   }
 
   clear(): void {

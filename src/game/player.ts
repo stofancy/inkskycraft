@@ -693,7 +693,8 @@ export class Player {
   private dropPower(): void {
     const w = this.w;
     // 三幕分别保住已取得的二、三、四级，终战沿用第三幕。竞渡仍按独立起装规则扣级。
-    const floor = w.race ? 1 : Math.min(4, w.stageIndex + 1);
+    const { powerFloor } = w.rules;
+    const floor = powerFloor === 'stage' ? Math.min(4, w.stageIndex + 1) : powerFloor;
     // 只掉实际扣去的火力，低于保底也不能靠阵亡和拾回升级。
     const lost = clamp(this.power - floor, 0, 2);
     if (lost > 0) w.drop('p', this.x, this.y);

@@ -42,6 +42,7 @@ import { INK_NAMES, InkScore } from './ink-score';
 import { Skills } from './skills';
 import { MoveSystem } from './moves';
 import { fieldGoal } from './field-goal';
+import { MODE_RULES, type ModeRules } from './mode-rules';
 
 const MEDALS = [100, 200, 500, 1000, 2000, 3000, 5000, 8000, 10000];
 const EXTENDS = [1_000_000, 3_000_000, 6_000_000];
@@ -60,6 +61,16 @@ class EnemyLaser implements Laser {
   firedSfx = false;
   constructor(public x: number, public y: number, public angle: number, readonly o: Required<Omit<LaserOpts, 'follow' | 'anchor'>> & LaserOpts) {}
   kill(): void { this.dead = true; }
+}
+
+/** 给整队敌机加本事的地方。没有这样的玩法时是空的，战斗照旧。 */
+export interface FieldTraits {
+  /** 敌弹刚出膛。 */
+  shot(b: Bullet): void;
+  /** 敌机刚进场。 */
+  spawned(e: Enemy): void;
+  /** 敌机被打死，飞出屏幕的不算。 */
+  killed(e: Enemy): void;
 }
 
 interface Tween { set: (v: number) => void; from: number; to: number; t: number; dur: number }
@@ -125,6 +136,10 @@ export class World implements G {
   ranked = true;
   race: LanternRace | null = null;
   nine: NineRun | null = null;
+  traits: FieldTraits | null = null;
+  get rules(): ModeRules {
+    return MODE_RULES[this.nine ? 'nine' : this.race ? 'race' : this.returnTrip ? 'returnTrip' : this.testOptions ? 'practice' : 'story'];
+  }
   readonly contentStats = { bodies: 0, types: new Set<string>(), challenges: 0, successes: 0, failures: 0, milestones: 0 };
   enemies: Enemy[] = [];
   readonly closeShots: Bullet[] = [];
@@ -250,7 +265,7 @@ export class World implements G {
     this.stageSealed = false;
     this.arrival = undefined;
     this.paperDecoy.resetStage();
-    this.race = this.nine = null;
+    this.race = this.nine = this.traits = null;
     this.bossPhaseLimit = this.bossPhaseT = this.bossPhases = 0;
     this.timeScale = 1;
     this.maxChain = this.chain = this.chainT = 0;
@@ -482,7 +497,7 @@ export class World implements G {
       const e = this.enemies[i];
       if (!e.dead) {
         e.age += dt;
-        if (this.nine && e.def.sprite.startsWith('guard_')) stepSpirit(e,dt);
+        if (e.def.sprite.startsWith('guard_')) stepSpirit(e,dt);
         if (e.flash > 0) e.flash = Math.max(0, e.flash - realDt * 8);
         if (e.hitShake > 0.04) e.hitShake *= shakeDecay; else e.hitShake = 0;
         if (e.squash > 0.002) e.squash *= squashDecay; else e.squash = 0;
@@ -513,6 +528,8 @@ export class World implements G {
     }
     this.enemies.length = eW;
 
+    this.bullets.aim.x = p.x;
+    this.bullets.aim.y = p.y;
     this.bullets.tick(dt);
     this.skills.intercept();
     this.updateLasers(dt);
@@ -881,6 +898,7 @@ export class World implements G {
     const drops = e.def.drops ? (Array.isArray(e.def.drops) ? e.def.drops : [e.def.drops]) : [];
     for (let i = 0; i < drops.length; i++) this.drop(drops[i], e.x + this.rng.range(-20, 20), e.y + this.rng.range(-20, 20));
     try { e.def.onDeath?.(e, this); } catch (err) { console.error(err); }
+    this.traits?.killed(e);
   }
 
   /** 静默移除（离场或父体消失）。 */
@@ -914,7 +932,7 @@ export class World implements G {
   addScore(n: number): void {
     if (this.returnTrip) return;
     this.score += Math.floor(n);
-    if (this.ranked && !this.race && !this.nine && !this.testOptions && this.score > this.hiScore) this.hiScore = this.score;
+    if (this.ranked && this.rules.record && this.score > this.hiScore) this.hiScore = this.score;
     while (this.extendIdx < EXTENDS.length && this.score >= EXTENDS[this.extendIdx]) {
       this.extendIdx++;
       this.player.lives++;
@@ -1044,7 +1062,7 @@ export class World implements G {
       const sealed = e.sealed > 0;
       const glow = e.glow * (sealed ? 0.3 : 1);
       const cr = e.tint[0] * (sealed ? 1.3 : 1), cg = e.tint[1] * (sealed ? 0.35 : 1), cb = e.tint[2] * (sealed ? 0.3 : 1);
-      if (this.nine && e.def.sprite.startsWith('guard_')) {
+      if (e.def.sprite.startsWith('guard_')) {
         drawSpirit(r,e,ex,ey,sx,sy,cr,cg,cb,glow,this.brush.reducedMotion);
       } else if (e.data.staged) {
         // 由首领自己画，这里只留伤痕。
@@ -1243,6 +1261,7 @@ export class World implements G {
     if (!def.boss && e.data.contentRole === 'normal') { this.contentStats.bodies++; this.contentStats.types.add(def.name ?? def.sprite); }
     this.scaleHp(e);
     if (def.ai) e.run(def.ai(e, this));
+    this.traits?.spawned(e);
     return e;
   }
 
@@ -1298,8 +1317,13 @@ export class World implements G {
     return b;
   }
 
+  private launch(b: Bullet): Bullet {
+    this.traits?.shot(b);
+    return this.atMuzzle(b);
+  }
+
   shoot(x: number, y: number, angle: number, speed: number, style?: BulletStyle): Bullet {
-    return this.atMuzzle(this.bullets.spawn(x, y, angle, speed * this.diff.speed, style));
+    return this.launch(this.bullets.spawn(x, y, angle, speed * this.diff.speed, style));
   }
 
   fan(x: number, y: number, angle: number, count: number, spread: number, speed: number, style?: BulletStyle): Bullet[] {
@@ -1308,7 +1332,7 @@ export class World implements G {
     speed *= this.diff.speed;
     for (let i = 0; i < count; i++) {
       const a = count === 1 ? angle : angle - spread * 0.5 + (spread * i) / (count - 1);
-      out.push(this.atMuzzle(this.bullets.spawn(x, y, a, speed, style)));
+      out.push(this.launch(this.bullets.spawn(x, y, a, speed, style)));
     }
     return out;
   }
@@ -1317,7 +1341,7 @@ export class World implements G {
     const out: Bullet[] = [];
     count = Math.max(1, Math.round(count * this.diff.count));
     speed *= this.diff.speed;
-    for (let i = 0; i < count; i++) out.push(this.atMuzzle(this.bullets.spawn(x, y, offset + (i / count) * 6.2831853, speed, style)));
+    for (let i = 0; i < count; i++) out.push(this.launch(this.bullets.spawn(x, y, offset + (i / count) * 6.2831853, speed, style)));
     return out;
   }
 
@@ -1614,7 +1638,7 @@ export class World implements G {
 
   private rewardBoss(e: Enemy) {
     // 主线每名首领只结一次墨谱。仅靠拖时间、重打演武或回援都不会重复养成。
-    if (e.data.brokePhase && !this.testOptions && !this.nine && !this.returnTrip) {
+    if (e.data.brokePhase && this.rules.inkScore) {
       this.progression.grant('bomb', 12);
       const bossName = e.def.boss?.name ?? e.def.name ?? '';
       if (this.inkScore.award(bossName)) {

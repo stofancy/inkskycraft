@@ -70,7 +70,7 @@ export class Game implements UIEvents {
     this.world.hiScore = loadHiScore(this.world.diffId);
     // 调试器可能在第一帧后清掉开局参数，开局时一次判定。
     this.world.ranked = !(debug.stage !== undefined || debug.god || debug.bot || debug.power || debug.weapon || debug.skip);
-    this.world.onGameOver = () => { if (!this.world.race && !this.world.nine && !this.world.returnTrip) this.toContinue(); };
+    this.world.onGameOver = () => { if (this.world.rules.continues) this.toContinue(); };
     this.world.debugAuto = !!debug.bot;
     this.world.onMilestone = (label) => this.openMilestone(label);
     this.stages = STAGES.length ? STAGES : [TEST_STAGE];
@@ -210,7 +210,7 @@ export class Game implements UIEvents {
   }
 
   private saveRecord(): void {
-    if (!this.testRun && !this.world.race && !this.world.nine && this.world.ranked) saveHiScore(this.world.hiScore, this.world.diffId);
+    if (this.world.rules.record && this.world.ranked) saveHiScore(this.world.hiScore, this.world.diffId);
   }
 
   onPause(): void {
@@ -277,7 +277,7 @@ export class Game implements UIEvents {
 
   onResultsDone(): void {
     if (this.state !== 'results') return;
-    if (this.testRun || this.world.race || this.world.nine) { this.toTitle(); return; }
+    if (this.world.rules.next === 'title') { this.toTitle(); return; }
     if (this.stageIdx + 1 < this.stages.length) this.startStage(this.stageIdx + 1);
     else this.toEnding();
   }
@@ -564,7 +564,7 @@ export class Game implements UIEvents {
     this.audio.setSlowmo(0);
     this.audio.music('clear', .5);
     let journeySaved: boolean | undefined;
-    if (!this.testRun && !w.race && !w.nine && !w.debugAuto && w.ranked && (res.stage === 1 || res.stage === 2 || res.stage === 3)) {
+    if (w.rules.next === 'stage' && !w.debugAuto && w.ranked && (res.stage === 1 || res.stage === 2 || res.stage === 3)) {
       journeySaved = saveJourney(w.diffId, {next:res.stage, saved:this.savedByStage, start:w.captureStageStart()});
     }
     const trip = missed[0];
