@@ -1,4 +1,5 @@
 import { DirectionBuffer, directionFromAxes, type Command } from '../core/commands';
+import { FEEL } from '../core/feel';
 import { clamp, segDist2 } from '../core/math';
 import { RS } from '../gl/ribbons';
 import { PLAY_H, PLAY_W, type InputState, type MoveId, type Settings, type WeaponColor } from '../types';
@@ -374,7 +375,7 @@ export class MoveSystem {
     if (move.id === 'counter') {
       this.counter = { left: 0.4, angle: -Math.PI * 0.5 };
     }
-    this.stopLeft = Math.max(this.stopLeft, move.id === 'cut' ? 0.065 : 0.045);
+    if (move.id !== 'dash' || FEEL.dashHitstop) this.stopLeft = Math.max(this.stopLeft, move.id === 'cut' ? 0.065 : 0.045);
     w.fx.shake(move.id === 'cut' ? 0.13 : 0.075);
     w.r.moveTitles.spawn(move.id, w.real, x, y);
     w.audio.sfx(`move:${move.id}`);

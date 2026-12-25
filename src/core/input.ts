@@ -1,4 +1,5 @@
 import type { Action, InputState, MoveId, WeaponColor } from '../types';
+import { FEEL } from './feel';
 
 const KEYMAP: Record<string, Action[]> = {
   ArrowUp: ['up'], KeyW: ['up'],
@@ -80,8 +81,8 @@ class Nib {
   }
 }
 
-/** 触屏每步最多跟手移动这么远。整速飞行每步 7。 */
-const DRAG_STEP = 15.4;
+/** 整速飞行每步多远，拖动量按它折成方向输入。 */
+const FLY_STEP = FEEL.fly / 60;
 
 /** 十字键从反向切回时沿用仍按着的键。同帧收到两个相反方向时没有先后，保持中立。 */
 function padAxis(held: number, fresh: number, last: number): number {
@@ -196,7 +197,7 @@ export class Input implements InputState {
   dragTouch(dx: number, dy: number) {
     this.dragX += dx; this.dragY += dy;
     // 追不上的部分丢掉，免得手指停了战机还在滑。
-    const late = Math.hypot(this.dragX, this.dragY) / 150;
+    const late = Math.hypot(this.dragX, this.dragY) / FEEL.dragDebt;
     if (late > 1) { this.dragX /= late; this.dragY /= late; }
     const h = this.dragHeading, keep = h.age > 15 ? 0 : .75;
     h.x = h.x * keep + dx; h.y = h.y * keep + dy; h.age = 0;
@@ -261,8 +262,8 @@ export class Input implements InputState {
     this.dragHeading.age++;
     const drag = Math.hypot(this.dragX, this.dragY);
     if (drag) {
-      const step = Math.min(1, DRAG_STEP / drag);
-      ax = this.dragX * step / 7; ay = this.dragY * step / 7;
+      const step = Math.min(1, FEEL.drag / drag);
+      ax = this.dragX * step / FLY_STEP; ay = this.dragY * step / FLY_STEP;
       this.dragX *= 1 - step; this.dragY *= 1 - step;
     }
     for (const a of this.touchHeld) this.cur.add(a);
