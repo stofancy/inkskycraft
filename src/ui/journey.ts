@@ -17,7 +17,7 @@ export function journeyPanel(screen: HTMLElement, diff: Difficulty, journey: Jou
     '<div><small>' + weapon + '</small>' + s.power + ' 级</div><div><small>余命</small>' + s.lives + '</div>'+
     '<div><small>泼墨</small>' + s.bombs + '</div></article>'+
     '<p class="journey-arts">' + (talents.length ? talents.join('　') : ended ? '' : '同伴与行囊一同带入') + '</p>'+
-    '<nav><button>' + (ended ? '观看尾声' : '继续旅程') + '</button><button>从头开始</button><button>返回标题</button></nav>'+
+    '<nav><button>' + (ended ? '查看尾声' : '继续旅程') + '</button><button>从头开始</button><button>返回标题</button></nav>'+
     '<footer>从头开始后，打通第一幕才会覆盖这份进度。</footer></section>';
   return screen.querySelectorAll('button');
 }

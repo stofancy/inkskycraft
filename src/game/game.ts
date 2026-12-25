@@ -154,9 +154,9 @@ export class Game implements UIEvents {
     this.state = 'results';
     w.brush.cancel();
     this.audio.setSlowmo(0);
-    this.audio.music('clear', .5);
-    this.audio.sfx('stage_clear');
-    w.journal.finish(w.player.lives < 0 ? 'lost' : 'won');
+    this.audio.music(race.finished ? 'clear' : 'gameover', .5);
+    if (race.finished) this.audio.sfx('stage_clear');
+    w.journal.finish(race.finished ? 'won' : 'lost');
     this.ui.screen('race', { race: race.result(w.ranked), difficulty:w.diffId });
   }
 
@@ -667,7 +667,7 @@ export class Game implements UIEvents {
         }
         if (w.returnTrip && (w.returnTrip.done || w.player.lives < 0)) w.returnTrip.finish();
         if (w.nine && (w.player.lives < 0 || w.nine.done)) this.endNine(w.nine);
-        if (w.race && (w.player.lives < 0 || (w.dt > 0 && w.race.tick(dt)))) this.endRace(w.race);
+        if (w.race && (w.player.lives < 0 || w.race.tick(dt))) this.endRace(w.race);
         break;
       case 'continue':
         this.continueT -= dt;
