@@ -131,6 +131,7 @@ export class Renderer {
   get lastFrameTime() { return this.lastTime; }
   scene!: Target;
   private bgTarget!: Target;
+  private sharedDepth!: DepthTarget;
   private river!: River;
   private riverFrame?: RiverFrame;
   private copy!: Program;
@@ -205,7 +206,7 @@ export class Renderer {
     const scenes = finishPrograms();
     await this.atlas.build(defs, this.texScale, (p) => onProgress(p * 0.85), this.glowScale());
     this.sprites = new SpriteRenderer(gl, this.atlas);
-    const sharedDepth = new DepthTarget(gl);
+    const sharedDepth = this.sharedDepth = new DepthTarget(gl);
     this.relief = new Relief(gl, this.atlas, sharedDepth);
     this.fighters = new FighterMesh(gl, this.atlas);
     this.gorge = new PaintedGorge(gl, this.atlas);
@@ -378,6 +379,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     };
     if (!this.ready) { this.onResize?.(); return; }
     this.scene.resize(this.playPx.w, this.playPx.h);
+    this.sharedDepth?.ensure(this.playPx.w, this.playPx.h);
     this.post.resize(this.playPx.w, this.playPx.h);
     this.water?.resize(this.playPx.w, this.playPx.h);
     this.elemental?.resize(this.playPx.w, this.playPx.h);
