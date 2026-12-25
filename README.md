@@ -216,7 +216,7 @@ npm test
 
 ## 素材与署名
 
-- 配乐全部为本项目专门制作，版权归本项目所有。曲目清单和署名见[配乐与音效署名](public/audio/credits.html)，游戏尾声也可打开试听。抢龙珠时的京剧锣鼓取自 xserra 的录音（CC BY 4.0）。
+- 第一幕前半的《晓山返笔》剪自 Musopen 的管弦乐录音（CC0 1.0），其余配乐为本项目专门制作，版权归本项目所有。曲目清单和署名见[配乐与音效署名](public/audio/credits.html)，游戏尾声也可打开试听。抢龙珠时的京剧锣鼓取自 xserra 的录音（CC BY 4.0）。
 - 音效和环境声由 OpenAI Sound 看着游戏画面生成，详见[音效与环境声来源](docs/audio/foley.md)。
 - 纸龙点睛前循环[《画中沉睡》](public/audio/music/paper-sleep.ogg)的心跳。巡检用[《破卷》](public/audio/music/paper.ogg)，钩船时换[《锁江》](public/audio/music/paper-hook.ogg)，甩石柱时换[《折山》](public/audio/music/paper-pillar.ogg)。失控时转到[《逆鳞》](public/audio/music/ashes.ogg)。战斗四段和三次换段的过门共用一个龙主题，为本项目专门制作。
 - 小满和工头的 14 段中文配音使用 MiniMax Speech 2.8 HD 生成，还启用了项目已有的 7 段配音。可在设置里单独关闭[配音](docs/audio/dialogue.md)。

@@ -228,27 +228,26 @@ try {
   await page.evaluate(() => window.audioPreview.setMusicPaused(false));
   await page.waitForFunction(() => window.audioPreview.diagnostics().playing?.id === 'race');
 
-  // 两曲交接时检查真实增益包络，录音本身的强弱不参与判定。
+  // 旧曲先收完，新曲才进，两首不叠着响。看真实增益包络，录音本身的强弱不参与判定。
   const blend = await page.evaluate(async () => {
     const audio = window.audioPreview, samples = audio.diagnostics();
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const old = samples.playing.deck;
     await wait(100);
-    audio.music('stage1', .52);
-    for (let i = 0; i < 300 && samples.playing.id !== 'stage1'; i++) await wait(12);
-    const next = samples.playing.deck;
-    let min = 1, max = 0, crossed = false;
-    for (let i = 0; i < 48; i++) {
+    audio.prepareMusic('stage1');
+    for (let i = 0; i < 300 && samples.status['music:stage1'] !== 'ready'; i++) await wait(12);
+    const next = samples.decks.get('stage1'), from = performance.now();
+    audio.music('stage1', 1.5);
+    let overlap = 0, entered = 0;
+    while (performance.now() - from < 900) {
       const a = old.gain.gain.value, b = next.gain.gain.value;
-      const power = a * a + b * b;
-      min = Math.min(min, power);
-      max = Math.max(max, power);
-      if (a > .45 && b > .45) crossed = true;
-      await wait(12);
+      overlap = Math.max(overlap, Math.min(a, b));
+      if (!entered && b > .9) entered = performance.now() - from;
+      await wait(8);
     }
-    return { min, max, crossed };
+    return { overlap, entered };
   });
-  assert.ok(blend.crossed && blend.min > .94 && blend.max < 1.06, JSON.stringify(blend));
+  assert.ok(blend.overlap < .05 && blend.entered > 300 && blend.entered < 750, JSON.stringify(blend));
 
   // 晓山曲中途进断桥和纸龙战，只保留这首曲子的断点。
   for (const id of ['raid', 'paper', 'ashes']) {
@@ -361,7 +360,8 @@ try {
   // 关配音后，新学来的招式、救援和三次收卷均要听得清。收笔与结果同帧时留结果声。
   const scenes = await page.evaluate(async () => {
     const audio = window.audioPreview, samples = audio.diagnostics();
-    const start = samples.log.length;
+    // 日志只留最近 120 条，先清空，下标才对得上。
+    samples.log.length = 0;
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     audio.setVolumes(.8, .7, .8, false);
     for (const id of ['move:paper_decoy', 'boss:cloud_tow', 'boss:bridge_break', 'boss:bridge_splash', 'boss:light_street']) audio.sfx(id);
@@ -375,7 +375,7 @@ try {
       await Promise.resolve();
     }
     audio.setVolumes(.8, .7, .8, true);
-    return samples.log.slice(start).map(e => e.event);
+    return samples.log.map(e => e.event);
   });
   assert.deepEqual(scenes, ['move:paper_decoy', 'boss:cloud_tow', 'boss:bridge_break', 'boss:bridge_splash', 'boss:light_street',
     'boss:paper_swift', 'boss:boat_free', 'boss:join_wings', 'boss:return_names', 'boss:bind_sky']);

@@ -135,7 +135,8 @@ export class Game implements UIEvents {
     w.stageIndex = 2;
     w.stageName = '百灯竞渡';
     this.r.setBackground('stage2');
-    this.audio.music('race', .55);
+    // 灯阵按小节排，配乐和开局同一刻起，不等菜单曲收完。
+    this.audio.music('race', .08);
     w.journal.start('百灯竞渡');
     w.race = new LanternRace(w);
     this.resumeBattle();

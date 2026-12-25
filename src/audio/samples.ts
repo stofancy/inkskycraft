@@ -40,6 +40,9 @@ export class SampleAudio {
   private track: Track | null = null;
   private pending?: Track & { fade: number };
   private prepared?: MusicId;
+  /** 正在收尾的旧曲到这一刻静下来，新曲等到这时再起。 */
+  private quietAt = 0;
+  private held = false;
   private readonly actionBus: GainNode;
   private voice?: AudioBufferSourceNode;
   private voiceGain?: GainNode;
@@ -128,7 +131,7 @@ export class SampleAudio {
     el.oncanplay = () => { this.status[material.id] = 'ready'; };
     el.onplaying = () => {
       const next = this.pending;
-      if (next?.deck.el === el && !el.paused) this.crossfade(next, next.fade);
+      if (next?.deck.el === el && !el.paused) this.enter(next);
     };
     const ctx = this.G.ctx as AudioContext;
     const gain = ctx.createGain();
@@ -162,7 +165,10 @@ export class SampleAudio {
     this.status['music:' + id] = 'idle';
   }
 
-  private get inDawnInterlude() { return this.track && MUSIC_MAP[this.track.id].dawnInterlude; }
+  private get inDawnInterlude() {
+    const song = this.track ?? this.pending;
+    return song && MUSIC_MAP[song.id].dawnInterlude;
+  }
 
   private releaseIdleDecks() {
     // 断桥和纸龙战后回到原乐句。离线混音用的是预解码缓存，无媒体播放器可回收。
@@ -221,25 +227,56 @@ export class SampleAudio {
       const { id: stale, deck } = this.pending;
       this.pending = undefined;
       // 菜单中迅速改选时停止旧下载，避免占用带宽或稍后抢播。
-      this.releaseDeck(stale, deck);
+      if (stale !== id) this.releaseDeck(stale, deck);
     }
     // 竞渡重试要从头播放，哪怕同一首曲子正停在暂停页。
     if (id && id !== 'race' && this.track?.id === id && !this.track.deck.el.ended) return this.resumeMusic();
     if (!id) return this.crossfade(null, fade);
     const deck = this.deckFor(id);
     if (deck.el.error) return;
+    const t = this.G.ctx.currentTime, back = deck.stopTimer !== undefined && !deck.el.paused;
     clearTimeout(deck.stopTimer);
     deck.stopTimer = undefined;
+    // 刚收到一半又切回来，从当前音量接着响。
+    if (back) return this.crossfade({ deck, id }, fade);
     // 断桥护送或纸龙巡检结束后，接回晓山的乐句。
     if (!(id === 'stage1' && this.inDawnInterlude)) deck.el.currentTime = 0;
-    // 首次加载的曲目先静音起播。关卡里旧曲保持原音量，直到浏览器真正开始播放新曲。
-    // 离线渲染的录音已全数解码，直接在当前音频帧交接。
-    if (this.status['music:' + id] === 'loading') {
-      // 从菜单进关不留菜单的曲子，免得让人以为放错了。
-      if (this.track?.id === 'title') this.crossfade(null, Math.min(fade, .5));
-      this.pending = { deck, id, fade };
-      this.resumeMusic();
-    } else this.crossfade({ deck, id }, fade);
+    // 两首曲子速度和调都不同，叠着响会打架。旧曲马上收，静下来新曲再从第一拍进，没下载完也不拖着旧曲。
+    // 贴着动作的硬切（首领换段、龙冲出画卷）旧曲早已收完，当场就进。
+    const cut = fade <= .1, out = cut ? .04 : Math.min(fade, .4);
+    if (this.track) this.crossfade(null, out);
+    else if (this.quietAt > t + out) this.hush(out);
+    if (cut) this.quietAt = t;
+    if (this.status['music:' + id] !== 'loading' && this.quietAt <= t) return this.enter({ deck, id, fade });
+    const next = this.pending = { deck, id, fade };
+    if (this.quietAt <= t) return this.resumeMusic();
+    window.setTimeout(() => {
+      if (this.pending !== next || this.held) return;
+      if (this.status['music:' + id] === 'loading') this.resumeMusic();
+      else this.enter(next);
+    }, (this.quietAt - t) * 1000);
+  }
+
+  /** 新曲从头起要听得到第一拍，从半句接回来的慢慢浮出来。 */
+  private enter({ deck, id, fade }: Track & { fade: number }) {
+    this.crossfade({ deck, id }, deck.el.currentTime > .3 ? fade : Math.min(fade, .1));
+  }
+
+  /** 还在慢慢收的旧曲提前收完。 */
+  private hush(dur: number) {
+    const t = this.G.ctx.currentTime;
+    for (const deck of this.decks.values()) if (deck.stopTimer !== undefined) this.retire(deck, t, dur);
+  }
+
+  private retire(deck: Deck, t: number, dur: number) {
+    clearTimeout(deck.stopTimer);
+    fadeDeck(deck.gain.gain, false, t, dur);
+    this.quietAt = t + dur;
+    deck.stopTimer = window.setTimeout(() => {
+      deck.stopTimer = undefined;
+      if (this.track?.deck !== deck) deck.el.pause();
+      this.releaseIdleDecks();
+    }, (dur + .1) * 1000);
   }
 
   private crossfade(next: Track | null, fade: number) {
@@ -248,14 +285,7 @@ export class SampleAudio {
     const dur = Math.max(.04, fade);
     this.pending = undefined;
     this.track = next;
-    if (old && old !== next?.deck) {
-      fadeDeck(old.gain.gain, false, t, dur);
-      old.stopTimer = window.setTimeout(() => {
-        old.stopTimer = undefined;
-        if (this.track?.deck !== old) old.el.pause();
-        this.releaseIdleDecks();
-      }, (dur + .1) * 1000);
-    }
+    if (old && old !== next?.deck) this.retire(old, t, dur);
     if (!next) return;
     const { deck, id } = next;
     fadeDeck(deck.gain.gain, true, t, dur);
@@ -264,14 +294,17 @@ export class SampleAudio {
   }
 
   pauseMusic() {
+    this.held = true;
     this.setAmbience(undefined);
     for (const { el } of this.decks.values()) el.pause();
   }
 
   resumeMusic() {
     if (document.hidden) return;
+    this.held = false;
     this.setAmbience(this.place);
-    for (const song of [this.track, this.pending]) {
+    // 旧曲还没静下来时，等着的那首先不起。
+    for (const song of [this.track, this.G.ctx.currentTime >= this.quietAt - .02 ? this.pending : undefined]) {
       const el = song?.deck.el;
       if (el?.paused && !el.ended && !el.error) void el.play().catch(() => { /* 首次交互后重试 */ });
     }
