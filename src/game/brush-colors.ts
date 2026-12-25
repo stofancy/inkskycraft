@@ -94,7 +94,7 @@ export class BrushColors {
     const old=this.burns.get(e);
     if(old){old.left=dur;old.cast=cast;}else this.burns.set(e,{e,cast,left:dur,next:1,age:0});
   }
-  field(pts:number[],kind:'fire'|'orb',cast:BrushCast):void {this.fields.push({pts:pts.slice(),kind,cast,left:2,next:.4});}
+  field(pts:number[],kind:'fire'|'orb',cast:BrushCast,left=2):void {this.fields.push({pts:pts.slice(),kind,cast,left,next:.4});}
   burst(x:number,y:number,radius:number,cast:BrushCast,amount=0,scale=true):void {
     if(amount)for(const e of this.w.enemies)if(this.w.targetable(e)&&Math.hypot(e.x-x,e.y-y)<=radius)this.damage(e,amount*(scale?cast.scale:1),cast);
     this.traces.push({pts:[x,y],color:cast.color,left:.42,duration:.42,kind:'burst',radius});

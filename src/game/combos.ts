@@ -50,7 +50,7 @@ export class ComboSystem {
   }
 
   record(kind: ComboEvent, source?: DamageSource): string | null {
-    if (OPS.on || !this.w.player.alive) return null;
+    if (OPS.on || this.w.rules.bare || !this.w.player.alive) return null;
     if (kind === 'shoot') {
       if (source !== 'red' && source !== 'blue' && source !== 'purple') return null;
       const previous = this.events[this.events.length - 1];

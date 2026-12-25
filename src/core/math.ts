@@ -40,6 +40,7 @@ export class Rng {
   constructor(seed = 12345) {
     this.s = seed | 0;
   }
+  reseed(seed: number): void { this.s = seed | 0; }
   next(): number {
     this.s = (this.s + 0x6d2b79f5) | 0;
     let t = Math.imul(this.s ^ (this.s >>> 15), 1 | this.s);

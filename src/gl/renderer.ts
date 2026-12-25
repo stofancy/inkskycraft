@@ -611,7 +611,7 @@ precision highp float;uniform float dim;out vec4 o;void main(){o=vec4(vec3(dim),
     const LB = this.lightBuf;
     const B = this.bullets, BD = B.data;
     for (let i = 0; i < B.count; i++) {
-      const o = i * 12, a = BD[o + 9] * 0.5;
+      const o = i * 12, a = Math.min(1, BD[o + 9]) * 0.5; // 大于 1 的是敌弹的样子编号
       LB.blob(BD[o], BD[o + 1], BD[o + 3] * 3.4 + 10, BD[o + 5] * a, BD[o + 6] * a, BD[o + 7] * a);
     }
     const sp = this.shotPos, sl = this.shotLight;

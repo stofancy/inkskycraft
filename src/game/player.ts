@@ -27,7 +27,12 @@ type Shot = {
   age: number; dead: boolean;
   target: Enemy | null;
   volley: Volley;
-} & ({ kind: 0; center: boolean } | {
+} & ({ kind: 0; center: boolean;
+  /** 还能朝敌机偏多少弧度。 */
+  bend?: number;
+  lag?: { x: number; y: number };
+  /** 溅出来的小羽片，不再打刚中的那架。 */
+  from?: Enemy } | {
   kind: 1;
   // 墨矢尾迹的两个跟随点，按战斗时钟更新。
   midX: number; midY: number; tailX: number; tailY: number;
@@ -181,7 +186,7 @@ export class Player {
   }
 
   setWeapon(next: WeaponColor, playSfx = true): void {
-    if (this.weapon === next) return;
+    if (this.weapon === next || this.w.rules.bare) return;
     this.weapon = next;
     this.resetAim();
     this.laserOn = 0;
@@ -347,7 +352,7 @@ export class Player {
         const dmg = (i ? 1.25 : center) * (split ? .5 : 1);
         const offset = split ? 6 + i * 1.4 : i * 3;
         for (let side = -1; side <= 1; side += 2) {
-          this.shots.push({ x: g.x + side * offset, y: g.y + i * 1.6, vx: side * Math.sin(a) * 1500, vy: -Math.cos(a) * 1500, dmg, kind: 0, age: 0, dead: false, target: null, volley, center: !i });
+          this.shots.push({ x: g.x + side * offset, y: g.y + i * 1.6, vx: side * Math.sin(a) * 1500, vy: -Math.cos(a) * 1500, dmg, kind: 0, age: 0, dead: false, target: null, volley, center: !i, bend: w.flags?.featherBend });
           if (!offset) break;
         }
       }
@@ -454,6 +459,7 @@ export class Player {
             2.0, 0.5, 0.15, 1, 2.0, 0.5, 0.15, PK.Dot);
         }
       }
+      if (s.kind === 0 && s.bend !== undefined) w.flags?.steer(s, dt);
       const px0 = s.x, py0 = s.y;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
@@ -467,7 +473,7 @@ export class Player {
       if (s.y < -40 || s.y > PLAY_H + 40 || s.x < -40 || s.x > PLAY_W + 40 || s.age > 3) s.dead = true;
       if (!s.dead) {
         const hit = w.shotHit(s.x, s.y, s.kind === 0 ? 7 : 8, px0, py0);
-        if (hit) {
+        if (hit && !(s.kind === 0 && s.from === hit)) {
           s.x = w.hitX; s.y = w.hitY;
           if (!hit.invulnerable) {
             // 在实际命中处记账。墨矢转向、擦过前排、贴脸撞弹都不能重复领首击。
@@ -502,6 +508,7 @@ export class Player {
           if (s.kind === 0 && !hit.invulnerable) w.progression.onFeatherHit(hit);
           w.damage(hit, s.dmg, s.x, s.y, false, s.kind === 0 ? 'red' : 'neutral', s.kind === 0 ? 'red' : 'missile');
           s.dead = true;
+          if (s.kind === 0 && !s.from && !hit.invulnerable && w.flags?.shatters()) this.splinter(s, hit);
         }
       }
       if (!s.dead) shots[sw++] = s;
@@ -599,6 +606,16 @@ export class Player {
     }
   }
 
+  /** 火羽打碎，三片朝前溅开，每片三成伤害。 */
+  private splinter(s: Shot, from: Enemy): void {
+    const a = Math.atan2(s.vy, s.vx);
+    for (const side of [-1, 0, 1]) {
+      const u = a + side * .62;
+      this.shots.push({ x: s.x, y: s.y, vx: Math.cos(u) * 900, vy: Math.sin(u) * 900, dmg: s.dmg * .3, kind: 0, age: 2.55, dead: false,
+        target: null, volley: { split: false, hits: new Map() }, center: false, from });
+    }
+  }
+
   // ------------------------------------------------------------ 炸弹「泼墨」
 
   bomb(deathbomb = false): void {
@@ -624,6 +641,11 @@ export class Player {
       return;
     }
     if (this.w.shop.interceptWard()) {
+      trace?.reset();
+      return;
+    }
+    if (this.w.flags) {
+      this.w.flags.hit();
       trace?.reset();
       return;
     }
@@ -693,7 +715,8 @@ export class Player {
   private dropPower(): void {
     const w = this.w;
     // 三幕分别保住已取得的二、三、四级，终战沿用第三幕。竞渡仍按独立起装规则扣级。
-    const floor = w.race ? 1 : Math.min(4, w.stageIndex + 1);
+    const { powerFloor } = w.rules;
+    const floor = powerFloor === 'stage' ? Math.min(4, w.stageIndex + 1) : powerFloor;
     // 只掉实际扣去的火力，低于保底也不能靠阵亡和拾回升级。
     const lost = clamp(this.power - floor, 0, 2);
     if (lost > 0) w.drop('p', this.x, this.y);
@@ -735,10 +758,12 @@ export class Player {
         const x = s.x - s.vx * trail, y = s.y - s.vy * trail;
         // 移动端保住中央羽尖，对开双翼仍露出敌弹。金色羽脊与普通敌弹的白芯区分。
         r.ribbonMid.line(x, y, s.x, s.y, s.center ? 5.6 : 3.2, RS.Trail, 1.7, s.center ? .76 : .25, .05, .8);
+        if (s.lag) r.ribbonMid.strip([s.lag.x, s.lag.y, (s.lag.x + s.x) * .5 - s.vx * .006, (s.lag.y + s.y) * .5 - s.vy * .006, s.x, s.y], 7, RS.Trail, 2.2, 1.25, .2, .95);
         const scale = size / 32;
         // 尖端沿弹道，迎风时羽面微翻。左右镜像仍指向同一发射轴。
         const face = w.brush.reducedMotion ? 1 : .89 + .15*Math.sin(s.age*23+rot*4);
         const side = s.vx<0 ? -1 : 1;
+        if (w.flags?.twin && !s.from) r.player.push(feather!,s.x+side*7,s.y+5,rot+side*.3,side*scale*.8,scale*.8,0,0,.9,1.4,1.3,.7,.9);
         r.player.push(feather!,s.x,s.y,rot,side*scale*face,scale,0,0,s.center ? 1.4 : .85,1.31,1.16,1,.96);
         // 奇数级扩扇面，偶数级给中羽添翎。双路只向外侧展开。
         if (s.center && this.power >= 2 && this.y-s.y > 38) {

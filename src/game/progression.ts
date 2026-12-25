@@ -125,7 +125,7 @@ export class Progression {
   }
 
   grant(kind: 'combat' | 'brush' | 'bomb' | 'companion', amount = 1): void {
-    if (!Number.isFinite(amount) || amount <= 0) return;
+    if (!Number.isFinite(amount) || amount <= 0 || this.w.rules.bare) return;
     if (kind === 'brush') {
       this.brushXP += amount;
       while (this.brushLevel < 5 && this.brushXP >= this.brushLevel * 24) {

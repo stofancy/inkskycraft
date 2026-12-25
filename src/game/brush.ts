@@ -691,7 +691,7 @@ export class Brush {
     w.mantra.aimStroke(pts, hitSet, loops);
     this.lastForm = !loops.length ? identifyStroke(pts) : null;
     // 在常态杂兵战且未触发泼墨接招时，叠加 dev 三色执笔持续体与横/竖笔法（保留首领机制与试炼的精确结算）。
-    if (!w.trial && !w.bridge?.waiting && !w.nine && !w.fightingBoss && !w.stageSealed && !w.mantra.strokeLink && pts.length >= 4) {
+    if (!w.trial && !w.bridge?.waiting && w.rules.colorStroke && !w.fightingBoss && !w.stageSealed && !w.mantra.strokeLink && pts.length >= 4) {
       const cast = this.colors.cast(pts);
       if (this.lastForm === '横') {
         this.colors.wall(pts, cast);
@@ -704,6 +704,7 @@ export class Brush {
         if (normals.length) this.colors.network(normals, cast);
       }
     }
+    w.flags?.stroke(pts);
     // 一笔圈中领队时，当笔也能接住刚落下的令。
     w.nine?.collectOrder(pts,loops);
     w.progression.onBrushRelease(pts, credit, erased + sealedBullets, sealedEnemies, loops, cut);
