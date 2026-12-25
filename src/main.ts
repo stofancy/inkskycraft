@@ -5,13 +5,15 @@
 //   diff=easy|normal|hard 覆盖难度（默认读 localStorage，缺省为普通）
 import { bootScreen } from './ui/boot';
 import { createAudio } from './audio/index';
-import { publicURL } from './core/assets';
+import { plan, settled } from './core/preload';
 import { Input } from './core/input';
 import { loadSettings } from './core/settings';
 import { directEntry } from './game/direct';
 import { Game, type DebugOpts } from './game/game';
+import { itinerary, nineRoute, raceRoute, type Route } from './game/itinerary';
+import { readJourney } from './game/journey';
+import { loadDifficulty } from './core/difficulty';
 import { Renderer } from './gl/renderer';
-import { STAGES } from './stages/index';
 import { createUI } from './ui/index';
 import { TouchControls } from './ui/touch';
 
@@ -53,19 +55,47 @@ async function boot(): Promise<void> {
   r.renderScale = settings.renderScale;
 
   let game: Game | null = null;
-  // 战场还没备齐时先记下玩家的选择，备齐后立即开局。
-  let pending: (() => void) | undefined;
-  const begin = (start: () => void) => {
-    if (r.ready && !loading) return start();
-    pending = start;
-    cover.cover();
-  };
   let loading = true;
+  // 图集正在下的时候只带上标题曲，图都到了再按行程往后取。
+  let fetched = false, ahead: Route | undefined;
+  const travel = (route: Route) => {
+    ahead = route;
+    plan(fetched ? route.all : ['audio/music/title.ogg']);
+  };
+  const home = () => {
+    const o = direct?.options(), saved = readJourney(loadDifficulty());
+    const next = o ? itinerary(o.chapter, o.checkpoint, o.bossPhase) : paper ? itinerary(1, 'SERPENT')
+      : itinerary(saved ? saved.next + 1 : 1);
+    return { head: next.head, all: [...new Set(['audio/music/title.ogg', ...next.head, ...itinerary(1).head, ...next.all])] };
+  };
+  // 战场、开场配乐和底图还没备齐时先记下玩家的选择，备齐后立即开局。网太慢时最多多等几秒。
+  let pending = false;
+  let settle!: () => void;
+  const booted = new Promise<void>(done => { settle = done; });
+  const begin = (start: () => void, route: Route, patience = 6) => {
+    if (pending) return;
+    if (game && game.state !== 'title') return start();
+    travel(route);
+    const late = loading ? booted.then(() => settled(route.head, patience)) : settled(route.head, patience);
+    if (!late) return start();
+    pending = true;
+    cover.cover();
+    void late.then(() => {
+      pending = false;
+      start();
+      cover.open();
+    });
+  };
   const events = {
-    onStart: (resume?: import('./game/journey').Journey) => begin(() => game?.onStart(resume)),
-    onRaceStart: () => begin(() => game?.onRaceStart()),
-    onNineStart: (seed: number) => begin(() => game?.onNineStart(seed)),
-    onTestStart: (options: import('./game/test-options').TestRunOptions) => begin(() => game?.onTestStart(options)),
+    onStart: (resume?: import('./game/journey').Journey) => begin(() => game?.onStart(resume), itinerary(resume ? resume.next + 1 : 1)),
+    onRaceStart: () => begin(() => game?.onRaceStart(), raceRoute(), 30),
+    onNineStart: (seed: number) => begin(() => game?.onNineStart(seed), nineRoute()),
+    onTestStart: (options: import('./game/test-options').TestRunOptions) => begin(() => game?.onTestStart(options), itinerary(options.chapter, options.checkpoint, options.bossPhase)),
+    onBrowse: (page: 'title' | 'race' | 'nine') => {
+      travel(page === 'race' ? raceRoute() : page === 'nine' ? nineRoute() : home());
+      // 灯阵踩着拍子排，配乐先装进播放器，按下就响。
+      if (page === 'race') audio.prepareMusic?.('race');
+    },
     onPause: () => game?.onPause(),
     onResume: () => game?.onResume(),
     onQuitToTitle: () => game?.onQuitToTitle(),
@@ -122,14 +152,10 @@ async function boot(): Promise<void> {
     cover.open();
   }
   cover.progress(0);
-  cover.fetchMantra();
+  // 图集的图片一到，趁烘焙的工夫接着下开局要用的。
+  r.onFetched = () => { fetched = true; if (ahead) travel(ahead); };
   await r.init(p => cover.progress(p), extraSprites);
   loading = false;
-  // 停在菜单时先把开局那首曲子下好，进关就能接上。
-  if (import.meta.env.MODE !== 'offline') {
-    const song = STAGES[(paper ? 1 : direct?.options().chapter ?? 1) - 1].music;
-    void fetch(publicURL(`audio/music/${song}.ogg`), { priority: 'low' }).then(r => r.blob()).catch(() => { /* 进关时再下 */ });
-  }
   sessionStorage.removeItem('inksky.retry');
   console.info('GPU:', r.gpuName());
   // 调试入口等泼墨贴图也到齐才开放，脚本拿到的始终是完整状态。
@@ -268,8 +294,8 @@ async function boot(): Promise<void> {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
-  pending?.();
-  cover.open();
+  settle();
+  if (!pending) cover.open();
 }
 
 boot().catch((e) => {

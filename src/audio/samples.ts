@@ -1,14 +1,17 @@
-import { AMBIENCE, EFFECTS, MUSIC_MAP, MUSIC_MATERIALS, SFX_MATERIALS, TAKE_IDS, VOICE_EVENTS, type Effect, type Place } from './materials';
+import { AMBIENCE, EFFECTS, MUSIC_MAP, MUSIC_MATERIALS, SFX_MATERIALS, TAKE_IDS, VOICE_EVENTS, soundRank, type Effect, type Place } from './materials';
 import { focusCue, type Graph } from './engine';
 import { SoundDirector, SWELL, yieldTo } from './sfx';
 import { DialogueVoice } from './dialogue-voice';
 import type { DialogueVoiceState, MusicId, Sfx, SoundOptions } from '../types';
 import { publicURL } from '../core/assets';
+import { hurry, song, sound, stream } from '../core/preload';
 
 interface Deck {
   el: HTMLAudioElement;
   source: MediaElementAudioSourceNode;
   gain: GainNode;
+  /** 从内存里放时的地址，收掉播放器时一起释放。 */
+  url?: string;
   stopTimer?: number;
 }
 
@@ -61,34 +64,20 @@ export class SampleAudio {
     for (const m of MUSIC_MATERIALS) this.status[m.id] = 'idle';
   }
 
+  /** 先后由行程排（game/itinerary.ts），没排到的按常用程度跟在后面。 */
   async load() {
-    // 开头的交互先就绪，避免几十个请求同时和第一首长曲抢带宽。
-    const queue = SFX_MATERIALS.slice().sort((a, b) => priority(b.id) - priority(a.id));
-    function priority(key: string) {
-      if (/^(menu_|xiaoman-bridge|bridge_break_|water_1)/.test(key)) return 3;
-      if (/^(xiaoman-(cross|clear|return)|plank_|safe_|counter_fail_|laser_|roar_|brush_)/.test(key)) return 2;
-      // 连射时先备好三色、命中和击破的第一声，再补齐轮换录音。
-      if (/^(shot_\w+|hit|hit_\w+|explode_[sml])_1$/.test(key) || key === 'paper_cut_2') return 2;
-      if (key.startsWith('mantra_hit_')) return 1; // 五个落字按顺序连用。
-      if (/^(ending_oars|cloud_tow|paper_swift|boat_free|light_street|join_wings|return_names|bind_sky)_/.test(key)) return -1;
-      return key.endsWith('_1') ? 1 : 0;
-    }
-    const worker = async () => {
-      for (let m = queue.shift(); m; m = queue.shift()) {
-        this.status[m.id] = 'loading';
-        try {
-          const r = await fetch(publicURL(m.url));
-          if (!r.ok) throw Error(String(r.status));
-          this.buffers.set(m.id, await this.G.ctx.decodeAudioData(await r.arrayBuffer()));
-          this.status[m.id] = 'ready';
-          // 进关时风水声可能还没下载完，好了再接上。
-          if (this.place && m.id === this.place && this.track && !this.track.deck.el.paused) this.setAmbience(this.place);
-        } catch {
-          this.status[m.id] = 'failed';
-        }
+    const queue = SFX_MATERIALS.slice().sort((a, b) => soundRank(b.id) - soundRank(a.id));
+    await Promise.all(queue.map(async m => {
+      this.status[m.id] = 'loading';
+      try {
+        this.buffers.set(m.id, await this.G.ctx.decodeAudioData(await sound(m.url)));
+        this.status[m.id] = 'ready';
+        // 进关时风水声可能还没下载完，好了再接上。
+        if (this.place && m.id === this.place && this.track && !this.track.deck.el.paused) this.setAmbience(this.place);
+      } catch {
+        this.status[m.id] = 'failed';
       }
-    };
-    await Promise.all(Array.from({ length: 6 }, worker));
+    }));
   }
 
   private ensureDialogue(enabled: boolean): DialogueVoice {
@@ -138,7 +127,9 @@ export class SampleAudio {
     gain.gain.value = 0;
     const source = ctx.createMediaElementSource(el);
     source.connect(gain).connect(this.G.musicIn);
-    const deck = { el, gain, source };
+    // 预取好的整首从内存里放，起播不用再等网络。
+    const data = song(material.url), url = data && URL.createObjectURL(data);
+    const deck: Deck = { el, gain, source, url };
     this.decks.set(id, deck);
     el.onerror = () => {
       // 仅丢弃坏掉的播放器。旧曲继续响，同一场景下次进入时可恢复。
@@ -148,7 +139,8 @@ export class SampleAudio {
       this.releaseIdleDecks();
       this.status[material.id] = 'failed';
     };
-    el.src = publicURL(material.url);
+    if (!url) stream(material.url, el);
+    el.src = url ?? publicURL(material.url);
     return deck;
   }
 
@@ -157,6 +149,7 @@ export class SampleAudio {
     clearTimeout(deck.stopTimer);
     el.oncanplay = el.onplaying = el.onerror = null;
     el.pause();
+    if (deck.url) URL.revokeObjectURL(deck.url);
     el.removeAttribute('src');
     el.load();
     source.disconnect();
@@ -205,7 +198,8 @@ export class SampleAudio {
 
   prepareMusic(id: MusicId) {
     this.prepared = id;
-    this.deckFor(id);
+    // 正在预取就等整首下完再装进播放器。先要用到时，music 会让它边下边放。
+    void hurry(`audio/music/${id}.ogg`).then(() => { if (this.prepared === id) this.deckFor(id); });
   }
 
   music(id: MusicId | null, fade: number) {

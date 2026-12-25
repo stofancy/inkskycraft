@@ -9,6 +9,13 @@ export const actorIds: Record<string, string> = {
 export const portraits: Record<string, string> = { '青璃': 'qingli', '衡天': 'hengtian', '雷公': 'leigong' };
 export const expressions: Record<string, string> = { '平静': 'calm', '坚定': 'calm', '得意': 'smug', '着急': 'alarmed', '急切': 'alarmed' };
 
+export const EXPRESSIONS = ['平静', '着急', '得意'];
+/** 只写了名字时用哪张立绘。没有立绘的人返回 undefined。 */
+export function facePath(name: string, expression: string): string | undefined {
+  if (portraits[name]) return `art/portraits/${portraits[name]}/calm.webp`;
+  if (actorIds[name]) return `art/portraits/${actorIds[name]}/${expressions[expression] ?? 'calm'}.png`;
+}
+
 export const EPILOGUE_ART: Record<string, string> = {
   homecoming: 'art/epilogue/homecoming.webp',
   bridge: 'art/epilogue/bridge.webp',

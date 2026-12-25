@@ -13,7 +13,7 @@ import { type BossActor, PI, Strokes, TAU, clamp01, mix, shareHealth, slam, smoo
 import { type Arm, CHEST, Giant, HAFT, HALO, type Hammer, v3 } from './boss-leigong-body';
 import { CHEST_LEAP, type Drop, type Drum, DRUM_R, DrumField, type Hunt, type Node, Storm } from './boss-leigong-storm';
 import { type Ult, ultimate } from './boss-leigong-ult';
-import { drawLeigong, drawNearCloud } from '../art/bosses/leigong';
+import { SKY, drawLeigong, drawNearCloud } from '../art/bosses/leigong';
 
 type Move='ult'|'press'|'call'|'smash'|'chime'|'throw'|'sweep'|'roll'|'web'|'rain';
 interface Act { name:Move; side:0|1 }
@@ -94,6 +94,7 @@ export class LeigongBattle implements BossActor {
 
   constructor(readonly w:World,readonly e:Enemy) {
     this.score=new BossScore(w,'boss-leigong','leigong');
+    void w.r?.pictures?.load(SKY);
     this.drums=new DrumField(w,()=>({x:this.giant.x,y:this.giant.y}));
     this.storm=new Storm(w,this.drums,()=>({x:this.giant.x,y:this.giant.y}));
     this.strokes=new Strokes(w);

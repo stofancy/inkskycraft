@@ -2,7 +2,7 @@
 import { PLAY_H, PLAY_W } from '../types';
 import { Program, type GL } from './util';
 
-import { publicURL } from '../core/assets';
+import { image } from '../core/preload';
 import { BOMB_TEXTURES, type BombTex, bombPath } from '../art/mantra';
 
 /** 图集列行数；未列出的是单图。 */
@@ -200,9 +200,7 @@ export class BombSprites {
     }
     gl.bindVertexArray(null);
     this.loaded = Promise.all(BOMB_TEXTURES.map(async f => {
-      const img = new Image();
-      img.src = publicURL(bombPath(f));
-      await img.decode();
+      const img = await image(bombPath(f));
       const t = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, t);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);

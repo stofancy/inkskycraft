@@ -2,7 +2,7 @@
 import { ALL_SPRITES } from '../art/index';
 import type { SpriteDef } from '../art/types';
 import { BG_HEADER, FRAME_HEADER, type BgDef, type Vec4 } from '../bg/header';
-import { BACKGROUNDS, FRAME_FRAG } from '../bg/index';
+import { BACKGROUNDS, FRAME_FRAG, PANORAMAS } from '../bg/index';
 import { publicURL } from '../core/assets';
 import { PLAY_H, PLAY_W, type Rect, type Settings } from '../types';
 import { Atlas } from './atlas';
@@ -34,9 +34,6 @@ import { MoveTitles } from './move-titles';
 import { TONEMAP_GLSL } from './tonemap';
 import { DepthTarget, FS_TRI_VS, Program, Target, fullscreen, type GL } from './util';
 
-const PANORAMAS: Record<string, string> = {
-  stage1: 'stage1-dawn', stage2: 'stage2-river', stage3: 'stage3-storm',
-};
 const PARTICLES = { high: 32768, ultra: 65536 };
 
 const SUN: Record<string, { dir: [number, number, number]; col: [number, number, number]; amb: [number, number, number]; shadow: [number, number, number, number] }> = {
@@ -149,6 +146,8 @@ export class Renderer {
   ready = false;
   /** 泼墨贴图还在路上。开战不等它，只是暂不响应泼墨键。 */
   mantraLoading = true;
+  /** 图集的图片下完了，后面只剩烘焙。 */
+  onFetched?: () => void;
   /** 触控时缩进画幅，逻辑坐标、指针与渲染仍共用 playCss。 */
   playInsets?: (w: number, h: number) => { bottom: number; margin: number };
 
@@ -191,6 +190,7 @@ export class Renderer {
     // 高像素密度触屏的柔光以战场逻辑分辨率绘制；机体、题字和碰撞仍用原精度。
     this.compactGlow = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches && devicePixelRatio >= 2;
     const defs = extraSprites?.length ? [...ALL_SPRITES, ...extraSprites] : ALL_SPRITES;
+    this.atlas.onFetched = () => this.onFetched?.();
     await this.atlas.build(defs, this.texScale, (p) => onProgress(p * 0.85), this.glowScale());
     this.sprites = new SpriteRenderer(gl, this.atlas);
     const sharedDepth = new DepthTarget(gl);
