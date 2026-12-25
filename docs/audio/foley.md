@@ -1,6 +1,6 @@
 # 音效与环境声来源
 
-[成品目录](../../public/audio/sfx/organic/)里共 131 组、217 个 Ogg Vorbis 文件，44.1 kHz。出招音是单声道，左右位置由游戏给；`amb_*` 是立体声循环。除 `paper_wake` 外全部由 OpenAI Sound 看着游戏画面生成，2026-12-24、25 分三批换完。配乐另见[游戏署名页](../../public/audio/credits.html)。
+[成品目录](../../public/audio/sfx/organic/)里共 147 组、233 个 Ogg Vorbis 文件，44.1 kHz。出招音是单声道，左右位置由游戏给；`amb_*` 是立体声循环。除 `paper_wake` 外全部由 OpenAI Sound 看着游戏画面生成，2026-12-24、25 分三批换完。配乐另见[游戏署名页](../../public/audio/credits.html)。
 
 换掉的旧音效由 Freesound 与 Versilian Studios 的 CC0 录音剪成，取材表和许可核对记录保存在提交 `28ffde5` 的本文件里。
 
