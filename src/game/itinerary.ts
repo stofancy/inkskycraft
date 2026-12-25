@@ -58,7 +58,7 @@ const ROAD: Record<number, Stop[]> = {
     boss(3, 'LEIGONG', after(3, 2), 'boss-leigong', /^(lei-|leigong_|cry_leigong)/, ['雷公', '小满'], arena('ch3/leigong')),
     { from: after(3, 2), songs: ['stage4'] },
     boss(3, 'KUN', Infinity, 'boss-kun', /^(kun-|heng-|kun_|cry_kun|metamorph)/, ['小满', '衡天'], arena('ch3/kun'), arena('ch3/peng')),
-    boss(3, 'PENG', Infinity, 'boss-peng', /^(peng-|heng-|cry_peng)/, ['小满', '衡天', '掌门'], arena('ch3/peng')),
+    boss(3, 'PENG', Infinity, 'boss-peng', /^(peng-|heng-|cry_peng|cloud_tow)/, ['小满', '衡天', '掌门'], arena('ch3/peng')),
   ],
 };
 
@@ -108,7 +108,7 @@ export function itinerary(chapter: number, checkpoint = 'start', phase = 1): Rou
 /** 百灯竞渡的灯阵按小节排，配乐一定要先到。 */
 export const raceRoute = () => route(
   [...songs(['race']), `art/panoramas/${PANORAMAS.stage2}.webp`, ...ESSENTIAL, ...around(['race'])],
-  ['art/opening/festival.webp', ...songs(['clear', 'title']), ...MANTRA_ART]);
+  [...basics(1), 'art/opening/festival.webp', ...songs(['clear', 'gameover', 'title']), ...MANTRA_ART]);
 
 export const nineRoute = () => route(
   [...songs(['raid']), 'art/panoramas/nine.webp', ...ESSENTIAL],
