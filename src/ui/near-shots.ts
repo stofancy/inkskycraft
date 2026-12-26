@@ -23,7 +23,7 @@ export class NearShots {
       layer.ariaHidden = 'true';
       layer.style.cssText = 'position:fixed;inset:0 auto auto 0;pointer-events:none';
       (guide ?? w.r.canvas).after(layer);
-      this.ctx = layer.getContext('2d')!;
+      this.ctx = layer.getContext('2d', { willReadFrequently: true })!; // 理由同 ink-guide
     }
     const c = this.ctx, layer = c.canvas, rect = w.r.playCss;
     const post = w.r.post, zoom = post.zoom + post.inkMode * .028;

@@ -518,7 +518,8 @@ export class InkGuide {
         w.input.touchButton('bomb', false);
       });
       w.r.canvas.after(layer);
-      this.ctx = layer.getContext('2d')!;
+      // 由处理器画。经显卡画时，浏览器第一次用到渐变和擦除要现场编着色器，画面停 0.2 秒，提前画一遍也挡不住。
+      this.ctx = layer.getContext('2d', { willReadFrequently: true })!;
     }
     const c = this.ctx, layer = c.canvas, rect = w.r.playCss;
     if (layer.hidden) layer.hidden = false;
